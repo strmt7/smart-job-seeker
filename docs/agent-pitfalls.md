@@ -4,6 +4,12 @@ Consult the entries relevant to the code or workflow under review. The linked ch
 
 ## Implementation evidence
 
+- A popup without its own replay attachment and a dedicated worker can both
+  produce refusals on the main page's session and frame. Preserve the native
+  target census, broker acknowledgments and independent receiver counts.
+  A main-page acknowledgment alone cannot identify the initiating context.
+  See [saved browser context receivers](g1/REHEARSAL_TARGET_RECEIVERS_2026-11-20.md).
+
 - Mixed materials can outlive the browser worker even when native calls and
   inference succeed. Keep field, session and outer containment budgets coherent,
   preserve the original timeout and retain per-entry checkpoints independently

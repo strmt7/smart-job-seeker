@@ -146,11 +146,22 @@ def sha(value):
     return isinstance(value, str) and re.fullmatch('[a-f0-9]{64}', value) is not None
 
 
+def protocol_id(value):
+    return (isinstance(value, str) and 0 < len(value) <= 512
+            and all(ord(c) >= 32 and ord(c) != 127 for c in value))
+
+
+def identity_digest(value):
+    if not protocol_id(value):
+        return None
+    try:
+        return hashlib.sha256(value.encode('utf-8')).hexdigest()
+    except UnicodeError:
+        return None
+
+
 def document_response_receipt(params, request, status, body_sha256):
     frame, network = params.get('frameId'), params.get('networkId')
-    def protocol_id(value):
-        return (isinstance(value, str) and 0 < len(value) <= 512
-                and all(ord(c) >= 32 and ord(c) != 127 for c in value))
     if not protocol_id(frame):
         return None
     return {'frame': frame, 'network_request': network if protocol_id(network) else None,
@@ -632,7 +643,7 @@ class Broker:
                 'network_isolation': self.network_isolation, 'isolation_recheck': isolation_recheck,
                 'server_validation': 'not_performed', 'external_delivery': 'not_performed_by_replay'}
 
-    def observe_refusal(self, request, resource_type, reason):
+    def observe_refusal(self, request, resource_type, reason, session=None, frame=None):
         """Bounded context evidence, never raw URLs, headers, bodies or values.
 
         Samples count observed refusals. Existing blocked/served totals still
@@ -656,7 +667,13 @@ class Broker:
             origins = [v for k, v in headers.items() if k.lower() == 'origin']
             origin_state = 'absent' if not origins else 'present' if len(origins) == 1 and isinstance(origins[0], str) else 'malformed'
             preflight = any(k.lower() in ('access-control-request-headers', 'access-control-request-method') for k in headers)
-        key = (url_sha256, method, resource_type, reason, origin_state, preflight)
+        target = self.session_targets.get(session)
+        target_sha256 = identity_digest(target)
+        primary = self.targets.get(target, {}).get('session')
+        target_type = self.sessions.get(primary)
+        frame_sha256 = identity_digest(frame)
+        key = (url_sha256, method, resource_type, reason, origin_state, preflight,
+               target_sha256, target_type, frame_sha256)
         observed_ms=self.elapsed_ms()
         if key in self.refusal_samples:
             self.refusal_samples[key]['observations'] += 1
@@ -665,9 +682,13 @@ class Broker:
             self.refusal_samples[key] = dict(url_sha256=url_sha256, method=method, resource_type=resource_type,
                                             reason=reason, origin_state=origin_state,
                                             preflight_headers_present=preflight, observations=1,
+                                            browser_acknowledgments=0, interceptor_target_sha256=target_sha256,
+                                            interceptor_target_type=target_type, request_frame_sha256=frame_sha256,
                                             first_observed_ms=observed_ms,last_observed_ms=observed_ms)
         else:
             self.omitted_refusal_samples += 1
+            return None
+        return key
 
     def call(self, method, params, session, action):
         if len(self.pending) >= 128 or self.next_id >= 2**31-1:
@@ -988,9 +1009,13 @@ class Broker:
                 else:
                     raise ReplayError('replay_interception_failed')
             if name == 'reply':
+                if message.get('sessionId') != session or not isinstance(message.get('result'), dict):
+                    raise ReplayError('invalid_replay_response_acknowledgment')
                 self.counts[kind] += 1
                 if kind == 'blocked':
                     self.reasons[original] = self.reasons.get(original, 0) + 1
+                    if extra is not None:
+                        self.refusal_samples[extra]['browser_acknowledgments'] += 1
                 elif original:
                     self.counts['cached_non_read_replies'] += 1
                 if kind == 'served' and extra is not False:
@@ -1075,7 +1100,7 @@ class Broker:
                     self.entry_request_accept = None
             result, reason = self.archive.response(request, params.get('resourceType'))
             if result is None:
-                self.observe_refusal(request, params.get('resourceType'), reason)
+                sample = self.observe_refusal(request, params.get('resourceType'), reason, session, params.get('frameId'))
                 if self.discovery:
                     frame = params.get('frameId')
                     child_document = self.discovery_session is not None and params.get('resourceType') == 'Document' and (
@@ -1089,7 +1114,7 @@ class Broker:
                     if owned_scope and params.get('resourceType') == 'Other' and request.get('url') in self.archive.fetch_preloads:
                         asset_kind = 'json'
                     self.propose(request, reason, child_document, asset_kind, params.get('resourceType'))
-                self.call('Fetch.failRequest', {'requestId': paused_id, 'errorReason': 'BlockedByClient'}, session, ('reply', session, 'blocked', reason, False))
+                self.call('Fetch.failRequest', {'requestId': paused_id, 'errorReason': 'BlockedByClient'}, session, ('reply', session, 'blocked', reason, sample))
             else:
                 body_sha256 = result.pop('archive_body_sha256')
                 receipt = (document_response_receipt(params, request, result['responseCode'], body_sha256)

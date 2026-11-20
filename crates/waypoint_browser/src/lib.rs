@@ -8806,3 +8806,7 @@ mod embedded_url_tests {
 
 #[cfg(all(test, windows))]
 mod replay_lifecycle_qualification;
+
+#[cfg(all(test, windows))]
+#[path = "../tests/support/loopback.rs"]
+pub mod rehearsal_test_loopback;

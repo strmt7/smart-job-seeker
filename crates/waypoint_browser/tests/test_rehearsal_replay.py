@@ -420,6 +420,7 @@ class BrokerTests(unittest.TestCase):
     def tearDown(self):self.fixture.close()
     def ack(self,error=None):
         command=self.sent[-1];reply={'id':command['id'],'result':{}}
+        if 'sessionId' in command:reply['sessionId']=command['sessionId']
         if error:reply['error']={'message':error}
         self.assertFalse(self.broker.browser(reply));return command
     def bind(self):
@@ -477,15 +478,18 @@ class BrokerTests(unittest.TestCase):
                  'Authorization':'Bearer fictional-secret','Access-Control-Request-Method':'POST'},
                  'postData':'candidate-secret'}
         event={'method':'Fetch.requestPaused','sessionId':'page','params':{
-            'requestId':'refused','resourceType':'XHR','request':request}}
+            'requestId':'refused','resourceType':'XHR','request':request,'frameId':'fixture-frame'}}
         self.broker.browser(event)
         sample=self.broker.report()['refused_request_samples'][0]
         self.assertEqual({k:v for k,v in sample.items() if k not in ('first_observed_ms','last_observed_ms')},dict(url_sha256=digest(url.encode()),method='POST',resource_type='XHR',
-            reason='response_not_recorded',origin_state='present',preflight_headers_present=True,observations=1))
+            reason='response_not_recorded',origin_state='present',preflight_headers_present=True,observations=1,
+            browser_acknowledgments=0,interceptor_target_sha256=digest(b'root'),
+            interceptor_target_type='page',request_frame_sha256=digest(b'fixture-frame')))
         self.assertEqual(self.broker.report()['blocked'],0)
         self.assertEqual(self.sent[-1]['method'],'Fetch.failRequest');self.ack()
         self.broker.browser(event);self.ack()
         self.assertEqual(self.broker.report()['refused_request_samples'][0]['observations'],2)
+        self.assertEqual(self.broker.report()['refused_request_samples'][0]['browser_acknowledgments'],2)
         self.assertEqual(self.broker.report()['blocked'],2)
         for index in range(35):
             event['params']['request']={**request,'url':url+'&case='+str(index)}
@@ -503,7 +507,40 @@ class BrokerTests(unittest.TestCase):
         values=other.report()['refused_request_samples']
         self.assertEqual([{k:v for k,v in s.items() if k not in ('first_observed_ms','last_observed_ms')} for s in values],[dict(url_sha256=None,method='Other',
             resource_type='Other',reason='unsupported_url',origin_state='malformed',
-            preflight_headers_present=False,observations=1)])
+            preflight_headers_present=False,observations=1,browser_acknowledgments=0,
+            interceptor_target_sha256=None,interceptor_target_type=None,request_frame_sha256=None)])
+
+    def test_refusals_keep_request_frames_separate_and_bind_the_interceptor(self):
+        self.bind()
+        for index, frame in enumerate(('first-frame', 'second-frame', None)):
+            self.broker.browser({'method':'Fetch.requestPaused','sessionId':'page','params':{
+                'requestId':str(index), 'resourceType':'XHR', 'frameId':frame,
+                'request':{'url':'http://127.0.0.1:22000/private','method':'POST'}}})
+            if index != 2:
+                self.ack()
+        report = self.broker.report()
+        self.assertEqual(report['blocked'], 2)
+        self.assertEqual([(s['request_frame_sha256'], s['interceptor_target_sha256'], s['browser_acknowledgments'])
+            for s in report['refused_request_samples']], [
+            (digest(b'first-frame'), digest(b'root'), 1),
+            (digest(b'second-frame'), digest(b'root'), 1),
+            (None, digest(b'root'), 0),
+        ])
+        for marker in ('first-frame', 'second-frame', '127.0.0.1', '/private'):
+            self.assertNotIn(marker, json.dumps(report))
+
+    def test_missing_or_wrong_session_ack_does_not_count_as_a_refusal(self):
+        self.bind()
+        for metadata in ({'result': {}}, {'sessionId': 'wrong-page', 'result': {}},
+                         {'sessionId': 'page', 'result': None}):
+            with self.subTest(metadata=metadata):
+                self.broker.browser({'method':'Fetch.requestPaused','sessionId':'page','params':{
+                    'requestId':'refusal', 'request':{'url':'https://fixture.invalid/absent','method':'POST'}}})
+                with self.assertRaisesRegex(replay.ReplayError, 'invalid_replay_response_acknowledgment'):
+                    self.broker.browser({'id':self.sent[-1]['id'], **metadata})
+        report = self.broker.report()
+        self.assertEqual(report['blocked'], 0)
+        self.assertEqual(report['refused_request_samples'][0]['browser_acknowledgments'], 0)
 
     def test_refusal_timings_use_relative_monotonic_observation_time(self):
         archive=self.fixture.archive()
@@ -703,7 +740,7 @@ class DiscoveryTests(unittest.TestCase):
         self.broker.browser({'method':'Fetch.requestPaused','sessionId':'page','params':{
             'requestId':'r','request':request,'frameId':frame_id,'resourceType':resource_type}})
         command=self.sent[-1]
-        self.broker.browser({'id':command['id'],'result':{}})
+        self.broker.browser({'id':command['id'],'sessionId':command['sessionId'],'result':{}})
         return command
     def report(self):
         self.assertFalse(self.broker.host({'id':99,'method':'SmartJobseeker.discoveryReport','params':{}}))

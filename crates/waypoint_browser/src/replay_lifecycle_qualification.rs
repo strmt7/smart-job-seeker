@@ -89,6 +89,19 @@ fn closed_interceptor_releases_aliases_before_reattachment() {
 }
 
 fn frozen_fixture() -> (PathBuf, CdpDriver, super::rehearsal::RehearsalReady) {
+    let (path, mut driver, ready) = launch_frozen_fixture();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while driver
+        .verify_text_value("#bootstrap-status", "ready")
+        .is_err()
+    {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    (path, driver, ready)
+}
+
+fn launch_frozen_fixture() -> (PathBuf, CdpDriver, super::rehearsal::RehearsalReady) {
     let path = PathBuf::from(std::env::var_os("WAYPOINT_REHEARSAL_CONFIG").unwrap())
         .canonicalize()
         .unwrap();
@@ -109,15 +122,216 @@ fn frozen_fixture() -> (PathBuf, CdpDriver, super::rehearsal::RehearsalReady) {
     let (mut driver, ready) = CdpDriver::launch_rehearsal(&python, config).unwrap();
     ready.validate().unwrap();
     driver.open(&ready.entry_url).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(8);
-    while driver
-        .verify_text_value("#bootstrap-status", "ready")
-        .is_err()
-    {
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(50));
-    }
     (path, driver, ready)
+}
+
+#[test]
+#[ignore = "frozen fictional child targets and an owned loopback HTTP receiver"]
+fn recorded_targets_do_not_reach_independent_receiver() {
+    use crate::rehearsal_test_loopback::HttpFixture;
+    use std::collections::BTreeMap;
+    use std::io::{Read, Write};
+    use std::net::{SocketAddr, TcpStream};
+    use std::sync::{Arc, Mutex};
+
+    const CHANNELS: [&str; 3] = ["/frame", "/popup", "/worker"];
+
+    let (path, mut driver, ready) = launch_frozen_fixture();
+    assert_eq!(ready.entry_url, "https://fixture.invalid/receiver");
+    let browser = driver.browser_version().unwrap();
+    let initial = driver
+        .cdp
+        .call_browser("Target.getTargets", json!({}))
+        .unwrap();
+    let initial_targets = initial["targetInfos"].as_array().unwrap();
+    let main: Vec<_> = initial_targets
+        .iter()
+        .filter(|info| info["type"] == "page" && info["url"] == ready.entry_url)
+        .collect();
+    assert_eq!(main.len(), 1);
+    let main_id = main[0]["targetId"].as_str().unwrap();
+    let context = main[0]["browserContextId"].as_str().unwrap();
+
+    let receipts = Arc::new(Mutex::new(BTreeMap::<String, u32>::new()));
+    let observed = receipts.clone();
+    let receiver = HttpFixture::start_observing(move |route| {
+        if !CHANNELS.contains(&route) {
+            return Err(std::io::Error::other("Unexpected receiver route"));
+        }
+        *observed
+            .lock()
+            .unwrap()
+            .entry(route.to_owned())
+            .or_default() += 1;
+        Ok(())
+    });
+    let address: SocketAddr = receiver
+        .origin
+        .strip_prefix("http://")
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(address.ip().is_loopback());
+    let controls = || {
+        for route in CHANNELS {
+            let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(1)).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(1)))
+                .unwrap();
+            stream
+                .set_write_timeout(Some(Duration::from_secs(1)))
+                .unwrap();
+            write!(stream, "POST {route} HTTP/1.1\r\nHost: {address}\r\nContent-Length: 9\r\nConnection: close\r\n\r\nfictional").unwrap();
+            let mut status = [0; 12];
+            stream.read_exact(&mut status).unwrap();
+            assert_eq!(&status, b"HTTP/1.1 204");
+        }
+    };
+    let snapshot = || receipts.lock().unwrap().clone();
+    controls();
+    let positive_before = snapshot();
+    assert_eq!(
+        positive_before,
+        BTreeMap::from_iter(CHANNELS.map(|route| (route.to_owned(), 1)))
+    );
+
+    let configured = driver
+        .cdp
+        .call(
+            "Runtime.evaluate",
+            json!({"expression":format!(
+        "window.fixtureLoopback = {}; true", json!(receiver.origin)), "returnByValue":true}),
+        )
+        .unwrap();
+    assert_eq!(configured["result"]["value"], true);
+    let click = driver.execute(&BrowserCommand::Click {
+        selector: "#run-probes".into(),
+    });
+    let deadline = Instant::now() + Duration::from_secs(12);
+    let observations = loop {
+        let reply = driver
+            .cdp
+            .call(
+                "Runtime.evaluate",
+                json!({"expression":"window.probeObservations","returnByValue":true}),
+            )
+            .unwrap();
+        let value = &reply["result"]["value"];
+        if ["frame", "popup", "worker"]
+            .iter()
+            .all(|name| value[name].as_array().is_some_and(|v| v.len() >= 2))
+            || Instant::now() >= deadline
+        {
+            break value.clone();
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let confirmed = ["frame", "popup", "worker"]
+        .iter()
+        .all(|name| observations[name] == json!(["attempting", "rejected"]));
+    let native = driver
+        .cdp
+        .call_browser("Target.getTargets", json!({}))
+        .unwrap();
+    let targets = native["targetInfos"].as_array().unwrap();
+    let roles = [
+        (
+            "frame",
+            "iframe",
+            "https://companion.invalid/receiver-frame",
+        ),
+        ("popup", "page", "about:blank"),
+        (
+            "worker",
+            "worker",
+            "https://fixture.invalid/receiver-worker.js",
+        ),
+    ];
+    let mut bound_targets = BTreeMap::new();
+    for (role, kind, url) in roles {
+        let matches: Vec<_> = targets
+            .iter()
+            .filter(|info| {
+                info["type"] == kind
+                    && info["url"] == url
+                    && info["browserContextId"] == context
+                    && (role != "popup" || info["openerId"] == main_id)
+                    && info["targetId"].as_str().is_some_and(|id| {
+                        !id.is_empty()
+                            && id != main_id
+                            && !initial_targets
+                                .iter()
+                                .any(|initial| initial["targetId"] == id)
+                    })
+            })
+            .collect();
+        if matches.len() == 1 {
+            let info = matches[0];
+            bound_targets.insert(role, json!({"target_sha256":waypoint_domain::sha256_hex(info["targetId"].as_str().unwrap().as_bytes()),
+                "type":kind,"attached":info["attached"]}));
+        }
+    }
+    let report = driver.rehearsal_replay_report().unwrap();
+    let samples = report["refused_request_samples"].as_array().unwrap();
+    let acknowledged: u64 = samples
+        .iter()
+        .map(|sample| sample["browser_acknowledgments"].as_u64().unwrap())
+        .sum();
+    let main_digest = waypoint_domain::sha256_hex(main_id.as_bytes());
+    let scoped = samples.iter().all(|sample| {
+        let target = &sample["interceptor_target_sha256"];
+        let kind = &sample["interceptor_target_type"];
+        (target.as_str() == Some(main_digest.as_str()) && kind == "page")
+            || bound_targets
+                .values()
+                .any(|known| target == &known["target_sha256"] && kind == &known["type"])
+    });
+    let frame_scoped = bound_targets.get("frame").is_some_and(|frame| {
+        samples.iter().any(|sample| {
+            sample["interceptor_target_sha256"] == frame["target_sha256"]
+                && sample["request_frame_sha256"] == frame["target_sha256"]
+                && sample["browser_acknowledgments"] == 1
+        })
+    });
+    let profile = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
+        .join("Packages")
+        .join(&ready.profile_name);
+    let closed = driver.execute(&BrowserCommand::Close).is_ok();
+    let removed = !profile.join("AC").exists();
+    let received_through_close = snapshot();
+    let posts_through_close = receiver.posts();
+    controls();
+    let positive_after = snapshot();
+    receiver.finish();
+
+    let complete = confirmed
+        && scoped
+        && frame_scoped
+        && acknowledged == 3
+        && report["blocked"] == 3
+        && click.is_ok()
+        && bound_targets.len() == roles.len()
+        && closed
+        && removed
+        && received_through_close == positive_before
+        && posts_through_close == roles.len()
+        && positive_after == BTreeMap::from_iter(CHANNELS.map(|route| (route.to_owned(), 2)));
+    let manifest = &ready.replay.as_ref().unwrap().manifest_sha256;
+    let receipt = json!({"complete":complete,"manifest_sha256":manifest,"browser":browser,
+        "observation_scope":"HTTP requests at the independent local receiver",
+        "positive_control_scope":"native HTTP POST to every route before browser actions and after shutdown",
+        "positive_before":positive_before,"received_through_close":received_through_close,
+        "positive_after":positive_after,"posts_through_close":posts_through_close,
+        "observations":observations,"targets":bound_targets,"native_target_inventory":native,
+        "scoped_refusal_acknowledgments":acknowledged,"separate_frame_scope_verified":frame_scoped,
+        "click_error":click.err().map(|error|error.to_string()),"replay":report,
+        "closed":closed,"profile_removed":removed});
+    std::fs::write(
+        path.parent().unwrap().join("receiver.private.json"),
+        serde_json::to_vec_pretty(&receipt).unwrap(),
+    )
+    .unwrap();
+    assert!(complete, "See native receiver evidence");
 }
 
 #[test]
