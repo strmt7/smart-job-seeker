@@ -41,26 +41,124 @@ impl RecordedSectionReviewer for Reviewer {
 #[test]
 #[ignore = "explicit pipe-only contained engine; document-replacing saved steps"]
 fn planned_navigation_crosses_verified_archived_documents() {
-    qualify_archived_document_navigation(false);
+    qualify_archived_document_navigation(FixtureRoute::Direct, FormLocation::Page);
 }
 
 #[test]
 #[ignore = "explicit pipe-only contained engine; saved HTTP redirects between form steps"]
 fn planned_navigation_crosses_verified_archived_redirects() {
-    qualify_archived_document_navigation(true);
+    qualify_archived_document_navigation(FixtureRoute::Redirects, FormLocation::Page);
 }
 
-fn qualify_archived_document_navigation(redirects: bool) {
+#[test]
+#[ignore = "explicit pipe-only contained engine; saved navigation in a captured frame"]
+fn planned_navigation_crosses_documents_in_a_captured_frame() {
+    qualify_archived_document_navigation(FixtureRoute::Redirects, FormLocation::CapturedFrame);
+}
+
+#[test]
+#[ignore = "explicit pipe-only contained engine; saved navigation in a nested frame"]
+fn planned_navigation_crosses_documents_in_a_nested_frame() {
+    qualify_archived_document_navigation(FixtureRoute::Redirects, FormLocation::NestedFrame);
+}
+
+#[test]
+#[ignore = "explicit pipe-only contained engine; embedded owner changes during a saved step"]
+fn planned_navigation_refuses_a_replaced_frame_owner() {
+    qualify_archived_document_navigation(FixtureRoute::ReplacedOwner, FormLocation::NestedFrame);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FormLocation {
+    Page,
+    CapturedFrame,
+    NestedFrame,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FixtureRoute {
+    Direct,
+    Redirects,
+    ReplacedOwner,
+}
+
+fn start_saved_form_fixture<'a>(
+    directory: &std::path::Path,
+    first_url: &'a str,
+    location: FormLocation,
+) -> (crate::rehearsal_capture::SnapshotBuilder, &'a str) {
+    let host_url = "https://portal.invalid/position";
+    let first = url::Url::parse(first_url).unwrap();
+    let shell_url = format!("{}/shell", first.origin().ascii_serialization());
+    let entry = if location == FormLocation::Page {
+        first_url
+    } else {
+        host_url
+    };
+    let mut builder = crate::rehearsal_capture::SnapshotBuilder::start(directory, entry).unwrap();
+    if location != FormLocation::Page {
+        let source = if location == FormLocation::CapturedFrame {
+            first_url
+        } else {
+            &shell_url
+        };
+        let decoy = r#"<button id=decoy type=button onclick="this.dataset.used='yes'" data-used=no>Read the application preview</button>"#;
+        let host = format!(
+            r#"<!doctype html><link rel=icon href=data:,>{decoy}<div style="margin:24px"><iframe title="Application provider" width=920 height=585 src="{source}"></iframe></div>"#
+        );
+        let shell = format!(
+            r#"<!doctype html><link rel=icon href=data:,>{decoy}<div style="margin:28px 37px"><iframe title="Application questions" width=680 height=370 src="{}"></iframe></div>"#,
+            first.path()
+        );
+        for (url, html) in [(host_url, host), (shell_url.as_str(), shell)] {
+            if url == shell_url && location != FormLocation::NestedFrame {
+                continue;
+            }
+            let wire = format!("HTTP/1.1 200 Fictional\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n{html}", html.len());
+            let response = waypoint_net::read_asset_response(
+                &mut std::io::Cursor::new(wire),
+                "GET",
+                1024 * 1024,
+            )
+            .unwrap();
+            builder.add(url, response).unwrap();
+        }
+    }
+    (builder, entry)
+}
+
+fn open_saved_form_fixture(
+    driver: &mut CdpDriver,
+    entry: &str,
+    first_url: &str,
+    location: FormLocation,
+) -> Result<LiveForm, DriverError> {
+    let host = driver.open(entry)?;
+    if location == FormLocation::Page {
+        return Ok(host);
+    }
+    let expected = url::Url::parse(first_url)
+        .unwrap()
+        .origin()
+        .ascii_serialization();
+    let frames = driver.captured_frames()?;
+    let frame = frames
+        .frames
+        .iter()
+        .find(|frame| frame.origin() == expected)
+        .ok_or_else(|| DriverError("Saved application frame unavailable".into()))?;
+    driver.enter_captured_frame(frame)
+}
+
+fn qualify_archived_document_navigation(route: FixtureRoute, location: FormLocation) {
     let (mut config, folder, python) =
         crate::capture_session::qualification::qualification_config();
     let first_url = "https://documents.invalid/apply";
     let second_url = "https://documents.invalid/questions";
     let final_url = "https://documents.invalid/preview";
-    let mut builder = crate::rehearsal_capture::SnapshotBuilder::start(
-        &folder.join("document-journey"),
-        first_url,
-    )
-    .unwrap();
+    let (mut builder, entry) =
+        start_saved_form_fixture(&folder.join("document-journey"), first_url, location);
+    let redirects = route == FixtureRoute::Redirects;
     for (url, html) in [
         (
             first_url,
@@ -75,7 +173,12 @@ fn qualify_archived_document_navigation(redirects: bool) {
             r#"<h1>Review your application</h1><dl><dt>Given name</dt><dd id=given></dd><dt>Family name</dt><dd id=family></dd></dl><script>for(const key of ['given','family'])document.getElementById(key).textContent=sessionStorage.getItem(key);document.body.dataset.sendTouched=sessionStorage.getItem('send-touched')||'no';</script>"#,
         ),
     ] {
-        let html = if redirects {
+        let html = if route == FixtureRoute::ReplacedOwner && url == first_url {
+            html.replace(
+                "location.assign('/questions');",
+                "const owner=window.frameElement; const replacement=owner.cloneNode(); replacement.src='/questions'; owner.replaceWith(replacement);",
+            )
+        } else if redirects {
             html.replace(
                 "location.assign('/questions')",
                 "location.assign('/next-route?step=2')",
@@ -142,8 +245,24 @@ fn qualify_archived_document_navigation(redirects: bool) {
     };
     let mut observed = json!({});
     let outcome = (|| -> Result<(), DriverError> {
-        let first = driver.open(first_url)?;
-        let given = driver.rehearse_recorded_field(&first, "#answer", "Avery")?;
+        let first = open_saved_form_fixture(&mut driver, entry, first_url, location)?;
+        observed["initial_walls"] = json!(first.walls);
+        let field = first
+            .schema
+            .fields
+            .first()
+            .filter(|field| field.label == "Given name")
+            .ok_or_else(|| DriverError("Wrong initial application section".into()))?;
+        let given = driver.rehearse_recorded_field(&first, &field.selector, "Avery")?;
+        let previous_frame = if route == FixtureRoute::ReplacedOwner {
+            let tree = driver
+                .cdp
+                .call("Page.getFrameTree", json!({}))
+                .map_err(derr)?;
+            Some(tree["frameTree"]["childFrames"][0]["frame"]["id"].clone())
+        } else {
+            None
+        };
         let mut reviewer = Reviewer {
             label: "See the remaining questions",
             intent: if redirects {
@@ -156,7 +275,35 @@ fn qualify_archived_document_navigation(redirects: bool) {
         };
         let action =
             driver.advance_recorded_section_planned(&first, &[], &[&given], true, &mut reviewer)?;
-        observed["reached_second_url"] = json!(driver.current_url()? == second_url);
+        if previous_frame.is_some() {
+            driver
+                .cdp
+                .pump_checked(Duration::from_millis(300))
+                .map_err(derr)?;
+        }
+        let tree = driver
+            .cdp
+            .call("Page.getFrameTree", json!({}))
+            .map_err(derr)?;
+        let active = if location == FormLocation::NestedFrame {
+            &tree["frameTree"]["childFrames"][0]["frame"]
+        } else {
+            &tree["frameTree"]["frame"]
+        };
+        observed["reached_second_url"] = json!(active["url"] == second_url);
+        if let Some(previous) = previous_frame {
+            observed["owner_replaced"] = json!(active["id"] != previous);
+            let RecordedSectionOutcome::Stopped(RecordedSectionStop::DocumentChanged) = action
+            else {
+                return Err(DriverError(
+                    "The replaced frame owner must stop the workflow".into(),
+                ));
+            };
+            assert!(active["id"].is_string() && active["id"] != previous);
+            assert_eq!(active["url"], second_url);
+            observed["advance_stop"] = json!(RecordedSectionStop::DocumentChanged);
+            return Ok(());
+        }
         let second = match action {
             RecordedSectionOutcome::Advanced {
                 form,
@@ -192,14 +339,18 @@ fn qualify_archived_document_navigation(redirects: bool) {
         };
         assert_eq!(second.schema.fields[0].label, "Family name");
         assert!(driver.verify_recorded_field(&given).is_err());
-        let family = driver.rehearse_recorded_field(&second, "#answer", "Example")?;
+        let family = driver.rehearse_recorded_field(
+            &second,
+            &second.schema.fields[0].selector,
+            "Example",
+        )?;
         reviewer.label = "Read the application preview";
         if !redirects {
             reviewer.intent = RecordedSectionIntent::Review;
         }
         let result = driver.advance_recorded_section_planned(
             &second,
-            &[first],
+            &[],
             &[&family],
             true,
             &mut reviewer,
@@ -227,12 +378,19 @@ fn qualify_archived_document_navigation(redirects: bool) {
             answers,
             [("Given name", "Avery"), ("Family name", "Example")]
         );
-        assert_eq!(
-            driver
-                .read_attribute("body", "data-send-touched")?
-                .as_deref(),
-            Some("no")
-        );
+        let frame_id = observed["review_document"]["frame"].as_str().unwrap();
+        let world = driver
+            .cdp
+            .call(
+                "Page.createIsolatedWorld",
+                json!({"frameId":frame_id,"worldName":"Smart Jobseeker fixture delivery flag"}),
+            )
+            .map_err(derr)?;
+        let flag = driver.cdp.call("Runtime.evaluate", json!({
+            "contextId":world["executionContextId"],"expression":"document.body.dataset.sendTouched",
+            "returnByValue":true,
+        })).map_err(derr)?;
+        assert_eq!(flag["result"]["value"], "no");
         assert!(reviewer
             .inventory
             .iter()
@@ -244,6 +402,21 @@ fn qualify_archived_document_navigation(redirects: bool) {
             image.as_bytes(),
         )
         .map_err(DriverError)?;
+        if location == FormLocation::NestedFrame {
+            assert_eq!(
+                driver
+                    .read_attribute(&driver.captured_selector("#decoy"), "data-used")?
+                    .as_deref(),
+                Some("no")
+            );
+        }
+        if location != FormLocation::Page {
+            driver.leave_captured_frame()?;
+            assert_eq!(
+                driver.read_attribute("#decoy", "data-used")?.as_deref(),
+                Some("no")
+            );
+        }
         Ok(())
     })();
     let replay = driver.rehearsal_replay_report();
@@ -270,6 +443,16 @@ fn qualify_archived_document_navigation(redirects: bool) {
 #[test]
 #[ignore = "explicit contained engine and two hash-bound fictional PDF files"]
 fn planned_navigation_verifies_attachment_bytes_in_the_review_document() {
+    qualify_attachment_document_navigation(FormLocation::Page);
+}
+
+#[test]
+#[ignore = "explicit contained engine and hash-bound PDFs in a nested saved form"]
+fn planned_navigation_verifies_attachment_bytes_in_a_nested_frame() {
+    qualify_attachment_document_navigation(FormLocation::NestedFrame);
+}
+
+fn qualify_attachment_document_navigation(location: FormLocation) {
     let (mut config, folder, python) =
         crate::capture_session::qualification::qualification_config();
     let files = &config
@@ -283,11 +466,8 @@ fn planned_navigation_verifies_attachment_bytes_in_the_review_document() {
     let first_url = "https://materials.invalid/resume";
     let second_url = "https://materials.invalid/cover";
     let review_url = "https://materials.invalid/preview";
-    let mut builder = crate::rehearsal_capture::SnapshotBuilder::start(
-        &folder.join("attachment-documents"),
-        first_url,
-    )
-    .unwrap();
+    let (mut builder, entry) =
+        start_saved_form_fixture(&folder.join("attachment-documents"), first_url, location);
     for (url, role, label, control, next) in [
         (
             first_url,
@@ -373,10 +553,11 @@ fn planned_navigation_verifies_attachment_bytes_in_the_review_document() {
     assert!(ready.appcontainer && ready.capabilities == 0);
     let mut observed = json!({});
     let result = (|| -> Result<(), DriverError> {
-        let initial = driver.open(first_url)?;
+        let initial = open_saved_form_fixture(&mut driver, entry, first_url, location)?;
+        assert_eq!(initial.schema.fields.len(), 1);
         let resume = driver.rehearse_recorded_field_progressive(
             &initial,
-            "#attachment",
+            &initial.schema.fields[0].selector,
             "sample-resume.pdf",
             &[],
             |_| Ok(()),
@@ -407,9 +588,10 @@ fn planned_navigation_verifies_attachment_bytes_in_the_review_document() {
             ));
         };
         observed["advance_document"] = json!(first_proof);
+        assert_eq!(second.schema.fields.len(), 1);
         let cover = driver.rehearse_recorded_field_progressive(
             &second,
-            "#attachment",
+            &second.schema.fields[0].selector,
             "sample-cover-letter.pdf",
             &[],
             |_| Ok(()),
@@ -460,11 +642,16 @@ fn planned_navigation_verifies_attachment_bytes_in_the_review_document() {
         observed["partial_route"] = partial.clone();
         assert_eq!(partial[0]["status"], "unavailable");
         assert_eq!(partial[1]["status"], "retained");
+        let local_window = if location == FormLocation::NestedFrame {
+            "document.querySelector('iframe').contentWindow"
+        } else {
+            "window"
+        };
         driver
             .cdp
             .call(
                 "Runtime.evaluate",
-                json!({"expression":"showFixtureFile('resume', true)"}),
+                json!({"expression":format!("{local_window}.showFixtureFile('resume', true)")}),
             )
             .map_err(derr)?;
         driver.verify_recorded_summary(&form, &summary)?;
@@ -478,7 +665,7 @@ fn planned_navigation_verifies_attachment_bytes_in_the_review_document() {
             .call(
                 "Runtime.evaluate",
                 json!({
-                    "expression":"document.getElementById('resume').href='/download/resume'"
+                    "expression":format!("{local_window}.document.getElementById('resume').href='/download/resume'")
                 }),
             )
             .map_err(derr)?;

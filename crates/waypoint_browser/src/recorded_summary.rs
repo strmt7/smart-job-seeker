@@ -131,6 +131,12 @@ struct SummaryBlobReadbacks {
 }
 
 impl RecordedSummaryCapture {
+    fn review_document(&self) -> &RecordedDocument {
+        self.inline
+            .as_ref()
+            .map_or(&self.document, |scope| &scope.navigation)
+    }
+
     pub fn answers(&self) -> impl Iterator<Item = (&SummaryAnswer, bool)> {
         self.native.rows.iter().map(|row| {
             let in_image = row.bounds.as_ref().is_some_and(|bounds| {
@@ -299,9 +305,15 @@ impl CdpDriver {
         if self.recorded_document()? != capture.document {
             return Err(summary_changed());
         }
+        if let Some(scope) = &inline {
+            self.recorded_inline_root(scope)?;
+        }
         self.stop_if_non_read_request_observed(capture.network_before)?;
         Ok(RecordedAttachmentWitness {
-            document: capture.document.clone(),
+            document: inline.as_ref().map_or_else(
+                || capture.document.clone(),
+                |scope| scope.navigation.clone(),
+            ),
             inline_document: inline.map(|scope| scope.document),
             control: binding.backend,
             form_owner,
@@ -362,9 +374,10 @@ impl CdpDriver {
         if let Some(inline) = &summary.inline {
             self.recorded_inline_root(inline)?;
         }
+        let review_document = summary.review_document();
         if witnesses
             .iter()
-            .any(|witness| witness.document != summary.document)
+            .any(|witness| witness.document != *review_document)
         {
             return self.verify_recorded_summary_blob_links(summary, witnesses, transitions);
         }
@@ -374,7 +387,7 @@ impl CdpDriver {
         let mut outcomes = Vec::new();
         for (index, witness) in witnesses.iter().enumerate() {
             let objects = (|| -> Result<(String, Option<String>), DriverError> {
-                if witness.document != summary.document
+                if witness.document != *review_document
                     || witness.inline_document
                         != summary.inline.as_ref().map(|scope| scope.document)
                 {
@@ -466,14 +479,14 @@ impl CdpDriver {
         let mut pending = Vec::new();
         let mut checks = Vec::new();
         let mut rows = std::collections::BTreeSet::new();
+        let review_document = summary.review_document();
         for (index, witness) in witnesses.iter().enumerate() {
             let plan = (|| -> Result<usize, DriverError> {
-                if summary.inline.is_some()
-                    || witness.inline_document.is_some()
-                    || (witness.document != summary.document
+                if witness.inline_document.is_some() != summary.inline.is_some()
+                    || (witness.document != *review_document
                         && !RecordedDocumentTransition::connects(
                             &witness.document,
-                            &summary.document,
+                            review_document,
                             transitions,
                         ))
                 {
@@ -520,7 +533,7 @@ impl CdpDriver {
         }
         let (root, data) = self.evaluate_recorded_summary(
             &summary.document,
-            None,
+            summary.inline.as_ref(),
             &format!(
                 "({SUMMARY_ATTACHMENT_INSPECTOR})(({SUMMARY_INSPECTOR}),{})",
                 json!(checks)

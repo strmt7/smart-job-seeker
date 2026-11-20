@@ -2,6 +2,8 @@
 //! Identity alone never discharges an embedded-document review barrier.
 
 use super::*;
+#[cfg(windows)]
+use crate::captured_frame::RecordedDocument;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -164,6 +166,19 @@ impl InlineRecordedAddress {
             frames,
         }))
     }
+
+    fn with_leaf_document(&self, document: u64) -> Result<Self, DriverError> {
+        let mut frames = self.frames.clone();
+        let (owner, old_document) = frames.last_mut().ok_or_else(inline_recorded_review)?;
+        let suffix = format!("waypoint-frame:{owner}:{old_document}:");
+        let parent = self
+            .prefix
+            .strip_suffix(&suffix)
+            .ok_or_else(inline_recorded_review)?;
+        let prefix = format!("{parent}waypoint-frame:{owner}:{document}:");
+        *old_document = document;
+        Ok(Self { prefix, frames })
+    }
 }
 
 /// Observed, rather than inferred, owner identities in their native parent
@@ -175,6 +190,8 @@ pub(crate) struct InlineRecordedScope {
     pub(crate) frames: Vec<(String, u64)>,
     pub(crate) document: u64,
     census: String,
+    #[serde(skip)]
+    pub(crate) navigation: RecordedDocument,
 }
 
 #[cfg(windows)]
@@ -362,6 +379,89 @@ impl FrameInspectionIdentity {
         Ok(frames)
     }
 
+    #[cfg(windows)]
+    fn inline_owner_scope(&self, leaf: &str) -> Result<String, DriverError> {
+        // Normalize only the leaf's replaceable document. Keep its native
+        // owner, ancestry, origin and the surrounding frame census.
+        let mut identity = self.clone();
+        let frame = identity
+            .frames
+            .get_mut(leaf)
+            .ok_or_else(inline_recorded_review)?;
+        frame.url.clear();
+        frame.loader.clear();
+        frame.document_status = None;
+        let owner = identity
+            .owners
+            .get_mut(leaf)
+            .ok_or_else(inline_recorded_review)?;
+        owner.document = None;
+        owner.attributes = owner
+            .attributes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .filter(|pair| pair[0] != "src")
+            .flatten()
+            .cloned()
+            .collect();
+        identity.digest()
+    }
+
+    #[cfg(windows)]
+    fn recorded_scope(
+        &self,
+        main_frame: &str,
+        address: InlineRecordedAddress,
+        census: String,
+    ) -> Result<InlineRecordedScope, DriverError> {
+        let frames = self.recorded_frame_chain(main_frame, &address)?;
+        let (leaf, _) = frames.last().ok_or_else(inline_recorded_review)?;
+        let frame = self.frames.get(leaf).ok_or_else(inline_recorded_review)?;
+        let navigation = RecordedDocument {
+            url: frame.url.clone(),
+            frame: leaf.clone(),
+            loader: frame.loader.clone(),
+            lease: self.lease.as_ref().map(|lease| lease.key.clone()),
+            owner_scope: Some(self.inline_owner_scope(leaf)?),
+        };
+        let document = address.frames.last().ok_or_else(inline_recorded_review)?.1;
+        Ok(InlineRecordedScope {
+            address,
+            frames,
+            document,
+            census,
+            navigation,
+        })
+    }
+
+    #[cfg(windows)]
+    fn rebound_recorded_scope(
+        &self,
+        main_frame: &str,
+        previous: &InlineRecordedScope,
+    ) -> Result<Option<InlineRecordedScope>, DriverError> {
+        let census = self.digest()?;
+        if census == previous.census {
+            return Ok(None);
+        }
+        let document = self
+            .owners
+            .get(previous.frame())
+            .and_then(|owner| owner.document)
+            .filter(|document| *document != previous.document)
+            .ok_or_else(inline_recorded_review)?;
+        let address = previous.address.with_leaf_document(document)?;
+        let refreshed = self.recorded_scope(main_frame, address, census)?;
+        if refreshed.frames != previous.frames
+            || refreshed.navigation.owner_scope != previous.navigation.owner_scope
+            || refreshed.navigation.loader == previous.navigation.loader
+        {
+            return Err(inline_recorded_review());
+        }
+        Ok(Some(refreshed))
+    }
+
     fn observed_origin(&self, id: &str) -> Option<&str> {
         let frame = self.frames.get(id)?;
         let valid = |origin: &str| {
@@ -488,14 +588,18 @@ impl CdpDriver {
     ) -> Result<InlineRecordedScope, DriverError> {
         let root = self.document_with_frames(true)?;
         let census = self.frame_inspection_identity(&root)?;
-        let frames = census.recorded_frame_chain(main_frame, &address)?;
-        let document = address.frames.last().ok_or_else(inline_recorded_review)?.1;
-        Ok(InlineRecordedScope {
-            address,
-            frames,
-            document,
-            census: census.digest()?,
-        })
+        census.recorded_scope(main_frame, address, census.digest()?)
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn rebound_recorded_inline_scope(
+        &mut self,
+        main_frame: &str,
+        scope: &InlineRecordedScope,
+    ) -> Result<Option<InlineRecordedScope>, DriverError> {
+        let root = self.document_with_frames(true)?;
+        self.frame_inspection_identity(&root)?
+            .rebound_recorded_scope(main_frame, scope)
     }
 
     #[cfg(windows)]
@@ -787,6 +891,61 @@ mod tests {
             needs_review: false,
         });
         observed
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn inline_navigation_must_keep_the_owner_and_surrounding_documents() {
+        let before = observed_fixture();
+        let address = InlineRecordedAddress::from_selector("waypoint-frame:3:4:#input")
+            .unwrap()
+            .unwrap();
+        let previous = before
+            .recorded_scope("main", address, before.digest().unwrap())
+            .unwrap();
+        assert!(before
+            .rebound_recorded_scope("main", &previous)
+            .unwrap()
+            .is_none());
+        let mut current = before.clone();
+        let child = current.frames.get_mut("child").unwrap();
+        child.loader = "new-child-loader".into();
+        child.url = "https://example.invalid/next".into();
+        let owner = current.owners.get_mut("child").unwrap();
+        owner.document = Some(9);
+        owner.attributes = vec!["src".into(), "/next".into()];
+        let rebound = current
+            .rebound_recorded_scope("main", &previous)
+            .unwrap()
+            .unwrap();
+        assert_eq!(rebound.document, 9);
+        assert_eq!(rebound.address.prefix, "waypoint-frame:3:9:");
+        assert_eq!(
+            rebound.navigation.owner_scope,
+            previous.navigation.owner_scope
+        );
+
+        let mut changed_parent = current.clone();
+        changed_parent.frames.get_mut("main").unwrap().loader = "new-parent-loader".into();
+        assert!(changed_parent
+            .rebound_recorded_scope("main", &previous)
+            .is_err());
+        let mut new_owner = current.clone();
+        new_owner.owners.get_mut("child").unwrap().backend = 42;
+        assert!(new_owner.rebound_recorded_scope("main", &previous).is_err());
+        let mut changed_ancestry = current.clone();
+        changed_ancestry
+            .owners
+            .get_mut("child")
+            .unwrap()
+            .ancestry
+            .push(42);
+        assert!(changed_ancestry
+            .rebound_recorded_scope("main", &previous)
+            .is_err());
+        let mut unclear = current;
+        unclear.owners.get_mut("child").unwrap().rendering = None;
+        assert!(unclear.rebound_recorded_scope("main", &previous).is_err());
     }
 
     #[test]

@@ -479,12 +479,13 @@ impl RecordedTargetCapture {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
-struct RecordedDocument {
-    url: String,
-    frame: String,
-    loader: String,
-    lease: Option<String>,
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct RecordedDocument {
+    pub(super) url: String,
+    pub(super) frame: String,
+    pub(super) loader: String,
+    pub(super) lease: Option<String>,
+    pub(super) owner_scope: Option<String>,
 }
 
 impl RecordedFieldCapture {
@@ -716,10 +717,11 @@ impl CdpDriver {
             return Ok(Stopped(PageNeedsReview));
         }
         let document = self.recorded_document()?;
-        let inline = match self.recorded_section_address(std::iter::once(before).chain(visited))? {
-            Some(address) => Some(self.bind_recorded_inline_scope(&document.frame, address)?),
-            None => None,
-        };
+        let mut inline =
+            match self.recorded_section_address(std::iter::once(before).chain(visited))? {
+                Some(address) => Some(self.bind_recorded_inline_scope(&document.frame, address)?),
+                None => None,
+            };
         let controls = self.recorded_section_controls(inline.as_ref())?;
         if controls.incomplete {
             return Ok(Stopped(IncompleteControls));
@@ -933,9 +935,11 @@ impl CdpDriver {
         }
         let before_fields = section_fields(before);
         let seen: Vec<_> = visited.iter().map(section_fields).collect();
-        let allow_document_change =
-            backend.is_some() && inline.is_none() && document.lease.is_none();
+        let navigation_document = inline
+            .as_ref()
+            .map_or_else(|| document.clone(), |scope| scope.navigation.clone());
         let mut active_document = document.clone();
+        let mut active_navigation = navigation_document.clone();
         let mut document_transition = None;
         let mut waiting_for_document = false;
         let mut observation = None;
@@ -946,13 +950,38 @@ impl CdpDriver {
             if let Some(reason) = replay_stop(self)? {
                 return Ok(Stopped(reason));
             }
-            let current_document = self.recorded_document()?;
+            let mut current_document = self.recorded_document()?;
             if current_document != active_document {
-                if !allow_document_change || document_transition.is_some() {
+                if inline.is_some() || backend.is_none() || document_transition.is_some() {
                     return Ok(Stopped(DocumentChanged));
                 }
-                let Some(proof) =
-                    self.recorded_archive_transition(&document, &current_document, &replay_before)?
+                if self.captured_scope.is_some() {
+                    if self.validate_captured_frame(true).is_err() {
+                        return Ok(Stopped(DocumentChanged));
+                    }
+                    current_document = self.recorded_document()?;
+                }
+            }
+            let rebound = match inline.as_ref() {
+                Some(scope) => match self.rebound_recorded_inline_scope(&document.frame, scope) {
+                    Ok(rebound) => rebound,
+                    Err(_) => return Ok(Stopped(DocumentChanged)),
+                },
+                None => None,
+            };
+            let current_navigation = rebound.as_ref().or(inline.as_ref()).map_or_else(
+                || current_document.clone(),
+                |scope| scope.navigation.clone(),
+            );
+            if current_navigation != active_navigation {
+                if backend.is_none() || document_transition.is_some() {
+                    return Ok(Stopped(DocumentChanged));
+                }
+                let Some(proof) = self.recorded_archive_transition(
+                    &navigation_document,
+                    &current_navigation,
+                    &replay_before,
+                )?
                 else {
                     waiting_for_document = true;
                     observation = None;
@@ -960,6 +989,10 @@ impl CdpDriver {
                 };
                 document_transition = Some(proof);
                 active_document = current_document;
+                active_navigation = current_navigation;
+                if rebound.is_some() {
+                    inline = rebound;
+                }
             }
             waiting_for_document = false;
             let after = self.inspect_current()?;
@@ -995,8 +1028,8 @@ impl CdpDriver {
                 }
                 if document_transition.is_some()
                     && self.recorded_archive_transition(
-                        &document,
-                        &active_document,
+                        &navigation_document,
+                        &active_navigation,
                         &replay_before,
                     )? != document_transition
                 {
@@ -1055,8 +1088,11 @@ impl CdpDriver {
             return Ok(Stopped(reason));
         }
         if document_transition.is_some()
-            && self.recorded_archive_transition(&document, &active_document, &replay_before)?
-                != document_transition
+            && self.recorded_archive_transition(
+                &navigation_document,
+                &active_navigation,
+                &replay_before,
+            )? != document_transition
         {
             return Ok(Stopped(DocumentChanged));
         }
@@ -1753,6 +1789,10 @@ impl CdpDriver {
             frame: identity("id")?,
             loader: identity("loaderId")?,
             lease: self.captured_scope.as_ref().map(|scope| scope.key.clone()),
+            owner_scope: self
+                .captured_scope
+                .as_ref()
+                .map(|scope| scope.session.clone()),
         })
     }
 

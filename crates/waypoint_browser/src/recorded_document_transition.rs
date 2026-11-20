@@ -32,7 +32,8 @@ fn document_identity(document: &RecordedDocument) -> String {
             document.url,
             document.frame,
             document.loader,
-            document.lease
+            document.lease,
+            document.owner_scope
         ])
         .to_string()
         .as_bytes(),
@@ -89,8 +90,8 @@ fn transition(
 ) -> Option<RecordedDocumentTransition> {
     if before.frame != current.frame
         || before.loader == current.loader
-        || before.lease.is_some()
-        || current.lease.is_some()
+        || before.lease.is_some() != current.lease.is_some()
+        || before.owner_scope != current.owner_scope
     {
         return None;
     }
@@ -232,6 +233,7 @@ mod tests {
             frame: "root".into(),
             loader: "first-loader".into(),
             lease: None,
+            owner_scope: None,
         };
         let after = RecordedDocument {
             url: "https://work.invalid/next?job=17#questions".into(),
@@ -306,7 +308,11 @@ mod tests {
             url: before.url.clone(),
             ..after.clone()
         };
-        for unadmitted in [new_scope, same_loader, reloaded] {
+        let new_owner = RecordedDocument {
+            owner_scope: Some("new owner".into()),
+            ..after.clone()
+        };
+        for unadmitted in [new_scope, same_loader, reloaded, new_owner] {
             assert!(transition(&before, &unadmitted, &checkpoint, &complete, &events).is_none());
         }
         let mut redirect = receipt("https://work.invalid/route", "next-request");

@@ -351,9 +351,13 @@ attachments and cases with incomplete navigation evidence stay in review.
 [Attachment qualification](docs/g1/REHEARSAL_ATTACHMENT_TRANSITIONS_2026-11-20.md).
 
 Saved navigation can verify recorded redirects within the same top-level
-origin. Redirects with missing evidence, paths through other origins and
-replacement of an embedded document still require review.
+origin. Redirects with missing evidence and paths through other origins
+still require review.
 [Redirect qualification](docs/g1/RECORDED_REDIRECTS_2026-11-20.md).
+
+Saved embedded forms can advance to archived documents within the same
+verified frame. A changed owner, surrounding frame census or origin requires
+review. [Embedded document qualification](docs/g1/RECORDED_EMBEDDED_DOCUMENTS_2026-11-20.md).
 
 Last updated: 2026-09-25. Honesty rules from AGENTS.md apply: absence from this list is not a claim of absence of problems.
 
