@@ -124,9 +124,11 @@ the observed terminal state. Use the same field rows as earlier schemas and a
 
 The observed controls must match each section's declared inventory, label,
 type and requiredness. Native progression links must establish the declared
-order. Performed entries must belong to the native view that witnessed their
-control. The terminal page requires its hashed image and the expected URL
-identity. A final review must have complete native rows, matching values,
+order. A section advance across documents also needs an archived response
+receipt that binds both observed document identities. Performed entries
+must belong to the native view that witnessed their control. The terminal
+page requires its hashed image and the expected URL identity. A final
+review must have complete native rows, matching values,
 matched visual evidence, properly scoped attachment readback, and fresh native
 revalidation. The grader also checks the bytes of saved detail images. An
 earlier correct fill receives field credit even when a later value changes.

@@ -277,6 +277,29 @@ function harness(api, onFinished) {
   assert.equal(find(review,node => node.textContent==='No fields were tested in this view.'),undefined);
   await button(review,'View image').listeners.click();
   assert(find(review,node => node.tag==='img'));
+  const manualStep = {
+    kind:'page', section:2, scope_view:1, fields:[{label:'Password',kind:'text',required:true}],
+    field_count:1, image:'0004.png', sha256:digest,
+    independent_entry:{blocked:true,barriers:['Sign-in required']},
+  };
+  const handoff = harness(async () => {}).preview({
+    views:[{...preview.views[0],section:1,scope_view:1},manualStep],
+    rehearsal:{scope:'fictional_saved_form',halted:true,
+      fields:[{view:1,label:'Email',kind:'text',status:'visually_matched',native_verified:true}],
+      sections:[{view:1,status:'advanced',to:2,control:'Continue'},
+                {view:2,status:'stopped',reason:'page_needs_review'}]},
+  },{});
+  assert(find(handoff,node => node.textContent==='Email · Text and image match'));
+  button(handoff,'Open manual review').listeners.click();
+  const handoffSelect = find(handoff,node => node.tag==='select');
+  assert.equal(handoffSelect.value,'1');
+  assert.equal(handoffSelect.focused,true);
+  assert(find(handoff,node => node.textContent==='Sign-in required'));
+  assert(find(handoff,node => node.textContent==='Entry stopped before filling fields in this view.'));
+  assert.equal(find(handoff,node => node.textContent==='No fields were tested in this view.'),undefined);
+  handoffSelect.value='0';
+  handoffSelect.listeners.change();
+  assert(find(handoff,node => node.textContent==='Email · Text and image match'));
   const summaryRecord = {scope:'offline_saved_summary',status:'pending_manual_review',
     expected_count:2,matched_count:1,
     comparisons:[{key:{sections:['Contact'],label:'Email'},status:'native_value_differs'}]};

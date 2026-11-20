@@ -443,6 +443,39 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         view['independent_entry']['barriers'] = ['Unrelated wall']
         self.assertFalse(corpus.case_passed(self.score()))
 
+    def test_manual_handoff_keeps_verified_entry_and_requires_archived_transition(self):
+        self.fields.pop()
+        self.views.pop()
+        view = self.views[1]
+        view['document_url_sha256'] = self.review
+        view['independent_entry'] = {'barrier_count': 1, 'barriers': ['Sign-in required'], 'blocked': True}
+        gate = self.case['expected_fields'][1]
+        view['fields'][0].update(label='Password', kind='text')
+        gate.update(label='Password', kind='text', answerability='unknown', expected=None)
+        self.case['workflow']['terminal'] = {
+            'kind': 'manual_review', 'reason': 'page_needs_review',
+            'document_url_sha256': self.review, 'barriers': ['Sign-in required'],
+        }
+        advance = {'status': 'advanced', 'view': 1, 'to': 2}
+        self.preview['rehearsal']['sections'] = [advance, {
+            'status': 'stopped', 'view': 2, 'reason': 'page_needs_review',
+        }]
+        result = self.score()
+        self.assertTrue(result['field_gate_passed'])
+        self.assertFalse(corpus.case_passed(result))
+        self.assertIn('Archived document transition does not bind the observed sections', result['journey']['issues'])
+        advance['document_transition'] = {
+            'from_url_sha256': self.current, 'url_sha256': self.review,
+            'archive_body_sha256': 'a' * 64, 'http_status': 200,
+            'frame': 'root', 'loader': 'next', 'network_request': 'next-request',
+        }
+        result = self.score()
+        self.assertEqual(result['workflow_completion'], 'verified_declared_manual_review')
+        self.assertEqual(result['fields']['verified_answerable'], 1)
+        self.assertEqual(result['fields']['unknown_entered'], 0)
+        advance['document_transition']['url_sha256'] = 'd' * 64
+        self.assertFalse(corpus.case_passed(self.score()))
+
     def test_truth_rejects_duplicate_rows_and_incomplete_sections(self):
         rows = self.case['workflow']['terminal']['rows']
         rows[1]['key'] = rows[0]['key']

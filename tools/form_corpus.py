@@ -588,6 +588,19 @@ def observe_journey_views(workflow, fields, rehearsal, views, root):
                 or source.get('scope_view') != scope or landed.get('scope_view') != scope
                 or source.get('section') != ordinal or landed.get('section') != next_ordinal):
             raise ValueError('Native transitions do not prove the declared section order')
+        previous_document = source.get('document_url_sha256')
+        next_document = landed.get('document_url_sha256')
+        if previous_document != next_document:
+            receipt = step.get('document_transition')
+            if (status != 'advanced' or not isinstance(receipt, dict)
+                    or not all(isinstance(digest, str) and SHA.fullmatch(digest)
+                               for digest in (previous_document, next_document, receipt.get('archive_body_sha256')))
+                    or receipt.get('from_url_sha256') != previous_document or receipt.get('url_sha256') != next_document
+                    or type(receipt.get('http_status')) is not int or not 200 <= receipt['http_status'] <= 299
+                    or not all(isinstance(receipt.get(key), str) and 0 < len(receipt[key]) <= 512
+                               and not any(ord(char) < 32 for char in receipt[key])
+                               for key in ('frame', 'loader', 'network_request'))):
+                raise ValueError('Archived document transition does not bind the observed sections')
         ordinal, previous_view = next_ordinal, step['view']
     if ordinal != section or stop['view'] <= previous_view:
         raise ValueError('Missing native section progression')

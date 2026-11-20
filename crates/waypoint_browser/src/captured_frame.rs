@@ -79,6 +79,8 @@ impl RecordedFieldKind {
 
 #[cfg(windows)]
 pub enum RecordedSectionOutcome {
+    /// A witnessed section or document transition. The destination can require
+    /// manual review, so the next round must inspect its own entry barriers.
     Advanced {
         label: String,
         form: LiveForm,
@@ -1034,7 +1036,10 @@ impl CdpDriver {
                     return Ok(Stopped(DocumentChanged));
                 }
             }
-            if !after.walls.is_empty() {
+            let manual_handoff = document_transition.is_some()
+                && intent == RecordedSectionIntent::Advance
+                && after.independent_field_entry_blocked();
+            if !after.walls.is_empty() && !manual_handoff {
                 observation = Some((after, PageNeedsReview));
                 break;
             }
@@ -1042,7 +1047,7 @@ impl CdpDriver {
             let new_section = !fields.is_empty()
                 && (document_transition.is_some()
                     || (!fields.is_subset(&before_fields) && !seen.contains(&fields)));
-            if new_section {
+            if new_section || manual_handoff {
                 if intent == RecordedSectionIntent::Review {
                     observation = Some((after, UnexpectedTransition));
                     break;

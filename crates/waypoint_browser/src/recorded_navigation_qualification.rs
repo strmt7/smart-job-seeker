@@ -40,6 +40,139 @@ impl RecordedSectionReviewer for Reviewer {
 }
 
 #[test]
+#[ignore = "explicit fictional two-page archive and isolated headless engine"]
+fn archived_account_gate_is_a_distinct_manual_section() {
+    use waypoint_applications::driver::BrowserDriver;
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    let (mut driver, ready) = CdpDriver::launch_rehearsal(&python, config).unwrap();
+    assert!(ready.appcontainer && ready.capabilities == 0);
+    assert_eq!(
+        ready.entry_url,
+        "https://frostbridge-collections.invalid/apply/interest.html"
+    );
+    let observed = (|| -> Result<Value, DriverError> {
+        let form = driver.open(&ready.entry_url)?;
+        let email = form
+            .schema
+            .fields
+            .iter()
+            .find(|field| field.selector == "#email")
+            .ok_or_else(|| DriverError("Fixture contact control missing".into()))?;
+        let entry = driver.rehearse_recorded_field_reviewed(
+            &form,
+            &email.selector,
+            "avery@example.invalid",
+            &[],
+            |target| {
+                assert_eq!(target.label(), email.label);
+                assert_eq!(target.kind(), "text");
+                Ok(())
+            },
+        )?;
+        driver.verify_recorded_field(&entry)?;
+        let mut reviewer = Reviewer {
+            label: "Continue",
+            intent: RecordedSectionIntent::Advance,
+            inventory: Vec::new(),
+            visual_checks: 0,
+        };
+        let next =
+            driver.advance_recorded_section_planned(&form, &[], &[&entry], true, &mut reviewer)?;
+        let (outcome, account, image, proof) = match next {
+            RecordedSectionOutcome::Advanced {
+                form,
+                document_transition,
+                ..
+            } => (
+                "advanced",
+                form,
+                driver.screenshot_base64()?,
+                document_transition,
+            ),
+            RecordedSectionOutcome::ReviewRequired {
+                reason: RecordedSectionStop::PageNeedsReview,
+                form,
+                image,
+                document_transition,
+                ..
+            } => (
+                "review_of_previous_section",
+                form,
+                image,
+                document_transition,
+            ),
+            _ => return Err(DriverError("The account handoff was unavailable".into())),
+        };
+        let controls = account
+            .schema
+            .fields
+            .iter()
+            .map(|field| driver.recorded_control_identity(&account, &field.selector))
+            .collect::<Result<Vec<_>, _>>()?;
+        let unchanged = driver.inspect_current()? == account;
+        let replay = driver.rehearsal_replay_report()?;
+        let response = driver.cdp.call("Runtime.evaluate", json!({
+            "expression":"Array.from(document.querySelectorAll('input')).every(input => input.value === '')",
+            "returnByValue":true
+        })).map_err(derr)?;
+        crate::rehearsal_capture::write_new(
+            &folder,
+            "account-review.base64.private.txt",
+            image.as_bytes(),
+        )
+        .map_err(DriverError)?;
+        Ok(
+            json!({"outcome":outcome,"url":driver.current_url()?,"source_entry":entry.observed_value(),
+            "document_transition":proof,"barriers":account.independent_field_barriers(),
+            "blocked":account.independent_field_entry_blocked(),"controls":controls,"current_unchanged":unchanged,
+            "manual_inputs_empty":response.pointer("/result/value"),"navigation_checks":reviewer.visual_checks,
+            "blocked_requests":replay["blocked"],"cached_non_read_replies":replay["cached_non_read_replies"],
+            "unreplayed_transports":replay["unreplayed_transports"]}),
+        )
+    })();
+    let closed = driver.execute(&BrowserCommand::Close).is_ok();
+    crate::rehearsal_capture::write_new(
+        &folder,
+        "manual-handoff.native.private.json",
+        &serde_json::to_vec_pretty(
+            &json!({"closed":closed,"observed":observed.as_ref().map_err(ToString::to_string)}),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(closed);
+    let observed = observed.unwrap();
+    assert_eq!(observed["outcome"], "advanced");
+    assert_eq!(
+        observed["url"],
+        "https://frostbridge-collections.invalid/apply/account.html"
+    );
+    assert_eq!(observed["source_entry"], "avery@example.invalid");
+    assert_eq!(observed["blocked"], true);
+    assert_eq!(
+        observed["barriers"],
+        json!(["login required (page asks for a password)"])
+    );
+    assert_eq!(observed["controls"].as_array().unwrap().len(), 2);
+    assert!(observed["controls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|field| field["logical"]["document_url"] == observed["url"]));
+    assert!(observed["document_transition"]["archive_body_sha256"].is_string());
+    assert_eq!(observed["current_unchanged"], true);
+    assert_eq!(observed["manual_inputs_empty"], true);
+    assert_eq!(observed["navigation_checks"], 1);
+    for key in [
+        "blocked_requests",
+        "cached_non_read_replies",
+        "unreplayed_transports",
+    ] {
+        assert_eq!(observed[key], 0, "{key}");
+    }
+}
+
+#[test]
 #[ignore = "explicit contained engine; custom choice, fresh conditional form and scoped employment"]
 fn planned_navigation_reaches_review_after_a_custom_choice_and_conditional_field() {
     qualify_conditional_career(

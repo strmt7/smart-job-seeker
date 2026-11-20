@@ -435,7 +435,8 @@ fn record_scope(
         if rehearsal.stop_at_deadline(view) {
             return Ok(());
         }
-        if form.independent_field_entry_blocked() || form.schema.fields.is_empty() {
+        let blocked = form.independent_field_entry_blocked();
+        if blocked || form.schema.fields.is_empty() {
             if let Some(next) =
                 rehearsal.resolve_dialog(driver, evidence, view, &form, &mut section_dialogs)
             {
@@ -443,7 +444,7 @@ fn record_scope(
                 form = next;
                 continue;
             }
-            if form.schema.fields.is_empty() {
+            if !blocked {
                 return Ok(());
             }
             rehearsal.halted = true;

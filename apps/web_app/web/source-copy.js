@@ -211,6 +211,16 @@
         details.append(el('p', accepted ? 'A second image check was used.' : 'The image checks need review.', 'footnote'));
       }
     }
+    function savedViewButton(label, index) {
+      const button = el('button', label, 'button-secondary');
+      button.type = 'button';
+      button.addEventListener('click', () => {
+        select.value = String(index);
+        describeSelection();
+        select.focus();
+      });
+      return button;
+    }
     function describeSelection() {
       ++revision;
       const view = captures[Number(select.value)];
@@ -386,7 +396,7 @@
           if (unresolved) details.append(el('p', `${unresolved} upload control${unresolved === 1 ? ' needs' : 's need'} a document choice.`, 'review-label'));
         }
         const checks = Array.isArray(rehearsal.fields) ? rehearsal.fields.filter(field => field?.view === viewNumber) : [];
-        if (!checks.length && !reviewOnly) details.append(el('p', 'No fields were tested in this view.', 'footnote'));
+        if (!checks.length && !reviewOnly && view.independent_entry?.blocked !== true) details.append(el('p', 'No fields were tested in this view.', 'footnote'));
         for (const check of checks) {
           const stateLabel = check.kind === 'file' ? 'Attachment' : ['select', 'radio'].includes(check.kind) ? 'Selection' : 'Text';
           const states = {
@@ -444,8 +454,15 @@
         }
         const transition = Array.isArray(rehearsal.sections) ? rehearsal.sections.findLast(item => item?.view === viewNumber) : null;
         if (transition?.status === 'advanced' && typeof transition.control === 'string') {
-          const target = captures[(count(transition.to) || 0) - 1];
-          if (supportedView(target) && target.section) details.append(el('p', `${transition.control} opened section ${target.section} in the saved copy.`, 'footnote'));
+          const index = (count(transition.to) || 0) - 1;
+          const target = captures[index];
+          if (supportedView(target) && target.section) {
+            if (target.independent_entry?.blocked === true) {
+              details.append(savedViewButton('Open manual review', index));
+            } else {
+              details.append(el('p', `${transition.control} opened section ${target.section} in the saved copy.`, 'footnote'));
+            }
+          }
         } else if (transition?.status === 'stopped') {
           const reasons = {
             no_forward_control: 'No further section control was found.',
@@ -472,14 +489,7 @@
           const reviewIndex = count(transition.review_view) - 1;
           const observed = captures[reviewIndex];
           if (supportedView(observed) && observed.review_observation === true && observed.observed_after_view === viewNumber) {
-            const review = el('button', 'Open review view', 'button-secondary');
-            review.type = 'button';
-            review.addEventListener('click', () => {
-              select.value = String(reviewIndex);
-              describeSelection();
-              select.focus();
-            });
-            details.append(review);
+            details.append(savedViewButton('Open review view', reviewIndex));
           }
         }
       }
