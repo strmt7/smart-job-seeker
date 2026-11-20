@@ -1,6 +1,12 @@
 //! Read-only native proof for a same-document conditional field transition.
 use super::*;
-use waypoint_applications::form_mapping::FormFieldType;
+use waypoint_applications::form_mapping::{FormField, FormFieldType};
+
+#[derive(Default)]
+pub(super) struct RecordedChoiceState<'a> {
+    empty_optional_text: HashSet<&'a str>,
+    empty_selects: HashMap<&'a str, u64>,
+}
 
 impl CdpDriver {
     pub(super) fn recorded_field_backend(&mut self, selector: &str) -> Result<u64, DriverError> {
@@ -22,34 +28,102 @@ impl CdpDriver {
             .ok_or_else(|| DriverError("The control's native identity is unavailable".into()))
     }
 
-    pub(super) fn recorded_empty_optional_fields<'a>(
+    pub(super) fn recorded_choice_state<'a>(
         &mut self,
         form: &'a LiveForm,
-    ) -> HashSet<&'a str> {
-        form.schema
-            .fields
-            .iter()
-            .filter(|field| {
-                !field.required
-                    && !field.sensitive
-                    && matches!(
-                        field.field_type,
-                        FormFieldType::Text | FormFieldType::Email | FormFieldType::TextArea
-                    )
+        changing: &str,
+    ) -> RecordedChoiceState<'a> {
+        let mut state = RecordedChoiceState::default();
+        for field in &form.schema.fields {
+            let selector = field.selector.as_str();
+            if field.sensitive || selector == changing {
+                continue;
+            }
+            match field.field_type {
+                FormFieldType::Select { .. } => {
+                    if let Ok(backend) = self.recorded_empty_select(selector) {
+                        state.empty_selects.insert(selector, backend);
+                    }
+                }
+                FormFieldType::Text | FormFieldType::Email | FormFieldType::TextArea
+                    if !field.required
+                        && self
+                            .native_text_snapshot(selector)
+                            .is_ok_and(|value| value.value.is_empty()) =>
+                {
+                    state.empty_optional_text.insert(selector);
+                }
+                _ => {}
+            }
+        }
+        state
+    }
+
+    fn recorded_empty_select(&mut self, selector: &str) -> Result<u64, DriverError> {
+        let backend = self.recorded_field_backend(selector)?;
+        let resolved = self
+            .cdp
+            .call("DOM.resolveNode", json!({"backendNodeId": backend}))
+            .map_err(derr)?;
+        let object = resolved
+            .pointer("/object/objectId")
+            .and_then(Value::as_str)
+            .ok_or_else(|| DriverError("Choice state is unavailable".into()))?;
+        let result = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":r#"function() {
+            if (!(this instanceof HTMLSelectElement) || !this.isConnected || this.multiple ||
+                this.matches(':disabled') || !this.getClientRects().length ||
+                getComputedStyle(this).visibility !== 'visible' ||
+                this.closest('[inert],[aria-disabled="true" i],[aria-readonly="true" i],[aria-hidden="true" i]')) return false;
+            return this.selectedIndex === -1 || (this.required && this.validity.valueMissing);
+        }"#,"returnByValue":true}));
+        let released = self
+            .cdp
+            .call("Runtime.releaseObject", json!({"objectId":object}));
+        let result = result.map_err(derr)?;
+        released.map_err(derr)?;
+        if result.get("exceptionDetails").is_some()
+            || result.pointer("/result/value").and_then(Value::as_bool) != Some(true)
+        {
+            return Err(DriverError(
+                "Choice has a value or cannot be inspected".into(),
+            ));
+        }
+        Ok(backend)
+    }
+
+    pub(super) fn recorded_conditional_form(
+        &mut self,
+        before: &LiveForm,
+        after: &LiveForm,
+        choice: &RecordedChoiceState<'_>,
+    ) -> bool {
+        conditional_recorded_form(before, after, &choice.empty_optional_text, |selector| {
+            choice.empty_selects.get(selector).is_some_and(|backend| {
+                self.recorded_empty_select(selector).ok().as_ref() == Some(backend)
             })
-            .filter(|field| {
-                self.native_text_snapshot(&field.selector)
-                    .is_ok_and(|snapshot| snapshot.value.is_empty())
-            })
-            .map(|field| field.selector.as_str())
-            .collect()
+        })
     }
 }
 
-pub(super) fn conditional_recorded_form(
+fn option_refresh(before: &FormField, after: &FormField) -> bool {
+    if before.sensitive
+        || !matches!(before.field_type, FormFieldType::Select { .. })
+        || !matches!(after.field_type, FormFieldType::Select { .. })
+        || before.field_type == after.field_type
+    {
+        return false;
+    }
+    FormField {
+        field_type: after.field_type.clone(),
+        ..before.clone()
+    } == *after
+}
+
+fn conditional_recorded_form(
     before: &LiveForm,
     after: &LiveForm,
     empty_optional: &HashSet<&str>,
+    mut same_empty_select: impl FnMut(&str) -> bool,
 ) -> bool {
     use std::collections::BTreeMap;
     if !before.shares_inspected_native_scope(after)
@@ -72,21 +146,27 @@ pub(super) fn conditional_recorded_form(
         .iter()
         .map(|field| (field.selector.as_str(), field))
         .collect();
-    first.len() == before.schema.fields.len()
-        && next.len() == after.schema.fields.len()
-        && next.keys().any(|selector| !first.contains_key(selector))
-        && first
-            .iter()
-            .all(|(selector, field)| match next.get(selector) {
-                Some(current) => current == field,
-                None => empty_optional.contains(selector) && !field.required && !field.sensitive,
-            })
+    if first.len() != before.schema.fields.len() || next.len() != after.schema.fields.len() {
+        return false;
+    }
+    let mut progressed = next.keys().any(|selector| !first.contains_key(selector));
+    for (selector, field) in first {
+        match next.get(selector) {
+            Some(current) if *current == field => (),
+            Some(current) if option_refresh(field, current) && same_empty_select(selector) => {
+                progressed = true;
+            }
+            None if empty_optional.contains(selector) && !field.required && !field.sensitive => (),
+            _ => return false,
+        }
+    }
+    progressed
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use waypoint_applications::form_mapping::{FormField, FormSchema};
+    use waypoint_applications::form_mapping::FormSchema;
 
     fn field(selector: &str) -> FormField {
         serde_json::from_value(json!({"selector":selector,"label":"Profile name",
@@ -107,7 +187,7 @@ mod tests {
         )
     }
     fn additive_recorded_form(before: &LiveForm, after: &LiveForm) -> bool {
-        conditional_recorded_form(before, after, &HashSet::new())
+        conditional_recorded_form(before, after, &HashSet::new(), |_| false)
     }
 
     #[test]
@@ -120,14 +200,25 @@ mod tests {
         let before = inspected(vec![required.clone(), optional.clone()], Some("scope"));
         let replacement = inspected(vec![required.clone(), field("#city")], Some("scope"));
         let empty = HashSet::from(["#routing"]);
-        assert!(conditional_recorded_form(&before, &replacement, &empty));
+        assert!(conditional_recorded_form(
+            &before,
+            &replacement,
+            &empty,
+            |_| false
+        ));
         assert!(!conditional_recorded_form(
             &before,
             &replacement,
-            &HashSet::new()
+            &HashSet::new(),
+            |_| false,
         ));
         let removal = inspected(vec![required.clone()], Some("scope"));
-        assert!(!conditional_recorded_form(&before, &removal, &empty));
+        assert!(!conditional_recorded_form(
+            &before,
+            &removal,
+            &empty,
+            |_| false
+        ));
         let renamed = inspected(
             vec![
                 required,
@@ -138,7 +229,61 @@ mod tests {
             ],
             Some("scope"),
         );
-        assert!(!conditional_recorded_form(&before, &renamed, &empty));
+        assert!(!conditional_recorded_form(
+            &before,
+            &renamed,
+            &empty,
+            |_| false
+        ));
+    }
+
+    #[test]
+    fn only_option_changes_with_a_verified_empty_native_select_can_continue() {
+        let parent = field("#country");
+        let dependent = FormField {
+            label: "City".into(),
+            field_type: FormFieldType::Select {
+                options: vec!["Old City".into()],
+            },
+            ..field("#city")
+        };
+        let before = inspected(vec![parent.clone(), dependent.clone()], Some("scope"));
+        let refreshed = FormField {
+            field_type: FormFieldType::Select {
+                options: vec!["New City".into()],
+            },
+            ..dependent
+        };
+        let proof = |selector: &str| selector == "#city";
+        let after = inspected(vec![parent.clone(), refreshed.clone()], Some("scope"));
+        assert!(conditional_recorded_form(
+            &before,
+            &after,
+            &HashSet::new(),
+            proof
+        ));
+        assert!(!conditional_recorded_form(
+            &before,
+            &after,
+            &HashSet::new(),
+            |_| false
+        ));
+        let relabelled = inspected(
+            vec![
+                parent,
+                FormField {
+                    label: "Citizenship".into(),
+                    ..refreshed
+                },
+            ],
+            Some("scope"),
+        );
+        assert!(!conditional_recorded_form(
+            &before,
+            &relabelled,
+            &HashSet::new(),
+            proof
+        ));
     }
     #[test]
     fn additions_preserve_all_existing_descriptors_and_current_scope() {

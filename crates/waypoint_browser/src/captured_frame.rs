@@ -1486,7 +1486,7 @@ impl CdpDriver {
         }
         #[cfg(windows)]
         self.verify_recorded_transport_activity(Some(transport_before))?;
-        let mut empty_optional = HashSet::new();
+        let mut choice_state = crate::conditional_field::RecordedChoiceState::default();
         match kind {
             RecordedFieldKind::Text | RecordedFieldKind::Number => {
                 self.ensure_text_replaceable(selector, value)?;
@@ -1505,8 +1505,8 @@ impl CdpDriver {
                 }
             }
             RecordedFieldKind::Select | RecordedFieldKind::Radio => {
-                let empty_before_choice = if progressive {
-                    let observed = self.recorded_empty_optional_fields(form);
+                let before_choice = if progressive {
+                    let observed = self.recorded_choice_state(form, selector);
                     if Some(self.recorded_field_backend(selector)?) != backend {
                         return Err(review());
                     }
@@ -1515,7 +1515,7 @@ impl CdpDriver {
                     self.verify_recorded_transport_activity(Some(transport_before))?;
                     observed
                 } else {
-                    HashSet::new()
+                    Default::default()
                 };
                 let custom_radio = if matches!(kind, RecordedFieldKind::Radio) {
                     self.recorded_custom_radio(selector, value, false)?
@@ -1548,7 +1548,7 @@ impl CdpDriver {
                         self.ensure_choice_replaceable(&command)?;
                         self.execute(&command)?;
                     }
-                    empty_optional = empty_before_choice;
+                    choice_state = before_choice;
                 }
             }
             RecordedFieldKind::File => {
@@ -1599,13 +1599,7 @@ impl CdpDriver {
                     "The saved document changed during field entry".into(),
                 ));
             }
-            if current != *form
-                && !crate::conditional_field::conditional_recorded_form(
-                    form,
-                    &current,
-                    &empty_optional,
-                )
-            {
+            if current != *form && !self.recorded_conditional_form(form, &current, &choice_state) {
                 return Err(DriverError(format!(
                     "The saved form changed during entry and the conditional transition could not be verified (fields: {} to {}, schema changed: {}, review notes changed: {}, same native scope: {}).",
                     form.schema.fields.len(), current.schema.fields.len(), current.schema != form.schema,

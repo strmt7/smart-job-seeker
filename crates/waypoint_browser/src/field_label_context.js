@@ -2,11 +2,11 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
     // Fixed read-only geometry query. No field values, expected labels, model
     // instructions, scrolling, focus or page mutation enter this operation.
     if (!this.isConnected || typeof tightFileLabels !== 'boolean' || typeof projectInline !== 'boolean') return null;
-    // Only the fixed native file-detail caller opts into text-range label
-    // geometry. Existing text/select crops keep their original element bounds.
+    // The native file-detail caller starts with rendered text ranges. Other
+    // controls keep the element crop when it fits the detail budget.
     if (tightFileLabels && (this.localName !== 'input' || this.type !== 'file')) return null;
     const control = this.getBoundingClientRect();
-    const root = this.getRootNode(), labels = new Set(), regions = [{element:this, rect:control}];
+    const root = this.getRootNode(), labels = new Set(), controlRegion = {element:this, rect:control};
     const references = element => {
         const raw = element.getAttribute('aria-labelledby');
         if (raw === null) return true;
@@ -36,7 +36,8 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
         ancestor = ancestor.parentElement;
     }
     if (ancestor || labels.size > 24) return null;
-    if (tightFileLabels) {
+    const textRegions = () => {
+        const regions = [controlRegion];
         let nodes = 0, rects = 0, characters = 0;
         for (const label of labels) {
             const walker = document.createTreeWalker(label, NodeFilter.SHOW_ALL);
@@ -64,28 +65,40 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
             } while ((node = walker.nextNode()));
             if (!found) return null;
         }
-    } else {
-        regions.push(...labels);
-    }
-    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-    for (const region of regions) {
-        const element = region.element || region;
-        const rect = region.rect || element.getBoundingClientRect();
-        if (!(rect.width > 0 && rect.height > 0)) return null;
-        let parent = element, depth = 0;
-        while (parent && depth++ < 128) {
-            const style = getComputedStyle(parent), bounds = parent.getBoundingClientRect();
-            if (style.display === 'none' || style.visibility !== 'visible' || Number(style.opacity) === 0) return null;
-            if (tightFileLabels && (style.clipPath !== 'none' || style.clip !== 'auto' || style.contentVisibility === 'hidden')) return null;
-            if (/^(hidden|clip|scroll|auto)$/.test(style.overflowX) && (rect.left < bounds.left || rect.right > bounds.right)) return null;
-            if (/^(hidden|clip|scroll|auto)$/.test(style.overflowY) && (rect.top < bounds.top || rect.bottom > bounds.bottom)) return null;
-            parent = parent.parentElement;
+        return regions;
+    };
+    const measure = (regions, paintedText) => {
+        if (!regions) return null;
+        let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+        for (const region of regions) {
+            const element = region.element || region;
+            const rect = region.rect || element.getBoundingClientRect();
+            if (!(rect.width > 0 && rect.height > 0)) return null;
+            let parent = element, depth = 0;
+            while (parent && depth++ < 128) {
+                const style = getComputedStyle(parent), bounds = parent.getBoundingClientRect();
+                if (style.display === 'none' || style.visibility !== 'visible' || Number(style.opacity) === 0) return null;
+                if (paintedText && (style.clipPath !== 'none' || style.clip !== 'auto' || style.contentVisibility === 'hidden')) return null;
+                if (/^(hidden|clip|scroll|auto)$/.test(style.overflowX) && (rect.left < bounds.left || rect.right > bounds.right)) return null;
+                if (/^(hidden|clip|scroll|auto)$/.test(style.overflowY) && (rect.top < bounds.top || rect.bottom > bounds.bottom)) return null;
+                parent = parent.parentElement;
+            }
+            if (parent) return null;
+            left = Math.min(left, rect.left); top = Math.min(top, rect.top);
+            right = Math.max(right, rect.right); bottom = Math.max(bottom, rect.bottom);
         }
-        if (parent) return null;
-        left = Math.min(left, rect.left); top = Math.min(top, rect.top);
-        right = Math.max(right, rect.right); bottom = Math.max(bottom, rect.bottom);
+        return {left, top, right, bottom};
+    };
+    const fits = box => box && box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight
+        && box.right - box.left <= 704 && box.bottom - box.top <= 384;
+    let capture = tightFileLabels ? measure(textRegions(), true) : measure([controlRegion, ...labels], false);
+    if (!tightFileLabels && capture && !fits(capture)) {
+        // A block label can be much wider than its visible text. Keep the
+        // control and every associated text fragment inside the same limit.
+        capture = measure(textRegions(), true);
     }
-    if (left < 0 || top < 0 || right > innerWidth || bottom > innerHeight || right-left > 704 || bottom-top > 384) return null;
+    if (!fits(capture)) return null;
+    let {left, top, right, bottom} = capture;
     left = Math.max(0, left-8); top = Math.max(0, top-8);
     right = Math.min(innerWidth, right+8); bottom = Math.min(innerHeight, bottom+8);
     // Relative bounds survive the translation into each parent viewport and

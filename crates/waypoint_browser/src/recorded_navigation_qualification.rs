@@ -44,7 +44,7 @@ fn planned_navigation_reaches_review_after_a_custom_choice_and_conditional_field
     qualify_conditional_career(
         "https://fictional.invalid/conditional-career",
         include_str!("../tests/fixtures/form-conditional-career.html"),
-        None,
+        ConditionalCareerChange::Added,
     );
 }
 
@@ -54,11 +54,28 @@ fn planned_navigation_replaces_an_empty_optional_address_field() {
     qualify_conditional_career(
         "https://fictional.invalid/conditional-address",
         include_str!("../tests/fixtures/form-conditional-address.html"),
-        Some("#routing"),
+        ConditionalCareerChange::ReplacedOptional,
     );
 }
 
-fn qualify_conditional_career(url: &str, html: &str, replaced_selector: Option<&str>) {
+#[test]
+#[ignore = "explicit contained engine; refresh a dependent native choice and reach final review"]
+fn planned_navigation_replans_on_dependent_city_options() {
+    qualify_conditional_career(
+        "https://fictional.invalid/dependent-city",
+        include_str!("../tests/fixtures/form-dependent-city.html"),
+        ConditionalCareerChange::RefreshedOptions,
+    );
+}
+
+#[derive(Clone, Copy)]
+enum ConditionalCareerChange {
+    Added,
+    ReplacedOptional,
+    RefreshedOptions,
+}
+
+fn qualify_conditional_career(url: &str, html: &str, change: ConditionalCareerChange) {
     let (mut config, folder, python) =
         crate::capture_session::qualification::qualification_config();
     let wire = format!(
@@ -105,14 +122,24 @@ fn qualify_conditional_career(url: &str, html: &str, replaced_selector: Option<&
                     }
             })
             .ok_or_else(|| DriverError("The saved country choice was not admitted".into()))?;
-        if let Some(selector) = replaced_selector {
-            assert!(before
-                .schema
-                .fields
-                .iter()
-                .any(|field| field.selector == selector && !field.required));
-            assert!(driver.native_text_snapshot(selector)?.value.is_empty());
-        }
+        let prior_city_backend = match change {
+            ConditionalCareerChange::Added => None,
+            ConditionalCareerChange::ReplacedOptional => {
+                assert!(before
+                    .schema
+                    .fields
+                    .iter()
+                    .any(|field| field.selector == "#routing" && !field.required));
+                assert!(driver.native_text_snapshot("#routing")?.value.is_empty());
+                None
+            }
+            ConditionalCareerChange::RefreshedOptions => {
+                assert!(before.schema.fields.iter().any(|field| field.selector == "#city" && field.required
+                    && matches!(&field.field_type, FormFieldType::Select { options }
+                        if options.iter().any(|label| label == "Harbor City") && !options.iter().any(|label| label == "Example City"))));
+                Some(driver.recorded_field_backend("#city")?)
+            }
+        };
         let country = driver.rehearse_recorded_field_progressive(
             &before,
             &country_field.selector,
@@ -125,30 +152,40 @@ fn qualify_conditional_career(url: &str, html: &str, replaced_selector: Option<&
             .ok_or_else(|| DriverError("No fresh conditional schema".into()))?;
         assert_eq!(
             current.schema.fields.len(),
-            before.schema.fields.len() + usize::from(replaced_selector.is_none())
+            before.schema.fields.len()
+                + usize::from(matches!(change, ConditionalCareerChange::Added))
         );
-        if let Some(selector) = replaced_selector {
-            assert!(driver.node_id(selector)?.is_none());
-            assert!(current
-                .schema
-                .fields
-                .iter()
-                .all(|field| field.selector != selector));
-            let mut old_plan_reviewed = false;
-            assert!(driver
-                .rehearse_recorded_field_progressive(
-                    &before,
-                    selector,
-                    "Discarded route",
-                    &[],
-                    |_| {
-                        old_plan_reviewed = true;
+        let retired_answer = match change {
+            ConditionalCareerChange::Added => None,
+            ConditionalCareerChange::ReplacedOptional => Some(("#routing", "Discarded route")),
+            ConditionalCareerChange::RefreshedOptions => Some(("#city", "Harbor City")),
+        };
+        if let Some((selector, answer)) = retired_answer {
+            for inspection in [&before, current] {
+                let mut retired_answer_reviewed = false;
+                assert!(driver
+                    .rehearse_recorded_field_progressive(inspection, selector, answer, &[], |_| {
+                        retired_answer_reviewed = true;
                         Ok(())
-                    }
-                )
-                .is_err());
-            assert!(!old_plan_reviewed);
+                    })
+                    .is_err());
+                assert!(!retired_answer_reviewed);
+            }
             observed["stale_route_plan_refused"] = json!(true);
+            if let Some(backend) = prior_city_backend {
+                assert_eq!(driver.recorded_field_backend(selector)?, backend);
+                assert!(current.schema.fields.iter().any(|field| field.selector == selector && field.required
+                    && matches!(&field.field_type, FormFieldType::Select { options }
+                        if options.iter().any(|label| label == "Example City") && !options.iter().any(|label| label == "Harbor City"))));
+                observed["dependent_select_retains_native_identity"] = json!(true);
+            } else {
+                assert!(driver.node_id(selector)?.is_none());
+                assert!(current
+                    .schema
+                    .fields
+                    .iter()
+                    .all(|field| field.selector != selector));
+            }
         } else {
             let mut conflicting_choice_reviewed = false;
             let conflicting_choice = driver.rehearse_recorded_field_progressive(

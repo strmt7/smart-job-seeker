@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en-US">
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Fictional operations application</title>
+<style>
+  body { font: 18px Arial, sans-serif; margin: 28px; color: #203042; background: #f5f8f7; }
+  main { max-width: 780px; padding: 28px; background: white; border: 1px solid #cddbd5; }
+  h1 { margin: 0 0 24px; }
+  .location { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  input, select, button { font: inherit; padding: 8px; }
+  input, select { width: min(100%, 310px); box-sizing: border-box; }
+  .portfolio, button, fieldset { margin-top: 22px; }
+  fieldset { border: 1px solid #9fb4a9; }
+  dt { font-weight: 600; }
+  dd { margin: 5px 0 14px; }
+</style>
+<main>
+  <h1>Contact location</h1>
+  <div class="location">
+    <div>
+      <label for="country">Country of residence</label>
+      <select id="country" required autocomplete="country-name">
+        <option value="">Select a country</option>
+        <option value="CA">Canada</option>
+        <option value="DE">Germany</option>
+      </select>
+    </div>
+    <div>
+      <label for="city">City</label>
+      <select id="city" required autocomplete="address-level2">
+        <option value="">Select a city</option>
+        <option value="harbor">Harbor City</option>
+      </select>
+    </div>
+  </div>
+  <div class="portfolio">
+    <label for="portfolio">Professional portfolio URL</label>
+    <input id="portfolio" type="url">
+  </div>
+  <button id="next" type="button">Continue to employment history</button>
+</main>
+<script>
+  const main = document.querySelector('main');
+  const country = document.querySelector('#country');
+  const city = document.querySelector('#city');
+  country.addEventListener('change', () => {
+    const cities = country.value === 'CA' ? [['Example City', 'example'], ['Sample City', 'sample']]
+      : country.value === 'DE' ? [['Hafenstadt', 'hafen']] : [['Harbor City', 'harbor']];
+    city.replaceChildren(new Option('Select a city', ''), ...cities.map(([label, value]) => new Option(label, value)));
+  });
+  document.querySelector('#next').addEventListener('click', () => {
+    if (!country.value || !city.value) return;
+    const residence = country.selectedOptions[0].label;
+    const locality = city.selectedOptions[0].label;
+    main.innerHTML = `<h1>Employment history</h1>
+      <fieldset><legend>Current employment</legend>
+        <label for="current">Starting month and year</label>
+        <input id="current" type="month" required>
+      </fieldset>
+      <fieldset><legend>Most recent completed employment</legend>
+        <label for="previous">Starting month and year</label>
+        <input id="previous" type="month" required>
+      </fieldset>
+      <button id="preview" type="button">Read the application preview</button>`;
+    document.querySelector('#preview').addEventListener('click', () => {
+      const format = new Intl.DateTimeFormat('en-US', {month: 'long', year: 'numeric', timeZone: 'UTC'});
+      const months = ['current', 'previous'].map(id => document.getElementById(id).valueAsDate);
+      if (months.some(value => !value)) return;
+      main.innerHTML = `<h1>Review your application</h1>
+        <dl><dt>Country of residence</dt><dd id="review-country"></dd><dt>City</dt><dd id="review-city"></dd></dl>
+        <section><h2>Current employment</h2><dl><dt>Starting month and year</dt><dd id="review-current"></dd></dl></section>
+        <section><h2>Most recent completed employment</h2><dl><dt>Starting month and year</dt><dd id="review-previous"></dd></dl></section>`;
+      document.querySelector('#review-country').textContent = residence;
+      document.querySelector('#review-city').textContent = locality;
+      document.querySelector('#review-current').textContent = format.format(months[0]);
+      document.querySelector('#review-previous').textContent = format.format(months[1]);
+    });
+  });
+</script>
+</html>

@@ -371,8 +371,13 @@ questions still require qualification.
 
 A saved choice can replace an independently observed empty optional text
 control and trigger a fresh plan. Populated or required field loss, edits to
-retained field descriptors and option-list changes still need review.
+retained field descriptors and ambiguous transitions still need review.
 [Conditional replacement](docs/g1/CONDITIONAL_FIELD_REPLACEMENT_2026-11-20.md).
+
+Saved single-choice dropdowns can refresh their options on the same native
+control while it is unfilled. A changed selection or replaced dropdown stops
+for review. Provider-driven option loading still needs broader qualification.
+[Dependent dropdown refresh](docs/g1/DEPENDENT_DROPDOWN_REFRESH_2026-11-20.md).
 
 Last updated: 2026-09-25. Honesty rules from AGENTS.md apply: absence from this list is not a claim of absence of problems.
 

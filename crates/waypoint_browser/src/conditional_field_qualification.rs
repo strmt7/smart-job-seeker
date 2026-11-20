@@ -7,6 +7,7 @@ fn native_label_detail_captures_complete_context_or_refuses() {
     let (template, folder, python) = crate::capture_session::qualification::qualification_config();
     let mut cases = Vec::new();
     for (name, css, allowed) in [
+        ("wide_label", "fieldset{width:820px}", true),
         ("complete", "", true),
         ("hidden", "label{display:none}", false),
         ("distant", "label{margin-left:800px}", false),
@@ -39,6 +40,14 @@ fn native_label_detail_captures_complete_context_or_refuses() {
         assert!(ready.appcontainer && ready.capabilities == 0);
         let result = (|| -> Result<Value, DriverError> {
             driver.open(entry)?;
+            if name == "wide_label" {
+                let native = driver.cdp.call("Runtime.evaluate", json!({"expression":"(()=>{const label=document.querySelector('label'),range=document.createRange();range.selectNodeContents(label);return {element:label.getBoundingClientRect().width,rendered:range.getBoundingClientRect().width};})()","returnByValue":true})).map_err(derr)?;
+                let measured = &native["result"]["value"];
+                if !matches!((measured["element"].as_f64(), measured["rendered"].as_f64()), (Some(element), Some(rendered)) if element > 704.0 && (150.0..400.0).contains(&rendered))
+                {
+                    return Err(DriverError("Wide label fixture did not exceed the element-box limit with visible compact text".into()));
+                }
+            }
             let clipping = if name == "clipped" {
                 let native = driver.cdp.call("Runtime.evaluate",json!({"expression":"(()=>{const l=document.querySelector('label').getBoundingClientRect(),g=document.querySelector('fieldset').getBoundingClientRect();return {label_right:l.right,group_right:g.right,group_width:g.width};})()","returnByValue":true})).map_err(derr)?;
                 let value = native["result"]["value"].clone();
@@ -65,7 +74,12 @@ fn native_label_detail_captures_complete_context_or_refuses() {
                     .ok_or_else(|| DriverError("Native context disappeared".into()))?
                     .bounds;
                 let (width, height) = (bounds[2] - bounds[0], bounds[5] - bounds[1]);
-                if !(600.0..=720.0).contains(&width) || !(100.0..=400.0).contains(&height) {
+                let width_range = if name == "wide_label" {
+                    150.0..=450.0
+                } else {
+                    600.0..=720.0
+                };
+                if !width_range.contains(&width) || !(100.0..=400.0).contains(&height) {
                     return Err(DriverError(
                         "Complete label/group context was not captured within budget".into(),
                     ));
@@ -122,7 +136,7 @@ fn native_label_detail_captures_complete_context_or_refuses() {
         &serde_json::to_vec_pretty(&cases).unwrap(),
     )
     .unwrap();
-    assert_eq!(cases.len(), 4);
+    assert_eq!(cases.len(), 5);
     assert!(cases
         .iter()
         .all(|case| case["closed"] == true && case["result"].get("Ok").is_some()));
@@ -142,6 +156,9 @@ fn conditional_native_append_and_scope_guards() {
         "replaced_target",
         "populated_branch",
         "required_branch",
+        "populated_dropdown",
+        "autoselected_dropdown",
+        "replaced_dropdown",
         "new_wall",
         "prior_changed",
         "reloaded",
@@ -158,6 +175,20 @@ fn conditional_native_append_and_scope_guards() {
             "required_branch" => "<label for=routing>Postal routing note</label><input id=routing required>",
             _ => "",
         };
+        let dependent = matches!(
+            name,
+            "populated_dropdown" | "autoselected_dropdown" | "replaced_dropdown"
+        );
+        let dependent_markup = if dependent {
+            let selected = if name == "populated_dropdown" {
+                " selected"
+            } else {
+                ""
+            };
+            format!("<label for=dependent>City</label><select id=dependent required><option value=''>Choose</option><option value=old{selected}>Old City</option></select>")
+        } else {
+            String::new()
+        };
         let appended = "<fieldset id=person><legend>Applicant details</legend><label for=full>Applicant full name</label><input id=full required></fieldset>";
         let extra = match name {
             "changed_target" => "document.querySelector('label[for=country]').textContent='Country of citizenship';",
@@ -169,9 +200,19 @@ fn conditional_native_append_and_scope_guards() {
             "non_read" => "fetch('https://fixture.invalid/blocked-write',{method:'POST',body:'fictional'}).catch(()=>{});",
             _ => "",
         };
-        let script = format!("document.getElementById('country').addEventListener('change',()=>{{if(!document.getElementById('full')){{document.getElementById('extra').innerHTML={};document.getElementById('full').addEventListener('input',()=>{{if(!document.getElementById('citizenship'))document.getElementById('extra').insertAdjacentHTML('beforeend',{});}},{{once:true}});}}{extra}}});",
-            serde_json::to_string(appended).unwrap(),serde_json::to_string("<fieldset id=nationality><legend>Citizenship</legend><label for=citizenship>Country of citizenship</label><select id=citizenship required><option value=''>Choose</option><option value=ca>Canada</option><option value=fr>France</option></select></fieldset>").unwrap());
-        let html=format!("<!doctype html><html lang=en><head><meta charset=utf-8><link rel=icon href=data:,><style>body{{font:18px Arial;margin:20px;max-width:700px}}label{{display:block;margin:12px 0 4px}}input,select{{font:inherit;padding:6px}}fieldset{{margin-bottom:20px}}</style></head><body>{initial}<fieldset id=location><legend>Profile location</legend><label for=country>Current country of residence</label><select id=country required><option value=''>Choose</option><option value=ca>Canada</option><option value=fr>France</option></select></fieldset><div id=extra>{old_branch}</div><script>{script}</script></body></html>");
+        let script = if dependent {
+            let substitute = if name == "replaced_dropdown" {
+                "const copy=choice.cloneNode(false);choice.replaceWith(copy);choice=copy;"
+            } else {
+                ""
+            };
+            let selected = name == "autoselected_dropdown";
+            format!("document.getElementById('country').addEventListener('change',()=>{{let choice=document.getElementById('dependent');{substitute}choice.replaceChildren(new Option('Choose',''),new Option('New City','new',false,{selected}));}});")
+        } else {
+            format!("document.getElementById('country').addEventListener('change',()=>{{if(!document.getElementById('full')){{document.getElementById('extra').innerHTML={};document.getElementById('full').addEventListener('input',()=>{{if(!document.getElementById('citizenship'))document.getElementById('extra').insertAdjacentHTML('beforeend',{});}},{{once:true}});}}{extra}}});",
+            serde_json::to_string(appended).unwrap(),serde_json::to_string("<fieldset id=nationality><legend>Citizenship</legend><label for=citizenship>Country of citizenship</label><select id=citizenship required><option value=''>Choose</option><option value=ca>Canada</option><option value=fr>France</option></select></fieldset>").unwrap())
+        };
+        let html=format!("<!doctype html><html lang=en><head><meta charset=utf-8><link rel=icon href=data:,><style>body{{font:18px Arial;margin:20px;max-width:700px}}label{{display:block;margin:12px 0 4px}}input,select{{font:inherit;padding:6px}}fieldset{{margin-bottom:20px}}</style></head><body>{initial}<fieldset id=location><legend>Profile location</legend><label for=country>Current country of residence</label><select id=country required><option value=''>Choose</option><option value=ca>Canada</option><option value=fr>France</option></select></fieldset>{dependent_markup}<div id=extra>{old_branch}</div><script>{script}</script></body></html>");
         crate::rehearsal_capture::write_new(
             &folder,
             &format!("{name}.fixture.private.html"),
@@ -225,7 +266,7 @@ fn conditional_native_append_and_scope_guards() {
                 .cdp
                 .call("Page.getFrameTree", json!({}))
                 .map_err(derr)?;
-            let expected = if initial.is_empty() && old_branch.is_empty() {
+            let expected = if initial.is_empty() && old_branch.is_empty() && !dependent {
                 1
             } else {
                 2
@@ -255,6 +296,20 @@ fn conditional_native_append_and_scope_guards() {
                 .selector
                 .clone();
             let verified: Vec<_> = prior.as_ref().into_iter().collect();
+            let dependent_before = dependent
+                .then(|| driver.recorded_field_backend("#dependent"))
+                .transpose()?;
+            if dependent {
+                let old_selection =
+                    waypoint_applications::form_mapping::BrowserCommand::SelectOption {
+                        selector: "#dependent".into(),
+                        label: "Old City".into(),
+                    };
+                assert_eq!(
+                    driver.verify_choice(&old_selection).is_ok(),
+                    name == "populated_dropdown"
+                );
+            }
             let mut called = false;
             let captured = if name == "legacy" {
                 driver.rehearse_recorded_field_reviewed(
@@ -290,6 +345,32 @@ fn conditional_native_append_and_scope_guards() {
                 ));
             }
             let after = driver.inspect_current();
+            if let Some(backend) = dependent_before {
+                let current_backend = driver.recorded_field_backend("#dependent")?;
+                let updated = after.as_ref().is_ok_and(|form| form.schema.fields.iter().any(|field|
+                    field.selector == "#dependent"
+                        && matches!(&field.field_type, FormFieldType::Select { options }
+                            if options.iter().any(|label| label == "New City") && !options.iter().any(|label| label == "Old City"))));
+                if !called
+                    || !updated
+                    || (current_backend != backend) != (name == "replaced_dropdown")
+                {
+                    return Err(DriverError(
+                        "Dropdown refusal did not exercise the expected native mutation".into(),
+                    ));
+                }
+                let new_selection =
+                    waypoint_applications::form_mapping::BrowserCommand::SelectOption {
+                        selector: "#dependent".into(),
+                        label: "New City".into(),
+                    };
+                assert_eq!(
+                    driver.verify_choice(&new_selection).is_ok(),
+                    name == "autoselected_dropdown"
+                );
+                observation["dependent_native_identity_changed"] =
+                    json!(current_backend != backend);
+            }
             observation["after"] = json!(after
                 .as_ref()
                 .map(|form| json!({"schema":form.schema,"walls":form.walls}))
@@ -401,7 +482,7 @@ fn conditional_native_append_and_scope_guards() {
         &serde_json::to_vec_pretty(&observations).unwrap(),
     )
     .unwrap();
-    assert_eq!(observations.len(), 12);
+    assert_eq!(observations.len(), 15);
     assert!(observations
         .iter()
         .all(|case| case["result"].get("Ok").is_some() && case["closed"] == true));
