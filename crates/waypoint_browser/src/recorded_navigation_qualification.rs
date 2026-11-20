@@ -1881,3 +1881,129 @@ fn planned_navigation_binds_intent_and_native_control_before_acting() {
         "{receipts:?}"
     );
 }
+
+#[test]
+#[ignore = "explicit isolated fictional history archive; scripted native values"]
+fn conditional_repeated_history_reaches_its_scoped_review() {
+    use waypoint_applications::form_mapping::BrowserCommand;
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    assert_eq!(config.schema, 2);
+    assert!(config.replay_manifest.is_some() && config.attachments.is_none());
+    let url = "https://restoration-residency.invalid/history.html";
+    let (mut driver, ready) = CdpDriver::launch_rehearsal(&python, config).unwrap();
+    assert!(ready.appcontainer && ready.capabilities == 0 && ready.entry_url == url);
+    let mut evidence = Value::Null;
+    let result = (|| -> Result<(), DriverError> {
+        let initial = driver.open(url)?;
+        let labels = |form: &LiveForm| {
+            form.schema
+                .fields
+                .iter()
+                .map(|field| field.label.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            labels(&initial),
+            [
+                "Most recent completed employment — Employer",
+                "Most recent completed employment — Job title"
+            ]
+        );
+        let first = driver.rehearse_recorded_field_progressive(
+            &initial,
+            &initial.schema.fields[0].selector,
+            "Example Linden Restoration",
+            &[],
+            |_| Ok(()),
+        )?;
+        let expanded = first
+            .continuation()
+            .ok_or(DriverError(
+                "The earlier employment controls did not appear".into(),
+            ))?
+            .clone();
+        evidence = json!({"before":labels(&initial),"after":labels(&expanded)});
+        assert_eq!(expanded.schema.fields.len(), 5);
+        assert!(!expanded.schema.fields[4].required);
+        let mut entries = vec![first];
+        for (index, value) in [
+            (1, "Collections Registrar"),
+            (2, "Example Harbor Conservation"),
+            (3, "Inventory Technician"),
+        ] {
+            let field = &expanded.schema.fields[index];
+            let prior = entries.iter().collect::<Vec<_>>();
+            let entry = driver.rehearse_recorded_field_progressive(
+                &expanded,
+                &field.selector,
+                value,
+                &prior,
+                |_| Ok(()),
+            )?;
+            assert_eq!(entry.observed_value(), value);
+            assert!(entry.continuation().is_none());
+            entries.push(entry);
+        }
+        assert!(driver
+            .text_value_snapshot(&expanded.schema.fields[4].selector)?
+            .value
+            .is_empty());
+        evidence["entries"] = json!(entries.len());
+        evidence["withheld_month_empty"] = json!(true);
+        let entries = entries.iter().collect::<Vec<_>>();
+        let mut reviewer = Reviewer {
+            label: "Review employment history",
+            intent: RecordedSectionIntent::Review,
+            inventory: Vec::new(),
+            visual_checks: 0,
+        };
+        let review = driver.advance_recorded_section_planned(
+            &expanded,
+            &[initial],
+            &entries,
+            true,
+            &mut reviewer,
+        )?;
+        evidence["review_control_candidates"] = json!(reviewer.inventory);
+        evidence["review_callbacks"] = json!(reviewer.visual_checks);
+        if let RecordedSectionOutcome::Stopped(reason) = &review {
+            evidence["stop_reason"] = json!(reason);
+        }
+        let RecordedSectionOutcome::ReviewRequired {
+            reason: RecordedSectionStop::NoEditableFields,
+            form,
+            summary: Some(summary),
+            document_transition: Some(transition),
+            document,
+            ..
+        } = review
+        else {
+            return Err(DriverError(
+                "The recorded history review was not observed".into(),
+            ));
+        };
+        let summary = summary?;
+        driver.verify_recorded_summary(&form, &summary)?;
+        driver.verify_recorded_view_document(&document)?;
+        evidence["review"] = json!(summary
+            .answers()
+            .map(|(answer, _)| answer)
+            .collect::<Vec<_>>());
+        evidence["transition"] = json!(transition);
+        Ok(())
+    })();
+    let replay = driver.rehearsal_replay_report();
+    let closed = driver.execute(&BrowserCommand::Close).is_ok();
+    crate::rehearsal_capture::write_new(
+        &folder,
+        "repeated-history.native.private.json",
+        &serde_json::to_vec_pretty(&json!({"evidence":evidence,"result":result.as_ref().map_err(|error|error.to_string()),"replay":replay.as_ref().ok(),"closed":closed})).unwrap(),
+    )
+    .unwrap();
+    assert!(closed);
+    result.unwrap();
+    assert_eq!(evidence["review"].as_array().unwrap().len(), 4);
+    let replay = replay.unwrap();
+    assert_eq!(replay["blocked"], 0);
+    assert_eq!(replay["cached_non_read_replies"], 0);
+}

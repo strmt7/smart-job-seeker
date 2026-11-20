@@ -399,6 +399,39 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.write('0003.png', 'a different terminal screenshot')
         self.assertFalse(corpus.case_passed(self.score()))
 
+    def test_conditional_credit_requires_changed_inventory_and_verified_trigger(self):
+        self.case['workflow'].update(sections=[['address', 'cv']], conditional_steps=[
+            {'section': 1, 'trigger': 'address', 'before': ['address'], 'after': ['address', 'cv']},
+        ])
+        first, second, final = self.views
+        first['schema_sha256'] = 'c' * 64
+        second.update(section=1, fields=first['fields'] + second['fields'],
+                      field_count=2, schema_sha256='d' * 64)
+        final['section'] = 1
+        step = {'status': 'conditional_reinspection', 'view': 1, 'next_view': 2,
+                'previous_fields': 1, 'inspected_fields': 2, 'schema_sha256': second['schema_sha256']}
+        self.preview['rehearsal']['sections'][0] = step
+        self.fields[0]['caused_reinspection'] = True
+        self.assertEqual(self.score()['workflow_completion'], 'verified_declared_final_review')
+        for row, key, wrong, issue in [
+                (self.fields[0], 'caused_reinspection', False, 'verified triggering entry'),
+                (second, 'schema_sha256', 'f' * 64, 'bind the refreshed native view'),
+                (first, 'schema_sha256', None, 'bind the refreshed native view'),
+                (step, 'previous_fields', 2, 'bind the refreshed native view')]:
+            original = row[key]
+            with self.subTest(key=key):
+                row[key] = wrong
+                result = self.score()
+                self.assertTrue(result['field_gate_passed'])
+                self.assertTrue(result['journey']['false_ready'])
+                self.assertIn(issue, ' '.join(result['journey']['issues']))
+                row[key] = original
+        first.update(fields=list(second['fields']), field_count=2)
+        step['previous_fields'] = 2
+        result = self.score()
+        self.assertFalse(corpus.case_passed(result))
+        self.assertIn('Conditional view inventories differ from the declared sequence', result['journey']['issues'])
+
     def test_explicit_candidate_binds_frozen_and_retained_snapshot_bytes(self):
         candidate = '{"schema":3,"contacts":{},"history":"checked entry"}'
         frozen = self.write('frozen-snapshot.json', candidate)

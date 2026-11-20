@@ -134,7 +134,8 @@ def summary_key(key):
 
 
 def validate_journey(workflow, fields):
-    if not isinstance(workflow, dict) or set(workflow) != {'sections', 'terminal'}:
+    base = {'sections', 'terminal'}
+    if not isinstance(workflow, dict) or set(workflow) not in (base, base | {'conditional_steps'}):
         raise ValueError('Invalid saved journey truth')
     sections = workflow['sections']
     if (not isinstance(sections, list) or not 1 <= len(sections) <= 32
@@ -144,6 +145,8 @@ def validate_journey(workflow, fields):
     assigned = [field for section in sections for field in section]
     if sorted(assigned) != sorted(field['id'] for field in fields):
         raise ValueError('Every expected control needs one declared section')
+    if 'conditional_steps' in workflow:
+        validate_conditional_steps(workflow['conditional_steps'], sections, fields)
     terminal = workflow['terminal']
     base = {'kind', 'reason', 'document_url_sha256'}
     if (not isinstance(terminal, dict) or not isinstance(terminal.get('reason'), str)
@@ -175,6 +178,29 @@ def validate_journey(workflow, fields):
         row_fields.append(row['field'])
     if sorted(row_fields) != sorted(field['id'] for field in fields if field['answerability'] == 'answerable'):
         raise ValueError('Final review rows must cover each answerable control once')
+
+
+def validate_conditional_steps(steps, sections, fields):
+    if not isinstance(steps, list) or len(steps) > 128:
+        raise ValueError('Invalid conditional view sequence')
+    answerable = {field['id'] for field in fields if field['answerability'] == 'answerable'}
+    previous_section = 1
+    for step in steps:
+        if not isinstance(step, dict) or set(step) != {'section', 'trigger', 'before', 'after'}:
+            raise ValueError('Invalid conditional step truth')
+        section, trigger = step['section'], step['trigger']
+        if (type(section) is not int or not previous_section <= section <= len(sections)
+                or not isinstance(trigger, str) or trigger not in answerable):
+            raise ValueError('Invalid conditional section or trigger')
+        previous_section = section
+        members = set(sections[section - 1])
+        for inventory in (step['before'], step['after']):
+            if (not isinstance(inventory, list) or len(inventory) > 128
+                    or any(not isinstance(field, str) or field not in members for field in inventory)
+                    or len(set(inventory)) != len(inventory) or trigger not in inventory):
+                raise ValueError('Invalid conditional control inventory')
+        if set(step['before']) == set(step['after']):
+            raise ValueError('Conditional inventory must change')
 
 
 def bind_case(path, case_id, input_manifest, profile, *, candidate_snapshot=None):
@@ -511,6 +537,35 @@ def archived_transition_binds(receipt, source_document, target_document):
                     for key in ('frame', 'loader', 'network_request')))
 
 
+def check_conditional_steps(expected_steps, steps, views, inventories, entries, controls):
+    observed = [step for step in steps if step['status'] == 'conditional_reinspection']
+    if len(observed) != len(expected_steps):
+        raise ValueError('Conditional reinspections differ from the declared sequence')
+    triggers = [entry for entry in entries if entry.get('caused_reinspection') is True]
+    if len(triggers) != len(observed):
+        raise ValueError('Conditional reinspection lacks its verified triggering entry')
+    for truth, step, entry in zip(expected_steps, observed, triggers):
+        start, end = step['view'], step['next_view']
+        source, destination = views[start - 1], views[end - 1]
+        if (source['section'] != truth['section']
+                or inventories[start] != set(truth['before']) or inventories[end] != set(truth['after'])):
+            raise ValueError('Conditional view inventories differ from the declared sequence')
+        previous_digest = source.get('schema_sha256')
+        digest = step.get('schema_sha256')
+        if (not exact_count(step.get('previous_fields'), len(inventories[start]))
+                or not exact_count(step.get('inspected_fields'), len(inventories[end]))
+                or not isinstance(digest, str) or not SHA.fullmatch(digest)
+                or not isinstance(previous_digest, str) or not SHA.fullmatch(previous_digest)
+                or destination.get('schema_sha256') != digest
+                or previous_digest == digest):
+            raise ValueError('Conditional receipt does not bind the refreshed native view')
+        field = controls.get(control_key(entry.get('control'), 5))
+        if (field is None or field['id'] != truth['trigger']
+                or not exact_count(entry.get('view'), start)
+                or entry.get('status') != 'visually_matched' or entry.get('native_verified') is not True):
+            raise ValueError('Conditional reinspection lacks its verified triggering entry')
+
+
 def observe_journey_views(workflow, fields, rehearsal, views, root):
     def view_at(index):
         if type(index) is not int or not 1 <= index <= len(views):
@@ -614,6 +669,9 @@ def observe_journey_views(workflow, fields, rehearsal, views, root):
         ordinal, previous_view = next_ordinal, step['view']
     if ordinal != section or stop['view'] <= previous_view:
         raise ValueError('Missing native section progression')
+    if 'conditional_steps' in workflow:
+        check_conditional_steps(workflow['conditional_steps'], steps[:-1], views,
+                                inventories, rehearsal['fields'], expected)
     for entry in rehearsal['fields']:
         if entry.get('status') == 'before_entry_review_required':
             continue

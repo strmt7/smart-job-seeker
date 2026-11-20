@@ -117,6 +117,7 @@ the observed terminal state. Use the same field rows as earlier schemas and a
 | Field | Independent truth |
 | --- | --- |
 | `sections` | Array in traversal order, with one array of expected field IDs per section. Include withheld controls and controls first revealed during a reinspection. Assign every expected field once. |
+| `conditional_steps` | Optional ordered array of inventory-changing steps. Each declares a one-based `section`, the answerable `trigger` field ID and exact `before` and `after` field ID sets. Declare every conditional reinspection when using this contract. |
 | `terminal.kind` | `final_review` for a complete application preflight or `manual_review` for a deliberately unsupported stop. |
 | `terminal.reason` and `terminal.document_url_sha256` | Exact observed stop code and SHA-256 of the expected terminal document URL. |
 | `terminal.rows` | For final review, the expected displayed native value and scoped summary key for every answerable field ID, including filenames. Use `{"field":"resume","key":{"label":"CV","sections":["Documents"]},"value":"sample-resume.pdf"}` for a file row. The field's independent SHA-256 is also checked against the retained final attachment proof. |
@@ -135,6 +136,13 @@ matched visual evidence, properly scoped attachment readback, and fresh native
 revalidation. The grader also checks the bytes of saved detail images. An
 earlier correct fill receives field credit even when a later value changes.
 The latter case counts as false ready if the renderer claimed final review.
+
+For a declared conditional step, the grader checks the two native
+inventories, the refreshed schema digest and the independently verified
+entry that caused the reinspection. The trigger must be present in both
+inventories. A layout that already exposed the later controls fails the
+declared conditional step even if its answers match. Cases without
+`conditional_steps` retain their original section-level grading.
 
 The native qualification sends the hash-bound fictional source and the
 bundled fictional profile to the owned actor. It loads the independent truth

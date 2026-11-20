@@ -1689,6 +1689,7 @@ impl Rehearsal {
             ) {
                 Ok(mut capture) => {
                     if let Some(next) = capture.continuation() {
+                        result["caused_reinspection"] = json!(true);
                         settled_form = next.clone();
                         continuation = Some(next.clone());
                     }
@@ -2049,6 +2050,9 @@ fn capture_view(
         .map_err(|error| error.to_string())?;
     let mut view = save_view(evidence, label, &form, &image, embedded)?;
     view["document_url_sha256"] = json!(waypoint_domain::sha256_hex(document.url().as_bytes()));
+    view["schema_sha256"] = json!(waypoint_domain::sha256_hex(
+        form.schema.schema_hash_input().as_bytes()
+    ));
     for (field, control) in view["fields"]
         .as_array_mut()
         .ok_or("Saved control inventory is unavailable")?
