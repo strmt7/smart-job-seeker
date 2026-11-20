@@ -9,6 +9,7 @@ import json
 import re
 
 MAX_BYTES = 1024 * 1024
+MAX_CANDIDATE_BYTES = 96 * 1024
 ID = re.compile(r"[a-z0-9][a-z0-9_.-]{0,95}\Z")
 SHA = re.compile(r"[0-9a-f]{64}\Z")
 
@@ -16,6 +17,17 @@ SHA = re.compile(r"[0-9a-f]{64}\Z")
 def sha(path):
     with Path(path).open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def candidate_snapshot_sha(path):
+    path = Path(path)
+    if not path.is_file() or path.is_symlink() or path.is_junction():
+        raise ValueError('Expected an ordinary saved candidate snapshot')
+    with path.open('rb') as stream:
+        raw = stream.read(MAX_CANDIDATE_BYTES + 1)
+    if not 0 < len(raw) <= MAX_CANDIDATE_BYTES:
+        raise ValueError('Saved candidate snapshot exceeds its size limit or is empty')
+    return hashlib.sha256(raw).hexdigest()
 
 
 def bounded_value(value):
@@ -165,7 +177,7 @@ def validate_journey(workflow, fields):
         raise ValueError('Final review rows must cover each answerable control once')
 
 
-def bind_case(path, case_id, input_manifest, profile):
+def bind_case(path, case_id, input_manifest, profile, *, candidate_snapshot=None):
     with Path(path).open('rb') as stream:
         raw = stream.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
@@ -179,17 +191,24 @@ def bind_case(path, case_id, input_manifest, profile):
         return result
     corpus = json.loads(raw, object_pairs_hook=unique_pairs)
     if (not isinstance(corpus, dict) or set(corpus) != {'schema', 'corpus_id', 'revision', 'cases'}
-            or corpus['schema'] not in [1, 2, 3, 4, 5] or type(corpus['schema']) is not int
+            or corpus['schema'] not in [1, 2, 3, 4, 5, 6] or type(corpus['schema']) is not int
             or not isinstance(corpus['corpus_id'], str) or not ID.fullmatch(corpus['corpus_id'])
             or type(corpus['revision']) is not int or corpus['revision'] < 1
             or not isinstance(corpus['cases'], list) or not 1 <= len(corpus['cases']) <= 256):
         raise ValueError('Invalid corpus identity or case budget')
     version = corpus['schema']
+    if (candidate_snapshot is not None) != (version == 6):
+        raise ValueError('Schema 6 requires a frozen candidate snapshot; earlier schemas use the original profile')
+    identity_keys = {'input_manifest_sha256', 'profile_sha256'}
+    if version == 6:
+        identity_keys.add('candidate_snapshot_sha256')
+    case_keys = {'id', 'family', 'partition', 'source_kind', 'used_for_tuning',
+                 'coverage_scope', 'expected_fields'} | identity_keys
+    if version >= 2:
+        case_keys.add('workflow')
     seen, families, inputs, selected = set(), {}, {}, None
     for case in corpus['cases']:
-        if not isinstance(case, dict) or set(case) != {
-                'id', 'family', 'partition', 'source_kind', 'used_for_tuning',
-                'input_manifest_sha256', 'profile_sha256', 'coverage_scope', 'expected_fields'} | ({'workflow'} if version >= 2 else set()):
+        if not isinstance(case, dict) or set(case) != case_keys:
             raise ValueError('Invalid case metadata')
         if any(not isinstance(case[key], str) or not ID.fullmatch(case[key]) for key in ['id', 'family']):
             raise ValueError('Invalid case/family identity')
@@ -201,7 +220,7 @@ def bind_case(path, case_id, input_manifest, profile):
             raise ValueError('Invalid partition or source kind')
         if type(case['used_for_tuning']) is not bool or partition == 'held_out' and case['used_for_tuning']:
             raise ValueError('Tuned cases cannot be held out')
-        for key in ['input_manifest_sha256', 'profile_sha256']:
+        for key in identity_keys:
             if not isinstance(case[key], str) or not SHA.fullmatch(case[key]):
                 raise ValueError('Missing exact input identity')
         for registry, key in [(families, case['family']), (inputs, case['input_manifest_sha256'])]:
@@ -211,14 +230,14 @@ def bind_case(path, case_id, input_manifest, profile):
         if case['coverage_scope'] not in ['initial_native_snapshot', 'declared_form']:
             raise ValueError('Missing explicit coverage scope')
         fields = case['expected_fields']
-        minimum_fields = 0 if version == 5 else 1
+        minimum_fields = 0 if version >= 5 else 1
         if not isinstance(fields, list) or not minimum_fields <= len(fields) <= 128:
             raise ValueError('Invalid expected field denominator')
         field_ids, controls = set(), set()
         kinds = ['text', 'select', 'radio', 'file']
         if version >= 4:
             kinds.append('number')
-        if version == 5:
+        if version >= 5:
             kinds.extend(('month', 'unsupported'))
         for field in fields:
             if (not isinstance(field, dict) or set(field) != {'id', 'label', 'kind', 'answerability'} | ({'control', 'expected', 'required'} if version >= 2 else set())
@@ -245,9 +264,9 @@ def bind_case(path, case_id, input_manifest, profile):
                       or 'comparison' in expected and (field['kind'] != 'text' or expected['comparison'] != PHONE_COMPARISON
                           or canonical_international_telephone(expected['value']) is None)):
                     raise ValueError('Missing independent expected value')
-        if version == 5:
+        if version >= 5:
             if case['coverage_scope'] != 'declared_form':
-                raise ValueError('Schema 5 requires declared form truth')
+                raise ValueError('Whole-journey schemas require declared form truth')
             validate_journey(case['workflow'], fields)
         elif version >= 2 and case['workflow'] is not None:
             workflow = case['workflow']
@@ -262,7 +281,12 @@ def bind_case(path, case_id, input_manifest, profile):
             selected = case
     if selected is None:
         raise ValueError('Case is not in the frozen corpus')
-    if sha(input_manifest) != selected['input_manifest_sha256'] or sha(profile) != selected['profile_sha256']:
+    if sha(input_manifest) != selected['input_manifest_sha256']:
+        raise ValueError('Case input/profile identity changed')
+    if version == 6:
+        if candidate_snapshot_sha(candidate_snapshot) != selected['candidate_snapshot_sha256']:
+            raise ValueError('Frozen candidate snapshot identity changed')
+    elif sha(profile) != selected['profile_sha256']:
         raise ValueError('Case input/profile identity changed')
     return {'schema': version, 'corpus_id': corpus['corpus_id'], 'revision': corpus['revision'],
             'corpus_sha256': hashlib.sha256(raw).hexdigest(), 'case': selected,
@@ -277,6 +301,14 @@ def evaluate_case(binding, rehearsal, admission, *, evidence_root=None):
             or not isinstance(admission.get('digest'), str) or not SHA.fullmatch(admission['digest'])
             or type(admission.get('context_length')) is not int or admission['context_length'] <= 0):
         raise ValueError('Missing actual profile/model/context evidence')
+    if binding['schema'] == 6:
+        candidate = rehearsal.get('candidate_source')
+        root = Path(evidence_root) if evidence_root is not None else None
+        if (not isinstance(candidate, dict) or candidate.get('profile_sha256') != case['profile_sha256']
+                or candidate.get('snapshot_sha256') != case['candidate_snapshot_sha256']
+                or root is None or not root.is_absolute() or not root.is_dir() or root.is_symlink() or root.is_junction()
+                or candidate_snapshot_sha(root / 'rehearsal-candidate.json') != case['candidate_snapshot_sha256']):
+            raise ValueError('Actual candidate snapshot differs from frozen evidence')
     actual = rehearsal.get('fields')
     if not isinstance(actual, list) or len(actual) > 128 or any(not isinstance(row, dict) for row in actual):
         raise ValueError('Invalid actual field observations')
@@ -458,7 +490,7 @@ def evaluate_saved_preview(binding, preview, *, evidence_root):
 
 
 def case_passed(result):
-    if result['binding']['schema'] == 5:
+    if result['binding']['schema'] >= 5:
         return result['workflow_completion'] in {'verified_declared_final_review', 'verified_declared_manual_review'}
     return result['field_gate_passed']
 

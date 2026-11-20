@@ -25,21 +25,31 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
         for (const label of this.labels) labels.add(label);
     }
     if (!labels.size) return {unavailable:true};
+    const captions = [];
+    const directLabels = new Set(labels);
+    let captionsAvailable = tightFileLabels;
     let ancestor = this.parentElement, depth = 0;
     while (ancestor && depth++ < 64) {
         if (ancestor.localName === 'fieldset') {
             const legends = Array.from(ancestor.children).filter(child => child.localName === 'legend');
             if (legends.length > 1) return null;
-            for (const legend of legends) labels.add(legend);
+            for (const legend of legends) {
+                labels.add(legend);
+                captions.unshift(legend);
+                if (directLabels.has(legend)) captionsAvailable = false;
+            }
         }
-        if (['group', 'radiogroup'].includes(ancestor.getAttribute('role')) && !references(ancestor)) return null;
+        if (['group', 'radiogroup'].includes(ancestor.getAttribute('role'))) {
+            if (!references(ancestor)) return null;
+            if (ancestor.hasAttribute('aria-labelledby')) captionsAvailable = false;
+        }
         ancestor = ancestor.parentElement;
     }
     if (ancestor || labels.size > 24) return null;
-    const textRegions = () => {
-        const regions = [controlRegion];
+    const textRegions = (included = labels, withControl = true) => {
+        const regions = withControl ? [controlRegion] : [];
         let nodes = 0, rects = 0, characters = 0;
-        for (const label of labels) {
+        for (const label of included) {
             const walker = document.createTreeWalker(label, NodeFilter.SHOW_ALL);
             let node = label, found = false;
             do {
@@ -106,6 +116,18 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
     // geometry observation even if the surrounding label bounds stay fixed.
     const focus = [(control.left-left)/(right-left), (control.top-top)/(bottom-top),
         (control.right-left)/(right-left), (control.bottom-top)/(bottom-top)];
+    const sectionFocus = [];
+    if (captionsAvailable && captions.length <= 16) {
+        for (const caption of captions) {
+            const box = measure(textRegions([caption], false), true);
+            if (!box || box.left < left || box.top < top || box.right > right || box.bottom > bottom) {
+                sectionFocus.length = 0;
+                break;
+            }
+            sectionFocus.push([(box.left-left)/(right-left), (box.top-top)/(bottom-top),
+                (box.right-left)/(right-left), (box.bottom-top)/(bottom-top)]);
+        }
+    }
     // DOM ranges in same-origin frames use child viewport coordinates. Bind
     // the rendered crop to each native frame owner before using page pixels.
     let view = this.ownerDocument.defaultView;
@@ -135,5 +157,6 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
         view = outer;
     }
     if (!view) return null;
-    return {bounds:[left,top,right,top,right,bottom,left,bottom], viewport:[view.innerWidth,view.innerHeight], focus};
+    return {bounds:[left,top,right,top,right,bottom,left,bottom], viewport:[view.innerWidth,view.innerHeight],
+        focus, section_focus:sectionFocus};
 }

@@ -287,6 +287,7 @@ struct RecordedDetailCapture {
     image: Option<String>,
     error: Option<String>,
     focus: Option<[f64; 4]>,
+    section_focus: Vec<[f64; 4]>,
 }
 
 struct RecordedCustomRadio {
@@ -548,6 +549,14 @@ impl RecordedFieldCapture {
     }
     pub fn file_group_label(&self) -> Option<&str> {
         self.file_group_label.as_deref()
+    }
+    /// Stable, native-associated control edges in fractional detail coordinates.
+    pub fn detail_focus(&self) -> Option<[f64; 4]> {
+        self.detail.focus
+    }
+    /// Stable rendered fieldset captions, outermost first, in detail coordinates.
+    pub fn detail_section_focus(&self) -> &[[f64; 4]] {
+        &self.detail.section_focus
     }
     /// Actual captured native text, not the commanded candidate fact.
     pub fn observed_value(&self) -> &str {
@@ -1786,9 +1795,10 @@ impl CdpDriver {
             | RecordedFieldKind::Select => false,
         };
         match self.screenshot_field_detail_with_labels(selector, tight_file_labels) {
-            Ok((image, focus)) => RecordedDetailCapture {
+            Ok((image, bounds)) => RecordedDetailCapture {
                 image: Some(image),
-                focus,
+                focus: bounds.as_ref().map(|item| item.focus),
+                section_focus: bounds.map(|item| item.section_focus).unwrap_or_default(),
                 error: None,
             },
             Err(error) => RecordedDetailCapture {
@@ -3173,6 +3183,9 @@ mod tests {
             ("wide", "<label for=upload>Upload your resume</label><input id=upload type=file>", "", true),
             ("wrapped", "<label>Upload your resume<input id=upload type=file></label>", "", true),
             ("referenced", "<div id=caption>Upload your resume</div><input id=upload type=file aria-labelledby=caption>", "", true),
+            ("grouped", "<h1>Application</h1><fieldset><legend>Documents</legend><label for=upload>Resume</label><input id=upload type=file></fieldset>", "", true),
+            ("nested", "<fieldset><legend>Application</legend><fieldset><legend>Documents</legend><label for=upload>Resume</label><input id=upload type=file></fieldset></fieldset>", "", true),
+            ("group-label", "<fieldset><legend id=caption>Resume</legend><input id=upload type=file aria-labelledby=caption></fieldset>", "", true),
             ("multiline", "<label for=upload>Professional registration certificate with additional details</label><input id=upload type=file>", "label{width:190px}", true),
             ("unicode", "<label for=upload><span>Curriculum vitæ</span> — <span>Pièces jointes</span></label><input id=upload type=file>", "", true),
             ("hidden", "<label for=upload>Upload your resume</label><input id=upload type=file>", "label{visibility:hidden}", false),
@@ -3202,13 +3215,31 @@ mod tests {
                 if allowed {
                     let image=detail.image.ok_or_else(||DriverError(format!("File detail missing: {:?}",detail.error)))?;
                     let focus=detail.focus.ok_or_else(||DriverError("File label association was not bound".into()))?;
+                    let expected_sections = match name {
+                        "grouped" => 1,
+                        "nested" => 2,
+                        _ => 0,
+                    };
+                    if detail.section_focus.len() != expected_sections
+                        || detail.section_focus.iter().any(|bounds| bounds[3] >= focus[1])
+                        || detail.section_focus.windows(2).any(|pair| pair[0][1] >= pair[1][1])
+                    {
+                        return Err(DriverError("File group captions were not scoped in order".into()));
+                    }
                     let node=driver.node_id("#upload")?.ok_or_else(||DriverError("File input disappeared".into()))?;
                     let bounds=driver.field_label_context_bounds(&json!({"nodeId":node}),true)?.ok_or_else(||DriverError("File label context disappeared".into()))?.bounds;
                     let (width,height)=(bounds[2]-bounds[0],bounds[5]-bounds[1]);
                     if !(340.0..=720.0).contains(&width) || !(40.0..=400.0).contains(&height) {return Err(DriverError("File-only bounds exceed their complete context budget".into()));}
                     crate::rehearsal_capture::write_new(&folder,&format!("file-{name}.base64.private.txt"),image.as_bytes()).map_err(DriverError)?;
-                    if name=="wide" && driver.screenshot_field_detail("#upload").is_ok() {return Err(DriverError("Wide-label fixture failed to exceed the old element-box budget".into()));}
-                    Ok(json!({"width":width,"height":height,"associated":true,"focus":focus,"image_sha256":waypoint_domain::sha256_hex(image.as_bytes())}))
+                    if name == "wide" {
+                        let label = driver.node_id("label[for=upload]")?
+                            .ok_or_else(|| DriverError("Wide fixture label disappeared".into()))?;
+                        let model = driver.cdp.call("DOM.getBoxModel", json!({"nodeId":label})).map_err(derr)?;
+                        if model.pointer("/model/width").and_then(Value::as_f64).is_none_or(|width| width <= 704.0) {
+                            return Err(DriverError("Wide fixture label does not exceed the element-box budget".into()));
+                        }
+                    }
+                    Ok(json!({"width":width,"height":height,"associated":true,"focus":focus,"section_focus":detail.section_focus,"image_sha256":waypoint_domain::sha256_hex(image.as_bytes())}))
                 } else if detail.image.is_none() && detail.error.is_some() && detail.focus.is_none() {
                     Ok(json!({"refused":true,"reason":detail.error}))
                 } else {Err(DriverError("Incomplete/wrong-type file label context was accepted".into()))}
@@ -3223,7 +3254,7 @@ mod tests {
             &serde_json::to_vec_pretty(&cases).unwrap(),
         )
         .unwrap();
-        assert_eq!(cases.len(), 12);
+        assert_eq!(cases.len(), 15);
         assert!(cases
             .iter()
             .all(|case| case["closed"] == true && case["result"].get("Ok").is_some()));

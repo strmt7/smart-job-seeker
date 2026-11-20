@@ -61,10 +61,14 @@ def main():
                         help='Keep native responses and runtime diagnostics privately under target')
     parser.add_argument('--corpus', type=Path, help='Private frozen case truth under target')
     parser.add_argument('--case-id', help='Case ID in --corpus')
+    parser.add_argument('--candidate-snapshot', type=Path,
+                        help='Exact native candidate snapshot frozen for a schema 6 case')
     args = parser.parse_args()
     if os.name != 'nt': parser.error('Windows native qualification only')
     if bool(args.corpus) != bool(args.case_id):
         parser.error('--corpus and --case-id are required together')
+    if args.candidate_snapshot is not None and args.corpus is None:
+        parser.error('--candidate-snapshot requires --corpus and --case-id')
     if args.host_reserve_gib < 3 or (args.job_memory_gib is not None and args.job_memory_gib < 1):
         parser.error('Set a positive job allocation and a host reserve of at least 3 GiB')
     if args.timeout_seconds is not None and args.timeout_seconds < 1:
@@ -87,16 +91,25 @@ def main():
     if not source.is_relative_to(REPO / 'target'): parser.error('Source copy must remain private under target')
     manifest = source / 'source-page/archive/replay.json'
     profile = REPO / 'apps/web_app/data/rehearsal-profile.json'
+    candidate_snapshot = None
     binding = None
     if args.corpus:
         corpus = args.corpus.resolve(strict=True)
         if not corpus.is_relative_to(REPO / 'target'):
             parser.error('Frozen case truth must stay private under target')
-        if any(value.get(key) is not None for key in ('journey', 'checked_history')) or value.get('include_fictional_contacts'):
-            parser.error('Corpus collection uses the bundled fictional profile and a fixture without a journey oracle')
+        if value.get('journey') is not None:
+            parser.error('Corpus collection requires a fixture without a journey oracle')
         if value['source'].get('candidate_snapshot_sha256') is not None:
-            parser.error('Corpus collection requires the exact bundled fictional profile')
-        binding = bind_case(corpus, args.case_id, manifest, profile)
+            parser.error('The native fixture must stage its own candidate input')
+        if args.candidate_snapshot is not None:
+            if args.candidate_snapshot.is_symlink() or args.candidate_snapshot.is_junction():
+                parser.error('Select an ordinary frozen candidate snapshot')
+            candidate_snapshot = args.candidate_snapshot.resolve(strict=True)
+            if not candidate_snapshot.is_relative_to(REPO / 'target') or not isinstance(value.get('checked_history'), dict):
+                parser.error('Schema 6 collection requires checked fictional history and a frozen snapshot under target')
+        elif value.get('checked_history') is not None or value.get('include_fictional_contacts'):
+            parser.error('Explicit candidate input needs a frozen schema 6 snapshot')
+        binding = bind_case(corpus, args.case_id, manifest, profile, candidate_snapshot=candidate_snapshot)
         if value['manifest_sha256'] != binding['case']['input_manifest_sha256']:
             parser.error('Fixture has a different manifest from the frozen case')
     model_store = args.model_store.resolve(strict=True)
@@ -119,6 +132,8 @@ def main():
             payload[key] = value[key]
     if binding is not None:
         payload['collect_only'] = True
+        if candidate_snapshot is not None:
+            payload['expected_candidate_snapshot_sha256'] = binding['case']['candidate_snapshot_sha256']
     payload.update(url=url, selection={'choice': choice, 'cache_root': str(cache)})
     input_path = folder / 'fixture.private.json'
     input_path.write_text(json.dumps(payload), encoding='utf-8')
@@ -186,7 +201,7 @@ def main():
         report['native_result_sha256'] = digest(result_path)
         report['complete'] = True
         if binding is not None:
-            if bind_case(corpus, args.case_id, manifest, profile) != binding:
+            if bind_case(corpus, args.case_id, manifest, profile, candidate_snapshot=candidate_snapshot) != binding:
                 raise RuntimeError('Frozen corpus inputs changed during qualification')
             evaluation = evaluate_saved_preview(binding, result,
                 evidence_root=folder / 'automatic-rehearsal/screenshots')

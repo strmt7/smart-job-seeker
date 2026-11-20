@@ -893,6 +893,10 @@ impl RehearsalVision {
         };
         let accepted = matches!(outcome, RecordedVisionOutcome::Matched);
         record["status"] = json!(recorded_vision_status(outcome));
+        let reason = transcription
+            .as_ref()
+            .and_then(|report| report["failure_reason"].as_str())
+            .map(bounded_text);
         if let Some(transcription) = transcription {
             record["transcription"] = transcription;
         }
@@ -900,7 +904,9 @@ impl RehearsalVision {
         if accepted {
             Ok(())
         } else {
-            Err(refused())
+            Err(reason
+                .map(waypoint_applications::driver::DriverError)
+                .unwrap_or_else(refused))
         }
     }
 
@@ -3485,6 +3491,7 @@ mod tests {
             journey: Option<Journey>,
             #[serde(default)]
             collect_only: bool,
+            expected_candidate_snapshot_sha256: Option<String>,
         }
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
@@ -3519,6 +3526,10 @@ mod tests {
         let mut fixture: Fixture = serde_json::from_slice(&bytes).unwrap();
         assert!(fixture.source.rehearse);
         assert!(!fixture.collect_only || fixture.journey.is_none());
+        assert_eq!(
+            fixture.expected_candidate_snapshot_sha256.is_some(),
+            fixture.collect_only && fixture.checked_history.is_some()
+        );
         let folder = path.parent().unwrap();
         let attempt = folder.join("automatic-rehearsal");
         fs::create_dir(&attempt).unwrap();
@@ -3526,7 +3537,7 @@ mod tests {
         fs::create_dir(&screenshots).unwrap();
         assert!(!fixture.include_fictional_contacts || fixture.checked_history.is_some());
         if let Some(history) = fixture.checked_history {
-            assert!(fixture.journey.is_some());
+            assert!(fixture.journey.is_some() || fixture.collect_only);
             assert!(fixture.source.candidate_snapshot_sha256.is_none());
             fs::create_dir(attempt.join("materials")).unwrap();
             let mut profile = if fixture.include_fictional_contacts {
@@ -3549,6 +3560,13 @@ mod tests {
                     &[],
                 )
                 .unwrap(),
+            );
+        }
+        if fixture.collect_only {
+            assert_eq!(
+                fixture.source.candidate_snapshot_sha256,
+                fixture.expected_candidate_snapshot_sha256,
+                "Staged candidate differs from the frozen corpus input"
             );
         }
         let lease = crate::doc_suggest::lease().unwrap();

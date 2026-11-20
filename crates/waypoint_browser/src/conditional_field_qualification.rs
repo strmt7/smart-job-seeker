@@ -65,7 +65,8 @@ fn native_label_detail_captures_complete_context_or_refuses() {
             if allowed {
                 let (image, focus) = image?;
                 let focus = focus
-                    .ok_or_else(|| DriverError("Native associated context was not bound".into()))?;
+                    .ok_or_else(|| DriverError("Native associated context was not bound".into()))?
+                    .focus;
                 let node = driver
                     .node_id("#country")?
                     .ok_or_else(|| DriverError("Field disappeared".into()))?;

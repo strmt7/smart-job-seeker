@@ -217,6 +217,7 @@ struct FieldLabelContextBounds {
     bounds: [f64; 8],
     viewport: [f64; 2],
     focus: [f64; 4],
+    section_focus: Vec<[f64; 4]>,
 }
 
 // A radio's question and option text usually extend beyond its tiny input box.
@@ -2301,7 +2302,7 @@ impl CdpDriver {
         &mut self,
         selector: &str,
         tight_file_labels: bool,
-    ) -> Result<(String, Option<[f64; 4]>), DriverError> {
+    ) -> Result<(String, Option<FieldLabelContextBounds>), DriverError> {
         let node = self
             .node_id(selector)?
             .ok_or_else(|| DriverError("Field is unavailable for detail capture".into()))?;
@@ -2331,7 +2332,7 @@ impl CdpDriver {
                     "Field label geometry changed during capture".into(),
                 ));
             }
-            return Ok((image, Some(bounds.focus)));
+            return Ok((image, Some(bounds)));
         }
         if self.captured_scope.is_some() {
             return Err(DriverError(
@@ -2386,13 +2387,18 @@ impl CdpDriver {
                     "Associated labels are clipped, hidden or exceed the detail budget".into(),
                 )
             })?;
-        let [left, top, right, bottom] = bounds.focus;
-        if !bounds.focus.iter().all(|edge| (0.0..=1.0).contains(edge))
-            || left >= right
-            || top >= bottom
+        if bounds.section_focus.len() > 16
+            || std::iter::once(&bounds.focus)
+                .chain(&bounds.section_focus)
+                .any(|region| {
+                    let [left, top, right, bottom] = *region;
+                    !region.iter().all(|edge| (0.0..=1.0).contains(edge))
+                        || left >= right
+                        || top >= bottom
+                })
         {
             return Err(DriverError(
-                "Control bounds are outside the associated label capture".into(),
+                "Control or caption bounds are outside the associated label capture".into(),
             ));
         }
         Ok(Some(bounds))

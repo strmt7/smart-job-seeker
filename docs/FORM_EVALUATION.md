@@ -147,6 +147,23 @@ resource settings to `tools/qualify_private_rehearsal.py` and add
 `--corpus <frozen-file-under-target> --case-id <id>`. The input fixture uses
 the bundled fictional profile and leaves legacy journey expectations out.
 
+## Schema 6 — Exact saved candidate input
+
+Schema 6 keeps the ordered journey, terminal review and attachment rules from
+schema 5. Each case adds `candidate_snapshot_sha256` for the exact saved
+candidate snapshot. The existing `profile_sha256` identifies the native
+contact projection. Binding the full snapshot also covers the checked history
+that the actor uses to resolve employment and education questions.
+
+For a checked-history rehearsal, retain the fictional candidate snapshot
+before evaluation and pass its path with `--candidate-snapshot` under
+`target/`. Keep the checked history in the fixture and all expected answers
+in the frozen corpus. The launcher passes the frozen snapshot digest to the
+actor. The actor stages the candidate normally and verifies its byte identity
+before opening the browser or inference session. After the run, the grader
+checks the reported identity and the retained snapshot bytes independently.
+Older corpus versions continue to use their original profile binding.
+
 ## Failed-entry evidence
 
 An eligible recorded target can produce a read-only witness before an action.

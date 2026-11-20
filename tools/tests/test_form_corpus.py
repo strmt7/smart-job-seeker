@@ -396,6 +396,36 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.write('0003.png', 'a different terminal screenshot')
         self.assertFalse(corpus.case_passed(self.score()))
 
+    def test_explicit_candidate_binds_frozen_and_retained_snapshot_bytes(self):
+        candidate = '{"schema":3,"contacts":{},"history":"checked entry"}'
+        frozen = self.write('frozen-snapshot.json', candidate)
+        native = self.write('rehearsal-candidate.json', candidate)
+        expected = corpus.sha(frozen)
+        self.case['candidate_snapshot_sha256'] = expected
+        data = {'schema': 6, 'corpus_id': 'whole-application', 'revision': 1, 'cases': [self.case]}
+        path = self.write('corpus.json', json.dumps(data))
+        with self.assertRaisesRegex(ValueError, 'requires a frozen candidate snapshot'):
+            corpus.bind_case(path, 'complete', self.manifest, self.profile)
+        binding = corpus.bind_case(path, 'complete', self.manifest, self.profile, candidate_snapshot=frozen)
+        rehearsal = self.preview['rehearsal']
+        rehearsal['candidate_source'] = {'profile_sha256': self.case['profile_sha256'], 'snapshot_sha256': expected}
+        result = corpus.evaluate_saved_preview(binding, self.preview, evidence_root=self.root)
+        self.assertTrue(corpus.case_passed(result))
+        self.preview['rehearsal']['sections'][0]['to'] = 1
+        result = corpus.evaluate_saved_preview(binding, self.preview, evidence_root=self.root)
+        self.assertTrue(result['field_gate_passed'])
+        self.assertFalse(corpus.case_passed(result))
+        rehearsal['candidate_source']['snapshot_sha256'] = 'd' * 64
+        with self.assertRaisesRegex(ValueError, 'Actual candidate snapshot differs'):
+            corpus.evaluate_saved_preview(binding, self.preview, evidence_root=self.root)
+        rehearsal['candidate_source']['snapshot_sha256'] = expected
+        native.write_text(candidate.replace('checked entry', 'different entry'), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'Actual candidate snapshot differs'):
+            corpus.evaluate_saved_preview(binding, self.preview, evidence_root=self.root)
+        frozen.write_text('different candidate', encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'Frozen candidate snapshot identity changed'):
+            corpus.bind_case(path, 'complete', self.manifest, self.profile, candidate_snapshot=frozen)
+
     def test_manual_stop_is_graded_even_with_no_answerable_fields(self):
         self.case['expected_fields'] = []
         self.case['workflow'] = {'sections': [[]], 'terminal': {
