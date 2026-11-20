@@ -8,14 +8,38 @@
   const groups = 'section, fieldset, [role="region"], [role="group"]';
   const term = 'dt, [role="term"]';
   const definition = 'dd, [role="definition"]';
+  const tableSelector = 'table, [role="table"]';
   const rowHeader = 'th:not([scope="col" i], [scope="colgroup" i]), [role="rowheader"]';
+  const columnHeader = 'th[scope="col" i], th[scope="colgroup" i], [role="columnheader"]';
   const cell = 'td, [role="cell"]';
+  const maxElements = 20_000;
   const visible = node => node.checkVisibility({
     opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true,
   }) && !node.closest('[aria-hidden="true" i], [inert]');
   const renderedLabel = node => node.innerText.trim().replace(/\s+/gu, ' ');
   const encoder = new TextEncoder();
   let bytes = 0;
+  let ids;
+
+  function references(raw) {
+    const tokens = raw && raw.length <= 1000 ? raw.match(/[^\t\n\f\r ]+/gu) : null;
+    if (!tokens || tokens.length !== new Set(tokens).size) return null;
+    if (ids === undefined) {
+      ids = new Map();
+      const root = document.documentElement;
+      const tree = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      let scanned = 0;
+      for (let node = root; node; node = tree.nextNode()) {
+        if (++scanned > maxElements) {
+          ids = null;
+          break;
+        }
+        if (node.id) ids.set(node.id, ids.has(node.id) ? null : node);
+      }
+    }
+    const nodes = tokens.map(id => ids?.get(id));
+    return nodes.every(Boolean) ? nodes : null;
+  }
 
   function textBounds(node) {
     const range = document.createRange();
@@ -58,9 +82,9 @@
       if (!parent.matches(groups)) continue;
       const reference = parent.getAttribute('aria-labelledby');
       const titles = reference
-        ? reference.trim().split(/\s+/u).map(id => document.getElementById(id))
+        ? references(reference)
         : Array.from(parent.children).filter(node => node.matches(headings) && visible(node));
-      if (titles.length > 1 || titles.some(node => !node || !parent.contains(node) || !visible(node))) {
+      if (!titles || titles.length > 1 || titles.some(node => !parent.contains(node) || !visible(node))) {
         return null;
       }
       if (titles.length === 1) sectionNodes.push(titles[0]);
@@ -68,8 +92,43 @@
     return sectionNodes.reverse();
   }
 
+  function outputLabel(value) {
+    const native = value.labels;
+    if (native.length > 1) return null;
+    if (native[0]?.hasAttribute('for') && references(value.id)?.[0] !== value) return null;
+    const explicit = value.getAttribute('aria-labelledby');
+    const linked = explicit === null ? Array.from(native) : references(explicit);
+    if (linked?.length !== 1) return null;
+    const [label] = linked;
+    if (!(label instanceof HTMLElement) || (native.length && label !== native[0])
+        || (label instanceof HTMLLabelElement && label.control && label.control !== value)
+        || label.contains(value) || value.contains(label) || !visible(label)
+        || label.closest(groups) !== value.closest(groups)) return null;
+    return label;
+  }
+
+  function tableValue(table, label, cells) {
+    // A single adjacent cell is unambiguous in a conventional row. Additional
+    // cells need explicit headers so action columns cannot be read as answers.
+    if (cells.length === 1 && !cells[0].hasAttribute('headers')) {
+      return label.nextElementSibling === cells[0] ? cells[0] : null;
+    }
+    let answer = null;
+    for (const value of cells) {
+      const headers = references(value.getAttribute('headers'));
+      if (!headers || headers.some(header =>
+        header.closest(tableSelector) !== table
+        || !(header === label || header.matches(columnHeader)))) return null;
+      if (headers.includes(label)) {
+        if (answer) return null;
+        answer = value;
+      }
+    }
+    return answer;
+  }
+
   function record(label, value) {
-    const sectionNodes = groupHeadings(label);
+    const sectionNodes = label && groupHeadings(label);
     if (!sectionNodes || !value || !visible(value)) {
       result.incomplete = true;
       return;
@@ -98,7 +157,7 @@
   const tree = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
   let scanned = 0;
   for (let node = tree.nextNode(); node; node = tree.nextNode()) {
-    if (++scanned > 20_000 || bytes > 96 * 1024) {
+    if (++scanned > maxElements || bytes > 96 * 1024) {
       result.incomplete = true;
       break;
     }
@@ -108,12 +167,16 @@
         && !node.previousElementSibling?.matches(term)
         && !value.nextElementSibling?.matches(definition);
       record(node, singlePair ? value : null);
-    } else if (node.matches('tr, [role="row"]') && node.closest('table, [role="table"]') && visible(node)) {
+    } else if (node instanceof HTMLOutputElement
+        && (node.labels.length || node.hasAttribute('aria-labelledby'))
+        && !node.closest(`${definition}, ${cell}`) && visible(node)) {
+      record(outputLabel(node), node);
+    } else if (node.matches('tr, [role="row"]') && node.closest(tableSelector) && visible(node)) {
       const cells = Array.from(node.children).filter(child => child.matches(cell) && visible(child));
       if (!cells.length) continue;
       const labels = Array.from(node.children).filter(child => child.matches(rowHeader) && visible(child));
-      if (labels.length === 1 && cells.length === 1 && labels[0].nextElementSibling === cells[0]) {
-        record(labels[0], cells[0]);
+      if (labels.length === 1) {
+        record(labels[0], tableValue(node.closest(tableSelector), labels[0], cells));
       } else {
         result.incomplete = true;
       }

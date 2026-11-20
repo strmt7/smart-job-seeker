@@ -443,16 +443,28 @@ fn qualify_archived_document_navigation(route: FixtureRoute, location: FormLocat
 #[test]
 #[ignore = "explicit contained engine and two hash-bound fictional PDF files"]
 fn planned_navigation_verifies_attachment_bytes_in_the_review_document() {
-    qualify_attachment_document_navigation(FormLocation::Page);
+    qualify_attachment_document_navigation(FormLocation::Page, AttachmentReviewLayout::List);
 }
 
 #[test]
 #[ignore = "explicit contained engine and hash-bound PDFs in a nested saved form"]
 fn planned_navigation_verifies_attachment_bytes_in_a_nested_frame() {
-    qualify_attachment_document_navigation(FormLocation::NestedFrame);
+    qualify_attachment_document_navigation(FormLocation::NestedFrame, AttachmentReviewLayout::List);
 }
 
-fn qualify_attachment_document_navigation(location: FormLocation) {
+#[test]
+#[ignore = "explicit contained engine; review uses labelled output and a table with actions"]
+fn planned_navigation_verifies_labelled_attachment_review() {
+    qualify_attachment_document_navigation(FormLocation::Page, AttachmentReviewLayout::Labelled);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AttachmentReviewLayout {
+    List,
+    Labelled,
+}
+
+fn qualify_attachment_document_navigation(location: FormLocation, layout: AttachmentReviewLayout) {
     let (mut config, folder, python) =
         crate::capture_session::qualification::qualification_config();
     let files = &config
@@ -531,6 +543,37 @@ fn qualify_attachment_document_navigation(location: FormLocation) {
         showFixtureFile('resume');
         showFixtureFile('cover');
         </script>"#;
+    let review = if layout == AttachmentReviewLayout::Labelled {
+        let start = review.find("<dl>").unwrap();
+        let end = review.find("</dl>").unwrap() + "</dl>".len();
+        format!(
+            r##"{before}
+        <style>
+          body {{font:18px Arial;margin:24px}}
+          .document {{display:flex;align-items:baseline;gap:24px;margin-block:20px}}
+          #resume-key,th[scope=row] {{font-weight:600;text-align:left}}
+          table {{border-collapse:collapse}}
+          th,td {{padding:8px 24px 8px 0;text-align:left}}
+        </style>
+        <div class=document>
+          <label for=resume-value id=resume-key>Resume</label>
+          <output id=resume-value><a id=resume></a></output>
+        </div>
+        <table>
+          <thead><tr><th scope=col id=document-key>Document</th><th scope=col id=answer-key>Attached file</th><th scope=col id=action-key>Actions</th></tr></thead>
+          <tbody><tr>
+            <th scope=row id=cover-key>Cover letter</th>
+            <td headers="cover-key answer-key"><a id=cover></a></td>
+            <td headers=action-key id=edit-cell><a href="#edit-cover">Change</a></td>
+          </tr></tbody>
+        </table>
+        {after}"##,
+            before = &review[..start],
+            after = &review[end..]
+        )
+    } else {
+        review.to_owned()
+    };
     let wire = format!(
         "HTTP/1.1 200 Fictional\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\r\n{review}",
         review.len()
@@ -676,6 +719,20 @@ fn qualify_attachment_document_navigation(location: FormLocation) {
         assert_eq!(unavailable[0]["status"], "unavailable");
         assert_eq!(unavailable[1]["status"], "retained");
         assert_eq!(driver.rehearsal_replay_report()?["blocked"], 0);
+        if layout == AttachmentReviewLayout::Labelled {
+            for (expression, accepted) in [
+                ("document.getElementById('resume-value').setAttribute('aria-labelledby','resume-key')", true),
+                ("document.getElementById('resume-key').removeAttribute('for')", true),
+                ("const duplicate=document.createElement('span');duplicate.id='resume-key';duplicate.hidden=true;document.body.append(duplicate)", false),
+                ("document.querySelector('span[hidden]').remove();document.getElementById('resume-value').setAttribute('aria-labelledby','resume-key cover-key')", false),
+                ("document.getElementById('resume-key').setAttribute('for','resume-value');document.getElementById('resume-value').removeAttribute('aria-labelledby');document.getElementById('edit-cell').setAttribute('headers','cover-key action-key')", false),
+            ] {
+                let changed = driver.cdp.call("Runtime.evaluate", json!({"expression":expression})).map_err(derr)?;
+                assert!(changed.get("exceptionDetails").is_none());
+                assert_eq!(driver.verify_recorded_summary(&form, &summary).is_ok(), accepted);
+            }
+            observed["ambiguous_bindings_rejected"] = json!(3);
+        }
         crate::rehearsal_capture::write_new(
             &folder,
             "attachment-review.base64.private.txt",
