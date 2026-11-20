@@ -865,8 +865,7 @@ fn retain_event(events: &mut Vec<(String, Value)>, value: Value, raw_len: usize)
     else {
         return false;
     };
-    // Keep only bounded metadata for document responses. Network events can
-    // contain headers and URLs; neither is needed to check the HTTP status.
+    // Keep only bounded metadata and a request URL digest for document responses.
     let value = if name.starts_with("Network.") {
         if name != "Network.responseReceived"
             || value.pointer("/params/type").and_then(Value::as_str) != Some("Document")
@@ -879,8 +878,14 @@ fn retain_event(events: &mut Vec<(String, Value)>, value: Value, raw_len: usize)
                 .and_then(Value::as_str)
                 .filter(|id| !id.is_empty() && id.len() <= 512 && !id.chars().any(char::is_control))
         };
+        let url_sha256 = value
+            .pointer("/params/response/url")
+            .and_then(Value::as_str)
+            .and_then(crate::rehearsal_capture::document_request_digest)
+            .map(|(_, digest)| digest);
         json!({"params":{"frameId":identifier("/params/frameId"),"loaderId":identifier("/params/loaderId"),
-            "requestId":identifier("/params/requestId"),"status":value.pointer("/params/response/status")}})
+            "requestId":identifier("/params/requestId"),"status":value.pointer("/params/response/status"),
+            "url_sha256":url_sha256}})
     } else if name == "Fetch.requestPaused" {
         // A paused request can contain credentials, URLs and form data. Keep
         // only bounded protocol identifiers and classification, never payload.
@@ -1678,6 +1683,12 @@ mod tests {
             .find(|(name, _)| name == "Network.responseReceived")
             .unwrap();
         assert_eq!(event.1.pointer("/params/status"), Some(&json!(404)));
+        assert_eq!(
+            event.1.pointer("/params/url_sha256"),
+            Some(&json!(waypoint_domain::sha256_hex(
+                b"https://example.invalid/private"
+            )))
+        );
         let serialized = event.1.to_string();
         assert!(!serialized.contains("secret"));
         assert!(!serialized.contains("example.invalid"));

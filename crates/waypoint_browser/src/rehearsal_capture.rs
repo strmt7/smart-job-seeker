@@ -52,6 +52,30 @@ fn canonical(raw: &str, entry: bool) -> Result<String, String> {
     }
     Ok(url.to_string())
 }
+
+pub(crate) fn document_request_digest(raw: &str) -> Option<(url::Origin, String)> {
+    if raw.len() > 8192 || raw.chars().any(char::is_control) {
+        return None;
+    }
+    let mut url = url::Url::parse(raw).ok()?;
+    if url.scheme() != "https"
+        || url.host_str().is_none()
+        || url.port_or_known_default() != Some(443)
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return None;
+    }
+    // HTTP request identities exclude fragments and match the broker's empty-query handling.
+    url.set_fragment(None);
+    if url.query() == Some("") {
+        url.set_query(None);
+    }
+    Some((
+        url.origin(),
+        waypoint_domain::sha256_hex(url.as_str().as_bytes()),
+    ))
+}
 /// Native request context needed to match a supported response variant.
 #[derive(Default)]
 pub(super) struct SnapshotRequestBinding {

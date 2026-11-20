@@ -125,6 +125,8 @@ pub enum RecordedSectionStop {
 pub enum RecordedSectionIntent {
     Advance,
     Review,
+    /// The saved workflow can reach another editable section or a final review.
+    Continue,
 }
 
 #[cfg(windows)]

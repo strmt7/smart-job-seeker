@@ -350,6 +350,11 @@ an accessible browser-local preview link for the right file. Server-hosted
 attachments and cases with incomplete navigation evidence stay in review.
 [Attachment qualification](docs/g1/REHEARSAL_ATTACHMENT_TRANSITIONS_2026-11-20.md).
 
+Saved navigation can verify recorded redirects within the same top-level
+origin. Redirects with missing evidence, paths through other origins and
+replacement of an embedded document still require review.
+[Redirect qualification](docs/g1/RECORDED_REDIRECTS_2026-11-20.md).
+
 Last updated: 2026-09-25. Honesty rules from AGENTS.md apply: absence from this list is not a claim of absence of problems.
 
 This register is a historical gate snapshot. For subsequent changes and current web-prototype limitations, see `IMPLEMENTATION_STATUS.md` and `docs/WEB_PROTOTYPE_CHECKPOINT.md`; older entries below may describe behavior that has since changed.

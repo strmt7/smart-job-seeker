@@ -175,13 +175,26 @@ def identity_digest(value):
         return None
 
 
-def document_response_receipt(params, request, status, body_sha256):
+def document_response_receipt(session, params, request, status, body_sha256):
     frame, network = params.get('frameId'), params.get('networkId')
-    if not protocol_id(frame):
+    fetch, previous = params['requestId'], params.get('redirectedRequestId')
+    if (not protocol_id(frame) or not protocol_id(session) or not protocol_id(fetch)
+            or 'redirectedRequestId' in params and not protocol_id(previous)):
         return None
+    url = request_url(request['url'])
+    parsed = urlsplit(url)
+    origin = f'{parsed.scheme}://{parsed.netloc}'
+
+    def fetch_digest(identifier):
+        scope = json.dumps([session, identifier], separators=(',', ':'))
+        return hashlib.sha256(scope.encode('ascii')).hexdigest()
+
     return {'frame': frame, 'network_request': network if protocol_id(network) else None,
             'status': status, 'body_sha256': body_sha256,
-            'url_sha256': hashlib.sha256(request_url(request['url']).encode('utf-8')).hexdigest(),
+            'url_sha256': hashlib.sha256(url.encode('utf-8')).hexdigest(),
+            'origin_sha256': hashlib.sha256(origin.encode('utf-8')).hexdigest(),
+            'fetch_request_sha256': fetch_digest(fetch),
+            'redirected_from_fetch_sha256': fetch_digest(previous) if previous is not None else None,
             'bodyless_get': request.get('method') == 'GET' and not request.get('hasPostData')
                             and 'postData' not in request and 'postDataEntries' not in request,
             'redirected': 'redirectedRequestId' in params}
@@ -1413,7 +1426,7 @@ class Broker:
                 self.call('Fetch.failRequest', {'requestId': paused_id, 'errorReason': 'BlockedByClient'}, session, ('reply', session, 'blocked', reason, sample))
             else:
                 body_sha256 = result.pop('archive_body_sha256')
-                receipt = (document_response_receipt(params, request, result['responseCode'], body_sha256)
+                receipt = (document_response_receipt(session, params, request, result['responseCode'], body_sha256)
                            if not self.discovery and params.get('resourceType') == 'Document' else False)
                 self.call('Fetch.fulfillRequest', {'requestId': paused_id, **result}, session,
                           ('reply', session, 'served', request.get('method') not in ('GET', 'HEAD'), receipt))

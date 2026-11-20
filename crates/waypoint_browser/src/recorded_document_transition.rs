@@ -1,5 +1,13 @@
 //! Bind a changed browser document to its acknowledged offline replay response.
 use super::*;
+use crate::rehearsal_capture::document_request_digest as request_digest;
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+struct RecordedRedirectHop {
+    url_sha256: String,
+    archive_body_sha256: String,
+    http_status: u64,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct RecordedDocumentTransition {
@@ -10,6 +18,8 @@ pub struct RecordedDocumentTransition {
     loader: String,
     network_request: String,
     http_status: u64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    redirects: Vec<RecordedRedirectHop>,
     #[serde(skip)]
     from_document: String,
     #[serde(skip)]
@@ -54,22 +64,6 @@ impl RecordedDocumentTransition {
     }
 }
 
-fn request_digest(url: &str) -> Option<(url::Origin, String)> {
-    let mut url = url::Url::parse(url).ok()?;
-    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
-        return None;
-    }
-    // The broker hashes the HTTP request identity, which excludes a fragment.
-    url.set_fragment(None);
-    if url.query() == Some("") {
-        url.set_query(None);
-    }
-    Some((
-        url.origin(),
-        waypoint_domain::sha256_hex(url.as_str().as_bytes()),
-    ))
-}
-
 fn document_responses(report: &Value) -> Option<&[Value]> {
     if report["mode"] != "offline_response_replay" || report["omitted_document_responses"] != 0 {
         return None;
@@ -78,6 +72,12 @@ fn document_responses(report: &Value) -> Option<&[Value]> {
         .as_array()
         .filter(|rows| rows.len() <= 64)
         .map(Vec::as_slice)
+}
+
+fn digest(value: &Value) -> Option<&str> {
+    let digest = value.as_str()?;
+    waypoint_domain::Sha256Digest::new(digest).ok()?;
+    Some(digest)
 }
 
 fn transition(
@@ -99,44 +99,92 @@ fn transition(
     if prior_origin != origin || prior_sha256 == url_sha256 {
         return None;
     }
+    let origin_sha256 = waypoint_domain::sha256_hex(origin.ascii_serialization().as_bytes());
     let prior = document_responses(checkpoint)?;
     let success = |row: &Value| {
         row["bodyless_get"] == true
-            && row["redirected"] == false
             && row["status"]
                 .as_u64()
                 .is_some_and(|code| (200..=299).contains(&code))
     };
     let in_scope = |row: &Value| row["frame"].as_str() == Some(current.frame.as_str());
-    if !prior
-        .iter()
-        .any(|row| in_scope(row) && row["url_sha256"] == prior_sha256 && success(row))
-        || prior
-            .iter()
-            .any(|row| in_scope(row) && row["url_sha256"] == url_sha256)
-    {
+    if !prior.iter().any(|row| {
+        in_scope(row)
+            && row["origin_sha256"] == origin_sha256
+            && row["url_sha256"] == prior_sha256
+            && success(row)
+    }) {
         return None;
     }
     let new = document_responses(report)?.strip_prefix(prior)?;
-    let mut observed = new.iter().filter(|row| in_scope(row));
-    let response = observed.next()?;
-    if observed.next().is_some() || !success(response) || response["url_sha256"] != url_sha256 {
+    let response = new
+        .iter()
+        .find(|row| in_scope(row) && row["url_sha256"] == url_sha256)?;
+    if !success(response) {
         return None;
     }
     let status = response["status"].as_u64()?;
-    let archive_body_sha256 = response["body_sha256"].as_str()?;
-    waypoint_domain::Sha256Digest::new(archive_body_sha256).ok()?;
+    let archive_body_sha256 = digest(&response["body_sha256"])?;
     let network_request = response["network_request"]
         .as_str()
         .filter(|id| !id.is_empty() && id.len() <= 512 && !id.chars().any(char::is_control))?;
+    let mut visited_urls: HashSet<_> = prior
+        .iter()
+        .filter(|row| in_scope(row))
+        .filter_map(|row| row["url_sha256"].as_str())
+        .collect();
+    let mut by_fetch = HashMap::new();
+    for row in new.iter().filter(|row| in_scope(row)) {
+        let request_url = digest(&row["url_sha256"])?;
+        let fetch = digest(&row["fetch_request_sha256"])?;
+        let body = digest(&row["body_sha256"])?;
+        let status = row["status"].as_u64()?;
+        if row["origin_sha256"] != origin_sha256
+            || row["bodyless_get"] != true
+            || row["network_request"] != network_request
+            || !visited_urls.insert(request_url)
+            || (request_url != url_sha256 && !matches!(status, 301 | 302 | 303 | 307 | 308))
+        {
+            return None;
+        }
+        let parent = match row["redirected"].as_bool()? {
+            true => Some(digest(&row["redirected_from_fetch_sha256"])?),
+            false if row.get("redirected_from_fetch_sha256") == Some(&Value::Null) => None,
+            false => return None,
+        };
+        if by_fetch
+            .insert(fetch, (parent, request_url, body, status))
+            .is_some()
+        {
+            return None;
+        }
+    }
+    // CDP links the actual follow-up request to its predecessor in the same
+    // Fetch session. Walk that chain independently of response-ack order.
+    let (mut parent, ..) = by_fetch.remove(digest(&response["fetch_request_sha256"])?)?;
+    let mut redirects = Vec::new();
+    while let Some(parent_fetch) = parent {
+        let (ancestor, request_url, body, status) = by_fetch.remove(parent_fetch)?;
+        redirects.push(RecordedRedirectHop {
+            url_sha256: request_url.to_owned(),
+            archive_body_sha256: body.to_owned(),
+            http_status: status,
+        });
+        parent = ancestor;
+    }
+    if !by_fetch.is_empty() {
+        return None;
+    }
+    redirects.reverse();
     // A Fetch acknowledgment only proves that the broker provided bytes. A
-    // native response binds the same request to this frame's current loader.
+    // native response binds the final request and URL to the current loader.
     if !events.iter().any(|(method, event)| {
         let params = &event["params"];
         method == "Network.responseReceived"
             && params["frameId"] == current.frame
             && params["loaderId"] == current.loader
             && params["requestId"] == network_request
+            && params["url_sha256"] == url_sha256
             && params["status"] == status
     }) {
         return None;
@@ -149,6 +197,7 @@ fn transition(
         loader: current.loader.clone(),
         network_request: network_request.to_owned(),
         http_status: status,
+        redirects,
         from_document: document_identity(before),
         to_document: document_identity(current),
     })
@@ -190,9 +239,12 @@ mod tests {
             ..before.clone()
         };
         let receipt = |url: &str, request: &str| {
+            let (origin, url_sha256) = request_digest(url).unwrap();
             json!({
                 "frame":"root", "network_request":request,"status":200,
-                "url_sha256":request_digest(url).unwrap().1,"body_sha256":"a".repeat(64),
+                "url_sha256":url_sha256,"body_sha256":"a".repeat(64),
+                "origin_sha256":waypoint_domain::sha256_hex(origin.ascii_serialization().as_bytes()),
+                "fetch_request_sha256":url_sha256,"redirected_from_fetch_sha256":null,
                 "bodyless_get":true,"redirected":false
             })
         };
@@ -208,15 +260,19 @@ mod tests {
         let event = (
             "Network.responseReceived".to_owned(),
             json!({"params":{
-                "requestId":"next-request","loaderId":"next-loader","frameId":"root","status":200
+                "requestId":"next-request","loaderId":"next-loader","frameId":"root","status":200,
+                "url_sha256":next["url_sha256"]
             }}),
         );
         let events = [event];
         assert!(transition(&before, &after, &checkpoint, &complete, &events).is_some());
         assert!(transition(&before, &after, &checkpoint, &complete, &[]).is_none());
         let mut event_changed = events.clone();
-        event_changed[0].1["params"]["requestId"] = json!("different-request");
-        assert!(transition(&before, &after, &checkpoint, &complete, &event_changed).is_none());
+        for key in ["requestId", "url_sha256", "loaderId", "frameId"] {
+            event_changed[0].1["params"][key] = json!("different");
+            assert!(transition(&before, &after, &checkpoint, &complete, &event_changed).is_none());
+            event_changed[0].1["params"][key] = events[0].1["params"][key].clone();
+        }
         for (key, value) in [
             ("status", json!(302)),
             ("redirected", json!(true)),
@@ -235,7 +291,7 @@ mod tests {
         let mut incomplete = complete.clone();
         incomplete["omitted_document_responses"] = json!(1);
         assert!(transition(&before, &after, &checkpoint, &incomplete, &events).is_none());
-        let twice = report(vec![first, next.clone(), next]);
+        let twice = report(vec![first.clone(), next.clone(), next.clone()]);
         assert!(transition(&before, &after, &checkpoint, &twice, &events).is_none());
         assert!(transition(&before, &after, &complete, &twice, &events).is_none());
         let new_scope = RecordedDocument {
@@ -253,5 +309,52 @@ mod tests {
         for unadmitted in [new_scope, same_loader, reloaded] {
             assert!(transition(&before, &unadmitted, &checkpoint, &complete, &events).is_none());
         }
+        let mut redirect = receipt("https://work.invalid/route", "next-request");
+        redirect["status"] = 302.into();
+        let mut redirected = next.clone();
+        redirected["redirected"] = true.into();
+        redirected["redirected_from_fetch_sha256"] = redirect["fetch_request_sha256"].clone();
+        // The acknowledgments can arrive out of order.
+        let chain = report(vec![first.clone(), redirected.clone(), redirect.clone()]);
+        let proof = transition(&before, &after, &checkpoint, &chain, &events).unwrap();
+        assert_eq!(proof.redirects.len(), 1);
+        assert_eq!(proof.redirects[0].http_status, 302);
+        assert!(transition(
+            &before,
+            &after,
+            &checkpoint,
+            &report(vec![first, redirected.clone()]),
+            &events
+        )
+        .is_none());
+        for (index, key, value) in [
+            (1, "redirected_from_fetch_sha256", json!("c".repeat(64))),
+            (2, "origin_sha256", json!("c".repeat(64))),
+            (2, "bodyless_get", json!(false)),
+            (2, "status", json!(304)),
+            (2, "network_request", json!("different-request")),
+            (2, "url_sha256", next["url_sha256"].clone()),
+            (
+                2,
+                "fetch_request_sha256",
+                next["fetch_request_sha256"].clone(),
+            ),
+        ] {
+            let mut changed = chain.clone();
+            changed["document_responses"][index][key] = value;
+            assert!(
+                transition(&before, &after, &checkpoint, &changed, &events).is_none(),
+                "{key}"
+            );
+        }
+        let mut disconnected = chain.clone();
+        disconnected["document_responses"][1]["redirected"] = false.into();
+        disconnected["document_responses"][1]["redirected_from_fetch_sha256"] = Value::Null;
+        assert!(transition(&before, &after, &checkpoint, &disconnected, &events).is_none());
+        let mut cyclic = chain;
+        cyclic["document_responses"][2]["redirected"] = true.into();
+        cyclic["document_responses"][2]["redirected_from_fetch_sha256"] =
+            redirected["fetch_request_sha256"].clone();
+        assert!(transition(&before, &after, &checkpoint, &cyclic, &events).is_none());
     }
 }

@@ -41,6 +41,16 @@ impl RecordedSectionReviewer for Reviewer {
 #[test]
 #[ignore = "explicit pipe-only contained engine; document-replacing saved steps"]
 fn planned_navigation_crosses_verified_archived_documents() {
+    qualify_archived_document_navigation(false);
+}
+
+#[test]
+#[ignore = "explicit pipe-only contained engine; saved HTTP redirects between form steps"]
+fn planned_navigation_crosses_verified_archived_redirects() {
+    qualify_archived_document_navigation(true);
+}
+
+fn qualify_archived_document_navigation(redirects: bool) {
     let (mut config, folder, python) =
         crate::capture_session::qualification::qualification_config();
     let first_url = "https://documents.invalid/apply";
@@ -65,12 +75,50 @@ fn planned_navigation_crosses_verified_archived_documents() {
             r#"<h1>Review your application</h1><dl><dt>Given name</dt><dd id=given></dd><dt>Family name</dt><dd id=family></dd></dl><script>for(const key of ['given','family'])document.getElementById(key).textContent=sessionStorage.getItem(key);document.body.dataset.sendTouched=sessionStorage.getItem('send-touched')||'no';</script>"#,
         ),
     ] {
+        let html = if redirects {
+            html.replace(
+                "location.assign('/questions')",
+                "location.assign('/next-route?step=2')",
+            )
+            .replace(
+                "location.assign('/preview')",
+                "location.assign('/review-route')",
+            )
+        } else {
+            html.to_owned()
+        };
         let html = format!("<!doctype html><meta charset=utf-8><link rel=icon href=data:,><style>body{{font:18px Arial;margin:24px}}label,button{{display:block;margin-top:12px}}input,button{{font:inherit;padding:5px}}</style>{html}");
         let wire = format!("HTTP/1.1 200 Fictional\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n{html}",html.len());
         let response =
             waypoint_net::read_asset_response(&mut std::io::Cursor::new(wire), "GET", 1024 * 1024)
                 .unwrap();
         builder.add(url, response).unwrap();
+    }
+    if redirects {
+        for (url, status, location) in [
+            (
+                "https://documents.invalid/next-route?step=2",
+                302,
+                "question-route",
+            ),
+            (
+                "https://documents.invalid/question-route",
+                307,
+                "/questions",
+            ),
+            ("https://documents.invalid/review-route", 303, "/preview"),
+        ] {
+            let wire = format!(
+                "HTTP/1.1 {status} Fictional\r\nLocation: {location}\r\nContent-Length: 0\r\n\r\n"
+            );
+            let response = waypoint_net::read_asset_response(
+                &mut std::io::Cursor::new(wire),
+                "GET",
+                1024 * 1024,
+            )
+            .unwrap();
+            builder.add(url, response).unwrap();
+        }
     }
     let snapshot = builder.finish().unwrap();
     config.schema = 2;
@@ -81,13 +129,28 @@ fn planned_navigation_crosses_verified_archived_documents() {
     config.seconds = config.seconds.max(120);
     let (mut driver, ready) = CdpDriver::launch_rehearsal(&python, config).unwrap();
     assert!(ready.appcontainer && ready.capabilities == 0);
+    let route_evidence = |proof: RecordedDocumentTransition, expected: &[u64]| {
+        let evidence = json!(proof);
+        let statuses: Vec<_> = evidence["redirects"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|step| step["http_status"].as_u64().unwrap())
+            .collect();
+        assert_eq!(statuses, expected);
+        evidence
+    };
     let mut observed = json!({});
     let outcome = (|| -> Result<(), DriverError> {
         let first = driver.open(first_url)?;
         let given = driver.rehearse_recorded_field(&first, "#answer", "Avery")?;
         let mut reviewer = Reviewer {
             label: "See the remaining questions",
-            intent: RecordedSectionIntent::Advance,
+            intent: if redirects {
+                RecordedSectionIntent::Continue
+            } else {
+                RecordedSectionIntent::Advance
+            },
             inventory: Vec::new(),
             visual_checks: 0,
         };
@@ -100,7 +163,8 @@ fn planned_navigation_crosses_verified_archived_documents() {
                 document_transition: Some(proof),
                 ..
             } => {
-                observed["advance_document"] = json!(proof);
+                observed["advance_document"] =
+                    route_evidence(proof, if redirects { &[302, 307] } else { &[] });
                 form
             }
             RecordedSectionOutcome::Advanced {
@@ -130,7 +194,9 @@ fn planned_navigation_crosses_verified_archived_documents() {
         assert!(driver.verify_recorded_field(&given).is_err());
         let family = driver.rehearse_recorded_field(&second, "#answer", "Example")?;
         reviewer.label = "Read the application preview";
-        reviewer.intent = RecordedSectionIntent::Review;
+        if !redirects {
+            reviewer.intent = RecordedSectionIntent::Review;
+        }
         let result = driver.advance_recorded_section_planned(
             &second,
             &[first],
@@ -150,7 +216,7 @@ fn planned_navigation_crosses_verified_archived_documents() {
                 "The saved review document was not observed".into(),
             ));
         };
-        observed["review_document"] = json!(proof);
+        observed["review_document"] = route_evidence(proof, if redirects { &[303] } else { &[] });
         let summary = summary?;
         driver.verify_recorded_summary(&form, &summary)?;
         let answers: Vec<_> = summary
@@ -185,15 +251,19 @@ fn planned_navigation_crosses_verified_archived_documents() {
     let report = json!({"observed":observed,"result":outcome.as_ref().map_err(|error|error.to_string()),"replay":replay.as_ref().ok(),"closed":closed});
     crate::rehearsal_capture::write_new(
         &folder,
-        "document-journey.private.json",
+        if redirects {
+            "document-redirect-journey.private.json"
+        } else {
+            "document-journey.private.json"
+        },
         &serde_json::to_vec_pretty(&report).unwrap(),
     )
     .unwrap();
     assert!(closed);
-    assert_eq!(
-        replay.unwrap()["external_delivery"],
-        "not_performed_by_replay"
-    );
+    let replay = replay.unwrap();
+    assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+    assert_eq!(replay["blocked"], 0);
+    assert_eq!(replay["cached_non_read_replies"], 0);
     outcome.unwrap();
 }
 

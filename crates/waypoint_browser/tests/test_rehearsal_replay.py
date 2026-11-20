@@ -651,6 +651,9 @@ class BrokerTests(unittest.TestCase):
             'frame':'frame', 'network_request':'network', 'status':200,
             'body_sha256':self.fixture.resources[0]['body_sha256'],
             'url_sha256':hashlib.sha256(url.encode()).hexdigest(),
+            'origin_sha256':digest(b'https://fixture.invalid'),
+            'fetch_request_sha256':digest(b'["page","fetch"]'),
+            'redirected_from_fetch_sha256':None,
             'bodyless_get':True, 'redirected':False,
         }])
         self.assertNotIn(url, json.dumps(report))
@@ -663,6 +666,20 @@ class BrokerTests(unittest.TestCase):
         self.broker.browser(event)
         self.ack()
         self.assertEqual(self.broker.report()['omitted_document_responses'], 1)
+
+    def test_redirect_receipt_binds_the_predecessor_to_the_fetch_session(self):
+        request = {'url': 'https://fixture.invalid/final', 'method': 'GET'}
+        params = {'requestId': 'follow-up', 'redirectedRequestId': 'start',
+                  'networkId': 'network', 'frameId': 'frame'}
+        body = digest(b'')
+        primary = replay.document_response_receipt('page', params, request, 200, body)
+        other = replay.document_response_receipt('other', params, request, 200, body)
+        self.assertTrue(primary['redirected'])
+        self.assertEqual(primary['redirected_from_fetch_sha256'], digest(b'["page","start"]'))
+        self.assertNotEqual(primary['redirected_from_fetch_sha256'], other['redirected_from_fetch_sha256'])
+        self.assertNotIn('follow-up', json.dumps(primary))
+        self.assertIsNone(replay.document_response_receipt(
+            'page', {**params, 'redirectedRequestId': None}, request, 200, body))
 
     def test_refusal_context_is_bounded_redacted_and_not_acknowledged_delivery(self):
         self.bind()
