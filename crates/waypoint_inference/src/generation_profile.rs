@@ -12,6 +12,56 @@ pub enum GenerationProfile {
     Qwen38,
 }
 
+/// Resolve an effort from the native model metadata. A named control takes
+/// precedence over the boolean toggle, which can select the runtime default.
+pub fn maximum_thinking(details: &Value) -> Result<Value, String> {
+    let Some(values) = details
+        .pointer("/thinking/values")
+        .and_then(Value::as_array)
+    else {
+        return Ok(json!(details["capabilities"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| item == "thinking"))));
+    };
+    let names: std::collections::BTreeSet<_> = values
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|name| !matches!(*name, "off" | "none"))
+        .collect();
+    if names.contains("max") {
+        return Ok(json!("max"));
+    }
+    if let Some(name) = names
+        .first()
+        .filter(|name| names.len() == 1 && !name.is_empty())
+    {
+        return Ok(json!(name));
+    }
+    let mut selected = None;
+    for name in names {
+        let rank = match name {
+            "minimal" => 1,
+            "low" => 2,
+            "medium" => 3,
+            "high" => 4,
+            "xhigh" => 5,
+            _ => {
+                return Err(
+                    "The local runtime did not identify the order of its named thinking levels"
+                        .into(),
+                )
+            }
+        };
+        if selected.is_none_or(|(higher, _)| rank > higher) {
+            selected = Some((rank, name));
+        }
+    }
+    Ok(selected.map_or_else(
+        || json!(values.contains(&Value::Bool(true))),
+        |(_, name)| json!(name),
+    ))
+}
+
 /// Allocation options for a runner launched and guarded by the caller.
 /// Generation must carry the same options as preload.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -85,11 +135,16 @@ impl GenerationProfile {
         }
     }
 
-    pub fn thinking(self) -> Value {
-        match self {
-            Self::Generic => json!(true),
-            Self::Qwen38 => json!("xhigh"),
+    /// Total native generation limit, including thinking and the final answer.
+    /// Allocation and deadlines still come from the admitted runner and task.
+    pub fn generation_budget(self, requested: u32, thinking: bool) -> u32 {
+        if !thinking {
+            return requested;
         }
+        requested.max(match self {
+            Self::Generic => 2048,
+            Self::Qwen38 => 8192,
+        })
     }
 
     /// `budget` remains the complete native generation limit, never an
@@ -115,11 +170,9 @@ impl GenerationProfile {
                     .iter()
                     .all(|required| items.iter().any(|item| item.as_str() == Some(*required)))
             })
-            || !details["thinking"]["values"]
-                .as_array()
-                .is_some_and(|items| items.iter().any(|item| item == "xhigh"))
+            || !maximum_thinking(details).is_ok_and(|effort| effort == "xhigh" || effort == "max")
         {
-            return Err("The default Qwen model needs its native vision, tool and xhigh reasoning configuration; install or repair it in Settings".into());
+            return Err("The default Qwen model needs its native vision, tool and highest-effort reasoning configuration; install or repair it in Settings".into());
         }
         Ok(())
     }
@@ -139,7 +192,8 @@ mod tests {
             GenerationProfile::Generic
         );
         let qwen = GenerationProfile::Qwen38;
-        assert_eq!(qwen.thinking(), "xhigh");
+        assert_eq!(qwen.generation_budget(128, true), 8192);
+        assert_eq!(qwen.generation_budget(128, false), 128);
         assert_eq!(qwen.context_tokens(), 16384);
         assert_eq!(qwen.max_cpu_offload_bytes(), 6 * 1024u64.pow(3));
         assert_eq!(
@@ -152,9 +206,33 @@ mod tests {
         assert_eq!(qwen.options(false, 256)["presence_penalty"], 1.5);
     }
     #[test]
+    fn named_thinking_beats_default_and_uses_exact_supported_level() {
+        for (values, expected) in [
+            (json!([false, "xhigh", "low", "medium"]), json!("xhigh")),
+            (json!(["low", "max", "xhigh", true]), json!("max")),
+            (json!([false, true]), json!(true)),
+            (json!([false]), json!(false)),
+            (json!([false, "extended"]), json!("extended")),
+        ] {
+            assert_eq!(
+                maximum_thinking(&json!({"thinking":{"values":values,"default":"medium"}}))
+                    .unwrap(),
+                expected
+            );
+        }
+        assert!(maximum_thinking(&json!({"thinking":{"values":["deep","more"]}})).is_err());
+        assert_eq!(
+            maximum_thinking(&json!({"capabilities":["thinking"]})).unwrap(),
+            true
+        );
+    }
+    #[test]
     fn advertised_capabilities_without_native_controls_do_not_qualify_default() {
         let valid = json!({"renderer":"qwen3.8","parser":"qwen3.5","capabilities":["vision","thinking","tools"],"thinking":{"values":[false,"low","medium","xhigh"]}});
         assert!(GenerationProfile::Qwen38.validate_details(&valid).is_ok());
+        let mut maximum = valid.clone();
+        maximum["thinking"]["values"] = json!([false, "low", "medium", "max"]);
+        assert!(GenerationProfile::Qwen38.validate_details(&maximum).is_ok());
         for key in ["renderer", "parser", "capabilities", "thinking"] {
             let mut wrong = valid.clone();
             wrong.as_object_mut().unwrap().remove(key);

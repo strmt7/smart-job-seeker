@@ -97,7 +97,8 @@ pub trait Inference {
     /// succeed for the model to be marked qualified.
     fn probe(&mut self) -> Result<CapabilityReport, InferenceError>;
 
-    /// Generate JSON conforming to `schema_name` within `max_output_tokens`.
+    /// Generate JSON conforming to `schema_name`. The requested output budget
+    /// applies before the adapter's reasoning allowance. Usage includes both.
     fn generate_structured(
         &mut self,
         schema_name: &str,

@@ -53,7 +53,10 @@ impl Capture {
         let thinking = match &request["think"] {
             value @ Value::Bool(_) => value.clone(),
             value @ Value::String(text)
-                if matches!(text.as_str(), "low" | "medium" | "high" | "xhigh") =>
+                if matches!(
+                    text.as_str(),
+                    "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
+                ) =>
             {
                 value.clone()
             }
@@ -105,7 +108,7 @@ mod tests {
     fn native_response_and_completion_are_retained_without_private_context() {
         let capture = Capture::default();
         let native = json!({"response":"{broken","done":true,"done_reason":"length","eval_count":512,"thinking":"private internal text","context":[1,2,3],"prompt":"private prompt","headers":{"secret":"must not retain"}});
-        let request = json!({"prompt":"private request prompt","think":false,
+        let request = json!({"prompt":"private request prompt","think":"max",
             "options":{"temperature":0.7,"num_ctx":16384,"unrecognized":"private option"}});
         capture.observe("form_mapping", &native, &request);
         let value = capture.finish();
@@ -129,7 +132,7 @@ mod tests {
             row["request"]["requested_decoding"],
             json!({"temperature":0.7,"num_ctx":16384})
         );
-        assert_eq!(row["request"]["requested_thinking"], false);
+        assert_eq!(row["request"]["requested_thinking"], "max");
         for secret in [
             "private internal text",
             "private prompt",

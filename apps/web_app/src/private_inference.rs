@@ -624,6 +624,7 @@ mod windows {
                 return Err("The selected model does not report vision capability".into());
             }
             profile.validate_details(&details)?;
+            let thinking = waypoint_inference::generation_profile::maximum_thinking(&details)?;
             let context = profile.context_tokens();
             let runner =
                 waypoint_inference::generation_profile::OwnedRunnerOptions::for_profile(profile);
@@ -666,7 +667,7 @@ mod windows {
             self.metadata["continuation_reserve_bytes"] =
                 json!(crate::InferenceMemoryPolicy::OWNED_RESERVE_BYTES);
             self.metadata["session_state"] = json!("ready");
-            self.metadata["reasoning_control"] = profile.thinking();
+            self.metadata["reasoning_control"] = thinking;
             self.metadata["requested_runner_options"] = json!(runner);
             self.runtime = Some(RuntimeBinding { guard, runner });
             self.persist_metadata()?;

@@ -242,6 +242,26 @@ fn normalized_label(label: &str) -> String {
         .join(" — ")
 }
 
+/// Match an alternative dash only between the exact components of a known
+/// scoped label. Do not change the words, their order, or recorded values.
+fn matches_scoped_label(expected: &str, mut observed: &str) -> bool {
+    let mut parts = expected.split(" — ").peekable();
+    while let Some(part) = parts.next() {
+        if parts.peek().is_none() {
+            return observed == part;
+        }
+        let Some(rest) = observed.strip_prefix(part).and_then(|suffix| {
+            [" — ", " – ", " -- ", " - "]
+                .iter()
+                .find_map(|separator| suffix.strip_prefix(*separator))
+        }) else {
+            return false;
+        };
+        observed = rest;
+    }
+    false
+}
+
 /// A screenshot cannot identify which of several similarly labeled fields is
 /// shown, even if only one of them was selected for filling.
 fn mark_ambiguous(result: &mut Value, ambiguous_labels: &[String]) {
@@ -377,7 +397,7 @@ fn compare_values(
                 .filter(|item| {
                     item["label"].as_str().is_some_and(|name| {
                         let observed = normalized_label(name);
-                        observed == normalized
+                        matches_scoped_label(&normalized, &observed)
                             || (!normalized.contains('—')
                                 && observed.contains('—')
                                 && observed
@@ -392,9 +412,11 @@ fn compare_values(
                 .filter(|(name, _)| {
                     let other = normalized_label(name);
                     if normalized.contains('—') {
-                        other == normalized || (!other.contains('—') && other == leaf)
+                        matches_scoped_label(&normalized, &other)
+                            || (!other.contains('—') && other == leaf)
                     } else {
-                        other.rsplit('—').next().unwrap_or("").trim() == leaf
+                        matches_scoped_label(&other, &normalized)
+                            || other.rsplit('—').next().unwrap_or("").trim() == leaf
                     }
                 })
                 .count()
@@ -2188,22 +2210,16 @@ fn generate_vision_with_format_guarded(
     if qwen && context < profile.context_tokens() {
         return Err(format!("The default Qwen profile needs at least {} context tokens; restart it through Settings",profile.context_tokens()));
     }
-    let (schema, deliberate, literal) = match format {
-        VisionFormat::Transcription(schema) => (Some(schema), false, false),
+    let (schema, literal) = match format {
+        VisionFormat::Transcription(schema) => (Some(schema), false),
         #[cfg(windows)]
-        VisionFormat::LiteralReadback(schema) => (Some(schema), false, true),
-        VisionFormat::Interpretation(schema) => (schema, qwen, false),
+        VisionFormat::LiteralReadback(schema) => (Some(schema), true),
+        VisionFormat::Interpretation(schema) => (schema, false),
     };
-    let extended_review = qwen && (deliberate || literal);
-    let mut body = json!({"model":model,"prompt":prompt,"images":[image],"stream":false,"format":"json","think":false,"options":{"num_predict":1024,"temperature":0}});
-    if qwen {
-        body["think"] = if deliberate {
-            profile.thinking()
-        } else {
-            json!(false)
-        };
-        body["options"] = profile.options(deliberate, if extended_review { 8192 } else { 1024 });
-    }
+    let thinking = waypoint_inference::generation_profile::maximum_thinking(&details)?;
+    let enabled = thinking != false;
+    let options = profile.options(enabled, profile.generation_budget(1024, enabled));
+    let mut body = json!({"model":model,"prompt":prompt,"images":[image],"stream":false,"format":"json","think":thinking,"options":options});
     if literal {
         body["options"]["temperature"] = json!(0.0);
         body["options"]["presence_penalty"] = json!(0.0);
@@ -2222,7 +2238,7 @@ fn generate_vision_with_format_guarded(
         "POST",
         "/api/generate",
         Some(&bytes),
-        if extended_review { 900_000 } else { 120_000 },
+        if qwen && enabled { 900_000 } else { 120_000 },
         &|| request.check(),
     )?;
     if status != 200 {
@@ -2328,6 +2344,44 @@ mod tests {
         assert!(normalize_literal_readback(&missing).is_err());
         let empty_heading = json!({"observations":[{"sections":[""],"label":"Nom - prénom","visible_value":"Éxample"}]});
         assert!(normalize_literal_readback(&empty_heading).is_err());
+    }
+
+    #[test]
+    fn dash_variants_apply_only_at_the_expected_section_boundaries() {
+        let expected = [("Second role — Employer".into(), "Example - North".into())];
+        for (label, value, status) in [
+            (
+                "Second role - Employer",
+                "Example - North",
+                "matches_transcription",
+            ),
+            (
+                "Second role -- Employer",
+                "Example — North",
+                "differs_from_transcription",
+            ),
+            ("Latest role - Employer", "Example - North", "unobserved"),
+            ("Second role - Job title", "Example - North", "unobserved"),
+        ] {
+            let result = compare(
+                &json!({"observations":[{"label":label,"visible_value":value}]}),
+                &expected,
+            );
+            assert_eq!(result["comparisons"][0]["status"], status);
+        }
+        let both = [
+            expected[0].clone(),
+            ("Second role - Employer".into(), "Example - North".into()),
+        ];
+        let result = compare(
+            &json!({"observations":[{"label":"Second role - Employer","visible_value":"Example - North"}]}),
+            &both,
+        );
+        assert!(result["comparisons"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item["status"] == "unobserved"));
     }
 
     #[test]
@@ -4313,11 +4367,11 @@ mod tests {
                         assert!(body["options"].get("num_batch").is_none());
                         assert!(body["options"].get("num_thread").is_none());
                         assert_eq!(body["prompt"], "Transcribe only visible text.");
-                        assert_eq!(body["think"], false);
-                        assert_eq!(body["options"]["num_predict"], 1024);
-                        assert_eq!(body["options"]["temperature"], 0.7);
-                        assert_eq!(body["options"]["top_p"], 0.8);
-                        assert_eq!(body["options"]["presence_penalty"], 1.5);
+                        assert_eq!(body["think"], "xhigh");
+                        assert_eq!(body["options"]["num_predict"], 8192);
+                        assert_eq!(body["options"]["temperature"], 1.0);
+                        assert_eq!(body["options"]["top_p"], 0.95);
+                        assert_eq!(body["options"]["presence_penalty"], 0.0);
                     } else {
                         let preload = json!(runner);
                         for (key, option) in preload.as_object().unwrap() {
@@ -4333,7 +4387,7 @@ mod tests {
                         } else {
                             assert_eq!(step, 7);
                             assert_eq!(body["prompt"], "Read the visible field text exactly.");
-                            assert_eq!(body["think"], false);
+                            assert_eq!(body["think"], "xhigh");
                             assert_eq!(body["options"]["num_predict"], 8192);
                             assert_eq!(body["options"]["temperature"], 0.0);
                         }

@@ -13,16 +13,19 @@ roles may coexist in one container. Repeated headings do not force a shared reco
 The classifier receives no saved candidate values. Explicit control precision
 constraints distinguish a numeric month from a complete year-month.
 
-The existing deterministic selector then resolves only checked records: a unique
-confirmed ongoing entry, a uniquely most recent definitely ended entry, or a single
-checked generic entry of the requested category. Overlapping/unknown dates,
-multiple current entries, unsupported rankings and absent details remain deferred.
+The deterministic selector resolves checked records by category and requested
+role. It supports a unique confirmed ongoing entry, a single generic entry,
+and explicit positions among completed entries ordered by end date. It
+counts the end-date ranges strictly before and after each eligible record.
+An entry must have a provable position at the requested rank. A row number
+without an explicit ordering, an overlap at the requested position, an unknown
+end date, multiple current entries and missing components require review.
 The model selects a component key; the app resolves its exact saved value and
 checks the destination type, option uniqueness and other-person restrictions.
 It never generates missing career facts or completes partial dates.
 
 A second local-model call checks proposed values against the actual questions and
-source period/precision. Country-only questions cannot assume a full location is
+the resolved source period, precision and rank. Country-only questions cannot assume a full location is
 the requested country. Duties do not become motivation answers. This is a separate
 semantic check by the same model, with correlated errors still possible; it is not
 independent verification of experience or a correctness guarantee. Unsupported

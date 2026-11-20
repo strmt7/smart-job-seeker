@@ -52,7 +52,12 @@
    const errors=[...new Set((Array.isArray(advice.issues)?advice.issues:[]).map(issue=>typeof issue?.error==='string'?issue.error.slice(0,240):'').filter(Boolean))].slice(0,3);
    if(errors.length){const details=node('details');details.open=!(advice.proposals||[]).length;details.append(node('summary','Why some answers need review'));for(const error of errors)details.append(node('p',error,'footnote'));output.append(details);}
    const list=node('div',null,'history-proposals');output.append(list);
-   if(advice.selection){const names={current:'Confirmed current entry',latest_completed:'Most recent completed entry',only_entry:'Only checked entry in this category'};output.append(node('p',`${names[advice.selection.basis]||'Suggested entry'} · ${advice.selection.evidence}`,'footnote'));}
+   if(advice.selection){
+    const names={current:'Confirmed current entry',latest_completed:'Most recent completed entry',only_entry:'Only checked entry in this category'};
+    const rank=advice.selection.completed_rank;
+    const label=Number.isSafeInteger(rank)&&rank>1?`Completed entry ${rank} among checked records, newest first`:names[advice.selection.basis]||'Suggested entry';
+    output.append(node('p',`${label} · ${advice.selection.evidence}`,'footnote'));
+   }
    const proposals=[];
    for(const proposal of advice.proposals||[]){
     const target=answers.find(answer=>answer.selector===proposal.selector),value=proposal.value?.text??proposal.value?.date;

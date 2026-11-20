@@ -138,27 +138,27 @@ pub struct OllamaInference {
     addr: SocketAddr,
     model: String,
     context: Context,
-    pub think: bool,
     cancel_flag: Arc<AtomicBool>,
     request_guard: Option<Arc<dyn Fn() -> Result<(), String> + Send + Sync>>,
     response_observer: Option<ResponseObserver>,
     profile: crate::generation_profile::GenerationProfile,
-    profile_verified: bool,
+    thinking: Option<Value>,
 }
 
 impl OllamaInference {
-    fn verify_generation_profile(&mut self) -> Result<(), InferenceError> {
-        if !self.profile_verified
-            && self.profile != crate::generation_profile::GenerationProfile::Generic
-        {
-            let details =
-                self.post_json("/api/show", &serde_json::json!({"model":self.model}), 3000)?;
-            self.profile
-                .validate_details(&details)
-                .map_err(InferenceError::StructuredOutputFailed)?;
+    fn verify_generation_profile(&mut self) -> Result<Value, InferenceError> {
+        if let Some(thinking) = &self.thinking {
+            return Ok(thinking.clone());
         }
-        self.profile_verified = true;
-        Ok(())
+        let details =
+            self.post_json("/api/show", &serde_json::json!({"model":self.model}), 3000)?;
+        self.profile
+            .validate_details(&details)
+            .map_err(InferenceError::StructuredOutputFailed)?;
+        let thinking = crate::generation_profile::maximum_thinking(&details)
+            .map_err(InferenceError::StructuredOutputFailed)?;
+        self.thinking = Some(thinking.clone());
+        Ok(thinking)
     }
     /// `origin` must be exactly `http://127.0.0.1:<port>`.
     pub fn new(origin: &str, model: impl Into<String>) -> Result<Self, InferenceError> {
@@ -169,12 +169,11 @@ impl OllamaInference {
             addr,
             model,
             context: Context::Default,
-            think: true,
             cancel_flag: Arc::new(AtomicBool::new(false)),
             request_guard: None,
             response_observer: None,
             profile,
-            profile_verified: false,
+            thinking: None,
         })
     }
 
@@ -292,6 +291,7 @@ impl OllamaInference {
             .map_err(|e| InferenceError::StructuredOutputFailed(e.to_string()))
     }
     fn generation_options(&self, thinking: bool, budget: u32) -> Result<Value, InferenceError> {
+        let budget = self.profile.generation_budget(budget, thinking);
         let mut options = self.profile.options(thinking, budget);
         let context = match self.context {
             Context::Default => return Ok(options),
@@ -324,23 +324,17 @@ impl OllamaInference {
         if max_output_tokens == 0 {
             return Err(InferenceError::BudgetExceeded);
         }
-        self.verify_generation_profile()?;
-        // Measured pitfall (2026-09-26): with think:true + schema format on
-        // this runtime, reasoning consumed the entire budget (2238 thinking
-        // chars, response empty, done_reason=length). Structured generation
-        // therefore disables thinking by default; reasoning runs happen on
-        // plain prompts where the thinking field is expected. Callers who
-        // want reasoning before a structured result run two steps and pass
-        // their own synthesized context.
+        let thinking = self.verify_generation_profile()?;
+        let enabled = thinking != false;
         let body = serde_json::json!({
             "model": self.model,
             "prompt": prompt,
             "stream": false,
             "format": format,
-            "think": false,
-            "options": self.generation_options(false, max_output_tokens)?,
+            "think": thinking,
+            "options": self.generation_options(enabled, max_output_tokens)?,
         });
-        let out = self.post_json("/api/generate", &body, GENERATE_TIMEOUT_MS)?;
+        let out = self.post_json("/api/generate", &body, self.generation_timeout())?;
         if let Some(observer) = &mut self.response_observer {
             observer(schema_name, &out, &body);
         }
@@ -369,6 +363,14 @@ impl OllamaInference {
         };
         Ok((parsed, usage))
     }
+
+    fn generation_timeout(&self) -> u64 {
+        if self.profile == crate::generation_profile::GenerationProfile::Qwen38 {
+            900_000
+        } else {
+            GENERATE_TIMEOUT_MS
+        }
+    }
 }
 
 impl Inference for OllamaInference {
@@ -383,7 +385,8 @@ impl Inference for OllamaInference {
         self.request_guard = Some(guard);
     }
     fn probe(&mut self) -> Result<CapabilityReport, InferenceError> {
-        self.verify_generation_profile()?;
+        let thinking = self.verify_generation_profile()?;
+        let enabled = thinking != false;
         // 1. Runtime reachable.
         let version = self.get_json("/api/version", PROBE_TIMEOUT_MS)?;
         let _ = version
@@ -396,11 +399,13 @@ impl Inference for OllamaInference {
             if matches!(self.context, Context::Owned(_)) {
                 self.generation_options(thinking, budget)
             } else {
-                Ok(self.profile.options(thinking, budget))
+                Ok(self
+                    .profile
+                    .options(thinking, self.profile.generation_budget(budget, thinking)))
             }
         };
 
-        // 2. Structured-output probe (strict JSON mode, no reasoning tokens).
+        // 2. Verify strict JSON at the same effort used by normal requests.
         let structured = self.post_json(
             "/api/generate",
             &serde_json::json!({
@@ -408,8 +413,8 @@ impl Inference for OllamaInference {
                 "prompt": "Return exactly this JSON object and nothing else: {\"ok\": true}",
                 "stream": false,
                 "format": "json",
-                "think": false,
-                "options": probe_options(false, 48)?,
+                "think": thinking,
+                "options": probe_options(enabled, 48)?,
             }),
             GENERATION_PROBE_TIMEOUT_MS,
         )?;
@@ -417,6 +422,9 @@ impl Inference for OllamaInference {
             return Err(InferenceError::StructuredOutputFailed(
                 "runtime failed the strict-JSON probe".into(),
             ));
+        }
+        if !enabled {
+            return Err(InferenceError::ReasoningUnavailable);
         }
 
         // 3. Reasoning probe with an adequate budget (learned pitfall: a tiny
@@ -431,7 +439,7 @@ impl Inference for OllamaInference {
                 "model": self.model,
                 "prompt": "Compute 17 * 23. Think briefly. Put only the final integer in your final answer.",
                 "stream": false,
-                "think": self.profile.thinking(),
+                "think": thinking,
                 "options": probe_options(true, 2048)?,
             }),
             GENERATION_PROBE_TIMEOUT_MS,
@@ -519,18 +527,12 @@ impl Inference for OllamaInference {
         if !(768..=limit).contains(&max_output_tokens) || prompt.len() > 8000 {
             return Err(InferenceError::BudgetExceeded);
         }
-        self.verify_generation_profile()?;
-        // Reason separately: combining thinking and a strict schema has
-        // exhausted the output budget without a final answer on this runtime.
+        let thinking = self.verify_generation_profile()?;
+        let enabled = thinking != false;
         let body = serde_json::json!({"model":self.model,"prompt":prompt,
-            "stream":false,"think":self.profile.thinking(),
-            "options":self.generation_options(true,max_output_tokens)?});
-        let timeout = if self.profile == crate::generation_profile::GenerationProfile::Qwen38 {
-            900_000
-        } else {
-            GENERATE_TIMEOUT_MS
-        };
-        let out = self.post_json("/api/generate", &body, timeout)?;
+            "stream":false,"think":thinking,
+            "options":self.generation_options(enabled,max_output_tokens)?});
+        let out = self.post_json("/api/generate", &body, self.generation_timeout())?;
         if let Some(observer) = &mut self.response_observer {
             observer(purpose, &out, &body);
         }
@@ -1058,6 +1060,10 @@ mod tests {
             listener.set_nonblocking(true).unwrap();
             let addr = listener.local_addr().unwrap();
             let server = std::thread::spawn(move || {
+                advertise_thinking(
+                    &listener,
+                    serde_json::json!([false, "medium", "xhigh", "max"]),
+                );
                 let requests = match mode {
                     "wrong_json" => 2,
                     "answer_only" => 3,
@@ -1081,7 +1087,7 @@ mod tests {
                         1 | 2 => {
                             let end = find_headers_end(&raw).unwrap();
                             let request: Value = serde_json::from_slice(&raw[end + 4..]).unwrap();
-                            assert_eq!(request["think"], step == 2);
+                            assert_eq!(request["think"], "max");
                             if step == 1 {
                                 assert_eq!(request["format"], "json");
                                 serde_json::json!({"done":true,"done_reason":"stop","response":if mode == "wrong_json" {"{}"} else {"{\"ok\":true}"}})
@@ -1307,6 +1313,18 @@ mod tests {
         }
     }
 
+    fn advertise_thinking(listener: &std::net::TcpListener, values: Value) {
+        let mut stream = accept_fixture(listener);
+        assert!(read_fixture_request(&mut stream).starts_with(b"POST /api/show "));
+        let body = serde_json::json!({"thinking":{"values":values}}).to_string();
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+    }
+
     #[test]
     fn resident_context_read_honors_cancel_and_closes_without_generation() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1315,6 +1333,7 @@ mod tests {
         let (started, ready) = std::sync::mpsc::channel();
         std::thread::scope(|scope| {
             let server = scope.spawn(|| {
+                advertise_thinking(&listener, serde_json::json!([false]));
                 let mut stream = accept_fixture(&listener);
                 assert!(read_fixture_request(&mut stream).starts_with(b"GET /api/ps "));
                 started.send(()).unwrap();
@@ -1520,8 +1539,9 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let server = std::thread::spawn(move || {
+            advertise_thinking(&listener, serde_json::json!([false]));
             for step in 0..2 {
-                let (mut stream, _) = listener.accept().unwrap();
+                let mut stream = accept_fixture(&listener);
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut line = String::new();
                 reader.read_line(&mut line).unwrap();
@@ -1583,6 +1603,7 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let server = std::thread::spawn(move || {
+            advertise_thinking(&listener, serde_json::json!([false, "high", "max"]));
             for (index, context) in [4096, 4096, 8192].into_iter().enumerate() {
                 let mut lookup = accept_fixture(&listener);
                 assert!(read_fixture_request(&mut lookup).starts_with(b"GET /api/ps "));
@@ -1604,7 +1625,7 @@ mod tests {
                 for (key, value) in preload.as_object().unwrap() {
                     assert_eq!(&body["options"][key], value);
                 }
-                assert_eq!(body["think"], index == 1);
+                assert_eq!(body["think"], "max");
                 let reply = serde_json::json!({"done":true,"done_reason":"stop","response":if index == 0 { "{\"ok\":true}" } else { "Fictional advice" }}).to_string();
                 write!(
                     generation,
@@ -1694,6 +1715,7 @@ mod tests {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let addr = listener.local_addr().unwrap();
             let server = std::thread::spawn(move || {
+                advertise_thinking(&listener, serde_json::json!([false]));
                 let mut stream = accept_fixture(&listener);
                 read_fixture_request(&mut stream);
                 let body = native.to_string();
@@ -1732,13 +1754,14 @@ mod tests {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let addr = listener.local_addr().unwrap();
             let server = std::thread::spawn(move || {
+                advertise_thinking(&listener, serde_json::json!([false, true]));
                 let mut stream = accept_fixture(&listener);
                 let request = read_fixture_request(&mut stream);
                 let split = find_headers_end(&request).unwrap();
                 let body: Value = serde_json::from_slice(&request[split + 4..]).unwrap();
                 assert_eq!(body["think"], true);
                 assert!(body.get("format").is_none());
-                assert_eq!(body["options"]["num_predict"], 1536);
+                assert_eq!(body["options"]["num_predict"], 2048);
                 assert_eq!(body["options"]["num_ctx"], 4096);
                 let reply = native.to_string();
                 write!(
@@ -1809,6 +1832,7 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let server = std::thread::spawn(move || {
+            advertise_thinking(&listener, serde_json::json!([false]));
             let mut stream = accept_fixture(&listener);
             let request = read_fixture_request(&mut stream);
             let split = find_headers_end(&request).unwrap();

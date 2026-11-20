@@ -120,7 +120,8 @@
         "docs/g1/REVIEWED_QUALIFICATION_ANSWERS_2026-11-14.md",
         "docs/g1/SAME_SITE_FRAME_FIXTURE_READINESS_2026-11-14.md",
         "docs/g1/MODEL_CAPABILITIES_2026-11-15.md",
-        "docs/g1/INDEPENDENT_JOURNEY_SCORING_2026-11-20.md"
+        "docs/g1/INDEPENDENT_JOURNEY_SCORING_2026-11-20.md",
+        "docs/g1/RANKED_COMPLETED_HISTORY_2026-11-20.md"
       ],
       "execution_batch": "B",
       "steps": [
@@ -129,7 +130,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Report field, workflow, abstention, error, elapsed and resource denominators; repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Expand the schema 5 pilot with independently frozen unfamiliar workflows covering repeated values, delayed choices, embedded review and manual stops after partial progress. Archive permitted public form structures anonymously to prioritize missing families. Keep the filename-only attachment result in the denominator and run the R04 assignment comparison on a separate development slice.",
+      "next_action": "Freeze the next unfamiliar schema 5 workflows with conditional repeated entries, delayed choices, embedded review and manual stops after partial progress. Use permitted public form structures to prioritize missing families. Compare the all-maximum-effort profile on unchanged saved journeys and keep the filename-only attachment result and all ranked-history attempts in the development record.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -150,7 +151,8 @@
         "2026-11-14: separate bounded local reasoning repairs initial mapping abstention. Complete native label detail and structural separator comparison repair two further visual-input/comparer failures. Unchanged frozen conditional development case verifies2/2 facts, reached unknown0/1, two fresh replans, four independently matched before/after detail reviews, no incorrect/unverified/unexpected/ambiguous/unbound entries. One run only; whole workflow and held-out qualification remain open. All five failures retained; current workspace1378passed/614ignored, Clippy/build pass.",
         "2026-11-14 final declaration/packaging check: named read-only JS passes Node syntax and four native associated-detail cases; current workspace1378passed/614ignored, Clippy/build pass. Final separately bound binary repeats unchanged-truth conditional2/2 with reached unknown0/1 and zero critical entries. Model/app tree drains; two development runs are not held-out/model promotion or full-workflow completion.",
         "2026-11-15: frozen six development component probes compare baseline12B and compressed27B configurations, retaining every failure. Native-import parser/renderer correction enables separately observable thinking; explicit advertised xhigh and native tool proposal exercised without executing it. Results vary by configuration and maximum effort regresses one visual observation. No held-out, workflow or model-promotion claim. Native2/2 capability checks pass; all model trees drain, shared state unchanged; sampled host headroom minimum15834972160bytes.",
-        "2026-11-20: schema 5 binds independent ordered sections, terminal document, exact final values, attachment bytes and manual barriers to saved native reports. Managed Qwen pilot across three frozen fictional families verified one of two declared final journeys and one expected sign-in stop. Six eligible fields verified, zero of three withheld controls entered, and zero false-ready outcomes. The filename-only review failure remains recorded."
+        "2026-11-20: schema 5 binds independent ordered sections, terminal document, exact final values, attachment bytes and manual barriers to saved native reports. Managed Qwen pilot across three frozen fictional families verified one of two declared final journeys and one expected sign-in stop. Six eligible fields verified, zero of three withheld controls entered, and zero false-ready outcomes. The filename-only review failure remains recorded.",
+        "2026-11-20: one new frozen ranked-employment development journey scored 2/4, 2/4, 2/4, 0/4 and then 4/4 in five successive revisions. The final run verified declared review, withheld the unsupported optional answer and had zero critical entry errors. The same frozen inputs and the earlier failed revisions remain available."
       ],
       "start_requirements": [
         "Existing versioned input-binding/evaluation protocol is implemented; reviewed in tools/form_corpus.py and docs/FORM_EVALUATION.md."
@@ -326,22 +328,23 @@
         "docs/g1/CONDITIONAL_FIELD_REPLACEMENT_2026-11-20.md",
         "docs/g1/DEPENDENT_DROPDOWN_REFRESH_2026-11-20.md",
         "docs/g1/ARCHIVED_DROPDOWN_LOADING_2026-11-20.md",
-        "docs/g1/UNMARKED_ARCHIVED_DROPDOWN_2026-11-20.md"
+        "docs/g1/UNMARKED_ARCHIVED_DROPDOWN_2026-11-20.md",
+        "docs/g1/RANKED_COMPLETED_HISTORY_2026-11-20.md"
       ],
       "execution_batch": "C",
       "steps": [
         "Optimize complete autonomous application coverage and correctness across unfamiliar sites, not success on a small fixture set. Preserve frozen varied/held-out platform, wording, language, document and control-family truth. Report whole-workflow completion separately from exact-field correctness, manual intervention and unsupported walls; keep latency secondary.",
         "Preserve a generic bounded post-entry failure observation and screenshot with provenance; qualify input mutation/formatting and prerequisite-control behavior on contained varied fixtures before using that evidence for planner repair.",
-        "Use completed plain reasoning separately from strict output schemas; retain original abstentions, native completion metadata and explicit recovery budgets. Measure unchanged frozen tasks before claiming gains.",
+        "Use the highest advertised reasoning effort for strict output schemas, separate reasoning and visual reads. Keep reasoning and final structured answers separately observable. Retain original abstentions, native completion metadata and explicit recovery budgets, and compare against unchanged frozen tasks.",
         "Connect anonymous public technical research to the local actor through existing source permissions, robots/PII guards and bounded cancellable requests; retrieved text remains untrusted advice and cannot authorize candidate writes.",
         "Connect candidate-supported facts and native/visual observations to a small typed action planner.",
         "Implement bounded choose/enter/attach/section/repeated-history decisions with independent current-state validation.",
         "After every action, read back native state and perform local-model visual review; detect stale state and no progress.",
         "Replace lossy first-N limits and duplicate deadlines with bounded continuation and explicit review accounting under the shared workflow deadline.",
         "Measure the local model on the frozen corpus; provide actionable review records rather than invented answers.",
-        "Qualify native-supported inference profiles per role, including projector/renderer/parser and advertised effort. Retain actual thinking/final/tool observations and sufficient admitted budgets; do not force maximum effort onto every primitive or promote from component probes. Incorporate current primary-source research and the adapted catalog guidance without treating instructions as runtime implementation."
+        "Qualify native-supported inference profiles across roles, including the projector, renderer, parser and the highest advertised effort. Retain actual thinking, final-answer and tool observations and sufficient admitted budgets. Compare whole journeys before promoting a new model. Incorporate current primary-source research and the adapted catalog guidance."
       ],
-      "next_action": "Freeze and qualify complete saved workflows with unfamiliar repeated, conditional and custom controls. Retain embedded navigation, attachment checks and varied final review layouts in that evaluation. Compare scope-bound, abstaining field assignment with the current mapper using FormFilla as the reference. Compare literal and deliberative reads on the unchanged file-label images, preserving conflicts and exact scope. Integrate independent candidate isolation work from R05 before qualifying server-managed behavior.",
+      "next_action": "Test checked-record assignment on unfamiliar repeated sections where a new row or a missing date changes what can safely be filled. Extend the FormFilla assignment comparison beyond the three fixed matrices before adopting a general solver. Compare literal and interpretive reads at the maximum supported effort on unchanged file-label images. Retain embedded navigation, attachment checks and varied final reviews. Integrate independent candidate isolation work from R05 before qualifying server-managed behavior.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [
         "The frozen schema2 known-source initial-control case and native mutation fixture admit investigation of the observed actuator failure. This does not admit broad planner promotion; that still requires the varied held-out tranche and full workflow truth.",
@@ -383,7 +386,7 @@
         "2026-11-14: native number entry with exact source/unit and native constraints;6contained native cases pass, schema4 independent truth keeps legacy criteria. Mixed contacts/two distinct placeholder PDFs/checked employment/qualification/native-number case verifies9/9 known,unknown0/2,zero critical/qualification-source mismatches after retained300s browser-budget failure. Bounded16entries/900s, immutable per-entry progress files9/9hashes checked; stop at no_forward_control, workflow not_qualified. Windows1448passed/618ignored, Clippy/build/fmt,31corpus tests and139fixture-onlybrowser cases pass. SetupAPI-driven, not full UI/discovery/tailoring or held-out qualification; performance remains open.",
         "2026-11-15: production capability probe now requires completed expected JSON and observable thinking with a separate exact final answer; retained old768-token baseline length stop, then2048-token/90sec/brief-arithmetic protocol passes2/2native baseline checks. Three adversarial tests and one nativeHTTP protocol matrix pass. Final Windowsworkspace1452passed/618ignored, warnings-deniedClippy/debugbuild pass. This is capability/configuration evidence, not universal workflow completion or maximum-effort profile promotion."
       ],
-      "open_checkpoint": "The same unmarked delayed-dropdown archive moved from no fresh schema to four verified answers at final review in native and managed Qwen runs. One missing-response case and two unfinished-update cases stopped for review. Use R02's unfamiliar layout split for the next mapper and final-review comparison. Representative completion and safe live server-dependent behavior remain open."
+      "open_checkpoint": "The ranked-history archive reached review with four verified answers after retaining four unsuccessful development runs. Native evidence confirms xhigh on four history and 18 image calls. The final run changed both visual label comparison and thinking policy. Compare the new profile on unchanged delayed choices and attachment cases, then on R02's independently frozen unfamiliar layouts. Representative completion and live server-dependent behavior remain open."
     },
     {
       "id": "R05",

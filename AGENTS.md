@@ -35,6 +35,12 @@ repo up cold. Read this first, then `README.md`, then the references below.
   advertised reasoning effort. A successful request or a correct final answer
   alone does not establish enabled thinking. Developer guidance is not runtime
   prompt wiring or evidence of a measured model improvement.
+- Use the highest effort the selected runtime advertises for every local model
+  generation, including structured text and visual readback. Preserve native
+  reasoning evidence and explicit token, runtime and host-resource bounds.
+  If a model has no reasoning control, report its actual capability. If a
+  model advertises named levels whose order is unknown, require verified
+  metadata before selecting an effort.
 - Continue primary-source research into leading open-source and commercial
   systems at relevant capability/design checkpoints. Turn useful findings into
   generic implementation and matched/held-out evaluations, retaining provenance

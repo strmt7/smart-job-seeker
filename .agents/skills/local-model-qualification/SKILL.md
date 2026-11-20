@@ -18,13 +18,14 @@ weights can advertise vision/tools/thinking while lacking the native parser
 needed to separate reasoning, final answers and tool calls. Check the selected
 runtime's current model metadata and a real response for each capability used.
 
-Choose the highest appropriate **advertised** reasoning level for deliberative
-work; model-defined `xhigh`, `high` and boolean `true` are not interchangeable.
-Boolean thinking can select a runtime's medium default. Do not invent an effort
-setting or silently fall back after a refused one. A 200 response or correct
-answer alone does not establish that thinking controls took effect. Preserve
-native completion evidence and observable thinking presence without printing
-private reasoning or candidate information to public logs.
+Choose the highest **advertised** reasoning level for every model generation,
+including structured JSON and visual readback. An advertised `max` takes
+precedence over `xhigh` for runtimes that offer it. Boolean thinking can select
+a runtime's medium default when there are named options. Do not invent an
+effort setting or silently fall back after a refused one. A 200 response or
+correct answer alone does not establish that thinking controls took effect.
+Preserve native completion evidence and observable thinking presence without
+printing private reasoning or candidate information to public logs.
 
 Keep reasoning and final structured extraction distinguishable. Give deliberate
 reasoning enough admitted context/output budget; retain length stops, missing
