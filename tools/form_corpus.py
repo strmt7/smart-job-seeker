@@ -499,6 +499,18 @@ def exact_count(value, expected):
     return type(value) is int and value == expected
 
 
+def archived_transition_binds(receipt, source_document, target_document):
+    return (isinstance(receipt, dict)
+            and all(isinstance(digest, str) and SHA.fullmatch(digest)
+                    for digest in (source_document, target_document, receipt.get('archive_body_sha256')))
+            and receipt.get('from_url_sha256') == source_document
+            and receipt.get('url_sha256') == target_document
+            and type(receipt.get('http_status')) is int and 200 <= receipt['http_status'] <= 299
+            and all(isinstance(receipt.get(key), str) and 0 < len(receipt[key]) <= 512
+                    and not any(ord(char) < 32 for char in receipt[key])
+                    for key in ('frame', 'loader', 'network_request')))
+
+
 def observe_journey_views(workflow, fields, rehearsal, views, root):
     def view_at(index):
         if type(index) is not int or not 1 <= index <= len(views):
@@ -527,6 +539,11 @@ def observe_journey_views(workflow, fields, rehearsal, views, root):
         if (end_index != stop['view'] + 1 or end.get('review_observation') is not True
                 or end.get('observed_after_view') != stop['view']):
             raise ValueError('Terminal page does not follow the current native section')
+        active_document = active.get('document_url_sha256')
+        terminal_document = end.get('document_url_sha256')
+        if active_document != terminal_document and not archived_transition_binds(
+                stop.get('document_transition'), active_document, terminal_document):
+            raise ValueError('Archived document transition does not bind the observed terminal view')
     if final:
         if (end_index == stop['view'] or not exact_count(end.get('field_count'), 0)
                 or not exact_count(end.get('wall_count'), 0)):
@@ -591,15 +608,8 @@ def observe_journey_views(workflow, fields, rehearsal, views, root):
         previous_document = source.get('document_url_sha256')
         next_document = landed.get('document_url_sha256')
         if previous_document != next_document:
-            receipt = step.get('document_transition')
-            if (status != 'advanced' or not isinstance(receipt, dict)
-                    or not all(isinstance(digest, str) and SHA.fullmatch(digest)
-                               for digest in (previous_document, next_document, receipt.get('archive_body_sha256')))
-                    or receipt.get('from_url_sha256') != previous_document or receipt.get('url_sha256') != next_document
-                    or type(receipt.get('http_status')) is not int or not 200 <= receipt['http_status'] <= 299
-                    or not all(isinstance(receipt.get(key), str) and 0 < len(receipt[key]) <= 512
-                               and not any(ord(char) < 32 for char in receipt[key])
-                               for key in ('frame', 'loader', 'network_request'))):
+            if status != 'advanced' or not archived_transition_binds(
+                    step.get('document_transition'), previous_document, next_document):
                 raise ValueError('Archived document transition does not bind the observed sections')
         ordinal, previous_view = next_ordinal, step['view']
     if ordinal != section or stop['view'] <= previous_view:

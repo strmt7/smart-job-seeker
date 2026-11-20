@@ -320,7 +320,10 @@ class SavedJourneyCorpusTests(unittest.TestCase):
             'views': self.views,
             'rehearsal': {'profile_sha256': self.case['profile_sha256'], 'fields': self.fields, 'halted': True,
                           'sections': [{'status': 'advanced', 'view': 1, 'to': 2},
-                              {'status': 'stopped', 'view': 2, 'review_view': 3, 'reason': 'no_editable_fields'}]},
+                              {'status': 'stopped', 'view': 2, 'review_view': 3, 'reason': 'no_editable_fields',
+                               'document_transition': {'from_url_sha256': self.current,
+                                   'url_sha256': self.review, 'archive_body_sha256': 'c' * 64, 'http_status': 200,
+                                   'frame': 'root', 'loader': 'review', 'network_request': 'review-request'}}]},
             'replay': {'external_delivery': 'not_performed_by_replay', 'blocked': 0,
                        'cached_non_read_replies': 0, 'unreplayed_transports': 0, 'unmanaged_child_sessions': 0,
                        'network_isolation': {'loopback_exempt': False},
@@ -442,6 +445,21 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.assertEqual(result['workflow_completion'], 'verified_declared_manual_review')
         view['independent_entry']['barriers'] = ['Unrelated wall']
         self.assertFalse(corpus.case_passed(self.score()))
+
+    def test_terminal_document_requires_the_matching_archived_transition(self):
+        stop = self.preview['rehearsal']['sections'][-1]
+        receipt = stop.pop('document_transition')
+        for candidate in (None, dict(receipt, from_url_sha256='d' * 64),
+                          dict(receipt, url_sha256='d' * 64)):
+            with self.subTest(receipt=candidate):
+                stop['document_transition'] = candidate
+                result = self.score()
+                self.assertTrue(result['field_gate_passed'])
+                self.assertFalse(corpus.case_passed(result))
+                self.assertIn('Archived document transition does not bind the observed terminal view',
+                              result['journey']['issues'])
+        stop['document_transition'] = receipt
+        self.assertTrue(corpus.case_passed(self.score()))
 
     def test_manual_handoff_keeps_verified_entry_and_requires_archived_transition(self):
         self.fields.pop()

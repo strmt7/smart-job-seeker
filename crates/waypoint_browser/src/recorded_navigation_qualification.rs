@@ -894,6 +894,7 @@ fn qualify_archived_document_navigation(route: FixtureRoute, location: FormLocat
     let outcome = (|| -> Result<(), DriverError> {
         let first = open_saved_form_fixture(&mut driver, entry, first_url, location)?;
         observed["initial_walls"] = json!(first.walls);
+        let first_document = driver.recorded_view_document(&first)?;
         let field = first
             .schema
             .fields
@@ -948,6 +949,9 @@ fn qualify_archived_document_navigation(route: FixtureRoute, location: FormLocat
             };
             assert!(active["id"].is_string() && active["id"] != previous);
             assert_eq!(active["url"], second_url);
+            assert!(driver
+                .verify_recorded_view_document(&first_document)
+                .is_err());
             observed["advance_stop"] = json!(RecordedSectionStop::DocumentChanged);
             return Ok(());
         }
@@ -985,6 +989,10 @@ fn qualify_archived_document_navigation(route: FixtureRoute, location: FormLocat
             }
         };
         assert_eq!(second.schema.fields[0].label, "Family name");
+        assert!(driver
+            .verify_recorded_view_document(&first_document)
+            .is_err());
+        let second_document = driver.recorded_view_document(&second)?;
         assert!(driver.verify_recorded_field(&given).is_err());
         let family = driver.rehearse_recorded_field(
             &second,
@@ -1008,6 +1016,7 @@ fn qualify_archived_document_navigation(route: FixtureRoute, location: FormLocat
             image,
             form,
             document_transition: Some(proof),
+            document,
         } = result
         else {
             return Err(DriverError(
@@ -1017,6 +1026,12 @@ fn qualify_archived_document_navigation(route: FixtureRoute, location: FormLocat
         observed["review_document"] = route_evidence(proof, if redirects { &[303] } else { &[] });
         let summary = summary?;
         driver.verify_recorded_summary(&form, &summary)?;
+        assert!(driver
+            .verify_recorded_view_document(&second_document)
+            .is_err());
+        driver.verify_recorded_view_document(&document)?;
+        observed["saved_view_urls"] =
+            json!([first_document.url(), second_document.url(), document.url()]);
         let answers: Vec<_> = summary
             .answers()
             .map(|(answer, _)| (answer.key.label.as_str(), answer.value.as_str()))
@@ -1085,6 +1100,12 @@ fn qualify_archived_document_navigation(route: FixtureRoute, location: FormLocat
     assert_eq!(replay["blocked"], 0);
     assert_eq!(replay["cached_non_read_replies"], 0);
     outcome.unwrap();
+    if route != FixtureRoute::ReplacedOwner {
+        assert_eq!(
+            report["observed"]["saved_view_urls"],
+            json!([first_url, second_url, final_url])
+        );
+    }
 }
 
 #[test]
@@ -1303,6 +1324,7 @@ fn qualify_attachment_document_navigation(location: FormLocation, layout: Attach
             form,
             image,
             document_transition: Some(second_proof),
+            ..
         } = step
         else {
             return Err(DriverError(

@@ -93,6 +93,7 @@ pub enum RecordedSectionOutcome {
         image: String,
         summary: Option<Result<Box<RecordedSummaryCapture>, DriverError>>,
         document_transition: Option<RecordedDocumentTransition>,
+        document: Box<RecordedViewDocument>,
     },
     Stopped(RecordedSectionStop),
 }
@@ -495,6 +496,24 @@ pub(super) struct RecordedDocument {
     pub(super) loader: String,
     pub(super) lease: Option<String>,
     pub(super) owner_scope: Option<String>,
+}
+
+/// The native document behind a saved view, including a bound nested document
+/// when the form or terminal observation belongs to one.
+#[cfg(windows)]
+#[derive(Debug, PartialEq, Eq)]
+pub struct RecordedViewDocument {
+    container: RecordedDocument,
+    inline: Option<InlineRecordedScope>,
+}
+
+#[cfg(windows)]
+impl RecordedViewDocument {
+    pub fn url(&self) -> &str {
+        self.inline
+            .as_ref()
+            .map_or(&self.container.url, |scope| &scope.navigation.url)
+    }
 }
 
 #[cfg(windows)]
@@ -1084,6 +1103,10 @@ impl CdpDriver {
                 NoNewSection
             }));
         };
+        let document = RecordedViewDocument {
+            container: active_document.clone(),
+            inline: inline.clone(),
+        };
         let mut summary = matches!(reason, NoEditableFields)
             .then(|| self.recorded_summary_before_image(&active_document, inline));
         let overview = |driver: &mut Self| {
@@ -1110,7 +1133,8 @@ impl CdpDriver {
             self.verify_recorded_summary_native(&capture)?;
             Ok(Box::new(capture))
         });
-        if self.inspect_current()? != form || self.recorded_document()? != active_document {
+        if self.inspect_current()? != form || self.verify_recorded_view_document(&document).is_err()
+        {
             return Ok(Stopped(DocumentChanged));
         }
         if let Some(reason) = replay_stop(self)? {
@@ -1131,6 +1155,7 @@ impl CdpDriver {
             image,
             summary,
             document_transition,
+            document: Box::new(document),
         })
     }
 
@@ -1961,6 +1986,35 @@ impl CdpDriver {
                 .as_ref()
                 .map(|scope| scope.session.clone()),
         })
+    }
+
+    #[cfg(windows)]
+    pub fn recorded_view_document(
+        &mut self,
+        form: &LiveForm,
+    ) -> Result<RecordedViewDocument, DriverError> {
+        self.require_recorded_frames()?;
+        let container = self.recorded_document()?;
+        let inline = match self.recorded_section_address(std::iter::once(form)) {
+            Ok(Some(address)) => Some(self.bind_recorded_inline_scope(&container.frame, address)?),
+            // Empty and composite read-only views describe their container.
+            Ok(None) | Err(_) => None,
+        };
+        Ok(RecordedViewDocument { container, inline })
+    }
+
+    #[cfg(windows)]
+    pub fn verify_recorded_view_document(
+        &mut self,
+        document: &RecordedViewDocument,
+    ) -> Result<(), DriverError> {
+        if self.recorded_document()? != document.container {
+            return Err(DriverError("The saved view document changed".into()));
+        }
+        if let Some(scope) = &document.inline {
+            self.recorded_inline_root(scope)?;
+        }
+        Ok(())
     }
 
     pub fn verify_recorded_field(

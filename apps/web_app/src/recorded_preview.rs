@@ -522,6 +522,7 @@ fn record_scope(
                 image,
                 summary,
                 document_transition,
+                document,
             }) => {
                 let mut transition = json!({"view":view,"status":"stopped","reason":reason});
                 if let Some(proof) = document_transition {
@@ -537,7 +538,6 @@ fn record_scope(
                     (first_view, section, view),
                 ) {
                     Ok(mut captured) => {
-                        let captured_url = driver.current_url().ok();
                         if let Some(summary) = summary {
                             let report = crate::recorded_summary::inspect(
                                 driver,
@@ -556,10 +556,20 @@ fn record_scope(
                                 json!(report["status"] == "answers_verified");
                             captured["final_summary"] = report;
                         }
-                        if let Some(url) = captured_url {
-                            if driver.current_url().is_ok_and(|observed| observed == url) {
+                        match driver.verify_recorded_view_document(&document) {
+                            Ok(()) => {
                                 captured["document_url_sha256"] =
-                                    json!(waypoint_domain::sha256_hex(url.as_bytes()));
+                                    json!(waypoint_domain::sha256_hex(document.url().as_bytes()));
+                            }
+                            Err(error) => {
+                                let reason = bounded_text(&error.to_string());
+                                transition["capture_reason"] = json!(reason);
+                                captured["final_review"] = json!(false);
+                                if let Some(summary) = captured.get_mut("final_summary") {
+                                    summary["native_revalidated"] = json!(false);
+                                    summary["status"] = json!("pending_manual_review");
+                                    summary["reason"] = json!(reason);
+                                }
                             }
                         }
                         views.push(captured);
@@ -2006,7 +2016,9 @@ fn capture_view(
     embedded: bool,
 ) -> Result<Value, String> {
     use waypoint_applications::driver::BrowserDriver;
-    let url = driver.current_url().map_err(|error| error.to_string())?;
+    let document = driver
+        .recorded_view_document(&form)
+        .map_err(|error| error.to_string())?;
     let image = if embedded {
         driver.screenshot_captured_frame()
     } else {
@@ -2016,10 +2028,7 @@ fn capture_view(
     let current = driver
         .inspect_current()
         .map_err(|error| error.to_string())?;
-    if current.origin != form.origin
-        || current.schema != form.schema
-        || driver.current_url().map_err(|error| error.to_string())? != url
-    {
+    if current.origin != form.origin || current.schema != form.schema {
         return Err("The saved page changed during the capture. Create another preview.".into());
     }
     for wall in current.walls {
@@ -2035,8 +2044,11 @@ fn capture_view(
         .map(|field| driver.recorded_control_identity(&form, &field.selector))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| error.to_string())?;
+    driver
+        .verify_recorded_view_document(&document)
+        .map_err(|error| error.to_string())?;
     let mut view = save_view(evidence, label, &form, &image, embedded)?;
-    view["document_url_sha256"] = json!(waypoint_domain::sha256_hex(url.as_bytes()));
+    view["document_url_sha256"] = json!(waypoint_domain::sha256_hex(document.url().as_bytes()));
     for (field, control) in view["fields"]
         .as_array_mut()
         .ok_or("Saved control inventory is unavailable")?
@@ -2376,6 +2388,8 @@ mod tests {
             python: PathBuf,
             config: waypoint_browser::rehearsal::RehearsalConfig,
             url: String,
+            #[serde(default)]
+            capture_initial_view: bool,
         }
         let path = PathBuf::from(
             std::env::var_os("WAYPOINT_PROFILE_INSPECTION_PROBE").expect("private fixture"),
@@ -2409,6 +2423,18 @@ mod tests {
         let result = (|| -> Result<Value, String> {
             let started = std::time::Instant::now();
             let form = driver.open(&fixture.url).map_err(|e| e.to_string())?;
+            let saved_view = fixture
+                .capture_initial_view
+                .then(|| {
+                    capture_view(
+                        &mut driver,
+                        &mut ScreenshotArchive::new(folder),
+                        "Initial form",
+                        form.clone(),
+                        false,
+                    )
+                })
+                .transpose()?;
             let mut observations = vec![
                 json!({"phase":"open","elapsed_ms":started.elapsed().as_millis(),"schema":form.schema,"walls":form.walls,
                 "barriers":form.independent_field_barriers()}),
@@ -2433,7 +2459,7 @@ mod tests {
             assert_eq!(report["cached_non_read_replies"], 0);
             assert_eq!(report["unmanaged_child_sessions"], 0);
             Ok(
-                json!({"scope":"native open/reinspection only; no field entry or local-model credit","observations":observations,"loading_trace":trace,"replay":report}),
+                json!({"scope":"native open/reinspection only; no field entry or local-model credit","observations":observations,"saved_view":saved_view,"loading_trace":trace,"replay":report}),
             )
         })();
         let close = driver.execute(&BrowserCommand::Close);

@@ -15,22 +15,25 @@ pub enum GenerationProfile {
 /// Resolve an effort from the native model metadata. A named control takes
 /// precedence over the boolean toggle, which can select the runtime default.
 pub fn maximum_thinking(details: &Value) -> Result<Value, String> {
-    let Some(values) = details
-        .pointer("/thinking/values")
-        .and_then(Value::as_array)
-    else {
-        return Ok(json!(details["capabilities"]
-            .as_array()
-            .is_some_and(|items| items.iter().any(|item| item == "thinking"))));
+    let capable = details["capabilities"]
+        .as_array()
+        .is_some_and(|items| items.iter().any(|item| item == "thinking"));
+    let Some(values) = details.pointer("/thinking/values") else {
+        return Ok(json!(capable));
     };
+    let values = values
+        .as_array()
+        .filter(|values| {
+            values
+                .iter()
+                .all(|value| value.is_boolean() || value.is_string())
+        })
+        .ok_or("The local runtime returned invalid thinking controls")?;
     let names: std::collections::BTreeSet<_> = values
         .iter()
         .filter_map(Value::as_str)
         .filter(|name| !matches!(*name, "off" | "none"))
         .collect();
-    if names.contains("max") {
-        return Ok(json!("max"));
-    }
     if let Some(name) = names
         .first()
         .filter(|name| names.len() == 1 && !name.is_empty())
@@ -45,6 +48,7 @@ pub fn maximum_thinking(details: &Value) -> Result<Value, String> {
             "medium" => 3,
             "high" => 4,
             "xhigh" => 5,
+            "max" => 6,
             _ => {
                 return Err(
                     "The local runtime did not identify the order of its named thinking levels"
@@ -56,10 +60,14 @@ pub fn maximum_thinking(details: &Value) -> Result<Value, String> {
             selected = Some((rank, name));
         }
     }
-    Ok(selected.map_or_else(
-        || json!(values.contains(&Value::Bool(true))),
-        |(_, name)| json!(name),
-    ))
+    if let Some((_, name)) = selected {
+        return Ok(json!(name));
+    }
+    let enabled = values.contains(&Value::Bool(true));
+    if capable && !enabled {
+        return Err("The local runtime reports thinking but exposes no enabled level".into());
+    }
+    Ok(json!(enabled))
 }
 
 /// Allocation options for a runner launched and guarded by the caller.
@@ -220,7 +228,14 @@ mod tests {
                 expected
             );
         }
-        assert!(maximum_thinking(&json!({"thinking":{"values":["deep","more"]}})).is_err());
+        for details in [
+            json!({"thinking":{"values":["deep","more"]}}),
+            json!({"thinking":{"values":["max","deep"]}}),
+            json!({"capabilities":["thinking"],"thinking":{"values":[false]}}),
+            json!({"capabilities":["thinking"],"thinking":{"values":"xhigh"}}),
+        ] {
+            assert!(maximum_thinking(&details).is_err());
+        }
         assert_eq!(
             maximum_thinking(&json!({"capabilities":["thinking"]})).unwrap(),
             true

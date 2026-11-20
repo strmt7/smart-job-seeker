@@ -127,7 +127,7 @@ pub(super) struct FrameCensusLease {
 /// original namespace (including any shadow hosts above an iframe) so a
 /// navigation candidate resolves through exactly the same native path.
 #[cfg(windows)]
-#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub(crate) struct InlineRecordedAddress {
     pub(crate) prefix: String,
     frames: Vec<(u64, u64)>,
@@ -184,7 +184,7 @@ impl InlineRecordedAddress {
 /// Observed, rather than inferred, owner identities in their native parent
 /// chain. The census digest includes loaders, document roots and origins.
 #[cfg(windows)]
-#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub(crate) struct InlineRecordedScope {
     pub(crate) address: InlineRecordedAddress,
     pub(crate) frames: Vec<(String, u64)>,
