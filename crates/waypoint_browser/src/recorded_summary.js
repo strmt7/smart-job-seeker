@@ -5,7 +5,7 @@
   const result = { rows, incomplete: false,
     viewport: [scrollX, scrollY, innerWidth, innerHeight, devicePixelRatio] };
   const headings = 'legend, h2, h3, h4, h5, h6, [role="heading"]';
-  const groups = 'section, fieldset, [role="region"], [role="group"]';
+  const groups = 'section, article, fieldset, [role="region"], [role="group"], [role="article"]';
   const term = 'dt, [role="term"]';
   const definition = 'dd, [role="definition"]';
   const tableSelector = 'table, [role="table"]';

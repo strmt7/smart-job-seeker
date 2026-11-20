@@ -9,6 +9,14 @@ the model or fetch public pages. Without a case binding the report explicitly
 says `unclassified` and `scored: false`; successful settings checks are not form
 benchmark results. Settings-only mode cannot attach a form case.
 
+The owned-model receipt identifies the Git working-tree build inputs it
+hashed before and after the native run. It verifies the exact test denominator,
+requested and staged fixture bytes, archive digest, model identity and
+corpus binding. The declared scope includes tracked and new nonignored
+files from the app, crates and named build and controller inputs. Environment
+and tool identities remain separate observations. The outer collection result
+and the independent workflow score carry separate outcomes.
+
 Keep real advertisements, source manifests, native receipts, screenshots and
 corpus files outside Git. The small bundled `apps/web_app/data/rehearsal-profile.json`
 is fictional test input, compiled into the app. Each native rehearsal result now

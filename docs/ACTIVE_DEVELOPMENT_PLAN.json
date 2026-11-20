@@ -5,6 +5,7 @@
   "goal": "Continue the existing active Smart Jobseeker product-development goal",
   "plan": "docs/STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md",
   "assessment": "docs/RELEASE_READINESS_REVIEW_2026-11-20.md",
+  "form_intelligence_plan": "docs/FORM_INTELLIGENCE_RELEASE_PLAN.md",
   "next_task": "R02",
   "boundaries": [
     "main only",
@@ -126,7 +127,8 @@
         "docs/g1/MANUAL_HANDOFF_AFTER_PROGRESS_2026-11-20.md",
         "docs/g1/EMBEDDED_REVIEW_DOCUMENT_IDENTITY_2026-11-20.md",
         "docs/g1/CONDITIONAL_REPEATED_HISTORY_2026-11-20.md",
-        "docs/g1/REPEATED_ITEM_PAGES_2026-11-20.md"
+        "docs/g1/REPEATED_ITEM_PAGES_2026-11-20.md",
+        "docs/g1/FORM_PERCEPTION_AND_SKILLS_2026-11-20.md"
       ],
       "execution_batch": "B",
       "steps": [
@@ -135,7 +137,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Report field, workflow, abstention, error, elapsed and resource denominators; repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Repeat the frozen separate-item-page case after the unavailable-role recheck change, preserving its original 2-of-4 result. Score the frozen conditional employment, embedded residency and account-after-contact cases through the maximum-effort local model with available host headroom. Repeat the delayed-choice case with its exact candidate and stop diagnostics. Preserve all failed outcomes.",
+      "next_action": "Freeze new families with grouped labels and nested review rows before further tuning. Score the frozen separate-item-page, conditional employment, embedded residency and account-after-contact cases through the maximum-effort local model with available host headroom. Preserve the separate-item-page 2-of-4 result and the delayed-choice stop diagnostics. Follow the form intelligence plan for the independent panel and paired skill controls.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -216,7 +218,8 @@
         "docs/g1/NATIVE_FRAME_IDENTITY_2026-11-13.md",
         "docs/g1/INLINE_FRAME_COMPLETENESS_2026-11-13.md",
         "docs/g1/FRAME_VIEWPORT_AVAILABILITY_2026-11-13.md",
-        "docs/g1/SAME_SITE_FRAME_FIXTURE_READINESS_2026-11-14.md"
+        "docs/g1/SAME_SITE_FRAME_FIXTURE_READINESS_2026-11-14.md",
+        "docs/g1/FORM_PERCEPTION_AND_SKILLS_2026-11-20.md"
       ],
       "execution_batch": "B",
       "steps": [
@@ -344,7 +347,8 @@
         "docs/g1/MANUAL_HANDOFF_AFTER_PROGRESS_2026-11-20.md",
         "docs/g1/EMBEDDED_REVIEW_DOCUMENT_IDENTITY_2026-11-20.md",
         "docs/g1/CONDITIONAL_REPEATED_HISTORY_2026-11-20.md",
-        "docs/g1/REPEATED_ITEM_PAGES_2026-11-20.md"
+        "docs/g1/REPEATED_ITEM_PAGES_2026-11-20.md",
+        "docs/g1/FORM_PERCEPTION_AND_SKILLS_2026-11-20.md"
       ],
       "execution_batch": "C",
       "steps": [
@@ -401,7 +405,7 @@
         "2026-11-14: native number entry with exact source/unit and native constraints;6contained native cases pass, schema4 independent truth keeps legacy criteria. Mixed contacts/two distinct placeholder PDFs/checked employment/qualification/native-number case verifies9/9 known,unknown0/2,zero critical/qualification-source mismatches after retained300s browser-budget failure. Bounded16entries/900s, immutable per-entry progress files9/9hashes checked; stop at no_forward_control, workflow not_qualified. Windows1448passed/618ignored, Clippy/build/fmt,31corpus tests and139fixture-onlybrowser cases pass. SetupAPI-driven, not full UI/discovery/tailoring or held-out qualification; performance remains open.",
         "2026-11-15: production capability probe now requires completed expected JSON and observable thinking with a separate exact final answer; retained old768-token baseline length stop, then2048-token/90sec/brief-arithmetic protocol passes2/2native baseline checks. Three adversarial tests and one nativeHTTP protocol matrix pass. Final Windowsworkspace1452passed/618ignored, warnings-deniedClippy/debugbuild pass. This is capability/configuration evidence, not universal workflow completion or maximum-effort profile promotion."
       ],
-      "open_checkpoint": "With maximum effort, three materials-first rehearsals withheld review after the model added or omitted a file's visual group. Native caption rectangles recovered all three exact final answers and both PDF digests in one matched development replay. All 15 image calls used xhigh and reached a natural stop. Preserve the incomplete runs and compare unfamiliar attachment layouts and terminal presentations next. Representative completion and live server-dependent behavior remain open."
+      "open_checkpoint": "The nested-caption text case verifies 1 of 1 answers and independently reaches final review, with the unknown field untouched. The baseline stops at the native summary despite a correct value. Six revised image calls used xhigh and reached a natural stop. Preserve the earlier attachment and repeated-item cases and test unrelated form and review layouts before promotion."
     },
     {
       "id": "R05",
@@ -571,14 +575,17 @@
       "acceptance": [
         "Provenance, review, revisions, scope, revoke/expiry and conflicts",
         "Paired no-memory/with-memory tests on held-out changed platforms",
+        "Native runner controls and guidance delivery evidence separate from paired complete-journey outcomes",
         "Promote only measured improvements without critical regressions"
       ],
-      "evidence": [],
+      "evidence": [
+        "docs/g1/FORM_PERCEPTION_AND_SKILLS_2026-11-20.md"
+      ],
       "execution_batch": "E",
       "steps": [
         "Propose narrow structured lessons from retained failures/corrections with provenance and dependencies.",
         "Implement review/promotion, revision/expiry/revoke, conflicts and bounded retrieval using existing experience store.",
-        "Run paired memory/no-memory cases on unchanged and held-out changed layouts, including malicious/stale lessons.",
+        "Compare no optional guidance, selected curated guidance and automatic retrieval on identical held-out cases; pin the selected procedure version and include malicious and stale lessons.",
         "Promote only independently measured improvements without critical regressions; preserve intelligence and authorization boundaries."
       ],
       "next_action": "Propose narrow structured lessons from retained failures/corrections with provenance and dependencies.",

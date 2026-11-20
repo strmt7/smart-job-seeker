@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -15,6 +16,32 @@ with patch.object(sys, 'path', [str(Path(__file__).resolve().parents[1]), *sys.p
 
 @unittest.skipUnless(os.name == 'nt', 'The private rehearsal launcher targets Windows')
 class PrivateRehearsalLaunchTest(unittest.TestCase):
+    def test_source_snapshot_observes_new_changed_and_removed_build_inputs(self):
+        target = launcher.REPO / 'target'
+        target.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix='rehearsal-sources-', dir=target) as directory:
+            root = Path(directory).resolve()
+            subprocess.run(['git', '-C', str(root), 'init', '--quiet', '-b', 'main'], check=True)
+            browser = root / 'crates/browser'
+            browser.mkdir(parents=True)
+            tracked = browser / 'observation.js'
+            tracked.write_bytes(b'original')
+            subprocess.run(['git', '-C', str(root), 'add', '--', 'crates'], check=True)
+            original = launcher.source_snapshot(root)
+            self.assertEqual(original, {str(tracked.relative_to(root)): launcher.digest(tracked)})
+
+            new = browser / 'new-control.js'
+            new.write_bytes(b'new')
+            tracked.write_bytes(b'updated')
+            self.assertEqual(launcher.source_snapshot(root), {
+                str(tracked.relative_to(root)): launcher.digest(tracked),
+                str(new.relative_to(root)): launcher.digest(new),
+            })
+            tracked.unlink()
+            self.assertEqual(launcher.source_snapshot(root), {
+                str(new.relative_to(root)): launcher.digest(new),
+            })
+
     def test_full_journey_uses_admitted_memory_and_full_native_duration(self):
         model = 'fictional:27b'
         digest = 'b' * 64
@@ -39,8 +66,6 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                 'manifest_sha256': launcher.digest(manifest), 'journey': journey,
                 'checked_history': history, 'include_fictional_contacts': True,
             }), encoding='utf-8')
-            receipt = root / 'receipt'
-            receipt.mkdir()
             choice = {'name': model, 'digest': digest, 'directory': str(root), 'size_bytes': 12 * launcher.GIB}
 
             def run(command, environment, log, seconds, **budget):
@@ -57,30 +82,50 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                 self.assertEqual(budget['host_reserve_bytes'], 6 * launcher.GIB)
                 self.assertEqual(seconds, 3900)
                 self.assertEqual(command[-3:], [launcher.TEST, '-Ignored', '-NoCapture'])
-                log.write_text('test result: ok. 1 passed; 0 failed;', encoding='utf-8')
+                passed = 'test result: ok. 1 passed; 0 failed; 0 ignored;\n'
+                log.write_text(passed * (2 if mutation == 'runner' else 1), encoding='utf-8')
+                if mutation == 'fixture':
+                    payload.write_bytes(payload.read_bytes() + b'\n')
                 (receipt / 'automatic-rehearsal.private.json').write_text(json.dumps({
-                    'model_admission': {'mode': 'private', 'session_closed': True}
+                    'model_admission': {'mode': 'private', 'session_closed': True, 'model': model,
+                                        'digest': 'e' * 64 if mutation == 'model' else digest},
+                    'manifest_sha256': launcher.digest(manifest),
                 }), encoding='utf-8')
                 return {'exit_code': 0}
 
             argv = ['qualify_private_rehearsal', '--fixture', str(fixture), '--model', model,
                     '--digest', digest, '--model-store', str(root), '--trace-native']
-            with (patch.object(sys, 'argv', argv),
-                  patch.object(launcher, 'local', side_effect=responses.__getitem__),
-                  patch.object(launcher, 'resolve_model', return_value=choice) as resolve,
-                  patch.object(launcher, 'available_physical_bytes', return_value=20 * launcher.GIB),
-                  patch.object(launcher, 'RamSamples') as sampler,
-                  patch.object(launcher.tempfile, 'mkdtemp', return_value=str(receipt)),
-                  patch.object(launcher.shutil, 'which', return_value='pwsh'),
-                  patch.object(launcher, 'run', side_effect=run)):
-                sampler.return_value.finish.return_value = {}
-                launcher.main()
-                resolve.assert_called_once_with(root.resolve(strict=True), model)
-            report = json.loads((receipt / 'result.private.json').read_bytes())
-            self.assertTrue(report['complete'])
-            for path in (
-                'apps/web_app/src/attachment_mapping.rs',
-                'crates/waypoint_inference/src/generation_profile.rs',
-                'crates/waypoint_browser/src/recorded_summary_attachments.js',
+            for mutation, message in (
+                ('unchanged', None),
+                ('runner', 'Missing or ambiguous Rust test denominator'),
+                ('fixture', 'Qualification fixture or archive changed'),
+                ('model', 'Private model or archive observation differs'),
             ):
-                self.assertEqual(report['sources'][str(Path(path))], launcher.digest(launcher.REPO / path))
+                with self.subTest(mutation=mutation):
+                    receipt = root / ('receipt-' + mutation)
+                    receipt.mkdir()
+                    with (patch.object(sys, 'argv', argv),
+                          patch.object(launcher, 'local', side_effect=responses.__getitem__),
+                          patch.object(launcher, 'resolve_model', return_value=choice) as resolve,
+                          patch.object(launcher, 'available_physical_bytes', return_value=20 * launcher.GIB),
+                          patch.object(launcher, 'RamSamples') as sampler,
+                          patch.object(launcher.tempfile, 'mkdtemp', return_value=str(receipt)),
+                          patch.object(launcher.shutil, 'which', return_value='pwsh'),
+                          patch.object(launcher, 'run', side_effect=run)):
+                        sampler.return_value.finish.return_value = {}
+                        if message:
+                            with self.assertRaisesRegex(RuntimeError, message):
+                                launcher.main()
+                        else:
+                            launcher.main()
+                        resolve.assert_called_once_with(root.resolve(strict=True), model)
+                    report = json.loads((receipt / 'result.private.json').read_bytes())
+                    self.assertEqual(report['complete'], message is None)
+                    for path in (
+                        'apps/web_app/src/form_preview.rs',
+                        'apps/web_app/scripts/build-windows.ps1',
+                        'crates/waypoint_inference/src/generation_profile.rs',
+                        'crates/waypoint_browser/src/recorded_summary_attachments.js',
+                        'third_party/libsqlite3-sys/Cargo.toml',
+                    ):
+                        self.assertEqual(report['sources'][str(Path(path))], launcher.digest(launcher.REPO / path))

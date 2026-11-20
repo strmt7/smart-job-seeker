@@ -35,6 +35,10 @@ repo up cold. Read this first, then `README.md`, then the references below.
   advertised reasoning effort. A successful request or a correct final answer
   alone does not establish enabled thinking. Developer guidance is not runtime
   prompt wiring or evidence of a measured model improvement.
+- For label, group, control or rendered value recognition, use
+  [form perception](.agents/skills/form-perception/SKILL.md). Bind native
+  observations and crops to the same current frame. Keep expected answers out
+  of visual reading prompts, and grade completed journeys with independent truth.
 - Use the highest effort the selected runtime advertises for every local model
   generation, including structured text and visual readback. Preserve native
   reasoning evidence and explicit token, runtime and host-resource bounds.

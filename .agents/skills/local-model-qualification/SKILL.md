@@ -60,6 +60,25 @@ never provide the expected label/value as a visual hint. Scope learned procedure
 to their source, dependencies and expiry; they cannot replace current perception
 or the authorization checks defined in `AGENTS.md`.
 
+For browser perception, use [form perception](../form-perception/SKILL.md) to
+isolate the first mismatch between the active control, rendered text and value.
+
+## Measure guidance separately
+
+Keep runner qualification, skill selection and task effectiveness separate.
+First use positive and adversarial native controls to verify custody, cleanup
+and grading. Then compare the same task with no optional guidance, the curated
+procedure and automatic selection from a frozen catalog. Use equal-length
+irrelevant guidance when testing whether extra context explains a gain. Keep
+mandatory safety constraints, granted tools, model settings and budgets fixed.
+Record which skill version was selected and which instructions reached the
+actor. A catalog entry or skill authoring pass alone establishes neither.
+
+Run the same independent oracles across conditions. Report coverage and
+precision of skill selection, answer correctness, full journey completion,
+manual walls and harness failures. Preserve conditions that produce no work,
+artifacts outside the requested output and failed attempts.
+
 ## Keep continuation reliable
 
 At a substantial checkpoint retain the source/configuration identity, frozen

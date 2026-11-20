@@ -480,6 +480,10 @@ impl RecordedTargetCapture {
     pub fn detail_focus(&self) -> Option<[f64; 4]> {
         self.detail.focus
     }
+    /// Stable rendered fieldset captions, outermost first, in detail coordinates.
+    pub fn detail_section_focus(&self) -> &[[f64; 4]] {
+        &self.detail.section_focus
+    }
     pub fn label(&self) -> &str {
         &self.label
     }

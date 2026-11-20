@@ -10,20 +10,26 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import runpy
 import shutil
+import subprocess
 import tempfile
 from urllib.request import ProxyHandler, build_opener
 
 from owned_process import available_physical_bytes
 from form_corpus import bind_case, case_passed, evaluate_saved_preview
-from qualify_rehearsal import run
+from qualify_rehearsal import run, test_denominator
 from qualify_history_ui import RamSamples
 
 REPO = Path(__file__).resolve().parents[1]
 TEST = 'recorded_preview::tests::automatic_private_model_rehearsal'
 GIB = 1024**3
+SOURCE_INPUTS = (
+    'Cargo.toml', 'Cargo.lock', 'rust-toolchain', 'rust-toolchain.toml', '.cargo',
+    'apps/web_app', 'crates', 'third_party/libsqlite3-sys',
+    'tools/qualify_private_rehearsal.py', 'tools/owned_process.py',
+    'tools/qualify_rehearsal.py', 'tools/qualify_history_ui.py', 'tools/form_corpus.py',
+)
 
 
 def local(path):
@@ -37,6 +43,27 @@ def local(path):
 def digest(path):
     with path.open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def source_snapshot(root):
+    """Bind tracked and new working-tree inputs within the build scope."""
+    result = subprocess.run(
+        ['git', '--no-optional-locks', '-c', 'core.longpaths=true', '-C', str(root),
+         'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', *SOURCE_INPUTS],
+        check=True, capture_output=True, timeout=15,
+    )
+    paths = sorted(set(result.stdout.decode('utf-8').split('\0')) - {''})
+    snapshot = {}
+    for relative in paths:
+        path = root / relative
+        if path.is_symlink() or path.is_junction():
+            raise ValueError('Qualification source scope contains a redirected path')
+        if not path.exists():
+            continue
+        if not path.resolve(strict=True).is_relative_to(root) or not path.is_file():
+            raise ValueError('Qualification source scope contains an unexpected path')
+        snapshot[str(Path(relative))] = digest(path)
+    return snapshot
 
 
 def resolve_model(store, name):
@@ -76,7 +103,8 @@ def main():
     fixture = args.fixture.resolve(strict=True)
     if not fixture.is_relative_to(REPO / 'target') or fixture.stat().st_size > 128 * 1024:
         parser.error('Use a bounded fictional fixture under target')
-    value = json.loads(fixture.read_bytes())
+    fixture_bytes = fixture.read_bytes()
+    value = json.loads(fixture_bytes)
     if not value['source']['rehearse']: parser.error('Fictional saved-copy rehearsal is required')
     seconds = value['config']['seconds']
     if type(seconds) is not int or not 5 <= seconds <= 3600:
@@ -125,7 +153,10 @@ def main():
     cache = args.cache_root.resolve(strict=True) if args.cache_root else folder / 'model-cache'
     if not cache.is_relative_to(REPO / 'target') or cache.is_symlink() or cache.is_junction():
         parser.error('Qualification caches must stay under target without reparse points')
-    url = json.loads(manifest.read_bytes())['entry_url']
+    manifest_bytes = manifest.read_bytes()
+    if hashlib.sha256(manifest_bytes).hexdigest() != value['manifest_sha256']:
+        parser.error('The saved manifest differs from the requested archive')
+    url = json.loads(manifest_bytes)['entry_url']
     payload = {key: value[key] for key in ['source', 'python', 'config', 'manifest_sha256']}
     for key in ('journey', 'checked_history', 'include_fictional_contacts'):
         if key in value:
@@ -137,36 +168,10 @@ def main():
     payload.update(url=url, selection={'choice': choice, 'cache_root': str(cache)})
     input_path = folder / 'fixture.private.json'
     input_path.write_text(json.dumps(payload), encoding='utf-8')
-    paths = [REPO / name for name in ['apps/web_app/src/recorded_preview.rs', 'apps/web_app/src/private_inference.rs',
-        'apps/web_app/src/local_model_worker.py', 'apps/web_app/src/owned_runtime.rs',
-        'apps/web_app/src/runtime_start.rs', 'apps/web_app/src/model_start.rs', 'apps/web_app/src/model_preferences.rs',
-        'apps/web_app/src/visual_review.rs', 'apps/web_app/src/recorded_summary.rs', 'apps/web_app/src/section_planning.rs',
-        'apps/web_app/src/native_month.rs', 'apps/web_app/src/rehearsal_candidate.rs',
-        'apps/web_app/src/candidate_history.rs', 'apps/web_app/src/history_advice.rs',
-        'apps/web_app/src/history_batch.rs', 'apps/web_app/src/history_record_choice.rs',
-        'apps/web_app/src/mapping_diagnostics.rs',
-        'apps/web_app/src/rehearsal_facts.rs', 'apps/web_app/src/doc_suggest.rs', 'apps/web_app/src/job_capture.rs',
-        'apps/web_app/src/attachment_mapping.rs', 'crates/waypoint_inference/src/generation_profile.rs',
-        'crates/waypoint_inference/src/lib.rs', 'crates/waypoint_inference/src/ollama.rs',
-        'apps/web_app/src/main.rs', 'crates/waypoint_browser/src/lib.rs', 'crates/waypoint_browser/src/captured_frame.rs',
-        'crates/waypoint_browser/src/frame_identity.rs', 'crates/waypoint_browser/src/file_readback.rs',
-        'crates/waypoint_browser/src/conditional_field.rs',
-        'crates/waypoint_browser/src/recorded_dialog.rs',
-        'crates/waypoint_browser/src/recorded_document_transition.rs', 'crates/waypoint_browser/src/cdp.rs',
-        'crates/waypoint_browser/src/field_label_context.js', 'crates/waypoint_browser/src/recorded_section_control.js',
-        'crates/waypoint_browser/src/rehearsal.rs', 'crates/waypoint_browser/src/rehearsal_capture.rs',
-        'crates/waypoint_browser/src/recorded_summary.rs',
-        'crates/waypoint_browser/src/recorded_summary.js', 'crates/waypoint_browser/src/recorded_summary_viewport.js',
-        'crates/waypoint_browser/src/recorded_summary_attachments.js',
-        'crates/waypoint_browser/src/rehearsal_worker.py',
-        'crates/waypoint_browser/src/rehearsal_replay.py', 'Cargo.lock']]
-    paths.extend([Path(__file__).resolve(), REPO / 'tools/owned_process.py', REPO / 'tools/qualify_rehearsal.py'])
-    if binding is not None:
-        paths.extend([REPO / 'tools/form_corpus.py', profile])
-    hashes = lambda: {str(path.relative_to(REPO)): digest(path) for path in paths}
     report = {'complete': False, 'started_at': datetime.now(timezone.utc).isoformat(), 'scope': 'Fictional saved archive with production automatic private-model admission',
-        'model': args.model, 'digest': args.digest, 'sources': hashes(), 'fixture_sha256': digest(input_path),
-        'source_fixture_sha256': digest(fixture), 'shared_version': local('/api/version'),
+        'model': args.model, 'digest': args.digest, 'source_scope': 'working-tree-build-inputs-v1',
+        'sources': source_snapshot(REPO), 'fixture_sha256': digest(input_path),
+        'source_fixture_sha256': hashlib.sha256(fixture_bytes).hexdigest(), 'shared_version': local('/api/version'),
         'host_reserve_bytes': reserve_bytes, 'timeout_seconds': timeout}
     if binding is not None:
         report['evaluation'] = {'status': 'pending', 'binding': binding}
@@ -189,15 +194,24 @@ def main():
         report['run'] = run([shell, '-NoProfile', '-NonInteractive', '-File', str(REPO / 'apps/web_app/scripts/build-windows.ps1'),
             '-Test', '-TestFilter', TEST, '-Ignored', '-NoCapture'], environment, log, timeout,
             memory_limit_bytes=job_budget, host_reserve_bytes=reserve_bytes, watched_logs=watched_logs)
-        if report['run']['exit_code'] or not re.search(
-                r'test result: ok\. 1 passed;', log.read_text(encoding='utf-8', errors='replace')):
+        if report['run']['exit_code']:
             raise RuntimeError('Automatic private-model qualification failed; inspect ' + str(folder))
-        if report['sources'] != hashes(): raise RuntimeError('Qualification source changed during execution')
+        report['run']['tests'] = test_denominator(log.read_text(encoding='utf-8', errors='replace'), 'rust', 1)
+        if report['sources'] != source_snapshot(REPO):
+            raise RuntimeError('Qualification source changed during execution')
+        if (digest(input_path) != report['fixture_sha256']
+                or digest(fixture) != report['source_fixture_sha256']
+                or digest(manifest) != value['manifest_sha256']):
+            raise RuntimeError('Qualification fixture or archive changed during execution')
         if local('/api/ps').get('models') != []: raise RuntimeError('Shared model state changed during qualification')
         result_path = folder / 'automatic-rehearsal.private.json'
         result = json.loads(result_path.read_bytes())
         if result['model_admission']['mode'] != 'private' or result['model_admission']['session_closed'] is not True:
             raise RuntimeError('Private runtime lifecycle was not confirmed')
+        if (result['model_admission'].get('model') != args.model
+                or result['model_admission'].get('digest') != args.digest
+                or result.get('manifest_sha256') != value['manifest_sha256']):
+            raise RuntimeError('Private model or archive observation differs from the request')
         report['native_result_sha256'] = digest(result_path)
         report['complete'] = True
         if binding is not None:

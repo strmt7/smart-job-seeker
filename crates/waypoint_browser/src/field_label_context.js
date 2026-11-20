@@ -27,7 +27,7 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
     if (!labels.size) return {unavailable:true};
     const captions = [];
     const directLabels = new Set(labels);
-    let captionsAvailable = tightFileLabels;
+    let captionsAvailable = true;
     let ancestor = this.parentElement, depth = 0;
     while (ancestor && depth++ < 64) {
         if (ancestor.localName === 'fieldset') {
