@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
-  "reviewed_on": "2026-11-17",
-  "reviewed_source": "ec415d566d9410da774f56aa7eebecc46cf15c8f",
+  "reviewed_on": "2026-11-20",
+  "reviewed_source": "3a90312c43a47124fc447f11eec1a634099490d7",
   "goal": "Continue the existing active Smart Jobseeker product-development goal",
-  "plan": "docs/IMPLEMENTATION_PLAN_2026-11-17.md",
-  "assessment": "docs/REPO_OVERVIEW_2026-11-17.md",
-  "next_task": "R04",
+  "plan": "docs/STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md",
+  "assessment": "docs/RELEASE_READINESS_REVIEW_2026-11-20.md",
+  "next_task": "R02",
   "boundaries": [
     "main only",
     "headless development only",
@@ -128,7 +128,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Report field, workflow, abstention, error, elapsed and resource denominators; repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Freeze complete repeated-section/final-review truth and varied candidate/factual-document inputs with independent held-out partitions. Retain native file-detail development4/4 field cases (11/11 answerable, unknown0/13), earlier selected-PDF1/2 and all source-bound failures. No workflow or representative-accuracy promotion from this authored six-control corpus. Preserve exact file/value/image/native proofs.",
+      "next_action": "Freeze the first independent complete-journey slice across unfamiliar layout families. Extend the existing case contract with repeated-section, final-answer, attachment and deliberate manual-wall truth. Separate family ancestry before tuning. Retain the delayed dropdown and prior field cases as development regressions. Use the frozen panel and denominators in the current execution plan for release qualification.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -323,7 +323,8 @@
         "docs/g1/CONDITIONAL_CUSTOM_RADIO_JOURNEY_2026-11-20.md",
         "docs/g1/CONDITIONAL_FIELD_REPLACEMENT_2026-11-20.md",
         "docs/g1/DEPENDENT_DROPDOWN_REFRESH_2026-11-20.md",
-        "docs/g1/ARCHIVED_DROPDOWN_LOADING_2026-11-20.md"
+        "docs/g1/ARCHIVED_DROPDOWN_LOADING_2026-11-20.md",
+        "docs/g1/UNMARKED_ARCHIVED_DROPDOWN_2026-11-20.md"
       ],
       "execution_batch": "C",
       "steps": [
@@ -380,7 +381,7 @@
         "2026-11-14: native number entry with exact source/unit and native constraints;6contained native cases pass, schema4 independent truth keeps legacy criteria. Mixed contacts/two distinct placeholder PDFs/checked employment/qualification/native-number case verifies9/9 known,unknown0/2,zero critical/qualification-source mismatches after retained300s browser-budget failure. Bounded16entries/900s, immutable per-entry progress files9/9hashes checked; stop at no_forward_control, workflow not_qualified. Windows1448passed/618ignored, Clippy/build/fmt,31corpus tests and139fixture-onlybrowser cases pass. SetupAPI-driven, not full UI/discovery/tailoring or held-out qualification; performance remains open.",
         "2026-11-15: production capability probe now requires completed expected JSON and observable thinking with a separate exact final answer; retained old768-token baseline length stop, then2048-token/90sec/brief-arithmetic protocol passes2/2native baseline checks. Three adversarial tests and one nativeHTTP protocol matrix pass. Final Windowsworkspace1452passed/618ignored, warnings-deniedClippy/debugbuild pass. This is capability/configuration evidence, not universal workflow completion or maximum-effort profile promotion."
       ],
-      "open_checkpoint": "Qwen and the browser verified final review after a marked dependent dropdown applied a saved server response. Expand frozen coverage to unfamiliar layouts, implicit loading signals and other delayed workflow transitions. Held-out workflows, safe live server-dependent behavior and discovery-to-tailoring integration remain open."
+      "open_checkpoint": "The same unmarked delayed-dropdown archive moved from no fresh schema to four verified answers at final review in native and managed Qwen runs. One missing-response case and two unfinished-update cases stopped for review. Use R02's unfamiliar layout split for the next mapper and final-review comparison. Representative completion and safe live server-dependent behavior remain open."
     },
     {
       "id": "R05",
@@ -740,7 +741,8 @@
       "evidence": [
         "docs/g1/REVIEWED_QUALIFICATION_ANSWERS_2026-11-14.md",
         "docs/RELEASE_READINESS_AND_NEXT_PLAN_2026-11-14.md",
-        "docs/g1/SAME_SITE_FRAME_FIXTURE_READINESS_2026-11-14.md"
+        "docs/g1/SAME_SITE_FRAME_FIXTURE_READINESS_2026-11-14.md",
+        "docs/RELEASE_READINESS_REVIEW_2026-11-20.md"
       ],
       "execution_batch": "G",
       "steps": [
@@ -754,10 +756,10 @@
   ],
   "original_reviewed_source": "4acb9a955bcb961ad7a27cb9538e77bb0e03a547",
   "goal_harness": {
-    "binding": "Existing active Smart Jobseeker goal; reverified active on 2026-11-14; objective unchanged.",
+    "binding": "Existing active Smart Jobseeker goal; reverified active on 2026-11-20.",
     "entry_point": "AGENTS.md",
     "queue": "docs/ACTIVE_DEVELOPMENT_PLAN.json",
-    "selection": "Continue R04 with frozen complete saved-form journeys that add repeated, conditional and custom controls to the current navigation and review cases. Retain the open R05 coverage gaps and the R02 held-out gate.",
+    "selection": "Start with R02 independent complete-journey truth and layout ancestry. Prepare the R05 receiver expansion and R04 scoped assignment comparison under their existing start requirements.",
     "completion": "A package completion does not complete the product goal. Keep the overall goal active until all required product work is achieved.",
     "scheduling": "No new agents, automation, service or background scheduler created by this plan."
   },
@@ -1048,13 +1050,13 @@
     "whole_workflow_qualification": false,
     "all_packages_complete": false
   },
-  "reviewed_source_scope": "Base commit plus current Qwen development batch; native reports bind their exact source/binary. The commit containing this plan identifies the public checkpoint.",
+  "reviewed_source_scope": "Local implementation revision at the current assessment. Native reports bind separate effective source, fixture, model and runtime digests. Hosted results cover the recorded remote revision.",
   "immediate_sequence": [
-    "R04.1/R03.1: per-question coverage/guarded repair, whole-record temporal intent and typed native-bound visual identities",
-    "R01.1/R11.1: unified runtime profiles and product Q8/256k integration",
-    "R02.1: freeze independent complete-journey development/held-out truth",
-    "R04.2-R04.5 with R05: generic navigation, controls, final review and recovery",
-    "R06-R08/R10: actual UI discovery-to-materials-to-review/archive journeys"
+    "R02: freeze independent complete-journey development and held-out truth by layout ancestry",
+    "R01/R05: measure control responsiveness, cleanup and the remaining owned receiver contexts",
+    "R04/R03: compare abstaining assignment and qualify a previously unseen workflow miss",
+    "R06-R08/R10: connect select-job, final-PDF, form review and attempt archive through actual product entry points",
+    "R11-R14: qualify a clean Windows candidate, interface consistency and exact-source hosted gates"
   ],
   "current_model_integration_checkpoint": {
     "date": "2026-11-17",
@@ -1097,20 +1099,19 @@
     }
   },
   "latest_hosted_review": {
-    "date": "2026-11-17",
-    "remote_main": "90b5b1063af546e2544195394fec9b466f107060",
+    "date": "2026-11-20",
+    "remote_main": "9ebdd763f46e5040570ad4917c83ecfab79ba492",
+    "ci_run": 44295656520,
+    "coverage_run": 44295656593,
     "dependabot": {
-      "fixed": 6,
-      "open": 0
-    },
-    "code_scanning": {
-      "fixed": 12,
       "open": 0,
       "dismissed": 0
     },
-    "secret_scanning_returned_alerts": 0,
-    "open_issues_and_prs": 0,
+    "code_scanning": {
+      "open": 0,
+      "dismissed": 0
+    },
     "manual_finding_changes": false,
-    "scope": "Complete returned GitHub alert inventories; latest five main workflow runs successful for remote or older sources. Other detectors/newer local source are not thereby qualified."
+    "scope": "Passing CI and coverage for the recorded remote revision. Alert counts are the returned open and dismissed lists at review time."
   }
 }

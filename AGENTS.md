@@ -89,8 +89,8 @@ repo up cold. Read this first, then `README.md`, then the references below.
   environment are unchanged; label older evidence and narrower scopes honestly.
   Token savings must come from irrelevant work and repeated context, never from
   reducing model reasoning, weakening review or silently lowering test criteria.
-- Use the [current overview](docs/REPO_OVERVIEW_2026-11-17.md),
-  [detailed implementation plan](docs/IMPLEMENTATION_PLAN_2026-11-17.md) and
+- Use the [release readiness review](docs/RELEASE_READINESS_REVIEW_2026-11-20.md),
+  [stable release execution plan](docs/STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md) and
   `docs/ACTIVE_DEVELOPMENT_PLAN.json` as current development entry points.
   Preserve dated evidence separately instead of repeatedly prepending historical
   checkpoints to every status document. Keep R01–R14 identities stable.

@@ -8,11 +8,11 @@
 Smart Jobseeker is a Windows-first job-search and application-assistance
 prototype. Its Rust backend serves a local web workspace and can use Ollama for
 model-assisted work. The reviewed Qwen 3.8 27B default runs saved-form rehearsals.
-The [application workflow checkpoint](docs/g1/WORKFLOW_LIMITS_2026-11-18.md)
+The [application workflow checkpoint](docs/g1/UNMARKED_ARCHIVED_DROPDOWN_2026-11-20.md)
 records review outcomes and the scope of current verification.
 
-The [repository overview](docs/REPO_OVERVIEW_2026-11-17.md) describes what works
-and what remains open. The [implementation plan](docs/IMPLEMENTATION_PLAN_2026-11-17.md)
+The [release readiness review](docs/RELEASE_READINESS_REVIEW_2026-11-20.md) describes
+current evidence and remaining work. The [execution plan](docs/STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 and [active queue](docs/ACTIVE_DEVELOPMENT_PLAN.json) track development. See the
 [interface contract](docs/design/2026-11-smart-jobseeker/README.md) for layout and
 resizing behavior. Representative workflows, clean-host installation and
