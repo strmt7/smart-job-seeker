@@ -140,6 +140,8 @@ fn conditional_native_append_and_scope_guards() {
         "changed_target",
         "removed_target",
         "replaced_target",
+        "populated_branch",
+        "required_branch",
         "new_wall",
         "prior_changed",
         "reloaded",
@@ -150,6 +152,11 @@ fn conditional_native_append_and_scope_guards() {
             "<label for=prior>Earlier full name</label><input id=prior required>"
         } else {
             ""
+        };
+        let old_branch = match name {
+            "populated_branch" => "<label for=routing>Postal routing note</label><input id=routing value='Retained information'>",
+            "required_branch" => "<label for=routing>Postal routing note</label><input id=routing required>",
+            _ => "",
         };
         let appended = "<fieldset id=person><legend>Applicant details</legend><label for=full>Applicant full name</label><input id=full required></fieldset>";
         let extra = match name {
@@ -164,7 +171,7 @@ fn conditional_native_append_and_scope_guards() {
         };
         let script = format!("document.getElementById('country').addEventListener('change',()=>{{if(!document.getElementById('full')){{document.getElementById('extra').innerHTML={};document.getElementById('full').addEventListener('input',()=>{{if(!document.getElementById('citizenship'))document.getElementById('extra').insertAdjacentHTML('beforeend',{});}},{{once:true}});}}{extra}}});",
             serde_json::to_string(appended).unwrap(),serde_json::to_string("<fieldset id=nationality><legend>Citizenship</legend><label for=citizenship>Country of citizenship</label><select id=citizenship required><option value=''>Choose</option><option value=ca>Canada</option><option value=fr>France</option></select></fieldset>").unwrap());
-        let html=format!("<!doctype html><html lang=en><head><meta charset=utf-8><link rel=icon href=data:,><style>body{{font:18px Arial;margin:20px;max-width:700px}}label{{display:block;margin:12px 0 4px}}input,select{{font:inherit;padding:6px}}fieldset{{margin-bottom:20px}}</style></head><body>{initial}<fieldset id=location><legend>Profile location</legend><label for=country>Current country of residence</label><select id=country required><option value=''>Choose</option><option value=ca>Canada</option><option value=fr>France</option></select></fieldset><div id=extra></div><script>{script}</script></body></html>");
+        let html=format!("<!doctype html><html lang=en><head><meta charset=utf-8><link rel=icon href=data:,><style>body{{font:18px Arial;margin:20px;max-width:700px}}label{{display:block;margin:12px 0 4px}}input,select{{font:inherit;padding:6px}}fieldset{{margin-bottom:20px}}</style></head><body>{initial}<fieldset id=location><legend>Profile location</legend><label for=country>Current country of residence</label><select id=country required><option value=''>Choose</option><option value=ca>Canada</option><option value=fr>France</option></select></fieldset><div id=extra>{old_branch}</div><script>{script}</script></body></html>");
         crate::rehearsal_capture::write_new(
             &folder,
             &format!("{name}.fixture.private.html"),
@@ -218,7 +225,11 @@ fn conditional_native_append_and_scope_guards() {
                 .cdp
                 .call("Page.getFrameTree", json!({}))
                 .map_err(derr)?;
-            let expected = if name == "prior_changed" { 2 } else { 1 };
+            let expected = if initial.is_empty() && old_branch.is_empty() {
+                1
+            } else {
+                2
+            };
             if before.schema.fields.len() != expected || before.independent_field_entry_blocked() {
                 return Err(DriverError(
                     "Conditional fixture initial inspection differs".into(),
@@ -273,6 +284,11 @@ fn conditional_native_append_and_scope_guards() {
                 .as_ref()
                 .map(|capture| capture.value())
                 .map_err(|error| error.to_string()));
+            if !old_branch.is_empty() && (!called || driver.node_id("#routing")?.is_some()) {
+                return Err(DriverError(
+                    "Branch refusal did not exercise the changed form".into(),
+                ));
+            }
             let after = driver.inspect_current();
             observation["after"] = json!(after
                 .as_ref()
@@ -385,7 +401,7 @@ fn conditional_native_append_and_scope_guards() {
         &serde_json::to_vec_pretty(&observations).unwrap(),
     )
     .unwrap();
-    assert_eq!(observations.len(), 10);
+    assert_eq!(observations.len(), 12);
     assert!(observations
         .iter()
         .all(|case| case["result"].get("Ok").is_some() && case["closed"] == true));

@@ -1,5 +1,6 @@
-//! Read-only native proof for an additive, same-document field transition.
+//! Read-only native proof for a same-document conditional field transition.
 use super::*;
+use waypoint_applications::form_mapping::FormFieldType;
 
 impl CdpDriver {
     pub(super) fn recorded_field_backend(&mut self, selector: &str) -> Result<u64, DriverError> {
@@ -20,16 +21,42 @@ impl CdpDriver {
             .filter(|id| *id > 0)
             .ok_or_else(|| DriverError("The control's native identity is unavailable".into()))
     }
+
+    pub(super) fn recorded_empty_optional_fields<'a>(
+        &mut self,
+        form: &'a LiveForm,
+    ) -> HashSet<&'a str> {
+        form.schema
+            .fields
+            .iter()
+            .filter(|field| {
+                !field.required
+                    && !field.sensitive
+                    && matches!(
+                        field.field_type,
+                        FormFieldType::Text | FormFieldType::Email | FormFieldType::TextArea
+                    )
+            })
+            .filter(|field| {
+                self.native_text_snapshot(&field.selector)
+                    .is_ok_and(|snapshot| snapshot.value.is_empty())
+            })
+            .map(|field| field.selector.as_str())
+            .collect()
+    }
 }
 
-pub(super) fn additive_recorded_form(before: &LiveForm, after: &LiveForm) -> bool {
+pub(super) fn conditional_recorded_form(
+    before: &LiveForm,
+    after: &LiveForm,
+    empty_optional: &HashSet<&str>,
+) -> bool {
     use std::collections::BTreeMap;
     if !before.shares_inspected_native_scope(after)
         || before.walls != after.walls
         || before.schema.origin != after.schema.origin
         || before.schema.steps != after.schema.steps
         || before.schema.multi_step != after.schema.multi_step
-        || after.schema.fields.len() <= before.schema.fields.len()
     {
         return false;
     }
@@ -47,9 +74,13 @@ pub(super) fn additive_recorded_form(before: &LiveForm, after: &LiveForm) -> boo
         .collect();
     first.len() == before.schema.fields.len()
         && next.len() == after.schema.fields.len()
+        && next.keys().any(|selector| !first.contains_key(selector))
         && first
             .iter()
-            .all(|(selector, field)| next.get(selector) == Some(field))
+            .all(|(selector, field)| match next.get(selector) {
+                Some(current) => current == field,
+                None => empty_optional.contains(selector) && !field.required && !field.sensitive,
+            })
 }
 
 #[cfg(test)]
@@ -74,6 +105,40 @@ mod tests {
             vec![],
             scope.map(str::to_owned),
         )
+    }
+    fn additive_recorded_form(before: &LiveForm, after: &LiveForm) -> bool {
+        conditional_recorded_form(before, after, &HashSet::new())
+    }
+
+    #[test]
+    fn replacement_needs_a_new_field_and_observed_empty_optional_input() {
+        let required = field("#country");
+        let optional = FormField {
+            required: false,
+            ..field("#routing")
+        };
+        let before = inspected(vec![required.clone(), optional.clone()], Some("scope"));
+        let replacement = inspected(vec![required.clone(), field("#city")], Some("scope"));
+        let empty = HashSet::from(["#routing"]);
+        assert!(conditional_recorded_form(&before, &replacement, &empty));
+        assert!(!conditional_recorded_form(
+            &before,
+            &replacement,
+            &HashSet::new()
+        ));
+        let removal = inspected(vec![required.clone()], Some("scope"));
+        assert!(!conditional_recorded_form(&before, &removal, &empty));
+        let renamed = inspected(
+            vec![
+                required,
+                FormField {
+                    label: "City".into(),
+                    ..optional
+                },
+            ],
+            Some("scope"),
+        );
+        assert!(!conditional_recorded_form(&before, &renamed, &empty));
     }
     #[test]
     fn additions_preserve_all_existing_descriptors_and_current_scope() {

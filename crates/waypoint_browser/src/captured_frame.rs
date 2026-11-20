@@ -1280,7 +1280,7 @@ impl CdpDriver {
         )
     }
 
-    /// Allow only a positively verified additive post-entry state. The caller
+    /// Allow only a positively verified conditional post-entry state. The caller
     /// must abandon its old plan and review/replan against the returned state.
     pub fn rehearse_recorded_field_progressive(
         &mut self,
@@ -1486,6 +1486,7 @@ impl CdpDriver {
         }
         #[cfg(windows)]
         self.verify_recorded_transport_activity(Some(transport_before))?;
+        let mut empty_optional = HashSet::new();
         match kind {
             RecordedFieldKind::Text | RecordedFieldKind::Number => {
                 self.ensure_text_replaceable(selector, value)?;
@@ -1503,23 +1504,38 @@ impl CdpDriver {
                     self.execute(&command)?;
                 }
             }
-            RecordedFieldKind::Select => {
-                let node = self.node_id(selector)?.ok_or_else(review)?;
-                let described = self
-                    .cdp
-                    .call("DOM.describeNode", json!({"nodeId":node}))
-                    .map_err(derr)?;
-                if described["node"]["nodeName"] != "SELECT" {
-                    return Err(review());
-                }
-                if self.verify_choice(&command).is_err() {
-                    self.ensure_choice_replaceable(&command)?;
-                    self.execute(&command)?;
-                }
-            }
-            RecordedFieldKind::Radio => {
-                if let Some(radio) = self.recorded_custom_radio(selector, value, false)? {
-                    if !radio.selected {
+            RecordedFieldKind::Select | RecordedFieldKind::Radio => {
+                let empty_before_choice = if progressive {
+                    let observed = self.recorded_empty_optional_fields(form);
+                    if Some(self.recorded_field_backend(selector)?) != backend {
+                        return Err(review());
+                    }
+                    self.stop_if_non_read_request_observed(network_before)?;
+                    #[cfg(windows)]
+                    self.verify_recorded_transport_activity(Some(transport_before))?;
+                    observed
+                } else {
+                    HashSet::new()
+                };
+                let custom_radio = if matches!(kind, RecordedFieldKind::Radio) {
+                    self.recorded_custom_radio(selector, value, false)?
+                } else {
+                    let node = self.node_id(selector)?.ok_or_else(review)?;
+                    let described = self
+                        .cdp
+                        .call("DOM.describeNode", json!({"nodeId":node}))
+                        .map_err(derr)?;
+                    if described["node"]["nodeName"] != "SELECT" {
+                        return Err(review());
+                    }
+                    None
+                };
+                let selected = custom_radio.as_ref().map_or_else(
+                    || self.verify_choice(&command).is_ok(),
+                    |radio| radio.selected,
+                );
+                if !selected {
+                    if let Some(radio) = custom_radio {
                         self.click_node_guarded(
                             radio.option_node,
                             "reviewed saved radio option",
@@ -1528,10 +1544,11 @@ impl CdpDriver {
                                 group_selector: &radio.group_path,
                             },
                         )?;
+                    } else {
+                        self.ensure_choice_replaceable(&command)?;
+                        self.execute(&command)?;
                     }
-                } else if self.verify_choice(&command).is_err() {
-                    self.ensure_choice_replaceable(&command)?;
-                    self.execute(&command)?;
+                    empty_optional = empty_before_choice;
                 }
             }
             RecordedFieldKind::File => {
@@ -1582,10 +1599,15 @@ impl CdpDriver {
                     "The saved document changed during field entry".into(),
                 ));
             }
-            if current != *form && !crate::conditional_field::additive_recorded_form(form, &current)
+            if current != *form
+                && !crate::conditional_field::conditional_recorded_form(
+                    form,
+                    &current,
+                    &empty_optional,
+                )
             {
                 return Err(DriverError(format!(
-                    "The saved form changed during entry and could not be verified as an addition (fields: {} to {}, schema changed: {}, review notes changed: {}, same native scope: {}).",
+                    "The saved form changed during entry and the conditional transition could not be verified (fields: {} to {}, schema changed: {}, review notes changed: {}, same native scope: {}).",
                     form.schema.fields.len(), current.schema.fields.len(), current.schema != form.schema,
                     current.walls != form.walls, form.shares_inspected_native_scope(&current),
                 )));

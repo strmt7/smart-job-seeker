@@ -7013,7 +7013,12 @@ impl CdpDriver {
                 value,
                 enteredWithoutPlaceholder: !editable && value.trim().length > 0 && !this.matches(':placeholder-shown')
             } : null;
-        }"#,"returnByValue":true})).map_err(derr)?;
+        }"#,"returnByValue":true}));
+        let released = self
+            .cdp
+            .call("Runtime.releaseObject", json!({"objectId":object}));
+        let result = result.map_err(derr)?;
+        released.map_err(derr)?;
         if result.get("exceptionDetails").is_some() {
             return Err(DriverError("Existing text cannot be inspected".into()));
         }

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en-US">
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Example application</title>
+<style>
+  body { font: 18px Arial, sans-serif; margin: 32px; color: #192637; background: #f5f7fa; }
+  main { max-width: 720px; margin: 0 auto; padding: 26px; background: white; border: 1px solid #dbe0e6; }
+  h1 { margin-top: 0; }
+  label { display: block; margin: 20px 0 6px; font-weight: 600; }
+  input, select, button { font: inherit; padding: 8px 10px; }
+  input, select { display: block; width: min(340px, 100%); box-sizing: border-box; }
+  button { margin-top: 22px; }
+  fieldset { margin-top: 20px; border: 1px solid #a9b4c2; }
+  fieldset label { margin-top: 4px; }
+  dt { font-weight: 600; }
+  dd { margin: 4px 0 12px; }
+</style>
+<main>
+  <h1>Applicant address</h1>
+  <label for="country">Country of residence</label>
+  <select id="country" required>
+    <option value="">Select a country</option>
+    <option value="CA">Canada</option>
+    <option value="DE">Germany</option>
+  </select>
+  <div id="address-fields">
+    <label for="routing">Postal routing note (optional)</label>
+    <input id="routing" autocomplete="off">
+  </div>
+  <label for="portfolio">Professional portfolio URL</label>
+  <input id="portfolio" type="url">
+  <button id="next" type="button">Continue to employment history</button>
+</main>
+<script>
+  const main = document.querySelector('main');
+  const country = document.querySelector('#country');
+  country.addEventListener('change', () => {
+    if (!country.value) return;
+    document.querySelector('#address-fields').innerHTML =
+      '<label for="city">City</label><input id="city" autocomplete="address-level2" required>';
+  });
+  document.querySelector('#next').addEventListener('click', () => {
+    const city = document.querySelector('#city')?.value;
+    if (!country.value || !city) return;
+    const residence = country.selectedOptions[0].label;
+    main.innerHTML = `<h1>Employment history</h1>
+      <fieldset><legend>Current employment</legend>
+        <label for="current">Starting month and year</label>
+        <input id="current" type="month" required>
+      </fieldset>
+      <fieldset><legend>Most recent completed employment</legend>
+        <label for="previous">Starting month and year</label>
+        <input id="previous" type="month" required>
+      </fieldset>
+      <button id="preview" type="button">Read the application preview</button>`;
+    document.querySelector('#preview').addEventListener('click', () => {
+      const dateFormat = new Intl.DateTimeFormat('en-US', {month: 'long', year: 'numeric', timeZone: 'UTC'});
+      const months = ['current', 'previous'].map(id => document.getElementById(id).valueAsDate);
+      if (months.some(value => !value)) return;
+      main.innerHTML = `<h1>Review your application</h1>
+        <dl><dt>Country of residence</dt><dd id="review-country"></dd><dt>City</dt><dd id="review-city"></dd></dl>
+        <section><h2>Current employment</h2><dl><dt>Starting month and year</dt><dd id="review-current"></dd></dl></section>
+        <section><h2>Most recent completed employment</h2><dl><dt>Starting month and year</dt><dd id="review-previous"></dd></dl></section>`;
+      document.querySelector('#review-country').textContent = residence;
+      document.querySelector('#review-city').textContent = city;
+      document.querySelector('#review-current').textContent = dateFormat.format(months[0]);
+      document.querySelector('#review-previous').textContent = dateFormat.format(months[1]);
+    });
+  });
+</script>
+</html>

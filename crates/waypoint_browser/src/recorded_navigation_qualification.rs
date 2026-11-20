@@ -41,10 +41,26 @@ impl RecordedSectionReviewer for Reviewer {
 #[test]
 #[ignore = "explicit contained engine; custom choice, fresh conditional form and scoped employment"]
 fn planned_navigation_reaches_review_after_a_custom_choice_and_conditional_field() {
+    qualify_conditional_career(
+        "https://fictional.invalid/conditional-career",
+        include_str!("../tests/fixtures/form-conditional-career.html"),
+        None,
+    );
+}
+
+#[test]
+#[ignore = "explicit contained engine; conditional replacement, repeated employment and final review"]
+fn planned_navigation_replaces_an_empty_optional_address_field() {
+    qualify_conditional_career(
+        "https://fictional.invalid/conditional-address",
+        include_str!("../tests/fixtures/form-conditional-address.html"),
+        Some("#routing"),
+    );
+}
+
+fn qualify_conditional_career(url: &str, html: &str, replaced_selector: Option<&str>) {
     let (mut config, folder, python) =
         crate::capture_session::qualification::qualification_config();
-    let url = "https://fictional.invalid/conditional-career";
-    let html = include_str!("../tests/fixtures/form-conditional-career.html");
     let wire = format!(
         "HTTP/1.1 200 Fictional\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n{html}",
         html.len()
@@ -80,10 +96,23 @@ fn planned_navigation_reaches_review_after_a_custom_choice_and_conditional_field
             .find(|field| {
                 field.label == "Country of residence"
                     && field.required
-                    && matches!(&field.field_type, FormFieldType::Radio { options }
-                    if options == &["Canada", "Germany"])
+                    && match &field.field_type {
+                        FormFieldType::Radio { options } => options == &["Canada", "Germany"],
+                        FormFieldType::Select { options } => {
+                            options.iter().any(|label| label == "Canada")
+                        }
+                        _ => false,
+                    }
             })
-            .ok_or_else(|| DriverError("The saved radio group was not admitted".into()))?;
+            .ok_or_else(|| DriverError("The saved country choice was not admitted".into()))?;
+        if let Some(selector) = replaced_selector {
+            assert!(before
+                .schema
+                .fields
+                .iter()
+                .any(|field| field.selector == selector && !field.required));
+            assert!(driver.native_text_snapshot(selector)?.value.is_empty());
+        }
         let country = driver.rehearse_recorded_field_progressive(
             &before,
             &country_field.selector,
@@ -94,22 +123,49 @@ fn planned_navigation_reaches_review_after_a_custom_choice_and_conditional_field
         let current = country
             .continuation()
             .ok_or_else(|| DriverError("No fresh conditional schema".into()))?;
-        assert_eq!(current.schema.fields.len(), before.schema.fields.len() + 1);
-        let mut conflicting_choice_reviewed = false;
-        let conflicting_choice = driver.rehearse_recorded_field_progressive(
-            current,
-            &country_field.selector,
-            "Germany",
-            &[],
-            |_| {
-                conflicting_choice_reviewed = true;
-                Ok(())
-            },
+        assert_eq!(
+            current.schema.fields.len(),
+            before.schema.fields.len() + usize::from(replaced_selector.is_none())
         );
-        assert!(conflicting_choice.is_err());
-        assert!(!conflicting_choice_reviewed);
+        if let Some(selector) = replaced_selector {
+            assert!(driver.node_id(selector)?.is_none());
+            assert!(current
+                .schema
+                .fields
+                .iter()
+                .all(|field| field.selector != selector));
+            let mut old_plan_reviewed = false;
+            assert!(driver
+                .rehearse_recorded_field_progressive(
+                    &before,
+                    selector,
+                    "Discarded route",
+                    &[],
+                    |_| {
+                        old_plan_reviewed = true;
+                        Ok(())
+                    }
+                )
+                .is_err());
+            assert!(!old_plan_reviewed);
+            observed["stale_route_plan_refused"] = json!(true);
+        } else {
+            let mut conflicting_choice_reviewed = false;
+            let conflicting_choice = driver.rehearse_recorded_field_progressive(
+                current,
+                &country_field.selector,
+                "Germany",
+                &[],
+                |_| {
+                    conflicting_choice_reviewed = true;
+                    Ok(())
+                },
+            );
+            assert!(conflicting_choice.is_err());
+            assert!(!conflicting_choice_reviewed);
+            observed["conflicting_country_refused"] = json!(true);
+        }
         driver.verify_recorded_field(&country)?;
-        observed["conflicting_country_refused"] = json!(true);
         let city = current
             .schema
             .fields

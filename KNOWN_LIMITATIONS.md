@@ -369,6 +369,11 @@ answers through final review. Broader custom control layouts and server-driven
 questions still require qualification.
 [Custom radio journey](docs/g1/CONDITIONAL_CUSTOM_RADIO_JOURNEY_2026-11-20.md).
 
+A saved choice can replace an independently observed empty optional text
+control and trigger a fresh plan. Populated or required field loss, edits to
+retained field descriptors and option-list changes still need review.
+[Conditional replacement](docs/g1/CONDITIONAL_FIELD_REPLACEMENT_2026-11-20.md).
+
 Last updated: 2026-09-25. Honesty rules from AGENTS.md apply: absence from this list is not a claim of absence of problems.
 
 This register is a historical gate snapshot. For subsequent changes and current web-prototype limitations, see `IMPLEMENTATION_STATUS.md` and `docs/WEB_PROTOTYPE_CHECKPOINT.md`; older entries below may describe behavior that has since changed.
