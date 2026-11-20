@@ -493,12 +493,19 @@ impl RecordedFieldCapture {
     pub fn associated_label_detail(&self) -> bool {
         self.detail.focus.is_some()
     }
+
+    /// The browser verified a nonempty value and hidden placeholder before
+    /// and after capturing the field. This says nothing about the pixels.
+    pub fn has_verified_entered_text(&self) -> bool {
+        self.native_text_without_placeholder
+    }
+
     /// The detail has a native label binding and a nonempty native control
     /// value, with the placeholder hidden on both sides of the capture.
     pub fn literal_readback_available(&self) -> bool {
         self.associated_label_detail()
             && self.detail.image.is_some()
-            && self.native_text_without_placeholder
+            && self.has_verified_entered_text()
     }
     /// A native-inspected additive state, never an approval or an old fill plan.
     pub fn continuation(&self) -> Option<&LiveForm> {

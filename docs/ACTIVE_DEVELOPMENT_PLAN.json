@@ -314,7 +314,8 @@
         "docs/g1/QWEN_DEFAULT_2026-11-17.md",
         "docs/g1/QWEN_256K_CONTEXT_2026-11-17.md",
         "docs/g1/HISTORY_PERIODS_2026-11-18.md",
-        "docs/g1/RECORDED_NAVIGATION_2026-11-18.md"
+        "docs/g1/RECORDED_NAVIGATION_2026-11-18.md",
+        "docs/g1/LITERAL_PRIMARY_READBACK_2026-11-20.md"
       ],
       "execution_batch": "C",
       "steps": [
@@ -364,7 +365,7 @@
         "2026-11-14: native number entry with exact source/unit and native constraints;6contained native cases pass, schema4 independent truth keeps legacy criteria. Mixed contacts/two distinct placeholder PDFs/checked employment/qualification/native-number case verifies9/9 known,unknown0/2,zero critical/qualification-source mismatches after retained300s browser-budget failure. Bounded16entries/900s, immutable per-entry progress files9/9hashes checked; stop at no_forward_control, workflow not_qualified. Windows1448passed/618ignored, Clippy/build/fmt,31corpus tests and139fixture-onlybrowser cases pass. SetupAPI-driven, not full UI/discovery/tailoring or held-out qualification; performance remains open.",
         "2026-11-15: production capability probe now requires completed expected JSON and observable thinking with a separate exact final answer; retained old768-token baseline length stop, then2048-token/90sec/brief-arithmetic protocol passes2/2native baseline checks. Three adversarial tests and one nativeHTTP protocol matrix pass. Final Windowsworkspace1452passed/618ignored, warnings-deniedClippy/debugbuild pass. This is capability/configuration evidence, not universal workflow completion or maximum-effort profile promotion."
       ],
-      "open_checkpoint": "The unchanged three-section same-origin replay now reaches final review. Qwen matched five of five summary answers, including two retained PDFs, and left the optional field untouched. Fresh held-out workflow coverage, safe server-dependent behavior and discovery-to-tailoring integration remain open."
+      "open_checkpoint": "Qwen reached final review and verified both entries on the three-document fixture after the primary-image literal readback fix. The original blank reading on the identical image remains in the evidence. The separate three-section material fixture matched five answers, including two PDFs. Held-out visual/workflow coverage, safe server-dependent behavior and discovery-to-tailoring integration remain open."
     },
     {
       "id": "R05",

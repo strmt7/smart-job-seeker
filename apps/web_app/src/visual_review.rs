@@ -1194,6 +1194,23 @@ fn literal_readback_schema() -> Value {
 }
 
 #[cfg(windows)]
+fn request_literal_readback(
+    addr: std::net::SocketAddr,
+    model: &str,
+    image: &str,
+    request: VisionRequest<'_>,
+) -> Result<Value, String> {
+    generate_vision_with_format_guarded(
+        addr,
+        model,
+        image,
+        LITERAL_READBACK_PROMPT,
+        VisionFormat::LiteralReadback(&literal_readback_schema()),
+        request,
+    )
+}
+
+#[cfg(windows)]
 pub(crate) fn inspect_recorded_summary_image(
     model: &mut VisionIdentityGuard,
     addr: std::net::SocketAddr,
@@ -1698,10 +1715,7 @@ pub(crate) fn review_recorded_field(
     let request = model.vision_request(guard.as_ref());
     use waypoint_browser::RecordedFieldKind;
     let kind = capture.kind();
-    let text = matches!(
-        kind,
-        RecordedFieldKind::Text | RecordedFieldKind::Number | RecordedFieldKind::Month
-    );
+    let entered = capture.has_verified_entered_text();
     let comparison = match kind {
         RecordedFieldKind::Month => ValueComparison::NativeMonth,
         _ if capture.value_comparison() == "international_telephone_presentation" => {
@@ -1709,11 +1723,35 @@ pub(crate) fn review_recorded_field(
         }
         _ => ValueComparison::Exact,
     };
+    let compare_target = |observed: &Value| {
+        compare_recorded_labels(
+            observed,
+            &expected,
+            capture.required_marker(),
+            comparison,
+            capture.file_group_label(),
+        )
+    };
     // Check identity even if this crop produced an invalid transcription.
     // An isolated crop failure should not hide observations on other fields.
     match model.checked_with(
         || crate::resident_model_identity_at(addr),
         || {
+            if entered && !capture.associated_label_detail() {
+                // A wide label can rule out the separate detail image. Read
+                // the primary pixels literally without sending the expected
+                // label, value or section to the model.
+                return Ok(
+                    request_literal_readback(addr, &name, capture.image(), request).and_then(
+                        |raw| {
+                            let mut report = compare_target(&normalize_literal_readback(&raw)?);
+                            report["value_mode"] = json!("literal_readback");
+                            report["literal_observations"] = raw;
+                            Ok(report)
+                        },
+                    ),
+                );
+            }
             Ok(analyze_targeted(
                 addr,
                 &name,
@@ -1722,7 +1760,7 @@ pub(crate) fn review_recorded_field(
                 &expected,
                 TargetOptions {
                     request,
-                    verified_text_present: text,
+                    verified_text_present: entered,
                     required_marker: capture.required_marker(),
                     file_group_label: capture.file_group_label(),
                     comparison,
@@ -1750,46 +1788,28 @@ pub(crate) fn review_recorded_field(
                     model.checked_with(
                         || crate::resident_model_identity_at(addr),
                         || {
-                            let schema = if literal {
-                                literal_readback_schema()
-                            } else {
-                                transcription_schema()
-                            };
-                            let (prompt, format) = if literal {
-                                (
-                                    LITERAL_READBACK_PROMPT.to_owned(),
-                                    VisionFormat::LiteralReadback(&schema),
-                                )
-                            } else {
-                                (
-                                    blind_value_coverage_prompt(),
-                                    VisionFormat::Interpretation(Some(&schema)),
-                                )
-                            };
-                            let response = generate_vision_with_format_guarded(
-                                addr, &name, detail, &prompt, format, request,
-                            );
                             Ok(if literal {
-                                response.and_then(|raw| {
-                                    let normalized = normalize_literal_readback(&raw);
-                                    raw_readback = Some(raw);
-                                    normalized
-                                })
+                                request_literal_readback(addr, &name, detail, request).and_then(
+                                    |raw| {
+                                        let normalized = normalize_literal_readback(&raw);
+                                        raw_readback = Some(raw);
+                                        normalized
+                                    },
+                                )
                             } else {
-                                response
+                                generate_vision_with_format_guarded(
+                                    addr,
+                                    &name,
+                                    detail,
+                                    &blind_value_coverage_prompt(),
+                                    VisionFormat::Interpretation(Some(&transcription_schema())),
+                                    request,
+                                )
                             })
                         },
                     )
                 },
-                |observed| {
-                    compare_recorded_labels(
-                        observed,
-                        &expected,
-                        capture.required_marker(),
-                        comparison,
-                        capture.file_group_label(),
-                    )
-                },
+                compare_target,
             );
             if let Some(report) = &mut report {
                 if literal && report["coverage_recheck"]["attempts"] == 2 {
