@@ -334,6 +334,12 @@ clean-host installation remain unqualified. The [completion plan](docs/COMPLETIO
 tracks the remaining gates. Older register entries below retain historical scope;
 their earlier integration gaps must not override newer measured checkpoints.
 
+The 20 November worker fixture verified four request attempts in an isolated
+saved form. The service worker failed registration, and the app kept the
+form available for review. Service-worker requests, already-established
+connections and cross-host coverage remain unqualified.
+[Worker qualification](docs/g1/REHEARSAL_WORKER_CONTEXTS_2026-11-20.md).
+
 Last updated: 2026-09-25. Honesty rules from AGENTS.md apply: absence from this list is not a claim of absence of problems.
 
 This register is a historical gate snapshot. For subsequent changes and current web-prototype limitations, see `IMPLEMENTATION_STATUS.md` and `docs/WEB_PROTOTYPE_CHECKPOINT.md`; older entries below may describe behavior that has since changed.

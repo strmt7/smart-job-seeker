@@ -1042,7 +1042,7 @@ def run():
     cleanup = []
     min_available = None
     max_profile_bytes = 0
-    archive = broker = None
+    archive = broker = replay_module = None
     policy_checks = 0
 
     def check_network_policy():
@@ -1068,9 +1068,9 @@ def run():
         content = owner.stage_content(config)
         if config['schema'] in (2,3):
             spec=importlib.util.spec_from_file_location('smart_jobseeker_replay',Path(__file__).with_name('rehearsal_replay.py'))
-            module=importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            archive=module.Archive(content,config['replay_manifest'],config['content_files'],config['entry'])
+            replay_module=importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(replay_module)
+            archive=replay_module.Archive(content,config['replay_manifest'],config['content_files'],config['entry'])
         owner.audit_children()
         check_network_policy()
         if api.WaitForSingleObject(owner.process.process, 0) != WAIT_TIMEOUT:
@@ -1090,9 +1090,9 @@ def run():
             check_network_policy()
             send_cdp(owner, value)
         if archive:
-            broker=module.Broker(archive,send,emit,discovery=config['schema']==3,
-                                 network_isolation=network_isolation,
-                                 observe_replay_policy=observe_replay_policy)
+            broker=replay_module.Broker(archive,send,emit,discovery=config['schema']==3,
+                                        network_isolation=network_isolation,
+                                        observe_replay_policy=observe_replay_policy)
         host_fd = sys.stdin.fileno()
         host = bytearray()
         deadline = time.monotonic() + config['seconds']
@@ -1141,8 +1141,11 @@ def run():
                             emit(value)
             time.sleep(.005)
         check_network_policy()
-    except (WorkerError, OSError, KeyError, TypeError, ValueError):
+    except (WorkerError, OSError, KeyError, TypeError, ValueError) as error:
         outcome = 'isolated_browser_operation_failed'
+        if (isinstance(error, getattr(replay_module, 'ReplayError', ()))
+                and re.fullmatch(r'[a-z][a-z0-9_-]{0,79}', str(error))):
+            raise WorkerError(str(error)) from error
         raise
     finally:
         cleanup = owner.close()

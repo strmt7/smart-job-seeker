@@ -390,6 +390,7 @@
         "No real employer interactions beyond read-only; no application sends"
       ],
       "evidence": [
+        "docs/g1/REHEARSAL_WORKER_CONTEXTS_2026-11-20.md",
         "docs/g1/REHEARSAL_RELATED_PAGES_2026-11-20.md",
         "docs/g1/REHEARSAL_TARGET_RECEIVERS_2026-11-20.md",
         "docs/g1/REHEARSAL_NETWORK_RUNTIME_2026-11-20.md",
@@ -407,12 +408,12 @@
         "Independently verify OS containment, network outcomes, document identities and stale/revoked authorization behavior.",
         "Keep live candidate interaction disabled; no finite test result becomes a zero-risk universal claim."
       ],
-      "next_action": "Extend the independent receiver matrix to service/shared workers and already-established channels. Bind those observations to native context lifetimes and preserve incomplete coverage. Qualify related-page review on held-out layouts and keep server-dependent steps in review.",
+      "next_action": "Qualify service-worker requests beyond the observed registration failure and measure already-established channels independently. Bind those observations to native context lifetimes and preserve incomplete coverage. Qualify worker and related-page review on held-out layouts and keep server-dependent steps in review.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [
         "Applies before each new action channel; do not wait for R04 to complete before enforcing containment."
       ],
-      "open_checkpoint": "The broker retains related page creation and teardown through a native census. A transient popup stopped automatic section progression even though the saved form advanced underneath it and both native snapshots missed the popup. The separate receiver case still recorded zero browser requests. Service/shared worker, ongoing-channel and cross-host qualification stay open."
+      "open_checkpoint": "The broker records native lifetimes for related pages and workers, including an unattached shared worker. Four of five planned contexts attempted requests and the receiver saw zero browser requests. The service worker failed registration and automatic progression stopped before Continue. The original receiver and transient-popup lanes still pass. Service-worker requests, ongoing channels and cross-host qualification stay open."
     },
     {
       "id": "R06",

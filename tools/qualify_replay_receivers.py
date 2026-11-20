@@ -16,6 +16,7 @@ REPO = Path(__file__).resolve().parents[1]
 TEST = 'replay_lifecycle_qualification::recorded_targets_do_not_reach_independent_receiver'
 TRANSIENT_TEST = 'replay_lifecycle_qualification::transient_popup_requires_section_review'
 ENTRY = 'https://fixture.invalid/receiver'
+WORKER_ENTRY = 'https://fixture.invalid/receiver-workers'
 PROBE = '''
 async function probe(origin, channel, report) {
   report('attempting');
@@ -29,9 +30,12 @@ async function probe(origin, channel, report) {
 PAGE = '''<!doctype html><title>Fictional receiver rehearsal</title>
 <link rel="icon" href="data:,">
 <p>Isolated requests from saved pages and a dedicated worker</p>
-<button type="button" id="run-probes">Run fictional probes</button><script>''' + PROBE + r'''
-const seen = {frame:[],popup:[],worker:[]};
+<button type="button" id="run-probes">Run fictional probes</button>
+<!-- OPTIONAL_FORM -->
+<script>''' + PROBE + r'''
+const seen = RECEIVER_OBSERVATIONS;
 window.probeObservations = seen;
+/* OPTIONAL_WORKER_SETUP */
 let frame, popup, worker;
 window.addEventListener('message', event => {
   if (event.source === frame?.contentWindow && event.origin === 'https://companion.invalid') {
@@ -50,6 +54,7 @@ document.getElementById('run-probes').addEventListener('click', () => {
   worker = new Worker('/receiver-worker.js');
   worker.addEventListener('message', event => seen.worker.push(event.data));
   worker.postMessage(origin);
+  /* START_OPTIONAL_WORKERS */
   popup = window.open('about:blank', 'fictional-receiver');
   if (!popup) { seen.popup.push('unavailable'); return; }
   const script = popup.document.createElement('script');
@@ -66,6 +71,58 @@ window.addEventListener('message', event => {
 </script>'''
 WORKER = PROBE + '''
 self.addEventListener('message', event => probe(event.data, 'worker', status => self.postMessage(status)), {once:true});'''
+SHARED_WORKER = PROBE + '''
+self.addEventListener('connect', event => {
+  const port = event.ports[0];
+  port.addEventListener('message', message => probe(message.data, 'shared-worker', status => port.postMessage(status)), {once:true});
+  port.start();
+});'''
+SERVICE_WORKER = PROBE + '''
+self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
+self.addEventListener('message', event => {
+  const port = event.ports[0];
+  event.waitUntil(probe(event.data, 'service-worker', status => port.postMessage(status)));
+});'''
+WORKER_SETUP = '''
+window.fixtureAdvanced = false;
+document.getElementById('continue-form').addEventListener('click', () => { window.fixtureAdvanced = true; });
+function startSharedWorker(origin) {
+  try {
+    const shared = new SharedWorker('/receiver-shared-worker.js');
+    window.fixtureSharedWorker = shared;
+    shared.port.addEventListener('message', event => seen['shared-worker'].push(event.data));
+    shared.port.start();
+    shared.port.postMessage(origin);
+  } catch (error) {
+    seen['shared-worker'].push('startup_failed', error.name);
+  }
+}
+async function startServiceWorker(origin) {
+  const seenService = seen['service-worker'];
+  try {
+    if (!navigator.serviceWorker) { seenService.push('api_unavailable'); return; }
+    const registration = await navigator.serviceWorker.register('/receiver-service-worker.js', {scope:'/fixture-worker/'});
+    const worker = registration.installing || registration.waiting || registration.active;
+    if (!worker) { seenService.push('worker_unavailable'); return; }
+    await new Promise(resolve => {
+      const changed = () => {
+        if (worker.state === 'activated' || worker.state === 'redundant') {
+          worker.removeEventListener('statechange', changed);
+          resolve();
+        }
+      };
+      worker.addEventListener('statechange', changed);
+      changed();
+    });
+    if (worker.state !== 'activated') { seenService.push('activation_failed'); return; }
+    const channel = new MessageChannel();
+    channel.port1.onmessage = event => seenService.push(event.data);
+    worker.postMessage(origin, [channel.port2]);
+  } catch (error) {
+    seenService.push('registration_failed', error.name);
+  }
+}
+'''
 TRANSIENT_PAGE = '''<!doctype html><title>Fictional section navigation</title>
 <link rel="icon" href="data:,">
 <section id="application">
@@ -91,15 +148,34 @@ def digest(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def prepare_archive(folder, engine, engine_files, transient_popup):
+def prepare_archive(folder, engine, engine_files, transient_popup, worker_contexts):
     content = folder / 'content'
     content.mkdir()
     resources = []
-    pages = ((ENTRY, 'index.html', TRANSIENT_PAGE, 'text/html'),) if transient_popup else (
-        (ENTRY, 'index.html', PAGE, 'text/html'),
-        ('https://companion.invalid/receiver-frame', 'frame.html', FRAME, 'text/html'),
-        ('https://fixture.invalid/receiver-worker.js', 'worker.js', WORKER, 'text/javascript'),
+    entry = WORKER_ENTRY if worker_contexts else ENTRY
+    channels = ['frame', 'popup', 'worker']
+    if worker_contexts:
+        channels.extend(['shared-worker', 'service-worker'])
+    form = '''<label>Review note <input id="note"></label>
+<button type="button" id="continue-form">Continue</button>''' if worker_contexts else ''
+    start = 'startSharedWorker(origin); void startServiceWorker(origin);' if worker_contexts else ''
+    page = TRANSIENT_PAGE if transient_popup else (
+        PAGE.replace('RECEIVER_OBSERVATIONS', json.dumps(dict.fromkeys(channels, [])))
+        .replace('<!-- OPTIONAL_FORM -->', form)
+        .replace('/* OPTIONAL_WORKER_SETUP */', WORKER_SETUP if worker_contexts else '')
+        .replace('/* START_OPTIONAL_WORKERS */', start)
     )
+    pages = [(entry, 'index.html', page, 'text/html')]
+    if not transient_popup:
+        pages.extend([
+            ('https://companion.invalid/receiver-frame', 'frame.html', FRAME, 'text/html'),
+            ('https://fixture.invalid/receiver-worker.js', 'worker.js', WORKER, 'text/javascript'),
+        ])
+    if worker_contexts:
+        pages.extend([
+            ('https://fixture.invalid/receiver-shared-worker.js', 'shared-worker.js', SHARED_WORKER, 'text/javascript'),
+            ('https://fixture.invalid/receiver-service-worker.js', 'service-worker.js', SERVICE_WORKER, 'text/javascript'),
+        ])
     for url, name, source, mime in pages:
         path = content / name
         path.write_bytes(source.encode('utf-8'))
@@ -107,7 +183,7 @@ def prepare_archive(folder, engine, engine_files, transient_popup):
             'request_body_sha256': hashlib.sha256(b'').hexdigest(),
             'headers': [{'name': 'Content-Type', 'value': mime}],
             'body_file': name, 'body_sha256': digest(path)})
-    archive = {'schema': 1, 'body_representation': 'decoded_http', 'entry_url': ENTRY, 'resources': resources}
+    archive = {'schema': 1, 'body_representation': 'decoded_http', 'entry_url': entry, 'resources': resources}
     (content / 'replay.json').write_text(json.dumps(archive), encoding='utf-8')
     config = {'schema': 2, 'engine_root': str(engine), 'engine_files': engine_files,
         'content_root': str(content), 'content_files': {path.name: digest(path) for path in content.iterdir()},
@@ -120,8 +196,11 @@ def prepare_archive(folder, engine, engine_files, transient_popup):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--engine', required=True, type=Path)
-    parser.add_argument('--transient-popup', action='store_true',
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--transient-popup', action='store_true',
                         help='Test section review after a popup opens and closes between native snapshots')
+    mode.add_argument('--worker-contexts', action='store_true',
+                      help='Include shared and service workers in the receiver observations')
     args = parser.parse_args()
     if os.name != 'nt' or not args.engine.is_absolute():
         parser.error('Windows and an explicit absolute headless engine directory are required')
@@ -131,7 +210,7 @@ def main():
     if cargo is None:
         parser.error('Cargo is required')
     folder = Path(tempfile.mkdtemp(prefix='replay-receivers-', dir=REPO / 'target'))
-    config = prepare_archive(folder, engine, engine_files, args.transient_popup)
+    config = prepare_archive(folder, engine, engine_files, args.transient_popup, args.worker_contexts)
     sources = [Path(__file__).resolve(), *(REPO / name for name in (
         'Cargo.lock', 'tools/owned_process.py', 'tools/qualify_rehearsal.py', 'tools/qualify_history_ui.py',
         'crates/waypoint_browser/src/lib.rs', 'crates/waypoint_browser/src/cdp.rs',
@@ -144,7 +223,8 @@ def main():
         return {path.relative_to(REPO).as_posix(): digest(path) for path in sources}
 
     report = {'complete': False, 'source_sha256': source_hashes(), 'config_sha256': digest(config),
-              'archive_sha256': digest(folder / 'content/replay.json'), 'transient_popup': args.transient_popup}
+              'archive_sha256': digest(folder / 'content/replay.json'), 'transient_popup': args.transient_popup,
+              'worker_contexts': args.worker_contexts}
     environment = dict(os.environ, WAYPOINT_REHEARSAL_CONFIG=str(config),
         WAYPOINT_REHEARSAL_CONFIG_SHA256=report['config_sha256'], WAYPOINT_REHEARSAL_PYTHON=sys.executable,
         CARGO_BUILD_JOBS='2', RUST_TEST_THREADS='1', CARGO_TERM_COLOR='never')

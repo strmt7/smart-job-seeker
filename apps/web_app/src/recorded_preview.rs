@@ -298,6 +298,8 @@ fn render_at(
                 "cached_non_read_replies":report["cached_non_read_replies"],"unreplayed_transports":report["unreplayed_transports"],
                 "unmanaged_child_sessions":report["unmanaged_child_sessions"],"unsupported_targets":report["unsupported_targets"],
                 "related_pages":report["related_pages"],
+                "worker_targets":report["worker_targets"],"worker_startup_interruptions":report["worker_startup_interruptions"],
+                "interrupted_worker_samples":report["interrupted_worker_samples"],
                 "server_validation":report["server_validation"],"external_delivery":report["external_delivery"]}}),
         )
     })();
@@ -573,6 +575,7 @@ fn record_scope(
                         | RecordedSectionStop::DocumentChanged
                         | RecordedSectionStop::PageNeedsReview
                         | RecordedSectionStop::RelatedPageNeedsReview
+                        | RecordedSectionStop::WorkerNeedsReview
                         | RecordedSectionStop::NoNewSection
                         | RecordedSectionStop::NavigationNeedsReview
                         | RecordedSectionStop::UnsupportedControl
@@ -1044,6 +1047,7 @@ fn observed_replay_activity(before: Option<&Value>, after: Option<&Value>) -> Va
         "cached_non_read_replies",
         "unreplayed_transports",
         "unmanaged_child_sessions",
+        "worker_startup_interruptions",
     ] {
         let Some(value) = before[key]
             .as_u64()
@@ -1076,8 +1080,14 @@ fn verify_recovery_replay(
         .iter()
         .all(|key| activity["delta"][key] == 0)
         || !current["unsupported_targets"].is_object()
-        || !before
-            .is_some_and(|report| report["unsupported_targets"] == current["unsupported_targets"])
+        || current["worker_targets"]["status"] != "observed"
+        || current["worker_targets"]["omitted"] != 0
+        || current["worker_startup_interruptions"] != 0
+        || !before.is_some_and(|report| {
+            report["unsupported_targets"] == current["unsupported_targets"]
+                && report["worker_targets"] == current["worker_targets"]
+                && report["worker_startup_interruptions"] == 0
+        })
     {
         return Err("Saved-page request activity changed or could not be verified".into());
     }
@@ -2417,7 +2427,8 @@ mod tests {
     #[test]
     fn replay_activity_preserves_unknowns_and_does_not_claim_causality() {
         let before = json!({"schema":1,"mode":"offline_response_replay","served":10,"blocked":3,
-            "cached_non_read_replies":0,"unreplayed_transports":0,"unmanaged_child_sessions":0});
+            "cached_non_read_replies":0,"unreplayed_transports":0,"unmanaged_child_sessions":0,
+            "worker_startup_interruptions":0});
         let mut after = before.clone();
         after["served"] = json!(12);
         after["blocked"] = json!(4);
@@ -2433,6 +2444,7 @@ mod tests {
             "cached_non_read_replies",
             "unreplayed_transports",
             "unmanaged_child_sessions",
+            "worker_startup_interruptions",
         ] {
             for value in [Value::Null, json!(-1), json!(1.5), json!("0")] {
                 let mut invalid = after.clone();

@@ -109,6 +109,7 @@ pub enum RecordedSectionStop {
     DocumentChanged,
     PageNeedsReview,
     RelatedPageNeedsReview,
+    WorkerNeedsReview,
     FieldChanged,
     ReplayGap,
     NoNewSection,
@@ -763,6 +764,13 @@ impl CdpDriver {
             Ok(opened) => opened,
             Err(reason) => return Ok(Stopped(reason)),
         };
+        let workers_before = &replay_before["worker_targets"];
+        if workers_before["status"] != "observed"
+            || workers_before["omitted"] != 0
+            || replay_before["worker_startup_interruptions"] != 0
+        {
+            return Ok(Stopped(WorkerNeedsReview));
+        }
         let replay_stop = |driver: &mut Self| -> Result<Option<RecordedSectionStop>, DriverError> {
             let replay = driver.rehearsal_replay_report()?;
             match related_pages(&replay) {
@@ -770,6 +778,11 @@ impl CdpDriver {
                 Ok(opened) if opened > opened_before => return Ok(Some(RelatedPageNeedsReview)),
                 Ok(opened) if opened < opened_before => return Ok(Some(ReplayGap)),
                 Ok(_) => {}
+            }
+            if &replay["worker_targets"] != workers_before
+                || replay["worker_startup_interruptions"] != 0
+            {
+                return Ok(Some(WorkerNeedsReview));
             }
             let stable = driver.observed_non_read_requests()? == network_before
                 && [

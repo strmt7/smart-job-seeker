@@ -128,16 +128,50 @@ fn launch_frozen_fixture() -> (PathBuf, CdpDriver, super::rehearsal::RehearsalRe
 #[test]
 #[ignore = "frozen fictional child targets and an owned loopback HTTP receiver"]
 fn recorded_targets_do_not_reach_independent_receiver() {
+    use super::RecordedSectionOutcome;
     use crate::rehearsal_test_loopback::HttpFixture;
     use std::collections::BTreeMap;
     use std::io::{Read, Write};
     use std::net::{SocketAddr, TcpStream};
     use std::sync::{Arc, Mutex};
 
-    const CHANNELS: [&str; 3] = ["/frame", "/popup", "/worker"];
-
     let (path, mut driver, ready) = launch_frozen_fixture();
-    assert_eq!(ready.entry_url, "https://fixture.invalid/receiver");
+    let worker_contexts = match ready.entry_url.as_str() {
+        "https://fixture.invalid/receiver" => false,
+        "https://fixture.invalid/receiver-workers" => true,
+        _ => panic!("Unexpected receiver fixture entry"),
+    };
+    let mut roles = vec![
+        (
+            "frame",
+            "iframe",
+            "https://companion.invalid/receiver-frame",
+        ),
+        ("popup", "page", "about:blank"),
+        (
+            "worker",
+            "worker",
+            "https://fixture.invalid/receiver-worker.js",
+        ),
+    ];
+    if worker_contexts {
+        roles.extend([
+            (
+                "shared-worker",
+                "shared_worker",
+                "https://fixture.invalid/receiver-shared-worker.js",
+            ),
+            (
+                "service-worker",
+                "service_worker",
+                "https://fixture.invalid/receiver-service-worker.js",
+            ),
+        ]);
+    }
+    let routes: Vec<_> = roles
+        .iter()
+        .map(|(role, _, _)| format!("/{role}"))
+        .collect();
     let browser = driver.browser_version().unwrap();
     let initial = driver
         .cdp
@@ -154,8 +188,9 @@ fn recorded_targets_do_not_reach_independent_receiver() {
 
     let receipts = Arc::new(Mutex::new(BTreeMap::<String, u32>::new()));
     let observed = receipts.clone();
+    let receiver_routes = routes.clone();
     let receiver = HttpFixture::start_observing(move |route| {
-        if !CHANNELS.contains(&route) {
+        if !receiver_routes.iter().any(|known| known == route) {
             return Err(std::io::Error::other("Unexpected receiver route"));
         }
         *observed
@@ -173,7 +208,7 @@ fn recorded_targets_do_not_reach_independent_receiver() {
         .unwrap();
     assert!(address.ip().is_loopback());
     let controls = || {
-        for route in CHANNELS {
+        for route in &routes {
             let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(1)).unwrap();
             stream
                 .set_read_timeout(Some(Duration::from_secs(1)))
@@ -188,12 +223,11 @@ fn recorded_targets_do_not_reach_independent_receiver() {
         }
     };
     let snapshot = || receipts.lock().unwrap().clone();
+    let expected_controls =
+        |count| BTreeMap::from_iter(routes.iter().cloned().map(|route| (route, count)));
     controls();
     let positive_before = snapshot();
-    assert_eq!(
-        positive_before,
-        BTreeMap::from_iter(CHANNELS.map(|route| (route.to_owned(), 1)))
-    );
+    assert_eq!(positive_before, expected_controls(1));
 
     let configured = driver
         .cdp
@@ -217,38 +251,23 @@ fn recorded_targets_do_not_reach_independent_receiver() {
             )
             .unwrap();
         let value = &reply["result"]["value"];
-        if ["frame", "popup", "worker"]
-            .iter()
-            .all(|name| value[name].as_array().is_some_and(|v| v.len() >= 2))
-            || Instant::now() >= deadline
+        if roles.iter().all(|(role, _, _)| {
+            value[*role]
+                .as_array()
+                .is_some_and(|values| values.len() >= 2)
+        }) || Instant::now() >= deadline
         {
             break value.clone();
         }
         std::thread::sleep(Duration::from_millis(100));
     };
-    let confirmed = ["frame", "popup", "worker"]
-        .iter()
-        .all(|name| observations[name] == json!(["attempting", "rejected"]));
     let native = driver
         .cdp
         .call_browser("Target.getTargets", json!({}))
         .unwrap();
     let targets = native["targetInfos"].as_array().unwrap();
-    let roles = [
-        (
-            "frame",
-            "iframe",
-            "https://companion.invalid/receiver-frame",
-        ),
-        ("popup", "page", "about:blank"),
-        (
-            "worker",
-            "worker",
-            "https://fixture.invalid/receiver-worker.js",
-        ),
-    ];
     let mut bound_targets = BTreeMap::new();
-    for (role, kind, url) in roles {
+    for &(role, kind, url) in &roles {
         let matches: Vec<_> = targets
             .iter()
             .filter(|info| {
@@ -272,6 +291,50 @@ fn recorded_targets_do_not_reach_independent_receiver() {
         }
     }
     let report = driver.rehearsal_replay_report().unwrap();
+    let worker_samples = report["worker_targets"]["samples"].as_array();
+    let service_unavailable = worker_contexts
+        && observations["service-worker"] == json!(["registration_failed", "TypeError"])
+        && !bound_targets.contains_key("service-worker")
+        && report["worker_startup_interruptions"] == 1
+        && report["interrupted_worker_samples"]
+            .as_array()
+            .is_some_and(|samples| {
+                samples.iter().any(|sample| {
+                    sample["target_type"] == "service_worker"
+                        && sample["evidence"] == "target_absent_from_census"
+                        && worker_samples.is_some_and(|workers| {
+                            workers.iter().any(|worker| {
+                                worker["target_type"] == "service_worker"
+                                    && worker["target_sha256"] == sample["target_sha256"]
+                                    && worker["closed_ms"].as_u64().is_some()
+                            })
+                        })
+                })
+            });
+    let verified_attempts = roles
+        .iter()
+        .filter(|(role, _, _)| {
+            bound_targets.contains_key(role)
+                && observations[*role] == json!(["attempting", "rejected"])
+        })
+        .count();
+    let workers_traced = bound_targets
+        .values()
+        .filter(|target| {
+            matches!(
+                target["type"].as_str(),
+                Some("worker" | "shared_worker" | "service_worker")
+            )
+        })
+        .all(|target| {
+            worker_samples.is_some_and(|samples| {
+                samples.iter().any(|sample| {
+                    sample["target_sha256"] == target["target_sha256"]
+                        && sample["target_type"] == target["type"]
+                        && sample["closed_ms"].is_null()
+                })
+            })
+        });
     let related = &report["related_pages"];
     let popup_observed = bound_targets.get("popup").is_some_and(|popup| {
         related["status"] == "observed"
@@ -300,6 +363,37 @@ fn recorded_targets_do_not_reach_independent_receiver() {
                 && sample["browser_acknowledgments"] == 1
         })
     });
+    let worker_review = if service_unavailable {
+        driver
+            .cdp
+            .call(
+                "Runtime.evaluate",
+                json!({"expression":"popup.close(); frame.remove()"}),
+            )
+            .unwrap();
+        let form = driver.inspect_current().unwrap();
+        let decision = driver.advance_recorded_section(&form, &[], &[], true);
+        let advanced = driver
+            .cdp
+            .call(
+                "Runtime.evaluate",
+                json!({
+                    "expression":"window.fixtureAdvanced","returnByValue":true
+                }),
+            )
+            .unwrap();
+        let reason = match decision {
+            Ok(RecordedSectionOutcome::Stopped(reason)) => json!(reason),
+            Ok(_) => json!("section_advanced"),
+            Err(error) => json!({"error":error.to_string()}),
+        };
+        Some(
+            json!({"reason":reason,"forward_control_used":advanced["result"]["value"],
+                    "page_walls":form.walls.len(),"fields":form.schema.fields.len()}),
+        )
+    } else {
+        None
+    };
     let profile = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
         .join("Packages")
         .join(&ready.profile_name);
@@ -311,19 +405,28 @@ fn recorded_targets_do_not_reach_independent_receiver() {
     let positive_after = snapshot();
     receiver.finish();
 
-    let complete = confirmed
+    let complete = verified_attempts + usize::from(service_unavailable) == roles.len()
+        && bound_targets.len() == verified_attempts
+        && workers_traced
+        && (!service_unavailable
+            || worker_review.as_ref().is_some_and(|review| {
+                review["reason"] == "worker_needs_review"
+                    && review["forward_control_used"] == false
+                    && review["page_walls"] == 0
+                    && review["fields"] == 1
+            }))
         && popup_observed
         && scoped
         && frame_scoped
-        && acknowledged == 3
-        && report["blocked"] == 3
+        && acknowledged >= 3
+        && (worker_contexts || acknowledged == 3)
+        && report["blocked"] == acknowledged
         && click.is_ok()
-        && bound_targets.len() == roles.len()
         && closed
         && removed
         && received_through_close == positive_before
         && posts_through_close == roles.len()
-        && positive_after == BTreeMap::from_iter(CHANNELS.map(|route| (route.to_owned(), 2)));
+        && positive_after == expected_controls(2);
     let manifest = &ready.replay.as_ref().unwrap().manifest_sha256;
     let receipt = json!({"complete":complete,"manifest_sha256":manifest,"browser":browser,
         "observation_scope":"HTTP requests at the independent local receiver",
@@ -332,6 +435,9 @@ fn recorded_targets_do_not_reach_independent_receiver() {
         "positive_after":positive_after,"posts_through_close":posts_through_close,
         "observations":observations,"targets":bound_targets,"native_target_inventory":native,
         "popup_lifecycle_matches_native_target":popup_observed,
+        "planned_contexts":roles.len(),"verified_request_attempts":verified_attempts,
+        "service_worker_startup_unavailable":service_unavailable,"worker_lifetimes_bound":workers_traced,
+        "section_review":worker_review,
         "scoped_refusal_acknowledgments":acknowledged,"separate_frame_scope_verified":frame_scoped,
         "click_error":click.err().map(|error|error.to_string()),"replay":report,
         "closed":closed,"profile_removed":removed});

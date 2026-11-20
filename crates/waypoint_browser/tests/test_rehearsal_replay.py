@@ -441,9 +441,9 @@ class BrokerTests(unittest.TestCase):
         ]})
     def test_attachment_waits_for_interception_auto_attach_and_native_page_discovery(self):self.bind()
 
-    def target_created(self, target, context='owned-context', opener=None):
+    def target_created(self, target, context='owned-context', opener=None, kind='page'):
         self.assertFalse(self.broker.browser({'method': 'Target.targetCreated', 'params': {'targetInfo': {
-            'type': 'page', 'targetId': target, 'browserContextId': context, 'openerId': opener,
+            'type': kind, 'targetId': target, 'browserContextId': context, 'openerId': opener,
             'url': 'https://fictional.invalid/private', 'title': 'fixture private marker',
         }}}))
 
@@ -472,7 +472,7 @@ class BrokerTests(unittest.TestCase):
 
     def test_unretained_page_activity_remains_visible_as_incomplete(self):
         self.bind()
-        with patch.object(replay, 'MAX_RELATED_PAGE_SAMPLES', 1):
+        with patch.object(replay, 'MAX_RELATED_TARGET_SAMPLES', 1):
             self.target_created('retained-page')
             self.target_created('unretained-page')
         pages = self.broker.report()['related_pages']
@@ -498,6 +498,69 @@ class BrokerTests(unittest.TestCase):
         pages = self.emitted[-1]['result']['related_pages']
         self.assertEqual((pages['status'], pages['opened'], pages['closed']), ('incomplete', 1, 1))
         self.assertNotIn('unobserved-live-page', json.dumps(pages))
+
+    def interrupt_worker_startup(self):
+        self.bind()
+        self.broker.browser({'method': 'Target.attachedToTarget', 'sessionId': 'page', 'params': {
+            'sessionId': 'service-worker-session', 'waitingForDebugger': True,
+            'targetInfo': {'type': 'service_worker', 'targetId': 'service-worker-target'},
+        }})
+        self.ack()
+        resume = self.sent[-1]
+        self.assertEqual(resume['method'], 'Runtime.runIfWaitingForDebugger')
+        self.assertFalse(self.broker.browser({'id': resume['id'], 'sessionId': 'service-worker-session',
+                                              'error': {'code': -32000, 'message': 'fixture private marker'}}))
+        self.assertEqual(self.sent[-1]['method'], 'Target.getTargets')
+        self.assertNotIn('sessionId', self.sent[-1])
+
+    def test_interrupted_worker_is_retired_after_confirmed_absence(self):
+        self.interrupt_worker_startup()
+        self.ack(result={'targetInfos': []})
+        self.assertEqual(set(self.broker.sessions), {'page'})
+        report = self.broker.report()
+        self.assertEqual(report['worker_startup_interruptions'], 1)
+        sample, = report['interrupted_worker_samples']
+        self.assertEqual(sample['target_sha256'], replay.identity_digest('service-worker-target'))
+        self.assertEqual(sample['evidence'], 'target_absent_from_census')
+        self.assertNotIn('fixture private marker', json.dumps(report))
+
+    def test_interrupted_worker_with_live_session_still_fails_closed(self):
+        self.interrupt_worker_startup()
+        with self.assertRaisesRegex(replay.ReplayError, 'replay_worker_exit_unverified'):
+            self.ack(result={'targetInfos': [{'type': 'service_worker', 'targetId': 'service-worker-target'}]})
+
+    def test_worker_resume_failure_distinguishes_detached_session_from_closed_target(self):
+        self.interrupt_worker_startup()
+        self.broker.browser({'method': 'Target.detachedFromTarget',
+                             'params': {'sessionId': 'service-worker-session'}})
+        self.ack(result={'targetInfos': [{'type': 'service_worker', 'targetId': 'service-worker-target'}]})
+        sample, = self.broker.report()['interrupted_worker_samples']
+        self.assertEqual(sample['evidence'], 'native_session_detached')
+        self.assertEqual(set(self.broker.sessions), {'page'})
+
+    def test_worker_lifecycle_includes_unattached_targets_and_preserves_census_gaps(self):
+        self.bind()
+        self.target_created('other-context-worker', 'other-context', kind='worker')
+        self.target_created('short-lived-service', kind='service_worker')
+        self.broker.browser({'method': 'Target.targetDestroyed', 'params': {'targetId': 'short-lived-service'}})
+        self.target_created('shared-worker', kind='shared_worker')
+        root = {'type': 'page', 'targetId': 'root', 'browserContextId': 'owned-context'}
+        shared = {**root, 'type': 'shared_worker', 'targetId': 'shared-worker'}
+        self.broker.host({'id': 12, 'method': 'SmartJobseeker.replayReport', 'params': {}})
+        self.ack(result={'targetInfos': [root, shared]})
+        workers = self.emitted[-1]['result']['worker_targets']
+        self.assertEqual((workers['status'], workers['seen'], workers['closed'], workers['active']),
+                         ('observed', 2, 1, 1))
+        self.assertIsNotNone(workers['samples'][0]['closed_ms'])
+        self.assertEqual(workers['samples'][1]['target_type'], 'shared_worker')
+        self.assertNotIn('private marker', json.dumps(workers))
+
+        self.broker.host({'id': 13, 'method': 'SmartJobseeker.replayReport', 'params': {}})
+        self.ack(result={'targetInfos': [root, shared, {**shared, 'targetId': 'unobserved-worker'}]})
+        report = self.emitted[-1]['result']
+        workers = report['worker_targets']
+        self.assertEqual((workers['status'], workers['seen']), ('incomplete', 2))
+        self.assertEqual(report['related_pages']['status'], 'observed')
     def test_fetch_requests_are_serviced_without_a_host_command(self):
         self.bind();self.emitted.clear();event={'method':'Fetch.requestPaused','sessionId':'page','params':{'requestId':'r','request':{'url':'https://fixture.invalid/form','method':'GET'}}}
         self.assertFalse(self.broker.browser(event));self.assertEqual(self.sent[-1]['method'],'Fetch.fulfillRequest');self.ack();self.assertEqual(self.broker.report()['served'],1)
