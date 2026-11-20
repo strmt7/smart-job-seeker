@@ -587,7 +587,8 @@ class Archive:
 
 class Broker:
     """Services Fetch on the continuously pumped browser pipe, including children."""
-    def __init__(self, archive, send, emit, discovery=False, network_isolation=None):
+    def __init__(self, archive, send, emit, discovery=False, network_isolation=None,
+                 observe_replay_policy=None):
         if type(discovery) is not bool:
             raise ReplayError('invalid_discovery_mode')
         self.archive, self.send, self.emit = archive, send, emit
@@ -595,6 +596,7 @@ class Broker:
         self.entry_request_accept, self.entry_document_requests = None, 0
         self.discovery = discovery
         self.network_isolation = network_isolation
+        self.observe_replay_policy = observe_replay_policy
         self.discovery_session, self.discovery_frames = None, set()
         self.proposals, self.proposal_bytes, self.omitted_proposals, self.ineligible_requests = {}, 0, 0, 0
         self.asset_proposals, self.asset_request_origins, self.conflicting_proposals = {}, {}, set()
@@ -617,6 +619,7 @@ class Broker:
         return int(elapsed*1000)
 
     def report(self):
+        isolation_recheck = self.observe_replay_policy() if self.observe_replay_policy is not None else None
         return {'schema': 1, 'mode': 'offline_response_replay', 'elapsed_ms':self.elapsed_ms(), **self.counts,
                 'active_sessions':len(self.sessions), 'active_targets':len(self.targets),
                 'retired_sessions':len(self.retired_sessions), 'retired_commands':len(self.retired_replies),
@@ -626,7 +629,7 @@ class Broker:
                 'omitted_refusal_samples': self.omitted_refusal_samples,
                 'document_responses': self.document_responses.copy(),
                 'omitted_document_responses': self.omitted_document_responses,
-                'network_isolation': self.network_isolation,
+                'network_isolation': self.network_isolation, 'isolation_recheck': isolation_recheck,
                 'server_validation': 'not_performed', 'external_delivery': 'not_performed_by_replay'}
 
     def observe_refusal(self, request, resource_type, reason):

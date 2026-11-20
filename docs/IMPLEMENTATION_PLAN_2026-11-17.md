@@ -518,7 +518,9 @@ wordings without production branches keyed to the test employer/ATS.
    already-established channels, not only new requests.
    Startup verifies the sandbox's Windows loopback policy and requires native
    observations from a disposable browser context before mounting source files
-   or attachments. Carry the observation into the archived replay evidence.
+   or attachments. The archived replay evidence retains startup observations and
+   current policy checks bound to the live browser and archive. See the
+   [runtime network checkpoint](g1/REHEARSAL_NETWORK_RUNTIME_2026-11-20.md).
    Qualify each remaining transport using a positive receiver and a measured
    restricted case.
 3. Keep the model outside the authorization boundary. Page instructions, a

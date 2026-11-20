@@ -198,7 +198,7 @@ py -3.13 -X utf8 -B crates/waypoint_browser/tests/test_rehearsal_worker.py -v
 ```
 
 By default the command runs one isolated browser fixture, the consumer-failure
-recovery check and seven Python lifecycle checks. The isolated browser uses
+recovery check and eight Python lifecycle checks. The isolated browser uses
 private control pipes. This selection is the same in every Windows session.
 
 `--network-controls` selects the three matched unrestricted checks.

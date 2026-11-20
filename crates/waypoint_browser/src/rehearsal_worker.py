@@ -27,6 +27,7 @@ import uuid
 
 MAX_FRAME = 16 * 1024 * 1024
 MAX_CONFIG = 1024 * 1024
+WAIT_TIMEOUT = 0x102
 PREFIX = 'SmartJobseeker.Rehearsal.'
 CONTENT_SUFFIXES = {'.html', '.htm', '.js', '.mjs', '.css', '.json', '.png', '.jpg',
                     '.jpeg', '.svg', '.gif', '.webp', '.ico', '.woff', '.woff2',
@@ -230,6 +231,7 @@ class Windows:
         self.userenv = ct.WinDLL('userenv', use_last_error=True)
         self.advapi = ct.WinDLL('advapi32', use_last_error=True)
         self.ole = ct.WinDLL('ole32', use_last_error=True)
+        self._loopback_query = None
         declarations = [
             ('userenv', 'CreateAppContainerProfile', ct.c_long, [wt.LPCWSTR, wt.LPCWSTR, wt.LPCWSTR, P, wt.DWORD, ct.POINTER(P)]),
             ('userenv', 'DeleteAppContainerProfile', ct.c_long, [wt.LPCWSTR]),
@@ -319,13 +321,16 @@ class Windows:
 
     def require_no_loopback_exemption(self, sid):
         """Read the OS exemption table for this exact AppContainer SID."""
-        try:
-            firewall = ct.WinDLL('FirewallAPI.dll', winmode=0x800)
-            query = firewall.NetworkIsolationGetAppContainerConfig
-        except (OSError, AttributeError):
-            raise WorkerError('appcontainer_network_policy_unavailable') from None
-        query.restype = wt.DWORD
-        query.argtypes = [ct.POINTER(wt.DWORD), ct.POINTER(ct.POINTER(SidAndAttributes))]
+        query = self._loopback_query
+        if query is None:
+            try:
+                firewall = ct.WinDLL('FirewallAPI.dll', winmode=0x800)
+                query = firewall.NetworkIsolationGetAppContainerConfig
+            except (OSError, AttributeError):
+                raise WorkerError('appcontainer_network_policy_unavailable') from None
+            query.restype = wt.DWORD
+            query.argtypes = [ct.POINTER(wt.DWORD), ct.POINTER(ct.POINTER(SidAndAttributes))]
+            self._loopback_query = query
         heap = self.check(self.GetProcessHeap(), 'appcontainer_policy_heap_unavailable')
         count, entries = wt.DWORD(), ct.POINTER(SidAndAttributes)()
         error = query(ct.byref(count), ct.byref(entries))
@@ -1038,6 +1043,22 @@ def run():
     min_available = None
     max_profile_bytes = 0
     archive = broker = None
+    policy_checks = 0
+
+    def check_network_policy():
+        nonlocal policy_checks
+        api.require_no_loopback_exemption(owner.sid)
+        policy_checks += 1
+
+    def observe_replay_policy():
+        owner.audit_children()
+        check_network_policy()
+        if api.WaitForSingleObject(owner.process.process, 0) != WAIT_TIMEOUT:
+            raise WorkerError('replay_browser_liveness_unverified')
+        return {'browser_pid': owner.process.pid, 'profile_name': owner.name,
+                'manifest_sha256': archive.manifest_sha256,
+                'sample': policy_checks, 'loopback_exempt': False}
+
     try:
         binary, sid_text = owner.prepare(config)
         owner.launch(binary, sid_text, hide_scrollbars=config['schema'] == 2)
@@ -1051,8 +1072,9 @@ def run():
             spec.loader.exec_module(module)
             archive=module.Archive(content,config['replay_manifest'],config['content_files'],config['entry'])
         owner.audit_children()
-        if api.WaitForSingleObject(owner.process.process, 0) == 0:
-            raise WorkerError('browser_exited_before_ready')
+        check_network_policy()
+        if api.WaitForSingleObject(owner.process.process, 0) != WAIT_TIMEOUT:
+            raise WorkerError('browser_liveness_unverified_before_ready')
         ready={'type': 'ready', 'schema': config['schema'], 'appcontainer': True, 'capabilities': 0,
               'network_isolation': network_isolation,
               'pid': owner.process.pid, 'content_root': str(content), 'entry': config['entry'],
@@ -1065,10 +1087,12 @@ def run():
             ready['replay']={'manifest_sha256':archive.manifest_sha256,'resources':len(archive.resources)}
         emit(ready)
         def send(value):
+            check_network_policy()
             send_cdp(owner, value)
         if archive:
             broker=module.Broker(archive,send,emit,discovery=config['schema']==3,
-                                 network_isolation=network_isolation)
+                                 network_isolation=network_isolation,
+                                 observe_replay_policy=observe_replay_policy)
         host_fd = sys.stdin.fileno()
         host = bytearray()
         deadline = time.monotonic() + config['seconds']
@@ -1081,6 +1105,7 @@ def run():
                 owner.audit_children()
                 audit_at = time.monotonic() + .1
             if time.monotonic() >= resource_at:
+                check_network_policy()
                 available_ram = api.available_ram()
                 min_available = available_ram if min_available is None else min(min_available, available_ram)
                 if available_ram < 2 * 1024**3:
@@ -1115,6 +1140,7 @@ def run():
                         if not broker or broker.browser(value):
                             emit(value)
             time.sleep(.005)
+        check_network_policy()
     except (WorkerError, OSError, KeyError, TypeError, ValueError):
         outcome = 'isolated_browser_operation_failed'
         raise

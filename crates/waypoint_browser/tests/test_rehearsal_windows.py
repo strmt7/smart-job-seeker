@@ -49,6 +49,33 @@ if sys.argv[2]=='canary_receiver_contact':
         ns['emit']({'type':'probe_refused','code':str(error),**witness})
         sys.exit(1)
     raise RuntimeError('The worker accepted a connected canary')
+if sys.argv[2]=='runtime_loopback_policy_lost':
+    original_query=ns['Windows'].require_no_loopback_exemption
+    original_validate=ns['validate_command']
+    original_send=ns['send_cdp']
+    witness={'host_command_received':False,'host_command_reached_pipe':False}
+    def validate(value):
+        accepted=original_validate(value)
+        if accepted and value['method']=='Browser.getVersion':
+            witness['host_command_received']=True
+        return accepted
+    def query(api, sid):
+        original_query(api, sid)
+        if witness['host_command_received']:
+            # Inject a lost policy check without changing the host firewall.
+            raise ns['WorkerError']('appcontainer_loopback_exemption_present')
+    def send(owner, command):
+        if command['method']=='Browser.getVersion':
+            witness['host_command_reached_pipe']=True
+        original_send(owner, command)
+    ns['Windows'].require_no_loopback_exemption=query
+    ns['run'].__globals__.update(validate_command=validate,send_cdp=send)
+    try:
+        ns['run']()
+    except ns['WorkerError'] as error:
+        ns['emit']({'type':'runtime_policy_refused','code':str(error),**witness})
+        sys.exit(1)
+    raise RuntimeError('The worker accepted the changed policy')
 config=ns['validate_config'](ns['parse_json'](sys.stdin.buffer.readline(ns['MAX_CONFIG']+1),ns['MAX_CONFIG']))
 api=ns['Windows'](); owner=ns['Container'](api); checkpoint=sys.argv[2]
 def pause():
@@ -229,6 +256,17 @@ class RehearsalLifecycleTests(unittest.TestCase):
         self.assertIs(result['candidate_content_mounted'], False)
         session.profile = result['profile_name']
         self.assertRegex(session.profile, re.escape(worker.PREFIX) + '[a-f0-9]{32}')
+        self.assert_clean(session, 1)
+
+    def test_runtime_policy_loss_refuses_the_command_before_dispatch(self):
+        session = Session(self.config, 'runtime_loopback_policy_lost')
+        self.addCleanup(session.finish)
+        session.ready()
+        session.send({'id': 1, 'method': 'Browser.getVersion', 'params': {}})
+        self.assertEqual(session.receive(), {'type': 'runtime_policy_refused',
+            'code': 'appcontainer_loopback_exemption_present',
+            'host_command_received': True, 'host_command_reached_pipe': False})
+        self.assertEqual(session.api.WaitForSingleObject(session.root_handle, 5000), 0)
         self.assert_clean(session, 1)
 
     def test_second_instance_is_refused_without_disturbing_first(self):

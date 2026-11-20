@@ -120,7 +120,7 @@ class RehearsalProtocolTests(unittest.TestCase):
 
 
 class NetworkPolicyTests(unittest.TestCase):
-    def test_matching_exemption_and_unavailable_policy_refuse_startup(self):
+    def test_policy_reads_reuse_binding_but_refuse_an_exemption_or_missing_api(self):
         ct = worker.ct
         entries = (worker.SidAndAttributes * 2)((8, 0), (9, 0))
         released = []
@@ -134,16 +134,18 @@ class NetworkPolicyTests(unittest.TestCase):
             released.append(value.value if isinstance(value, worker.P) else value)
             return True
 
-        api = SimpleNamespace(check=worker.Windows.check, GetProcessHeap=lambda: 1,
+        api = SimpleNamespace(_loopback_query=None, check=worker.Windows.check, GetProcessHeap=lambda: 1,
                               EqualSid=lambda left, right: left == right, HeapFree=free)
         with patch.object(ct, 'WinDLL', return_value=SimpleNamespace(
-                NetworkIsolationGetAppContainerConfig=query), create=True):
+                NetworkIsolationGetAppContainerConfig=query), create=True) as library:
             worker.Windows.require_no_loopback_exemption(api, 7)
             self.assertEqual(released, [8, 9, ct.addressof(entries)])
             released.clear()
             with self.assertRaisesRegex(worker.WorkerError, 'appcontainer_loopback_exemption_present'):
                 worker.Windows.require_no_loopback_exemption(api, 8)
             self.assertEqual(released, [8, 9, ct.addressof(entries)])
+            library.assert_called_once_with('FirewallAPI.dll', winmode=0x800)
+        api._loopback_query = None
         with patch.object(ct, 'WinDLL', side_effect=OSError, create=True):
             with self.assertRaisesRegex(worker.WorkerError, 'appcontainer_network_policy_unavailable'):
                 worker.Windows.require_no_loopback_exemption(api, 8)

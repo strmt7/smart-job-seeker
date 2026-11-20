@@ -45,7 +45,9 @@ fn isolated_replay_preserves_origin_scripts_steps_and_blocks_uncaptured_requests
         PathBuf::from(std::env::var_os("WAYPOINT_REHEARSAL_PYTHON").expect("explicit Python"));
     let (mut driver, ready) = CdpDriver::launch_rehearsal(&python, config).unwrap();
     ready.validate().unwrap();
-    assert!(ready.replay.is_some());
+    let archive = ready.replay.as_ref().unwrap();
+    let initial = driver.rehearsal_replay_report().unwrap();
+    let first_sample = initial["isolation_recheck"]["sample"].as_u64().unwrap();
     let frame_churn = std::env::var("WAYPOINT_REPLAY_FRAME_CHURN").unwrap_or_else(|_| "0".into());
     assert!(matches!(frame_churn.as_str(), "0" | "1"));
     let frame_churn = frame_churn == "1";
@@ -158,6 +160,12 @@ fn isolated_replay_preserves_origin_scripts_steps_and_blocks_uncaptured_requests
         assert!(report["blocked"].as_u64().unwrap() >= 1, "{report}");
         assert_eq!(report["server_validation"], "not_performed");
         assert_eq!(report["network_isolation"]["loopback_exempt"], false);
+        let policy = &report["isolation_recheck"];
+        assert_eq!(policy["browser_pid"], ready.pid);
+        assert_eq!(policy["profile_name"], ready.profile_name);
+        assert_eq!(policy["manifest_sha256"], archive.manifest_sha256);
+        assert_eq!(policy["loopback_exempt"], false);
+        assert!(policy["sample"].as_u64().unwrap() > first_sample);
         assert!(matches!(
             report["network_isolation"]["ipv4"].as_str(),
             Some("access_denied" | "connection_timed_out")
@@ -194,5 +202,5 @@ fn isolated_replay_preserves_origin_scripts_steps_and_blocks_uncaptured_requests
         .join(&ready.profile_name);
     driver.execute(&BrowserCommand::Close).unwrap();
     assert!(!profile.join("AC").exists());
-    std::fs::write(artifact.join("native.private.json"),serde_json::to_vec_pretty(&serde_json::json!({"complete":true,"scope":"fictional recorded-response replay; no live employer interaction or general no-egress qualification","report":report,"frame_churn_cycles":if frame_churn {80} else {0},"profile_removed":true})).unwrap()).unwrap();
+    std::fs::write(artifact.join("native.private.json"),serde_json::to_vec_pretty(&serde_json::json!({"complete":true,"scope":"fictional recorded-response replay; no live employer interaction or general no-egress qualification","initial_isolation_recheck":initial["isolation_recheck"],"report":report,"frame_churn_cycles":if frame_churn {80} else {0},"profile_removed":true})).unwrap()).unwrap();
 }

@@ -1910,14 +1910,17 @@ impl CdpDriver {
     /// Experimental replay accounting; never a delivery or server-validation receipt.
     #[cfg(windows)]
     pub fn rehearsal_replay_report(&mut self) -> Result<Value, DriverError> {
-        if !matches!(self.browser, BrowserOwner::Rehearsal(_)) {
+        let BrowserOwner::Rehearsal(owner) = &mut self.browser else {
             return Err(DriverError(
                 "Replay accounting requires an isolated session".into(),
             ));
-        }
-        self.cdp
+        };
+        let report = self
+            .cdp
             .call_browser("SmartJobseeker.replayReport", json!({}))
-            .map_err(derr)
+            .map_err(derr)?;
+        owner.verify_replay_report(&report).map_err(derr)?;
+        Ok(report)
     }
 
     fn initialize(

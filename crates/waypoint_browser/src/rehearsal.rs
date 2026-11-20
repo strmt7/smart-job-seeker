@@ -46,7 +46,7 @@ pub enum LoopbackObservation {
     LoopbackUnavailable,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct NetworkIsolationReady {
     pub loopback_exempt: bool,
@@ -73,6 +73,17 @@ pub struct RehearsalReady {
     pub recovery_pending: u32,
     #[serde(default)]
     pub replay: Option<ReplayReady>,
+}
+
+#[cfg(any(windows, test))]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReplayIsolationRecheck {
+    browser_pid: u32,
+    profile_name: String,
+    manifest_sha256: String,
+    sample: u64,
+    loopback_exempt: bool,
 }
 
 impl RehearsalReady {
@@ -111,6 +122,35 @@ impl RehearsalReady {
             ));
         }
         Ok(())
+    }
+
+    #[cfg(any(windows, test))]
+    fn verify_replay_isolation(
+        &self,
+        report: &serde_json::Value,
+        previous_sample: u64,
+    ) -> Result<u64, super::cdp::CdpError> {
+        let invalid =
+            || super::cdp::CdpError("Replay lacks current network isolation evidence".into());
+        let recheck = ReplayIsolationRecheck::deserialize(&report["isolation_recheck"])
+            .map_err(|_| invalid())?;
+        let admission = NetworkIsolationReady::deserialize(&report["network_isolation"])
+            .map_err(|_| invalid())?;
+        if report["schema"] != 1
+            || report["mode"] != "offline_response_replay"
+            || recheck.loopback_exempt
+            || recheck.sample <= previous_sample
+            || recheck.browser_pid != self.pid
+            || recheck.profile_name != self.profile_name
+            || !self
+                .replay
+                .as_ref()
+                .is_some_and(|archive| archive.manifest_sha256 == recheck.manifest_sha256)
+            || admission != self.network_isolation
+        {
+            return Err(invalid());
+        }
+        Ok(recheck.sample)
     }
 }
 
@@ -159,6 +199,7 @@ mod windows {
     pub struct RehearsalOwner {
         commands: Option<command_queue::Sender<OwnerCommand>>,
         failure: Arc<Mutex<Option<String>>>,
+        replay_isolation: Option<(RehearsalReady, u64)>,
     }
 
     pub struct PipeTransport {
@@ -563,6 +604,7 @@ mod windows {
             let mut owner = Self {
                 commands: Some(commands.clone()),
                 failure: state.clone(),
+                replay_isolation: None,
             };
             let evidence = match startup.recv_timeout(Duration::from_secs(65)) {
                 Ok(Ok(evidence)) => evidence,
@@ -572,6 +614,9 @@ mod windows {
                     return Err(CdpError("Rehearsal startup did not complete".into()));
                 }
             };
+            if evidence.schema == 2 {
+                owner.replay_isolation = Some((evidence.clone(), 0));
+            }
             Ok((
                 owner,
                 PipeTransport {
@@ -582,6 +627,17 @@ mod windows {
                 },
                 evidence,
             ))
+        }
+
+        pub(crate) fn verify_replay_report(
+            &mut self,
+            report: &serde_json::Value,
+        ) -> Result<(), CdpError> {
+            let Some((admission, sample)) = self.replay_isolation.as_mut() else {
+                return Err(CdpError("Replay isolation evidence is unavailable".into()));
+            };
+            *sample = admission.verify_replay_isolation(report, *sample)?;
+            Ok(())
         }
 
         pub fn shutdown(&mut self) -> Result<(), CdpError> {
@@ -772,6 +828,14 @@ mod tests {
         serde_json::json!({"loopback_exempt":false,"ipv4":"connection_timed_out","ipv6":"access_denied"})
     }
 
+    fn replay_admission() -> serde_json::Value {
+        serde_json::json!({"type":"ready","schema":2,"appcontainer":true,"capabilities":0,
+            "network_isolation":isolation(),
+            "pid":1,"content_root":std::env::temp_dir(),"entry":"index.html","entry_url":"https://fixture.invalid/form#application",
+            "profile_name":"SmartJobseeker.Rehearsal.0123456789abcdef0123456789abcdef","job_memory_limit":2147483648u64,
+            "recovered_profiles":0,"recovery_pending":0,"replay":{"manifest_sha256":"a".repeat(64),"resources":8}})
+    }
+
     #[test]
     fn readiness_rejects_capabilities_and_unrelated_profile_identities() {
         let good = serde_json::json!({"type":"ready","schema":1,"appcontainer":true,"capabilities":0,
@@ -799,11 +863,7 @@ mod tests {
     }
     #[test]
     fn replay_readiness_requires_bound_manifest_https_and_exact_mode() {
-        let good = serde_json::json!({"type":"ready","schema":2,"appcontainer":true,"capabilities":0,
-            "network_isolation":isolation(),
-            "pid":1,"content_root":std::env::temp_dir(),"entry":"index.html","entry_url":"https://fixture.invalid/form#application",
-            "profile_name":"SmartJobseeker.Rehearsal.0123456789abcdef0123456789abcdef","job_memory_limit":2147483648u64,
-            "recovered_profiles":0,"recovery_pending":0,"replay":{"manifest_sha256":"a".repeat(64),"resources":8}});
+        let good = replay_admission();
         assert!(serde_json::from_value::<RehearsalReady>(good.clone())
             .unwrap()
             .validate()
@@ -842,6 +902,39 @@ mod tests {
                 .unwrap()
                 .validate()
                 .is_err());
+        }
+    }
+
+    #[test]
+    fn replay_report_requires_fresh_policy_evidence_from_its_browser_and_archive() {
+        use serde_json::json;
+
+        let ready: RehearsalReady = serde_json::from_value(replay_admission()).unwrap();
+        let report = json!({
+            "schema":1,"mode":"offline_response_replay","network_isolation":isolation(),
+            "isolation_recheck":{"profile_name":ready.profile_name,"browser_pid":ready.pid,
+                "manifest_sha256":"a".repeat(64),"loopback_exempt":false,"sample":10}
+        });
+        assert_eq!(ready.verify_replay_isolation(&report, 9).unwrap(), 10);
+        assert!(ready.verify_replay_isolation(&report, 10).is_err());
+        assert!(ready.verify_replay_isolation(&report, 11).is_err());
+        for (pointer, replacement) in [
+            ("/schema", json!(2)),
+            ("/mode", json!("resource_discovery")),
+            ("/network_isolation/ipv4", json!("access_denied")),
+            ("/isolation_recheck", serde_json::Value::Null),
+            ("/isolation_recheck/profile_name", json!("another profile")),
+            ("/isolation_recheck/browser_pid", json!(2)),
+            ("/isolation_recheck/manifest_sha256", json!("b".repeat(64))),
+            ("/isolation_recheck/loopback_exempt", json!(true)),
+            ("/isolation_recheck/sample", json!("10")),
+        ] {
+            let mut invalid = report.clone();
+            *invalid.pointer_mut(pointer).unwrap() = replacement;
+            assert!(
+                ready.verify_replay_isolation(&invalid, 9).is_err(),
+                "{pointer}"
+            );
         }
     }
 
