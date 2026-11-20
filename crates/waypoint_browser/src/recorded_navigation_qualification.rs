@@ -103,6 +103,22 @@ fn planned_navigation_replans_after_an_archived_city_list_loads() {
     );
 }
 
+fn unmarked_catalog_fixture() -> String {
+    ARCHIVED_CITY_FORM
+        .replace("region.setAttribute('aria-busy', 'true');", "")
+        .replace("status.hidden = false;", "")
+}
+
+#[test]
+#[ignore = "explicit contained engine; await an archived list without an explicit loading marker"]
+fn planned_navigation_replans_after_unmarked_archived_choice_load() {
+    qualify_conditional_career(
+        ARCHIVED_CITY_URL,
+        &unmarked_catalog_fixture(),
+        ConditionalCareerChange::ArchivedOptions,
+    );
+}
+
 #[test]
 #[ignore = "explicit contained engine; archived choice loading must stop for missing responses and timeouts"]
 fn archived_choice_loading_refuses_missing_response_and_unfinished_update() {
@@ -121,13 +137,26 @@ fn archived_choice_loading_refuses_missing_response_and_unfinished_update() {
             true,
             "still loading after the browser's load deadline",
         ),
+        (
+            "unmarked_pending",
+            "https://fictional.invalid/archived-dependent-city?hold=1",
+            true,
+            "dependent choices have not refreshed",
+        ),
     ] {
+        let unmarked;
+        let html = if name == "unmarked_pending" {
+            unmarked = unmarked_catalog_fixture();
+            &unmarked
+        } else {
+            ARCHIVED_CITY_FORM
+        };
         let mut driver = launch_conditional_archive(
             config.clone(),
             &python,
             &folder.join(name),
             url,
-            ARCHIVED_CITY_FORM,
+            html,
             serve_response,
         );
         let result = (|| -> Result<Value, DriverError> {
@@ -196,7 +225,7 @@ fn archived_choice_loading_refuses_missing_response_and_unfinished_update() {
         &serde_json::to_vec_pretty(&reports).unwrap(),
     )
     .unwrap();
-    assert_eq!(reports.len(), 2);
+    assert_eq!(reports.len(), 3);
     assert!(reports
         .iter()
         .all(|report| report["closed"] == true && report["result"].get("Ok").is_some()));
@@ -318,10 +347,33 @@ fn qualify_conditional_career(url: &str, html: &str, change: ConditionalCareerCh
             let replay = driver.rehearsal_replay_report()?;
             let served_after = replay["served"].as_u64();
             let catalog_responses = archived_city_response_count(&mut driver)?;
+            let viewport = driver
+                .cdp
+                .call("Page.getFrameTree", json!({}))
+                .map_err(derr)?;
+            let url_digest = waypoint_domain::sha256_hex(ARCHIVED_CITY_ENDPOINT.as_bytes());
+            let body_digest = waypoint_domain::sha256_hex(ARCHIVED_CITY_JSON.as_bytes());
+            let bound = replay["archive_read_responses"]
+                .as_array()
+                .is_some_and(|receipts| {
+                    let matching = receipts.iter().filter(|reply| {
+                        reply["frame"] == viewport["frameTree"]["frame"]["id"]
+                            && reply["url_sha256"] == url_digest
+                            && reply["body_sha256"] == body_digest
+                            && reply["status"] == 200
+                            && reply["bodyless_get"] == true
+                            && reply["acknowledged"] == true
+                    });
+                    matching.count() == 1
+                });
             observed["archived_choice_responses"] = json!(catalog_responses);
+            observed["archive_read_receipt_bound"] = json!(bound);
             observed["served_before_choice"] = json!(served_before);
             observed["served_after_choice"] = json!(served_after);
-            if catalog_responses != 1 || served_after.is_none_or(|served| served <= served_before) {
+            if !bound
+                || catalog_responses != 1
+                || served_after.is_none_or(|served| served <= served_before)
+            {
                 return Err(DriverError(
                     "The replay did not produce the fixture's expected catalog response".into(),
                 ));

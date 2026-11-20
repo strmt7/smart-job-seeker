@@ -499,6 +499,8 @@ pub(super) struct RecordedDocument {
 struct RecordedTransportObservation {
     unreplayed: u64,
     blocked_requests: u64,
+    archive_read_cursor: usize,
+    omitted_archive_reads: u64,
 }
 
 impl RecordedFieldCapture {
@@ -1331,11 +1333,18 @@ impl CdpDriver {
         &mut self,
         before: Option<RecordedTransportObservation>,
     ) -> Result<RecordedTransportObservation, DriverError> {
-        let report = self.rehearsal_replay_report()?;
+        Self::recorded_transport_observation(&self.rehearsal_replay_report()?, before)
+    }
+
+    #[cfg(windows)]
+    fn recorded_transport_observation(
+        report: &Value,
+        before: Option<RecordedTransportObservation>,
+    ) -> Result<RecordedTransportObservation, DriverError> {
         let unreplayed = report["unreplayed_transports"]
             .as_u64()
             .filter(|count| {
-                Self::replay_transport_observation_is_clear(&report)
+                Self::replay_transport_observation_is_clear(report)
                     && before.is_none_or(|prior| prior.unreplayed == *count)
             })
             .ok_or_else(|| {
@@ -1344,9 +1353,18 @@ impl CdpDriver {
                 )
             })?;
         let blocked_requests = report["blocked"].as_u64().ok_or_else(review)?;
+        let archive_read_cursor = report["archive_read_responses"]
+            .as_array()
+            .ok_or_else(review)?
+            .len();
+        let omitted_archive_reads = report["omitted_archive_read_responses"]
+            .as_u64()
+            .ok_or_else(review)?;
         Ok(RecordedTransportObservation {
             unreplayed,
             blocked_requests,
+            archive_read_cursor,
+            omitted_archive_reads,
         })
     }
 
@@ -1357,11 +1375,15 @@ impl CdpDriver {
         document: &RecordedDocument,
         network_before: u64,
         transport_before: RecordedTransportObservation,
+        form: &LiveForm,
+        choices: &crate::conditional_field::RecordedChoiceState<'_>,
     ) -> Result<(), DriverError> {
         let deadline = Instant::now() + self.load_wait;
+        let watches_unmarked_reads = choices.watched_required_choices(form).next().is_some();
         loop {
             self.stop_if_non_read_request_observed(network_before)?;
-            let observed = self.verify_recorded_transport_activity(Some(transport_before))?;
+            let report = self.rehearsal_replay_report()?;
+            let observed = Self::recorded_transport_observation(&report, Some(transport_before))?;
             if observed.blocked_requests != transport_before.blocked_requests {
                 return Err(DriverError("A request made by the saved choice had no approved archived response; review the form".into()));
             }
@@ -1371,11 +1393,30 @@ impl CdpDriver {
                 ));
             }
             if !self.recorded_choice_loading(backend)? {
-                return Ok(());
+                if !watches_unmarked_reads {
+                    return Ok(());
+                }
+                if observed.omitted_archive_reads != transport_before.omitted_archive_reads {
+                    return Err(DriverError("The saved choice's response evidence is incomplete; review the dependent fields".into()));
+                }
+                let reads = report["archive_read_responses"]
+                    .as_array()
+                    .and_then(|items| items.get(transport_before.archive_read_cursor..))
+                    .ok_or_else(review)?;
+                let mut relevant = reads
+                    .iter()
+                    .filter(|receipt| receipt["frame"].as_str() == Some(document.frame.as_str()))
+                    .peekable();
+                if relevant.peek().is_none()
+                    || relevant.all(|receipt| receipt["acknowledged"] == true)
+                        && choices.required_choice_refreshed(form, &self.inspect_current()?)
+                {
+                    return Ok(());
+                }
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
-                return Err(DriverError("The saved form is still loading after the browser's load deadline; review the dependent fields".into()));
+                return Err(DriverError("The saved form is still loading after the browser's load deadline or its dependent choices have not refreshed; review the dependent fields".into()));
             }
             self.cdp
                 .pump_checked(remaining.min(Duration::from_millis(250)))
@@ -1587,6 +1628,17 @@ impl CdpDriver {
                                 .into(),
                         ));
                     }
+                    #[cfg(windows)]
+                    let choice_transport = if progressive {
+                        let checked =
+                            self.verify_recorded_transport_activity(Some(transport_before))?;
+                        if checked.blocked_requests != transport_before.blocked_requests {
+                            return Err(DriverError("The saved form blocked a request before choice entry; review the form".into()));
+                        }
+                        checked
+                    } else {
+                        transport_before
+                    };
                     if let Some(radio) = custom_radio {
                         self.click_node_guarded(
                             radio.option_node,
@@ -1606,7 +1658,9 @@ impl CdpDriver {
                             backend.ok_or_else(review)?,
                             &document,
                             network_before,
-                            transport_before,
+                            choice_transport,
+                            form,
+                            &before_choice,
                         )?;
                     }
                     choice_state = before_choice;

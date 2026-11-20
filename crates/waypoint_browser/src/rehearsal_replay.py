@@ -16,6 +16,7 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 MAX_BODY = 8 * 1024**2
 MAX_REQUEST_BODY = 4 * 1024**2
 MAX_DOCUMENT_RESPONSES = 64
+MAX_ARCHIVE_READ_RESPONSES = 64
 MAX_RELATED_TARGET_SAMPLES = 64
 MAX_TRANSPORT_SAMPLES = 64
 MAX_TOTAL = 64 * 1024**2
@@ -818,6 +819,7 @@ class Broker:
         self.reasons, self.gaps = {}, {}
         self.refusal_samples, self.omitted_refusal_samples = {}, 0
         self.document_responses, self.omitted_document_responses = [], 0
+        self.archive_read_responses, self.omitted_archive_read_responses = [], 0
         self.target_lifecycle = None
         self.transports = ReplayTransportLifecycle()
         self.outline_requested, self.outline = False, None
@@ -840,6 +842,8 @@ class Broker:
                 'omitted_refusal_samples': self.omitted_refusal_samples,
                 'document_responses': self.document_responses.copy(),
                 'omitted_document_responses': self.omitted_document_responses,
+                'archive_read_responses': [receipt.copy() for receipt in self.archive_read_responses],
+                'omitted_archive_read_responses': self.omitted_archive_read_responses,
                 'related_pages': self.target_lifecycle.report('page') if self.target_lifecycle else {'status': 'unavailable'},
                 'worker_targets': self.target_lifecycle.report('worker') if self.target_lifecycle else {'status': 'unavailable'},
                 'transport_lifetimes': self.transports.report(managed),
@@ -1295,7 +1299,9 @@ class Broker:
                 elif original:
                     self.counts['cached_non_read_replies'] += 1
                 if kind == 'served' and extra is not False:
-                    if extra is None or len(self.document_responses) >= MAX_DOCUMENT_RESPONSES:
+                    if isinstance(extra, tuple) and extra[0] == 'archive_read':
+                        self.archive_read_responses[extra[1]]['acknowledged'] = True
+                    elif extra is None or len(self.document_responses) >= MAX_DOCUMENT_RESPONSES:
                         self.omitted_document_responses += 1
                     else:
                         self.document_responses.append(extra)
@@ -1428,6 +1434,14 @@ class Broker:
                 body_sha256 = result.pop('archive_body_sha256')
                 receipt = (document_response_receipt(session, params, request, result['responseCode'], body_sha256)
                            if not self.discovery and params.get('resourceType') == 'Document' else False)
+                if (not self.discovery and params.get('resourceType') in ('Fetch', 'XHR')
+                        and self.sessions[session] in ('page', 'iframe') and request.get('method') == 'GET'):
+                    read = document_response_receipt(session, params, request, result['responseCode'], body_sha256)
+                    if read is None or not read['bodyless_get'] or len(self.archive_read_responses) >= MAX_ARCHIVE_READ_RESPONSES:
+                        self.omitted_archive_read_responses += 1
+                    else:
+                        receipt = ('archive_read', len(self.archive_read_responses))
+                        self.archive_read_responses.append(dict(read, acknowledged=False))
                 self.call('Fetch.fulfillRequest', {'requestId': paused_id, **result}, session,
                           ('reply', session, 'served', request.get('method') not in ('GET', 'HEAD'), receipt))
             return False

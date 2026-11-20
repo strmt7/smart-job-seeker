@@ -8,6 +8,28 @@ pub(super) struct RecordedChoiceState<'a> {
     empty_selects: HashMap<&'a str, u64>,
 }
 
+#[cfg(windows)]
+impl RecordedChoiceState<'_> {
+    pub(super) fn watched_required_choices<'a>(
+        &'a self,
+        form: &'a LiveForm,
+    ) -> impl Iterator<Item = &'a FormField> + 'a {
+        form.schema.fields.iter().filter(|field| {
+            field.required && self.empty_selects.contains_key(field.selector.as_str())
+        })
+    }
+
+    pub(super) fn required_choice_refreshed(&self, before: &LiveForm, after: &LiveForm) -> bool {
+        self.watched_required_choices(before).any(|field| {
+            after
+                .schema
+                .fields
+                .iter()
+                .any(|current| current.selector == field.selector && option_refresh(field, current))
+        })
+    }
+}
+
 impl CdpDriver {
     #[cfg(windows)]
     pub(super) fn recorded_choice_loading(&mut self, backend: u64) -> Result<bool, DriverError> {
