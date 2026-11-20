@@ -17,12 +17,24 @@ MAX_BODY = 8 * 1024**2
 MAX_REQUEST_BODY = 4 * 1024**2
 MAX_DOCUMENT_RESPONSES = 64
 MAX_RELATED_TARGET_SAMPLES = 64
+MAX_TRANSPORT_SAMPLES = 64
 MAX_TOTAL = 64 * 1024**2
 INTERNAL_ID = 1_000_000_000
 MAX_RETIRED_SESSIONS = 4096
 MAX_RETIRED_REPLIES = 512
 WORKER_TARGET_TYPES = ('worker', 'shared_worker', 'service_worker')
 REPLAY_TARGET_FILTER = [{'type': kind} for kind in ('page', *WORKER_TARGET_TYPES)] + [{'exclude': True}]
+TRANSPORT_EVENTS = {
+    'Network.webSocketCreated': ('websocket', 'requestId', 'start'),
+    'Network.webSocketHandshakeResponseReceived': ('websocket', 'requestId', 'handshake'),
+    'Network.webSocketFrameSent': ('websocket', 'requestId', 'frame'),
+    'Network.webSocketFrameReceived': ('websocket', 'requestId', 'frame'),
+    'Network.webSocketFrameError': ('websocket', 'requestId', 'error'),
+    'Network.webSocketClosed': ('websocket', 'requestId', 'close'),
+    'Network.webTransportCreated': ('webtransport', 'transportId', 'start'),
+    'Network.webTransportConnectionEstablished': ('webtransport', 'transportId', 'established'),
+    'Network.webTransportClosed': ('webtransport', 'transportId', 'close'),
+}
 
 
 class ReplayError(ValueError):
@@ -707,6 +719,64 @@ class ReplayTargetLifecycle:
                 'omitted': omitted, 'samples': list(samples.values())}
 
 
+class ReplayTransportLifecycle:
+    """Observe acknowledged page and frame subscriptions for connection lifetimes."""
+
+    def __init__(self):
+        self.enabled = set()
+        self.records = {}
+        self.omitted = 0
+        self.unmatched = 0
+        self.subscription_interrupted = False
+
+    def observe(self, event, session, target, params, elapsed):
+        kind, identifier, stage = event
+        request = params.get(identifier) if isinstance(params, dict) else None
+        if session not in self.enabled or not protocol_id(request) or not protocol_id(target):
+            self.unmatched += 1
+            return
+        key = session, kind, request
+        sample = self.records.get(key)
+        if stage == 'start' and sample is None:
+            if len(self.records) == MAX_TRANSPORT_SAMPLES:
+                self.omitted += 1
+                return
+            self.records[key] = {
+                'transport': kind, 'target_sha256': identity_digest(target),
+                'request_sha256': identity_digest(request), 'started_ms': elapsed, 'closed_ms': None,
+                'connection_evidence': None, 'error_observed': False, 'observer_detached': False,
+            }
+        elif sample is None or sample['closed_ms'] is not None and stage != 'close':
+            self.unmatched += 1
+        elif stage == 'close' and sample['closed_ms'] is None:
+            sample['closed_ms'] = elapsed
+        elif stage == 'error':
+            sample['error_observed'] = True
+        elif stage in ('frame', 'established'):
+            sample['connection_evidence'] = stage
+        elif stage == 'handshake' and sample['connection_evidence'] is None:
+            sample['connection_evidence'] = 'handshake_response'
+
+    def detached(self, sessions):
+        self.enabled.difference_update(sessions)
+        for (session, _, _), sample in self.records.items():
+            if session in sessions and sample['closed_ms'] is None:
+                sample['observer_detached'] = True
+
+    def report(self, required):
+        closed = sum(sample['closed_ms'] is not None for sample in self.records.values())
+        lost = sum(sample['observer_detached'] for sample in self.records.values())
+        incomplete = (self.omitted or self.unmatched or lost or self.subscription_interrupted
+                      or bool(required - self.enabled))
+        return {'status': 'incomplete' if incomplete else 'observed' if required else 'unavailable',
+                'scope': 'managed_page_and_frame_sessions', 'monitored_sessions': len(self.enabled),
+                'started': len(self.records) + self.omitted, 'closed': closed,
+                'active': len(self.records) - closed - lost, 'lost': lost,
+                'omitted': self.omitted, 'unmatched': self.unmatched,
+                'subscription_interrupted': self.subscription_interrupted,
+                'samples': list(self.records.values())}
+
+
 class Broker:
     """Services Fetch on the continuously pumped browser pipe, including children."""
     def __init__(self, archive, send, emit, discovery=False, network_isolation=None,
@@ -736,6 +806,7 @@ class Broker:
         self.refusal_samples, self.omitted_refusal_samples = {}, 0
         self.document_responses, self.omitted_document_responses = [], 0
         self.target_lifecycle = None
+        self.transports = ReplayTransportLifecycle()
         self.outline_requested, self.outline = False, None
 
     def elapsed_ms(self):
@@ -745,6 +816,8 @@ class Broker:
 
     def report(self):
         isolation_recheck = self.observe_replay_policy() if self.observe_replay_policy is not None else None
+        managed = {state['session'] for state in self.targets.values()
+                   if self.sessions[state['session']] in ('page', 'iframe')} if not self.discovery else set()
         return {'schema': 1, 'mode': 'offline_response_replay', 'elapsed_ms':self.elapsed_ms(), **self.counts,
                 'active_sessions':len(self.sessions), 'active_targets':len(self.targets),
                 'retired_sessions':len(self.retired_sessions), 'retired_commands':len(self.retired_replies),
@@ -756,6 +829,7 @@ class Broker:
                 'omitted_document_responses': self.omitted_document_responses,
                 'related_pages': self.target_lifecycle.report('page') if self.target_lifecycle else {'status': 'unavailable'},
                 'worker_targets': self.target_lifecycle.report('worker') if self.target_lifecycle else {'status': 'unavailable'},
+                'transport_lifetimes': self.transports.report(managed),
                 'interrupted_worker_samples': self.interrupted_workers.copy(),
                 'network_isolation': self.network_isolation, 'isolation_recheck': isolation_recheck,
                 'server_validation': 'not_performed', 'external_delivery': 'not_performed_by_replay'}
@@ -826,6 +900,11 @@ class Broker:
         if isinstance(message.get('sessionId'), str) and message['sessionId'] in self.retired_sessions:
             self.emit(self.stale_reply(message))
             return False
+        if message['method'] == 'Network.disable':
+            session = message.get('sessionId')
+            if isinstance(session, str) and session in self.transports.enabled:
+                self.transports.enabled.remove(session)
+                self.transports.subscription_interrupted = True
         if self.discovery:
             self.discovery_command(message)
             if message['method'] == 'Page.navigate':
@@ -904,6 +983,7 @@ class Broker:
         if (len(self.retired_sessions) + len(removed) > MAX_RETIRED_SESSIONS
                 or len(self.retired_replies) + len(commands) > MAX_RETIRED_REPLIES):
             raise ReplayError('replay_lifecycle_budget_exceeded')
+        self.transports.detached(removed)
         self.retired_sessions.update(removed)
         self.retired_replies.update(commands)
         for key, action in commands.items():
@@ -912,7 +992,7 @@ class Broker:
             if name == 'outline':
                 self.outline = {**public_form_outline(None),'reason':'browser_target_detached'}
                 self.emit({'id':original,'sessionId':scoped,'result':self.outline})
-            elif name in ('fetch','auto','resume','discover_targets','target_census') and isinstance(original,dict) and 'id' in original:
+            elif name in ('fetch','network_watch','auto','resume','discover_targets','target_census') and isinstance(original,dict) and 'id' in original:
                 self.emit(self.stale_reply(original))
         for target, state in list(self.targets.items()):
             kept = []
@@ -1207,6 +1287,16 @@ class Broker:
                     else:
                         self.document_responses.append(extra)
             elif name == 'fetch':
+                if self.discovery:
+                    self.after_fetch(session, kind, original, extra)
+                else:
+                    self.call('Network.enable',
+                              {'maxTotalBufferSize': 0, 'maxResourceBufferSize': 0, 'maxPostDataSize': 0},
+                              session, ('network_watch', session, kind, original, extra))
+            elif name == 'network_watch':
+                if message.get('sessionId') != session or not isinstance(message.get('result'), dict):
+                    raise ReplayError('invalid_replay_network_observer_acknowledgment')
+                self.transports.enabled.add(session)
                 self.after_fetch(session, kind, original, extra)
             elif name == 'auto':
                 if extra:
@@ -1271,8 +1361,19 @@ class Broker:
                 raise ReplayError('unsupported_replay_target')
             self.bind(params.get('sessionId'), kind, message, True,params.get('targetInfo',{}).get('targetId'),message.get('sessionId'))
             return False
-        if method in ('Network.webSocketCreated', 'Network.webTransportCreated'):
-            self.counts['unreplayed_transports'] += 1
+        transport = TRANSPORT_EVENTS.get(method) if isinstance(method, str) else None
+        if transport is not None:
+            if transport[2] == 'start':
+                self.counts['unreplayed_transports'] += 1
+            if not self.discovery:
+                target = self.session_targets.get(scoped) if isinstance(scoped, str) else None
+                primary = self.targets.get(target, {}).get('session')
+                self.transports.observe(transport, primary, target, params, self.elapsed_ms())
+                if method == 'Network.webSocketFrameSent':
+                    # Preserve the driver's non-read counter without retaining
+                    # the frame, headers, endpoint, or request identifier.
+                    self.emit({'method': method})
+                return False
         if method == 'Fetch.requestPaused':
             session, paused_id = message.get('sessionId'), params.get('requestId')
             if session not in self.sessions or not isinstance(paused_id, str) or not paused_id or len(paused_id) > 512 or any(ord(c) < 32 for c in paused_id):

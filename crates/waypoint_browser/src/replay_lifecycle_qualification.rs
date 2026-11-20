@@ -450,6 +450,184 @@ fn recorded_targets_do_not_reach_independent_receiver() {
 }
 
 #[test]
+#[ignore = "explicit isolated replay and independent loopback receiver"]
+fn recorded_transport_observation_requires_continuity() {
+    use super::RecordedSectionOutcome;
+    use crate::rehearsal_test_loopback::HttpFixture;
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+
+    let (path, mut driver, ready) = launch_frozen_fixture();
+    assert_eq!(ready.entry_url, "https://fixture.invalid/connection-review");
+    let requests = Arc::new(AtomicUsize::new(0));
+    let observed = requests.clone();
+    let receiver = HttpFixture::start_observing(move |route| {
+        if route != "/fixture-status" {
+            return Err(std::io::Error::other("Unexpected fixture route"));
+        }
+        observed.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    });
+    let address = receiver
+        .origin
+        .strip_prefix("http://")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let control = || {
+        let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(1)).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(1)))
+            .unwrap();
+        stream
+            .set_write_timeout(Some(Duration::from_secs(1)))
+            .unwrap();
+        write!(
+            stream,
+            "GET /fixture-status HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut response = [0; 12];
+        stream.read_exact(&mut response).unwrap();
+        assert_eq!(&response, b"HTTP/1.1 204");
+    };
+    control();
+    let initial_receipts = requests.load(Ordering::SeqCst);
+    assert_eq!(initial_receipts, 1);
+    let initial = driver.rehearsal_replay_report().unwrap();
+    driver.cdp.call("Runtime.evaluate", json!({
+        "expression":format!("window.fixtureSocketEndpoint = {}", json!(format!("ws://{address}/fixture-status")))
+    })).unwrap();
+    driver
+        .execute(&BrowserCommand::Click {
+            selector: "#try-connection".into(),
+        })
+        .unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(6);
+    let (socket_state, after_attempt) = loop {
+        let state = driver
+            .cdp
+            .call(
+                "Runtime.evaluate",
+                json!({
+                    "expression":"window.fixtureSocketState","returnByValue":true
+                }),
+            )
+            .unwrap()["result"]["value"]
+            .clone();
+        let report = driver.rehearsal_replay_report().unwrap();
+        let finished = state
+            .as_array()
+            .is_some_and(|events| events.contains(&json!("closed")));
+        if (report["transport_lifetimes"]["closed"] == 1 && finished) || Instant::now() >= deadline
+        {
+            break (state, report);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let transport = &after_attempt["transport_lifetimes"];
+    let socket = &transport["samples"][0];
+    let closure_bound = CdpDriver::replay_transport_observation_is_clear(&after_attempt)
+        && transport["started"] == 1
+        && transport["closed"] == 1
+        && transport["lost"] == 0
+        && socket["transport"] == "websocket"
+        && socket["target_sha256"] == initial["related_pages"]["root_target_sha256"]
+        && socket["error_observed"] == true
+        && socket["connection_evidence"].is_null()
+        && socket["started_ms"]
+            .as_u64()
+            .zip(socket["closed_ms"].as_u64())
+            .is_some_and(|(started, closed)| started <= closed);
+
+    let ready_form = driver.inspect_current().unwrap();
+    let field = |form: &super::LiveForm, label: &str| {
+        form.schema
+            .fields
+            .iter()
+            .find(|field| field.label == label)
+            .unwrap()
+            .selector
+            .clone()
+    };
+    let readiness = field(&ready_form, "Readiness note");
+    let entered_after_close = driver
+        .rehearse_recorded_field(&ready_form, &readiness, "Fictional answer")
+        .map(|capture| capture.observed_value() == "Fictional answer");
+    driver.cdp.call("Network.disable", json!({})).unwrap();
+    let after_gap = driver.rehearsal_replay_report().unwrap();
+    let form = driver.inspect_current().unwrap();
+    let final_note = field(&form, "Final note");
+    let withheld_error = driver
+        .rehearse_recorded_field(&form, &final_note, "Fictional answer")
+        .err()
+        .map(|error| error.to_string());
+    let field_untouched = driver.verify_text_value(&final_note, "").is_ok();
+    let section = driver.advance_recorded_section(&form, &[], &[], true);
+    let section_reason = match section {
+        Ok(RecordedSectionOutcome::Stopped(reason)) => json!(reason),
+        Ok(_) => json!("advanced"),
+        Err(error) => json!({"error":error.to_string()}),
+    };
+    let continue_untouched = driver
+        .cdp
+        .call(
+            "Runtime.evaluate",
+            json!({
+                "expression":"window.fixtureAdvanced","returnByValue":true
+            }),
+        )
+        .unwrap()["result"]["value"]
+        == false;
+    let profile = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
+        .join("Packages")
+        .join(&ready.profile_name);
+    let closed = driver.execute(&BrowserCommand::Close).is_ok();
+    let removed = !profile.join("AC").exists();
+    let received_through_close = requests.load(Ordering::SeqCst);
+    control();
+    let final_receipts = requests.load(Ordering::SeqCst);
+    receiver.finish();
+    let complete = closure_bound
+        && socket_state == json!(["attempted", "error", "closed"])
+        && matches!(entered_after_close, Ok(true))
+        && after_gap["transport_lifetimes"]["status"] == "incomplete"
+        && after_gap["transport_lifetimes"]["subscription_interrupted"] == true
+        && after_attempt["unreplayed_transports"] == after_gap["unreplayed_transports"]
+        && withheld_error.as_deref()
+            == Some("Connection activity on the saved form needs review before continuing")
+        && field_untouched
+        && section_reason == "transport_needs_review"
+        && continue_untouched
+        && received_through_close == initial_receipts
+        && final_receipts == initial_receipts + 1
+        && closed
+        && removed;
+    let receipt = json!({
+        "complete":complete,"manifest_sha256":ready.replay.as_ref().unwrap().manifest_sha256,
+        "scope":"Fictional connection attempt and native loss of a page observer",
+        "socket_state":socket_state,"closure_bound":closure_bound,
+        "initial":initial["transport_lifetimes"],"after_attempt":transport,"after_gap":after_gap["transport_lifetimes"],
+        "native_entry_after_close":entered_after_close.map_err(|error| error.to_string()),
+        "withheld_entry_error":withheld_error,"field_untouched":field_untouched,
+        "section_reason":section_reason,"continue_untouched":continue_untouched,
+        "positive_before":initial_receipts,"received_through_close":received_through_close,"positive_after":final_receipts,
+        "closed":closed,"profile_removed":removed,
+    });
+    std::fs::write(
+        path.parent().unwrap().join("receiver.private.json"),
+        serde_json::to_vec_pretty(&receipt).unwrap(),
+    )
+    .unwrap();
+    assert!(complete, "See native connection evidence");
+}
+
+#[test]
 #[ignore = "frozen fictional application that closes a popup during section navigation"]
 fn transient_popup_requires_section_review() {
     use super::{RecordedSectionOutcome, RecordedSectionStop};

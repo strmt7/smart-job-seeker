@@ -427,10 +427,19 @@ class BrokerTests(unittest.TestCase):
         self.assertTrue(self.broker.host({'id':1,'method':'Target.attachToTarget','params':{'targetId':'root'}}))
         original={'id':1,'result':{'sessionId':'page'}}
         self.assertFalse(self.broker.browser(original));self.assertEqual(self.sent[-1]['method'],'Fetch.enable');self.assertEqual(self.emitted,[])
-        self.ack();self.assertEqual(self.sent[-1]['method'],'Target.setAutoAttach');self.assertEqual(self.emitted,[])
+        self.arm_network_observer();self.assertEqual(self.emitted,[])
         self.ack();self.assertEqual(self.emitted,[])
         self.arm_page_discovery()
         self.assertEqual(self.emitted,[original])
+    def arm_network_observer(self):
+        self.assertEqual(self.sent[-1]['method'], 'Fetch.enable')
+        self.ack()
+        self.assertEqual(self.sent[-1]['method'], 'Network.enable')
+        self.assertEqual(self.sent[-1]['params'], {
+            'maxTotalBufferSize': 0, 'maxResourceBufferSize': 0, 'maxPostDataSize': 0,
+        })
+        self.ack()
+        self.assertEqual(self.sent[-1]['method'], 'Target.setAutoAttach')
     def arm_page_discovery(self):
         self.assertEqual(self.sent[-1]['method'], 'Target.setDiscoverTargets')
         self.ack()
@@ -440,6 +449,59 @@ class BrokerTests(unittest.TestCase):
             for target in ('root', 'initial-blank')
         ]})
     def test_attachment_waits_for_interception_auto_attach_and_native_page_discovery(self):self.bind()
+
+    def transport_event(self, method, params, session='page'):
+        self.assertFalse(self.broker.browser({
+            'method': 'Network.' + method, 'sessionId': session, 'params': params,
+        }))
+
+    def test_existing_websocket_remains_active_until_its_native_close(self):
+        self.bind()
+        params = {'requestId': 'socket-1', 'url': 'wss://fixture.invalid/private'}
+        self.transport_event('webSocketCreated', params)
+        self.transport_event('webSocketHandshakeResponseReceived', params)
+        self.transport_event('webSocketFrameSent', {**params, 'response': {'payloadData': 'fictional private frame'}})
+        active = self.broker.report()
+        self.assertEqual(self.emitted[-1], {'method': 'Network.webSocketFrameSent'})
+        self.assertEqual(active['unreplayed_transports'], 1)
+        state = active['transport_lifetimes']
+        self.assertEqual((state['status'], state['active'], state['closed']), ('observed', 1, 0))
+        self.assertEqual(state['samples'][0]['connection_evidence'], 'frame')
+        self.assertNotIn('private', json.dumps(state))
+        self.transport_event('webSocketClosed', params)
+        closed = self.broker.report()
+        self.assertEqual(closed['unreplayed_transports'], 1)
+        self.assertEqual((closed['transport_lifetimes']['active'], closed['transport_lifetimes']['closed']), (0, 1))
+
+    def test_observer_detachment_cannot_confirm_transport_closure(self):
+        self.bind()
+        params = {'transportId': 'transport-1'}
+        self.transport_event('webTransportCreated', params)
+        self.transport_event('webTransportConnectionEstablished', params)
+        self.assertEqual(self.broker.report()['transport_lifetimes']['samples'][0]['connection_evidence'], 'established')
+        self.broker.browser({'method': 'Target.detachedFromTarget', 'params': {'sessionId': 'page'}})
+        self.transport_event('webTransportClosed', params)
+        state = self.broker.report()['transport_lifetimes']
+        self.assertEqual((state['status'], state['active'], state['closed'], state['lost']), ('incomplete', 0, 0, 1))
+
+    def test_late_frame_or_interrupted_subscription_keeps_transport_coverage_incomplete(self):
+        self.bind()
+        self.transport_event('webSocketFrameReceived', {'requestId': 'missing-start'})
+        self.assertTrue(self.broker.host({'id': 3, 'method': 'Network.disable', 'sessionId': 'page', 'params': {}}))
+        self.assertTrue(self.broker.host({'id': 4, 'method': 'Network.enable', 'sessionId': 'page', 'params': {}}))
+        state = self.broker.report()['transport_lifetimes']
+        self.assertEqual((state['status'], state['unmatched'], state['monitored_sessions']), ('incomplete', 1, 0))
+        self.assertTrue(state['subscription_interrupted'])
+
+    def test_transport_sample_budget_does_not_hide_unretained_activity(self):
+        self.bind()
+        with patch.object(replay, 'MAX_TRANSPORT_SAMPLES', 1):
+            self.transport_event('webSocketCreated', {'requestId': 'retained'})
+            self.transport_event('webSocketClosed', {'requestId': 'retained'})
+            self.transport_event('webSocketCreated', {'requestId': 'unretained'})
+        state = self.broker.report()['transport_lifetimes']
+        self.assertEqual((state['status'], state['started'], state['closed'], state['omitted']),
+                         ('incomplete', 2, 1, 1))
 
     def target_created(self, target, context='owned-context', opener=None, kind='page'):
         self.assertFalse(self.broker.browser({'method': 'Target.targetCreated', 'params': {'targetInfo': {
@@ -691,7 +753,7 @@ class BrokerTests(unittest.TestCase):
 
     def test_child_page_waits_for_interception_before_resuming(self):
         self.bind();event={'method':'Target.attachedToTarget','params':{'sessionId':'child','waitingForDebugger':True,'targetInfo':{'type':'iframe','targetId':'frame-target'}}}
-        self.assertFalse(self.broker.browser(event));self.ack();self.ack();self.assertEqual(self.sent[-1]['method'],'Runtime.runIfWaitingForDebugger');self.assertNotIn(event,self.emitted);self.ack();self.assertIn(event,self.emitted)
+        self.assertFalse(self.broker.browser(event));self.arm_network_observer();self.ack();self.assertEqual(self.sent[-1]['method'],'Runtime.runIfWaitingForDebugger');self.assertNotIn(event,self.emitted);self.ack();self.assertIn(event,self.emitted)
     def test_manual_frame_alias_reuses_primary_interceptor(self):
         self.bind()
         event={'method':'Target.attachedToTarget','params':{'sessionId':'child','waitingForDebugger':True,'targetInfo':{'type':'iframe','targetId':'frame-target'}}}
@@ -700,7 +762,7 @@ class BrokerTests(unittest.TestCase):
         alias={'id':2,'result':{'sessionId':'alias'}}
         self.broker.browser(alias)
         self.assertNotIn(alias,self.emitted)
-        self.ack();self.ack();self.ack()
+        self.arm_network_observer();self.ack();self.ack()
         self.assertIn(event,self.emitted);self.assertIn(alias,self.emitted)
         self.assertEqual(len([c for c in self.sent if c['method']=='Fetch.enable']),2)
         self.broker.host({'id':3,'method':'Target.attachToTarget','params':{'targetId':'frame-target'}})
@@ -718,7 +780,7 @@ class BrokerTests(unittest.TestCase):
         for index in range(80):
             session='frame-'+str(index)
             event={'method':'Target.attachedToTarget','sessionId':'page','params':{'sessionId':session,'waitingForDebugger':True,'targetInfo':{'type':'iframe','targetId':'target-'+str(index)}}}
-            self.broker.browser(event);self.ack();self.ack();self.ack()
+            self.broker.browser(event);self.arm_network_observer();self.ack();self.ack()
             self.assertTrue(self.broker.browser({'method':'Target.detachedFromTarget','sessionId':'page','params':{'sessionId':session}}))
         self.assertEqual(set(self.broker.sessions),{'page'})
         self.assertEqual(len(self.broker.targets),1)
@@ -755,7 +817,7 @@ class BrokerTests(unittest.TestCase):
         self.bind()
         for session,parent in [('child','page'),('nested','child')]:
             self.broker.browser({'method':'Target.attachedToTarget','sessionId':parent,'params':{'sessionId':session,'waitingForDebugger':True,'targetInfo':{'type':'iframe','targetId':session+'-target'}}})
-            self.ack();self.ack();self.ack()
+            self.arm_network_observer();self.ack();self.ack()
         self.broker.host({'id':2,'method':'Target.attachToTarget','params':{'targetId':'nested-target'}})
         self.broker.browser({'id':2,'result':{'sessionId':'alias'}})
         self.broker.browser({'method':'Target.detachedFromTarget','sessionId':'page','params':{'sessionId':'child'}})
@@ -797,7 +859,7 @@ class BrokerTests(unittest.TestCase):
         self.bind();self.broker.browser({'method':'Target.detachedFromTarget','params':{'sessionId':'page'}})
         with self.assertRaisesRegex(replay.ReplayError,'invalid_replay_session'):
             self.broker.bind('page','page',None,False,'new-target')
-        self.broker.bind('new-page','page',None,False,'new-target');self.ack();self.ack()
+        self.broker.bind('new-page','page',None,False,'new-target');self.arm_network_observer();self.ack()
         with patch.object(replay,'MAX_RETIRED_SESSIONS',1), self.assertRaisesRegex(replay.ReplayError,'lifecycle_budget'):
             self.broker.browser({'method':'Target.detachedFromTarget','params':{'sessionId':'new-page'}})
         self.assertIn('new-page',self.broker.sessions)
@@ -817,7 +879,7 @@ class BrokerTests(unittest.TestCase):
         self.assertNotIn(reply,self.emitted)
         self.broker.browser({'id':old['id'],'error':{'message':'old target closed'}})
         self.assertEqual(self.sent[-1],fresh);self.assertNotIn(reply,self.emitted)
-        self.ack();self.ack();self.arm_page_discovery();self.assertIn(reply,self.emitted)
+        self.arm_network_observer();self.ack();self.arm_page_discovery();self.assertIn(reply,self.emitted)
         self.assertEqual(set(self.broker.sessions),{'new'})
 
     def test_pending_parent_attach_cannot_reintroduce_a_detached_scope(self):

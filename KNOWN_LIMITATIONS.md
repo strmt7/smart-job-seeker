@@ -340,6 +340,11 @@ form available for review. Service-worker requests, already-established
 connections and cross-host coverage remain unqualified.
 [Worker qualification](docs/g1/REHEARSAL_WORKER_CONTEXTS_2026-11-20.md).
 
+The connection observer can stop field entry and navigation on incomplete
+lifetime evidence. Native coverage includes a blocked WebSocket attempt and
+lost observation. Established native connections and unmanaged contexts
+remain qualification gaps. [Connection qualification](docs/g1/REHEARSAL_TRANSPORT_LIFETIMES_2026-11-20.md).
+
 Last updated: 2026-09-25. Honesty rules from AGENTS.md apply: absence from this list is not a claim of absence of problems.
 
 This register is a historical gate snapshot. For subsequent changes and current web-prototype limitations, see `IMPLEMENTATION_STATUS.md` and `docs/WEB_PROTOTYPE_CHECKPOINT.md`; older entries below may describe behavior that has since changed.

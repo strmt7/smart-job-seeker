@@ -5,7 +5,7 @@
   "goal": "Continue the existing active Smart Jobseeker product-development goal",
   "plan": "docs/IMPLEMENTATION_PLAN_2026-11-17.md",
   "assessment": "docs/REPO_OVERVIEW_2026-11-17.md",
-  "next_task": "R05",
+  "next_task": "R04",
   "boundaries": [
     "main only",
     "headless development only",
@@ -390,6 +390,7 @@
         "No real employer interactions beyond read-only; no application sends"
       ],
       "evidence": [
+        "docs/g1/REHEARSAL_TRANSPORT_LIFETIMES_2026-11-20.md",
         "docs/g1/REHEARSAL_WORKER_CONTEXTS_2026-11-20.md",
         "docs/g1/REHEARSAL_RELATED_PAGES_2026-11-20.md",
         "docs/g1/REHEARSAL_TARGET_RECEIVERS_2026-11-20.md",
@@ -408,12 +409,12 @@
         "Independently verify OS containment, network outcomes, document identities and stale/revoked authorization behavior.",
         "Keep live candidate interaction disabled; no finite test result becomes a zero-risk universal claim."
       ],
-      "next_action": "Qualify service-worker requests beyond the observed registration failure and measure already-established channels independently. Bind those observations to native context lifetimes and preserve incomplete coverage. Qualify worker and related-page review on held-out layouts and keep server-dependent steps in review.",
+      "next_action": "Qualify service-worker requests beyond the observed registration failure and independently measure successfully established connections. Extend evidence to unmanaged contexts and other transports. Qualify the review stops on held-out layouts and keep server-dependent steps in review.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [
         "Applies before each new action channel; do not wait for R04 to complete before enforcing containment."
       ],
-      "open_checkpoint": "The broker records native lifetimes for related pages and workers, including an unattached shared worker. Four of five planned contexts attempted requests and the receiver saw zero browser requests. The service worker failed registration and automatic progression stopped before Continue. The original receiver and transient-popup lanes still pass. Service-worker requests, ongoing channels and cross-host qualification stay open."
+      "open_checkpoint": "Saved-form entry and progression check active and unresolved WebSocket and WebTransport lifetimes in observed pages and frames. Native qualification saw one blocked WebSocket close, permitted one field after closure and withheld the next field and Continue after an observation gap. The receiver saw zero browser HTTP requests. The Qwen three-page rehearsal still verified 2/2 answers at final review. Established native connections, service-worker requests and cross-host coverage stay open."
     },
     {
       "id": "R06",
@@ -741,7 +742,7 @@
     "binding": "Existing active Smart Jobseeker goal; reverified active on 2026-11-14; objective unchanged.",
     "entry_point": "AGENTS.md",
     "queue": "docs/ACTIVE_DEVELOPMENT_PLAN.json",
-    "selection": "R04: connect evaluated bounded runtime public research and candidate-aware complete journeys. R02 independent frozen/held-out truth and R01 lifecycle remain gates. Conditional development case now verifies2/2 facts with reached unknown0/1 after five preserved failures; no complete workflow, held-out promotion, real employer writes or release.",
+    "selection": "Resume R04 complete saved-form journeys with the current R05 connection and worker checks. Start with verified attachment evidence across document transitions. Retain the open R05 coverage gaps and the R02 held-out gate.",
     "completion": "A package completion does not complete the product goal. Keep the overall goal active until all required product work is achieved.",
     "scheduling": "No new agents, automation, service or background scheduler created by this plan."
   },

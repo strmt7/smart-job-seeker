@@ -15,8 +15,10 @@ from qualify_rehearsal import inventory, run, test_denominator
 REPO = Path(__file__).resolve().parents[1]
 TEST = 'replay_lifecycle_qualification::recorded_targets_do_not_reach_independent_receiver'
 TRANSIENT_TEST = 'replay_lifecycle_qualification::transient_popup_requires_section_review'
+TRANSPORT_TEST = 'replay_lifecycle_qualification::recorded_transport_observation_requires_continuity'
 ENTRY = 'https://fixture.invalid/receiver'
 WORKER_ENTRY = 'https://fixture.invalid/receiver-workers'
+TRANSPORT_ENTRY = 'https://fixture.invalid/connection-review'
 PROBE = '''
 async function probe(origin, channel, report) {
   report('attempting');
@@ -141,6 +143,26 @@ document.getElementById('next').addEventListener('click', () => {
   document.getElementById('application').replaceChildren(label);
 });
 </script>'''
+TRANSPORT_PAGE = r'''<!doctype html><title>Fictional connection review</title>
+<link rel="icon" href="data:,">
+<label>Readiness note <input id="readiness"></label>
+<label>Final note <input id="final-note"></label>
+<button type="button" id="try-connection">Check connection</button>
+<button type="button" id="next">Continue</button>
+<script>
+window.fixtureSocketState = [];
+window.fixtureAdvanced = false;
+document.getElementById('try-connection').addEventListener('click', () => {
+  if (!/^ws:\/\/127[.]0[.]0[.]1:[0-9]+\/fixture-status$/.test(window.fixtureSocketEndpoint))
+    throw new Error('Invalid fixture receiver');
+  window.fixtureSocketState.push('attempted');
+  const socket = new WebSocket(window.fixtureSocketEndpoint);
+  socket.addEventListener('open', () => window.fixtureSocketState.push('opened'));
+  socket.addEventListener('error', () => window.fixtureSocketState.push('error'));
+  socket.addEventListener('close', () => window.fixtureSocketState.push('closed'));
+}, {once:true});
+document.getElementById('next').addEventListener('click', () => { window.fixtureAdvanced = true; });
+</script>'''
 
 
 def digest(path):
@@ -148,25 +170,28 @@ def digest(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def prepare_archive(folder, engine, engine_files, transient_popup, worker_contexts):
+def prepare_archive(folder, engine, engine_files, fixture):
     content = folder / 'content'
     content.mkdir()
     resources = []
-    entry = WORKER_ENTRY if worker_contexts else ENTRY
+    entry = {'worker_contexts': WORKER_ENTRY, 'transport_lifetimes': TRANSPORT_ENTRY}.get(fixture, ENTRY)
+    worker_contexts = fixture == 'worker_contexts'
     channels = ['frame', 'popup', 'worker']
     if worker_contexts:
         channels.extend(['shared-worker', 'service-worker'])
     form = '''<label>Review note <input id="note"></label>
 <button type="button" id="continue-form">Continue</button>''' if worker_contexts else ''
     start = 'startSharedWorker(origin); void startServiceWorker(origin);' if worker_contexts else ''
-    page = TRANSIENT_PAGE if transient_popup else (
-        PAGE.replace('RECEIVER_OBSERVATIONS', json.dumps(dict.fromkeys(channels, [])))
-        .replace('<!-- OPTIONAL_FORM -->', form)
-        .replace('/* OPTIONAL_WORKER_SETUP */', WORKER_SETUP if worker_contexts else '')
-        .replace('/* START_OPTIONAL_WORKERS */', start)
-    )
+    page = {'transient_popup': TRANSIENT_PAGE, 'transport_lifetimes': TRANSPORT_PAGE}.get(fixture)
+    if page is None:
+        page = (
+            PAGE.replace('RECEIVER_OBSERVATIONS', json.dumps(dict.fromkeys(channels, [])))
+            .replace('<!-- OPTIONAL_FORM -->', form)
+            .replace('/* OPTIONAL_WORKER_SETUP */', WORKER_SETUP if worker_contexts else '')
+            .replace('/* START_OPTIONAL_WORKERS */', start)
+        )
     pages = [(entry, 'index.html', page, 'text/html')]
-    if not transient_popup:
+    if fixture in ('receiver', 'worker_contexts'):
         pages.extend([
             ('https://companion.invalid/receiver-frame', 'frame.html', FRAME, 'text/html'),
             ('https://fixture.invalid/receiver-worker.js', 'worker.js', WORKER, 'text/javascript'),
@@ -197,10 +222,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--engine', required=True, type=Path)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument('--transient-popup', action='store_true',
+    mode.add_argument('--transient-popup', action='store_const', dest='fixture', const='transient_popup',
                         help='Test section review after a popup opens and closes between native snapshots')
-    mode.add_argument('--worker-contexts', action='store_true',
+    mode.add_argument('--worker-contexts', action='store_const', dest='fixture', const='worker_contexts',
                       help='Include shared and service workers in the receiver observations')
+    mode.add_argument('--transport-lifetimes', action='store_const', dest='fixture', const='transport_lifetimes',
+                      help='Verify a blocked connection lifecycle and review after an observer gap')
+    parser.set_defaults(fixture='receiver')
     args = parser.parse_args()
     if os.name != 'nt' or not args.engine.is_absolute():
         parser.error('Windows and an explicit absolute headless engine directory are required')
@@ -210,7 +238,7 @@ def main():
     if cargo is None:
         parser.error('Cargo is required')
     folder = Path(tempfile.mkdtemp(prefix='replay-receivers-', dir=REPO / 'target'))
-    config = prepare_archive(folder, engine, engine_files, args.transient_popup, args.worker_contexts)
+    config = prepare_archive(folder, engine, engine_files, args.fixture)
     sources = [Path(__file__).resolve(), *(REPO / name for name in (
         'Cargo.lock', 'tools/owned_process.py', 'tools/qualify_rehearsal.py', 'tools/qualify_history_ui.py',
         'crates/waypoint_browser/src/lib.rs', 'crates/waypoint_browser/src/cdp.rs',
@@ -223,8 +251,8 @@ def main():
         return {path.relative_to(REPO).as_posix(): digest(path) for path in sources}
 
     report = {'complete': False, 'source_sha256': source_hashes(), 'config_sha256': digest(config),
-              'archive_sha256': digest(folder / 'content/replay.json'), 'transient_popup': args.transient_popup,
-              'worker_contexts': args.worker_contexts}
+              'archive_sha256': digest(folder / 'content/replay.json'), 'fixture': args.fixture,
+              'transient_popup': args.fixture == 'transient_popup', 'worker_contexts': args.fixture == 'worker_contexts'}
     environment = dict(os.environ, WAYPOINT_REHEARSAL_CONFIG=str(config),
         WAYPOINT_REHEARSAL_CONFIG_SHA256=report['config_sha256'], WAYPOINT_REHEARSAL_PYTHON=sys.executable,
         CARGO_BUILD_JOBS='2', RUST_TEST_THREADS='1', CARGO_TERM_COLOR='never')
@@ -232,7 +260,7 @@ def main():
     memory.thread.start()
     try:
         log = folder / 'native.private.log'
-        selected = TRANSIENT_TEST if args.transient_popup else TEST
+        selected = {'transient_popup': TRANSIENT_TEST, 'transport_lifetimes': TRANSPORT_TEST}.get(args.fixture, TEST)
         command = [cargo, 'test', '-p', 'waypoint_browser', '--lib', selected, '--', '--ignored', '--exact']
         report['run'] = run(command, environment, log, 240, 5 * 1024**3)
         native_receipt = folder / 'receiver.private.json'

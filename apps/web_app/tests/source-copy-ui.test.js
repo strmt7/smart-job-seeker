@@ -462,6 +462,11 @@ function harness(api, onFinished) {
     sections:[{view:1,status:'stopped',reason:'worker_needs_review'}],
   }},{});
   assert(find(workerStop,node => node.textContent==='The saved form’s background activity could not be verified. Review the application before continuing.'));
+  const connectionStop = harness(async()=>{}).preview({views:[preview.views[0]],rehearsal:{
+    scope:'fictional_saved_form',halted:true,
+    sections:[{view:1,status:'stopped',reason:'transport_needs_review'}],
+  }},{});
+  assert(find(connectionStop,node => node.textContent==='Connection activity on the saved form needs review before continuing.'));
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
 (async () => {

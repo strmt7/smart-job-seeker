@@ -300,6 +300,7 @@ fn render_at(
                 "related_pages":report["related_pages"],
                 "worker_targets":report["worker_targets"],"worker_startup_interruptions":report["worker_startup_interruptions"],
                 "interrupted_worker_samples":report["interrupted_worker_samples"],
+                "transport_lifetimes":report["transport_lifetimes"],
                 "server_validation":report["server_validation"],"external_delivery":report["external_delivery"]}}),
         )
     })();
@@ -576,6 +577,7 @@ fn record_scope(
                         | RecordedSectionStop::PageNeedsReview
                         | RecordedSectionStop::RelatedPageNeedsReview
                         | RecordedSectionStop::WorkerNeedsReview
+                        | RecordedSectionStop::TransportNeedsReview
                         | RecordedSectionStop::NoNewSection
                         | RecordedSectionStop::NavigationNeedsReview
                         | RecordedSectionStop::UnsupportedControl
@@ -1080,6 +1082,7 @@ fn verify_recovery_replay(
         .iter()
         .all(|key| activity["delta"][key] == 0)
         || !current["unsupported_targets"].is_object()
+        || !waypoint_browser::CdpDriver::replay_transport_observation_is_clear(&current)
         || current["worker_targets"]["status"] != "observed"
         || current["worker_targets"]["omitted"] != 0
         || current["worker_startup_interruptions"] != 0
@@ -1087,6 +1090,7 @@ fn verify_recovery_replay(
             report["unsupported_targets"] == current["unsupported_targets"]
                 && report["worker_targets"] == current["worker_targets"]
                 && report["worker_startup_interruptions"] == 0
+                && waypoint_browser::CdpDriver::replay_transport_observation_is_clear(report)
         })
     {
         return Err("Saved-page request activity changed or could not be verified".into());

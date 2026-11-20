@@ -110,6 +110,7 @@ pub enum RecordedSectionStop {
     PageNeedsReview,
     RelatedPageNeedsReview,
     WorkerNeedsReview,
+    TransportNeedsReview,
     FieldChanged,
     ReplayGap,
     NoNewSection,
@@ -744,6 +745,9 @@ impl CdpDriver {
             });
         let network_before = self.observed_non_read_requests()?;
         let replay_before = self.rehearsal_replay_report()?;
+        if !Self::replay_transport_observation_is_clear(&replay_before) {
+            return Ok(Stopped(TransportNeedsReview));
+        }
         let related_pages = |report: &Value| -> Result<u64, RecordedSectionStop> {
             let pages = &report["related_pages"];
             if pages["status"] != "observed" || pages["omitted"] != 0 {
@@ -773,6 +777,11 @@ impl CdpDriver {
         }
         let replay_stop = |driver: &mut Self| -> Result<Option<RecordedSectionStop>, DriverError> {
             let replay = driver.rehearsal_replay_report()?;
+            if !Self::replay_transport_observation_is_clear(&replay)
+                || replay["unreplayed_transports"] != replay_before["unreplayed_transports"]
+            {
+                return Ok(Some(TransportNeedsReview));
+            }
             match related_pages(&replay) {
                 Err(reason) => return Ok(Some(reason)),
                 Ok(opened) if opened > opened_before => return Ok(Some(RelatedPageNeedsReview)),
@@ -788,7 +797,6 @@ impl CdpDriver {
                 && [
                     "blocked",
                     "cached_non_read_replies",
-                    "unreplayed_transports",
                     "unmanaged_child_sessions",
                     "unsupported_targets",
                 ]
@@ -1248,6 +1256,44 @@ impl CdpDriver {
         )
     }
 
+    /// Check the scoped browser evidence used before acting on a saved form.
+    #[cfg(windows)]
+    pub fn replay_transport_observation_is_clear(report: &Value) -> bool {
+        let state = &report["transport_lifetimes"];
+        state["status"] == "observed"
+            && state["scope"] == "managed_page_and_frame_sessions"
+            && state["monitored_sessions"].as_u64().is_some_and(|n| n > 0)
+            && ["active", "lost", "omitted", "unmatched"]
+                .iter()
+                .all(|key| state[*key] == 0)
+            && state["subscription_interrupted"] == false
+            && state["started"].as_u64().is_some_and(|n| {
+                state["closed"] == n
+                    && report["unreplayed_transports"]
+                        .as_u64()
+                        .is_some_and(|total| total >= n)
+            })
+    }
+
+    #[cfg(windows)]
+    fn verify_recorded_transport_activity(
+        &mut self,
+        before: Option<u64>,
+    ) -> Result<u64, DriverError> {
+        let report = self.rehearsal_replay_report()?;
+        report["unreplayed_transports"]
+            .as_u64()
+            .filter(|count| {
+                Self::replay_transport_observation_is_clear(&report)
+                    && before.is_none_or(|prior| prior == *count)
+            })
+            .ok_or_else(|| {
+                DriverError(
+                    "Connection activity on the saved form needs review before continuing".into(),
+                )
+            })
+    }
+
     fn rehearse_recorded_field_inner(
         &mut self,
         form: &LiveForm,
@@ -1350,6 +1396,8 @@ impl CdpDriver {
             .then(|| self.recorded_field_backend(selector))
             .transpose()?;
         let network_before = self.observed_non_read_requests()?;
+        #[cfg(windows)]
+        let transport_before = self.verify_recorded_transport_activity(None)?;
         let image = if matches!(kind, RecordedFieldKind::Radio) {
             self.screenshot_recorded_radio(selector, value, false, true)?
         } else {
@@ -1392,6 +1440,8 @@ impl CdpDriver {
         for capture in verified_fields {
             self.verify_recorded_field(capture)?;
         }
+        #[cfg(windows)]
+        self.verify_recorded_transport_activity(Some(transport_before))?;
         match kind {
             RecordedFieldKind::Text | RecordedFieldKind::Number => {
                 self.ensure_text_replaceable(selector, value)?;
@@ -1431,6 +1481,8 @@ impl CdpDriver {
             }
         }
         self.stop_if_non_read_request_observed(network_before)?;
+        #[cfg(windows)]
+        self.verify_recorded_transport_activity(Some(transport_before))?;
         self.verify_recorded_command(&command)?;
         let text_before = kind
             .reads_native_input()
@@ -2830,6 +2882,25 @@ fn recorded_field_crop(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn prior_transport_creation_count_does_not_clear_an_active_connection() {
+        let mut report = json!({
+            "unreplayed_transports":1,
+            "transport_lifetimes":{
+                "status":"observed","scope":"managed_page_and_frame_sessions",
+                "monitored_sessions":1,"started":1,"closed":0,"active":1,
+                "lost":0,"omitted":0,"unmatched":0,"subscription_interrupted":false
+            }
+        });
+        assert!(!CdpDriver::replay_transport_observation_is_clear(&report));
+        report["transport_lifetimes"]["closed"] = json!(1);
+        report["transport_lifetimes"]["active"] = json!(0);
+        assert!(CdpDriver::replay_transport_observation_is_clear(&report));
+        report["transport_lifetimes"]["subscription_interrupted"] = json!(true);
+        assert!(!CdpDriver::replay_transport_observation_is_clear(&report));
+    }
     use waypoint_applications::form_mapping::FormSchema;
     #[cfg(windows)]
     #[test]
