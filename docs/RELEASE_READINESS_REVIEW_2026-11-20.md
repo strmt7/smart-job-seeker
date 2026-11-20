@@ -10,6 +10,8 @@ The strongest recent browser evidence is a complete, authored saved-form journey
 
 The latest grouped-form regression now reaches independently verified final review after entering the applicant's address and leaving the unknown referee field empty. The baseline verified the same field and stopped because the native summary lost a nested heading. The separate-item employment case still verifies 2 of 4 answers. The runner checks source and fixture custody, test count and native model identity. Developer skill effectiveness and the population-wide form completion rate still need paired evidence. [Perception, harness and skill evidence](g1/FORM_PERCEPTION_AND_SKILLS_2026-11-20.md)
 
+A two-family holdout scored one verified final review and exposed an inconsistent manual stop on a French required field. Both expected outcomes passed the matched development repeat after the actor's stop state was corrected. The separate-item employment repeat reached the earlier-role page and timed out at 2 of 4 verified answers. These outcomes keep the larger held-out panel and workflow deadline calibration on the critical path. [Frozen form panel](g1/FROZEN_FORM_PANEL_2026-11-20.md) · [Repeated item evidence](g1/REPEATED_ITEM_PAGES_2026-11-20.md)
+
 The shortest route to a stable product is to grow the independent journey corpus and close the failures it exposes, then run the integrated Windows candidate. The next model or browser library should earn adoption on the same cases. Existing footage, field tests and vendor claims cannot supply a release date.
 
 ## Review scope and provenance

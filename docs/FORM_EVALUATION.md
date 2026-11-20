@@ -167,6 +167,33 @@ resource settings to `tools/qualify_private_rehearsal.py` and add
 `--corpus <frozen-file-under-target> --case-id <id>`. The input fixture uses
 the bundled fictional profile and leaves legacy journey expectations out.
 
+## Score a frozen partition
+
+For schema 5 or 6, assemble one native receipt per case from the same
+candidate. Pass the entire frozen corpus so that missing receipts stay in
+the planned denominator.
+
+```powershell
+py -3.13 -B tools/summarize_form_panel.py `
+  --corpus target/evaluation/corpus.private.json --partition held_out `
+  --receipt target/rehearsal-first/result.private.json `
+  --receipt target/rehearsal-second/result.private.json `
+  --output target/evaluation/panel.private.json
+```
+
+The summary regrades complete receipts against their retained native report
+and screenshot evidence. It requires one source snapshot, model digest and
+effective runtime configuration across the received results. Duplicate case
+receipts and mixed candidates are refused. Keep repeat experiments in separate
+panels with the same frozen corpus.
+
+The panel records planned, received and scored cases, expected and verified
+manual outcomes, verified final reviews, unqualified journeys, harness
+failures and missing receipts. It includes per-family counts, field totals
+from scored cases and false-ready results. Record invocations and failed
+startup logs separately. A missing receipt alone does not establish whether
+the case ran.
+
 ## Schema 6 — Exact saved candidate input
 
 Schema 6 keeps the ordered journey, terminal review and attachment rules from

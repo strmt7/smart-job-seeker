@@ -57,7 +57,7 @@ An unavailable initial role now gets a bounded second interpretation of
 the same question and headings. The app still resolves the record from
 checked entries and independently audits the proposed answer. The regression
 reproduces the wrong initial classification and checks that a rejected
-answer remains in review. A full repeat with this recovery is pending.
+answer remains in review.
 
 The owned run took 916.458 seconds and reported 13,770,308,974 GPU bytes and
 zero CPU offload. The sampled available RAM minimum was 15,318,777,856 bytes.
@@ -72,3 +72,34 @@ and both affected interface checks passed. The closing host snapshot found
 34,607,529,984 free RAM bytes and zero matching processes, resident models,
 isolated profile mappings or background registrations. Zero of 12 new
 firewall records matched a browser or model prompt.
+
+## Repeat with the role recheck
+
+The `2f7041d2` candidate repeated the same archive, checked candidate
+snapshot and oracle with the same 1,200-second rehearsal limit. It verified
+both first-role answers and navigated through the list to the earlier-role
+form. The second role planner reported that the rehearsal time budget was
+reached. The run stopped there with 2 of 4 verified answers, zero critical
+entries and no final review. This repeat leaves role recovery unresolved
+under the original workload and deadline.
+
+All 11 recorded image requests used `xhigh`, 16,384 context tokens and
+separate thinking, with natural completion. Two initial-field detail
+requests took 135.5 and 102.9 seconds in this run. These observations
+include different outputs from the earlier run, so they cannot isolate
+the effect of a single prompt change. The outer run took 1,228.903 seconds.
+The minimum sampled available RAM was 13,857,619,968 bytes. The managed model
+exited. The replay recorded zero blocked requests, non-read archived
+replies, unmanaged child sessions or unreplayed transports.
+
+The repeat is development evidence because the first failure informed the
+repair. Retain both results. Use a longer admitted deadline for a matched
+follow-up and measure role selection, verified final answers and cleanup
+under the same source and oracle. The repeat is retained under
+`target/private-rehearsal-qualification-pgd2fnmr/` with receipt SHA-256
+`5e665120e4db4ad30a84fe1df4e4d211bc5fa0b89cdb43a17afb409918d67ce4`.
+
+A follow-up input under `target/form-panel-2f7041d2/` changes only the
+runtime budget to 2,400 seconds, within the app's current 2,700-second
+preview allowance. Its SHA-256 is
+`e034106f695129750f954c4df459a5b657bb57edac7cd9d599a50c12f9c007b3`.

@@ -4,6 +4,16 @@ Consult the entries relevant to the code or workflow under review. The linked ch
 
 ## Implementation evidence
 
+- Inspectors and model rehearsals share one isolated browser admission slot
+  per Windows account. Run them in sequence. An `another_rehearsal_is_active`
+  refusal protects the active browser even when host RAM is available. Wait
+  for the owned controller to exit, keep the refusal receipt and start the
+  next case in a fresh attempt.
+
+- Firewall event 2099 describes a rule modification. Attribute its actual
+  rule, editing executable and application path before associating it with
+  an owned rehearsal or a visible permission prompt.
+
 - A popup without its own replay attachment and a dedicated worker can both
   produce refusals on the main page's session and frame. Preserve the native
   target census, broker acknowledgments and independent receiver counts.

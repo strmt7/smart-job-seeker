@@ -5,10 +5,15 @@ import tempfile
 import unittest
 import json
 import copy
+import sys
+from unittest.mock import patch
 
 TOOLS=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('form_corpus',TOOLS/'form_corpus.py')
 corpus=importlib.util.module_from_spec(spec);spec.loader.exec_module(corpus)
+
+with patch.object(sys, 'path', [str(TOOLS), *sys.path]):
+    import summarize_form_panel as panel
 
 class CorpusTests(unittest.TestCase):
     def setUp(self):
@@ -372,6 +377,67 @@ class SavedJourneyCorpusTests(unittest.TestCase):
     def score(self):
         return corpus.evaluate_saved_preview(self.bind(), self.preview, evidence_root=self.root)
 
+    def test_panel_regrades_native_proof_and_preserves_every_planned_case(self):
+        manual_input = self.write('manual-source.json', '{"route":"manual"}')
+        manual = dict(self.case, id='manual', family='document-gate', expected_fields=[],
+                      input_manifest_sha256=corpus.sha(manual_input), workflow={'sections': [[]], 'terminal': {
+                          'kind': 'manual_review', 'reason': 'page_needs_review',
+                          'document_url_sha256': self.current, 'barriers': ['Sign-in required'],
+                      }})
+        missing = dict(self.case, id='missing', family='other-journey',
+                       input_manifest_sha256='f' * 64)
+        path = self.write('panel.json', json.dumps({
+            'schema': 5, 'corpus_id': 'form-panel', 'revision': 1, 'cases': [self.case, manual, missing],
+        }))
+        complete = self.root / 'complete'
+        images = complete / 'automatic-rehearsal/screenshots'
+        images.mkdir(parents=True)
+        for view in self.views:
+            (images / view['image']).write_bytes((self.root / view['image']).read_bytes())
+        self.preview['model_admission'].update(
+            model='fictional-model', mode='private', session_closed=True,
+            runtime_version='test-runtime', reasoning_control='xhigh', requested_runner_options={},
+        )
+        binding = corpus.bind_case(path, 'complete', self.manifest, self.profile)
+        grade = corpus.evaluate_saved_preview(binding, self.preview, evidence_root=images)
+        self.assertTrue(corpus.case_passed(grade))
+        native_path = self.write('complete/automatic-rehearsal.private.json', json.dumps(self.preview))
+        base = {'source_scope': 'working-tree-build-inputs-v1', 'sources': {'source.rs': 'a' * 64},
+                'model': 'fictional-model', 'digest': 'd' * 64, 'complete': True,
+                'run': {'exit_code': 0, 'tests': {'executed_tests': 1, 'ignored_tests': 0}},
+                'native_result_sha256': corpus.sha(native_path)}
+        receipt = self.write('complete/result.private.json', json.dumps(dict(base, evaluation=grade)))
+        stopped = corpus.bind_case(path, 'manual', manual_input, self.profile)
+        incomplete = self.write('early-stop.json', json.dumps(dict(
+            base, complete=False, evaluation={'status': 'pending', 'binding': stopped},
+        )))
+
+        result = panel.summarize(path, [receipt, incomplete], 'held_out', self.root)
+        self.assertEqual(result['counts']['planned'], 3)
+        self.assertEqual(result['counts']['eligible_final_reviews'], 2)
+        self.assertEqual(result['counts']['expected_manual_reviews'], 1)
+        self.assertEqual(result['counts']['scored'], 1)
+        self.assertEqual(result['counts']['verified_final_reviews'], 1)
+        self.assertEqual(result['counts']['scored_fields']['verified_answerable'], 2)
+        self.assertEqual(result['counts']['harness_failures'], 1)
+        self.assertEqual(result['counts']['missing_receipts'], 1)
+        self.assertEqual(result['by_family']['other-journey']['missing_receipts'], 1)
+        self.write('early-stop.json', json.dumps(dict(
+            base, evaluation={'status': 'pending', 'binding': stopped},
+        )))
+        self.assertEqual(panel.summarize(path, [receipt, incomplete], 'held_out', self.root)['counts']['harness_failures'], 1)
+
+        with self.assertRaisesRegex(ValueError, 'repeats a case'):
+            panel.summarize(path, [receipt, receipt], 'held_out', self.root)
+        alternate = dict(base, digest='e' * 64, complete=False,
+                         evaluation={'status': 'pending', 'binding': stopped})
+        self.write('early-stop.json', json.dumps(alternate))
+        with self.assertRaisesRegex(ValueError, 'different source or model'):
+            panel.summarize(path, [receipt, incomplete], 'held_out', self.root)
+        (images / self.final_view['image']).write_bytes(b'changed terminal attachment')
+        with self.assertRaisesRegex(ValueError, 'Stored grade disagrees'):
+            panel.summarize(path, [receipt], 'held_out', self.root)
+
     def test_whole_journey_uses_actual_native_rows_and_file_bytes(self):
         self.assertEqual(self.score()['workflow_completion'], 'verified_declared_final_review')
         self.summary['native_rows'][0]['answer']['value'] = 'different@example.invalid'
@@ -476,6 +542,9 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.assertTrue(corpus.case_passed(result))
         self.assertFalse(result['field_gate_passed'])
         self.assertEqual(result['workflow_completion'], 'verified_declared_manual_review')
+        self.preview['rehearsal']['halted'] = False
+        self.assertFalse(corpus.case_passed(self.score()))
+        self.preview['rehearsal']['halted'] = True
         view['independent_entry']['barriers'] = ['Unrelated wall']
         self.assertFalse(corpus.case_passed(self.score()))
 

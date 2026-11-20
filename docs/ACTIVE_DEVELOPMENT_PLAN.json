@@ -128,16 +128,17 @@
         "docs/g1/EMBEDDED_REVIEW_DOCUMENT_IDENTITY_2026-11-20.md",
         "docs/g1/CONDITIONAL_REPEATED_HISTORY_2026-11-20.md",
         "docs/g1/REPEATED_ITEM_PAGES_2026-11-20.md",
-        "docs/g1/FORM_PERCEPTION_AND_SKILLS_2026-11-20.md"
+        "docs/g1/FORM_PERCEPTION_AND_SKILLS_2026-11-20.md",
+        "docs/g1/FROZEN_FORM_PANEL_2026-11-20.md"
       ],
       "execution_batch": "B",
       "steps": [
         "Extend existing case binding with independent expected answer values, stable repeated-control/section identities and final-review truth; retain model/input/runtime/permission identity and keep the answer key outside inference. Version the schema/annotations; preserve prior manifests and reports unchanged.",
         "Collect the initial varied fictional and permitted saved-real cases with private provenance; keep failures/exclusions.",
         "Freeze employer/layout-family held-out partition before tuning.",
-        "Report field, workflow, abstention, error, elapsed and resource denominators; repeat model-sensitive promotion candidates."
+        "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Freeze new families with grouped labels and nested review rows before further tuning. Score the frozen separate-item-page, conditional employment, embedded residency and account-after-contact cases through the maximum-effort local model with available host headroom. Preserve the separate-item-page 2-of-4 result and the delayed-choice stop diagnostics. Follow the form intelligence plan for the independent panel and paired skill controls.",
+      "next_action": "Extend the holdout panel across additional form families and preserve every observed stop. The repeated-item rerun verifies 2 of 4 answers and reaches the earlier-role form before the fixed 1,200-second deadline expires. Qualify that journey with a longer admitted deadline and unchanged archive and oracle. Score the remaining frozen conditional, embedded and account-after-contact cases at maximum effort. Retain the delayed-choice stop diagnostics.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -348,7 +349,8 @@
         "docs/g1/EMBEDDED_REVIEW_DOCUMENT_IDENTITY_2026-11-20.md",
         "docs/g1/CONDITIONAL_REPEATED_HISTORY_2026-11-20.md",
         "docs/g1/REPEATED_ITEM_PAGES_2026-11-20.md",
-        "docs/g1/FORM_PERCEPTION_AND_SKILLS_2026-11-20.md"
+        "docs/g1/FORM_PERCEPTION_AND_SKILLS_2026-11-20.md",
+        "docs/g1/FROZEN_FORM_PANEL_2026-11-20.md"
       ],
       "execution_batch": "C",
       "steps": [

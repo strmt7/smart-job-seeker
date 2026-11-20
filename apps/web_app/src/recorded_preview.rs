@@ -369,8 +369,7 @@ fn record_scope(
     mut rehearsal: Option<&mut Rehearsal>,
 ) -> Result<(), String> {
     use waypoint_browser::{
-        RecordedDocumentTransition, RecordedSectionOutcome, RecordedSectionStop,
-        RecordedViewDocument,
+        RecordedDocumentTransition, RecordedSectionOutcome, RecordedViewDocument,
     };
     let first_view = views.len() + 1;
     let first_entry = rehearsal.as_ref().map_or(0, |run| run.fields.len());
@@ -612,33 +611,7 @@ fn record_scope(
                 return Ok(());
             }
             Ok(RecordedSectionOutcome::Stopped(reason)) => {
-                if matches!(reason, RecordedSectionStop::FieldChanged) {
-                    for (index, _, _) in rehearsal.captures.drain(..) {
-                        rehearsal.fields[index]["status"] = json!("changed_after_entry");
-                        rehearsal.fields[index]
-                            .as_object_mut()
-                            .expect("field record")
-                            .remove("attachment");
-                    }
-                    rehearsal.halted = true;
-                }
-                if matches!(
-                    reason,
-                    RecordedSectionStop::ReplayGap
-                        | RecordedSectionStop::DocumentChanged
-                        | RecordedSectionStop::PageNeedsReview
-                        | RecordedSectionStop::RelatedPageNeedsReview
-                        | RecordedSectionStop::WorkerNeedsReview
-                        | RecordedSectionStop::TransportNeedsReview
-                        | RecordedSectionStop::NoNewSection
-                        | RecordedSectionStop::NavigationNeedsReview
-                        | RecordedSectionStop::UnsupportedControl
-                ) {
-                    rehearsal.halted = true;
-                }
-                rehearsal
-                    .sections
-                    .push(json!({"view":view,"status":"stopped","reason":reason}));
+                rehearsal.record_section_stop(view, reason);
                 return Ok(());
             }
             Err(_) => {
@@ -1345,6 +1318,38 @@ impl Rehearsal {
             public_research,
             research_notes: Vec::new(),
         }
+    }
+
+    fn record_section_stop(&mut self, view: usize, reason: waypoint_browser::RecordedSectionStop) {
+        use waypoint_browser::RecordedSectionStop::*;
+
+        if matches!(reason, FieldChanged) {
+            for (index, _, _) in self.captures.drain(..) {
+                self.fields[index]["status"] = json!("changed_after_entry");
+                self.fields[index]
+                    .as_object_mut()
+                    .expect("field record")
+                    .remove("attachment");
+            }
+        }
+        // After an unresolved required field, later frames may be inspected
+        // but cannot receive entries from this rehearsal.
+        self.halted |= matches!(
+            reason,
+            FieldChanged
+                | RequiredFieldsUnverified
+                | ReplayGap
+                | DocumentChanged
+                | PageNeedsReview
+                | RelatedPageNeedsReview
+                | WorkerNeedsReview
+                | TransportNeedsReview
+                | NoNewSection
+                | NavigationNeedsReview
+                | UnsupportedControl
+        );
+        self.sections
+            .push(json!({"view":view,"status":"stopped","reason":reason}));
     }
 
     fn stop_at_deadline(&mut self, view: usize) -> bool {
@@ -3463,6 +3468,32 @@ mod tests {
         assert_eq!(result["visual_gate"]["available"], false);
         assert_eq!(result["visual_gate"]["targets"], json!([]));
         assert_eq!(result["fields"], json!([]));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn required_field_stop_halts_entry_across_saved_scopes() {
+        use waypoint_browser::RecordedSectionStop;
+
+        let mut rehearsal = Rehearsal::new(
+            "127.0.0.1:0".parse().unwrap(),
+            None,
+            None,
+            true,
+            false,
+            None,
+            (std::time::Instant::now(), std::time::Duration::ZERO),
+        );
+        rehearsal.halted = false;
+        rehearsal.record_section_stop(1, RecordedSectionStop::NoForwardControl);
+        assert!(!rehearsal.halted);
+        rehearsal.record_section_stop(2, RecordedSectionStop::RequiredFieldsUnverified);
+        let report = rehearsal.finish(0);
+        assert_eq!(report["halted"], true);
+        assert_eq!(
+            report["sections"][1],
+            json!({"view":2,"status":"stopped","reason":"required_fields_unverified"})
+        );
     }
 
     #[cfg(windows)]
