@@ -380,19 +380,21 @@ mod tests {
     #[test]
     fn qwen_startup_checks_its_requested_context_and_actual_allocation() {
         let model = waypoint_inference::generation_profile::DEFAULT_MODEL;
-        let mut state = json!({"models":[{"name":model,"size":14*GIB,"size_vram":8*GIB,"context_length":16384}]});
+        let context = waypoint_inference::generation_profile::GenerationProfile::for_model(model)
+            .context_tokens();
+        let mut state = json!({"models":[{"name":model,"size":14*GIB,"size_vram":8*GIB,"context_length":context}]});
         assert_eq!(
             existing_model(&state, model).unwrap().unwrap()["context_length"],
-            16384
+            context
         );
         assert_eq!(
             verify_started_model(&state, model).unwrap()["reported_cpu_bytes"],
             6 * GIB
         );
-        state["models"][0]["context_length"] = json!(4096);
+        state["models"][0]["context_length"] = json!(16_384);
         assert!(existing_model(&state, model).is_err());
         assert!(verify_started_model(&state, model).is_err());
-        state["models"][0]["context_length"] = json!(16384);
+        state["models"][0]["context_length"] = json!(context);
         state["models"][0]["size_vram"] = json!(8 * GIB - 1);
         assert!(verify_started_model(&state, model).is_err());
     }

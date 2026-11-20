@@ -828,12 +828,7 @@ fn fit_listing_excerpt(full: &str) -> (String, usize) {
     )
 }
 
-fn fit_listing_digest(
-    ws: &Workspace,
-    job_id: &JobIdentityId,
-    facts: &[String],
-    instructions: &str,
-) -> Result<(Vec<String>, String, String), String> {
+fn full_job_listing(ws: &Workspace, job_id: &JobIdentityId) -> Result<String, String> {
     let job = ws
         .job(job_id)
         .map_err(|e| e.to_string())?
@@ -843,10 +838,19 @@ fn fit_listing_digest(
         .map_err(|e| e.to_string())?
         .unwrap_or_default();
     let remote = fit_remote_status_text(ws.job_remote_status(job_id).map_err(|e| e.to_string())?);
-    let full_listing = format!(
+    Ok(format!(
         "Title: {}\nEmployer: {}\nLocation: {}\nRemote status: {}\nDescription: {}",
         job.title, job.employer, job.location, remote, description
-    );
+    ))
+}
+
+fn fit_listing_digest(
+    ws: &Workspace,
+    job_id: &JobIdentityId,
+    facts: &[String],
+    instructions: &str,
+) -> Result<(Vec<String>, String, String), String> {
+    let full_listing = full_job_listing(ws, job_id)?;
     let (listing, _) = fit_listing_excerpt(&full_listing);
     let selected = select_fit_facts(facts, &listing);
     let digest = Sha256Digest::of(
@@ -1873,7 +1877,7 @@ fn template_plan_inputs(
         .document_content(document_id)
         .map_err(|e| e.to_string())?
         .ok_or("Document not found")?;
-    let (_, _, listing, _) = fit_inputs(ws, job_id)?;
+    let listing = full_job_listing(ws, job_id)?;
     let profile: Value = ws
         .candidate_profile()
         .map_err(|e| e.to_string())?
@@ -12200,6 +12204,28 @@ mod tests {
         )
         .is_ok());
     }
+    #[test]
+    fn template_planner_receives_listing_text_omitted_from_job_fit_sample() {
+        let mut ws = Workspace::in_memory().unwrap();
+        let marker = "Required: cryogenic photon calibration.";
+        let description = format!("{} {marker} {}", "a".repeat(2500), "b".repeat(14_000));
+        let added = manual_job::add(&mut ws, &json!({"url":"https://example.org/long-role","title":"Engineer","employer":"Example","description":description}), 1).unwrap();
+        let job = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
+        ws.add_document(
+            "template",
+            "fixture.docx",
+            &template_plan::fictional_docx(),
+            1,
+        )
+        .unwrap();
+        let (_, _, sampled, _) = fit_inputs(&ws, &job).unwrap();
+        assert!(!sampled.contains(marker));
+        let plan = template_plan_inputs(&ws, "template", &job).unwrap();
+        assert!(plan.listing.ends_with(&description));
+        assert!(plan.listing.contains(marker));
+        assert!(!plan.listing.contains(FIT_LISTING_GAP));
+    }
+
     #[test]
     fn queued_template_suggestion_requires_its_original_context() {
         let mut ws = Workspace::in_memory().unwrap();

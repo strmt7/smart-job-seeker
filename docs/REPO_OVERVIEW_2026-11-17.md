@@ -196,11 +196,12 @@ host reserve. Its reported CPU allocation was about 8.7 GiB, above the current
 application profile's six-GiB ceiling. Capacity, physical residency, cache
 precision, full-window accuracy and product lifecycle are separate questions.
 
-The adapter ceiling now permits 256k; the currently integrated rehearsal profile
-uses 16k. Raising one constant would leave cache settings, memory admission,
-shared daemons and caller budgets inconsistent. Integrate these through one
-owned runtime profile before calling 256k a product default. Preserve the native
-OOM peak-accounting and initial teardown discrepancy as unresolved observations.
+The adapter ceiling permits 256k. This overview's 16k baseline now has a
+32,768-token managed successor with a verified long text and image request
+and a guarded form-mapping run. A 256k product preset still needs consistent
+cache, memory admission and caller budgets across the supported ownership
+paths. The native allocation-failure accounting and initial teardown
+discrepancy remain unresolved. [32k qualification](g1/QWEN_32K_AND_FORM_SCHEMA_2026-11-20.md)
 
 ## Quality and hosted state
 

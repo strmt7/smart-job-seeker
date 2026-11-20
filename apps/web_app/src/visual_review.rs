@@ -2345,9 +2345,14 @@ fn generate_vision_with_format_guarded(
     }
     let profile = waypoint_inference::generation_profile::GenerationProfile::for_model(model);
     profile.validate_details(&details)?;
+    // Existing shared runtimes can use the already qualified 16k context.
+    // The owned runner separately requires its exact configured allocation.
+    const QWEN_VISION_MIN_CONTEXT: u32 = 16_384;
     let qwen = profile == waypoint_inference::generation_profile::GenerationProfile::Qwen38;
-    if qwen && context < profile.context_tokens() {
-        return Err(format!("The default Qwen profile needs at least {} context tokens; restart it through Settings",profile.context_tokens()));
+    if qwen && context < QWEN_VISION_MIN_CONTEXT {
+        return Err(format!(
+            "Qwen vision needs at least {QWEN_VISION_MIN_CONTEXT} context tokens; the resident model reports {context}"
+        ));
     }
     let (schema, literal) = match format {
         VisionFormat::Transcription(schema) => (Some(schema), false),
@@ -4545,6 +4550,7 @@ mod tests {
             GenerationProfile, OwnedRunnerOptions, DEFAULT_MODEL,
         };
         let runner = OwnedRunnerOptions::for_profile(GenerationProfile::Qwen38);
+        let owned_context = GenerationProfile::Qwen38.context_tokens();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let server = std::thread::spawn(move || {
@@ -4588,14 +4594,15 @@ mod tests {
                 reader.read_exact(&mut bytes).unwrap();
                 let response = if path == "/api/ps" {
                     assert!(bytes.is_empty());
-                    json!({"models":[{"name":DEFAULT_MODEL,"size":1000,"size_vram":1000,"context_length":16384}]})
+                    json!({"models":[{"name":DEFAULT_MODEL,"size":1000,"size_vram":1000,"context_length":owned_context}]})
                 } else if path == "/api/show" {
                     json!({"renderer":"qwen3.8","parser":"qwen3.5","capabilities":["vision","thinking","tools"],"thinking":{"values":[false,"low","medium","xhigh"]}})
                 } else {
                     let body: Value = serde_json::from_slice(&bytes).unwrap();
                     assert_eq!(body["images"][0], "fictional-image");
                     assert_eq!(body["model"], DEFAULT_MODEL);
-                    assert_eq!(body["options"]["num_ctx"], 16384);
+                    let expected_context = if step == 1 { 16_384 } else { owned_context };
+                    assert_eq!(body["options"]["num_ctx"], expected_context);
                     assert_eq!(body["truncate"], false);
                     assert_eq!(body["shift"], false);
                     assert_eq!(body["format"]["additionalProperties"], false);

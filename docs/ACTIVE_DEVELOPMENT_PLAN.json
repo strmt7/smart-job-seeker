@@ -54,9 +54,10 @@
         "docs/g1/CHECKED_HISTORY_REHEARSAL_2026-11-14.md",
         "docs/g1/REVIEWED_QUALIFICATION_ANSWERS_2026-11-14.md",
         "docs/g1/LITERAL_FIELD_READBACK_2026-11-18.md",
-        "docs/g1/CONTEXT_INTEGRITY_2026-11-20.md"
+        "docs/g1/CONTEXT_INTEGRITY_2026-11-20.md",
+        "docs/g1/QWEN_32K_AND_FORM_SCHEMA_2026-11-20.md"
       ],
-      "next_action": "Qualify deferred contact mapping and literal visual readback on additional held-out layouts. Keep Qwen as the baseline while testing native context refusal, checked evidence packing, cancellation and host headroom. Larger context and model comparisons follow the mechanism checks and need matched long-input outcomes.",
+      "next_action": "Keep the current Qwen and its qualified 32,768-token managed preset. Verify full-journey outcomes at matched deadlines, starting with the embedded and conditional archives. Qualify long-document selection, native overflow refusal, cancellation and host headroom on the same workload before testing larger windows or new model weights.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -130,7 +131,8 @@
         "docs/g1/CONDITIONAL_REPEATED_HISTORY_2026-11-20.md",
         "docs/g1/REPEATED_ITEM_PAGES_2026-11-20.md",
         "docs/g1/FORM_PERCEPTION_AND_SKILLS_2026-11-20.md",
-        "docs/g1/FROZEN_FORM_PANEL_2026-11-20.md"
+        "docs/g1/FROZEN_FORM_PANEL_2026-11-20.md",
+        "docs/g1/QWEN_32K_AND_FORM_SCHEMA_2026-11-20.md"
       ],
       "execution_batch": "B",
       "steps": [
@@ -139,7 +141,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Extend the holdout panel across additional form families and preserve every observed stop. The repeated-item archive reached verified final review with four answers, and the account-after-contact replay passed its declared manual handoff after the Continue transition fix. Score the remaining conditional and embedded cases at maximum effort. Retain earlier role, deadline, navigation and delayed-choice failures.",
+      "next_action": "Retry the frozen embedded case with the same archive, oracle and 2,400-second inner deadline in both context profiles. The 16,384-token baseline verified three of five answers and timed out during the country detail check at its 1,200-second inner deadline. Score the remaining conditional case at maximum effort. Retain all baseline, role, navigation and delayed-choice failures.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -482,7 +484,8 @@
       "evidence": [
         "docs/g1/WORKFLOW_LIMITS_2026-11-18.md",
         "docs/g1/SELECTED_CANDIDATE_PDFS_2026-11-14.md",
-        "docs/g1/NATIVE_FILE_LABEL_DETAILS_2026-11-14.md"
+        "docs/g1/NATIVE_FILE_LABEL_DETAILS_2026-11-14.md",
+        "docs/g1/QWEN_32K_AND_FORM_SCHEMA_2026-11-20.md"
       ],
       "execution_batch": "D",
       "steps": [
@@ -491,7 +494,7 @@
         "Convert every final attachment to PDF; independently check extracted text/order and render every page.",
         "Repair within the documented budget or require review; bind exact exported attachment hashes and provenance."
       ],
-      "next_action": "Wire context-sized passage planning through a durable per-job draft, PDF conversion and independent visual/text acceptance. Qualify actual long, formatted, scanned and multilingual templates with frozen relevance and fidelity truth.",
+      "next_action": "Carry exact ad evidence from the now-complete template-planning input through rewriting, the durable per-job draft and its final PDF. Qualify actual long, formatted, scanned and multilingual templates with frozen relevance, text and visual fidelity truth.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {
@@ -583,7 +586,8 @@
         "Promote only measured improvements without critical regressions"
       ],
       "evidence": [
-        "docs/g1/FORM_PERCEPTION_AND_SKILLS_2026-11-20.md"
+        "docs/g1/FORM_PERCEPTION_AND_SKILLS_2026-11-20.md",
+        "docs/g1/QWEN_32K_AND_FORM_SCHEMA_2026-11-20.md"
       ],
       "execution_batch": "E",
       "steps": [

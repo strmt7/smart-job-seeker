@@ -129,7 +129,7 @@ impl GenerationProfile {
     pub fn context_tokens(self) -> u32 {
         match self {
             Self::Generic => 4096,
-            Self::Qwen38 => 16384,
+            Self::Qwen38 => 32_768,
         }
     }
 
@@ -209,7 +209,7 @@ mod tests {
         let qwen = GenerationProfile::Qwen38;
         assert_eq!(qwen.generation_budget(128, true), 8192);
         assert_eq!(qwen.generation_budget(128, false), 128);
-        assert_eq!(qwen.context_tokens(), 16384);
+        assert_eq!(qwen.context_tokens(), 32_768);
         assert_eq!(qwen.max_cpu_offload_bytes(), 6 * 1024u64.pow(3));
         assert_eq!(
             GenerationProfile::Generic.max_cpu_offload_bytes(),

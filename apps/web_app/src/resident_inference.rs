@@ -67,6 +67,22 @@ where
     fn advice_token_budget(&self) -> u32 {
         self.inner.advice_token_budget()
     }
+    fn set_context_tags(&mut self, tags: &[&str]) {
+        self.inner.set_context_tags(tags);
+    }
+
+    fn set_request_guard(
+        &mut self,
+        guard: std::sync::Arc<dyn Fn() -> Result<(), String> + Send + Sync>,
+    ) {
+        #[cfg(windows)]
+        let guard = std::sync::Arc::new(move || {
+            crate::check_inference_memory()?;
+            guard()
+        });
+        self.inner.set_request_guard(guard);
+    }
+
     fn probe(&mut self) -> Result<CapabilityReport, InferenceError> {
         self.check()?;
         let result = self.inner.probe()?;
@@ -84,6 +100,21 @@ where
         self.check()?;
         Ok(result)
     }
+    fn generate_structured_with_schema(
+        &mut self,
+        task: &str,
+        prompt: &str,
+        max: u32,
+        schema: &serde_json::Value,
+    ) -> Result<(serde_json::Value, UsageReport), InferenceError> {
+        self.check()?;
+        let result = self
+            .inner
+            .generate_structured_with_schema(task, prompt, max, schema)?;
+        self.check()?;
+        Ok(result)
+    }
+
     fn cancel(&mut self) -> Result<(), InferenceError> {
         self.inner.cancel()
     }
