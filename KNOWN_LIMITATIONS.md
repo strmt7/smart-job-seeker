@@ -376,8 +376,12 @@ retained field descriptors and ambiguous transitions still need review.
 
 Saved single-choice dropdowns can refresh their options on the same native
 control while it is unfilled. A changed selection or replaced dropdown stops
-for review. Provider-driven option loading still needs broader qualification.
-[Dependent dropdown refresh](docs/g1/DEPENDENT_DROPDOWN_REFRESH_2026-11-20.md).
+for review. [Dependent dropdown refresh](docs/g1/DEPENDENT_DROPDOWN_REFRESH_2026-11-20.md).
+
+Saved forms can wait on an explicit loading marker before reading options
+from an archived response. Forms with implicit loading signals or live
+provider dependencies still need broader qualification.
+[Archived dropdown loading](docs/g1/ARCHIVED_DROPDOWN_LOADING_2026-11-20.md).
 
 Last updated: 2026-09-25. Honesty rules from AGENTS.md apply: absence from this list is not a claim of absence of problems.
 

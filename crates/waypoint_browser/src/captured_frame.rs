@@ -494,6 +494,13 @@ pub(super) struct RecordedDocument {
     pub(super) owner_scope: Option<String>,
 }
 
+#[cfg(windows)]
+#[derive(Clone, Copy)]
+struct RecordedTransportObservation {
+    unreplayed: u64,
+    blocked_requests: u64,
+}
+
 impl RecordedFieldCapture {
     /// Release pixels after archiving and visual review. Native readback
     /// verification continues to use the retained command and binding.
@@ -1322,20 +1329,58 @@ impl CdpDriver {
     #[cfg(windows)]
     fn verify_recorded_transport_activity(
         &mut self,
-        before: Option<u64>,
-    ) -> Result<u64, DriverError> {
+        before: Option<RecordedTransportObservation>,
+    ) -> Result<RecordedTransportObservation, DriverError> {
         let report = self.rehearsal_replay_report()?;
-        report["unreplayed_transports"]
+        let unreplayed = report["unreplayed_transports"]
             .as_u64()
             .filter(|count| {
                 Self::replay_transport_observation_is_clear(&report)
-                    && before.is_none_or(|prior| prior == *count)
+                    && before.is_none_or(|prior| prior.unreplayed == *count)
             })
             .ok_or_else(|| {
                 DriverError(
                     "Connection activity on the saved form needs review before continuing".into(),
                 )
-            })
+            })?;
+        let blocked_requests = report["blocked"].as_u64().ok_or_else(review)?;
+        Ok(RecordedTransportObservation {
+            unreplayed,
+            blocked_requests,
+        })
+    }
+
+    #[cfg(windows)]
+    fn wait_recorded_choice_ready(
+        &mut self,
+        backend: u64,
+        document: &RecordedDocument,
+        network_before: u64,
+        transport_before: RecordedTransportObservation,
+    ) -> Result<(), DriverError> {
+        let deadline = Instant::now() + self.load_wait;
+        loop {
+            self.stop_if_non_read_request_observed(network_before)?;
+            let observed = self.verify_recorded_transport_activity(Some(transport_before))?;
+            if observed.blocked_requests != transport_before.blocked_requests {
+                return Err(DriverError("A request made by the saved choice had no approved archived response; review the form".into()));
+            }
+            if self.recorded_document()? != *document {
+                return Err(DriverError(
+                    "The saved document changed while the choice was loading".into(),
+                ));
+            }
+            if !self.recorded_choice_loading(backend)? {
+                return Ok(());
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(DriverError("The saved form is still loading after the browser's load deadline; review the dependent fields".into()));
+            }
+            self.cdp
+                .pump_checked(remaining.min(Duration::from_millis(250)))
+                .map_err(derr)?;
+        }
     }
 
     fn rehearse_recorded_field_inner(
@@ -1535,6 +1580,13 @@ impl CdpDriver {
                     |radio| radio.selected,
                 );
                 if !selected {
+                    #[cfg(windows)]
+                    if progressive && self.recorded_choice_loading(backend.ok_or_else(review)?)? {
+                        return Err(DriverError(
+                            "The saved form is still loading before choice entry; inspect it again"
+                                .into(),
+                        ));
+                    }
                     if let Some(radio) = custom_radio {
                         self.click_node_guarded(
                             radio.option_node,
@@ -1547,6 +1599,15 @@ impl CdpDriver {
                     } else {
                         self.ensure_choice_replaceable(&command)?;
                         self.execute(&command)?;
+                    }
+                    #[cfg(windows)]
+                    if progressive {
+                        self.wait_recorded_choice_ready(
+                            backend.ok_or_else(review)?,
+                            &document,
+                            network_before,
+                            transport_before,
+                        )?;
                     }
                     choice_state = before_choice;
                 }

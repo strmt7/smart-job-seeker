@@ -9,6 +9,44 @@ pub(super) struct RecordedChoiceState<'a> {
 }
 
 impl CdpDriver {
+    #[cfg(windows)]
+    pub(super) fn recorded_choice_loading(&mut self, backend: u64) -> Result<bool, DriverError> {
+        let resolved = self
+            .cdp
+            .call("DOM.resolveNode", json!({"backendNodeId":backend}))
+            .map_err(derr)?;
+        let object = resolved
+            .pointer("/object/objectId")
+            .and_then(Value::as_str)
+            .ok_or_else(|| {
+                DriverError("The saved control disappeared while checking loading state".into())
+            })?;
+        let observed = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":r#"function() {
+            if (!this.isConnected) return null;
+            const busy = '[aria-busy="true" i]';
+            if (this.closest(busy)) return true;
+            const root = this.form || this.closest('form,[role="form" i],main,[role="main" i]') || this.getRootNode();
+            const controls = 'input:not([type="hidden" i]),select,textarea,[role="combobox" i],[role="listbox" i],[role="radiogroup" i],[contenteditable]';
+            for (const element of root.querySelectorAll(busy)) {
+                if (element.closest('[hidden],[aria-hidden="true" i]')) continue;
+                if (element.matches(controls) || element.querySelector(controls)) return true;
+            }
+            return false;
+        }"#,"returnByValue":true}));
+        let released = self
+            .cdp
+            .call("Runtime.releaseObject", json!({"objectId":object}));
+        let observed = observed.map_err(derr)?;
+        released.map_err(derr)?;
+        observed
+            .pointer("/result/value")
+            .and_then(Value::as_bool)
+            .filter(|_| observed.get("exceptionDetails").is_none())
+            .ok_or_else(|| {
+                DriverError("The saved form's loading state could not be verified".into())
+            })
+    }
+
     pub(super) fn recorded_field_backend(&mut self, selector: &str) -> Result<u64, DriverError> {
         let node = self
             .node_id(selector)?

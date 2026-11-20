@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en-US">
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Fictional archived application</title>
+<style>
+  body { font: 18px Arial, sans-serif; margin: 26px; color: #17263c; background: #edf3fa; }
+  form { max-width: 640px; margin: 0 auto; padding: 26px; background: #fff; border: 1px solid #cdd7e5; }
+  h1 { margin: 0 0 18px; }
+  label { display: block; padding: 0; margin: 14px 0 5px; font-weight: 600; }
+  input, select, button { font: inherit; padding: 8px; }
+  input, select { width: min(100%, 310px); box-sizing: border-box; }
+  fieldset, button { margin-top: 18px; }
+  dt { font-weight: 600; }
+  dd { margin: 4px 0 12px; }
+</style>
+<form aria-label="Fictional application">
+  <h1>Applicant location</h1>
+  <label for="country">Country of residence</label>
+  <select id="country" required>
+    <option value="">Select a country</option>
+    <option value="CA">Canada</option>
+    <option value="DE">Germany</option>
+  </select>
+  <div id="city-region">
+    <label for="city">City</label>
+    <select id="city" required>
+      <option value="">Select a city</option>
+      <option value="harbor">Harbor City</option>
+    </select>
+    <p id="city-status" role="status" hidden></p>
+  </div>
+  <label for="portfolio">Professional portfolio URL</label>
+  <input type="url" id="portfolio">
+  <button id="next" type="button">Continue to employment history</button>
+</form>
+<script>
+  const form = document.querySelector('form');
+  const country = document.querySelector('#country');
+  const city = document.querySelector('#city');
+  const region = document.querySelector('#city-region');
+  const status = document.querySelector('#city-status');
+  country.addEventListener('change', async () => {
+    region.setAttribute('aria-busy', 'true');
+    status.hidden = false;
+    status.textContent = 'Loading cities';
+    const url = new URL('/catalog/cities', location.href);
+    url.searchParams.set('country', country.value);
+    try {
+      const response = await fetch(url, { credentials: 'omit' });
+      if (!response.ok) throw new Error('List unavailable');
+      const choices = await response.json();
+      if (new URLSearchParams(location.search).has('hold')) return;
+      await new Promise(resolve => setTimeout(resolve, 2800));
+      city.replaceChildren(new Option('Select a city', ''), ...choices.map(([label, value]) => new Option(label, value)));
+      status.hidden = true;
+      region.removeAttribute('aria-busy');
+    } catch {
+      status.textContent = 'The city list could not load';
+    }
+  });
+  document.querySelector('#next').addEventListener('click', () => {
+    if (!country.value || !city.value || region.hasAttribute('aria-busy')) return;
+    const residence = country.selectedOptions[0].label;
+    const locality = city.selectedOptions[0].label;
+    form.innerHTML = `<h1>Employment history</h1>
+      <fieldset><legend>Current employment</legend>
+        <label for="current">Starting month and year</label>
+        <input id="current" type="month" required>
+      </fieldset>
+      <fieldset><legend>Most recent completed employment</legend>
+        <label for="previous">Starting month and year</label>
+        <input id="previous" type="month" required>
+      </fieldset>
+      <button id="preview" type="button">Read the application preview</button>`;
+    document.querySelector('#preview').addEventListener('click', () => {
+      const format = new Intl.DateTimeFormat('en-US', {month: 'long', year: 'numeric', timeZone: 'UTC'});
+      const dates = ['current','previous'].map(id => document.getElementById(id).valueAsDate);
+      if (dates.some(date => !date)) return;
+      form.innerHTML = `<h1>Review your application</h1>
+        <dl><dt>Country of residence</dt><dd id="review-country"></dd><dt>City</dt><dd id="review-city"></dd></dl>
+        <section><h2>Current employment</h2><dl><dt>Starting month and year</dt><dd id="review-current"></dd></dl></section>
+        <section><h2>Most recent completed employment</h2><dl><dt>Starting month and year</dt><dd id="review-previous"></dd></dl></section>`;
+      document.querySelector('#review-country').textContent = residence;
+      document.querySelector('#review-city').textContent = locality;
+      document.querySelector('#review-current').textContent = format.format(dates[0]);
+      document.querySelector('#review-previous').textContent = format.format(dates[1]);
+    });
+  });
+</script>
+</html>

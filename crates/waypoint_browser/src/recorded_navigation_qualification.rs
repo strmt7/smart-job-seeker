@@ -1,5 +1,6 @@
 //! Native transport and control-identity evidence using fictional saved pages.
 use super::*;
+use std::path::Path;
 
 struct Reviewer {
     label: &'static str,
@@ -68,30 +69,171 @@ fn planned_navigation_replans_on_dependent_city_options() {
     );
 }
 
+const ARCHIVED_CITY_FORM: &str =
+    include_str!("../tests/fixtures/form-archived-dependent-city.html");
+const ARCHIVED_CITY_URL: &str = "https://fictional.invalid/archived-dependent-city";
+const ARCHIVED_CITY_ENDPOINT: &str = "https://fictional.invalid/catalog/cities?country=CA";
+const ARCHIVED_CITY_JSON: &str = r#"[["Example City","example"],["Sample City","sample"]]"#;
+
+fn archived_city_response_count(driver: &mut CdpDriver) -> Result<u64, DriverError> {
+    let encoded = serde_json::to_string(ARCHIVED_CITY_ENDPOINT).unwrap();
+    let expression = format!("performance.getEntriesByName({encoded}, 'resource').filter(entry => entry.initiatorType === 'fetch' && entry.responseStatus === 200).length");
+    let observed = driver
+        .cdp
+        .call(
+            "Runtime.evaluate",
+            json!({"expression":expression,"returnByValue":true}),
+        )
+        .map_err(derr)?;
+    observed
+        .pointer("/result/value")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| {
+            DriverError("The fixture's native catalog request receipt is unavailable".into())
+        })
+}
+
+#[test]
+#[ignore = "explicit contained engine; wait for an archived dependent choice and verify final review"]
+fn planned_navigation_replans_after_an_archived_city_list_loads() {
+    qualify_conditional_career(
+        ARCHIVED_CITY_URL,
+        ARCHIVED_CITY_FORM,
+        ConditionalCareerChange::ArchivedOptions,
+    );
+}
+
+#[test]
+#[ignore = "explicit contained engine; archived choice loading must stop for missing responses and timeouts"]
+fn archived_choice_loading_refuses_missing_response_and_unfinished_update() {
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    let mut reports = Vec::new();
+    for (name, url, serve_response, expected_error) in [
+        (
+            "missing",
+            ARCHIVED_CITY_URL,
+            false,
+            "no approved archived response",
+        ),
+        (
+            "pending",
+            "https://fictional.invalid/archived-dependent-city?hold=1",
+            true,
+            "still loading after the browser's load deadline",
+        ),
+    ] {
+        let mut driver = launch_conditional_archive(
+            config.clone(),
+            &python,
+            &folder.join(name),
+            url,
+            ARCHIVED_CITY_FORM,
+            serve_response,
+        );
+        let result = (|| -> Result<Value, DriverError> {
+            let before = driver.open(url)?;
+            let replay_before = driver.rehearsal_replay_report()?;
+            // The pending fixture leaves its marker set even after receiving the body.
+            driver.load_wait = Duration::from_secs(1);
+            let mut reviewed = false;
+            let entry = driver.rehearse_recorded_field_progressive(
+                &before,
+                "#country",
+                "Canada",
+                &[],
+                |_| {
+                    reviewed = true;
+                    Ok(())
+                },
+            );
+            let Err(error) = entry else {
+                return Err(DriverError(
+                    "A choice received continuation proof while still loading".into(),
+                ));
+            };
+            let replay_after = driver.rehearsal_replay_report()?;
+            let selected = driver
+                .verify_choice(&BrowserCommand::SelectOption {
+                    selector: "#country".into(),
+                    label: "Canada".into(),
+                })
+                .is_ok();
+            if !reviewed || !selected || !error.0.contains(expected_error) {
+                return Err(DriverError(format!(
+                    "The expected archived choice review was not observed: {error}"
+                )));
+            }
+            let new_blocked = replay_after["blocked"]
+                .as_u64()
+                .zip(replay_before["blocked"].as_u64())
+                .and_then(|(after, before)| after.checked_sub(before));
+            let new_served = replay_after["served"]
+                .as_u64()
+                .zip(replay_before["served"].as_u64())
+                .and_then(|(after, before)| after.checked_sub(before));
+            let catalog_responses = archived_city_response_count(&mut driver)?;
+            if new_blocked != Some(u64::from(!serve_response))
+                || catalog_responses != u64::from(serve_response)
+                || replay_after["cached_non_read_replies"] != 0
+                || replay_after["external_delivery"] != "not_performed_by_replay"
+            {
+                return Err(DriverError(
+                    "The archived response accounting differed from the fixture".into(),
+                ));
+            }
+            Ok(
+                json!({"reason":error.to_string(),"blocked_requests":new_blocked,"served_responses":new_served,"catalog_responses":catalog_responses}),
+            )
+        })();
+        let closed = driver.execute(&BrowserCommand::Close).is_ok();
+        reports.push(
+            json!({"case":name,"result":result.map_err(|error|error.to_string()),"closed":closed}),
+        );
+    }
+    crate::rehearsal_capture::write_new(
+        &folder,
+        "archived-loading-cases.private.json",
+        &serde_json::to_vec_pretty(&reports).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(reports.len(), 2);
+    assert!(reports
+        .iter()
+        .all(|report| report["closed"] == true && report["result"].get("Ok").is_some()));
+}
+
 #[derive(Clone, Copy)]
 enum ConditionalCareerChange {
     Added,
     ReplacedOptional,
     RefreshedOptions,
+    ArchivedOptions,
 }
 
-fn qualify_conditional_career(url: &str, html: &str, change: ConditionalCareerChange) {
-    let (mut config, folder, python) =
-        crate::capture_session::qualification::qualification_config();
-    let wire = format!(
-        "HTTP/1.1 200 Fictional\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n{html}",
-        html.len()
-    );
-    let mut builder =
-        crate::rehearsal_capture::SnapshotBuilder::start(&folder.join("conditional-career"), url)
-            .unwrap();
-    builder
-        .add(
-            url,
+fn launch_conditional_archive(
+    mut config: rehearsal::RehearsalConfig,
+    python: &Path,
+    root: &Path,
+    url: &str,
+    html: &str,
+    archived_response: bool,
+) -> CdpDriver {
+    let mut builder = crate::rehearsal_capture::SnapshotBuilder::start(root, url).unwrap();
+    let mut add = |source: &str, content_type: &str, body: &str| {
+        let wire = format!("HTTP/1.1 200 Fictional\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+        let response =
             waypoint_net::read_asset_response(&mut std::io::Cursor::new(wire), "GET", 1024 * 1024)
-                .unwrap(),
-        )
-        .unwrap();
+                .unwrap();
+        builder.add(source, response).unwrap();
+    };
+    add(url, "text/html; charset=utf-8", html);
+    if archived_response {
+        add(
+            ARCHIVED_CITY_ENDPOINT,
+            "application/json",
+            ARCHIVED_CITY_JSON,
+        );
+    }
     let snapshot = builder.finish().unwrap();
     config.schema = 2;
     config.content_root = snapshot.root;
@@ -99,8 +241,22 @@ fn qualify_conditional_career(url: &str, html: &str, change: ConditionalCareerCh
     config.entry = snapshot.entry;
     config.replay_manifest = Some(snapshot.manifest);
     config.seconds = config.seconds.max(120);
-    let (mut driver, ready) = CdpDriver::launch_rehearsal(&python, config).unwrap();
+    let (driver, ready) = CdpDriver::launch_rehearsal(python, config).unwrap();
     assert!(ready.appcontainer && ready.capabilities == 0);
+    driver
+}
+
+fn qualify_conditional_career(url: &str, html: &str, change: ConditionalCareerChange) {
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    let archives_options = matches!(change, ConditionalCareerChange::ArchivedOptions);
+    let mut driver = launch_conditional_archive(
+        config,
+        &python,
+        &folder.join("conditional-career"),
+        url,
+        html,
+        archives_options,
+    );
     let mut observed = json!({});
     let result = (|| -> Result<(), DriverError> {
         let before = driver.open(url)?;
@@ -133,12 +289,18 @@ fn qualify_conditional_career(url: &str, html: &str, change: ConditionalCareerCh
                 assert!(driver.native_text_snapshot("#routing")?.value.is_empty());
                 None
             }
-            ConditionalCareerChange::RefreshedOptions => {
+            ConditionalCareerChange::RefreshedOptions
+            | ConditionalCareerChange::ArchivedOptions => {
                 assert!(before.schema.fields.iter().any(|field| field.selector == "#city" && field.required
                     && matches!(&field.field_type, FormFieldType::Select { options }
                         if options.iter().any(|label| label == "Harbor City") && !options.iter().any(|label| label == "Example City"))));
                 Some(driver.recorded_field_backend("#city")?)
             }
+        };
+        let served_before = if archives_options {
+            driver.rehearsal_replay_report()?["served"].as_u64()
+        } else {
+            None
         };
         let country = driver.rehearse_recorded_field_progressive(
             &before,
@@ -150,6 +312,21 @@ fn qualify_conditional_career(url: &str, html: &str, change: ConditionalCareerCh
         let current = country
             .continuation()
             .ok_or_else(|| DriverError("No fresh conditional schema".into()))?;
+        if archives_options {
+            let served_before = served_before
+                .ok_or_else(|| DriverError("No replay response count before the choice".into()))?;
+            let replay = driver.rehearsal_replay_report()?;
+            let served_after = replay["served"].as_u64();
+            let catalog_responses = archived_city_response_count(&mut driver)?;
+            observed["archived_choice_responses"] = json!(catalog_responses);
+            observed["served_before_choice"] = json!(served_before);
+            observed["served_after_choice"] = json!(served_after);
+            if catalog_responses != 1 || served_after.is_none_or(|served| served <= served_before) {
+                return Err(DriverError(
+                    "The replay did not produce the fixture's expected catalog response".into(),
+                ));
+            }
+        }
         assert_eq!(
             current.schema.fields.len(),
             before.schema.fields.len()
@@ -158,7 +335,8 @@ fn qualify_conditional_career(url: &str, html: &str, change: ConditionalCareerCh
         let retired_answer = match change {
             ConditionalCareerChange::Added => None,
             ConditionalCareerChange::ReplacedOptional => Some(("#routing", "Discarded route")),
-            ConditionalCareerChange::RefreshedOptions => Some(("#city", "Harbor City")),
+            ConditionalCareerChange::RefreshedOptions
+            | ConditionalCareerChange::ArchivedOptions => Some(("#city", "Harbor City")),
         };
         if let Some((selector, answer)) = retired_answer {
             for inspection in [&before, current] {

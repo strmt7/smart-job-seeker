@@ -322,7 +322,8 @@
         "docs/g1/LABELLED_ATTACHMENT_REVIEWS_2026-11-20.md",
         "docs/g1/CONDITIONAL_CUSTOM_RADIO_JOURNEY_2026-11-20.md",
         "docs/g1/CONDITIONAL_FIELD_REPLACEMENT_2026-11-20.md",
-        "docs/g1/DEPENDENT_DROPDOWN_REFRESH_2026-11-20.md"
+        "docs/g1/DEPENDENT_DROPDOWN_REFRESH_2026-11-20.md",
+        "docs/g1/ARCHIVED_DROPDOWN_LOADING_2026-11-20.md"
       ],
       "execution_batch": "C",
       "steps": [
@@ -352,6 +353,7 @@
         "The same fictional archive that sent a custom radio group to manual review now passes native entry and owned Qwen vision. It replans once after a conditional field appears, verifies both repeated employment questions, leaves an unknown optional URL blank, and matches four final answers with fresh native validation. None of its image calls was truncated.",
         "A frozen address workflow now replans when a native choice replaces an empty optional text control with a required city field at an unchanged field count. The old plan is refused and the browser and Qwen verify all four values through final review. Retired required or populated controls and changed retained descriptors receive no continuation proof.",
         "A frozen country-and-city workflow now replaces an empty dropdown's options at the same selector and native identity and invalidates the old plan. The expanded native matrix refused prior selections, automatic new selections and substituted dropdown nodes. Qwen and the browser matched all four answers through final review after focused prompt and wide label crop repairs.",
+        "The matched archived workflow now waits for a marked dependent field to apply a saved JSON response before replanning. Qwen and the browser verified all four answers through final review. A missing response and a pending update beyond the browser deadline stopped and closed without delivery.",
         "An inline document inside a separately leased renderer now binds the external parent, navigation response and composed native geometry. A frozen nested fixture advances past its initial inspection barrier. Qwen 3.8 verified both entries and both final summary rows with no replay delivery. Document-replacing transitions and representative embedded coverage remain open.",
         "Native target bounds focus the original detail pixels without passing labels, expected control types or values to the visual model. On the same frozen history input, Qwen 3.8 verified 4/4 entries and 4/4 final review answers with fresh native validation. The earlier 3/4 stop remains in the evidence. Two month reads required over 1,600 output tokens each. Held-out workflow coverage remains open.",
         "Native-bound failed-entry witness and coherent diagnostic image/text without accepting the entry; challenge/schema/document changes refuse observations.",
@@ -378,7 +380,7 @@
         "2026-11-14: native number entry with exact source/unit and native constraints;6contained native cases pass, schema4 independent truth keeps legacy criteria. Mixed contacts/two distinct placeholder PDFs/checked employment/qualification/native-number case verifies9/9 known,unknown0/2,zero critical/qualification-source mismatches after retained300s browser-budget failure. Bounded16entries/900s, immutable per-entry progress files9/9hashes checked; stop at no_forward_control, workflow not_qualified. Windows1448passed/618ignored, Clippy/build/fmt,31corpus tests and139fixture-onlybrowser cases pass. SetupAPI-driven, not full UI/discovery/tailoring or held-out qualification; performance remains open.",
         "2026-11-15: production capability probe now requires completed expected JSON and observable thinking with a separate exact final answer; retained old768-token baseline length stop, then2048-token/90sec/brief-arithmetic protocol passes2/2native baseline checks. Three adversarial tests and one nativeHTTP protocol matrix pass. Final Windowsworkspace1452passed/618ignored, warnings-deniedClippy/debugbuild pass. This is capability/configuration evidence, not universal workflow completion or maximum-effort profile promotion."
       ],
-      "open_checkpoint": "Qwen and the browser completed a frozen dependent dropdown workflow with four verified review answers. Selected values and replacement nodes still require review. Qualify unfamiliar layouts and dependent choices loaded from saved server responses. Held-out workflows, safe live server-dependent behavior and discovery-to-tailoring integration remain open."
+      "open_checkpoint": "Qwen and the browser verified final review after a marked dependent dropdown applied a saved server response. Expand frozen coverage to unfamiliar layouts, implicit loading signals and other delayed workflow transitions. Held-out workflows, safe live server-dependent behavior and discovery-to-tailoring integration remain open."
     },
     {
       "id": "R05",
