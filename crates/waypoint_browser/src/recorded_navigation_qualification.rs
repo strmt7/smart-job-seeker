@@ -198,6 +198,254 @@ fn planned_navigation_crosses_verified_archived_documents() {
 }
 
 #[test]
+#[ignore = "explicit contained engine and two hash-bound fictional PDF files"]
+fn planned_navigation_verifies_attachment_bytes_in_the_review_document() {
+    let (mut config, folder, python) =
+        crate::capture_session::qualification::qualification_config();
+    let files = &config
+        .attachments
+        .as_ref()
+        .expect("Two fictional PDFs are required")
+        .files;
+    let resume_hash = files["sample-resume.pdf"].clone();
+    let cover_hash = files["sample-cover-letter.pdf"].clone();
+    assert_ne!(resume_hash, cover_hash);
+    let first_url = "https://materials.invalid/resume";
+    let second_url = "https://materials.invalid/cover";
+    let review_url = "https://materials.invalid/preview";
+    let mut builder = crate::rehearsal_capture::SnapshotBuilder::start(
+        &folder.join("attachment-documents"),
+        first_url,
+    )
+    .unwrap();
+    for (url, role, label, control, next) in [
+        (
+            first_url,
+            "resume",
+            "Resume",
+            "See the remaining questions",
+            "/cover",
+        ),
+        (
+            second_url,
+            "cover",
+            "Cover letter",
+            "Read the application preview",
+            "/preview",
+        ),
+    ] {
+        let html = format!(
+            r#"<!doctype html><meta charset=utf-8><link rel=icon href=data:,>
+            <h1>Application materials</h1>
+            <label for=attachment>{label}</label><input id=attachment type=file accept=application/pdf required>
+            <button id=next type=button>{control}</button>
+            <script>document.querySelector('#next').onclick=async()=>{{
+              const file=document.querySelector('#attachment').files.item(0);
+              if(!file) return;
+              const bytes=Array.from(new Uint8Array(await file.arrayBuffer()));
+              sessionStorage.setItem('{role}',JSON.stringify({{name:file.name,bytes}}));
+              location.assign('{next}');
+            }};</script>"#
+        );
+        let wire = format!(
+            "HTTP/1.1 200 Fictional\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\r\n{html}",
+            html.len()
+        );
+        builder
+            .add(
+                url,
+                waypoint_net::read_asset_response(
+                    &mut std::io::Cursor::new(wire),
+                    "GET",
+                    1024 * 1024,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+    }
+    let review = r#"<!doctype html><meta charset=utf-8><link rel=icon href=data:,>
+        <h1>Review your application</h1><dl>
+          <dt>Resume</dt><dd><a id=resume></a></dd>
+          <dt>Cover letter</dt><dd><a id=cover></a></dd>
+        </dl>
+        <script>
+        window.showFixtureFile=(role,change=false)=>{
+          const stored=JSON.parse(sessionStorage.getItem(role));
+          if(!stored) return;
+          const link=document.getElementById(role);
+          const bytes=Uint8Array.from(stored.bytes);
+          if(change) bytes[0]^=1;
+          link.textContent=stored.name;
+          link.href=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+        };
+        showFixtureFile('resume');
+        showFixtureFile('cover');
+        </script>"#;
+    let wire = format!(
+        "HTTP/1.1 200 Fictional\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\r\n{review}",
+        review.len()
+    );
+    builder
+        .add(
+            review_url,
+            waypoint_net::read_asset_response(&mut std::io::Cursor::new(wire), "GET", 1024 * 1024)
+                .unwrap(),
+        )
+        .unwrap();
+    let snapshot = builder.finish().unwrap();
+    config.schema = 2;
+    config.content_root = snapshot.root;
+    config.content_files = snapshot.files;
+    config.entry = snapshot.entry;
+    config.replay_manifest = Some(snapshot.manifest);
+    config.seconds = config.seconds.max(120);
+    let (mut driver, ready) = CdpDriver::launch_rehearsal(&python, config).unwrap();
+    assert!(ready.appcontainer && ready.capabilities == 0);
+    let mut observed = json!({});
+    let result = (|| -> Result<(), DriverError> {
+        let initial = driver.open(first_url)?;
+        let resume = driver.rehearse_recorded_field_progressive(
+            &initial,
+            "#attachment",
+            "sample-resume.pdf",
+            &[],
+            |_| Ok(()),
+        )?;
+        let resume_witness = driver.capture_recorded_attachment_witness(&resume, &resume_hash)?;
+        observed["resume_witness"] = json!(true);
+        let mut reviewer = Reviewer {
+            label: "See the remaining questions",
+            intent: RecordedSectionIntent::Advance,
+            inventory: Vec::new(),
+            visual_checks: 0,
+        };
+        let step = driver.advance_recorded_section_planned(
+            &initial,
+            &[],
+            &[&resume],
+            true,
+            &mut reviewer,
+        )?;
+        let RecordedSectionOutcome::Advanced {
+            form: second,
+            document_transition: Some(first_proof),
+            ..
+        } = step
+        else {
+            return Err(DriverError(
+                "The second attachment document was not reached".into(),
+            ));
+        };
+        observed["advance_document"] = json!(first_proof);
+        let cover = driver.rehearse_recorded_field_progressive(
+            &second,
+            "#attachment",
+            "sample-cover-letter.pdf",
+            &[],
+            |_| Ok(()),
+        )?;
+        let cover_witness = driver.capture_recorded_attachment_witness(&cover, &cover_hash)?;
+        observed["cover_witness"] = json!(true);
+        reviewer.label = "Read the application preview";
+        reviewer.intent = RecordedSectionIntent::Review;
+        let step = driver.advance_recorded_section_planned(
+            &second,
+            &[],
+            &[&cover],
+            true,
+            &mut reviewer,
+        )?;
+        let RecordedSectionOutcome::ReviewRequired {
+            reason: RecordedSectionStop::NoEditableFields,
+            summary: Some(summary),
+            form,
+            image,
+            document_transition: Some(second_proof),
+        } = step
+        else {
+            return Err(DriverError(
+                "The attachment review document was not reached".into(),
+            ));
+        };
+        observed["review_document"] = json!(second_proof);
+        let summary = summary?;
+        driver.verify_recorded_summary(&form, &summary)?;
+        assert!(driver.verify_recorded_field(&resume).is_err());
+        assert!(driver.verify_recorded_field(&cover).is_err());
+        let witnesses = [&resume_witness, &cover_witness];
+        let proofs = [first_proof, second_proof];
+        let full =
+            json!(driver.verify_recorded_summary_attachments(&summary, &witnesses, &proofs)?);
+        observed["verified_links"] = full.clone();
+        for (index, hash) in [&resume_hash, &cover_hash].into_iter().enumerate() {
+            assert_eq!(full[index]["status"], "retained");
+            assert_eq!(full[index]["evidence"], "summary_blob_link");
+            assert_eq!(full[index]["sha256"], *hash);
+        }
+        let partial = json!(driver.verify_recorded_summary_attachments(
+            &summary,
+            &witnesses,
+            &proofs[1..]
+        )?);
+        observed["partial_route"] = partial.clone();
+        assert_eq!(partial[0]["status"], "unavailable");
+        assert_eq!(partial[1]["status"], "retained");
+        driver
+            .cdp
+            .call(
+                "Runtime.evaluate",
+                json!({"expression":"showFixtureFile('resume', true)"}),
+            )
+            .map_err(derr)?;
+        driver.verify_recorded_summary(&form, &summary)?;
+        let corrupt =
+            json!(driver.verify_recorded_summary_attachments(&summary, &witnesses, &proofs)?);
+        observed["same_name_changed_bytes"] = corrupt.clone();
+        assert_eq!(corrupt[0]["status"], "different");
+        assert_eq!(corrupt[1]["status"], "retained");
+        driver
+            .cdp
+            .call(
+                "Runtime.evaluate",
+                json!({
+                    "expression":"document.getElementById('resume').href='/download/resume'"
+                }),
+            )
+            .map_err(derr)?;
+        driver.verify_recorded_summary(&form, &summary)?;
+        let unavailable =
+            json!(driver.verify_recorded_summary_attachments(&summary, &witnesses, &proofs)?);
+        observed["server_link"] = unavailable.clone();
+        assert_eq!(unavailable[0]["status"], "unavailable");
+        assert_eq!(unavailable[1]["status"], "retained");
+        assert_eq!(driver.rehearsal_replay_report()?["blocked"], 0);
+        crate::rehearsal_capture::write_new(
+            &folder,
+            "attachment-review.base64.private.txt",
+            image.as_bytes(),
+        )
+        .map_err(DriverError)?;
+        Ok(())
+    })();
+    let replay = driver.rehearsal_replay_report();
+    let closed = driver.execute(&BrowserCommand::Close).is_ok();
+    let report = json!({"observed":observed,"result":result.as_ref().map_err(|error|error.to_string()),
+        "replay":replay.as_ref().ok(),"closed":closed});
+    crate::rehearsal_capture::write_new(
+        &folder,
+        "attachment-documents.private.json",
+        &serde_json::to_vec_pretty(&report).unwrap(),
+    )
+    .unwrap();
+    assert!(closed);
+    assert_eq!(
+        replay.unwrap()["external_delivery"],
+        "not_performed_by_replay"
+    );
+    result.unwrap();
+}
+
+#[test]
 #[ignore = "explicit pipe-only contained engine; nested frame progression and review"]
 fn recorded_navigation_reaches_review_inside_a_nested_leased_document() {
     let (mut config, folder, python) =

@@ -10,6 +10,48 @@ pub struct RecordedDocumentTransition {
     loader: String,
     network_request: String,
     http_status: u64,
+    #[serde(skip)]
+    from_document: String,
+    #[serde(skip)]
+    to_document: String,
+}
+
+fn document_identity(document: &RecordedDocument) -> String {
+    waypoint_domain::sha256_hex(
+        json!([
+            document.url,
+            document.frame,
+            document.loader,
+            document.lease
+        ])
+        .to_string()
+        .as_bytes(),
+    )
+}
+
+impl RecordedDocumentTransition {
+    pub(super) fn connects(
+        from: &RecordedDocument,
+        to: &RecordedDocument,
+        history: &[Self],
+    ) -> bool {
+        let start = document_identity(from);
+        let end = document_identity(to);
+        let mut transitions = history
+            .iter()
+            .skip_while(|edge| edge.from_document != start);
+        let Some(first) = transitions.next() else {
+            return false;
+        };
+        let mut current = &first.to_document;
+        for edge in transitions {
+            if *current != edge.from_document {
+                return false;
+            }
+            current = &edge.to_document;
+        }
+        current == &end
+    }
 }
 
 fn request_digest(url: &str) -> Option<(url::Origin, String)> {
@@ -107,6 +149,8 @@ fn transition(
         loader: current.loader.clone(),
         network_request: network_request.to_owned(),
         http_status: status,
+        from_document: document_identity(before),
+        to_document: document_identity(current),
     })
 }
 

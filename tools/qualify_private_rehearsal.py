@@ -109,6 +109,7 @@ def main():
         'apps/web_app/src/candidate_history.rs', 'apps/web_app/src/history_advice.rs',
         'apps/web_app/src/history_batch.rs', 'apps/web_app/src/history_record_choice.rs',
         'apps/web_app/src/rehearsal_facts.rs', 'apps/web_app/src/doc_suggest.rs', 'apps/web_app/src/job_capture.rs',
+        'apps/web_app/src/attachment_mapping.rs', 'crates/waypoint_inference/src/generation_profile.rs',
         'apps/web_app/src/main.rs', 'crates/waypoint_browser/src/lib.rs', 'crates/waypoint_browser/src/captured_frame.rs',
         'crates/waypoint_browser/src/frame_identity.rs', 'crates/waypoint_browser/src/file_readback.rs',
         'crates/waypoint_browser/src/conditional_field.rs',
@@ -117,6 +118,7 @@ def main():
         'crates/waypoint_browser/src/field_label_context.js', 'crates/waypoint_browser/src/recorded_section_control.js',
         'crates/waypoint_browser/src/rehearsal.rs', 'crates/waypoint_browser/src/recorded_summary.rs',
         'crates/waypoint_browser/src/recorded_summary.js', 'crates/waypoint_browser/src/recorded_summary_viewport.js',
+        'crates/waypoint_browser/src/recorded_summary_attachments.js',
         'crates/waypoint_browser/src/rehearsal_worker.py',
         'crates/waypoint_browser/src/rehearsal_replay.py', 'Cargo.lock']]
     paths.extend([Path(__file__).resolve(), REPO / 'tools/owned_process.py', REPO / 'tools/qualify_rehearsal.py'])

@@ -4,13 +4,14 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use waypoint_applications::driver::{DriverError, LiveForm};
 use waypoint_browser::{
-    CdpDriver, RecordedAttachmentVerification, RecordedAttachmentWitness, RecordedSummaryCapture,
-    SummaryAnswer, SummaryKey,
+    CdpDriver, RecordedAttachmentVerification, RecordedAttachmentWitness,
+    RecordedDocumentTransition, RecordedSummaryCapture, SummaryAnswer, SummaryKey,
 };
 
 pub(super) struct PreparedSummary<'a> {
     pub entries: &'a [Value],
     pub attachments: &'a BTreeMap<usize, Result<RecordedAttachmentWitness, String>>,
+    pub transitions: &'a [RecordedDocumentTransition],
 }
 
 #[derive(Deserialize)]
@@ -371,7 +372,7 @@ fn verify_attachment_answers(
     if witnesses.is_empty() {
         return 0;
     }
-    match driver.verify_recorded_summary_attachments(native, &witnesses) {
+    match driver.verify_recorded_summary_attachments(native, &witnesses, prepared.transitions) {
         Ok(results) => {
             let mut verified = 0;
             for (index, result) in entries.into_iter().zip(results) {

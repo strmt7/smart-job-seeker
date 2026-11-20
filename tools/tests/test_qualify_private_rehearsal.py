@@ -72,4 +72,11 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                 sampler.return_value.finish.return_value = {}
                 launcher.main()
                 resolve.assert_called_once_with(root.resolve(strict=True), model)
-            self.assertTrue(json.loads((receipt / 'result.private.json').read_bytes())['complete'])
+            report = json.loads((receipt / 'result.private.json').read_bytes())
+            self.assertTrue(report['complete'])
+            for path in (
+                'apps/web_app/src/attachment_mapping.rs',
+                'crates/waypoint_inference/src/generation_profile.rs',
+                'crates/waypoint_browser/src/recorded_summary_attachments.js',
+            ):
+                self.assertEqual(report['sources'][str(Path(path))], launcher.digest(launcher.REPO / path))

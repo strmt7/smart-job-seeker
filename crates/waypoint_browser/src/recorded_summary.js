@@ -1,6 +1,7 @@
 (rowIndex => {
   const rows = [];
-  let selected = null;
+  const selection = Array.isArray(rowIndex) ? new Set(rowIndex) : null;
+  let selected = selection ? Object.create(null) : null;
   const result = { rows, incomplete: false,
     viewport: [scrollX, scrollY, innerWidth, innerHeight, devicePixelRatio] };
   const headings = 'legend, h2, h3, h4, h5, h6, [role="heading"]';
@@ -90,6 +91,7 @@
       return;
     }
     if (rows.length === rowIndex) selected = nodes;
+    if (selection?.has(rows.length)) selected[rows.length] = nodes;
     rows.push(entry);
   }
 

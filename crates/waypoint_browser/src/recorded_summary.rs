@@ -3,6 +3,7 @@ use super::*;
 
 const SUMMARY_INSPECTOR: &str = include_str!("recorded_summary.js");
 const SUMMARY_VIEWPORT: &str = include_str!("recorded_summary_viewport.js");
+const SUMMARY_ATTACHMENT_INSPECTOR: &str = include_str!("recorded_summary_attachments.js");
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -102,10 +103,31 @@ impl RecordedAttachmentWitness {
 #[derive(serde::Serialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum RecordedAttachmentVerification {
-    Retained { sha256: String, size: u64 },
+    Retained {
+        sha256: String,
+        size: u64,
+        evidence: &'static str,
+    },
     NotRetained,
     Different,
-    Unavailable { reason: String },
+    Unavailable {
+        reason: String,
+    },
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum SummaryBlobReadback {
+    Verified,
+    Different,
+    Unavailable,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SummaryBlobReadbacks {
+    native: NativeSummary,
+    statuses: Vec<SummaryBlobReadback>,
 }
 
 impl RecordedSummaryCapture {
@@ -219,6 +241,7 @@ fn summary_changed() -> DriverError {
 fn require_summary_replay(driver: &mut CdpDriver) -> Result<(), DriverError> {
     let replay = driver.rehearsal_replay_report()?;
     if replay["mode"] != "offline_response_replay"
+        || !CdpDriver::replay_transport_observation_is_clear(&replay)
         || [
             "blocked",
             "cached_non_read_replies",
@@ -311,11 +334,25 @@ impl CdpDriver {
             .ok_or_else(summary_changed)
     }
 
-    /// Hash the original file inputs and recheck the set together after hashing.
+    fn verify_prepared_attachment(
+        &self,
+        witness: &RecordedAttachmentWitness,
+    ) -> Result<(), DriverError> {
+        let (path, admitted_sha256) = self.recorded_attachment(&witness.prepared.name)?;
+        if admitted_sha256 != witness.prepared.sha256
+            || FileExpectation::read(&path, Some(&admitted_sha256))? != witness.prepared
+        {
+            return Err(DriverError("The prepared file changed after entry".into()));
+        }
+        Ok(())
+    }
+
+    /// Recheck the set of attached files against the current native review.
     pub fn verify_recorded_summary_attachments(
         &mut self,
         summary: &RecordedSummaryCapture,
         witnesses: &[&RecordedAttachmentWitness],
+        transitions: &[RecordedDocumentTransition],
     ) -> Result<Vec<RecordedAttachmentVerification>, DriverError> {
         self.validate_captured_frame(false)?;
         require_summary_replay(self)?;
@@ -324,6 +361,12 @@ impl CdpDriver {
         }
         if let Some(inline) = &summary.inline {
             self.recorded_inline_root(inline)?;
+        }
+        if witnesses
+            .iter()
+            .any(|witness| witness.document != summary.document)
+        {
+            return self.verify_recorded_summary_blob_links(summary, witnesses, transitions);
         }
         let context =
             self.file_inspection_context(summary.inline.as_ref().map(InlineRecordedScope::frame))?;
@@ -337,12 +380,7 @@ impl CdpDriver {
                 {
                     return Err(summary_changed());
                 }
-                let (path, admitted_sha256) = self.recorded_attachment(&witness.prepared.name)?;
-                if admitted_sha256 != witness.prepared.sha256
-                    || FileExpectation::read(&path, Some(&admitted_sha256))? != witness.prepared
-                {
-                    return Err(DriverError("The prepared file changed after entry".into()));
-                }
+                self.verify_prepared_attachment(witness)?;
                 let input = self
                     .file_review_object(json!({"backendNodeId":witness.control}), Some(context))?;
                 let owner = witness
@@ -399,6 +437,7 @@ impl CdpDriver {
                         Ok(()) => RecordedAttachmentVerification::Retained {
                             sha256: prepared.sha256.clone(),
                             size: prepared.size,
+                            evidence: "original_file_input",
                         },
                         Err(error) => RecordedAttachmentVerification::Unavailable {
                             reason: error.to_string(),
@@ -414,6 +453,102 @@ impl CdpDriver {
             self.recorded_inline_root(inline)?;
         }
         require_summary_replay(self)?;
+        Ok(outcomes)
+    }
+
+    fn verify_recorded_summary_blob_links(
+        &mut self,
+        summary: &RecordedSummaryCapture,
+        witnesses: &[&RecordedAttachmentWitness],
+        transitions: &[RecordedDocumentTransition],
+    ) -> Result<Vec<RecordedAttachmentVerification>, DriverError> {
+        let mut outcomes = Vec::with_capacity(witnesses.len());
+        let mut pending = Vec::new();
+        let mut checks = Vec::new();
+        let mut rows = std::collections::BTreeSet::new();
+        for (index, witness) in witnesses.iter().enumerate() {
+            let plan = (|| -> Result<usize, DriverError> {
+                if summary.inline.is_some()
+                    || witness.inline_document.is_some()
+                    || (witness.document != summary.document
+                        && !RecordedDocumentTransition::connects(
+                            &witness.document,
+                            &summary.document,
+                            transitions,
+                        ))
+                {
+                    return Err(DriverError(
+                        "Saved navigation does not bind this file to the review page".into(),
+                    ));
+                }
+                self.verify_prepared_attachment(witness)?;
+                let mut matches = summary
+                    .native
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, row)| row.answer.key == witness.key);
+                let Some((row, entry)) = matches.next() else {
+                    return Err(DriverError(
+                        "An attachment review row could not be identified".into(),
+                    ));
+                };
+                if matches.next().is_some() || entry.answer.value.trim() != witness.prepared.name {
+                    return Err(DriverError(
+                        "The attachment review row is ambiguous or differs".into(),
+                    ));
+                }
+                Ok(row)
+            })();
+            let reason = match plan {
+                Ok(row) => {
+                    if !rows.insert(row) {
+                        return Err(DriverError(
+                            "Multiple attachments refer to one review row".into(),
+                        ));
+                    }
+                    checks.push(json!({"row":row,"file":witness.prepared}));
+                    pending.push(index);
+                    "The review link does not expose verifiable browser-local file bytes".into()
+                }
+                Err(error) => error.to_string(),
+            };
+            outcomes.push(RecordedAttachmentVerification::Unavailable { reason });
+        }
+        if checks.is_empty() {
+            return Ok(outcomes);
+        }
+        let (root, data) = self.evaluate_recorded_summary(
+            &summary.document,
+            None,
+            &format!(
+                "({SUMMARY_ATTACHMENT_INSPECTOR})(({SUMMARY_INSPECTOR}),{})",
+                json!(checks)
+            ),
+            true,
+        )?;
+        let read = serde_json::from_value::<SummaryBlobReadbacks>(data["value"].clone()).map_err(
+            |_| DriverError("The attachment review links could not be verified together".into()),
+        )?;
+        if root != summary.root
+            || read.native != summary.native
+            || read.statuses.len() != pending.len()
+        {
+            return Err(summary_changed());
+        }
+        require_summary_replay(self)?;
+        for (index, status) in pending.into_iter().zip(read.statuses) {
+            let prepared = &witnesses[index].prepared;
+            outcomes[index] = match status {
+                SummaryBlobReadback::Verified => RecordedAttachmentVerification::Retained {
+                    sha256: prepared.sha256.clone(),
+                    size: prepared.size,
+                    evidence: "summary_blob_link",
+                },
+                SummaryBlobReadback::Different => RecordedAttachmentVerification::Different,
+                SummaryBlobReadback::Unavailable => continue,
+            };
+        }
         Ok(outcomes)
     }
 
@@ -763,7 +898,7 @@ impl CdpDriver {
             .call(
                 "Runtime.evaluate",
                 json!({"contextId":context, "expression":expression,
-                    "returnByValue":return_by_value,"silent":true,"timeout":1000}),
+                    "returnByValue":return_by_value,"awaitPromise":true,"silent":true,"timeout":1000}),
             )
             .map_err(derr)?;
         if result.get("exceptionDetails").is_some() || self.recorded_document()? != *document {

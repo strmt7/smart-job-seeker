@@ -315,7 +315,8 @@
         "docs/g1/QWEN_256K_CONTEXT_2026-11-17.md",
         "docs/g1/HISTORY_PERIODS_2026-11-18.md",
         "docs/g1/RECORDED_NAVIGATION_2026-11-18.md",
-        "docs/g1/LITERAL_PRIMARY_READBACK_2026-11-20.md"
+        "docs/g1/LITERAL_PRIMARY_READBACK_2026-11-20.md",
+        "docs/g1/REHEARSAL_ATTACHMENT_TRANSITIONS_2026-11-20.md"
       ],
       "execution_batch": "C",
       "steps": [
@@ -330,7 +331,7 @@
         "Measure the local model on the frozen corpus; provide actionable review records rather than invented answers.",
         "Qualify native-supported inference profiles per role, including projector/renderer/parser and advertised effort. Retain actual thinking/final/tool observations and sufficient admitted budgets; do not force maximum effort onto every primitive or promote from component probes. Incorporate current primary-source research and the adapted catalog guidance without treating instructions as runtime implementation."
       ],
-      "next_action": "Extend archived navigation qualification to redirect chains, replaced frame documents and attachment evidence after its original input leaves the page. Extend focused detail reads and typed navigation to unfamiliar repeated, conditional and embedded layouts, including custom controls. Compare scope-bound, abstaining field assignment with the current mapper using FormFilla as the reference. Compare literal and deliberative reads on the unchanged file-label images, preserving conflicts and exact scope. Integrate independent candidate isolation work from R05 before qualifying server-managed behavior.",
+      "next_action": "Extend archived navigation qualification to redirect chains and replaced frame documents. Qualify the new attachment verification on varied saved layouts. Extend focused detail reads and typed navigation to unfamiliar repeated, conditional and embedded layouts, including custom controls. Compare scope-bound, abstaining field assignment with the current mapper using FormFilla as the reference. Compare literal and deliberative reads on the unchanged file-label images, preserving conflicts and exact scope. Integrate independent candidate isolation work from R05 before qualifying server-managed behavior.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [
         "The frozen schema2 known-source initial-control case and native mutation fixture admit investigation of the observed actuator failure. This does not admit broad planner promotion; that still requires the varied held-out tranche and full workflow truth.",
@@ -365,7 +366,7 @@
         "2026-11-14: native number entry with exact source/unit and native constraints;6contained native cases pass, schema4 independent truth keeps legacy criteria. Mixed contacts/two distinct placeholder PDFs/checked employment/qualification/native-number case verifies9/9 known,unknown0/2,zero critical/qualification-source mismatches after retained300s browser-budget failure. Bounded16entries/900s, immutable per-entry progress files9/9hashes checked; stop at no_forward_control, workflow not_qualified. Windows1448passed/618ignored, Clippy/build/fmt,31corpus tests and139fixture-onlybrowser cases pass. SetupAPI-driven, not full UI/discovery/tailoring or held-out qualification; performance remains open.",
         "2026-11-15: production capability probe now requires completed expected JSON and observable thinking with a separate exact final answer; retained old768-token baseline length stop, then2048-token/90sec/brief-arithmetic protocol passes2/2native baseline checks. Three adversarial tests and one nativeHTTP protocol matrix pass. Final Windowsworkspace1452passed/618ignored, warnings-deniedClippy/debugbuild pass. This is capability/configuration evidence, not universal workflow completion or maximum-effort profile promotion."
       ],
-      "open_checkpoint": "Qwen reached final review and verified both entries on the three-document fixture with literal readback. A controlled repeat on both saved crops scored 26/26 across general and literal settings, with native reasoning in both xhigh requests. The original blank read was intermittent. The separate material fixture matched five answers, including two PDFs. Held-out workflows, safe server-dependent behavior and discovery-to-tailoring integration remain open."
+      "open_checkpoint": "Qwen 3.8 and native review verified both PDFs in a three-document fixture after their original controls disappeared. All 12 image calls completed naturally and all five xhigh calls returned thinking. A missing transition, same-name changed bytes and a server-only link stayed unverified in native negative controls. Held-out workflows, safe server-dependent behavior and discovery-to-tailoring integration remain open."
     },
     {
       "id": "R05",
@@ -742,7 +743,7 @@
     "binding": "Existing active Smart Jobseeker goal; reverified active on 2026-11-14; objective unchanged.",
     "entry_point": "AGENTS.md",
     "queue": "docs/ACTIVE_DEVELOPMENT_PLAN.json",
-    "selection": "Resume R04 complete saved-form journeys with the current R05 connection and worker checks. Start with verified attachment evidence across document transitions. Retain the open R05 coverage gaps and the R02 held-out gate.",
+    "selection": "Continue R04 complete saved-form journeys with the current attachment, connection and worker checks. Next qualify redirect chains and replaced frame documents. Retain the open R05 coverage gaps and the R02 held-out gate.",
     "completion": "A package completion does not complete the product goal. Keep the overall goal active until all required product work is achieved.",
     "scheduling": "No new agents, automation, service or background scheduler created by this plan."
   },

@@ -374,6 +374,7 @@ fn record_scope(
     let first_view = views.len() + 1;
     let first_entry = rehearsal.as_ref().map_or(0, |run| run.fields.len());
     let mut summary_attachments = std::collections::BTreeMap::new();
+    let mut document_transitions = Vec::new();
     let mut prior = Vec::new();
     let mut pending: Option<(usize, String, Option<RecordedDocumentTransition>)> = None;
     let mut pending_dialog: Option<usize> = None;
@@ -503,8 +504,9 @@ fn record_scope(
                 document_transition,
             }) => {
                 section += 1;
-                if document_transition.is_some() {
+                if let Some(proof) = &document_transition {
                     prior.clear();
+                    document_transitions.push(proof.clone());
                 } else {
                     prior.push(form);
                 }
@@ -523,6 +525,7 @@ fn record_scope(
                 let mut transition = json!({"view":view,"status":"stopped","reason":reason});
                 if let Some(proof) = document_transition {
                     transition["document_transition"] = json!(proof);
+                    document_transitions.push(proof);
                 }
                 match save_review_observation(
                     evidence,
@@ -542,6 +545,7 @@ fn record_scope(
                                 crate::recorded_summary::PreparedSummary {
                                     entries: &rehearsal.fields[first_entry..],
                                     attachments: &summary_attachments,
+                                    transitions: &document_transitions,
                                 },
                                 |image| evidence.save(image),
                                 |input| rehearsal.vision.read_summary(input),
@@ -3163,6 +3167,7 @@ mod tests {
                             crate::recorded_summary::PreparedSummary {
                                 entries: &prepared,
                                 attachments: &summary_attachments,
+                                transitions: &[],
                             },
                             |image| evidence.save(image),
                             |input| vision.read_summary(input),
@@ -3183,6 +3188,7 @@ mod tests {
                             crate::recorded_summary::PreparedSummary {
                                 entries: &prepared,
                                 attachments: &summary_attachments,
+                                transitions: &[],
                             },
                             |image| evidence.save(image),
                             |input| match input {
