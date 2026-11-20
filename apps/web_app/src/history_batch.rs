@@ -49,7 +49,7 @@ pub fn validate_fields(fields: &[FormField]) -> Result<(), String> {
     }
     Ok(())
 }
-fn field_kind(field: &FormField) -> &'static str {
+pub(crate) fn field_kind(field: &FormField) -> &'static str {
     match field.field_type {
         FormFieldType::Text => "text",
         FormFieldType::TextArea => "text_area",

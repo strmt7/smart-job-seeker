@@ -47,7 +47,12 @@ fn captured_ashby_locations_preserve_all_alternatives() {
     let path = std::env::var("WAYPOINT_ASHBY_CAPTURE").expect("capture path");
     let body = std::fs::read_to_string(path).unwrap();
     let raw: serde_json::Value = serde_json::from_str(&body).unwrap();
-    let jobs = raw["jobs"].as_array().unwrap();
+    let jobs: Vec<_> = raw["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|posting| posting["isListed"].as_bool() != Some(false))
+        .collect();
     let parsed = parse_ashby("ashby", &body).unwrap();
     assert_eq!(parsed.len(), jobs.len());
     let mut with_secondary = 0;

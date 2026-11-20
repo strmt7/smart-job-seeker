@@ -628,7 +628,8 @@ mod windows {
             let context = profile.context_tokens();
             let runner =
                 waypoint_inference::generation_profile::OwnedRunnerOptions::for_profile(profile);
-            let body = json!({"model":choice.name,"prompt":"","stream":false,"keep_alive":"5m","options":runner});
+            let mut body = json!({"model":choice.name,"prompt":"","stream":false,"keep_alive":"5m","options":runner});
+            waypoint_inference::generation_profile::preserve_completion_context(&mut body);
             let body = serde_json::to_vec(&body).map_err(|_| "Cannot prepare model startup")?;
             let (code, response) = http_request_with_guard(
                 addr,

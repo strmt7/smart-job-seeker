@@ -72,7 +72,7 @@ fn archived_account_gate_is_a_distinct_manual_section() {
         driver.verify_recorded_field(&entry)?;
         let mut reviewer = Reviewer {
             label: "Continue",
-            intent: RecordedSectionIntent::Advance,
+            intent: RecordedSectionIntent::Continue,
             inventory: Vec::new(),
             visual_checks: 0,
         };

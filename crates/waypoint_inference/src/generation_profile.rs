@@ -110,6 +110,13 @@ impl OwnedRunnerOptions {
     }
 }
 
+/// Keep the request's original context through native rendering and generation.
+/// The caller can explicitly repack evidence or re-admit a larger runner.
+pub fn preserve_completion_context(request: &mut Value) {
+    request["truncate"] = false.into();
+    request["shift"] = false.into();
+}
+
 impl GenerationProfile {
     pub fn for_model(name: &str) -> Self {
         if name == DEFAULT_MODEL {

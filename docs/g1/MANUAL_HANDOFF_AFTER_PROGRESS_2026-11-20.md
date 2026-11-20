@@ -71,8 +71,39 @@ inputs empty. Its SHA-256 is
 `e332dae30cd5e68330c5b809d4f01f5b919c20911ccac068426794a32635b52d`.
 
 Another foreground workload remained active through the final host check.
-The local-model runs for this case and the delayed-choice case remain
-pending. The closing audit found zero matching processes, resident models,
+The closing audit found zero matching processes, resident models,
 services, tasks, startup entries, rehearsal profiles or AppContainer
 mappings. Eight temporary firewall rule creations matched eight removals,
 with zero firewall prompt events.
+
+## Local model continuation
+
+The first managed Qwen run verified the contact answer and withheld all
+three unknown values. Its navigation model proposed `continue`. The
+archive verified the account page, but the driver attached the page to
+the previous section because the separate handoff rule only admitted
+`advance`. The frozen grade withheld manual-workflow credit. All five
+image reads completed with `xhigh`, 16,384 context tokens and both native
+context-preservation flags. The report SHA-256 is
+`4a89109637ced632f55390ebd6bcef834e6b79598e3be53d758169d039276043`.
+
+Both forward intents now admit the same observed manual step after
+a verified archive response and a native entry barrier. The separate
+review intent retains its own stopping behavior. The native regression
+uses `continue` and verifies the new document identity, empty account
+controls and archive replay isolation.
+
+The matched local-model rerun chose `continue` again. It advanced to
+section two, retained the verified contact answer, and stopped at
+`page_needs_review` with all three withheld values still blank. The
+independent grade verified the declared manual review. Its saved image
+matches the prior native account image byte for byte. All five image
+reads used `xhigh` and both context-preservation flags. The run took
+373.043 seconds and the owned model session closed.
+
+The native browser regression report SHA-256 is
+`b19d4de7fe960e736f6a65f6bf8176b81ed1ee8482a4b6509341dbf6467abe9e`.
+The matched local-model report SHA-256 is
+`fbc8b07a6b5aed61154503367018805b7c56339a7c5daf9ab94877c404af7029`
+under `target/private-rehearsal-qualification-9xd4hgi5/`. Both
+qualification runs used the same saved archive and answer key.

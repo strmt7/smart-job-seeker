@@ -265,6 +265,11 @@ impl OllamaInference {
             .map_err(|e| InferenceError::StructuredOutputFailed(e.to_string()))
     }
 
+    fn post_generation(&self, body: &mut Value, timeout_ms: u64) -> Result<Value, InferenceError> {
+        crate::generation_profile::preserve_completion_context(body);
+        self.post_json("/api/generate", body, timeout_ms)
+    }
+
     fn get_json(&self, path: &str, timeout_ms: u64) -> Result<Value, InferenceError> {
         let (status, bytes) = http_request_guarded(
             self.addr,
@@ -326,7 +331,7 @@ impl OllamaInference {
         }
         let thinking = self.verify_generation_profile()?;
         let enabled = thinking != false;
-        let body = serde_json::json!({
+        let mut body = serde_json::json!({
             "model": self.model,
             "prompt": prompt,
             "stream": false,
@@ -334,7 +339,7 @@ impl OllamaInference {
             "think": thinking,
             "options": self.generation_options(enabled, max_output_tokens)?,
         });
-        let out = self.post_json("/api/generate", &body, self.generation_timeout())?;
+        let out = self.post_generation(&mut body, self.generation_timeout())?;
         if let Some(observer) = &mut self.response_observer {
             observer(schema_name, &out, &body);
         }
@@ -406,9 +411,8 @@ impl Inference for OllamaInference {
         };
 
         // 2. Verify strict JSON at the same effort used by normal requests.
-        let structured = self.post_json(
-            "/api/generate",
-            &serde_json::json!({
+        let structured = self.post_generation(
+            &mut serde_json::json!({
                 "model": self.model,
                 "prompt": "Return exactly this JSON object and nothing else: {\"ok\": true}",
                 "stream": false,
@@ -433,9 +437,8 @@ impl Inference for OllamaInference {
         // establish that thinking controls worked. Require completed, separately
         // observable thinking or a complete inline block plus the final answer.
         // This is a capability probe, not a model intelligence benchmark.
-        let reasoning = self.post_json(
-            "/api/generate",
-            &serde_json::json!({
+        let reasoning = self.post_generation(
+            &mut serde_json::json!({
                 "model": self.model,
                 "prompt": "Compute 17 * 23. Think briefly. Put only the final integer in your final answer.",
                 "stream": false,
@@ -529,10 +532,10 @@ impl Inference for OllamaInference {
         }
         let thinking = self.verify_generation_profile()?;
         let enabled = thinking != false;
-        let body = serde_json::json!({"model":self.model,"prompt":prompt,
+        let mut body = serde_json::json!({"model":self.model,"prompt":prompt,
             "stream":false,"think":thinking,
             "options":self.generation_options(enabled,max_output_tokens)?});
-        let out = self.post_json("/api/generate", &body, self.generation_timeout())?;
+        let out = self.post_generation(&mut body, self.generation_timeout())?;
         if let Some(observer) = &mut self.response_observer {
             observer(purpose, &out, &body);
         }
@@ -1088,6 +1091,8 @@ mod tests {
                             let end = find_headers_end(&raw).unwrap();
                             let request: Value = serde_json::from_slice(&raw[end + 4..]).unwrap();
                             assert_eq!(request["think"], "max");
+                            assert_eq!(request["truncate"], false);
+                            assert_eq!(request["shift"], false);
                             if step == 1 {
                                 assert_eq!(request["format"], "json");
                                 serde_json::json!({"done":true,"done_reason":"stop","response":if mode == "wrong_json" {"{}"} else {"{\"ok\":true}"}})

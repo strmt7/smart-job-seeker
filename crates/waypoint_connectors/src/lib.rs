@@ -121,11 +121,14 @@ struct LeverCategories {
     workplace_type: String,
 }
 
-/// Ashby public postings shape (posting API returns items with id/title...).
+/// Ashby public postings. Some providers include an explicit posting ID.
 #[derive(serde::Deserialize)]
 struct AshbyPosting {
-    id: String,
+    #[serde(default)]
+    id: Option<String>,
     title: String,
+    #[serde(default, rename = "isListed")]
+    is_listed: Option<bool>,
     #[serde(default)]
     location: Option<String>,
     #[serde(default, rename = "secondaryLocations")]
@@ -553,6 +556,38 @@ pub fn parse_lever(company: &str, payload: &str) -> Result<Vec<RawPosting>, Conn
         .collect())
 }
 
+fn ashby_listing_id(board: &str, listing: &str) -> Option<String> {
+    let url = url::Url::parse(listing).ok()?;
+    if url.scheme() != "https"
+        || url.host_str() != Some("jobs.ashbyhq.com")
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return None;
+    }
+    let mut segments = url
+        .path()
+        .trim_end_matches('/')
+        .strip_prefix('/')?
+        .split('/');
+    let namespace = segments.next()?;
+    let key = segments.next()?;
+    if !namespace.eq_ignore_ascii_case(board) || segments.next().is_some() || key.len() != 36 {
+        return None;
+    }
+    key.bytes()
+        .enumerate()
+        .all(|(index, byte)| {
+            if matches!(index, 8 | 13 | 18 | 23) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_hexdigit()
+            }
+        })
+        .then(|| key.to_owned())
+}
+
 /// Parse an Ashby postings payload.
 pub fn parse_ashby(org: &str, payload: &str) -> Result<Vec<RawPosting>, ConnectorError> {
     // Ashby returns {"results": [...]} on some endpoints and a bare list on
@@ -566,37 +601,58 @@ pub fn parse_ashby(org: &str, payload: &str) -> Result<Vec<RawPosting>, Connecto
         .unwrap_or(list);
     let jobs: Vec<AshbyPosting> = serde_json::from_value(items)
         .map_err(|e| ConnectorError::Parse(format!("ashby items: {e}")))?;
-    Ok(jobs
-        .into_iter()
-        .map(|j| RawPosting {
-            identity: identity_key("ashby", Some(&j.id), j.job_url.as_deref().unwrap_or("")),
-            source: "ashby".into(),
-            source_url: j.job_url.clone().unwrap_or_default(),
-            application_url: j
-                .job_url
-                .as_deref()
-                .zip(j.apply_url.as_deref())
-                .and_then(|(listing, application)| safe_application_url(listing, application)),
-            identity_requisition_id: None,
-            requisition_id: Some(j.id.clone()),
-            employer_namespace: org.to_string(),
-            title: j.title,
-            employer: org.to_string(),
-            location: normalized_locations(
-                j.location.as_deref().into_iter().chain(
-                    j.secondary_locations
-                        .iter()
-                        .flatten()
-                        .filter_map(|location| location.location.as_deref()),
+    jobs.into_iter()
+        .filter(|j| j.is_listed != Some(false))
+        .map(|j| {
+            let source_url = j.job_url.unwrap_or_default();
+            let requisition_id =
+                j.id.filter(|key| !key.trim().is_empty())
+                    .or_else(|| ashby_listing_id(org, &source_url));
+            if requisition_id.is_none()
+                && (!is_public_host_url(&source_url)
+                    || !url::Url::parse(&source_url).is_ok_and(|url| {
+                        url.scheme() == "https"
+                            && url.username().is_empty()
+                            && url.password().is_none()
+                    }))
+            {
+                return Err(ConnectorError::Parse(
+                    "ashby posting has neither an ID nor a public listing URL".into(),
+                ));
+            }
+            let content_hash_source = format!(
+                "ab://{org}/{}",
+                requisition_id.as_deref().unwrap_or(&source_url)
+            );
+            Ok(RawPosting {
+                identity: identity_key("ashby", requisition_id.as_deref(), &source_url),
+                source: "ashby".into(),
+                application_url: j
+                    .apply_url
+                    .as_deref()
+                    .and_then(|application| safe_application_url(&source_url, application)),
+                source_url,
+                identity_requisition_id: None,
+                requisition_id,
+                employer_namespace: org.to_string(),
+                title: j.title,
+                employer: org.to_string(),
+                location: normalized_locations(
+                    j.location.as_deref().into_iter().chain(
+                        j.secondary_locations
+                            .iter()
+                            .flatten()
+                            .filter_map(|location| location.location.as_deref()),
+                    ),
                 ),
-            ),
-            remote: j.is_remote.unwrap_or(false),
-            remote_evidence: j.is_remote,
-            posted_at: j.published_at,
-            description: j.description_plain.as_deref().map(plain_description_text),
-            content_hash_source: format!("ab://{org}/{}", j.id),
+                remote: j.is_remote.unwrap_or(false),
+                remote_evidence: j.is_remote,
+                posted_at: j.published_at,
+                description: j.description_plain.as_deref().map(plain_description_text),
+                content_hash_source,
+            })
         })
-        .collect())
+        .collect()
 }
 
 /// Parse Jobicy's public feed. URLs are Jobicy listings, not direct employer forms.
@@ -912,6 +968,50 @@ mod tests {
         let payload = r#"[{"id":"a","text":"Engineer","categories":{"location":"New York, NY","allLocations":["New York, NY","San Francisco, CA","  san francisco, CA "]}}]"#;
         let rows = parse_lever("example", payload).unwrap();
         assert_eq!(rows[0].location, "New York, NY\nSan Francisco, CA");
+    }
+
+    #[test]
+    fn ashby_documented_payload_preserves_identity_and_excludes_unlisted_jobs() {
+        let id = "ea111111-ad22-4cc3-8324-111111111111";
+        let listing = format!("https://jobs.ashbyhq.com/example/{id}");
+        let application = format!("{listing}/application");
+        let mut public = serde_json::json!({
+            "title":"Calibration technician", "isListed":true, "jobUrl":listing, "applyUrl":application,
+            "location":"Berlin", "secondaryLocations":[{"location":"Paris"}]
+        });
+        let unlisted = serde_json::json!({
+            "id":"different", "title":"Direct link posting", "isListed":false,
+            "jobUrl":"https://jobs.ashbyhq.com/example/different"
+        });
+        let rows = parse_ashby(
+            "example",
+            &serde_json::json!({"jobs":[public.clone(),unlisted]}).to_string(),
+        )
+        .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].requisition_id.as_deref(), Some(id));
+        assert_eq!(
+            rows[0].application_url.as_deref(),
+            Some(application.as_str())
+        );
+        assert_eq!(rows[0].location, "Berlin\nParis");
+        public["id"] = serde_json::json!(id);
+        assert_eq!(
+            parse_ashby("example", &serde_json::json!({"jobs":[public]}).to_string()).unwrap(),
+            rows
+        );
+        let nonmatching = parse_ashby(
+            "example",
+            &serde_json::json!({"jobs":[{
+                "title":"Calibration technician",
+                "jobUrl":format!("https://jobs.ashbyhq.com/another/{id}")
+            }]})
+            .to_string(),
+        )
+        .unwrap();
+        assert_eq!(nonmatching[0].requisition_id, None);
+        assert!(nonmatching[0].identity.starts_with("ashby::url::"));
+        assert!(parse_ashby("example", r#"{"jobs":[{"title":"Missing identity"}]}"#).is_err());
     }
 
     #[test]

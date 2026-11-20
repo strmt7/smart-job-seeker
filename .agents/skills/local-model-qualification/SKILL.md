@@ -27,6 +27,12 @@ correct answer alone does not establish that thinking controls took effect.
 Preserve native completion evidence and observable thinking presence without
 printing private reasoning or candidate information to public logs.
 
+When a request reaches the context limit, retain the native result and measure
+the rendered token count. Keep truncation and context shifting disabled for
+evidence-bearing generation. Compact repeated or irrelevant input before
+inference while preserving checked facts and their associations. Qualify a
+larger window with real long inputs and concurrent host-headroom observations.
+
 Keep reasoning and final structured extraction distinguishable. Give deliberate
 reasoning enough admitted context/output budget; retain length stops, missing
 final answers and malformed output. Never convert an interrupted response into a

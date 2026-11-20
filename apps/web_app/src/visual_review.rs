@@ -2371,6 +2371,7 @@ fn generate_vision_with_format_guarded(
     } else {
         body["options"]["num_ctx"] = context.into();
     }
+    waypoint_inference::generation_profile::preserve_completion_context(&mut body);
     let bytes = serde_json::to_vec(&body).map_err(|e| e.to_string())?;
     let (status, data) = waypoint_inference::ollama::http_request_with_guard(
         addr,
@@ -4595,6 +4596,8 @@ mod tests {
                     assert_eq!(body["images"][0], "fictional-image");
                     assert_eq!(body["model"], DEFAULT_MODEL);
                     assert_eq!(body["options"]["num_ctx"], 16384);
+                    assert_eq!(body["truncate"], false);
+                    assert_eq!(body["shift"], false);
                     assert_eq!(body["format"]["additionalProperties"], false);
                     if step == 1 {
                         assert!(body["options"].get("num_batch").is_none());

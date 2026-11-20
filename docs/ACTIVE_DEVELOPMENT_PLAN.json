@@ -53,9 +53,10 @@
         "docs/g1/NATIVE_FILE_LABEL_DETAILS_2026-11-14.md",
         "docs/g1/CHECKED_HISTORY_REHEARSAL_2026-11-14.md",
         "docs/g1/REVIEWED_QUALIFICATION_ANSWERS_2026-11-14.md",
-        "docs/g1/LITERAL_FIELD_READBACK_2026-11-18.md"
+        "docs/g1/LITERAL_FIELD_READBACK_2026-11-18.md",
+        "docs/g1/CONTEXT_INTEGRITY_2026-11-20.md"
       ],
-      "next_action": "Qualify the deferred contact-mapping branch and literal visual readback on held-out layouts. The literal comparison passed ten reads across five frozen development images. One combined rehearsal verified eight fields and recovered twice from simulated admission refusals under the shared deadline. Continue measuring cancellation, admission and host headroom on representative workflows.",
+      "next_action": "Qualify deferred contact mapping and literal visual readback on additional held-out layouts. Keep Qwen as the baseline while testing native context refusal, checked evidence packing, cancellation and host headroom. Larger context and model comparisons follow the mechanism checks and need matched long-input outcomes.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -138,7 +139,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Extend the holdout panel across additional form families and preserve every observed stop. The repeated-item rerun verifies 2 of 4 answers and reaches the earlier-role form before the fixed 1,200-second deadline expires. Qualify that journey with a longer admitted deadline and unchanged archive and oracle. Score the remaining frozen conditional, embedded and account-after-contact cases at maximum effort. Retain the delayed-choice stop diagnostics.",
+      "next_action": "Extend the holdout panel across additional form families and preserve every observed stop. The repeated-item archive reached verified final review with four answers, and the account-after-contact replay passed its declared manual handoff after the Continue transition fix. Score the remaining conditional and embedded cases at maximum effort. Retain earlier role, deadline, navigation and delayed-choice failures.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -516,6 +517,7 @@
       ],
       "evidence": [
         "docs/COMPETITIVE_RECHECK_2026-11-18.md",
+        "docs/g1/PUBLIC_DISCOVERY_COHORT_2026-11-20.md",
         "docs/g1/SEARCH_PROVIDER_RECOVERY_2026-11-18.md",
         "docs/g1/SEARCH_PAGE_RECOVERY_2026-11-18.md",
         "docs/g1/WORKFLOW_LIMITS_2026-11-18.md",
@@ -529,7 +531,7 @@
         "Retain original ads and verify actual application routes; classify freshness, closure, login/challenge and email-only outcomes.",
         "Measure labeled retrieval and route reachability; add sources only for measured coverage benefit."
       ],
-      "next_action": "Preserve resumable plans and observations across separate provider runs. Reuse public ATS contracts and existing application-route checks to improve the selection of current vacancies using listing identity, employer-page signals and stale-route feedback. Measure retrieval and actual application-route reachability against labeled current postings. The three-query FreeSerp run returned 30 links, with both inspected vacancy candidates reaching manual review.",
+      "next_action": "Preserve resumable plans and observations across separate provider runs. Expand independent labels across providers and employers. The 12-query FreeSerp run returned 106 links and found none of six exact reference vacancies. The Greenhouse feed provided 85 saved jobs, including all six references with independently observed question schemas. Qualify rendered route reachability separately and retain access and provider failures.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {

@@ -1105,7 +1105,10 @@ impl CdpDriver {
                 }
             }
             let manual_handoff = document_transition.is_some()
-                && intent == RecordedSectionIntent::Advance
+                && matches!(
+                    intent,
+                    RecordedSectionIntent::Advance | RecordedSectionIntent::Continue
+                )
                 && after.independent_field_entry_blocked();
             if !after.walls.is_empty() && !manual_handoff {
                 observation = Some((after, PageNeedsReview));

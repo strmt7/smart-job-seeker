@@ -103,3 +103,25 @@ A follow-up input under `target/form-panel-2f7041d2/` changes only the
 runtime budget to 2,400 seconds, within the app's current 2,700-second
 preview allowance. Its SHA-256 is
 `e034106f695129750f954c4df459a5b657bb57edac7cd9d599a50c12f9c007b3`.
+
+## Verified final review with the longer deadline
+
+The `a8d9569f` candidate reused the same archive and oracle with the
+2,400-second deadline. Its earlier-role plan rejected two wrong-period
+proposals before retaining supported employer and title values. It reached
+the final review with all four exact answers in the right role groups.
+There were no extra rows, critical entries or false-ready states.
+
+The outer run took 1,525.756 seconds with 12,284,518,400 bytes minimum
+sampled available RAM. All 21 image requests used `xhigh` and the
+16,384-token profile, returned separate thinking and reached natural
+completion. The runtime reported 13,770,308,974 GPU bytes and zero CPU
+offload. The model exited. The saved browser reported zero blocked
+requests, non-read replies, unmanaged child sessions or unreplayed
+transports.
+
+The report SHA-256 is
+`da975b66e20a86776f429d511d2d1cb6d121ab5330d37d50e388bd24f3f806fd` under
+`target/private-rehearsal-qualification-gfpbioyp/`. It is one matched
+development case. The earlier role and deadline failures remain in the
+record.

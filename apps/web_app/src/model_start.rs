@@ -275,6 +275,7 @@ fn run(model: &str) -> Result<Value, String> {
     {
         body["options"]["num_gpu"] = json!(999);
     }
+    waypoint_inference::generation_profile::preserve_completion_context(&mut body);
     let request = serde_json::to_vec(&body).map_err(|_| "Could not prepare local model request")?;
     let (status, bytes) = guarded_start_request(addr, &request, &crate::check_inference_memory)?;
     if status != 200 {

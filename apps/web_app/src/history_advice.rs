@@ -141,7 +141,27 @@ fn propose_selected(
     record: &crate::candidate_history::SelectedRecord,
     selected_fields: &[FormField],
 ) -> Result<Value, String> {
-    let fields:Vec<_>=selected_fields.iter().enumerate().map(|(index,field)|json!({"field":format!("f{}",index+1),"label":field.label,"type":field.field_type,"available_components":record.values.iter().filter_map(|(key,value)|value_for(field,key,value).map(|_|key)).collect::<Vec<_>>()})).collect();
+    let fields: Vec<_> = selected_fields
+        .iter()
+        .enumerate()
+        .map(|(index, field)| {
+            // Only the checked values that match one live option can be used.
+            // Keep other control metadata and omit unrelated option labels.
+            let kind = match field.field_type {
+                FormFieldType::Select { .. } | FormFieldType::Radio { .. } => {
+                    json!(crate::history_batch::field_kind(field))
+                }
+                _ => json!(field.field_type),
+            };
+            let available_components: Vec<_> = record
+                .values
+                .iter()
+                .filter_map(|(key, value)| value_for(field, key, value).map(|_| key))
+                .collect();
+            json!({"field":format!("f{}",index+1),"label":field.label,"type":kind,
+                "available_components":available_components})
+        })
+        .collect();
     let components: Vec<_> = record
         .values
         .iter()
@@ -306,6 +326,34 @@ mod tests {
         assert!(model.prompts[0].contains("2020-06"));
         assert!(model.prompts[0].contains("start_year"));
     }
+    #[test]
+    fn large_choice_lists_keep_the_exact_candidate_match_without_bloating_the_prompt() {
+        let mut input = input();
+        let mut options: Vec<_> = (0..350)
+            .map(|index| format!("Unrelated example employer {index}"))
+            .collect();
+        options.push("fictional & company".into());
+        input.fields[0].field_type = FormFieldType::Select { options };
+        assert!(json!(input.fields[0].field_type).to_string().len() > 10_000);
+        let mut model = Fake {
+            response: json!({"decisions":[
+                {"field":"f1","component":"employer","reason":"matched"},
+                {"field":"f2","component":"start_year_month","reason":"matched"}
+            ]}),
+            prompts: vec![],
+        };
+        let result = propose(&mut model, &input).unwrap();
+        assert_eq!(
+            result["proposals"][0]["value"],
+            json!({"text":"fictional & company"})
+        );
+        assert_eq!(result["proposals"][1]["value"], json!({"date":"2020-06"}));
+        let prompt = &model.prompts[0];
+        assert!(!prompt.contains("Unrelated example employer"));
+        assert!(prompt.contains("Fictional & Company"));
+        assert!(prompt.contains("\"available_components\":[\"employer\"]"));
+    }
+
     #[test]
     fn another_person_cannot_receive_candidate_history_even_when_model_matches_it() {
         let mut input = input();
