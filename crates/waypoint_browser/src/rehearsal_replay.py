@@ -16,10 +16,12 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 MAX_BODY = 8 * 1024**2
 MAX_REQUEST_BODY = 4 * 1024**2
 MAX_DOCUMENT_RESPONSES = 64
+MAX_RELATED_PAGE_SAMPLES = 64
 MAX_TOTAL = 64 * 1024**2
 INTERNAL_ID = 1_000_000_000
 MAX_RETIRED_SESSIONS = 4096
 MAX_RETIRED_REPLIES = 512
+PAGE_TARGET_FILTER = [{'type': 'page'}, {'exclude': True}]
 
 
 class ReplayError(ValueError):
@@ -596,6 +598,88 @@ class Archive:
         return None
 
 
+class RelatedPageLifecycle:
+    """Record new pages in the replay context after the initial native census."""
+
+    def __init__(self, root, inventory):
+        baseline = self.page_contexts(inventory)
+        if root not in baseline:
+            raise ReplayError('replay_root_page_unverified')
+        self.root, self.context = root, baseline[root]
+        self.baseline = frozenset(baseline)
+        self.observations = {}
+        self.omitted = 0
+        self.incomplete = False
+
+    @staticmethod
+    def page_contexts(inventory):
+        if not isinstance(inventory, list) or not 0 < len(inventory) <= 128:
+            raise ReplayError('invalid_replay_page_inventory')
+        contexts = {}
+        for info in inventory:
+            if not isinstance(info, dict) or info.get('type') != 'page':
+                raise ReplayError('invalid_replay_page_inventory')
+            target, context = info.get('targetId'), info.get('browserContextId')
+            if not protocol_id(target) or not protocol_id(context) or target in contexts:
+                raise ReplayError('invalid_replay_page_inventory')
+            contexts[target] = context
+        return contexts
+
+    def opened(self, info, elapsed, targets):
+        if not isinstance(info, dict) or not protocol_id(info.get('type')):
+            self.incomplete = True
+            return
+        if info.get('type') != 'page':
+            return
+        target, context = info.get('targetId'), info.get('browserContextId')
+        target_digest = identity_digest(target)
+        if target_digest is None or not protocol_id(context):
+            self.incomplete = True
+            return
+        if context != self.context or target in self.baseline or target in self.observations:
+            return
+        if len(self.observations) >= MAX_RELATED_PAGE_SAMPLES:
+            self.omitted += 1
+            return
+        opener = info.get('openerId')
+        known_opener = protocol_id(opener) and (opener == self.root or opener in self.observations)
+        self.observations[target] = {
+            'target_sha256': target_digest, 'opener_sha256': identity_digest(opener),
+            'scope': 'observed_opener' if known_opener else 'replay_browser_context',
+            'opened_ms': elapsed, 'closed_ms': None,
+            'interception_bound': targets.get(target, {}).get('ready') is True,
+        }
+
+    def closed(self, target, elapsed):
+        if not protocol_id(target) or target == self.root:
+            self.incomplete = True
+            return
+        observation = self.observations.get(target)
+        if observation is not None and observation['closed_ms'] is None:
+            observation['closed_ms'] = elapsed
+
+    def bound(self, target):
+        if target in self.observations:
+            self.observations[target]['interception_bound'] = True
+
+    def reconcile(self, inventory):
+        contexts = self.page_contexts(inventory)
+        live = {target for target, context in contexts.items()
+                if context == self.context and target not in self.baseline}
+        recorded_open = {target for target, observation in self.observations.items()
+                         if observation['closed_ms'] is None}
+        if contexts.get(self.root) != self.context or live != recorded_open:
+            self.incomplete = True
+
+    def report(self):
+        closed = sum(page['closed_ms'] is not None for page in self.observations.values())
+        return {'status': 'incomplete' if self.incomplete or self.omitted else 'observed',
+                'root_target_sha256': identity_digest(self.root),
+                'opened': len(self.observations) + self.omitted,
+                'closed': closed, 'active': len(self.observations) - closed,
+                'omitted': self.omitted, 'samples': list(self.observations.values())}
+
+
 class Broker:
     """Services Fetch on the continuously pumped browser pipe, including children."""
     def __init__(self, archive, send, emit, discovery=False, network_isolation=None,
@@ -622,6 +706,7 @@ class Broker:
         self.reasons, self.gaps = {}, {}
         self.refusal_samples, self.omitted_refusal_samples = {}, 0
         self.document_responses, self.omitted_document_responses = [], 0
+        self.related_pages = None
         self.outline_requested, self.outline = False, None
 
     def elapsed_ms(self):
@@ -640,6 +725,7 @@ class Broker:
                 'omitted_refusal_samples': self.omitted_refusal_samples,
                 'document_responses': self.document_responses.copy(),
                 'omitted_document_responses': self.omitted_document_responses,
+                'related_pages': self.related_pages.report() if self.related_pages else {'status': 'unavailable'},
                 'network_isolation': self.network_isolation, 'isolation_recheck': isolation_recheck,
                 'server_validation': 'not_performed', 'external_delivery': 'not_performed_by_replay'}
 
@@ -702,7 +788,8 @@ class Broker:
 
     def host(self, message):
         if (message['id'] >= INTERNAL_ID or message['method'].startswith('Fetch.')
-                or message['method'] in ('Target.setAutoAttach', 'Target.autoAttachRelated')
+                or message['method'] in ('Target.setAutoAttach', 'Target.autoAttachRelated',
+                                         'Target.setDiscoverTargets', 'Target.setRemoteLocations')
                 or not self.discovery and message['method'] == 'Network.setExtraHTTPHeaders'):
             raise ReplayError('replay_control_override')
         if isinstance(message.get('sessionId'), str) and message['sessionId'] in self.retired_sessions:
@@ -743,7 +830,13 @@ class Broker:
                 'entry_document_requests':self.entry_document_requests}})
             return False
         if message['method'] == 'SmartJobseeker.replayReport':
-            self.emit({'id': message['id'], 'result': self.report()})
+            if self.related_pages is None:
+                self.emit({'id': message['id'], 'result': self.report()})
+            else:
+                # A native round trip drains earlier browser notifications
+                # before an observed lifecycle can be used for a decision.
+                self.call('Target.getTargets', {'filter': PAGE_TARGET_FILTER}, None,
+                          ('page_report', None, None, message['id'], None))
             return False
         if message['method'] == 'Target.attachToTarget':
             if len(self.attaching) >= 16:
@@ -788,7 +881,7 @@ class Broker:
             if name == 'outline':
                 self.outline = {**public_form_outline(None),'reason':'browser_target_detached'}
                 self.emit({'id':original,'sessionId':scoped,'result':self.outline})
-            elif name in ('fetch','auto','resume') and isinstance(original,dict) and 'id' in original:
+            elif name in ('fetch','auto','resume','discover_pages','page_census') and isinstance(original,dict) and 'id' in original:
                 self.emit(self.stale_reply(original))
         for target, state in list(self.targets.items()):
             kept = []
@@ -965,9 +1058,18 @@ class Broker:
                   session, ('auto', session, kind, original, paused))
 
     def finish(self, session, original):
-        for target in self.targets.values():
+        for target_id, target in self.targets.items():
             if target['session']==session:
+                if (not self.discovery and self.related_pages is None and original is not None
+                        and 'id' in original and self.session_parents[session] is None):
+                    # Release the first host attach reply only after browser-wide
+                    # discovery is installed and this page's context is known.
+                    self.call('Target.setDiscoverTargets', {'discover': True}, None,
+                              ('discover_pages', session, None, original, target_id))
+                    return
                 target['ready']=True
+                if self.related_pages is not None:
+                    self.related_pages.bound(target_id)
                 if original is not None:
                     self.emit(original)
                 for reply in target['aliases']:
@@ -1002,6 +1104,20 @@ class Broker:
                 if 'error' in message:
                     self.outline['reason'] = 'browser_read_unavailable'
                 self.emit({'id': original, 'sessionId': session, 'result': self.outline})
+                return False
+            if name in ('discover_pages', 'page_census', 'page_report'):
+                result = message.get('result')
+                if 'error' in message or message.get('sessionId') is not None or not isinstance(result, dict):
+                    raise ReplayError('replay_page_discovery_failed')
+                if name == 'discover_pages':
+                    self.call('Target.getTargets', {'filter': PAGE_TARGET_FILTER}, None,
+                              ('page_census', session, None, original, extra))
+                elif name == 'page_census':
+                    self.related_pages = RelatedPageLifecycle(extra, result.get('targetInfos'))
+                    self.finish(session, original)
+                else:
+                    self.related_pages.reconcile(result.get('targetInfos'))
+                    self.emit({'id': original, 'result': self.report()})
                 return False
             if 'error' in message:
                 if name == 'auto' and kind not in ('page', 'iframe'):
@@ -1042,6 +1158,18 @@ class Broker:
                 self.bind(message.get('result', {}).get('sessionId'), 'page', message, False,target,parent)
                 return False
         method = message.get('method')
+        if method in ('Target.targetCreated', 'Target.targetDestroyed', 'Target.targetInfoChanged'):
+            # The private census consumes browser events, including raw URLs
+            # and titles. Only the bounded identity report leaves this broker.
+            if self.related_pages is not None and message.get('sessionId') is None:
+                params = message.get('params')
+                if not isinstance(params, dict):
+                    self.related_pages.incomplete = True
+                elif method == 'Target.targetCreated':
+                    self.related_pages.opened(params.get('targetInfo'), self.elapsed_ms(), self.targets)
+                elif method == 'Target.targetDestroyed':
+                    self.related_pages.closed(params.get('targetId'), self.elapsed_ms())
+            return False
         if method == 'Target.detachedFromTarget':
             params = message.get('params',{})
             detached = params.get('sessionId') if isinstance(params,dict) else None

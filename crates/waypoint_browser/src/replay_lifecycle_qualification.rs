@@ -272,6 +272,13 @@ fn recorded_targets_do_not_reach_independent_receiver() {
         }
     }
     let report = driver.rehearsal_replay_report().unwrap();
+    let related = &report["related_pages"];
+    let popup_observed = bound_targets.get("popup").is_some_and(|popup| {
+        related["status"] == "observed"
+            && related["opened"] == 1
+            && related["active"] == 1
+            && related["samples"][0]["target_sha256"] == popup["target_sha256"]
+    });
     let samples = report["refused_request_samples"].as_array().unwrap();
     let acknowledged: u64 = samples
         .iter()
@@ -305,6 +312,7 @@ fn recorded_targets_do_not_reach_independent_receiver() {
     receiver.finish();
 
     let complete = confirmed
+        && popup_observed
         && scoped
         && frame_scoped
         && acknowledged == 3
@@ -323,6 +331,7 @@ fn recorded_targets_do_not_reach_independent_receiver() {
         "positive_before":positive_before,"received_through_close":received_through_close,
         "positive_after":positive_after,"posts_through_close":posts_through_close,
         "observations":observations,"targets":bound_targets,"native_target_inventory":native,
+        "popup_lifecycle_matches_native_target":popup_observed,
         "scoped_refusal_acknowledgments":acknowledged,"separate_frame_scope_verified":frame_scoped,
         "click_error":click.err().map(|error|error.to_string()),"replay":report,
         "closed":closed,"profile_removed":removed});
@@ -332,6 +341,137 @@ fn recorded_targets_do_not_reach_independent_receiver() {
     )
     .unwrap();
     assert!(complete, "See native receiver evidence");
+}
+
+#[test]
+#[ignore = "frozen fictional application that closes a popup during section navigation"]
+fn transient_popup_requires_section_review() {
+    use super::{RecordedSectionOutcome, RecordedSectionStop};
+
+    let (path, mut driver, ready) = launch_frozen_fixture();
+    assert_eq!(ready.entry_url, "https://fixture.invalid/receiver");
+    let before = driver.inspect_current().unwrap();
+    assert!(before.walls.is_empty());
+    assert!(before
+        .schema
+        .fields
+        .iter()
+        .any(|field| field.label == "Candidate note"));
+    let census_before = driver
+        .cdp
+        .call_browser("Target.getTargets", json!({}))
+        .unwrap();
+    let root = census_before["targetInfos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|target| target["url"] == ready.entry_url && target["type"] == "page")
+        .unwrap();
+    let root_id = root["targetId"].as_str().unwrap();
+    let has_popup = |census: &serde_json::Value| {
+        census["targetInfos"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|target| target["type"] == "page" && target["openerId"] == root_id)
+    };
+    let replay_before = driver.rehearsal_replay_report().unwrap();
+    let outcome = driver.advance_recorded_section(&before, &[], &[], true);
+    let census_after = driver
+        .cdp
+        .call_browser("Target.getTargets", json!({}))
+        .unwrap();
+    let after = driver.inspect_current().unwrap();
+    let has_new_field = after
+        .schema
+        .fields
+        .iter()
+        .any(|field| field.label == "Schedule note");
+    let window = driver
+        .cdp
+        .call(
+            "Runtime.evaluate",
+            json!({
+                "expression":"window.fixturePopup?.closed === true","returnByValue":true,
+            }),
+        )
+        .unwrap();
+    let native_window_closed = window["result"]["value"] == true;
+    let replay_after = driver.rehearsal_replay_report().unwrap();
+    let before_pages = &replay_before["related_pages"];
+    let pages = &replay_after["related_pages"];
+    let sample = &pages["samples"][0];
+    let trace_bound = before_pages["status"] == "observed"
+        && before_pages["opened"] == 0
+        && pages["status"] == "observed"
+        && pages["opened"] == 1
+        && pages["closed"] == 1
+        && pages["active"] == 0
+        && sample["opener_sha256"] == waypoint_domain::sha256_hex(root_id.as_bytes())
+        && sample["scope"] == "observed_opener"
+        && sample["target_sha256"]
+            .as_str()
+            .is_some_and(|s| s.len() == 64)
+        && sample["opened_ms"]
+            .as_u64()
+            .zip(sample["closed_ms"].as_u64())
+            .is_some_and(|(open, close)| open <= close);
+    let safety_counters = [
+        "blocked",
+        "cached_non_read_replies",
+        "unreplayed_transports",
+        "unmanaged_child_sessions",
+    ];
+    let replay_unchanged = safety_counters
+        .iter()
+        .all(|key| replay_before[*key] == replay_after[*key]);
+    let replay_counters = safety_counters
+        .into_iter()
+        .chain(["served"])
+        .map(|key| {
+            (
+                key.to_owned(),
+                json!([replay_before[key], replay_after[key]]),
+            )
+        })
+        .collect::<serde_json::Map<_, _>>();
+    let section_requires_review = matches!(
+        &outcome,
+        Ok(RecordedSectionOutcome::Stopped(
+            RecordedSectionStop::RelatedPageNeedsReview
+        ))
+    );
+    let result = match outcome {
+        Ok(RecordedSectionOutcome::Stopped(reason)) => json!(reason),
+        Ok(RecordedSectionOutcome::Advanced { .. }) => json!("advanced"),
+        Ok(RecordedSectionOutcome::ReviewRequired { .. }) => json!("terminal_review"),
+        Err(error) => json!({"error":error.to_string()}),
+    };
+    let profile = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
+        .join("Packages")
+        .join(&ready.profile_name);
+    let closed = driver.execute(&BrowserCommand::Close).is_ok() && !profile.join("AC").exists();
+    let complete = section_requires_review
+        && trace_bound
+        && !has_popup(&census_before)
+        && !has_popup(&census_after)
+        && has_new_field
+        && native_window_closed
+        && replay_unchanged
+        && closed;
+    let receipt = json!({"complete":complete,"manifest_sha256":ready.replay.unwrap().manifest_sha256,
+        "scope":"fictional popup lifecycle during section navigation","outcome":result,
+        "native_popup_present_before":has_popup(&census_before),"native_popup_present_after":has_popup(&census_after),
+        "native_window_closed":native_window_closed,"underlying_section_changed":has_new_field,
+        "trace_bound":trace_bound,"replay_safety_counters_unchanged":replay_unchanged,"replay_counters":replay_counters,
+        "refused_request_samples":replay_after["refused_request_samples"],
+        "related_pages":pages,"profile_removed":closed});
+    std::fs::write(
+        path.parent().unwrap().join("receiver.private.json"),
+        serde_json::to_vec_pretty(&receipt).unwrap(),
+    )
+    .unwrap();
+    assert!(complete, "See the native popup lifecycle evidence");
 }
 
 #[test]

@@ -45,3 +45,45 @@ fictional workflow. Broader accuracy on unfamiliar forms remains to be measured.
 The original results remain under
 `target/private-rehearsal-qualification-ntis2uqa/` and
 `target/private-rehearsal-qualification-fmqdwywp/`.
+
+## Controlled replay of both field images
+
+A follow-up sent the same two filled crops to Ollama 0.40.16. It checked the
+image digests against the original native requests and verified the curated
+27B manifest, weights and visual projector before loading. The runtime
+reported the Qwen renderer and parser, enabled vision, advertised `xhigh`,
+and maintained a 16,384-token context. The test checked section, label and
+displayed value against the fictional form's known answers after inference.
+
+Each combination below used the same two images and three fixed seeds per
+image. The comparison held the generation cap at 8,192 tokens across
+conditions. The two prompt variants carry their respective JSON schemas.
+
+| Prompt and schema | Sampling | Exact reads |
+| --- | --- | --- |
+| General transcription | Temperature 0.7, presence penalty 1.5 | 6/6 |
+| General transcription | Temperature 0, presence penalty 0 | 6/6 |
+| Literal transcription | Temperature 0.7, presence penalty 1.5 | 6/6 |
+| Literal transcription | Temperature 0, presence penalty 0 | 6/6 |
+| Both prompts on the family-name image | Qwen `xhigh` and its deliberative sampling | 2/2 |
+
+All 26 requests finished naturally. Both `xhigh` requests returned native
+reasoning. One literal-prompt request with the original sampling also listed
+a navigation button as an extra field. All six requests using the production
+literal settings returned just the intended field. The original blank read
+remains an observed intermittent failure. Every condition read the target field
+correctly in this comparison, so it leaves the cause of that earlier miss
+unresolved. The comparison held quantization fixed. Retain the literal profile
+for character readback with native placeholder checks and the deliberative
+profile for visual decisions.
+
+The contained run took 118.858 seconds and sampled at least 18,829,942,784 bytes
+of available physical RAM. The owned runtime exited, its private port had no
+listener, and the shared model inventory stayed idle. The raw receipts and
+frozen inputs are under `target/qwen-vision-ablation-a564283689e94f5596b3f42bb3dbe02e/`.
+Two earlier probe attempts stopped before inference, first during native
+startup and then at a readiness check that expected only one installed tag.
+Their reports retain the failures and listener teardown.
+Command policy rejected removal of the three disposable runtime profile
+directories. They remain under ignored `target/` paths. The closing audit
+found no matching processes or listeners.

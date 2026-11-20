@@ -108,6 +108,7 @@ pub enum RecordedSectionStop {
     ControlChanged,
     DocumentChanged,
     PageNeedsReview,
+    RelatedPageNeedsReview,
     FieldChanged,
     ReplayGap,
     NoNewSection,
@@ -742,9 +743,35 @@ impl CdpDriver {
             });
         let network_before = self.observed_non_read_requests()?;
         let replay_before = self.rehearsal_replay_report()?;
-        let replay_intact = |driver: &mut Self| -> Result<bool, DriverError> {
+        let related_pages = |report: &Value| -> Result<u64, RecordedSectionStop> {
+            let pages = &report["related_pages"];
+            if pages["status"] != "observed" || pages["omitted"] != 0 {
+                return Err(ReplayGap);
+            }
+            let opened = pages["opened"].as_u64().ok_or(ReplayGap)?;
+            let closed = pages["closed"].as_u64().ok_or(ReplayGap)?;
+            let active = pages["active"].as_u64().ok_or(ReplayGap)?;
+            if closed.checked_add(active) != Some(opened) {
+                return Err(ReplayGap);
+            }
+            if active != 0 {
+                return Err(RelatedPageNeedsReview);
+            }
+            Ok(opened)
+        };
+        let opened_before = match related_pages(&replay_before) {
+            Ok(opened) => opened,
+            Err(reason) => return Ok(Stopped(reason)),
+        };
+        let replay_stop = |driver: &mut Self| -> Result<Option<RecordedSectionStop>, DriverError> {
             let replay = driver.rehearsal_replay_report()?;
-            Ok(driver.observed_non_read_requests()? == network_before
+            match related_pages(&replay) {
+                Err(reason) => return Ok(Some(reason)),
+                Ok(opened) if opened > opened_before => return Ok(Some(RelatedPageNeedsReview)),
+                Ok(opened) if opened < opened_before => return Ok(Some(ReplayGap)),
+                Ok(_) => {}
+            }
+            let stable = driver.observed_non_read_requests()? == network_before
                 && [
                     "blocked",
                     "cached_non_read_replies",
@@ -753,7 +780,8 @@ impl CdpDriver {
                     "unsupported_targets",
                 ]
                 .iter()
-                .all(|key| replay[*key] == replay_before[*key]))
+                .all(|key| replay[*key] == replay_before[*key]);
+            Ok((!stable).then_some(ReplayGap))
         };
         let (target, intent, backend) = match &mut strategy {
             SectionReview::KnownLabels(_) => {
@@ -816,8 +844,8 @@ impl CdpDriver {
                 {
                     return Ok(Stopped(ControlChanged));
                 }
-                if !replay_intact(self)? {
-                    return Ok(Stopped(ReplayGap));
+                if let Some(reason) = replay_stop(self)? {
+                    return Ok(Stopped(reason));
                 }
                 (target, choice.intent, Some(*backend))
             }
@@ -857,8 +885,8 @@ impl CdpDriver {
         {
             return Ok(Stopped(ControlChanged));
         }
-        if !replay_intact(self)? {
-            return Ok(Stopped(ReplayGap));
+        if let Some(reason) = replay_stop(self)? {
+            return Ok(Stopped(reason));
         }
         let node = self.node_id(&target.selector)?.ok_or_else(review)?;
         if self
@@ -892,8 +920,8 @@ impl CdpDriver {
             self.cdp
                 .pump_checked(Duration::from_millis(300))
                 .map_err(derr)?;
-            if !replay_intact(self)? {
-                return Ok(Stopped(ReplayGap));
+            if let Some(reason) = replay_stop(self)? {
+                return Ok(Stopped(reason));
             }
             let current_document = self.recorded_document()?;
             if current_document != active_document {
@@ -939,8 +967,8 @@ impl CdpDriver {
                     observation = Some((after, UnexpectedTransition));
                     break;
                 }
-                if !replay_intact(self)? {
-                    return Ok(Stopped(ReplayGap));
+                if let Some(reason) = replay_stop(self)? {
+                    return Ok(Stopped(reason));
                 }
                 if document_transition.is_some()
                     && self.recorded_archive_transition(
@@ -1000,8 +1028,8 @@ impl CdpDriver {
         if self.inspect_current()? != form || self.recorded_document()? != active_document {
             return Ok(Stopped(DocumentChanged));
         }
-        if !replay_intact(self)? {
-            return Ok(Stopped(ReplayGap));
+        if let Some(reason) = replay_stop(self)? {
+            return Ok(Stopped(reason));
         }
         if document_transition.is_some()
             && self.recorded_archive_transition(&document, &active_document, &replay_before)?

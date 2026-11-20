@@ -418,8 +418,8 @@ class BrokerTests(unittest.TestCase):
     def setUp(self):
         self.fixture=Fixture();self.sent=[];self.emitted=[];self.broker=replay.Broker(self.fixture.archive(),self.sent.append,self.emitted.append)
     def tearDown(self):self.fixture.close()
-    def ack(self,error=None):
-        command=self.sent[-1];reply={'id':command['id'],'result':{}}
+    def ack(self,error=None,result=None):
+        command=self.sent[-1];reply={'id':command['id'],'result':{} if result is None else result}
         if 'sessionId' in command:reply['sessionId']=command['sessionId']
         if error:reply['error']={'message':error}
         self.assertFalse(self.broker.browser(reply));return command
@@ -428,8 +428,76 @@ class BrokerTests(unittest.TestCase):
         original={'id':1,'result':{'sessionId':'page'}}
         self.assertFalse(self.broker.browser(original));self.assertEqual(self.sent[-1]['method'],'Fetch.enable');self.assertEqual(self.emitted,[])
         self.ack();self.assertEqual(self.sent[-1]['method'],'Target.setAutoAttach');self.assertEqual(self.emitted,[])
-        self.ack();self.assertEqual(self.emitted,[original])
-    def test_attachment_is_held_until_interception_and_auto_attach_are_acknowledged(self):self.bind()
+        self.ack();self.assertEqual(self.emitted,[])
+        self.arm_page_discovery()
+        self.assertEqual(self.emitted,[original])
+    def arm_page_discovery(self):
+        self.assertEqual(self.sent[-1]['method'], 'Target.setDiscoverTargets')
+        self.ack()
+        self.assertEqual(self.sent[-1]['method'], 'Target.getTargets')
+        self.ack(result={'targetInfos': [
+            {'type': 'page', 'targetId': target, 'browserContextId': 'owned-context'}
+            for target in ('root', 'initial-blank')
+        ]})
+    def test_attachment_waits_for_interception_auto_attach_and_native_page_discovery(self):self.bind()
+
+    def target_created(self, target, context='owned-context', opener=None):
+        self.assertFalse(self.broker.browser({'method': 'Target.targetCreated', 'params': {'targetInfo': {
+            'type': 'page', 'targetId': target, 'browserContextId': context, 'openerId': opener,
+            'url': 'https://fictional.invalid/private', 'title': 'fixture private marker',
+        }}}))
+
+    def test_related_pages_preserve_closed_and_openerless_targets(self):
+        self.bind()
+        initial = list(self.emitted)
+        self.target_created('initial-blank')
+        self.target_created('another-context-page', 'different-context')
+        self.target_created('short-lived-target', opener='root')
+        self.assertFalse(self.broker.browser({'method': 'Target.targetDestroyed',
+                                              'params': {'targetId': 'short-lived-target'}}))
+        self.target_created('openerless-target')
+        pages = self.broker.report()['related_pages']
+        self.assertEqual((pages['status'], pages['opened'], pages['closed'], pages['active']),
+                         ('observed', 2, 1, 1))
+        popup, openerless = pages['samples']
+        self.assertEqual(popup['scope'], 'observed_opener')
+        self.assertEqual(popup['opener_sha256'], digest(b'root'))
+        self.assertGreaterEqual(popup['closed_ms'], popup['opened_ms'])
+        self.assertFalse(popup['interception_bound'])
+        self.assertEqual(openerless['scope'], 'replay_browser_context')
+        self.assertIsNone(openerless['opener_sha256'])
+        self.assertEqual(self.emitted, initial)
+        for raw in ('short-lived-target', 'owned-context', 'fixture private marker', 'fictional.invalid'):
+            self.assertNotIn(raw, json.dumps(pages))
+
+    def test_unretained_page_activity_remains_visible_as_incomplete(self):
+        self.bind()
+        with patch.object(replay, 'MAX_RELATED_PAGE_SAMPLES', 1):
+            self.target_created('retained-page')
+            self.target_created('unretained-page')
+        pages = self.broker.report()['related_pages']
+        self.assertEqual((pages['status'], pages['opened'], pages['omitted']), ('incomplete', 2, 1))
+        self.assertEqual(len(pages['samples']), 1)
+
+    def test_replay_report_waits_for_native_census_and_marks_missing_events(self):
+        self.bind()
+        original = list(self.emitted)
+        self.assertFalse(self.broker.host({'id': 10, 'method': 'SmartJobseeker.replayReport', 'params': {}}))
+        self.assertEqual(self.sent[-1]['method'], 'Target.getTargets')
+        self.assertEqual(self.emitted, original)
+        self.target_created('reported-transient', opener='root')
+        self.broker.browser({'method': 'Target.targetDestroyed', 'params': {'targetId': 'reported-transient'}})
+        root = {'type': 'page', 'targetId': 'root', 'browserContextId': 'owned-context'}
+        self.ack(result={'targetInfos': [root]})
+        self.assertEqual(self.emitted[-1]['id'], 10)
+        pages = self.emitted[-1]['result']['related_pages']
+        self.assertEqual((pages['status'], pages['opened'], pages['closed']), ('observed', 1, 1))
+
+        self.assertFalse(self.broker.host({'id': 11, 'method': 'SmartJobseeker.replayReport', 'params': {}}))
+        self.ack(result={'targetInfos': [root, {**root, 'targetId': 'unobserved-live-page'}]})
+        pages = self.emitted[-1]['result']['related_pages']
+        self.assertEqual((pages['status'], pages['opened'], pages['closed']), ('incomplete', 1, 1))
+        self.assertNotIn('unobserved-live-page', json.dumps(pages))
     def test_fetch_requests_are_serviced_without_a_host_command(self):
         self.bind();self.emitted.clear();event={'method':'Fetch.requestPaused','sessionId':'page','params':{'requestId':'r','request':{'url':'https://fixture.invalid/form','method':'GET'}}}
         self.assertFalse(self.broker.browser(event));self.assertEqual(self.sent[-1]['method'],'Fetch.fulfillRequest');self.ack();self.assertEqual(self.broker.report()['served'],1)
@@ -686,7 +754,7 @@ class BrokerTests(unittest.TestCase):
         self.assertNotIn(reply,self.emitted)
         self.broker.browser({'id':old['id'],'error':{'message':'old target closed'}})
         self.assertEqual(self.sent[-1],fresh);self.assertNotIn(reply,self.emitted)
-        self.ack();self.ack();self.assertIn(reply,self.emitted)
+        self.ack();self.ack();self.arm_page_discovery();self.assertIn(reply,self.emitted)
         self.assertEqual(set(self.broker.sessions),{'new'})
 
     def test_pending_parent_attach_cannot_reintroduce_a_detached_scope(self):
@@ -721,7 +789,7 @@ class BrokerTests(unittest.TestCase):
 
 
     def test_interception_error_override_duplicate_ids_and_unknown_sessions_fail(self):
-        for method in ['Fetch.disable','Fetch.continueRequest','Fetch.enable','Target.setAutoAttach','Network.setExtraHTTPHeaders']:
+        for method in ['Fetch.disable','Fetch.continueRequest','Fetch.enable','Target.setAutoAttach','Target.setDiscoverTargets','Network.setExtraHTTPHeaders']:
             with self.assertRaises(replay.ReplayError):self.broker.host({'id':1,'method':method})
         with self.assertRaises(replay.ReplayError):self.broker.host({'id':replay.INTERNAL_ID,'method':'Page.enable'})
         self.broker.host({'id':1,'method':'Target.attachToTarget','params':{'targetId':'root'}});self.broker.browser({'id':1,'result':{'sessionId':'page'}})

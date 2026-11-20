@@ -14,6 +14,7 @@ from qualify_rehearsal import inventory, run, test_denominator
 
 REPO = Path(__file__).resolve().parents[1]
 TEST = 'replay_lifecycle_qualification::recorded_targets_do_not_reach_independent_receiver'
+TRANSIENT_TEST = 'replay_lifecycle_qualification::transient_popup_requires_section_review'
 ENTRY = 'https://fixture.invalid/receiver'
 PROBE = '''
 async function probe(origin, channel, report) {
@@ -65,6 +66,24 @@ window.addEventListener('message', event => {
 </script>'''
 WORKER = PROBE + '''
 self.addEventListener('message', event => probe(event.data, 'worker', status => self.postMessage(status)), {once:true});'''
+TRANSIENT_PAGE = '''<!doctype html><title>Fictional section navigation</title>
+<link rel="icon" href="data:,">
+<section id="application">
+  <label>Candidate note <input id="candidate-note"></label>
+  <button type="button" id="next">Continue</button>
+</section>
+<script>
+document.getElementById('next').addEventListener('click', () => {
+  window.fixturePopup = window.open('about:blank', 'fictional-transient');
+  window.fixturePopup?.close();
+  const label = document.createElement('label');
+  label.textContent = 'Schedule note ';
+  const field = document.createElement('input');
+  field.id = 'schedule-note';
+  label.append(field);
+  document.getElementById('application').replaceChildren(label);
+});
+</script>'''
 
 
 def digest(path):
@@ -72,15 +91,16 @@ def digest(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def prepare_archive(folder, engine, engine_files):
+def prepare_archive(folder, engine, engine_files, transient_popup):
     content = folder / 'content'
     content.mkdir()
     resources = []
-    for url, name, source, mime in (
+    pages = ((ENTRY, 'index.html', TRANSIENT_PAGE, 'text/html'),) if transient_popup else (
         (ENTRY, 'index.html', PAGE, 'text/html'),
         ('https://companion.invalid/receiver-frame', 'frame.html', FRAME, 'text/html'),
         ('https://fixture.invalid/receiver-worker.js', 'worker.js', WORKER, 'text/javascript'),
-    ):
+    )
+    for url, name, source, mime in pages:
         path = content / name
         path.write_bytes(source.encode('utf-8'))
         resources.append({'url': url, 'method': 'GET', 'status': 200,
@@ -100,6 +120,8 @@ def prepare_archive(folder, engine, engine_files):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--engine', required=True, type=Path)
+    parser.add_argument('--transient-popup', action='store_true',
+                        help='Test section review after a popup opens and closes between native snapshots')
     args = parser.parse_args()
     if os.name != 'nt' or not args.engine.is_absolute():
         parser.error('Windows and an explicit absolute headless engine directory are required')
@@ -109,10 +131,11 @@ def main():
     if cargo is None:
         parser.error('Cargo is required')
     folder = Path(tempfile.mkdtemp(prefix='replay-receivers-', dir=REPO / 'target'))
-    config = prepare_archive(folder, engine, engine_files)
+    config = prepare_archive(folder, engine, engine_files, args.transient_popup)
     sources = [Path(__file__).resolve(), *(REPO / name for name in (
         'Cargo.lock', 'tools/owned_process.py', 'tools/qualify_rehearsal.py', 'tools/qualify_history_ui.py',
         'crates/waypoint_browser/src/lib.rs', 'crates/waypoint_browser/src/cdp.rs',
+        'crates/waypoint_browser/src/captured_frame.rs',
         'crates/waypoint_browser/src/replay_lifecycle_qualification.rs',
         'crates/waypoint_browser/src/rehearsal.rs', 'crates/waypoint_browser/src/rehearsal_worker.py',
         'crates/waypoint_browser/src/rehearsal_replay.py', 'crates/waypoint_browser/tests/support/loopback.rs',
@@ -121,7 +144,7 @@ def main():
         return {path.relative_to(REPO).as_posix(): digest(path) for path in sources}
 
     report = {'complete': False, 'source_sha256': source_hashes(), 'config_sha256': digest(config),
-              'archive_sha256': digest(folder / 'content/replay.json')}
+              'archive_sha256': digest(folder / 'content/replay.json'), 'transient_popup': args.transient_popup}
     environment = dict(os.environ, WAYPOINT_REHEARSAL_CONFIG=str(config),
         WAYPOINT_REHEARSAL_CONFIG_SHA256=report['config_sha256'], WAYPOINT_REHEARSAL_PYTHON=sys.executable,
         CARGO_BUILD_JOBS='2', RUST_TEST_THREADS='1', CARGO_TERM_COLOR='never')
@@ -129,7 +152,8 @@ def main():
     memory.thread.start()
     try:
         log = folder / 'native.private.log'
-        command = [cargo, 'test', '-p', 'waypoint_browser', '--lib', TEST, '--', '--ignored', '--exact']
+        selected = TRANSIENT_TEST if args.transient_popup else TEST
+        command = [cargo, 'test', '-p', 'waypoint_browser', '--lib', selected, '--', '--ignored', '--exact']
         report['run'] = run(command, environment, log, 240, 5 * 1024**3)
         native_receipt = folder / 'receiver.private.json'
         if native_receipt.is_file():

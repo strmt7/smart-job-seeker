@@ -2359,7 +2359,10 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
             let attempt: serde_json::Value =
                 serde_json::from_slice(&std::fs::read(record.join("attempt.json")).unwrap())
                     .unwrap();
-            assert_eq!(attempt["status"], "manual_review");
+            assert_eq!(
+                attempt["status"], "manual_review",
+                "inspection response: {result}"
+            );
             let events = std::fs::read_to_string(record.join("events.jsonl")).unwrap();
             let inspections: Vec<serde_json::Value> = events
                 .lines()

@@ -458,6 +458,7 @@
             control_changed: 'The forward control changed during inspection.',
             document_changed: 'The saved document changed during navigation.',
             page_needs_review: 'This section needs review before continuing.',
+            related_page_needs_review: 'The saved form opened a separate page. Review the application before continuing.',
             field_changed: 'A field could not be reverified before continuing.',
             replay_gap: 'The next action needed a request the rehearsal could not replay safely.',
             no_new_section: 'The forward action exposed no new form fields.',

@@ -452,6 +452,11 @@ function harness(api, onFinished) {
   assert(button(laterEvidence,'View field image'));
   assert(button(laterEvidence,'View target image'));
   assert(!find(laterEvidence,node => node.textContent.includes('Earlier field')));
+  const popupStop = harness(async()=>{}).preview({views:[preview.views[0]],rehearsal:{
+    scope:'fictional_saved_form',halted:true,
+    sections:[{view:1,status:'stopped',reason:'related_page_needs_review'}],
+  }},{});
+  assert(find(popupStop,node => node.textContent==='The saved form opened a separate page. Review the application before continuing.'));
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
 (async () => {
