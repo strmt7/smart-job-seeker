@@ -1011,70 +1011,74 @@ impl CdpDriver {
             if !visible {
                 continue;
             }
-            let resolved = match self.cdp.call("DOM.resolveNode", json!({"nodeId":node})) {
-                Ok(v) => v,
-                Err(_) => {
-                    incomplete = true;
-                    continue;
-                }
-            };
-            let Some(object) = resolved.pointer("/object/objectId").and_then(Value::as_str) else {
-                incomplete = true;
-                continue;
-            };
-            let result = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":r#"function() {
-                if (!this.isConnected || (this.getAttribute('role') || '').toLowerCase() !== 'radiogroup') return null;
-                const root=this.getRootNode();
-                const name = element => {
-                    const refs=element.getAttribute('aria-labelledby');
-                    if (refs !== null) {
-                        const ids=refs.trim().split(/\s+/).filter(Boolean); if (!ids.length || ids.length>16 || refs.length>512) return '';
-                        const parts=[]; for (const id of ids) { const found=root.querySelectorAll('#'+CSS.escape(id)); if(found.length!==1) return ''; parts.push(found[0].textContent || ''); } return parts.join(' ').trim().replace(/\s+/g,' ');
-                    }
-                    return (element.hasAttribute('aria-label') ? element.getAttribute('aria-label') : (element.innerText || '')).trim().replace(/\s+/g,' ');
-                };
-                const optionName = item => {
-                    const full=name(item), groupRefs=(this.getAttribute('aria-labelledby') || '').trim().split(/\s+/).filter(Boolean), refs=(item.getAttribute('aria-labelledby') || '').trim().split(/\s+/).filter(Boolean);
-                    if (groupRefs.length && refs.length>groupRefs.length && groupRefs.every((id,index)=>refs[index]===id)) { const prefix=name(this); if(prefix && full.startsWith(prefix+' ')) return full.slice(prefix.length).trim(); }
-                    return full;
-                };
-                const all=this.querySelectorAll('[role="radio"]'); if (!all.length) return null;
-                let incomplete=all.length>30; const options=[];
-                for (const item of Array.from(all).slice(0,30)) {
-                    if (item.closest('[role="radiogroup"]') !== this || item.tagName === 'INPUT') { incomplete=true; continue; }
-                    const label=optionName(item), state=(item.getAttribute('aria-checked') || '').toLowerCase();
-                    const visible=item.getClientRects().length>0 && getComputedStyle(item).visibility==='visible' && !item.closest('[hidden], [aria-hidden="true" i]');
-                    if (!visible || !label || label.length>200) { incomplete=true; continue; }
-                    if (state!=='true' && state!=='false') incomplete=true;
-                    options.push({label,checked:state==='true'?true:state==='false'?false:null,disabled:!!item.closest('[aria-disabled="true" i]')});
-                }
-                if (options.filter(option => option.checked === true).length > 1 || new Set(options.map(option => option.label.toLowerCase())).size !== options.length) incomplete=true;
-                let label=(this.hasAttribute('aria-label') || this.hasAttribute('aria-labelledby')) ? name(this) : ''; if(!label || label.length>200) {label='Unlabelled radio group'; incomplete=true;}
-                return {label,options,incomplete};
-            }"#,"returnByValue":true}));
-            let released = self
-                .cdp
-                .call("Runtime.releaseObject", json!({"objectId":object}));
-            let result = result.map_err(derr)?;
-            released.map_err(derr)?;
-            if result.get("exceptionDetails").is_some() {
-                incomplete = true;
-                continue;
-            }
-            let Some(value) = result
-                .pointer("/result/value")
-                .filter(|value| value.is_object())
-            else {
-                continue;
-            };
-            let mut value = value.clone();
-            value["selector"] = json!(selector);
-            match serde_json::from_value::<CustomRadioGroup>(value) {
-                Ok(group) => groups.push(group),
-                Err(_) => incomplete = true,
+            match self.custom_radio_group_at(node, &selector)? {
+                Some(group) => groups.push(group),
+                None => incomplete = true,
             }
         }
         Ok(CustomRadioGroups { groups, incomplete })
+    }
+
+    fn custom_radio_group_at(
+        &mut self,
+        node: u64,
+        selector: &str,
+    ) -> Result<Option<CustomRadioGroup>, DriverError> {
+        let Ok(resolved) = self.cdp.call("DOM.resolveNode", json!({"nodeId":node})) else {
+            return Ok(None);
+        };
+        let Some(object) = resolved.pointer("/object/objectId").and_then(Value::as_str) else {
+            return Ok(None);
+        };
+        let result = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":r#"function() {
+            if (!this.isConnected || (this.getAttribute('role') || '').toLowerCase() !== 'radiogroup') return null;
+            const root=this.getRootNode();
+            const name = element => {
+                const refs=element.getAttribute('aria-labelledby');
+                if (refs !== null) {
+                    const ids=refs.trim().split(/\s+/).filter(Boolean); if (!ids.length || ids.length>16 || refs.length>512) return '';
+                    const parts=[]; for (const id of ids) { const found=root.querySelectorAll('#'+CSS.escape(id)); if(found.length!==1) return ''; parts.push(found[0].textContent || ''); } return parts.join(' ').trim().replace(/\s+/g,' ');
+                }
+                return (element.hasAttribute('aria-label') ? element.getAttribute('aria-label') : (element.innerText || '')).trim().replace(/\s+/g,' ');
+            };
+            const optionName = item => {
+                const full=name(item), groupRefs=(this.getAttribute('aria-labelledby') || '').trim().split(/\s+/).filter(Boolean), refs=(item.getAttribute('aria-labelledby') || '').trim().split(/\s+/).filter(Boolean);
+                if (groupRefs.length && refs.length>groupRefs.length && groupRefs.every((id,index)=>refs[index]===id)) { const prefix=name(this); if(prefix && full.startsWith(prefix+' ')) return full.slice(prefix.length).trim(); }
+                return full;
+            };
+            const all=this.querySelectorAll('[role="radio"]'); if (!all.length) return null;
+            let incomplete=all.length>30; const options=[];
+            for (const item of Array.from(all).slice(0,30)) {
+                if (item.closest('[role="radiogroup"]') !== this || item.tagName === 'INPUT') { incomplete=true; continue; }
+                const label=optionName(item), state=(item.getAttribute('aria-checked') || '').toLowerCase();
+                const visible=item.getClientRects().length>0 && getComputedStyle(item).visibility==='visible' && !item.closest('[hidden], [aria-hidden="true" i]');
+                if (!visible || !label || label.length>200) { incomplete=true; continue; }
+                if (state!=='true' && state!=='false') incomplete=true;
+                options.push({label,checked:state==='true'?true:state==='false'?false:null,disabled:!!item.closest('[aria-disabled="true" i]')});
+            }
+            if (options.filter(option => option.checked === true).length > 1 || new Set(options.map(option => option.label.toLowerCase())).size !== options.length) incomplete=true;
+            let label=(this.hasAttribute('aria-label') || this.hasAttribute('aria-labelledby')) ? name(this) : ''; if(!label || label.length>200) {label='Unlabelled radio group'; incomplete=true;}
+            return {label,options,incomplete};
+        }"#,"returnByValue":true}));
+        let released = self
+            .cdp
+            .call("Runtime.releaseObject", json!({"objectId":object}));
+        let result = result.map_err(derr)?;
+        released.map_err(derr)?;
+        if result.get("exceptionDetails").is_some() {
+            return Ok(None);
+        }
+        let Some(value) = result
+            .pointer("/result/value")
+            .filter(|value| value.is_object())
+        else {
+            return Ok(None);
+        };
+        let mut value = value.clone();
+        value["selector"] = json!(selector);
+        serde_json::from_value(value)
+            .map(Some)
+            .map_err(|_| DriverError("The radio group state could not be inspected".into()))
     }
 
     /// Select an unselected custom radio option. Callers must independently bind
@@ -1208,6 +1212,10 @@ impl CdpDriver {
         let node = self
             .node_id(selector)?
             .ok_or_else(|| DriverError("Radio group disappeared".into()))?;
+        self.custom_radio_option_in(node, label)
+    }
+
+    fn custom_radio_option_in(&mut self, node: u64, label: &str) -> Result<u64, DriverError> {
         let resolved = self
             .cdp
             .call("DOM.resolveNode", json!({"nodeId":node}))
@@ -4115,6 +4123,11 @@ impl CdpDriver {
     ) -> Result<InspectedDocument, DriverError> {
         let datalists = static_datalists(root);
         let mut controls = vec![];
+        let mut recorded_radios = HashSet::new();
+        #[cfg(windows)]
+        let owned_rehearsal = matches!(self.browser, BrowserOwner::Rehearsal(_));
+        #[cfg(not(windows))]
+        let owned_rehearsal = false;
         let mut hidden_selectors = std::collections::HashSet::new();
         let mut possible_choice_nodes = std::collections::HashSet::new();
         let mut labels: HashMap<String, String> = HashMap::new();
@@ -4352,10 +4365,9 @@ impl CdpDriver {
                 reviews
                     .push(waypoint_applications::driver::CompletionReview::HiddenRequiredControl);
             }
-            // ARIA puts the required state on the radiogroup, not normally
-            // on each option. Native radio inputs have their own mapping;
-            // custom radio descendants still require explicit review.
-            let required_custom_radio_group = required_custom
+            // Native radio inputs have a separate mapping. Custom groups
+            // retain manual review unless the isolated replay can bind them.
+            let custom_radio_group = (required_custom || owned_rehearsal)
                 && attrs
                     .get("role")
                     .is_some_and(|role| role.eq_ignore_ascii_case("radiogroup"))
@@ -4378,11 +4390,11 @@ impl CdpDriver {
                     });
                     custom_radio
                 };
-            // Custom ARIA controls are not handled by the native-field driver.
+            let recorded_radio = owned_rehearsal && custom_radio_group;
             // Do not silently omit a required question on an otherwise readable form.
             if !hidden
                 && (dynamic_choice
-                    || required_custom_radio_group
+                    || (required_custom && custom_radio_group && !recorded_radio)
                     || required_custom
                         && !plain_editor
                         && (attrs.get("contenteditable").is_some_and(|value| {
@@ -4655,7 +4667,11 @@ impl CdpDriver {
                             }
                             if named_field_group
                                 && (matches!(child_tag.as_str(), "input" | "textarea" | "select")
-                                    || supported_editing_host(&child_tag, &attributes(child)))
+                                    || supported_editing_host(&child_tag, &attributes(child))
+                                    || (owned_rehearsal
+                                        && attributes(child).get("role").is_some_and(|role| {
+                                            role.eq_ignore_ascii_case("radiogroup")
+                                        })))
                             {
                                 if let Some(id) = child.get("nodeId").and_then(Value::as_u64) {
                                     let groups = field_containers.entry(id).or_default();
@@ -4690,7 +4706,9 @@ impl CdpDriver {
             if dynamic_choice {
                 return true;
             }
-            if (matches!(tag.as_str(), "input" | "textarea" | "select") || plain_editor)
+            if (matches!(tag.as_str(), "input" | "textarea" | "select")
+                || plain_editor
+                || recorded_radio)
                 && !in_control
             {
                 if node.get("nodeId").and_then(|v| v.as_u64()).is_some() {
@@ -4701,7 +4719,9 @@ impl CdpDriver {
                             .unwrap_or_default(),
                         tag: tag.clone(),
                         attrs: attrs.clone(),
-                        options: if tag == "input" {
+                        options: if recorded_radio {
+                            Vec::new()
+                        } else if tag == "input" {
                             native_datalist_options(&attrs, &datalists)
                                 .cloned()
                                 .unwrap_or_default()
@@ -4712,6 +4732,9 @@ impl CdpDriver {
                     if hidden {
                         add_hidden_selectors(&mut hidden_selectors, &control);
                     } else {
+                        if recorded_radio {
+                            recorded_radios.insert(control.node_id);
+                        }
                         controls.push(control);
                     }
                 }
@@ -4829,9 +4852,11 @@ impl CdpDriver {
         let start = Instant::now();
         let previous_timeout = self.cdp.timeout;
         self.cdp.timeout = Duration::from_secs(1);
+        let allow_recorded_radios =
+            !recorded_radios.is_empty() && self.require_recorded_frames().is_ok();
         let checked = (|| -> Result<Vec<Control>, DriverError> {
             let mut visible = Vec::new();
-            for control in controls {
+            for mut control in controls {
                 if start.elapsed() > Duration::from_secs(8) {
                     return Err(DriverError("Form visibility inspection exceeded its time budget; manual review is needed".into()));
                 }
@@ -4847,6 +4872,40 @@ impl CdpDriver {
                         }
                         Err(error) => return Err(error),
                     };
+                if recorded_radios.contains(&control.node_id) {
+                    let group = if allow_recorded_radios
+                        && rendered
+                        && available
+                        && !needs_review
+                        && !dialog_obscured
+                    {
+                        self.custom_radio_group_at(control.node_id, &path)?
+                    } else {
+                        None
+                    };
+                    if let Some(group) = group.as_ref().filter(|group| !group.incomplete) {
+                        control.options = group
+                            .options
+                            .iter()
+                            .filter(|option| !option.disabled)
+                            .map(|option| option.label.clone())
+                            .collect();
+                    }
+                    if control.options.is_empty() {
+                        reviews.push(
+                            waypoint_applications::driver::CompletionReview::CustomControl(
+                                waypoint_applications::driver::CustomControlReview {
+                                    label: group.map(|group| group.label),
+                                    required: control.attrs.contains_key("required")
+                                        || control.attrs.get("aria-required").is_some_and(
+                                            |value| value.eq_ignore_ascii_case("true"),
+                                        ),
+                                },
+                            ),
+                        );
+                        continue;
+                    }
+                }
                 if rendered && available {
                     css_paths.insert(control.node_id, path);
                     visible.push(control);
@@ -5094,6 +5153,7 @@ impl CdpDriver {
             let selector = selector_for(&control);
             let selector = if hidden_selectors.contains(&selector)
                 || supported_editing_host(&control.tag, &control.attrs)
+                || recorded_radios.contains(&control.node_id)
                 || (!control
                     .attrs
                     .get("type")
@@ -5713,6 +5773,9 @@ impl CdpDriver {
                 );
             }
             let field_type = match (control.tag.as_str(), input_type.as_str()) {
+                _ if recorded_radios.contains(&control.node_id) => FormFieldType::Radio {
+                    options: control.options.clone(),
+                },
                 ("input", _) if native_datalist => FormFieldType::Select {
                     options: control.options.clone(),
                 },

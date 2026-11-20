@@ -39,6 +39,197 @@ impl RecordedSectionReviewer for Reviewer {
 }
 
 #[test]
+#[ignore = "explicit contained engine; custom choice, fresh conditional form and scoped employment"]
+fn planned_navigation_reaches_review_after_a_custom_choice_and_conditional_field() {
+    let (mut config, folder, python) =
+        crate::capture_session::qualification::qualification_config();
+    let url = "https://fictional.invalid/conditional-career";
+    let html = include_str!("../tests/fixtures/form-conditional-career.html");
+    let wire = format!(
+        "HTTP/1.1 200 Fictional\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n{html}",
+        html.len()
+    );
+    let mut builder =
+        crate::rehearsal_capture::SnapshotBuilder::start(&folder.join("conditional-career"), url)
+            .unwrap();
+    builder
+        .add(
+            url,
+            waypoint_net::read_asset_response(&mut std::io::Cursor::new(wire), "GET", 1024 * 1024)
+                .unwrap(),
+        )
+        .unwrap();
+    let snapshot = builder.finish().unwrap();
+    config.schema = 2;
+    config.content_root = snapshot.root;
+    config.content_files = snapshot.files;
+    config.entry = snapshot.entry;
+    config.replay_manifest = Some(snapshot.manifest);
+    config.seconds = config.seconds.max(120);
+    let (mut driver, ready) = CdpDriver::launch_rehearsal(&python, config).unwrap();
+    assert!(ready.appcontainer && ready.capabilities == 0);
+    let mut observed = json!({});
+    let result = (|| -> Result<(), DriverError> {
+        let before = driver.open(url)?;
+        observed["initial_fields"] = json!(before.schema.fields.len());
+        observed["initial_walls"] = json!(before.walls);
+        let country_field = before
+            .schema
+            .fields
+            .iter()
+            .find(|field| {
+                field.label == "Country of residence"
+                    && field.required
+                    && matches!(&field.field_type, FormFieldType::Radio { options }
+                    if options == &["Canada", "Germany"])
+            })
+            .ok_or_else(|| DriverError("The saved radio group was not admitted".into()))?;
+        let country = driver.rehearse_recorded_field_progressive(
+            &before,
+            &country_field.selector,
+            "Canada",
+            &[],
+            |_| Ok(()),
+        )?;
+        let current = country
+            .continuation()
+            .ok_or_else(|| DriverError("No fresh conditional schema".into()))?;
+        assert_eq!(current.schema.fields.len(), before.schema.fields.len() + 1);
+        let mut conflicting_choice_reviewed = false;
+        let conflicting_choice = driver.rehearse_recorded_field_progressive(
+            current,
+            &country_field.selector,
+            "Germany",
+            &[],
+            |_| {
+                conflicting_choice_reviewed = true;
+                Ok(())
+            },
+        );
+        assert!(conflicting_choice.is_err());
+        assert!(!conflicting_choice_reviewed);
+        driver.verify_recorded_field(&country)?;
+        observed["conflicting_country_refused"] = json!(true);
+        let city = current
+            .schema
+            .fields
+            .iter()
+            .find(|field| field.label == "City")
+            .ok_or_else(|| DriverError("The conditional City question is missing".into()))?;
+        let city = driver.rehearse_recorded_field_progressive(
+            current,
+            &city.selector,
+            "Example City",
+            &[&country],
+            |_| Ok(()),
+        )?;
+        observed["unknown_portfolio_untouched"] =
+            json!(driver.native_text_snapshot("#portfolio")?.value.is_empty());
+        assert_eq!(observed["unknown_portfolio_untouched"], true);
+        let mut reviewer = Reviewer {
+            label: "Continue to employment history",
+            intent: RecordedSectionIntent::Continue,
+            inventory: vec![],
+            visual_checks: 0,
+        };
+        let RecordedSectionOutcome::Advanced { form: history, .. } = driver
+            .advance_recorded_section_planned(
+                current,
+                &[],
+                &[&country, &city],
+                true,
+                &mut reviewer,
+            )?
+        else {
+            return Err(DriverError("The employment page did not open".into()));
+        };
+        assert_eq!(history.schema.fields.len(), 2);
+        let current = driver.rehearse_recorded_field_progressive(
+            &history,
+            &history.schema.fields[0].selector,
+            "2021-04",
+            &[],
+            |_| Ok(()),
+        )?;
+        let previous = driver.rehearse_recorded_field_progressive(
+            &history,
+            &history.schema.fields[1].selector,
+            "2014-07",
+            &[&current],
+            |_| Ok(()),
+        )?;
+        reviewer.label = "Read the application preview";
+        let RecordedSectionOutcome::ReviewRequired {
+            reason: RecordedSectionStop::NoEditableFields,
+            summary: Some(summary),
+            form,
+            image,
+            ..
+        } = driver.advance_recorded_section_planned(
+            &history,
+            &[],
+            &[&current, &previous],
+            true,
+            &mut reviewer,
+        )?
+        else {
+            return Err(DriverError("The final review did not open".into()));
+        };
+        let summary = summary?;
+        driver.verify_recorded_summary(&form, &summary)?;
+        let answers: Vec<_> = summary
+            .answers()
+            .map(|(answer, _)| {
+                (
+                    answer.key.sections.clone(),
+                    answer.key.label.as_str(),
+                    answer.value.as_str(),
+                )
+            })
+            .collect();
+        observed["review"] = json!(answers);
+        assert_eq!(
+            answers,
+            [
+                (vec![], "Country of residence", "Canada"),
+                (vec![], "City", "Example City"),
+                (
+                    vec!["Current employment".into()],
+                    "Starting month and year",
+                    "April 2021"
+                ),
+                (
+                    vec!["Most recent completed employment".into()],
+                    "Starting month and year",
+                    "July 2014"
+                ),
+            ]
+        );
+        crate::rehearsal_capture::write_new(
+            &folder,
+            "career-review.base64.private.txt",
+            image.as_bytes(),
+        )
+        .map_err(DriverError)?;
+        Ok(())
+    })();
+    let replay = driver.rehearsal_replay_report().unwrap();
+    let closed = driver.execute(&BrowserCommand::Close).is_ok();
+    let report = json!({"observed":observed,"result":result.as_ref().map_err(|error|error.to_string()),"replay":replay,"closed":closed});
+    crate::rehearsal_capture::write_new(
+        &folder,
+        "conditional-career.private.json",
+        &serde_json::to_vec_pretty(&report).unwrap(),
+    )
+    .unwrap();
+    assert!(closed);
+    assert_eq!(replay["blocked"], 0);
+    assert_eq!(replay["cached_non_read_replies"], 0);
+    assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+    result.unwrap();
+}
+
+#[test]
 #[ignore = "explicit pipe-only contained engine; document-replacing saved steps"]
 fn planned_navigation_crosses_verified_archived_documents() {
     qualify_archived_document_navigation(FixtureRoute::Direct, FormLocation::Page);

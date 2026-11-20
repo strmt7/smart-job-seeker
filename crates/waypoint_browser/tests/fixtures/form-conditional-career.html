@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en-US">
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Fictional application</title>
+<style>
+  body { font: 18px Arial, sans-serif; margin: 24px; }
+  main { width: min(100%, 640px); }
+  label, fieldset { display: block; margin-block: 12px; }
+  input, button { font: inherit; padding: 6px; }
+  input { display: block; }
+  [role="radio"] { display: inline-flex; align-items: center; gap: 8px; margin: 0 20px 16px 0; cursor: pointer; }
+  [role="radio"]::before { content: ""; display: inline-block; width: 14px; height: 14px; border: 2px solid; border-radius: 50%; }
+  [role="radio"][aria-checked="true"]::before { box-shadow: inset 0 0 0 3px white; background: black; }
+  dt { font-weight: 600; }
+  dd { margin: 4px 0 16px; }
+</style>
+<main>
+  <h1>Contact details</h1>
+  <p id="country-label">Country of residence</p>
+  <div id="country" role="radiogroup" aria-labelledby="country-label" aria-required="true">
+    <div role="radio" aria-checked="false" tabindex="0">Canada</div>
+    <div role="radio" aria-checked="false" tabindex="-1">Germany</div>
+  </div>
+  <div id="city-slot"></div>
+  <label for="portfolio">Professional portfolio URL</label>
+  <input id="portfolio" type="url">
+  <button id="next" type="button">Continue to employment history</button>
+</main>
+<script>
+  const main = document.querySelector('main');
+  const options = [...main.querySelectorAll('[role=radio]')];
+  function selectCountry(option) {
+    for (const item of options) {
+      item.setAttribute('aria-checked', String(item === option));
+      item.tabIndex = item === option ? 0 : -1;
+    }
+    if (!main.querySelector('#city')) {
+      main.querySelector('#city-slot').innerHTML =
+        '<label for="city">City</label><input id="city" required>';
+    }
+  }
+  for (const option of options) {
+    option.addEventListener('click', () => selectCountry(option));
+    option.addEventListener('keydown', event => {
+      if (event.key === ' ') {
+        event.preventDefault();
+        selectCountry(option);
+      } else if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+        event.preventDefault();
+        const other = options.find(item => item !== option);
+        selectCountry(other);
+        other.focus();
+      }
+    });
+  }
+  document.querySelector('#next').addEventListener('click', () => {
+    const country = options.find(item => item.getAttribute('aria-checked') === 'true');
+    const city = main.querySelector('#city')?.value;
+    if (!country || !city) return;
+    const residence = country.innerText;
+    main.innerHTML = `<h1>Employment history</h1>
+      <fieldset><legend>Current employment</legend>
+        <label for="current">Starting month and year</label>
+        <input id="current" type="month" required>
+      </fieldset>
+      <fieldset><legend>Most recent completed employment</legend>
+        <label for="previous">Starting month and year</label>
+        <input id="previous" type="month" required>
+      </fieldset>
+      <button id="preview" type="button">Read the application preview</button>`;
+    main.querySelector('#preview').addEventListener('click', () => {
+      const months = ['current', 'previous'].map(id => main.querySelector('#' + id).valueAsDate);
+      if (months.some(value => !value)) return;
+      const format = new Intl.DateTimeFormat('en-US', {month: 'long', year: 'numeric', timeZone: 'UTC'});
+      main.replaceChildren();
+      const heading = document.createElement('h1');
+      heading.textContent = 'Review your application';
+      main.append(heading);
+      const contact = document.createElement('dl');
+      for (const [label, value] of [['Country of residence', residence], ['City', city]]) {
+        const key = document.createElement('dt');
+        const answer = document.createElement('dd');
+        key.textContent = label;
+        answer.textContent = value;
+        contact.append(key, answer);
+      }
+      main.append(contact);
+      for (const [index, title] of ['Current employment', 'Most recent completed employment'].entries()) {
+        const section = document.createElement('section');
+        const heading = document.createElement('h2');
+        heading.textContent = title;
+        const rows = document.createElement('dl');
+        const label = document.createElement('dt');
+        label.textContent = 'Starting month and year';
+        const answer = document.createElement('dd');
+        answer.textContent = format.format(months[index]);
+        rows.append(label, answer);
+        section.append(heading, rows);
+        main.append(section);
+      }
+    });
+  });
+</script>
+</html>

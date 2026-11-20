@@ -289,6 +289,12 @@ struct RecordedDetailCapture {
     focus: Option<[f64; 4]>,
 }
 
+struct RecordedCustomRadio {
+    option_node: u64,
+    group_path: String,
+    selected: bool,
+}
+
 /// Legacy native identity plus separate read-only structural evaluation identity.
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct RecordedControlIdentity {
@@ -1497,18 +1503,33 @@ impl CdpDriver {
                     self.execute(&command)?;
                 }
             }
-            RecordedFieldKind::Select | RecordedFieldKind::Radio => {
-                if matches!(kind, RecordedFieldKind::Select) {
-                    let node = self.node_id(selector)?.ok_or_else(review)?;
-                    let described = self
-                        .cdp
-                        .call("DOM.describeNode", json!({"nodeId":node}))
-                        .map_err(derr)?;
-                    if described["node"]["nodeName"] != "SELECT" {
-                        return Err(review());
-                    }
+            RecordedFieldKind::Select => {
+                let node = self.node_id(selector)?.ok_or_else(review)?;
+                let described = self
+                    .cdp
+                    .call("DOM.describeNode", json!({"nodeId":node}))
+                    .map_err(derr)?;
+                if described["node"]["nodeName"] != "SELECT" {
+                    return Err(review());
                 }
                 if self.verify_choice(&command).is_err() {
+                    self.ensure_choice_replaceable(&command)?;
+                    self.execute(&command)?;
+                }
+            }
+            RecordedFieldKind::Radio => {
+                if let Some(radio) = self.recorded_custom_radio(selector, value, false)? {
+                    if !radio.selected {
+                        self.click_node_guarded(
+                            radio.option_node,
+                            "reviewed saved radio option",
+                            ClickGuard::RadioOption {
+                                label: value,
+                                group_selector: &radio.group_path,
+                            },
+                        )?;
+                    }
+                } else if self.verify_choice(&command).is_err() {
                     self.ensure_choice_replaceable(&command)?;
                     self.execute(&command)?;
                 }
@@ -1927,6 +1948,13 @@ impl CdpDriver {
                 let (path, hash) = self.recorded_attachment(file_name)?;
                 self.verify_local_files_inner(selector, &[path], Some(&hash))
             }
+            BrowserCommand::SelectRadio { selector, label } => {
+                if self.recorded_custom_radio(selector, label, true)?.is_some() {
+                    Ok(())
+                } else {
+                    self.verify_choice(command)
+                }
+            }
             _ => self.verify_choice(command),
         }
     }
@@ -1965,6 +1993,60 @@ impl CdpDriver {
         Ok((inventory.root.join(name), hash.clone()))
     }
 
+    fn recorded_custom_radio(
+        &mut self,
+        selector: &str,
+        label: &str,
+        require_checked: bool,
+    ) -> Result<Option<RecordedCustomRadio>, DriverError> {
+        let node = self.node_id(selector)?.ok_or_else(review)?;
+        let described = self
+            .cdp
+            .call("DOM.describeNode", json!({"nodeId":node}))
+            .map_err(derr)?;
+        if !attributes(&described["node"])
+            .get("role")
+            .is_some_and(|role| role.eq_ignore_ascii_case("radiogroup"))
+        {
+            return Ok(None);
+        }
+        self.require_recorded_frames()?;
+        let (visible, path, available, needs_review, dialog_obscured) =
+            self.control_visibility_and_path(node)?;
+        if !visible || !available || needs_review || dialog_obscured {
+            return Err(review());
+        }
+        let group = self
+            .custom_radio_group_at(node, &path)?
+            .filter(|group| !group.incomplete)
+            .ok_or_else(review)?;
+        let mut matching = group.options.iter().filter(|option| option.label == label);
+        let choice = matching.next().ok_or_else(review)?;
+        if choice.disabled
+            || choice.checked.is_none()
+            || matching.next().is_some()
+            || (require_checked && choice.checked != Some(true))
+            || group
+                .options
+                .iter()
+                .any(|option| option.label != label && option.checked != Some(false))
+        {
+            return Err(review());
+        }
+        self.verify_aria_validity(node, false)?;
+        let option_node = self.custom_radio_option_in(node, label)?;
+        let (visible, _, available, needs_review, dialog_obscured) =
+            self.control_visibility_and_path(option_node)?;
+        if !visible || !available || needs_review || dialog_obscured {
+            return Err(review());
+        }
+        Ok(Some(RecordedCustomRadio {
+            option_node,
+            group_path: path,
+            selected: choice.checked == Some(true),
+        }))
+    }
+
     fn screenshot_recorded_radio(
         &mut self,
         selector: &str,
@@ -1972,9 +2054,13 @@ impl CdpDriver {
         require_checked: bool,
         scroll: bool,
     ) -> Result<String, DriverError> {
-        let node = self
-            .radio_selection_inner(selector, label, false, true, require_checked)?
-            .ok_or_else(review)?;
+        let node =
+            if let Some(radio) = self.recorded_custom_radio(selector, label, require_checked)? {
+                radio.option_node
+            } else {
+                self.radio_selection_inner(selector, label, false, true, require_checked)?
+                    .ok_or_else(review)?
+            };
         if scroll {
             self.cdp
                 .call("DOM.scrollIntoViewIfNeeded", json!({"nodeId":node}))
@@ -1986,7 +2072,7 @@ impl CdpDriver {
             self.screenshot_radio_node(node)
         }
     }
-    fn require_recorded_frames(&mut self) -> Result<(), DriverError> {
+    pub(super) fn require_recorded_frames(&mut self) -> Result<(), DriverError> {
         #[cfg(windows)]
         {
             if !matches!(self.browser, BrowserOwner::Rehearsal(_)) {

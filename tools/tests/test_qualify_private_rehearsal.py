@@ -20,6 +20,7 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
         digest = 'b' * 64
         journey = {'sections': [[['Name', 'Avery']]], 'conditional_replans': 0,
                    'final_review': {'attachments': {}, 'untouched': ['Website']}}
+        history = {'version': 1, 'employment': [], 'education': []}
         responses = {
             '/api/ps': {'models': []},
             '/api/version': {'version': 'fixture'},
@@ -36,6 +37,7 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                 'source': {'rehearse': True, 'directory': str(root)},
                 'python': str(sys.executable), 'config': {'seconds': 3600},
                 'manifest_sha256': launcher.digest(manifest), 'journey': journey,
+                'checked_history': history, 'include_fictional_contacts': True,
             }), encoding='utf-8')
             receipt = root / 'receipt'
             receipt.mkdir()
@@ -45,6 +47,8 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                 payload = Path(environment['WAYPOINT_AUTO_MODEL_FIXTURE'])
                 staged = json.loads(payload.read_bytes())
                 self.assertEqual(staged['journey'], journey)
+                self.assertEqual(staged['checked_history'], history)
+                self.assertIs(staged['include_fictional_contacts'], True)
                 self.assertEqual(staged['selection']['choice'], choice)
                 self.assertEqual(environment['WAYPOINT_AUTO_MODEL_FIXTURE_SHA256'], launcher.digest(payload))
                 self.assertEqual(environment['WAYPOINT_OWNED_RUNTIME_TRACE'], '1')

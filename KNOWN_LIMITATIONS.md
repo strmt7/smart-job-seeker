@@ -363,6 +363,12 @@ Final review can bind explicitly labelled outputs and keyed table cells.
 Unstructured layouts and ambiguous value bindings still require review.
 [Review layout qualification](docs/g1/LABELLED_ATTACHMENT_REVIEWS_2026-11-20.md).
 
+The isolated saved-form rehearsal can select a labelled custom radio option,
+replan after a conditional question appears, and verify repeated scoped
+answers through final review. Broader custom control layouts and server-driven
+questions still require qualification.
+[Custom radio journey](docs/g1/CONDITIONAL_CUSTOM_RADIO_JOURNEY_2026-11-20.md).
+
 Last updated: 2026-09-25. Honesty rules from AGENTS.md apply: absence from this list is not a claim of absence of problems.
 
 This register is a historical gate snapshot. For subsequent changes and current web-prototype limitations, see `IMPLEMENTATION_STATUS.md` and `docs/WEB_PROTOTYPE_CHECKPOINT.md`; older entries below may describe behavior that has since changed.

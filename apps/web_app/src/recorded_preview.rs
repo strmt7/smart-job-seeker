@@ -3472,6 +3472,8 @@ mod tests {
             #[serde(default)]
             simulate_review_pressure_entries: Vec<usize>,
             checked_history: Option<Value>,
+            #[serde(default)]
+            include_fictional_contacts: bool,
             journey: Option<Journey>,
         }
         #[derive(serde::Deserialize)]
@@ -3511,19 +3513,26 @@ mod tests {
         fs::create_dir(&attempt).unwrap();
         let screenshots = attempt.join("screenshots");
         fs::create_dir(&screenshots).unwrap();
+        assert!(!fixture.include_fictional_contacts || fixture.checked_history.is_some());
         if let Some(history) = fixture.checked_history {
             assert!(fixture.journey.is_some());
             assert!(fixture.source.candidate_snapshot_sha256.is_none());
             fs::create_dir(attempt.join("materials")).unwrap();
-            let profile = json!({"career_history": history.to_string()}).to_string();
+            let mut profile = if fixture.include_fictional_contacts {
+                serde_json::from_str(include_str!("../data/rehearsal-profile.json")).unwrap()
+            } else {
+                json!({})
+            };
+            profile["career_history"] = json!(history.to_string());
             fixture.source.candidate_snapshot_sha256 = Some(
                 crate::rehearsal_candidate::stage_inputs(
                     &waypoint_workspace::Workspace::in_memory().unwrap(),
                     &screenshots,
                     &fixture.source.job_id,
-                    Some(&profile),
+                    Some(&profile.to_string()),
                     crate::rehearsal_candidate::InputSelection {
                         history: true,
+                        contacts: fixture.include_fictional_contacts,
                         ..Default::default()
                     },
                     &[],

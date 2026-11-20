@@ -95,7 +95,7 @@ def main():
         parser.error('Qualification caches must stay under target without reparse points')
     url = json.loads((source / 'source-page/archive/replay.json').read_bytes())['entry_url']
     payload = {key: value[key] for key in ['source', 'python', 'config', 'manifest_sha256']}
-    for key in ('journey', 'checked_history'):
+    for key in ('journey', 'checked_history', 'include_fictional_contacts'):
         if key in value:
             payload[key] = value[key]
     payload.update(url=url, selection={'choice': choice, 'cache_root': str(cache)})
