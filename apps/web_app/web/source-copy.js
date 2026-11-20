@@ -482,6 +482,7 @@
             replay_gap: 'The next action needed a request the rehearsal could not replay safely.',
             no_new_section: 'The forward action exposed no new form fields.',
             no_editable_fields: 'The next screen has no editable fields and needs review.',
+            repeated_item_route: 'The form returned to an earlier item. Review the saved entries before continuing.',
             section_capture_failed: 'The next section image could not be saved.',
           };
           details.append(el('p', reasons[transition.reason] || 'The next section needs review.', transition.reason === 'no_forward_control' ? 'footnote' : 'review-label'));

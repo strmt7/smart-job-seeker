@@ -490,6 +490,11 @@ function harness(api, onFinished) {
     sections:[{view:1,status:'stopped',reason:'transport_needs_review'}],
   }},{});
   assert(find(connectionStop,node => node.textContent==='Connection activity on the saved form needs review before continuing.'));
+  const repeatedItem = harness(async()=>{}).preview({views:[preview.views[0]],rehearsal:{
+    scope:'fictional_saved_form',halted:true,
+    sections:[{view:1,status:'stopped',reason:'repeated_item_route'}],
+  }},{});
+  assert(find(repeatedItem,node => node.textContent==='The form returned to an earlier item. Review the saved entries before continuing.'));
 })().catch(error=>{console.error(error);process.exitCode=1;});
 
 (async () => {

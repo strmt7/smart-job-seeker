@@ -2007,3 +2007,175 @@ fn conditional_repeated_history_reaches_its_scoped_review() {
     assert_eq!(replay["blocked"], 0);
     assert_eq!(replay["cached_non_read_replies"], 0);
 }
+
+#[test]
+#[ignore = "explicit isolated fictional item list with archived destinations"]
+fn repeated_item_pages_keep_intermediate_list_and_final_review_distinct() {
+    use waypoint_applications::{driver::BrowserDriver, form_mapping::BrowserCommand};
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    assert_eq!(config.schema, 2);
+    assert!(config.replay_manifest.is_some() && config.attachments.is_none());
+    let origin = "https://studio-fellowship.invalid";
+    let initial = format!("{origin}/recent.html");
+    let (mut driver, ready) = CdpDriver::launch_rehearsal(&python, config).unwrap();
+    assert!(ready.appcontainer && ready.capabilities == 0 && ready.entry_url == initial);
+    let mut observed = Value::Null;
+    let result = (|| -> Result<(), DriverError> {
+        let enter = |driver: &mut CdpDriver, form: &LiveForm, values: [&str; 2]| {
+            assert_eq!(form.schema.fields.len(), values.len());
+            let mut captures = Vec::new();
+            for (field, value) in form.schema.fields.iter().zip(values) {
+                let previous = captures.iter().collect::<Vec<_>>();
+                captures.push(driver.rehearse_recorded_field_progressive(
+                    form,
+                    &field.selector,
+                    value,
+                    &previous,
+                    |_| Ok(()),
+                )?);
+            }
+            Ok::<_, DriverError>(captures)
+        };
+        let first = driver.open(&initial)?;
+        let entries = enter(
+            &mut driver,
+            &first,
+            ["Example Craft Foundation", "Program Associate"],
+        )?;
+        let mut reviewer = Reviewer {
+            label: "Open employment list to add an earlier role",
+            intent: RecordedSectionIntent::ItemList,
+            inventory: Vec::new(),
+            visual_checks: 0,
+        };
+        if std::env::var_os("WAYPOINT_ITEM_LIST_LEGACY_PROBE").is_some() {
+            reviewer.intent = RecordedSectionIntent::Continue;
+        }
+        let landed = driver.advance_recorded_section_planned(
+            &first,
+            &[],
+            &entries.iter().collect::<Vec<_>>(),
+            true,
+            &mut reviewer,
+        )?;
+        if reviewer.intent == RecordedSectionIntent::Continue {
+            assert!(matches!(
+                landed,
+                RecordedSectionOutcome::ReviewRequired {
+                    reason: RecordedSectionStop::NoEditableFields,
+                    ..
+                }
+            ));
+            observed = json!({"legacy_stop":"no_editable_fields"});
+            return Ok(());
+        }
+        let RecordedSectionOutcome::Advanced {
+            form: list,
+            read_only_document: Some(list_document),
+            document_transition: Some(first_proof),
+            ..
+        } = landed
+        else {
+            return Err(DriverError(
+                "The read-only employment list was not reached".into(),
+            ));
+        };
+        assert!(list.schema.fields.is_empty());
+        assert_eq!(list_document.url(), format!("{origin}/role-list.html"));
+        driver.verify_recorded_view_document(&list_document)?;
+        observed = json!({"list_url":list_document.url(),"to_list":first_proof});
+        assert!(first_proof.revisits(std::slice::from_ref(&first_proof)));
+
+        reviewer.label = "Remove saved role";
+        reviewer.intent = RecordedSectionIntent::Advance;
+        let visual_checks = reviewer.visual_checks;
+        let unbound = driver.recorded_view_document(&list)?;
+        assert!(matches!(
+            driver.advance_recorded_item_list(&list, &unbound, &mut reviewer)?,
+            RecordedSectionOutcome::Stopped(RecordedSectionStop::PageNeedsReview)
+        ));
+        assert!(matches!(
+            driver.advance_recorded_item_list(&list, &list_document, &mut reviewer)?,
+            RecordedSectionOutcome::Stopped(RecordedSectionStop::UnsupportedControl)
+        ));
+        assert_eq!(reviewer.visual_checks, visual_checks);
+        assert!(reviewer
+            .inventory
+            .iter()
+            .any(|(label, eligible)| label == "Remove saved role" && !eligible));
+        observed["removed_refused"] = json!(true);
+
+        reviewer.label = "Add earlier employment";
+        let RecordedSectionOutcome::Advanced {
+            form: second,
+            document_transition: Some(second_proof),
+            read_only_document: None,
+            ..
+        } = driver.advance_recorded_item_list(&list, &list_document, &mut reviewer)?
+        else {
+            return Err(DriverError("The earlier role form was not reached".into()));
+        };
+        assert!(!second_proof.revisits(std::slice::from_ref(&first_proof)));
+        observed["to_item"] = json!(second_proof);
+        assert!(matches!(
+            driver.advance_recorded_item_list(&list, &list_document, &mut reviewer)?,
+            RecordedSectionOutcome::Stopped(RecordedSectionStop::DocumentChanged)
+        ));
+        let entries = enter(
+            &mut driver,
+            &second,
+            ["Example Clay Workshop", "Studio Coordinator"],
+        )?;
+        reviewer.label = "Review fellowship application";
+        reviewer.intent = RecordedSectionIntent::Continue;
+        let RecordedSectionOutcome::ReviewRequired {
+            reason: RecordedSectionStop::NoEditableFields,
+            form,
+            summary: Some(summary),
+            document_transition: Some(review_proof),
+            document,
+            ..
+        } = driver.advance_recorded_section_planned(
+            &second,
+            &[],
+            &entries.iter().collect::<Vec<_>>(),
+            true,
+            &mut reviewer,
+        )?
+        else {
+            return Err(DriverError(
+                "The final fellowship review was not reached".into(),
+            ));
+        };
+        let summary = summary?;
+        driver.verify_recorded_view_document(&document)?;
+        driver.verify_recorded_summary(&form, &summary)?;
+        assert_eq!(document.url(), format!("{origin}/review.html"));
+        assert_eq!(driver.read_attribute("body", "data-delivery")?, None);
+        let rows = summary
+            .answers()
+            .map(|(answer, _)| answer)
+            .collect::<Vec<_>>();
+        assert_eq!(rows.len(), 4);
+        observed["review_rows"] = json!(rows);
+        observed["to_review"] = json!(review_proof);
+        Ok(())
+    })();
+    let replay = driver.rehearsal_replay_report();
+    let closed = driver.execute(&BrowserCommand::Close).is_ok();
+    crate::rehearsal_capture::write_new(
+        &folder,
+        "item-list.native.private.json",
+        &serde_json::to_vec_pretty(&json!({
+            "observed":observed,"result":result.as_ref().map_err(|error|error.to_string()),
+            "replay":replay.as_ref().ok(),"closed":closed,
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(closed);
+    result.unwrap();
+    let replay = replay.unwrap();
+    assert_eq!(replay["blocked"], 0);
+    assert_eq!(replay["cached_non_read_replies"], 0);
+}

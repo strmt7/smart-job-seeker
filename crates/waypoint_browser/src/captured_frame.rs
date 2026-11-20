@@ -85,6 +85,7 @@ pub enum RecordedSectionOutcome {
         label: String,
         form: LiveForm,
         document_transition: Option<RecordedDocumentTransition>,
+        read_only_document: Option<Box<RecordedViewDocument>>,
     },
     /// Read-only evidence after a guarded click that did not establish progress.
     ReviewRequired {
@@ -130,6 +131,8 @@ pub enum RecordedSectionIntent {
     Review,
     /// The saved workflow can reach another editable section or a final review.
     Continue,
+    /// Open an intermediate list of entries with a route to another item.
+    ItemList,
 }
 
 #[cfg(windows)]
@@ -161,7 +164,10 @@ pub trait RecordedSectionReviewer {
 #[cfg(windows)]
 enum SectionReview<'a> {
     KnownLabels(&'a mut dyn FnMut(&RecordedTargetCapture) -> Result<(), DriverError>),
-    Planned(&'a mut dyn RecordedSectionReviewer),
+    Planned(
+        &'a mut dyn RecordedSectionReviewer,
+        Option<&'a RecordedViewDocument>,
+    ),
 }
 
 #[cfg(any(windows, test))]
@@ -202,6 +208,8 @@ fn restricted_section_label(label: &str) -> bool {
                     | "apply"
                     | "save"
                     | "delete"
+                    | "remove"
+                    | "discard"
                     | "withdraw"
                     | "accept"
                     | "sign"
@@ -505,6 +513,7 @@ pub(super) struct RecordedDocument {
 pub struct RecordedViewDocument {
     container: RecordedDocument,
     inline: Option<InlineRecordedScope>,
+    item_list: bool,
 }
 
 #[cfg(windows)]
@@ -742,7 +751,24 @@ impl CdpDriver {
             visited,
             verified_fields,
             budget_available,
-            SectionReview::Planned(reviewer),
+            SectionReview::Planned(reviewer, None),
+        )
+    }
+
+    /// Continue from a bound, noneditable list reached in the recorded workflow.
+    #[cfg(windows)]
+    pub fn advance_recorded_item_list(
+        &mut self,
+        before: &LiveForm,
+        document: &RecordedViewDocument,
+        reviewer: &mut dyn RecordedSectionReviewer,
+    ) -> Result<RecordedSectionOutcome, DriverError> {
+        self.advance_recorded_section_inner(
+            before,
+            &[],
+            &[],
+            true,
+            SectionReview::Planned(reviewer, Some(document)),
         )
     }
 
@@ -758,15 +784,31 @@ impl CdpDriver {
         use RecordedSectionOutcome::{Advanced, ReviewRequired, Stopped};
         use RecordedSectionStop::*;
         self.require_recorded_frames()?;
-        if !before.walls.is_empty() || before.schema.fields.is_empty() {
+        let list = match &strategy {
+            SectionReview::Planned(_, list) => *list,
+            SectionReview::KnownLabels(_) => None,
+        };
+        if !before.walls.is_empty()
+            || before.schema.fields.is_empty() != list.is_some()
+            || list.is_some_and(|list| !list.item_list || before.independent_field_entry_blocked())
+        {
             return Ok(Stopped(PageNeedsReview));
         }
         let document = self.recorded_document()?;
-        let mut inline =
-            match self.recorded_section_address(std::iter::once(before).chain(visited))? {
+        let mut inline = match list {
+            Some(list) => {
+                if self.verify_recorded_view_document(list).is_err()
+                    || self.inspect_current()? != *before
+                {
+                    return Ok(Stopped(DocumentChanged));
+                }
+                list.inline.clone()
+            }
+            None => match self.recorded_section_address(std::iter::once(before).chain(visited))? {
                 Some(address) => Some(self.bind_recorded_inline_scope(&document.frame, address)?),
                 None => None,
-            };
+            },
+        };
         let controls = self.recorded_section_controls(inline.as_ref())?;
         if controls.incomplete {
             return Ok(Stopped(IncompleteControls));
@@ -869,7 +911,7 @@ impl CdpDriver {
                 }
                 (target, RecordedSectionIntent::Advance, None)
             }
-            SectionReview::Planned(reviewer) => {
+            SectionReview::Planned(reviewer, _) => {
                 if required_unverified {
                     return Ok(Stopped(RequiredFieldsUnverified));
                 }
@@ -899,6 +941,9 @@ impl CdpDriver {
                 let Some(choice) = reviewer.choose(before, &options)? else {
                     return Ok(Stopped(NavigationNeedsReview));
                 };
+                if list.is_some() && choice.intent != RecordedSectionIntent::Advance {
+                    return Ok(Stopped(NavigationNeedsReview));
+                }
                 let Some((target, Some(backend))) = choice
                     .control
                     .checked_sub(1)
@@ -939,7 +984,7 @@ impl CdpDriver {
         };
         match &mut strategy {
             SectionReview::KnownLabels(review_target) => review_target(&screenshot)?,
-            SectionReview::Planned(reviewer) => reviewer.verify(&screenshot)?,
+            SectionReview::Planned(reviewer, _) => reviewer.verify(&screenshot)?,
         }
         if self.recorded_document()? != document || self.inspect_current()? != *before {
             return Ok(Stopped(DocumentChanged));
@@ -1066,13 +1111,34 @@ impl CdpDriver {
             let new_section = !fields.is_empty()
                 && (document_transition.is_some()
                     || (!fields.is_subset(&before_fields) && !seen.contains(&fields)));
-            if new_section || manual_handoff {
-                if intent == RecordedSectionIntent::Review {
+            let item_list = if intent == RecordedSectionIntent::ItemList
+                && document_transition.is_some()
+                && fields.is_empty()
+                && !after.independent_field_entry_blocked()
+            {
+                let controls = self.recorded_section_controls(inline.as_ref())?;
+                !controls.incomplete
+                    && self
+                        .recorded_section_option_backends(&controls)?
+                        .is_some_and(|options| options.iter().any(Option::is_some))
+            } else {
+                false
+            };
+            if new_section || manual_handoff || item_list {
+                if intent == RecordedSectionIntent::Review
+                    || (intent == RecordedSectionIntent::ItemList && !item_list)
+                {
                     observation = Some((after, UnexpectedTransition));
                     break;
                 }
                 if let Some(reason) = replay_stop(self)? {
                     return Ok(Stopped(reason));
+                }
+                if item_list
+                    && (self.inspect_current()? != after
+                        || self.recorded_document()? != active_document)
+                {
+                    return Ok(Stopped(DocumentChanged));
                 }
                 if document_transition.is_some()
                     && self.recorded_archive_transition(
@@ -1087,9 +1153,18 @@ impl CdpDriver {
                     label: target.label.clone(),
                     form: after,
                     document_transition,
+                    read_only_document: item_list.then(|| {
+                        Box::new(RecordedViewDocument {
+                            container: active_document,
+                            inline,
+                            item_list: true,
+                        })
+                    }),
                 });
             }
-            let reason = if after.schema.fields.is_empty() {
+            let reason = if intent == RecordedSectionIntent::ItemList || list.is_some() {
+                UnexpectedTransition
+            } else if after.schema.fields.is_empty() {
                 NoEditableFields
             } else {
                 NoNewSection
@@ -1106,6 +1181,7 @@ impl CdpDriver {
         let document = RecordedViewDocument {
             container: active_document.clone(),
             inline: inline.clone(),
+            item_list: false,
         };
         let mut summary = matches!(reason, NoEditableFields)
             .then(|| self.recorded_summary_before_image(&active_document, inline));
@@ -2000,7 +2076,11 @@ impl CdpDriver {
             // Empty and composite read-only views describe their container.
             Ok(None) | Err(_) => None,
         };
-        Ok(RecordedViewDocument { container, inline })
+        Ok(RecordedViewDocument {
+            container,
+            inline,
+            item_list: false,
+        })
     }
 
     #[cfg(windows)]

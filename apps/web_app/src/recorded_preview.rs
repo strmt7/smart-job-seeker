@@ -370,14 +370,16 @@ fn record_scope(
 ) -> Result<(), String> {
     use waypoint_browser::{
         RecordedDocumentTransition, RecordedSectionOutcome, RecordedSectionStop,
+        RecordedViewDocument,
     };
     let first_view = views.len() + 1;
     let first_entry = rehearsal.as_ref().map_or(0, |run| run.fields.len());
     let mut summary_attachments = std::collections::BTreeMap::new();
-    let mut document_transitions = Vec::new();
+    let mut document_transitions: Vec<RecordedDocumentTransition> = Vec::new();
     let mut prior = Vec::new();
     let mut pending: Option<(usize, String, Option<RecordedDocumentTransition>)> = None;
     let mut pending_dialog: Option<usize> = None;
+    let mut item_list: Option<Box<RecordedViewDocument>> = None;
     let mut section = 1;
     let mut section_dialogs = crate::dialog_planning::SectionDialogs::default();
     if let Some(rehearsal) = rehearsal.as_deref_mut() {
@@ -385,8 +387,15 @@ fn record_scope(
     }
     loop {
         let view = views.len() + 1;
-        let capture = capture_view(driver, evidence, label, form.clone(), embedded);
-        let mut capture = match capture {
+        let capture = capture_view(
+            driver,
+            evidence,
+            label,
+            form.clone(),
+            embedded,
+            item_list.as_deref(),
+        );
+        let (mut capture, image) = match capture {
             Ok(capture) => capture,
             Err(error) => {
                 let Some(rehearsal) = rehearsal.as_deref_mut().filter(|_| view > first_view) else {
@@ -436,7 +445,7 @@ fn record_scope(
             return Ok(());
         }
         let blocked = form.independent_field_entry_blocked();
-        if blocked || form.schema.fields.is_empty() {
+        if blocked || (form.schema.fields.is_empty() && item_list.is_none()) {
             if let Some(next) =
                 rehearsal.resolve_dialog(driver, evidence, view, &form, &mut section_dialogs)
             {
@@ -451,7 +460,11 @@ fn record_scope(
             rehearsal.sections.push(json!({"view":view,"status":"stopped","reason":"page_needs_review","barriers":form.independent_field_barriers()}));
             return Ok(());
         }
-        let continuation = rehearsal.exercise(driver, evidence, view, &form);
+        let continuation = if item_list.is_some() {
+            None
+        } else {
+            rehearsal.exercise(driver, evidence, view, &form)
+        };
         if rehearsal.halted {
             return Ok(());
         }
@@ -486,32 +499,49 @@ fn record_scope(
             .iter()
             .map(|(_, capture, _)| capture)
             .collect();
-        let advance = driver.advance_recorded_section_planned(
-            &form,
-            &prior,
-            &verified,
-            true,
-            &mut RehearsalSectionReview {
-                vision: &mut rehearsal.vision,
-                evidence,
-                plans: &mut rehearsal.navigation_plans,
-                view,
-            },
-        );
+        let mut reviewer = RehearsalSectionReview {
+            vision: &mut rehearsal.vision,
+            evidence,
+            plans: &mut rehearsal.navigation_plans,
+            view,
+            item_list_image: item_list.as_ref().map(|_| image.as_str()),
+        };
+        let advance = match &item_list {
+            Some(document) => driver.advance_recorded_item_list(&form, document, &mut reviewer),
+            None => driver.advance_recorded_section_planned(
+                &form,
+                &prior,
+                &verified,
+                true,
+                &mut reviewer,
+            ),
+        };
         match advance {
             Ok(RecordedSectionOutcome::Advanced {
                 label: control,
                 form: next,
                 document_transition,
+                read_only_document,
             }) => {
-                section += 1;
                 if let Some(proof) = &document_transition {
+                    if (item_list.is_some() || read_only_document.is_some())
+                        && proof.revisits(&document_transitions)
+                    {
+                        rehearsal
+                            .sections
+                            .push(json!({"view":view,"status":"stopped",
+                            "reason":"repeated_item_route","document_transition":proof}));
+                        rehearsal.halted = true;
+                        return Ok(());
+                    }
                     prior.clear();
                     document_transitions.push(proof.clone());
                 } else {
                     prior.push(form);
                 }
+                section += 1;
                 pending = Some((view, control, document_transition));
+                item_list = read_only_document;
                 form = next;
                 rehearsal.captures.clear();
                 section_dialogs = crate::dialog_planning::SectionDialogs::default();
@@ -683,6 +713,7 @@ struct RehearsalSectionReview<'a, 'b> {
     evidence: &'a mut ScreenshotArchive<'b>,
     plans: &'a mut Vec<Value>,
     view: usize,
+    item_list_image: Option<&'a str>,
 }
 
 #[cfg(windows)]
@@ -706,7 +737,13 @@ impl waypoint_browser::RecordedSectionReviewer for RehearsalSectionReview<'_, '_
                 .model
                 .as_mut()
                 .ok_or("The local model needs review")?;
-            crate::visual_review::propose_recorded_section(model, self.vision.addr, form, options)
+            crate::visual_review::propose_recorded_section(
+                model,
+                self.vision.addr,
+                form,
+                options,
+                self.item_list_image,
+            )
         });
         let choice = match plan {
             Ok(plan) => {
@@ -2015,11 +2052,24 @@ fn capture_view(
     label: &str,
     mut form: waypoint_applications::driver::LiveForm,
     embedded: bool,
-) -> Result<Value, String> {
+    bound_document: Option<&waypoint_browser::RecordedViewDocument>,
+) -> Result<(Value, String), String> {
     use waypoint_applications::driver::BrowserDriver;
-    let document = driver
-        .recorded_view_document(&form)
-        .map_err(|error| error.to_string())?;
+    let inspected_document;
+    let document = match bound_document {
+        Some(document) => {
+            driver
+                .verify_recorded_view_document(document)
+                .map_err(|error| error.to_string())?;
+            document
+        }
+        None => {
+            inspected_document = driver
+                .recorded_view_document(&form)
+                .map_err(|error| error.to_string())?;
+            &inspected_document
+        }
+    };
     let image = if embedded {
         driver.screenshot_captured_frame()
     } else {
@@ -2046,7 +2096,7 @@ fn capture_view(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| error.to_string())?;
     driver
-        .verify_recorded_view_document(&document)
+        .verify_recorded_view_document(document)
         .map_err(|error| error.to_string())?;
     let mut view = save_view(evidence, label, &form, &image, embedded)?;
     view["document_url_sha256"] = json!(waypoint_domain::sha256_hex(document.url().as_bytes()));
@@ -2061,7 +2111,7 @@ fn capture_view(
     {
         field["control"] = json!(control);
     }
-    Ok(view)
+    Ok((view, image))
 }
 
 #[cfg(windows)]
@@ -2436,7 +2486,9 @@ mod tests {
                         "Initial form",
                         form.clone(),
                         false,
+                        None,
                     )
+                    .map(|(view, _)| view)
                 })
                 .transpose()?;
             let mut observations = vec![

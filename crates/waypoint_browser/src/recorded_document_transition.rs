@@ -41,6 +41,13 @@ fn document_identity(document: &RecordedDocument) -> String {
 }
 
 impl RecordedDocumentTransition {
+    /// A repeated visit to the same archived URL cannot establish a new item.
+    pub fn revisits(&self, history: &[Self]) -> bool {
+        history.iter().any(|prior| {
+            self.url_sha256 == prior.from_url_sha256 || self.url_sha256 == prior.url_sha256
+        })
+    }
+
     pub(super) fn connects(
         from: &RecordedDocument,
         to: &RecordedDocument,

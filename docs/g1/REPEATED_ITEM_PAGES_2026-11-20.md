@@ -1,0 +1,74 @@
+# Repeated item pages in a saved application
+
+Some repeated forms use a separate list between item pages. After entering
+one item, the applicant sees the saved entries and can open the next blank
+form. The list can contain no editable fields even though the application
+still needs an answer. The fictional employment fixture uses this structure.
+[DWP repeated item flow](https://design-system.dwp.gov.uk/patterns/add-another-thing/how-it-works)
+
+## Browser and model behavior
+
+The planner can propose opening a list from an editable section. The browser
+admits that state after a matching archived navigation response, a fresh
+document binding and a check for eligible onward controls. It preserves the
+verified answers from the earlier page. The list itself supplies no values to
+fill.
+
+The next planner decision uses the bound list image and exact native control
+inventory. It looks for an explicit need for another item and a control that
+opens a new blank item. The existing focused button check and browser
+revalidation still run before the action. A stale list binding, an ambiguous
+control or a return to an already visited archived URL stops the rehearsal for
+review. The independent final review checks entries from both form pages.
+
+## Matched native replay
+
+The archive SHA-256 is
+`a83e2699a8745dd8f764a2acd6509c7fea975958b3a88573ba4c932d4b675bf1`.
+The candidate snapshot SHA-256 is
+`957b3449539ab796bb5cb67df4ed4f932ad6276129ca2af93510cc6730990603`.
+The independent oracle SHA-256 is
+`d6a8f4be2d42557f281664656460e98ce0f04950a8873efc3de9b7c4c438263d`.
+
+On the same archive, the standard continue intent stopped at the list with
+`no_editable_fields`. The scripted list and item intents reached final review
+with all four answers in the correct role groups. The browser refused the
+remove button, an ordinary document observation used as a list binding and
+the original list binding after leaving the list. The final send control
+remained untouched. Both rehearsals closed with zero blocked requests,
+archived non-read replies or unmanaged child sessions. The replay reports
+record no external delivery.
+
+## Local model result
+
+The owned Qwen 3.8 27B run verified both first-role answers, opened the
+intermediate list and chose **Add earlier employment** from the bound page
+image. The browser reached the second form through a second verified archive
+transition. All 11 image requests used `xhigh` with 16,384 context tokens,
+returned separate thinking and completed normally.
+
+The model then classified both questions under the completed-role heading
+as current employment. No checked current role existed, so the app left
+both fields empty and stopped at `required_fields_unverified`. The
+independent result was 2 of 4 verified answers, zero critical entries,
+and no final review.
+
+An unavailable initial role now gets a bounded second interpretation of
+the same question and headings. The app still resolves the record from
+checked entries and independently audits the proposed answer. The regression
+reproduces the wrong initial classification and checks that a rejected
+answer remains in review. A full repeat with this recovery is pending.
+
+The owned run took 916.458 seconds and reported 13,770,308,974 GPU bytes and
+zero CPU offload. The sampled available RAM minimum was 15,318,777,856 bytes.
+The model exited and its private listener closed. The native results are
+under `target/repeated-item-aecf707b/` and the model run is under
+`target/private-rehearsal-qualification-liwsf9s4/`. Its report SHA-256 is
+`d3416cde651c7cdc6236bf7922f82f6b4a129e839f6000b55a3aeaf03cc409c3`.
+
+The Windows workspace passed 1,502 tests with 645 opt-in cases excluded.
+Warnings-denied Clippy, the Windows debug build, formatting, 39 grader tests
+and both affected interface checks passed. The closing host snapshot found
+34,607,529,984 free RAM bytes and zero matching processes, resident models,
+isolated profile mappings or background registrations. Zero of 12 new
+firewall records matched a browser or model prompt.

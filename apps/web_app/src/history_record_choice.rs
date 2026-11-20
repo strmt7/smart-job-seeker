@@ -209,6 +209,26 @@ pub(crate) fn resolve_classification<'a>(
     resolve(records, &intent)
 }
 
+/// Whether the requested category has enough potentially eligible records.
+/// Date precision and uniqueness still belong to the checked resolver.
+pub(crate) fn has_record_for_classification(
+    records: &[SelectedRecord],
+    kind: &str,
+    basis: &str,
+) -> bool {
+    let mut compatible = records.iter().filter(|record| record.kind == kind);
+    match basis {
+        "current" => compatible.any(|record| record.ongoing_confirmed),
+        "generic" => compatible.next().is_some(),
+        _ => completed_rank(basis).is_some_and(|rank| {
+            compatible
+                .filter(|record| !record.ongoing_confirmed)
+                .nth(rank - 1)
+                .is_some()
+        }),
+    }
+}
+
 pub fn choose<'a>(
     model: &mut dyn Inference,
     fields: &[FormField],

@@ -156,9 +156,11 @@ fn recheck_classification(
     fields: &[(usize, &FormField)],
 ) -> Result<Option<Vec<Decision>>, String> {
     let request = format!(
-        "Reconsider just these questions which the first pass found ambiguous. \
+        "Reconsider these questions after the first interpretation could not be used. \
          Resolve the question's meaning only. A request for a specified completed \
          position is ranked even when the leaf label just says Employer or Job title. \
+         Completed employment or education means an ended record. Choose current only \
+         when the field or its heading explicitly asks for an ongoing record. \
          Read the field's own wording and section headings. For an explicit second \
          most recent completed employment, return employment_completed_rank_2. \
          A generic classification is only for a question with no ordering or time qualifier. \
@@ -257,6 +259,10 @@ fn ground_decision(
         .map_err(|_| {
             if basis == "generic" {
                 "generic_record_ambiguous"
+            } else if !crate::history_record_choice::has_record_for_classification(
+                records, kind, basis,
+            ) {
+                "record_role_unavailable"
             } else {
                 "record_selection_ambiguous"
             }
@@ -433,7 +439,7 @@ impl HistoryPlan<'_> {
             }
             let mut receipt = json!({
                 "selectors":focus.iter().map(|(_, field)| &field.selector).collect::<Vec<_>>(),
-                "initial_reason":"ambiguous",
+                "initial_reason":"classification_needs_review",
                 "initial_reviews":self.manual.iter().filter(|review| {
                     can_recheck_classification(review) && focus.iter().any(|(_, field)| review["selector"] == field.selector)
                 }).collect::<Vec<_>>(),
@@ -500,7 +506,12 @@ impl HistoryPlan<'_> {
 fn can_recheck_classification(review: &Value) -> bool {
     matches!(
         review["reason"].as_str(),
-        Some("ambiguous" | "generic_record_ambiguous" | "answer_check_wrong_period")
+        Some(
+            "ambiguous"
+                | "generic_record_ambiguous"
+                | "record_role_unavailable"
+                | "answer_check_wrong_period"
+        )
     )
 }
 
@@ -793,6 +804,7 @@ mod tests {
         recheck: Value,
         rechecks: usize,
         expected_question: &'static str,
+        initial_calls: usize,
     }
 
     impl Inference for RecheckModel {
@@ -814,7 +826,10 @@ mod tests {
             _: u32,
         ) -> Result<Option<(String, UsageReport)>, InferenceError> {
             assert_eq!(purpose, "history_classification_recheck");
-            assert_eq!(self.normal.calls, 2, "audit the initial match first");
+            assert_eq!(
+                self.normal.calls, self.initial_calls,
+                "audit initial matches first"
+            );
             assert!(prompt.contains(self.expected_question));
             assert!(!prompt.contains("Your position at present"));
             assert!(!prompt.contains("Secret Fictional"));
@@ -858,6 +873,7 @@ mod tests {
             }
             let mut model = RecheckModel {
                 expected_question: "Name the organization you work for today",
+                initial_calls: 2,
                 normal: Fake {
                     answers,
                     calls: 0,
@@ -951,6 +967,7 @@ mod tests {
         fields[1].label = "Title of your most recent completed role".into();
         let mut model = RecheckModel {
             expected_question: question,
+            initial_calls: 2,
             normal: Fake {
                 answers: vec![
                     json!({"decisions":[decision(1,"employment_generic","title"),decision(2,"employment_latest_completed","title")]}),
@@ -984,6 +1001,53 @@ mod tests {
         assert!(resolve_checked_proposals(&fields, &records, &unbound).is_err());
         records[1].values.insert("end_date".into(), "2012".into());
         assert!(resolve_checked_proposals(&fields, &records, &result).is_err());
+    }
+
+    #[test]
+    fn unavailable_role_can_be_rechecked_without_guessing_a_saved_record() {
+        let mut saved = records();
+        saved.remove(0);
+        let mut older = saved[0].clone();
+        older.id = "d".repeat(32);
+        older.values.insert("end_date".into(), "2014".into());
+        older
+            .values
+            .insert("employer".into(), "Example workshop".into());
+        saved.push(older);
+        let mut questions = fields(2);
+        let heading = "Second most recent completed employment";
+        questions[0].label = format!("{heading} — Employer");
+        questions[1].label = format!("{heading} — Job title");
+        let mut model = RecheckModel {
+            expected_question: heading,
+            initial_calls: 1,
+            normal: Fake {
+                answers: vec![
+                    json!({"decisions":[decision(1,"employment_current","employer"),decision(2,"employment_current","title")]}),
+                    json!({"decisions":[{"field":"f1","verdict":"supported"},{"field":"f2","verdict":"wrong_period"}]}),
+                ],
+                calls: 0,
+                cancel: None,
+            },
+            rechecks: 0,
+            recheck: json!({"decisions":[decision(1,"employment_completed_rank_2","employer"),decision(2,"employment_completed_rank_2","title")]}),
+        };
+        let result = propose(&mut model, &questions, &saved, &Control::default()).unwrap();
+        assert_eq!(model.rechecks, 1);
+        assert_eq!(result["proposals"].as_array().unwrap().len(), 1);
+        assert_eq!(result["proposals"][0]["value"]["text"], "Example workshop");
+        assert_eq!(
+            result["manual_review"][0]["selector"],
+            questions[1].selector
+        );
+        assert_eq!(
+            result["manual_review"][0]["reason"],
+            "record_role_unavailable"
+        );
+        assert_eq!(
+            result["classification_rechecks"][0]["outcomes"][1]["reason"],
+            "answer_check_wrong_period"
+        );
     }
     #[test]
     fn malformed_batch_is_atomic_while_other_batches_are_retained() {

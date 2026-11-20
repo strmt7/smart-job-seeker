@@ -1614,7 +1614,29 @@ pub(crate) fn propose_recorded_section(
     addr: std::net::SocketAddr,
     form: &waypoint_applications::driver::LiveForm,
     options: &[waypoint_browser::RecordedSectionOption],
+    item_list_image: Option<&str>,
 ) -> Result<crate::section_planning::Plan, String> {
+    if form.schema.fields.is_empty() {
+        let image = item_list_image.ok_or("The item list needs a verified image")?;
+        let (prompt, schema) = crate::section_planning::request(form, options)?;
+        let name = model.model.clone();
+        let guard = model.request_guard.clone();
+        let request = model.vision_request(guard.as_ref());
+        let observation = model.checked_with(
+            || crate::resident_model_identity_at(addr),
+            || {
+                generate_vision_with_format_guarded(
+                    addr,
+                    &name,
+                    image,
+                    &prompt,
+                    VisionFormat::Interpretation(Some(&schema)),
+                    request,
+                )
+            },
+        )?;
+        return crate::section_planning::observed_plan(options, observation, true);
+    }
     let receipt = std::sync::Arc::new(std::sync::Mutex::new(None));
     let observed = receipt.clone();
     let mut plan = with_recorded_inference(model, addr, |inference| {
