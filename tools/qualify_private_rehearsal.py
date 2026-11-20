@@ -17,6 +17,7 @@ import tempfile
 from urllib.request import ProxyHandler, build_opener
 
 from owned_process import available_physical_bytes
+from form_corpus import bind_case, case_passed, evaluate_saved_preview
 from qualify_rehearsal import run
 from qualify_history_ui import RamSamples
 
@@ -58,8 +59,12 @@ def main():
                         help='Override the outer timeout for setup, rehearsal and cleanup')
     parser.add_argument('--trace-native', action='store_true',
                         help='Keep native responses and runtime diagnostics privately under target')
+    parser.add_argument('--corpus', type=Path, help='Private frozen case truth under target')
+    parser.add_argument('--case-id', help='Case ID in --corpus')
     args = parser.parse_args()
     if os.name != 'nt': parser.error('Windows native qualification only')
+    if bool(args.corpus) != bool(args.case_id):
+        parser.error('--corpus and --case-id are required together')
     if args.host_reserve_gib < 3 or (args.job_memory_gib is not None and args.job_memory_gib < 1):
         parser.error('Set a positive job allocation and a host reserve of at least 3 GiB')
     if args.timeout_seconds is not None and args.timeout_seconds < 1:
@@ -80,6 +85,20 @@ def main():
         parser.error('Available physical RAM cannot accommodate the requested job and host reserve')
     source = Path(value['source']['directory']).resolve(strict=True)
     if not source.is_relative_to(REPO / 'target'): parser.error('Source copy must remain private under target')
+    manifest = source / 'source-page/archive/replay.json'
+    profile = REPO / 'apps/web_app/data/rehearsal-profile.json'
+    binding = None
+    if args.corpus:
+        corpus = args.corpus.resolve(strict=True)
+        if not corpus.is_relative_to(REPO / 'target'):
+            parser.error('Frozen case truth must stay private under target')
+        if any(value.get(key) is not None for key in ('journey', 'checked_history')) or value.get('include_fictional_contacts'):
+            parser.error('Corpus collection uses the bundled fictional profile and a fixture without a journey oracle')
+        if value['source'].get('candidate_snapshot_sha256') is not None:
+            parser.error('Corpus collection requires the exact bundled fictional profile')
+        binding = bind_case(corpus, args.case_id, manifest, profile)
+        if value['manifest_sha256'] != binding['case']['input_manifest_sha256']:
+            parser.error('Fixture has a different manifest from the frozen case')
     model_store = args.model_store.resolve(strict=True)
     if not model_store.is_dir() or model_store.is_symlink() or model_store.is_junction(): parser.error('Select a regular local model store')
     if local('/api/ps').get('models') != []: parser.error('A shared model is active; no test was started')
@@ -93,11 +112,13 @@ def main():
     cache = args.cache_root.resolve(strict=True) if args.cache_root else folder / 'model-cache'
     if not cache.is_relative_to(REPO / 'target') or cache.is_symlink() or cache.is_junction():
         parser.error('Qualification caches must stay under target without reparse points')
-    url = json.loads((source / 'source-page/archive/replay.json').read_bytes())['entry_url']
+    url = json.loads(manifest.read_bytes())['entry_url']
     payload = {key: value[key] for key in ['source', 'python', 'config', 'manifest_sha256']}
     for key in ('journey', 'checked_history', 'include_fictional_contacts'):
         if key in value:
             payload[key] = value[key]
+    if binding is not None:
+        payload['collect_only'] = True
     payload.update(url=url, selection={'choice': choice, 'cache_root': str(cache)})
     input_path = folder / 'fixture.private.json'
     input_path.write_text(json.dumps(payload), encoding='utf-8')
@@ -123,11 +144,15 @@ def main():
         'crates/waypoint_browser/src/rehearsal_worker.py',
         'crates/waypoint_browser/src/rehearsal_replay.py', 'Cargo.lock']]
     paths.extend([Path(__file__).resolve(), REPO / 'tools/owned_process.py', REPO / 'tools/qualify_rehearsal.py'])
+    if binding is not None:
+        paths.extend([REPO / 'tools/form_corpus.py', profile])
     hashes = lambda: {str(path.relative_to(REPO)): digest(path) for path in paths}
     report = {'complete': False, 'started_at': datetime.now(timezone.utc).isoformat(), 'scope': 'Fictional saved archive with production automatic private-model admission',
         'model': args.model, 'digest': args.digest, 'sources': hashes(), 'fixture_sha256': digest(input_path),
         'source_fixture_sha256': digest(fixture), 'shared_version': local('/api/version'),
         'host_reserve_bytes': reserve_bytes, 'timeout_seconds': timeout}
+    if binding is not None:
+        report['evaluation'] = {'status': 'pending', 'binding': binding}
     memory = RamSamples()
     memory.thread.start()
     try:
@@ -158,6 +183,14 @@ def main():
             raise RuntimeError('Private runtime lifecycle was not confirmed')
         report['native_result_sha256'] = digest(result_path)
         report['complete'] = True
+        if binding is not None:
+            if bind_case(corpus, args.case_id, manifest, profile) != binding:
+                raise RuntimeError('Frozen corpus inputs changed during qualification')
+            evaluation = evaluate_saved_preview(binding, result,
+                evidence_root=folder / 'automatic-rehearsal/screenshots')
+            report['evaluation'] = evaluation
+            if not case_passed(evaluation):
+                raise RuntimeError('The frozen case did not meet its outcome gate; inspect ' + str(folder))
     finally:
         report['memory'] = memory.finish()
         report['ended_at'] = datetime.now(timezone.utc).isoformat()

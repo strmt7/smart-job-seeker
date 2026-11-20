@@ -536,6 +536,7 @@ fn record_scope(
                     (first_view, section, view),
                 ) {
                     Ok(mut captured) => {
+                        let captured_url = driver.current_url().ok();
                         if let Some(summary) = summary {
                             let report = crate::recorded_summary::inspect(
                                 driver,
@@ -553,6 +554,12 @@ fn record_scope(
                             captured["final_review"] =
                                 json!(report["status"] == "answers_verified");
                             captured["final_summary"] = report;
+                        }
+                        if let Some(url) = captured_url {
+                            if driver.current_url().is_ok_and(|observed| observed == url) {
+                                captured["document_url_sha256"] =
+                                    json!(waypoint_domain::sha256_hex(url.as_bytes()));
+                            }
                         }
                         views.push(captured);
                         transition["review_view"] = json!(views.len());
@@ -2022,6 +2029,7 @@ fn capture_view(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| error.to_string())?;
     let mut view = save_view(evidence, label, &form, &image, embedded)?;
+    view["document_url_sha256"] = json!(waypoint_domain::sha256_hex(url.as_bytes()));
     for (field, control) in view["fields"]
         .as_array_mut()
         .ok_or("Saved control inventory is unavailable")?
@@ -3475,6 +3483,8 @@ mod tests {
             #[serde(default)]
             include_fictional_contacts: bool,
             journey: Option<Journey>,
+            #[serde(default)]
+            collect_only: bool,
         }
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
@@ -3508,6 +3518,7 @@ mod tests {
         );
         let mut fixture: Fixture = serde_json::from_slice(&bytes).unwrap();
         assert!(fixture.source.rehearse);
+        assert!(!fixture.collect_only || fixture.journey.is_none());
         let folder = path.parent().unwrap();
         let attempt = folder.join("automatic-rehearsal");
         fs::create_dir(&attempt).unwrap();
@@ -3595,6 +3606,20 @@ mod tests {
         assert_eq!(admission["endpoint_after_stop"]["owners"], json!([]));
         assert_eq!(admission["connect_after_stop"]["connected"], false);
         assert_eq!(result["manifest_sha256"], fixture.manifest_sha256);
+        assert_eq!(
+            result["replay"]["external_delivery"],
+            "not_performed_by_replay"
+        );
+        assert_eq!(crate::resident_model_status().unwrap(), existing);
+        assert!(!attempt.join("model-runtime").exists());
+        assert!(!fs::read_dir(&attempt).unwrap().any(|v| v
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with("local-model-runtime-")));
+        if fixture.collect_only {
+            return;
+        }
         let fields = result["rehearsal"]["fields"].as_array().unwrap();
         let targets = result["rehearsal"]["visual_gate"]["targets"]
             .as_array()
@@ -3714,10 +3739,6 @@ mod tests {
                                 && field["required"] == false))));
                     assert!(fields.iter().all(|field| field["label"] != label.as_str()));
                 }
-                assert_eq!(
-                    result["replay"]["external_delivery"],
-                    "not_performed_by_replay"
-                );
             }
         } else {
             assert_eq!(result["rehearsal"]["halted"], false);
@@ -3771,13 +3792,6 @@ mod tests {
         }
         assert_eq!(result["replay"]["unsupported_targets"], json!({}));
         assert!(targets.iter().all(|v| v["status"] == "visually_matched"));
-        assert_eq!(crate::resident_model_status().unwrap(), existing);
-        assert!(!attempt.join("model-runtime").exists());
-        assert!(!fs::read_dir(&attempt).unwrap().any(|v| v
-            .unwrap()
-            .file_name()
-            .to_string_lossy()
-            .starts_with("local-model-runtime-")));
         drop(lease);
     }
 

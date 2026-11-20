@@ -281,4 +281,146 @@ class NumberCorpusTests(unittest.TestCase):
         self.row['sha256']='0'*64
         self.assertFalse(self.evaluate()['field_gate_passed'])
 
+
+class SavedJourneyCorpusTests(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.manifest = self.write('manifest.json', '{}')
+        self.profile = self.write('profile.json', '{}')
+        self.current = 'b' * 64
+        self.review = 'a' * 64
+        self.pdf = 'e' * 64
+        self.case = {
+            'id': 'complete', 'family': 'two-page', 'partition': 'held_out',
+            'source_kind': 'fictional', 'used_for_tuning': False,
+            'input_manifest_sha256': corpus.sha(self.manifest),
+            'profile_sha256': corpus.sha(self.profile), 'coverage_scope': 'declared_form',
+            'expected_fields': [], 'workflow': {'sections': [], 'terminal': {
+                'kind': 'final_review', 'reason': 'no_editable_fields',
+                'document_url_sha256': self.review, 'rows': [],
+            }},
+        }
+        self.summary = {
+            'status': 'answers_verified', 'native_revalidated': True, 'native_incomplete': False,
+            'native_rows': [], 'comparisons': [], 'visual': {'phase': 'final_review'},
+            'expected_count': 2, 'matched_count': 2, 'extra_native_count': 0, 'extra_visual_count': 0,
+            'attachment_matched_count': 1,
+        }
+        self.fields, self.views = [], []
+        self.add_section('address', 'Email', 'text', {'value': 'candidate@example.invalid'}, 'candidate@example.invalid')
+        self.add_section('cv', 'CV', 'file', {'sha256': self.pdf}, 'fictional.pdf')
+        self.final_view = self.view(3, 2, [], self.review)
+        self.final_view.update(review_observation=True, final_review=True, observed_after_view=2, final_summary=self.summary)
+        self.views.append(self.final_view)
+        self.preview = {
+            'manifest_sha256': self.case['input_manifest_sha256'], 'truncated': False, 'uninspected_frames': 0,
+            'model_admission': {'digest': 'd' * 64, 'context_length': 4096},
+            'views': self.views,
+            'rehearsal': {'profile_sha256': self.case['profile_sha256'], 'fields': self.fields, 'halted': True,
+                          'sections': [{'status': 'advanced', 'view': 1, 'to': 2},
+                              {'status': 'stopped', 'view': 2, 'review_view': 3, 'reason': 'no_editable_fields'}]},
+            'replay': {'external_delivery': 'not_performed_by_replay', 'blocked': 0,
+                       'cached_non_read_replies': 0, 'unreplayed_transports': 0, 'unmanaged_child_sessions': 0,
+                       'network_isolation': {'loopback_exempt': False},
+                       'isolation_recheck': {'manifest_sha256': self.case['input_manifest_sha256']}},
+        }
+
+    def write(self, name, text):
+        path = self.root / name
+        path.write_text(text, encoding='utf-8')
+        return path
+
+    def view(self, index, section, fields, document):
+        path = self.write(f'{index:04}.png', f'illustrative screenshot {index}')
+        return {'image': path.name, 'sha256': corpus.sha(path), 'section': section, 'scope_view': 1,
+                'document_url_sha256': document, 'fields': fields, 'field_count': len(fields), 'wall_count': 0,
+                'omitted_fields': 0, 'omitted_walls': 0, 'independent_entry': {'barrier_count': 0, 'barriers': []}}
+
+    def add_section(self, field_id, label, kind, expected, displayed):
+        index = len(self.views) + 1
+        key = {'label': label, 'sections': [f'Step {index}']}
+        control = {'origin': 'https://fixture.invalid', 'sections': key['sections'],
+                   'logical': {'schema': 1, 'selector': f'form > input:nth-child({index})',
+                               'document_url': 'https://fixture.invalid/apply', 'scopes': []}}
+        inventory = {'label': label, 'kind': kind, 'required': True, 'control': control, 'label_truncated': False}
+        field = {k: inventory[k] for k in ('label', 'kind', 'required', 'control')}
+        self.case['expected_fields'].append(dict(field, id=field_id, expected=expected, answerability='answerable'))
+        self.case['workflow']['sections'].append([field_id])
+        self.case['workflow']['terminal']['rows'].append({'key': key, 'value': displayed, 'field': field_id})
+        self.summary['native_rows'].append({'answer': {'key': key, 'value': displayed}, 'in_image': True})
+        checked = {'key': key, 'status': 'matched'}
+        if kind == 'file':
+            checked['attachment'] = {'status': 'retained', 'sha256': self.pdf}
+        self.summary['comparisons'].append(checked)
+        view = self.view(index, index, [inventory], self.current)
+        self.views.append(view)
+        entry = dict(field, native_value=displayed, native_verified=True, status='visually_matched',
+                     view=index, summary_key=key, image=view['image'], sha256=view['sha256'])
+        if kind == 'file':
+            entry['attachment'] = {'sha256': self.pdf}
+        self.fields.append(entry)
+
+    def bind(self):
+        data = {'schema': 5, 'corpus_id': 'whole-application', 'revision': 1, 'cases': [self.case]}
+        return corpus.bind_case(self.write('corpus.json', json.dumps(data)), 'complete', self.manifest, self.profile)
+
+    def score(self):
+        return corpus.evaluate_saved_preview(self.bind(), self.preview, evidence_root=self.root)
+
+    def test_whole_journey_uses_actual_native_rows_and_file_bytes(self):
+        self.assertEqual(self.score()['workflow_completion'], 'verified_declared_final_review')
+        self.summary['native_rows'][0]['answer']['value'] = 'different@example.invalid'
+        result = self.score()
+        self.assertTrue(result['field_gate_passed'])
+        self.assertTrue(result['journey']['false_ready'])
+        self.assertFalse(corpus.case_passed(result))
+        self.summary['native_rows'][0]['answer']['value'] = 'candidate@example.invalid'
+        self.summary['comparisons'][1]['attachment']['sha256'] = 'f' * 64
+        self.assertFalse(corpus.case_passed(self.score()))
+        self.final_view['final_review'] = False
+        self.summary.update(status='pending_manual_review', matched_count=1, attachment_matched_count=0)
+        self.summary['comparisons'][1].update(status='attachment_content_unverified', attachment={'status': 'unavailable'})
+        result = self.score()
+        self.assertIn('Final attachment contents did not match the independent expected digest', result['journey']['issues'])
+        self.assertFalse(result['journey']['false_ready'])
+
+    def test_bypassed_section_and_mutated_terminal_image_fail(self):
+        self.preview['rehearsal']['sections'][0]['to'] = 1
+        self.assertFalse(corpus.case_passed(self.score()))
+        self.preview['rehearsal']['sections'][0]['to'] = 2
+        self.fields[1]['view'] = 1
+        self.assertFalse(corpus.case_passed(self.score()))
+        self.fields[1]['view'] = 2
+        self.write('0003.png', 'a different terminal screenshot')
+        self.assertFalse(corpus.case_passed(self.score()))
+
+    def test_manual_stop_is_graded_even_with_no_answerable_fields(self):
+        self.case['expected_fields'] = []
+        self.case['workflow'] = {'sections': [[]], 'terminal': {
+            'kind': 'manual_review', 'reason': 'page_needs_review', 'document_url_sha256': self.current,
+            'barriers': ['Sign-in required'],
+        }}
+        view = self.view(1, 1, [], self.current)
+        view['independent_entry'] = {'barrier_count': 1, 'barriers': ['Sign-in required'], 'blocked': True}
+        self.preview['views'] = [view]
+        self.preview['rehearsal'].update(sections=[{'status': 'stopped', 'view': 1, 'reason': 'page_needs_review'}], fields=[])
+        result = self.score()
+        self.assertTrue(corpus.case_passed(result))
+        self.assertFalse(result['field_gate_passed'])
+        self.assertEqual(result['workflow_completion'], 'verified_declared_manual_review')
+        view['independent_entry']['barriers'] = ['Unrelated wall']
+        self.assertFalse(corpus.case_passed(self.score()))
+
+    def test_truth_rejects_duplicate_rows_and_incomplete_sections(self):
+        rows = self.case['workflow']['terminal']['rows']
+        rows[1]['key'] = rows[0]['key']
+        with self.assertRaisesRegex(ValueError, 'Ambiguous final review'):
+            self.bind()
+        self.case['workflow']['sections'] = [['address'], ['address']]
+        with self.assertRaisesRegex(ValueError, 'one declared section'):
+            self.bind()
+
+
 if __name__=='__main__':unittest.main()

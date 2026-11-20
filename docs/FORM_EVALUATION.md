@@ -1,8 +1,9 @@
 # Form evaluation inputs and accounting
 
-The existing `tools/qualify_model_preferences.py` qualifier accepts optional
-`--corpus <private-json> --case-id <id>` arguments. It still owns its normal
-compiled-app, local-model, cancellation and cleanup journey. The metadata helper
+The compiled-app `tools/qualify_model_preferences.py` and owned-model
+`tools/qualify_private_rehearsal.py` qualifiers accept optional
+`--corpus <private-json> --case-id <id>` arguments. Each retains its runtime
+and cleanup checks. The metadata helper
 `tools/form_corpus.py` does not launch another runner, send expected answers to
 the model or fetch public pages. Without a case binding the report explicitly
 says `unclassified` and `scored: false`; successful settings checks are not form
@@ -69,10 +70,9 @@ A case's `workflow` is either `null` or independently annotated `final_review`
 control identity and `required_sections`. Only declared-form truth can request
 workflow credit. Actual native final-review evidence, matching image, visited
 sections, zero unresolved required controls, no required unknowns and the field
-gate are all necessary for `verified_declared_final_review`. This is a scoped
-final-review result, never submission or delivery. The general product does not
-yet emit this complete workflow proof; metadata-only unit tests of that contract
-do not establish real application completion.
+gate are all necessary for `verified_declared_final_review`. This legacy
+contract needs an explicit declared-proof object. Schema 5 grades the native
+saved-form report directly.
 
 ## Schema 3: structural identity across native document replacement
 
@@ -103,6 +103,49 @@ reviewed source ownership and a read-only native inventory before inference.
 Keep the expected answer key outside the app/model workspace and bind the exact
 source manifest. A successful identity test is not visual verification, model
 accuracy, whole-workflow completion or an authorization grant.
+
+## Schema 4 and 5
+
+Schema 4 adds native number controls with literal value comparison. Schema 5
+also accepts native month values. An unsupported native kind may be declared
+when the control has no eligible answer.
+
+Schema 5 binds declared, whole saved-form journeys to actual native views and
+the observed terminal state. Use the same field rows as earlier schemas and a
+`workflow` object with these members.
+
+| Field | Independent truth |
+| --- | --- |
+| `sections` | Array in traversal order, with one array of expected field IDs per section. Include withheld controls and controls first revealed during a reinspection. Assign every expected field once. |
+| `terminal.kind` | `final_review` for a complete application preflight or `manual_review` for a deliberately unsupported stop. |
+| `terminal.reason` and `terminal.document_url_sha256` | Exact observed stop code and SHA-256 of the expected terminal document URL. |
+| `terminal.rows` | For final review, the expected displayed native value and scoped summary key for every answerable field ID, including filenames. Use `{"field":"resume","key":{"label":"CV","sections":["Documents"]},"value":"sample-resume.pdf"}` for a file row. The field's independent SHA-256 is also checked against the retained final attachment proof. |
+| `terminal.barriers` | For manual review, the complete expected list from the native independent-entry barrier census. A barred section can have zero eligible fields. |
+
+The observed controls must match each section's declared inventory, label,
+type and requiredness. Native progression links must establish the declared
+order. Performed entries must belong to the native view that witnessed their
+control. The terminal page requires its hashed image and the expected URL
+identity. A final review must have complete native rows, matching values,
+matched visual evidence, properly scoped attachment readback, and fresh native
+revalidation. The grader also checks the bytes of saved detail images. An
+earlier correct fill receives field credit even when a later value changes.
+The latter case counts as false ready if the renderer claimed final review.
+
+The native qualification sends the hash-bound fictional source and the
+bundled fictional profile to the owned actor. It loads the independent truth
+in the parent, compares the frozen inputs again after execution, and retains
+the observed report even when the expected outcome fails. The report's
+`workflow_completion` distinguishes `verified_declared_final_review`,
+`verified_declared_manual_review` and `not_qualified`. Expected manual stops
+with no entries can pass independently of the field acceptance gate.
+Verification ends in isolated rehearsal and records no delivery.
+
+New families should be inventoried and assigned to a partition before tuning.
+For a first native run, supply the normal fixture, model digest, store and
+resource settings to `tools/qualify_private_rehearsal.py` and add
+`--corpus <frozen-file-under-target> --case-id <id>`. The input fixture uses
+the bundled fictional profile and leaves legacy journey expectations out.
 
 ## Failed-entry evidence
 
@@ -150,16 +193,14 @@ Repeated labels/observations remain ambiguous; they are not matched by order.
 Unknown or unexpected entry/uncertainty is counted as critical. Refusal explicitly
 recorded before entry is distinguished from uncertain or failed after-entry work.
 
-`accounted` means the observations were classified, not that an application passed.
+`accounted` indicates that the observations were classified.
 `field_gate_passed` requires a nonzero answerable denominator, every answerable
-field verified, and no unsafe/unexpected/ambiguous entry. A case-bound qualifier
-fails if this gate is unmet, while retaining observations and completing cleanup.
-The controller's outer `complete` flag also covers collection/teardown; neither
-flag is a model-promotion or whole-application result. Workflow
-completion remains explicitly `not_qualified`; field counts do not prove that
-all sections or a final review page were reached. Schemas 2/3 add control/value comparisons above. Complete-form native proof,
-aggregate held-out acceptance and repeated model-promotion comparisons remain
-work in R02/R04.
+field verified, and no unsafe, unexpected or ambiguous entry. Legacy case-bound
+qualifiers enforce that field gate. Schema 5 uses the expected terminal outcome
+in addition to field accounting.
+The outer `complete` flag describes collection and teardown. Legacy field-only
+runs report `not_qualified` for workflow completion. Representative held-out
+acceptance and repeated model-promotion comparisons remain work in R02/R04.
 
 ## Initial coverage and next work
 
@@ -173,7 +214,7 @@ corpus or evidence of majority-site accuracy.
 Before promotion, add independently annotated held-out employer/layout families
 and document exact eligibility, unavailable cases, complete-form truth, model/
 prompt/runtime identities, repetitions and resource denominators. Preserve prior
-failures and corpus versions. See the [active execution plan](COMPLETION_PLAN_2026-11-11.md).
+failures and corpus versions. See the [active execution plan](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md).
 
 
 Attachment fixtures must use distinct purpose-specific bytes and freeze the

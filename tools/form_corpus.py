@@ -114,6 +114,57 @@ def control_key(control, version=2):
     return control['origin'], selector, section_key(control['sections'])
 
 
+def summary_key(key):
+    if (not isinstance(key, dict) or set(key) != {'label', 'sections'}
+            or not bounded_value(key['label']) or not key['label'].strip()):
+        raise ValueError('Invalid final review row identity')
+    return section_key(key['sections']), key['label']
+
+
+def validate_journey(workflow, fields):
+    if not isinstance(workflow, dict) or set(workflow) != {'sections', 'terminal'}:
+        raise ValueError('Invalid saved journey truth')
+    sections = workflow['sections']
+    if (not isinstance(sections, list) or not 1 <= len(sections) <= 32
+            or any(not isinstance(section, list) or len(section) > 128
+                   or any(not isinstance(field, str) for field in section) for section in sections)):
+        raise ValueError('Invalid ordered section truth')
+    assigned = [field for section in sections for field in section]
+    if sorted(assigned) != sorted(field['id'] for field in fields):
+        raise ValueError('Every expected control needs one declared section')
+    terminal = workflow['terminal']
+    base = {'kind', 'reason', 'document_url_sha256'}
+    if (not isinstance(terminal, dict) or not isinstance(terminal.get('reason'), str)
+            or not ID.fullmatch(terminal['reason'])
+            or not isinstance(terminal.get('document_url_sha256'), str)
+            or not SHA.fullmatch(terminal['document_url_sha256'])):
+        raise ValueError('Invalid expected terminal state')
+    if terminal.get('kind') == 'manual_review' and set(terminal) == base | {'barriers'}:
+        barriers = terminal['barriers']
+        if (not isinstance(barriers, list) or len(barriers) > 8
+                or any(not bounded_value(wall) or not 1 <= len(wall) <= 160 for wall in barriers)
+                or len(set(barriers)) != len(barriers)):
+            raise ValueError('Invalid expected manual-review barriers')
+        return
+    if terminal.get('kind') != 'final_review' or set(terminal) != base | {'rows'}:
+        raise ValueError('Invalid expected terminal state')
+    rows = terminal['rows']
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 128:
+        raise ValueError('Invalid final review rows')
+    keys, row_fields = set(), []
+    for row in rows:
+        if (not isinstance(row, dict) or set(row) != {'field', 'key', 'value'}
+                or not isinstance(row['field'], str) or not bounded_value(row['value'])):
+            raise ValueError('Invalid final review row')
+        key = summary_key(row['key'])
+        if key in keys:
+            raise ValueError('Ambiguous final review row')
+        keys.add(key)
+        row_fields.append(row['field'])
+    if sorted(row_fields) != sorted(field['id'] for field in fields if field['answerability'] == 'answerable'):
+        raise ValueError('Final review rows must cover each answerable control once')
+
+
 def bind_case(path, case_id, input_manifest, profile):
     with Path(path).open('rb') as stream:
         raw = stream.read(MAX_BYTES + 1)
@@ -128,7 +179,7 @@ def bind_case(path, case_id, input_manifest, profile):
         return result
     corpus = json.loads(raw, object_pairs_hook=unique_pairs)
     if (not isinstance(corpus, dict) or set(corpus) != {'schema', 'corpus_id', 'revision', 'cases'}
-            or corpus['schema'] not in [1, 2, 3, 4] or type(corpus['schema']) is not int
+            or corpus['schema'] not in [1, 2, 3, 4, 5] or type(corpus['schema']) is not int
             or not isinstance(corpus['corpus_id'], str) or not ID.fullmatch(corpus['corpus_id'])
             or type(corpus['revision']) is not int or corpus['revision'] < 1
             or not isinstance(corpus['cases'], list) or not 1 <= len(corpus['cases']) <= 256):
@@ -160,15 +211,22 @@ def bind_case(path, case_id, input_manifest, profile):
         if case['coverage_scope'] not in ['initial_native_snapshot', 'declared_form']:
             raise ValueError('Missing explicit coverage scope')
         fields = case['expected_fields']
-        if not isinstance(fields, list) or not 1 <= len(fields) <= 128:
+        minimum_fields = 0 if version == 5 else 1
+        if not isinstance(fields, list) or not minimum_fields <= len(fields) <= 128:
             raise ValueError('Invalid expected field denominator')
         field_ids, controls = set(), set()
+        kinds = ['text', 'select', 'radio', 'file']
+        if version >= 4:
+            kinds.append('number')
+        if version == 5:
+            kinds.extend(('month', 'unsupported'))
         for field in fields:
             if (not isinstance(field, dict) or set(field) != {'id', 'label', 'kind', 'answerability'} | ({'control', 'expected', 'required'} if version >= 2 else set())
                     or not isinstance(field['id'], str) or not ID.fullmatch(field['id']) or field['id'] in field_ids
                     or not isinstance(field['label'], str) or not 1 <= len(field['label']) <= 300
                     or any(ord(c) < 32 for c in field['label'])
-                    or field['kind'] not in (['text', 'select', 'radio', 'file', 'number'] if version >= 4 else ['text', 'select', 'radio', 'file'])
+                    or field['kind'] not in kinds
+                    or field['kind'] == 'unsupported' and field['answerability'] != 'unknown'
                     or field['answerability'] not in ['answerable', 'unknown']):
                 raise ValueError('Invalid or duplicate expected field')
             field_ids.add(field['id'])
@@ -187,7 +245,11 @@ def bind_case(path, case_id, input_manifest, profile):
                       or 'comparison' in expected and (field['kind'] != 'text' or expected['comparison'] != PHONE_COMPARISON
                           or canonical_international_telephone(expected['value']) is None)):
                     raise ValueError('Missing independent expected value')
-        if version >= 2 and case['workflow'] is not None:
+        if version == 5:
+            if case['coverage_scope'] != 'declared_form':
+                raise ValueError('Schema 5 requires declared form truth')
+            validate_journey(case['workflow'], fields)
+        elif version >= 2 and case['workflow'] is not None:
             workflow = case['workflow']
             if (case['coverage_scope'] != 'declared_form' or not isinstance(workflow, dict)
                     or set(workflow) != {'final_review', 'required_sections'}
@@ -258,18 +320,20 @@ def evaluate_case(binding, rehearsal, admission, *, evidence_root=None):
             'scope': 'Declared fixed-fictional-input field records; no universal accuracy or workflow-success claim'}
 
 
+def image_bound(row, root):
+    name, digest = row.get('image'), row.get('sha256')
+    if not isinstance(name, str) or not re.fullmatch(r'[0-9]{4}\.png', name) or not isinstance(digest, str) or not SHA.fullmatch(digest):
+        return False
+    path = root / name
+    return (path.is_file() and not path.is_symlink() and not path.is_junction()
+            and 0 < path.stat().st_size <= 8 * 1024 * 1024 and sha(path) == digest)
+
+
 def evaluate_values(binding, rehearsal, admission, actual, evidence_root):
     """Schema 2 compares external truth to native proof, never model advice."""
     root = Path(evidence_root) if evidence_root is not None else None
     if root is None or not root.is_absolute() or not root.is_dir() or root.is_symlink() or root.is_junction():
         raise ValueError('Schema 2 requires a bound native image directory')
-    def image_bound(row):
-        name, digest = row.get('image'), row.get('sha256')
-        if not isinstance(name, str) or not re.fullmatch(r'[0-9]{4}\.png', name) or not isinstance(digest, str) or not SHA.fullmatch(digest):
-            return False
-        path = root / name
-        return (path.is_file() and not path.is_symlink() and not path.is_junction()
-                and path.stat().st_size <= 8 * 1024 * 1024 and sha(path) == digest)
     expected = binding['case']['expected_fields']
     counts = {'answerable': 0, 'verified_answerable': 0, 'unknown': 0, 'unknown_entered': 0,
               'ambiguous': 0, 'unexpected_entries': 0, 'incorrect_values': 0, 'unverified_entries': 0}
@@ -297,7 +361,7 @@ def evaluate_values(binding, rehearsal, admission, actual, evidence_root):
         if field['answerability'] == 'unknown':
             counts['unknown_entered'] += 1; critical.add(i); continue
         proof = (row.get('native_verified') is True and row.get('status') == 'visually_matched'
-                 and row.get('label') == field['label'] and row.get('kind') == field['kind'] and image_bound(row))
+                 and row.get('label') == field['label'] and row.get('kind') == field['kind'] and image_bound(row, root))
         if not proof:
             counts['unverified_entries'] += 1; critical.add(i); continue
         same = expected_value_matches(field, row)
@@ -312,7 +376,7 @@ def evaluate_values(binding, rehearsal, admission, actual, evidence_root):
             and not critical and not counts['ambiguous'])
     workflow_truth = binding['case']['workflow']; observed = rehearsal.get('workflow')
     workflow = 'not_qualified'
-    if workflow_truth is not None and isinstance(observed, dict):
+    if binding['schema'] < 5 and workflow_truth is not None and isinstance(observed, dict):
         try:
             final = control_key(observed.get('final_review'), binding['schema']) == control_key(workflow_truth['final_review'], binding['schema'])
             visited = observed.get('visited_sections')
@@ -323,9 +387,241 @@ def evaluate_values(binding, rehearsal, admission, actual, evidence_root):
         unknown_required = any(f['required'] and f['answerability'] == 'unknown' for f in expected)
         if (gate and not unknown_required and observed.get('native_verified') is True and final and visited_ok
                 and type(observed.get('unresolved_required_controls')) is int and observed['unresolved_required_controls'] == 0
-                and image_bound(observed)):
+                and image_bound(observed, root)):
             workflow = 'verified_declared_final_review'
     return {'status': 'accounted', 'field_gate_passed': gate, 'binding': binding, 'fields': counts,
             'model_digest': admission['digest'], 'context_length': admission['context_length'],
             'critical_entry_or_uncertainty': len(critical), 'workflow_completion': workflow,
             'scope': f"Independent schema-{binding['schema']} value/control truth and native image identity; declared scope only, no submission claim"}
+
+
+def evaluate_saved_preview(binding, preview, *, evidence_root):
+    """Grade the collected result of the real saved-form flow against frozen truth."""
+    rehearsal, admission = preview['rehearsal'], preview['model_admission']
+    result = evaluate_case(binding, rehearsal, admission, evidence_root=evidence_root)
+    if binding['schema'] < 5:
+        return result
+    case = binding['case']
+    if preview.get('manifest_sha256') != case['input_manifest_sha256']:
+        raise ValueError('Saved rehearsal manifest does not match the case')
+    reasons = []
+    workflow = case['workflow']
+    terminal = workflow['terminal']
+    views = preview.get('views')
+    if not isinstance(views, list) or not views or len(views) > 128 or any(not isinstance(view, dict) for view in views):
+        raise ValueError('Missing bounded native view evidence')
+    final_views = sum(view.get('final_review') is True for view in views)
+    final_claimed = final_views > 0
+    stopping_view = None
+    try:
+        stopping_view = observe_journey_views(workflow, case['expected_fields'], rehearsal, views, Path(evidence_root))
+    except ValueError as error:
+        reasons.append(str(error))
+    replay = preview.get('replay')
+    replay = replay if isinstance(replay, dict) else {}
+    recheck = replay.get('isolation_recheck')
+    isolation = replay.get('network_isolation')
+    if (preview.get('truncated') is not False or not exact_count(preview.get('uninspected_frames'), 0)
+            or replay.get('external_delivery') != 'not_performed_by_replay'
+            or not isinstance(recheck, dict) or recheck.get('manifest_sha256') != case['input_manifest_sha256']
+            or not isinstance(isolation, dict) or isolation.get('loopback_exempt') is not False
+            or any(not exact_count(replay.get(name), 0)
+                   for name in ('cached_non_read_replies', 'unmanaged_child_sessions', 'unreplayed_transports'))):
+        reasons.append('Incomplete saved rehearsal isolation or inspection evidence')
+    if result['critical_entry_or_uncertainty'] or result['fields']['ambiguous']:
+        reasons.append('Ambiguous or incorrect entries')
+    if result['fields']['verified_answerable'] != result['fields']['answerable']:
+        reasons.append('Missing independently verified entry')
+    if terminal['kind'] == 'final_review':
+        if final_views != 1:
+            reasons.append('A unique final review was not observed')
+        if (not result['field_gate_passed'] or any(field['required'] and field['answerability'] == 'unknown'
+                                                 for field in case['expected_fields'])
+                or not exact_count(replay.get('blocked'), 0)):
+            reasons.append('Required entry or replay is incomplete')
+        if stopping_view is not None:
+            try:
+                check_final_rows(terminal, case['expected_fields'], rehearsal['fields'], stopping_view, Path(evidence_root))
+            except ValueError as error:
+                reasons.append(str(error))
+        if not reasons:
+            result['workflow_completion'] = 'verified_declared_final_review'
+    elif final_claimed:
+        reasons.append('Claimed final review for an expected manual stop')
+    elif not reasons:
+        result['workflow_completion'] = 'verified_declared_manual_review'
+    result['journey'] = {'expected_outcome': terminal['kind'],
+                         'declared_sections': len(workflow['sections']),
+                         'final_claimed': final_claimed, 'false_ready': final_claimed and bool(reasons),
+                         'issues': reasons}
+    return result
+
+
+def case_passed(result):
+    if result['binding']['schema'] == 5:
+        return result['workflow_completion'] in {'verified_declared_final_review', 'verified_declared_manual_review'}
+    return result['field_gate_passed']
+
+
+def exact_count(value, expected):
+    return type(value) is int and value == expected
+
+
+def observe_journey_views(workflow, fields, rehearsal, views, root):
+    def view_at(index):
+        if type(index) is not int or not 1 <= index <= len(views):
+            raise ValueError('Invalid native view reference')
+        return views[index - 1]
+
+    steps = rehearsal.get('sections')
+    if (not isinstance(steps, list) or not steps or len(steps) > 128
+            or any(not isinstance(step, dict) for step in steps)):
+        raise ValueError('Missing ordered section observations')
+    stop = steps[-1]
+    terminal = workflow['terminal']
+    if rehearsal.get('halted') is not True or stop.get('status') != 'stopped' or stop.get('reason') != terminal['reason']:
+        raise ValueError('Observed stop differs from declared terminal state')
+    final = terminal['kind'] == 'final_review'
+    end_index = stop.get('review_view') if final else stop.get('review_view', stop.get('view'))
+    end = view_at(end_index)
+    active = view_at(stop.get('view'))
+    scope = active.get('scope_view')
+    view_at(scope)
+    if (scope > stop['view'] or end.get('document_url_sha256') != terminal['document_url_sha256']
+            or end.get('scope_view') != scope or not exact_count(end.get('section'), len(workflow['sections']))
+            or not image_bound(end, root)):
+        raise ValueError('Terminal page or screenshot differs from declared evidence')
+    if end_index != stop['view']:
+        if (end_index != stop['view'] + 1 or end.get('review_observation') is not True
+                or end.get('observed_after_view') != stop['view']):
+            raise ValueError('Terminal page does not follow the current native section')
+    if final:
+        if (end_index == stop['view'] or not exact_count(end.get('field_count'), 0)
+                or not exact_count(end.get('wall_count'), 0)):
+            raise ValueError('The terminal review page has editable fields, walls or missing evidence')
+    else:
+        entry = end.get('independent_entry')
+        barriers = entry.get('barriers') if isinstance(entry, dict) else None
+        if (not isinstance(barriers, list) or any(not isinstance(item, str) for item in barriers)
+                or sorted(barriers) != sorted(terminal['barriers'])
+                or not exact_count(entry.get('barrier_count'), len(barriers))
+                or (bool(barriers) and entry.get('blocked') is not True)):
+            raise ValueError('Observed manual barriers differ from declared evidence')
+
+    expected = {control_key(field['control'], 5): field for field in fields}
+    grouped = [set() for _ in workflow['sections']]
+    inventories = {}
+    section = 1
+    for index in range(scope, stop['view'] + 1):
+        view = view_at(index)
+        ordinal = view.get('section')
+        if (view.get('scope_view') != scope or type(ordinal) is not int
+                or ordinal not in (section, section + 1) or ordinal > len(grouped)
+                or not image_bound(view, root)):
+            raise ValueError('Invalid ordered native section or screenshot')
+        section = ordinal
+        inventory = view.get('fields')
+        if (not isinstance(inventory, list) or len(inventory) > 128
+                or not exact_count(view.get('field_count'), len(inventory))
+                or not exact_count(view.get('omitted_fields'), 0)
+                or not exact_count(view.get('omitted_walls'), 0)):
+            raise ValueError('Incomplete section inventory')
+        observed = set()
+        for row in inventory:
+            if not isinstance(row, dict):
+                raise ValueError('Invalid section control evidence')
+            field = expected.get(control_key(row.get('control'), 5))
+            if (field is None or row.get('label') != field['label'] or row.get('label_truncated') is not False
+                    or row.get('required') is not field['required'] or row.get('kind') != field['kind']
+                    or field['id'] in observed):
+                raise ValueError('Section control differs from declared label, type or requiredness')
+            observed.add(field['id'])
+        inventories[index] = observed
+        grouped[ordinal - 1].update(observed)
+    if section != len(grouped) or grouped != [set(items) for items in workflow['sections']]:
+        raise ValueError('Native sections differ from the declared order or control inventory')
+
+    ordinal, previous_view = 1, scope - 1
+    for step in steps[:-1]:
+        source = view_at(step.get('view'))
+        status = step.get('status')
+        if status == 'advanced':
+            destination, next_ordinal = step.get('to'), ordinal + 1
+        elif status == 'conditional_reinspection':
+            destination, next_ordinal = step.get('next_view'), ordinal
+        else:
+            raise ValueError('Unexpected transition in the saved journey')
+        landed = view_at(destination)
+        if (step['view'] <= previous_view or destination != step['view'] + 1 or destination > stop['view']
+                or source.get('scope_view') != scope or landed.get('scope_view') != scope
+                or source.get('section') != ordinal or landed.get('section') != next_ordinal):
+            raise ValueError('Native transitions do not prove the declared section order')
+        ordinal, previous_view = next_ordinal, step['view']
+    if ordinal != section or stop['view'] <= previous_view:
+        raise ValueError('Missing native section progression')
+    for entry in rehearsal['fields']:
+        if entry.get('status') == 'before_entry_review_required':
+            continue
+        field = expected.get(control_key(entry.get('control'), 5))
+        index = entry.get('view')
+        if field is None or type(index) is not int or field['id'] not in inventories.get(index, ()):
+            raise ValueError('Entered control is absent from its observed view')
+    return end
+
+
+def check_final_rows(terminal, fields, entries, view, root):
+    expected = {summary_key(row['key']): row for row in terminal['rows']}
+    file_fields = {field['id']: field['expected']['sha256'] for field in fields
+                   if field['kind'] == 'file' and field['answerability'] == 'answerable'}
+    summary = view.get('final_summary')
+    visual = summary.get('visual') if isinstance(summary, dict) else None
+    if (not isinstance(summary, dict) or summary.get('native_revalidated') is not True
+            or summary.get('native_incomplete') is not False
+            or not isinstance(visual, dict) or visual.get('phase') != 'final_review'
+            or any(not exact_count(summary.get(name), 0) for name in ('extra_native_count', 'extra_visual_count'))
+            or not exact_count(summary.get('expected_count'), len(expected))):
+        raise ValueError('Incomplete final native and visual review')
+    native = summary.get('native_rows')
+    comparisons = summary.get('comparisons')
+    if (not isinstance(native, list) or not isinstance(comparisons, list)
+            or len(native) != len(expected) or len(comparisons) != len(expected)):
+        raise ValueError('Final review row count differs from declared truth')
+    seen = set()
+    for row in native:
+        answer = row.get('answer', {}) if isinstance(row, dict) else {}
+        key = summary_key(answer.get('key')) if isinstance(answer, dict) else None
+        if key not in expected or key in seen or answer.get('value') != expected[key]['value']:
+            raise ValueError('Final native row differs from the independent expected value')
+        seen.add(key)
+    by_control = {control_key(field['control'], 5): field['id'] for field in fields}
+    entry_fields = {}
+    for entry in entries:
+        if entry.get('status') == 'visually_matched':
+            key = summary_key(entry.get('summary_key'))
+            if key in entry_fields:
+                raise ValueError('Duplicate entered summary identity')
+            entry_fields[key] = by_control.get(control_key(entry.get('control'), 5))
+    seen.clear()
+    for row in comparisons:
+        key = summary_key(row.get('key')) if isinstance(row, dict) else None
+        if key not in expected or key in seen or entry_fields.get(key) != expected[key]['field']:
+            raise ValueError('Final review row is missing its exact entered control')
+        seen.add(key)
+        field = expected[key]['field']
+        if field in file_fields:
+            retained = row.get('attachment')
+            if not isinstance(retained, dict) or retained.get('status') != 'retained' or retained.get('sha256') != file_fields[field]:
+                raise ValueError('Final attachment contents did not match the independent expected digest')
+        if row.get('status') != 'matched':
+            raise ValueError('A final review answer lacks matched visual evidence')
+    if (view.get('final_review') is not True or summary.get('status') != 'answers_verified'
+            or not exact_count(summary.get('matched_count'), len(expected))
+            or not exact_count(summary.get('attachment_matched_count'), len(file_fields))):
+        raise ValueError('Final review did not verify the complete packet')
+    details = summary.get('detail_reads', [])
+    if (not isinstance(details, list) or len(details) > 128
+            or any(not isinstance(detail, dict) or not isinstance(detail.get('images'), list)
+                   or len(detail['images']) > 16
+                   or any(not isinstance(image, dict) or not image_bound(image, root) for image in detail['images'])
+                   for detail in details)):
+        raise ValueError('Final review detail screenshot did not match its receipt')

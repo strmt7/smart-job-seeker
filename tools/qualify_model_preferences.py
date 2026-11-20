@@ -81,7 +81,7 @@ def main():
                *sorted((REPO / 'apps/web_app/web').glob('*.*'))]
     source_hashes = lambda: {str(path.relative_to(REPO)): hashlib.sha256(path.read_bytes()).hexdigest() for path in sources}
     report['sources'] = source_hashes()
-    from form_corpus import bind_case, evaluate_case
+    from form_corpus import bind_case, case_passed, evaluate_saved_preview
     profile = REPO / 'apps/web_app/data/rehearsal-profile.json'
     manifest = source / 'source-page/archive/replay.json'
     binding = bind_case(args.corpus, args.case_id, manifest, profile) if args.corpus else None
@@ -209,7 +209,7 @@ def main():
                 if bind_case(args.corpus, args.case_id, manifest, profile) != binding:
                     raise RuntimeError('Frozen corpus inputs changed during qualification')
                 evidence_root = workspace / 'application-records' / (hashlib.sha256(job.encode()).hexdigest()[:16] + '-' + outcome['attempt_id']) / 'screenshots'
-                report['evaluation'] = evaluate_case(binding, preview['rehearsal'], preview['model_admission'], evidence_root=evidence_root)
+                report['evaluation'] = evaluate_saved_preview(binding, preview, evidence_root=evidence_root)
             else:
                 assert len(preview['rehearsal']['fields']) == 3
                 assert all(item['status'] == 'visually_matched' for item in preview['rehearsal']['fields'])
@@ -249,8 +249,8 @@ def main():
             assert report['sources'] == source_hashes(), 'Qualification source changed during execution'
             report.update(job_id=job, rehearsal_task=normal, cancel_task=cancel,
                           cancellation_exit=exited, cancellation_endpoint=endpoint, shared_models_unchanged=True)
-            if binding is not None and not report['evaluation']['field_gate_passed']:
-                raise AssertionError('Form field gate was not met; inspect the recorded denominators')
+            if binding is not None and not case_passed(report['evaluation']):
+                raise AssertionError('Form case gate was not met; inspect the recorded denominators')
             report['complete'] = True
     finally:
         try:
