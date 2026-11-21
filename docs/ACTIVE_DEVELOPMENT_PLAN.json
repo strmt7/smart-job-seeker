@@ -290,6 +290,8 @@
       "title": "Generic model-driven form completion",
       "paths": [
         "apps/web_app/src/form_task.rs",
+        "apps/web_app/src/history_batch.rs",
+        "apps/web_app/src/history_record_choice.rs",
         "apps/web_app/src/recorded_preview.rs",
         "apps/web_app/src/rehearsal_facts.rs",
         "crates/waypoint_browser/src/lib.rs",
@@ -378,7 +380,8 @@
         "docs/g1/VISIBLE_SELECT_CAPTIONS_2026-11-21.md",
         "docs/g1/SCOPED_CHOICE_CATALOGS_2026-11-21.md",
         "docs/g1/STAGGERED_DEPENDENT_CHOICES_2026-11-21.md",
-        "docs/g1/PREVIOUS_CHOICE_CATALOGS_2026-11-21.md"
+        "docs/g1/PREVIOUS_CHOICE_CATALOGS_2026-11-21.md",
+        "docs/g1/CAREER_DATE_BOUNDS_2026-11-21.md"
       ],
       "execution_batch": "C",
       "steps": [
@@ -393,7 +396,7 @@
         "Measure the local model on the frozen corpus; provide actionable review records rather than invented answers.",
         "Qualify native-supported inference profiles across roles, including the projector, renderer, parser and the highest advertised effort. Retain actual thinking, final-answer and tool observations and sufficient admitted budgets. Compare whole journeys before promoting a new model. Incorporate current primary-source research and the adapted catalog guidance."
       ],
-      "next_action": "Retain the qualified embedded residency final review and test the focused widget schema on held-out caption and control combinations. Test checked-record assignment on unfamiliar repeated sections where a new row or a missing date changes what can safely be filled. Extend the FormFilla assignment comparison beyond the three fixed matrices before adopting a general solver. Compare literal and interpretive reads at maximum effort on unchanged file-label images. Integrate R05 before qualifying server-managed behavior.",
+      "next_action": "Qualify checked date-bound ranks on saved journeys with the managed local model. Include repeated questions, a newly added row, and a missing date component in independent final-review truth. Test the focused widget schema on held-out caption and control combinations. Compare literal and interpretive reads at maximum effort on unchanged file-label images. Integrate R05 before qualifying server-managed behavior.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [
         "The frozen schema2 known-source initial-control case and native mutation fixture admit investigation of the observed actuator failure. This does not admit broad planner promotion; that still requires the varied held-out tranche and full workflow truth.",

@@ -177,8 +177,13 @@ fn select_completed<'a>(
         .filter(|record| !record.ongoing_confirmed);
     let ended = records
         .map(|record| {
-            let (first, last) = known_date_range(record.values.get("end_date")?)?;
-            (last < month).then_some((record, first, last))
+            let (mut first, last) = known_date_range(record.values.get("end_date")?)?;
+            if let Some(start) = record.values.get("start_date") {
+                // A role cannot end before its earliest checked start.
+                // Narrow the ranking interval while preserving the saved date.
+                first = first.max(known_date_range(start)?.0);
+            }
+            (first <= last && last < month).then_some((record, first, last))
         })
         .collect::<Option<Vec<_>>>()?;
     if !(1..=ended.len()).contains(&rank) {

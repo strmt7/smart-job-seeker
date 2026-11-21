@@ -15,8 +15,10 @@ constraints distinguish a numeric month from a complete year-month.
 
 The deterministic selector resolves checked records by category and requested
 role. It supports a unique confirmed ongoing entry, a single generic entry,
-and explicit positions among completed entries ordered by end date. It
-counts the end-date ranges strictly before and after each eligible record.
+and explicit positions among completed entries ordered by end date. A checked
+start date can narrow an end-date range because the end cannot precede the
+start. The selector counts the resulting ranges strictly before and after each
+eligible record. Answers retain the precision of the saved dates.
 An entry must have a provable position at the requested rank. A row number
 without an explicit ordering, an overlap at the requested position, an unknown
 end date, multiple current entries and missing components require review.

@@ -1004,6 +1004,72 @@ mod tests {
     }
 
     #[test]
+    fn ranked_history_uses_a_checked_start_without_inventing_an_end_month() {
+        let mut profile = json!({"version":1,"employment":[
+            {"id":"b".repeat(32),"employer":"Fictional Shore Survey","title":"Field observer","end_date":"2020-06","reviewed":true},
+            {"id":"a".repeat(32),"employer":"Fictional Harbour Office","title":"Station coordinator","start_date":"2020-07","end_date":"2020","reviewed":true},
+            {"id":"c".repeat(32),"employer":"Fictional Current Lab","title":"Researcher","current":true,"reviewed":true},
+        ],"education":[]});
+        let mut records = crate::candidate_history::reviewed(&profile.to_string()).unwrap();
+        let mut questions = fields(4);
+        questions[0].label = "Most recent completed role — Position title".into();
+        questions[1].label = "Second most recent completed role — Position title".into();
+        questions[2].label = "Most recent completed role — Ending month and year".into();
+        questions[2].field_type = FormFieldType::Month;
+        questions[3].label = "Most recent completed role — Ending year".into();
+        let mut model = Fake {
+            answers: vec![
+                json!({"decisions":[decision(1,"employment_latest_completed","title"),decision(2,"employment_completed_rank_2","title"),decision(3,"employment_latest_completed","end_year_month"),decision(4,"employment_latest_completed","end_year")]}),
+                json!({"decisions":[{"field":"f1","verdict":"supported"},{"field":"f2","verdict":"supported"},{"field":"f4","verdict":"supported"}]}),
+            ],
+            calls: 0,
+            cancel: None,
+        };
+        let plan = propose(&mut model, &questions, &records, &Control::default()).unwrap();
+        let proposals = plan["proposals"].as_array().unwrap();
+        assert_eq!(proposals.len(), 3);
+        assert_eq!(proposals[0]["value"]["text"], "Station coordinator");
+        assert_eq!(proposals[1]["value"]["text"], "Field observer");
+        assert_eq!(proposals[2]["value"]["text"], "2020");
+        let manual = plan["manual_review"].as_array().unwrap();
+        assert_eq!(manual.len(), 1);
+        assert_eq!(manual[0]["selector"], questions[2].selector);
+        assert_eq!(manual[0]["reason"], "saved_value_or_type_unavailable");
+        records.reverse();
+        assert_eq!(
+            resolve_checked_proposals(&questions, &records, &plan)
+                .unwrap()
+                .len(),
+            3
+        );
+
+        profile["employment"].as_array_mut().unwrap().push(json!({
+            "id":"d".repeat(32),"employer":"Fictional Survey Archive","title":"Mapping technician",
+            "end_date":"2020-06","reviewed":true,
+        }));
+        let records = crate::candidate_history::reviewed(&profile.to_string()).unwrap();
+        assert_eq!(
+            crate::history_record_choice::resolve_classification(
+                &records,
+                "employment",
+                "latest_completed"
+            )
+            .unwrap()
+            .id,
+            "a".repeat(32)
+        );
+        assert!(resolve_checked_proposals(&questions, &records, &plan).is_err());
+        profile["employment"][3]["end_date"] = json!("");
+        let records = crate::candidate_history::reviewed(&profile.to_string()).unwrap();
+        assert!(crate::history_record_choice::resolve_classification(
+            &records,
+            "employment",
+            "latest_completed"
+        )
+        .is_err());
+    }
+
+    #[test]
     fn unavailable_role_can_be_rechecked_without_guessing_a_saved_record() {
         let mut saved = records();
         saved.remove(0);
