@@ -1889,7 +1889,7 @@ fn template_plan_inputs(
         .unwrap_or("")
         .to_owned();
     let context = docx_edit_task::job_context_digest(ws, job_id.as_str())?;
-    let digest = waypoint_domain::sha256_hex(json!({"kind":"template_plan_v1","document":document_id,"source":waypoint_domain::sha256_hex(&source),"context":context}).to_string().as_bytes());
+    let digest = template_plan::input_digest(document_id, &source, &context);
     Ok(template_plan::Inputs {
         document_id: document_id.to_owned(),
         name: document.name,
@@ -1925,7 +1925,8 @@ fn template_suggestion_inputs(
         .document_content(document_id)
         .map_err(|e| e.to_string())?
         .ok_or("Document not found")?;
-    let (facts, _, listing, _) = fit_inputs(ws, job_id)?;
+    let (facts, _, _, _) = fit_inputs(ws, job_id)?;
+    let listing = full_job_listing(ws, job_id)?;
     let profile: Value = match ws.candidate_profile().map_err(|e| e.to_string())? {
         Some(value) => serde_json::from_str(&value).map_err(|_| "stored profile is invalid")?,
         None => json!({}),
@@ -1937,15 +1938,18 @@ fn template_suggestion_inputs(
         .take(2000)
         .collect();
     let job_context = docx_edit_task::job_context_digest(ws, job_id.as_str())?;
-    let digest=Sha256Digest::of(&json!({"source":waypoint_domain::sha256_hex(&source),"before":before,"job":job_id.as_str(),"listing":listing,"facts":facts,"instructions":instructions,"job_context":job_context}).to_string()).as_str().to_owned();
+    let plan_digest = template_plan::input_digest(document_id, &source, &job_context);
+    let digest=Sha256Digest::of(&json!({"kind":"template_suggestion_v2","document":document_id,"source":waypoint_domain::sha256_hex(&source),"before":before,"job":job_id.as_str(),"listing":listing,"facts":facts,"instructions":instructions,"job_context":job_context}).to_string()).as_str().to_owned();
     Ok(template_suggest::Inputs {
         document_id: document_id.to_owned(),
         document_name: document.name,
         job_id: job_id.as_str().to_owned(),
         digest,
+        plan_digest,
         source,
         before: before.to_owned(),
         listing,
+        job_excerpt: None,
         facts,
         instructions,
     })
@@ -1956,29 +1960,54 @@ fn validate_template_edit_bindings(
     document_id: &str,
     job_id: Option<&str>,
     edits: &[Value],
-) -> Result<(), String> {
-    for edit in edits {
-        let Some(digest) = edit.get("suggestion_digest") else {
-            continue;
-        };
-        let digest = digest
-            .as_str()
-            .filter(|value| value.len() == 64)
-            .ok_or("Invalid suggestion context")?;
-        let job = job_id.ok_or("Select the job used for the suggestion")?;
-        if edit["suggestion_job_id"].as_str() != Some(job) {
-            return Err("The job for a queued suggestion changed; suggest again".into());
-        }
-        let before = edit["before"].as_str().ok_or("Missing original text")?;
-        let job = JobIdentityId::new(job).map_err(|e| e.to_string())?;
-        let current = template_suggestion_inputs(ws, document_id, &job, before)?;
-        if current.digest != digest {
-            return Err(
-                "The template, job or supporting information changed; suggest again".into(),
-            );
-        }
+) -> Result<Vec<docx_edit_task::Edit>, String> {
+    if edits.is_empty() || edits.len() > 5 {
+        return Err("Queue between one and five changes".into());
     }
-    Ok(())
+    edits
+        .iter()
+        .map(|edit| {
+            let before = edit["before"].as_str().ok_or("Missing original text")?;
+            let after = edit["after"].as_str().ok_or("Missing replacement text")?;
+            let job_evidence = edit
+                .get("job_evidence")
+                .map(|value| {
+                    serde_json::from_value::<template_plan::BoundJobExcerpt>(value.clone())
+                        .map_err(|_| "Invalid job excerpt for this suggestion")
+                })
+                .transpose()?;
+            if let Some(digest) = edit.get("suggestion_digest") {
+                let digest = digest
+                    .as_str()
+                    .filter(|value| value.len() == 64)
+                    .ok_or("Invalid suggestion context")?;
+                let job = job_id.ok_or("Select the job used for the suggestion")?;
+                if edit["suggestion_job_id"].as_str() != Some(job) {
+                    return Err("The job for a queued suggestion changed; suggest again".into());
+                }
+                let job = JobIdentityId::new(job).map_err(|e| e.to_string())?;
+                let current = template_suggestion_inputs(ws, document_id, &job, before)?;
+                let valid = job_evidence
+                    .as_ref()
+                    .map_or(current.digest == digest, |evidence| {
+                        evidence.binding_sha256 == digest
+                            && evidence.matches(&current.listing, &current.digest, after)
+                    });
+                if !valid {
+                    return Err(
+                        "The template, job, replacement or evidence changed; suggest again".into(),
+                    );
+                }
+            } else if job_evidence.is_some() {
+                return Err("The job excerpt needs its original suggestion identity".into());
+            }
+            Ok(docx_edit_task::Edit {
+                before: before.to_owned(),
+                after: after.to_owned(),
+                job_evidence,
+            })
+        })
+        .collect()
 }
 
 fn rehearse_saved_gmail(ws: &mut Workspace, body: &Value) -> Result<Value, String> {
@@ -5019,7 +5048,16 @@ fn serve_request(
             let job = JobIdentityId::new(body["job_id"].as_str().ok_or("missing job")?)
                 .map_err(|e| e.to_string())?;
             let before = body["before"].as_str().ok_or("missing passage")?;
-            let input = template_suggestion_inputs(ws, id, &job, before)?;
+            let mut input = template_suggestion_inputs(ws, id, &job, before)?;
+            if let Some(plan_evidence) = body.get("plan_evidence") {
+                let evidence: template_plan::BoundJobExcerpt =
+                    serde_json::from_value(plan_evidence.clone())
+                        .map_err(|_| "Invalid template plan evidence")?;
+                if !evidence.matches(&input.listing, &input.plan_digest, &input.before) {
+                    return Err("The planned passage or job excerpt changed; plan again".into());
+                }
+                input.job_excerpt = Some(evidence.excerpt);
+            }
             let model = resident_model()?.ok_or(
                 "No single Ollama model is available within the GPU and system-memory budgets",
             )?;
@@ -5066,37 +5104,9 @@ fn serve_request(
                 .document_content(id)
                 .map_err(|e| e.to_string())?
                 .ok_or("Document not found")?;
-            let edits = if let Some(items) = body.get("edits") {
-                let items = items.as_array().ok_or("Invalid changes")?;
-                if items.is_empty() || items.len() > 5 {
-                    return Err("Queue between one and five changes".into());
-                }
-                items
-                    .iter()
-                    .map(|item| {
-                        Ok((
-                            item["before"]
-                                .as_str()
-                                .ok_or("missing original text")?
-                                .to_owned(),
-                            item["after"]
-                                .as_str()
-                                .ok_or("missing replacement text")?
-                                .to_owned(),
-                        ))
-                    })
-                    .collect::<Result<Vec<_>, String>>()?
-            } else {
-                vec![(
-                    body["before"]
-                        .as_str()
-                        .ok_or("missing original text")?
-                        .to_owned(),
-                    body["after"]
-                        .as_str()
-                        .ok_or("missing replacement text")?
-                        .to_owned(),
-                )]
+            let edits = match body.get("edits") {
+                Some(items) => items.as_array().ok_or("Invalid changes")?.as_slice(),
+                None => std::slice::from_ref(&body),
             };
             let job_id = match body
                 .get("job_id")
@@ -5112,9 +5122,7 @@ fn serve_request(
                 }
                 None => None,
             };
-            if let Some(items) = body.get("edits").and_then(Value::as_array) {
-                validate_template_edit_bindings(ws, id, job_id.as_deref(), items)?;
-            }
+            let edits = validate_template_edit_bindings(ws, id, job_id.as_deref(), edits)?;
             let task_id = random_id()?;
             docx_edit_task::start_batch(
                 ws,
@@ -12263,6 +12271,53 @@ mod tests {
             &[json!({"before":"Original", "after":"Manual"})]
         )
         .is_ok());
+    }
+
+    #[test]
+    fn reviewed_template_job_evidence_requires_exact_source_and_replacement() {
+        let mut ws = Workspace::in_memory().unwrap();
+        let description = format!(
+            "{} Required: cryogenic photon calibration.",
+            "Archive material. ".repeat(190)
+        );
+        let saved = manual_job::add(&mut ws, &json!({"url":"https://example.org/role","title":"Engineer","employer":"Example","description":description}),1).unwrap();
+        let job = JobIdentityId::new(saved["id"].as_str().unwrap()).unwrap();
+        for id in ["template", "copy"] {
+            ws.add_document(id, "fixture.docx", b"fictional document", 1)
+                .unwrap();
+        }
+        let before = "Built calibration tools.";
+        let after = "Built tools for calibration.";
+        let text = "Required: cryogenic photon calibration.";
+        let current = template_suggestion_inputs(&ws, "template", &job, before).unwrap();
+        let excerpt = template_plan::JobExcerpt {
+            start_byte: current.listing.find(text).unwrap(),
+            text: text.into(),
+            listing_sha256: waypoint_domain::sha256_hex(current.listing.as_bytes()),
+        };
+        let evidence = template_plan::BoundJobExcerpt::new(excerpt, &current.digest, after);
+        let original = json!({"before":before,"after":after,"suggestion_job_id":job.as_str(),"suggestion_digest":evidence.binding_sha256,"job_evidence":evidence});
+        let validate = |ws: &Workspace, doc: &str, edit: &Value| {
+            validate_template_edit_bindings(ws, doc, Some(job.as_str()), std::slice::from_ref(edit))
+        };
+        let approved = validate(&ws, "template", &original).unwrap();
+        assert_eq!(
+            approved[0].job_evidence.as_ref().unwrap().excerpt.text,
+            text
+        );
+        assert!(validate(&ws, "copy", &original).is_err());
+        let mut changed = original.clone();
+        changed["after"] = json!("Designed the entire laboratory.");
+        assert!(validate(&ws, "template", &changed).is_err());
+        changed = original.clone();
+        changed["job_evidence"]["excerpt"]["start_byte"] = json!(0);
+        assert!(validate(&ws, "template", &changed).is_err());
+        changed = original.clone();
+        changed.as_object_mut().unwrap().remove("job_evidence");
+        assert!(validate(&ws, "template", &changed).is_err());
+        ws.save_candidate_profile(&json!({"document_instructions":"Different tone"}).to_string())
+            .unwrap();
+        assert!(validate(&ws, "template", &original).is_err());
     }
     #[test]
     fn draft_priorities_require_current_reviewed_claims() {

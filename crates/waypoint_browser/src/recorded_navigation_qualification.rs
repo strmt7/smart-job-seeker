@@ -688,31 +688,45 @@ fn qualify_conditional_career(url: &str, html: &str, change: ConditionalCareerCh
 #[test]
 #[ignore = "explicit pipe-only contained engine; document-replacing saved steps"]
 fn planned_navigation_crosses_verified_archived_documents() {
-    qualify_archived_document_navigation(FixtureRoute::Direct, FormLocation::Page);
+    qualify_archived_document_navigation(FixtureRoute::Direct, FormLocation::Page, false);
 }
 
 #[test]
 #[ignore = "explicit pipe-only contained engine; saved HTTP redirects between form steps"]
 fn planned_navigation_crosses_verified_archived_redirects() {
-    qualify_archived_document_navigation(FixtureRoute::Redirects, FormLocation::Page);
+    qualify_archived_document_navigation(FixtureRoute::Redirects, FormLocation::Page, false);
 }
 
 #[test]
 #[ignore = "explicit pipe-only contained engine; saved navigation in a captured frame"]
 fn planned_navigation_crosses_documents_in_a_captured_frame() {
-    qualify_archived_document_navigation(FixtureRoute::Redirects, FormLocation::CapturedFrame);
+    qualify_archived_document_navigation(
+        FixtureRoute::Redirects,
+        FormLocation::CapturedFrame,
+        false,
+    );
 }
 
 #[test]
 #[ignore = "explicit pipe-only contained engine; saved navigation in a nested frame"]
 fn planned_navigation_crosses_documents_in_a_nested_frame() {
-    qualify_archived_document_navigation(FixtureRoute::Redirects, FormLocation::NestedFrame);
+    qualify_archived_document_navigation(FixtureRoute::Redirects, FormLocation::NestedFrame, false);
+}
+
+#[test]
+#[ignore = "explicit pipe-only contained engine; review inside a rounded nested frame"]
+fn planned_navigation_reads_a_rounded_inline_review() {
+    qualify_archived_document_navigation(FixtureRoute::Redirects, FormLocation::NestedFrame, true);
 }
 
 #[test]
 #[ignore = "explicit pipe-only contained engine; embedded owner changes during a saved step"]
 fn planned_navigation_refuses_a_replaced_frame_owner() {
-    qualify_archived_document_navigation(FixtureRoute::ReplacedOwner, FormLocation::NestedFrame);
+    qualify_archived_document_navigation(
+        FixtureRoute::ReplacedOwner,
+        FormLocation::NestedFrame,
+        false,
+    );
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -733,6 +747,7 @@ fn start_saved_form_fixture<'a>(
     directory: &std::path::Path,
     first_url: &'a str,
     location: FormLocation,
+    rounded_inline: bool,
 ) -> (crate::rehearsal_capture::SnapshotBuilder, &'a str) {
     let host_url = "https://portal.invalid/position";
     let first = url::Url::parse(first_url).unwrap();
@@ -753,8 +768,13 @@ fn start_saved_form_fixture<'a>(
         let host = format!(
             r#"<!doctype html><link rel=icon href=data:,>{decoy}<div style="margin:24px"><iframe title="Application provider" width=920 height=585 src="{source}"></iframe></div>"#
         );
+        let style = if rounded_inline {
+            r#" style="border-radius:18px""#
+        } else {
+            ""
+        };
         let shell = format!(
-            r#"<!doctype html><link rel=icon href=data:,>{decoy}<div style="margin:28px 37px"><iframe title="Application questions" width=680 height=370 src="{}"></iframe></div>"#,
+            r#"<!doctype html><link rel=icon href=data:,>{decoy}<div style="margin:28px 37px"><iframe{style} title="Application questions" width=680 height=370 src="{}"></iframe></div>"#,
             first.path()
         );
         for (url, html) in [(host_url, host), (shell_url.as_str(), shell)] {
@@ -797,14 +817,22 @@ fn open_saved_form_fixture(
     driver.enter_captured_frame(frame)
 }
 
-fn qualify_archived_document_navigation(route: FixtureRoute, location: FormLocation) {
+fn qualify_archived_document_navigation(
+    route: FixtureRoute,
+    location: FormLocation,
+    rounded_inline: bool,
+) {
     let (mut config, folder, python) =
         crate::capture_session::qualification::qualification_config();
     let first_url = "https://documents.invalid/apply";
     let second_url = "https://documents.invalid/questions";
     let final_url = "https://documents.invalid/preview";
-    let (mut builder, entry) =
-        start_saved_form_fixture(&folder.join("document-journey"), first_url, location);
+    let (mut builder, entry) = start_saved_form_fixture(
+        &folder.join("document-journey"),
+        first_url,
+        location,
+        rounded_inline,
+    );
     let redirects = route == FixtureRoute::Redirects;
     for (url, html) in [
         (
@@ -1146,8 +1174,12 @@ fn qualify_attachment_document_navigation(location: FormLocation, layout: Attach
     let first_url = "https://materials.invalid/resume";
     let second_url = "https://materials.invalid/cover";
     let review_url = "https://materials.invalid/preview";
-    let (mut builder, entry) =
-        start_saved_form_fixture(&folder.join("attachment-documents"), first_url, location);
+    let (mut builder, entry) = start_saved_form_fixture(
+        &folder.join("attachment-documents"),
+        first_url,
+        location,
+        false,
+    );
     for (url, role, label, control, next) in [
         (
             first_url,

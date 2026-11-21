@@ -33,6 +33,7 @@ async function until(check,ms=240000){const deadline=Date.now()+ms;while(Date.no
  assert(planned.plan.passages.length>0,'Actual model must select a useful passage');assert(planned.plan.coverage.presented>0);assert.equal(planned.plan.editability,'original_passages_checked');
  const suggested=evidence.responses.filter(r=>r.route==='/api/documents/template-suggest-status').map(r=>r.value);
  assert(suggested.length>0&&suggested.length<=5);assert(suggested.some(r=>r.before!==r.suggestion.text),'Expected an actual rewrite');
+ for(const row of suggested){const proof=planned.plan.passages.find(p=>p.before===row.before)?.job_evidence;assert(proof?.excerpt?.text);assert.deepEqual(row.suggestion.job_evidence.excerpt,proof.excerpt);assert.equal(row.suggestion.job_evidence.request_sha256,row.digest);}
  for(const row of suggested){assert.equal(row.suggestion.evidence_check.status,'completed');assert(!/\[\d+\]/.test(row.suggestion.text),'The fixture original contains no inline numeric citations');assert(row.suggestion.evidence_check.claims.every(c=>c.status!=='unsupported'),'Unsupported suggestion requires review');}
  const add=editor.getByRole('button',{name:'Add reviewed suggestion',exact:true});const count=await add.count();assert.equal(count,suggested.length);
  for(let i=0;i<count;i++)await add.first().click();assert.equal(await editor.locator('.template-edit-queue li').count(),count);

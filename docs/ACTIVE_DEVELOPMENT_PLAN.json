@@ -55,9 +55,10 @@
         "docs/g1/REVIEWED_QUALIFICATION_ANSWERS_2026-11-14.md",
         "docs/g1/LITERAL_FIELD_READBACK_2026-11-18.md",
         "docs/g1/CONTEXT_INTEGRITY_2026-11-20.md",
-        "docs/g1/QWEN_32K_AND_FORM_SCHEMA_2026-11-20.md"
+        "docs/g1/QWEN_32K_AND_FORM_SCHEMA_2026-11-20.md",
+        "docs/g1/QWEN_64K_CONTEXT_2026-11-21.md"
       ],
-      "next_action": "Keep the current Qwen and its qualified 32,768-token managed preset. Verify full-journey outcomes at matched deadlines, starting with the embedded and conditional archives. Qualify long-document selection, native overflow refusal, cancellation and host headroom on the same workload before testing larger windows or new model weights.",
+      "next_action": "Keep the pinned Qwen weights and the 65,536-token private Q8 preset verified in the long-input probe, document check and embedded journey. Compare repeat journeys on the same runtime, cache precision and deadline. Measure busy-host admission, cancellation and startup with the packaged runtime before testing a larger preset. Use the reported resident context for externally managed models.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -132,7 +133,9 @@
         "docs/g1/REPEATED_ITEM_PAGES_2026-11-20.md",
         "docs/g1/FORM_PERCEPTION_AND_SKILLS_2026-11-20.md",
         "docs/g1/FROZEN_FORM_PANEL_2026-11-20.md",
-        "docs/g1/QWEN_32K_AND_FORM_SCHEMA_2026-11-20.md"
+        "docs/g1/QWEN_32K_AND_FORM_SCHEMA_2026-11-20.md",
+        "docs/g1/EMBEDDED_RESIDENCY_REVIEW_2026-11-20.md",
+        "docs/g1/QWEN_64K_CONTEXT_2026-11-21.md"
       ],
       "execution_batch": "B",
       "steps": [
@@ -141,7 +144,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Retry the frozen embedded case with the same archive, oracle and 2,400-second inner deadline in both context profiles. The 16,384-token baseline verified three of five answers and timed out during the country detail check at its 1,200-second inner deadline. Score the remaining conditional case at maximum effort. Retain all baseline, role, navigation and delayed-choice failures.",
+      "next_action": "Score the remaining frozen conditional case at maximum effort. The embedded case now verifies all five entries and terminal review on the 65,536-token profile. Keep the initial blank-widget refusal and the incomplete 32,768-token run. Introduce a new held-out slice and compare complete journeys at fixed runtime, cache precision and deadlines before attributing changes to context.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -353,7 +356,8 @@
         "docs/g1/CONDITIONAL_REPEATED_HISTORY_2026-11-20.md",
         "docs/g1/REPEATED_ITEM_PAGES_2026-11-20.md",
         "docs/g1/FORM_PERCEPTION_AND_SKILLS_2026-11-20.md",
-        "docs/g1/FROZEN_FORM_PANEL_2026-11-20.md"
+        "docs/g1/FROZEN_FORM_PANEL_2026-11-20.md",
+        "docs/g1/EMBEDDED_RESIDENCY_REVIEW_2026-11-20.md"
       ],
       "execution_batch": "C",
       "steps": [
@@ -368,7 +372,7 @@
         "Measure the local model on the frozen corpus; provide actionable review records rather than invented answers.",
         "Qualify native-supported inference profiles across roles, including the projector, renderer, parser and the highest advertised effort. Retain actual thinking, final-answer and tool observations and sufficient admitted budgets. Compare whole journeys before promoting a new model. Incorporate current primary-source research and the adapted catalog guidance."
       ],
-      "next_action": "Test checked-record assignment on unfamiliar repeated sections where a new row or a missing date changes what can safely be filled. Extend the FormFilla assignment comparison beyond the three fixed matrices before adopting a general solver. Compare literal and interpretive reads at the maximum supported effort on unchanged file-label images. Retain embedded navigation, attachment checks and varied final reviews. Integrate independent candidate isolation work from R05 before qualifying server-managed behavior.",
+      "next_action": "Retain the qualified embedded residency final review and test the focused widget schema on held-out caption and control combinations. Test checked-record assignment on unfamiliar repeated sections where a new row or a missing date changes what can safely be filled. Extend the FormFilla assignment comparison beyond the three fixed matrices before adopting a general solver. Compare literal and interpretive reads at maximum effort on unchanged file-label images. Integrate R05 before qualifying server-managed behavior.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [
         "The frozen schema2 known-source initial-control case and native mutation fixture admit investigation of the observed actuator failure. This does not admit broad planner promotion; that still requires the varied held-out tranche and full workflow truth.",
@@ -485,7 +489,8 @@
         "docs/g1/WORKFLOW_LIMITS_2026-11-18.md",
         "docs/g1/SELECTED_CANDIDATE_PDFS_2026-11-14.md",
         "docs/g1/NATIVE_FILE_LABEL_DETAILS_2026-11-14.md",
-        "docs/g1/QWEN_32K_AND_FORM_SCHEMA_2026-11-20.md"
+        "docs/g1/QWEN_32K_AND_FORM_SCHEMA_2026-11-20.md",
+        "docs/g1/GROUNDED_TEMPLATE_PDF_2026-11-21.md"
       ],
       "execution_batch": "D",
       "steps": [
@@ -494,7 +499,7 @@
         "Convert every final attachment to PDF; independently check extracted text/order and render every page.",
         "Repair within the documented budget or require review; bind exact exported attachment hashes and provenance."
       ],
-      "next_action": "Carry exact ad evidence from the now-complete template-planning input through rewriting, the durable per-job draft and its final PDF. Qualify actual long, formatted, scanned and multilingual templates with frozen relevance, text and visual fidelity truth.",
+      "next_action": "Extend the successful grounded DOCX edit and PDF proof beyond its single fictional CV. Run complete uninterrupted journeys with a formatted cover letter and long, scanned and multilingual inputs. Freeze source relevance, extractable content and layout truth before each run. Bind the accepted PDFs and provenance to saved form and email rehearsals.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {

@@ -160,6 +160,7 @@ fn check_startup_binding(
 
 #[cfg(any(windows, test))]
 fn existing_model(ps: &Value, requested: &str) -> Result<Option<Value>, String> {
+    use waypoint_inference::generation_profile::{GenerationProfile, MAX_CONTEXT_TOKENS};
     let models = ps["models"]
         .as_array()
         .ok_or("Local runtime did not report resident models")?;
@@ -167,11 +168,15 @@ fn existing_model(ps: &Value, requested: &str) -> Result<Option<Value>, String> 
         return Ok(None);
     }
     let state = crate::model_diagnostics(ps)?;
-    let context = waypoint_inference::generation_profile::GenerationProfile::for_model(requested)
-        .context_tokens();
-    if state["model"].as_str() == Some(requested)
-        && state["context_length"].as_u64() == Some(context.into())
-    {
+    let profile = GenerationProfile::for_model(requested);
+    let minimum = u64::from(profile.context_tokens());
+    let context = state["context_length"].as_u64().filter(|context| {
+        state["model"].as_str() == Some(requested)
+            && (*context == minimum
+                || (profile == GenerationProfile::Qwen38
+                    && (minimum..=u64::from(MAX_CONTEXT_TOKENS)).contains(context)))
+    });
+    if let Some(context) = context {
         return Ok(Some(
             json!({"model":requested,"reported_vram_bytes":state["reported_vram_bytes"],"reported_cpu_bytes":state["reported_cpu_bytes"],"context_length":context,"already_running":true}),
         ));
@@ -393,6 +398,12 @@ mod tests {
         );
         state["models"][0]["context_length"] = json!(16_384);
         assert!(existing_model(&state, model).is_err());
+        assert!(verify_started_model(&state, model).is_err());
+        state["models"][0]["context_length"] = json!(65_536);
+        assert_eq!(
+            existing_model(&state, model).unwrap().unwrap()["context_length"],
+            65_536
+        );
         assert!(verify_started_model(&state, model).is_err());
         state["models"][0]["context_length"] = json!(context);
         state["models"][0]["size_vram"] = json!(8 * GIB - 1);

@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.error import URLError
 
 with patch.object(sys, 'path', [str(Path(__file__).resolve().parents[1]), *sys.path]):
     import qualify_private_rehearsal as launcher
@@ -16,6 +17,19 @@ with patch.object(sys, 'path', [str(Path(__file__).resolve().parents[1]), *sys.p
 
 @unittest.skipUnless(os.name == 'nt', 'The private rehearsal launcher targets Windows')
 class PrivateRehearsalLaunchTest(unittest.TestCase):
+    def test_only_connection_refused_counts_as_no_shared_listener(self):
+        with patch.object(launcher, 'local', side_effect=URLError(ConnectionRefusedError())) as local:
+            self.assertEqual(launcher.idle_shared_runtime(), {'state': 'not_listening'})
+            local.assert_called_once_with('/api/ps')
+        with patch.object(launcher, 'local', side_effect=URLError(TimeoutError())):
+            with self.assertRaises(URLError):
+                launcher.idle_shared_runtime()
+        for inventory in ({}, {'models': [{'name': 'active'}]}):
+            with patch.object(launcher, 'local', return_value=inventory) as local:
+                with self.assertRaisesRegex(ValueError, 'active or unverified'):
+                    launcher.idle_shared_runtime()
+                local.assert_called_once_with('/api/ps')
+
     def test_source_snapshot_observes_new_changed_and_removed_build_inputs(self):
         target = launcher.REPO / 'target'
         target.mkdir(exist_ok=True)
@@ -121,6 +135,11 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                         resolve.assert_called_once_with(root.resolve(strict=True), model)
                     report = json.loads((receipt / 'result.private.json').read_bytes())
                     self.assertEqual(report['complete'], message is None)
+                    self.assertEqual(report['shared_before'], {
+                        'state': 'observed_empty', 'version': responses['/api/version'],
+                    })
+                    if message is None:
+                        self.assertEqual(report['shared_after'], report['shared_before'])
                     for path in (
                         'apps/web_app/src/form_preview.rs',
                         'apps/web_app/scripts/build-windows.ps1',

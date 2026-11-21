@@ -74,6 +74,28 @@ struct NativeSummary {
     rows: Vec<NativeRow>,
     incomplete: bool,
     viewport: [f64; 5],
+    heading_extent: Option<[f64; 4]>,
+}
+
+impl NativeSummary {
+    fn visible_overview_clip(&self) -> Option<SummaryClip> {
+        let [scroll_x, scroll_y, width, height, _] = self.viewport;
+        let headings = self
+            .heading_extent
+            .into_iter()
+            .map(|[left, top, right, bottom]| [left, top, right - left, bottom - top]);
+        let rectangles = self
+            .rows
+            .iter()
+            .filter_map(|row| row.bounds.as_ref())
+            .flatten()
+            .filter(|text| text.in_image)
+            .map(|text| text.document);
+        let visible = headings
+            .chain(rectangles)
+            .map(|[x, y, w, h]| [x - scroll_x, y - scroll_y, w, h]);
+        SummaryClip::containing(visible, (width, height))
+    }
 }
 
 pub struct RecordedSummaryCapture {
@@ -172,7 +194,10 @@ pub struct RecordedSummaryRegion {
 }
 
 impl SummaryClip {
-    fn around(mut rectangles: impl Iterator<Item = [f64; 4]>, page: (f64, f64)) -> Option<Self> {
+    fn containing(
+        mut rectangles: impl Iterator<Item = [f64; 4]>,
+        page: (f64, f64),
+    ) -> Option<Self> {
         let first = rectangles.next()?;
         let (mut left, mut top, mut right, mut bottom) =
             (first[0], first[1], first[0] + first[2], first[1] + first[3]);
@@ -192,10 +217,22 @@ impl SummaryClip {
             right = right.max(x + width);
             bottom = bottom.max(y + height);
         }
-        let x = (left - 12.).floor().max(0.);
-        let y = (top - 8.).floor().max(0.);
-        let width = (right + 12.).ceil().min(page.0) - x;
-        let height = (bottom + 8.).ceil().min(page.1) - y;
+        let x = left.floor();
+        let y = top.floor();
+        Some(Self {
+            x,
+            y,
+            width: right.ceil().min(page.0) - x,
+            height: bottom.ceil().min(page.1) - y,
+        })
+    }
+
+    fn around(rectangles: impl Iterator<Item = [f64; 4]>, page: (f64, f64)) -> Option<Self> {
+        let bounds = Self::containing(rectangles, page)?;
+        let x = (bounds.x - 12.).max(0.);
+        let y = (bounds.y - 8.).max(0.);
+        let width = (bounds.x + bounds.width + 12.).min(page.0) - x;
+        let height = (bounds.y + bounds.height + 8.).min(page.1) - y;
         // Fit the local vision input with enough detail to read label characters.
         (width <= 1280. && height <= 540. && x + width <= 4096.).then_some(Self {
             x,
@@ -797,8 +834,17 @@ impl CdpDriver {
             width,
             height,
         };
-        self.screenshot_inline_viewport_bounds(inline, clip.quad(), [width, height])
-            .map(Some)
+        match self.screenshot_inline_viewport_bounds(inline, clip.quad(), [width, height]) {
+            Ok(image) => Ok(Some(image)),
+            Err(full_error) => {
+                // Rounded or partially clipped owners can reject the empty frame
+                // corners. Reuse the strict projection for the rectangle that
+                // contains every visible native heading and answer fragment.
+                let content = capture.native.visible_overview_clip().ok_or(full_error)?;
+                self.screenshot_inline_viewport_bounds(inline, content.quad(), [width, height])
+                    .map(Some)
+            }
+        }
     }
 
     pub(super) fn verify_recorded_summary_native(
@@ -815,6 +861,9 @@ impl CdpDriver {
                 "The summary viewport changed from {:?} to {:?}",
                 capture.native.viewport, native.viewport
             )));
+        }
+        if native.heading_extent != capture.native.heading_extent {
+            return Err(summary_changed());
         }
         if native.rows.len() != capture.native.rows.len()
             || native.incomplete != capture.native.incomplete

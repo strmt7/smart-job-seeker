@@ -196,12 +196,12 @@ host reserve. Its reported CPU allocation was about 8.7 GiB, above the current
 application profile's six-GiB ceiling. Capacity, physical residency, cache
 precision, full-window accuracy and product lifecycle are separate questions.
 
-The adapter ceiling permits 256k. This overview's 16k baseline now has a
-32,768-token managed successor with a verified long text and image request
-and a guarded form-mapping run. A 256k product preset still needs consistent
-cache, memory admission and caller budgets across the supported ownership
-paths. The native allocation-failure accounting and initial teardown
-discrepancy remain unresolved. [32k qualification](g1/QWEN_32K_AND_FORM_SCHEMA_2026-11-20.md)
+The adapter ceiling permits 256K. The current private runner uses 65,536
+tokens and Q8 with a verified 59,287-token text and image request. A 256K
+product preset still needs consistent cache, memory admission and caller
+budgets across the supported ownership paths. The earlier allocation-failure
+accounting and initial teardown discrepancy remain unresolved.
+[64K qualification](g1/QWEN_64K_CONTEXT_2026-11-21.md)
 
 ## Quality and hosted state
 

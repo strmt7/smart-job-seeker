@@ -1,4 +1,5 @@
 //! Local suggestion for a user-selected PDF or DOCX passage. No document is modified here.
+use crate::template_plan::{BoundJobExcerpt, JobExcerpt};
 use serde_json::{json, Value};
 use std::sync::Mutex;
 use waypoint_inference::{Inference, OllamaInference};
@@ -7,12 +8,15 @@ pub struct Inputs {
     pub document_name: String,
     pub job_id: String,
     pub digest: String,
+    pub plan_digest: String,
     pub source: Vec<u8>,
     pub before: String,
     pub listing: String,
+    pub job_excerpt: Option<JobExcerpt>,
     pub facts: Vec<String>,
     pub instructions: String,
 }
+
 struct Task {
     id: String,
     document_id: String,
@@ -90,7 +94,7 @@ pub fn start(id: String, model: String, input: Inputs) -> Result<(), String> {
     });
     Ok(())
 }
-fn suggest(model: &mut dyn Inference, input: Inputs) -> Result<Value, String> {
+pub(crate) fn suggest(model: &mut dyn Inference, input: Inputs) -> Result<Value, String> {
     let text = crate::document_extract::extract(&input.document_name, &input.source)?;
     let unique = text.find(&input.before).is_some_and(|at| {
         input
@@ -116,7 +120,29 @@ fn suggest(model: &mut dyn Inference, input: Inputs) -> Result<Value, String> {
     );
     let mut sources = vec![selected_source.clone()];
     sources.extend(input.facts);
-    let request=crate::answer_task::Inputs{numeric_only:false,max_length_utf16:None,min_length_utf16:None,session_id:String::new(),selector:String::new(),digest:String::new(),question:"Rewrite the selected original CV or cover letter passage for the job. Preserve the passage's meaning and supported facts; add other candidate facts only if the writing preferences request it. Return only the replacement passage.".into(),listing:input.listing,available_facts:sources.len(),facts:sources,instructions:input.instructions};
+    let mut question = "Rewrite the selected original CV or cover letter passage for the job. Preserve the passage's meaning and supported facts. Use additional candidate facts only when requested in the writing preferences. Return only the replacement passage.".to_owned();
+    if let Some(excerpt) = &input.job_excerpt {
+        if !excerpt.matches_listing(&input.listing) {
+            return Err("The planned job excerpt no longer matches the source".into());
+        }
+        // Both writing passes receive the question. Preserve the excerpt there
+        // even when the general job description needs to be shortened.
+        question.push_str("\nExact excerpt from the job ad for role context only:\n");
+        question.push_str(&excerpt.text);
+    }
+    let request = crate::answer_task::Inputs {
+        numeric_only: false,
+        max_length_utf16: None,
+        min_length_utf16: None,
+        session_id: String::new(),
+        selector: String::new(),
+        digest: String::new(),
+        question,
+        listing: input.listing,
+        available_facts: sources.len(),
+        facts: sources,
+        instructions: input.instructions,
+    };
     let mut suggestion =
         crate::answer_task::generate_template_with_selection(model, request.clone())?;
     if suggestion["text"]
@@ -148,6 +174,13 @@ fn suggest(model: &mut dyn Inference, input: Inputs) -> Result<Value, String> {
                 .any(|source| source.as_str() != Some(selected_source.as_str())))
         ));
     qualify_unverified_support(&mut suggestion, &selected_source);
+    if let Some(excerpt) = input.job_excerpt {
+        let replacement = suggestion["text"]
+            .as_str()
+            .ok_or("Missing replacement text")?;
+        suggestion["job_evidence"] =
+            json!(BoundJobExcerpt::new(excerpt, &input.digest, replacement));
+    }
     Ok(suggestion)
 }
 
@@ -351,9 +384,11 @@ mod tests {
             document_name: "source.docx".into(),
             job_id: "j".into(),
             digest: "x".into(),
+            plan_digest: "fixture-plan".into(),
             source: writer.finish().unwrap().into_inner(),
             before: before.into(),
             listing: "Research role".into(),
+            job_excerpt: None,
             facts: vec!["Research experience".into()],
             instructions: String::new(),
         }
@@ -363,6 +398,7 @@ mod tests {
     }
     #[test]
     fn full_template_flow_retries_and_preserves_evidence_review() {
+        const QUOTE: &str = "Required: maintained measurement tools before documenting them.";
         struct Model {
             drafts: usize,
             text: String,
@@ -380,6 +416,7 @@ mod tests {
             ) -> Result<(Value, UsageReport), InferenceError> {
                 let output = match task {
                     "application_answer" => {
+                        assert!(prompt.contains(QUOTE));
                         self.drafts += 1;
                         if self.drafts == 2 {
                             assert!(prompt.contains("previous suggestion changed only spacing"));
@@ -392,7 +429,10 @@ mod tests {
                         .into();
                         json!({"text":self.text,"facts":[1]})
                     }
-                    "application_answer_style" => json!({"text":self.text,"facts":[1]}),
+                    "application_answer_style" => {
+                        assert!(prompt.contains(QUOTE));
+                        json!({"text":self.text,"facts":[1]})
+                    }
                     "application_answer_evidence_check" => {
                         json!({"claims":[{"excerpt":self.text,"status":if self.drafts == 2 && self.unsupported_retry {"unsupported"} else {"supported"},"explanation":"Fixture evidence"}]})
                     }
@@ -414,12 +454,21 @@ mod tests {
                 text: String::new(),
                 unsupported_retry: unsupported,
             };
-            let result = suggest(
-                &mut model,
-                input_with_passage("I’ve built tools.", "I’ve built tools."),
-            )
-            .unwrap();
+            let mut input = input_with_passage("I’ve built tools.", "I’ve built tools.");
+            input.listing = format!("{} {QUOTE}", "Reference material. ".repeat(150));
+            input.job_excerpt = Some(JobExcerpt {
+                start_byte: input.listing.find(QUOTE).unwrap(),
+                text: QUOTE.into(),
+                listing_sha256: waypoint_domain::sha256_hex(input.listing.as_bytes()),
+            });
+            let listing = input.listing.clone();
+            let digest = input.digest.clone();
+            let result = suggest(&mut model, input).unwrap();
             assert_eq!(model.drafts, 2);
+            assert_eq!(result["selection"]["draft_listing_truncated"], true);
+            let evidence: BoundJobExcerpt =
+                serde_json::from_value(result["job_evidence"].clone()).unwrap();
+            assert!(evidence.matches(&listing, &digest, result["text"].as_str().unwrap()));
             assert_eq!(
                 result["cosmetic_retry"],
                 if unsupported {

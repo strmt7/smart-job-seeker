@@ -79,16 +79,31 @@ pub struct OwnedRunnerOptions {
     num_thread: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     num_gpu: Option<u32>,
+    // This is a server launch setting, not an option to send to Ollama's API.
+    #[serde(skip)]
+    kv_cache_type: Option<&'static str>,
 }
 
 impl OwnedRunnerOptions {
     pub fn for_profile(profile: GenerationProfile) -> Self {
         Self {
-            num_ctx: profile.context_tokens(),
+            num_ctx: match profile {
+                GenerationProfile::Generic => profile.context_tokens(),
+                GenerationProfile::Qwen38 => 65_536,
+            },
             num_batch: 128,
             num_thread: 2,
             num_gpu: (profile == GenerationProfile::Generic).then_some(999),
+            kv_cache_type: (profile == GenerationProfile::Qwen38).then_some("q8_0"),
         }
+    }
+
+    pub fn context_tokens(self) -> u32 {
+        self.num_ctx
+    }
+
+    pub fn kv_cache_type(self) -> Option<&'static str> {
+        self.kv_cache_type
     }
 
     pub fn bind(self, options: &mut Value, resident_context: u32) -> Result<(), String> {
@@ -126,6 +141,7 @@ impl GenerationProfile {
         }
     }
 
+    /// Startup context when the server's cache configuration is independent.
     pub fn context_tokens(self) -> u32 {
         match self {
             Self::Generic => 4096,
@@ -210,6 +226,16 @@ mod tests {
         assert_eq!(qwen.generation_budget(128, true), 8192);
         assert_eq!(qwen.generation_budget(128, false), 128);
         assert_eq!(qwen.context_tokens(), 32_768);
+        let owned = OwnedRunnerOptions::for_profile(qwen);
+        assert_eq!(owned.context_tokens(), 65_536);
+        assert_eq!(owned.kv_cache_type(), Some("q8_0"));
+        assert_eq!(
+            serde_json::to_value(owned).unwrap(),
+            json!({"num_ctx":65_536,"num_batch":128,"num_thread":2})
+        );
+        let generic = OwnedRunnerOptions::for_profile(GenerationProfile::Generic);
+        assert_eq!(generic.context_tokens(), 4096);
+        assert_eq!(generic.kv_cache_type(), None);
         assert_eq!(qwen.max_cpu_offload_bytes(), 6 * 1024u64.pow(3));
         assert_eq!(
             GenerationProfile::Generic.max_cpu_offload_bytes(),

@@ -174,6 +174,7 @@ mod windows {
         sync::{Arc, Mutex},
         time::{Duration, Instant},
     };
+    use waypoint_inference::generation_profile::{GenerationProfile, OwnedRunnerOptions};
     use waypoint_inference::ollama::{http_request, http_request_with_guard};
 
     const DEFAULT: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::LOCALHOST), 11434);
@@ -414,6 +415,9 @@ mod windows {
                 .choice
                 .as_ref()
                 .ok_or("Model selection is unavailable")?;
+            let generation_profile = GenerationProfile::for_model(&choice.name);
+            let runner = OwnedRunnerOptions::for_profile(generation_profile);
+            let context = runner.context_tokens();
             let profile = self
                 .profile
                 .as_ref()
@@ -487,17 +491,15 @@ mod windows {
                 .env("OLLAMA_MODELS", &models)
                 .env("OLLAMA_NOPRUNE", "1")
                 .env("OLLAMA_MAX_QUEUE", "1")
-                .env(
-                    "OLLAMA_CONTEXT_LENGTH",
-                    waypoint_inference::generation_profile::GenerationProfile::for_model(
-                        &choice.name,
-                    )
-                    .context_tokens()
-                    .to_string(),
-                )
+                .env("OLLAMA_CONTEXT_LENGTH", context.to_string())
                 .env("OLLAMA_KEEP_ALIVE", "5m")
                 .env("LLAMA_ARG_CACHE_RAM", "512")
                 .env("LLAMA_ARG_CTX_CHECKPOINTS", "1");
+            if let Some(cache) = runner.kv_cache_type() {
+                command = command
+                    .env("OLLAMA_FLASH_ATTENTION", "1")
+                    .env("OLLAMA_KV_CACHE_TYPE", cache);
+            }
             #[cfg(test)]
             if let Some(log) = crate::source_vision_qualification::native_stderr_path()? {
                 command = command.stderr_file(log);
@@ -602,8 +604,6 @@ mod windows {
             if binding != (choice.size_bytes, choice.digest.clone()) {
                 return Err("Private model inventory differs from the saved selection".into());
             }
-            let profile =
-                waypoint_inference::generation_profile::GenerationProfile::for_model(&choice.name);
             let details = serde_json::to_vec(&json!({"model":choice.name}))
                 .map_err(|_| "Cannot inspect model capabilities")?;
             let (code, details) = http_request_with_guard(
@@ -623,11 +623,8 @@ mod windows {
             {
                 return Err("The selected model does not report vision capability".into());
             }
-            profile.validate_details(&details)?;
+            generation_profile.validate_details(&details)?;
             let thinking = waypoint_inference::generation_profile::maximum_thinking(&details)?;
-            let context = profile.context_tokens();
-            let runner =
-                waypoint_inference::generation_profile::OwnedRunnerOptions::for_profile(profile);
             let mut body = json!({"model":choice.name,"prompt":"","stream":false,"keep_alive":"5m","options":runner});
             waypoint_inference::generation_profile::preserve_completion_context(&mut body);
             let body = serde_json::to_vec(&body).map_err(|_| "Cannot prepare model startup")?;
@@ -670,6 +667,9 @@ mod windows {
             self.metadata["session_state"] = json!("ready");
             self.metadata["reasoning_control"] = thinking;
             self.metadata["requested_runner_options"] = json!(runner);
+            if let Some(cache) = runner.kv_cache_type() {
+                self.metadata["requested_kv_cache_type"] = json!(cache);
+            }
             self.runtime = Some(RuntimeBinding { guard, runner });
             self.persist_metadata()?;
             Ok(())

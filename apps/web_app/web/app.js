@@ -1074,7 +1074,7 @@ function batchTemplateSuggestions({text, documentResult, jobSelect, changes, ren
   const job=jobSelect.value, selection=text.value.slice(text.selectionStart,text.selectionEnd);
   let lines=selection.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
   if(!job || changes.length>=5 || (!planAutomatically && (!lines.length || lines.length>5 || lines.length+changes.length>5))){notify('Choose a job and select up to five lines within the available queue slots');return;}
-  results.replaceChildren();setBusy(true);button.disabled=automatic.disabled=true;let completed=0;
+  results.replaceChildren();setBusy(true);button.disabled=automatic.disabled=true;let completed=0,planEvidence=null;
   try{
    if(planAutomatically){
     status.textContent='Finding useful passages to tailor locally…';
@@ -1087,10 +1087,12 @@ function batchTemplateSuggestions({text, documentResult, jobSelect, changes, ren
     results.append(element('p',`${coverage.presented} of ${coverage.unique_lines} unique passages considered. ${coverage.repeated} repeated and ${coverage.unsupported} unsupported passages were excluded.`, 'footnote'));
     if(Number.isSafeInteger(coverage.listing_windows) && coverage.listing_windows_completed<coverage.listing_windows)results.append(element('p',`${coverage.listing_windows_completed} of ${coverage.listing_windows} job excerpts were fully compared before planning stopped. ${coverage.omitted} eligible passages were never reached.`,'review-label'));
     const proposed=planned.plan.passages;
-    if(proposed.some(item=>typeof item.before!=='string'||typeof item.reason!=='string'))throw new Error('Invalid planned passage');
+    if(proposed.some(item=>typeof item.before!=='string'||typeof item.reason!=='string'||typeof item.job_evidence?.excerpt?.text!=='string'))throw new Error('Invalid planned passage');
+    planEvidence=new Map(proposed.map(item=>[item.before,item.job_evidence]));
     lines=proposed.slice(0,5-changes.length).map(item=>item.before);
     if(proposed.length>lines.length)results.append(element('p',`${proposed.length-lines.length} proposed passages exceed the remaining queue slots and were not drafted.`,'review-label'));
     if(planned.plan.rejected?.length)results.append(element('p',`${planned.plan.rejected.length} selected passages could not be prepared. Inspect them manually.`,'review-label'));
+    if(coverage.unverified_job_quotes>0)results.append(element('p',`${coverage.unverified_job_quotes} nominations lacked a verified excerpt from the job ad.`,'review-label'));
     for(const item of proposed.slice(0,lines.length))results.append(element('p',`Selected: ${item.before} — ${item.reason}`,'footnote'));
     if(!lines.length){status.textContent='No passages were selected for rewriting. Inspect the original document; this does not establish that it needs no changes.';return;}
    }
@@ -1098,14 +1100,19 @@ function batchTemplateSuggestions({text, documentResult, jobSelect, changes, ren
   if(lines.some((line,index)=>bytes.encode(line).length>1000 || /[\x00-\x1f\x7f]/.test(line) || text.value.split(line).length!==2 || lines.some((other,i)=>i!==index && (other.includes(line)||line.includes(other))) || changes.some(change=>change.before.includes(line)||line.includes(change.before)))){notify('Each selected line must be unique, non-overlapping, and within the size limit');throw new Error('Choose unique, non-overlapping passages within the size limit');}
    for(const [index,before] of lines.entries()){
     status.textContent=`Drafting passage ${index+1} of ${lines.length} locally…`;
-    const started=await api('/api/documents/template-suggest-start',{id:documentResult.id,job_id:job,before});let result;
+    const request={id:documentResult.id,job_id:job,before};
+    if(planEvidence)request.plan_evidence=planEvidence.get(before);
+    const started=await api('/api/documents/template-suggest-start',request);let result;
     result=await followTemplateSuggestion(started.task_id);
     if(result.status!=='complete')throw new Error(result.error || 'Suggestion failed');
     if(result.document_id!==documentResult.id || result.job_id!==job || result.before!==before || typeof result.digest!=='string' || !/^[0-9a-f]{64}$/.test(result.digest) || typeof result.suggestion?.text!=='string' || !Array.isArray(result.suggestion.sources))throw new Error('Suggestion context is unavailable; review manually');
+    const jobEvidence=result.suggestion.job_evidence;
+    if((planEvidence||jobEvidence)&&(typeof jobEvidence?.excerpt?.text!=='string'||!/^[0-9a-f]{64}$/.test(jobEvidence.binding_sha256||'')))throw new Error('The verified job excerpt is unavailable');
     const card=element('article','','template-batch-item');card.append(element('p',`Original: ${before}`),element('p',`Suggestion: ${result.suggestion.text}`));
+    if(jobEvidence)card.append(element('p','From the job ad','review-label'),element('p',jobEvidence.excerpt.text,'footnote'));
     templateSuggestionDetails(card,result.suggestion,before);
     const add=element('button','Add reviewed suggestion');add.type='button';add.disabled=true;
-    add.addEventListener('click',()=>{if(isBusy() || jobSelect.value!==job || changes.length>=5 || changes.some(change=>change.before.includes(before)||before.includes(change.before))){notify('The job or queue changed; review the selection again');return;}changes.push({before,after:result.suggestion.text,suggestion_digest:result.digest,suggestion_job_id:job});add.disabled=true;add.textContent='Added to queue';renderQueue();});
+    add.addEventListener('click',()=>{if(isBusy() || jobSelect.value!==job || changes.length>=5 || changes.some(change=>change.before.includes(before)||before.includes(change.before))){notify('The job or queue changed; review the selection again');return;}changes.push({before,after:result.suggestion.text,suggestion_digest:jobEvidence?.binding_sha256??result.digest,suggestion_job_id:job,...(jobEvidence?{job_evidence:jobEvidence}:{})});add.disabled=true;add.textContent='Added to queue';renderQueue();});
     card.append(add);results.append(card);completed++;
    }
    status.textContent=`${completed} suggestions ready. Review each claim and add only the changes you want.`;

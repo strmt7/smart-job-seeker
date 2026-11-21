@@ -28,9 +28,27 @@ function node(tag, text = '') {
 function flatten(node){return [node,...(node.children||[]).flatMap(flatten)];}
 async function fixture(failSecond = false, automatic = false, emptyPlan = false) {
   const calls=[], notices=[], changes=[], text={value:'Built dashboards\nLed research',selectionStart:0,selectionEnd:29}, jobSelect={value:'job'}, busy=[];
+  const evidence = (before, binding) => ({excerpt:{text:before==='Built dashboards'?'Create reporting dashboards.':'Guide the research program.',start_byte:3700,listing_sha256:'c'.repeat(64)},request_sha256:'b'.repeat(64),binding_sha256:binding.repeat(64)});
   const context={element:(tag,text)=>node(tag,text), TextEncoder, setTimeout:f=>f(), notify:message=>notices.push(message),
     selectedFactsDetails:()=>null, factCrossCheckMessage:()=>'',
-    api:async(path,body)=>{calls.push({path,body});if(path==='/api/documents/template-plan-start')return {task_id:'plan'};if(path==='/api/documents/template-plan-status')return {status:'complete',document_id:'doc',job_id:'job',digest:'b'.repeat(64),plan:{passages:emptyPlan?[]:[{before:'Built dashboards',reason:'Clarify relevant work'},{before:'Led research',reason:'Highlight research'}],coverage:{nonempty_lines:2,unique_lines:2,presented:2,repeated:0,unsupported:0,omitted:0},rejected:[]}};if(failSecond && path.endsWith('-start') && body.before==='Led research')throw Error('Model unavailable');return path.endsWith('-start')?{task_id:body.before}:{status:'complete',document_id:'doc',job_id:'job',before:body.task_id,digest:'a'.repeat(64),suggestion:{text:body.task_id==='Led research'?body.task_id:`Revised ${body.task_id}`,sources:['Fictional source'],first_person_opening_changed:body.task_id==='Led research',additional_sources_cited:body.task_id==='Led research',evidence_check:body.task_id==='Led research'?{status:'invalid'}:{status:'completed',claims:[{status:'unsupported',excerpt:'Revised',explanation:'Not established'}]}}};}};
+    api:async(path,body)=>{
+      calls.push({path,body});
+      if(path==='/api/documents/template-plan-start')return {task_id:'plan'};
+      if(path==='/api/documents/template-plan-status')return {
+        status:'complete',document_id:'doc',job_id:'job',digest:'b'.repeat(64),plan:{
+          passages:emptyPlan?[]:[
+            {before:'Built dashboards',reason:'Clarify relevant work',job_evidence:evidence('Built dashboards','d')},
+            {before:'Led research',reason:'Highlight research',job_evidence:evidence('Led research','d')},
+          ],coverage:{nonempty_lines:2,unique_lines:2,presented:2,repeated:0,unsupported:0,omitted:0},rejected:[]}};
+      if(failSecond && path.endsWith('-start') && body.before==='Led research')throw Error('Model unavailable');
+      if(path.endsWith('-start'))return {task_id:body.before};
+      const unchanged=body.task_id==='Led research';
+      return {status:'complete',document_id:'doc',job_id:'job',before:body.task_id,digest:'a'.repeat(64),suggestion:{
+        text:unchanged?body.task_id:`Revised ${body.task_id}`,
+        sources:['Fictional source'],first_person_opening_changed:unchanged,additional_sources_cited:unchanged,
+        evidence_check:unchanged?{status:'invalid'}:{status:'completed',claims:[{status:'unsupported',excerpt:'Revised',explanation:'Not established'}]},
+        ...(automatic?{job_evidence:evidence(body.task_id,'e')}:{})}};
+    }};
   context.showAnswerEvidence=vm.runInNewContext(`(${source.split('\n').find(line=>line.startsWith('function showAnswerEvidence('))})`,context);
   context.showTemplateSuggestionReview=vm.runInNewContext(`(${source.split('\n').find(line=>line.startsWith('function showTemplateSuggestionReview('))})`,context);
   context.templateSuggestionDetails=vm.runInNewContext(`(${source.split('\n').find(line=>line.startsWith('function templateSuggestionDetails('))})`,context);
@@ -68,8 +86,14 @@ async function fixture(failSecond = false, automatic = false, emptyPlan = false)
   assert.ok(source.includes('templateSuggestionDetails(suggestion,proposed,selected)'));
   f=await fixture(false,true);
   assert.equal(f.calls.length,6);assert.equal(f.calls[0].path,'/api/documents/template-plan-start');
+  assert.equal(f.calls[2].body.plan_evidence.excerpt.text,'Create reporting dashboards.');
+  assert.equal(f.calls[4].body.plan_evidence.excerpt.text,'Guide the research program.');
   assert.equal(f.section.children[2].querySelectorAll('button').length,2);assert.equal(f.changes.length,0);
   assert.match(f.section.children[2].children[0].textContent,/2 of 2 unique passages considered/);
+  assert.ok(flatten(f.section.children[2]).some(item=>item.textContent==='Create reporting dashboards.'));
+  f.section.children[2].querySelectorAll('button')[0].handlers.click();
+  assert.equal(f.changes[0].suggestion_digest,'e'.repeat(64));
+  assert.equal(f.changes[0].job_evidence.excerpt.text,'Create reporting dashboards.');
   assert.deepEqual(f.busy,[true,false]);
   f=await fixture(false,true,true);assert.equal(f.calls.length,2);
   assert.match(f.section.children[1].textContent,/does not establish/);assert.equal(f.changes.length,0);

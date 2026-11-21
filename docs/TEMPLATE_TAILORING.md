@@ -7,21 +7,25 @@ evidence checks. Review each suggestion, add the changes you want, then save the
 edited document. DOCX edits produce both a working DOCX and a final PDF. The
 original remains unchanged.
 
-The planner uses whole, unique single-line passages: at most 80 passages within
-4,500 serialized bytes, five selections and one bounded planning call. Counts
-show repeated, unsupported and omitted material. The overall planning prompt is
-capped at 8,000 bytes. Original DOCX selections are checked with the actual
-paragraph/run editor before rewriting. PDF replacement geometry and font
-applicability are checked when applying edits. An empty plan is an explicit
-review outcome, not proof that the template needs no changes.
+The planner compares complete, unique template passages against the stored job
+ad in batches sized to the resident model. It uses up to 80 passages per request
+and offers up to five changes. Counts show repeated text, unsupported passages,
+unverified job excerpts and unreviewed portions of the source. Original DOCX
+selections pass the paragraph and run checks before rewriting. PDF geometry and
+font checks run when applying edits. Review the original if no suggestions are
+ready.
 
-Plans and individual suggestions bind the source document, job and profile
-context. Changes invalidate stale results. Planning does not authorize edits or
-applications; saving still requires the user's reviewed queue. The original
-template is candidate-entered material, not independently verified evidence.
-Its source label now accurately covers direct and model-proposed selections.
-Detailed sources/checks use the same disclosure in single and batch review;
-unsupported or unavailable checks open the disclosure automatically.
+The planner pairs each selection with an exact excerpt from the ad. The app
+checks the excerpt against the offered text, retains its UTF-8 offset and source
+digest, and includes it in both writing passes. The source, document, reviewed
+context and replacement are checked again when exporting. The job's preparation
+record stores the excerpt alongside the changed passage and exact PDF digest.
+The reviewed queue controls what gets saved.
+
+The original template remains candidate-entered material. Job excerpts describe
+the role, and candidate claims require their own supporting sources. The source
+disclosure explains this in single and batch review. Unsupported or unavailable
+checks open the disclosure automatically.
 
 ## Problems exposed and repaired
 

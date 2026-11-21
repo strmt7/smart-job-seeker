@@ -14,6 +14,7 @@ import runpy
 import shutil
 import subprocess
 import tempfile
+from urllib.error import URLError
 from urllib.request import ProxyHandler, build_opener
 
 from owned_process import available_physical_bytes
@@ -38,6 +39,22 @@ def local(path):
     if len(data) > 1024**2:
         raise ValueError('Local model metadata exceeded its bounds')
     return json.loads(data)
+
+
+def idle_shared_runtime():
+    """Observe a stopped or idle shared runtime without starting it."""
+    try:
+        inventory = local('/api/ps')
+    except URLError as error:
+        if isinstance(error.reason, ConnectionRefusedError):
+            return {'state': 'not_listening'}
+        raise
+    if not isinstance(inventory, dict) or inventory.get('models') != []:
+        raise ValueError('The shared model inventory is active or unverified')
+    version = local('/api/version')
+    if not isinstance(version, dict) or not isinstance(version.get('version'), str) or not version['version']:
+        raise ValueError('The shared runtime version is unverified')
+    return {'state': 'observed_empty', 'version': version}
 
 
 def digest(path):
@@ -142,7 +159,10 @@ def main():
             parser.error('Fixture has a different manifest from the frozen case')
     model_store = args.model_store.resolve(strict=True)
     if not model_store.is_dir() or model_store.is_symlink() or model_store.is_junction(): parser.error('Select a regular local model store')
-    if local('/api/ps').get('models') != []: parser.error('A shared model is active; no test was started')
+    try:
+        shared_before = idle_shared_runtime()
+    except (OSError, ValueError) as error:
+        parser.error(f'Could not confirm that the shared model runtime is idle: {error}')
     try:
         choice = resolve_model(model_store, args.model)
     except (OSError, ValueError, KeyError, TypeError) as error:
@@ -171,7 +191,7 @@ def main():
     report = {'complete': False, 'started_at': datetime.now(timezone.utc).isoformat(), 'scope': 'Fictional saved archive with production automatic private-model admission',
         'model': args.model, 'digest': args.digest, 'source_scope': 'working-tree-build-inputs-v1',
         'sources': source_snapshot(REPO), 'fixture_sha256': digest(input_path),
-        'source_fixture_sha256': hashlib.sha256(fixture_bytes).hexdigest(), 'shared_version': local('/api/version'),
+        'source_fixture_sha256': hashlib.sha256(fixture_bytes).hexdigest(), 'shared_before': shared_before,
         'host_reserve_bytes': reserve_bytes, 'timeout_seconds': timeout}
     if binding is not None:
         report['evaluation'] = {'status': 'pending', 'binding': binding}
@@ -203,7 +223,9 @@ def main():
                 or digest(fixture) != report['source_fixture_sha256']
                 or digest(manifest) != value['manifest_sha256']):
             raise RuntimeError('Qualification fixture or archive changed during execution')
-        if local('/api/ps').get('models') != []: raise RuntimeError('Shared model state changed during qualification')
+        report['shared_after'] = idle_shared_runtime()
+        if report['shared_after'] != shared_before:
+            raise RuntimeError('Shared runtime state changed during qualification')
         result_path = folder / 'automatic-rehearsal.private.json'
         result = json.loads(result_path.read_bytes())
         if result['model_admission']['mode'] != 'private' or result['model_admission']['session_closed'] is not True:

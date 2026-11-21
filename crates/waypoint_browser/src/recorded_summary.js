@@ -2,7 +2,7 @@
   const rows = [];
   const selection = Array.isArray(rowIndex) ? new Set(rowIndex) : null;
   let selected = selection ? Object.create(null) : null;
-  const result = { rows, incomplete: false,
+  const result = { rows, incomplete: false, heading_extent: null,
     viewport: [scrollX, scrollY, innerWidth, innerHeight, devicePixelRatio] };
   const headings = 'legend, h2, h3, h4, h5, h6, [role="heading"]';
   const groups = 'section, article, fieldset, [role="region"], [role="group"], [role="article"]';
@@ -160,6 +160,15 @@
     if (++scanned > maxElements || bytes > 96 * 1024) {
       result.incomplete = true;
       break;
+    }
+    if (node.matches(`h1, ${headings}`) && visible(node)) {
+      const heading = textBounds(node);
+      if (heading?.in_image) {
+        const [x, y, width, height] = heading.document;
+        const [left, top, right, bottom] = result.heading_extent ?? [x, y, x + width, y + height];
+        result.heading_extent = [Math.min(left, x), Math.min(top, y),
+          Math.max(right, x + width), Math.max(bottom, y + height)];
+      }
     }
     if (node.matches(term) && node.closest('dl, [role="list"], [role="group"]') && visible(node)) {
       const value = node.nextElementSibling;

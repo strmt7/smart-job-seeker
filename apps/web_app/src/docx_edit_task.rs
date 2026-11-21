@@ -3,6 +3,12 @@ use serde_json::{json, Value};
 use std::sync::Mutex;
 use waypoint_domain::sha256_hex;
 type EditedFiles = (Option<Vec<u8>>, Vec<u8>, Value);
+#[derive(Clone)]
+pub(crate) struct Edit {
+    pub before: String,
+    pub after: String,
+    pub job_evidence: Option<crate::template_plan::BoundJobExcerpt>,
+}
 struct Task {
     id: String,
     document_id: String,
@@ -10,7 +16,7 @@ struct Task {
     name: String,
     job_id: Option<String>,
     context_digest: Option<String>,
-    edits: Vec<(String, String)>,
+    edits: Vec<Edit>,
     result: Option<Result<EditedFiles, String>>,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
@@ -56,19 +62,19 @@ pub(crate) fn job_context_digest(
             .as_bytes(),
     ))
 }
-pub fn start_batch(
+pub(crate) fn start_batch(
     ws: &waypoint_workspace::Workspace,
     id: String,
     document_id: String,
     name: String,
     source: Vec<u8>,
     job_id: Option<String>,
-    edits: Vec<(String, String)>,
+    edits: Vec<Edit>,
 ) -> Result<(), String> {
     if edits.is_empty() || edits.len() > 5 {
         return Err("Queue between one and five changes".into());
     }
-    for (before, after) in &edits {
+    for Edit { before, after, .. } in &edits {
         if before.is_empty()
             || before.len() > 1000
             || after.len() > 4000
@@ -103,7 +109,7 @@ pub fn start_batch(
     std::thread::spawn(move || {
         let result = std::panic::catch_unwind(|| {
             let mut edited = source;
-            for (index, (before, after)) in edits.iter().enumerate() {
+            for (index, Edit { before, after, .. }) in edits.iter().enumerate() {
                 edited = if is_pdf {
                     crate::pdf_extract::edit(&edited, before, after)
                 } else {
@@ -263,7 +269,7 @@ fn record_edit(
     name: &str,
     original: &[u8],
     output: (Option<&[u8]>, &[u8], &Value),
-    edits: &[(String, String)],
+    edits: &[Edit],
 ) -> Result<(), String> {
     let (docx, pdf, text_check) = output;
     let job = waypoint_domain::JobIdentityId::new(job_id).map_err(|e| e.to_string())?;
@@ -275,7 +281,20 @@ fn record_edit(
         .map(|bytes| record.material("edited-template.docx", bytes))
         .transpose()?;
     let pdf_name = record.material("edited-template.pdf", pdf)?;
-    record.event(json!({"type":"template_edited","time":crate::now(),"original":original_name,"docx":docx_name,"pdf":pdf_name,"original_sha256":sha256_hex(original),"pdf_sha256":sha256_hex(pdf),"edits":edits,"text_check":text_check,"note":"Reviewed template edit; no application was submitted."}))?;
+    let changes: Vec<_> = edits
+        .iter()
+        .map(|edit| (&edit.before, &edit.after))
+        .collect();
+    let job_evidence: Vec<_> = edits
+        .iter()
+        .enumerate()
+        .filter_map(|(index, edit)| {
+            edit.job_evidence
+                .as_ref()
+                .map(|proof| json!({"change":index + 1,"evidence":proof}))
+        })
+        .collect();
+    record.event(json!({"type":"template_edited","time":crate::now(),"original":original_name,"docx":docx_name,"pdf":pdf_name,"original_sha256":sha256_hex(original),"pdf_sha256":sha256_hex(pdf),"edits":changes,"job_evidence":job_evidence,"text_check":text_check,"note":"Reviewed template edit; no application was submitted."}))?;
     record.status("manual_review", crate::now())?;
     Ok(())
 }
@@ -284,6 +303,14 @@ fn record_edit(
 mod tests {
     use super::*;
     static TASK_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    fn manual_change(before: &str, after: &str) -> Edit {
+        Edit {
+            before: before.into(),
+            after: after.into(),
+            job_evidence: None,
+        }
+    }
     #[test]
     fn completed_edit_can_be_replayed_without_duplicate_files() {
         let _guard = TASK_TEST_LOCK.lock().unwrap();
@@ -297,7 +324,11 @@ mod tests {
             name: "fixture.docx".into(),
             job_id: None,
             context_digest: None,
-            edits: vec![("before".into(), "after".into())],
+            edits: vec![Edit {
+                before: "before".into(),
+                after: "after".into(),
+                job_evidence: None,
+            }],
             result: Some(Ok((
                 Some(b"fictional docx".to_vec()),
                 b"%PDF-fictional".to_vec(),
@@ -348,7 +379,11 @@ mod tests {
             name: "fixture.pdf".into(),
             job_id: Some(job.as_str().into()),
             context_digest: Some(digest),
-            edits: vec![("before".into(), "after".into())],
+            edits: vec![Edit {
+                before: "before".into(),
+                after: "after".into(),
+                job_evidence: None,
+            }],
             result: Some(Ok((
                 None,
                 b"%PDF-fictional".to_vec(),
@@ -438,6 +473,14 @@ mod tests {
             Some("Fictional job description"),
         )
         .unwrap();
+        let listing = crate::full_job_listing(&ws, &job).unwrap();
+        let text = "Fictional job description";
+        let quote = crate::template_plan::JobExcerpt {
+            start_byte: listing.find(text).unwrap(),
+            text: text.into(),
+            listing_sha256: sha256_hex(listing.as_bytes()),
+        };
+        let evidence = crate::template_plan::BoundJobExcerpt::new(quote, &"a".repeat(64), "after");
         record_edit(
             &ws,
             job.as_str(),
@@ -448,7 +491,11 @@ mod tests {
                 b"%PDF-example",
                 &json!({"status":"differs"}),
             ),
-            &[("before".into(), "after".into())],
+            &[Edit {
+                before: "before".into(),
+                after: "after".into(),
+                job_evidence: Some(evidence.clone()),
+            }],
         )
         .unwrap();
         let records = crate::attempt_record::list(&ws, &job).unwrap();
@@ -463,6 +510,11 @@ mod tests {
             serde_json::from_slice(&std::fs::read(entry.join("events.jsonl")).unwrap()).unwrap();
         assert_eq!(event["type"], "template_edited");
         assert_eq!(event["edits"][0], json!(["before", "after"]));
+        assert_eq!(
+            event["job_evidence"],
+            json!([{"change":1,"evidence":evidence}])
+        );
+        assert_eq!(event["pdf_sha256"], sha256_hex(b"%PDF-example"));
         assert_eq!(event["text_check"]["status"], "differs");
         for (key, bytes) in [
             ("original", b"original".as_slice()),
@@ -517,9 +569,9 @@ mod tests {
             "fixture.docx".into(),
             source,
             Some(job.as_str().to_owned()),
-            vec![(
-                "Synthetic Header Name".into(),
-                "Fictional Header Name".into(),
+            vec![manual_change(
+                "Synthetic Header Name",
+                "Fictional Header Name",
             )],
         )
         .unwrap();
@@ -558,8 +610,8 @@ mod tests {
             original.clone(),
             None,
             vec![
-                ("Fictional CV".into(), "Example CV".into()),
-                ("missing text".into(), "replacement".into()),
+                manual_change("Fictional CV", "Example CV"),
+                manual_change("missing text", "replacement"),
             ],
         )
         .unwrap();
@@ -601,8 +653,8 @@ mod tests {
             original.clone(),
             None,
             vec![
-                ("research".into(), "search".into()),
-                ("qualifications".into(), "qualification".into()),
+                manual_change("research", "search"),
+                manual_change("qualifications", "qualification"),
             ],
         )
         .unwrap();
@@ -649,10 +701,10 @@ mod tests {
             original.clone(),
             None,
             vec![
-                ("Fictional CV".into(), "Example CV".into()),
-                (
-                    "Synthetic experience and qualifications.".into(),
-                    "Fictional research and qualifications.".into(),
+                manual_change("Fictional CV", "Example CV"),
+                manual_change(
+                    "Synthetic experience and qualifications.",
+                    "Fictional research and qualifications.",
                 ),
             ],
         )
