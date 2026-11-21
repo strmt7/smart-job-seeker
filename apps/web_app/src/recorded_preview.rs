@@ -693,6 +693,17 @@ struct RehearsalVision {
 }
 
 #[cfg(windows)]
+fn rehearsal_inference_timing(started: std::time::Instant, deadline: std::time::Instant) -> Value {
+    let ended = std::time::Instant::now();
+    json!({
+        "elapsed_ms":ended.saturating_duration_since(started).as_millis(),
+        "remaining_before_ms":deadline.saturating_duration_since(started).as_millis(),
+        "remaining_after_ms":deadline.saturating_duration_since(ended).as_millis(),
+        "deadline_reached":ended >= deadline,
+    })
+}
+
+#[cfg(windows)]
 struct RehearsalSectionReview<'a, 'b> {
     vision: &'a mut RehearsalVision,
     evidence: &'a mut ScreenshotArchive<'b>,
@@ -911,6 +922,7 @@ impl RehearsalVision {
             },
             None => true,
         };
+        let started = std::time::Instant::now();
         let (outcome, transcription) = if let (Some(model), Ok(_), Ok(())) = (
             self.model.as_mut(),
             if detail_saved {
@@ -926,6 +938,7 @@ impl RehearsalVision {
         };
         let accepted = matches!(outcome, RecordedVisionOutcome::Matched);
         record["status"] = json!(recorded_vision_status(outcome));
+        record["timing"] = rehearsal_inference_timing(started, self.deadline);
         let reason = transcription
             .as_ref()
             .and_then(|report| report["failure_reason"].as_str())
@@ -1035,6 +1048,7 @@ impl RehearsalVision {
                 }
             }
         }
+        let started = std::time::Instant::now();
         match self.review_field(capture) {
             Ok((status, transcription)) => {
                 result["status"] = json!(status);
@@ -1046,6 +1060,13 @@ impl RehearsalVision {
                 }
             }
             Err(reason) => result["review_reason"] = json!(bounded_text(&reason)),
+        }
+        result["visual_review_timing"] = rehearsal_inference_timing(started, self.deadline);
+        if result["status"] == "visual_unavailable"
+            && result["review_reason"].is_null()
+            && result["visual_review_timing"]["deadline_reached"] == true
+        {
+            result["review_reason"] = json!("The rehearsal time budget was reached");
         }
         if recovered {
             let current = driver
@@ -1400,10 +1421,12 @@ impl Rehearsal {
         };
         let profile_sha = self.candidate_metadata["profile_sha256"].clone();
         let schema_sha = waypoint_domain::sha256_hex(form.schema.schema_hash_input().as_bytes());
+        let started = std::time::Instant::now();
         let (plan, diagnostics) = match self.vision.plan_profile(form, profile) {
             Ok(result) => (result.plan, Some(result.diagnostics)),
             Err(error) => (Err(error), None),
         };
+        let timing = rehearsal_inference_timing(started, self.vision.deadline);
         let (mut mappings, review_selectors) = match plan {
             Ok(plan) if plan.schema == form.schema => {
                 let warnings: Vec<_> = plan
@@ -1415,7 +1438,7 @@ impl Rehearsal {
                 self.fact_plans.push(json!({"view":view,"status":"proposed","source":self.candidate_metadata["scope"],
                     "profile_sha256":profile_sha,"schema_sha256":schema_sha,"proposed_fields":plan.suggestions.len(),
                     "manual_fields":plan.model_review_selectors.len(),"warnings":warnings,
-                    "omitted_warnings":plan.manual_review.len().saturating_sub(12),"diagnostics":diagnostics}));
+                    "omitted_warnings":plan.manual_review.len().saturating_sub(12),"diagnostics":diagnostics,"timing":timing}));
                 (plan.suggestions, plan.model_review_selectors)
             }
             result => {
@@ -1424,7 +1447,7 @@ impl Rehearsal {
                     .unwrap_or_else(|| "The form changed during profile matching".into());
                 self.fact_plans.push(json!({"view":view,"status":"needs_review","source":self.candidate_metadata["scope"],
                     "profile_sha256":profile_sha,"schema_sha256":schema_sha,"reason":bounded_text(&reason),
-                    "diagnostic":reason.chars().take(512).collect::<String>(),"diagnostics":diagnostics}));
+                    "diagnostic":reason.chars().take(512).collect::<String>(),"diagnostics":diagnostics,"timing":timing}));
                 // Other actors can still propose independent documents. No
                 // exact-label fallback becomes a contact-entry plan here.
                 (Vec::new(), std::collections::HashSet::new())

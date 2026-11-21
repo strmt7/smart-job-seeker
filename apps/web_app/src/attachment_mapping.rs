@@ -214,6 +214,7 @@ mod tests {
                     label: "Professional qualifications".into(),
                     inferred: false,
                 }],
+                ..FormFieldContext::default()
             },
         }
     }

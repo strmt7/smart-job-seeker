@@ -1808,18 +1808,24 @@ pub(crate) fn propose_recorded_facts(
     form: &waypoint_applications::driver::LiveForm,
     profile: &Value,
 ) -> RecordedFactPlan {
+    let reuse = model.advice_reuse.clone();
+    let hits_before = reuse.as_ref().map_or(0, |reuse| reuse.hit_count());
     let capture = crate::mapping_diagnostics::Capture::default();
     let observer = capture.clone();
     let plan = with_recorded_inference(model, addr, |inference| {
+        if let Some(reuse) = &reuse {
+            inference.set_advice_reuse(reuse.clone());
+        }
         inference.set_generation_observer(move |schema, native, request| {
             observer.observe(schema, native, request)
         });
         crate::form_preview::suggest_for_recorded_form(form.clone(), inference, profile)
     });
-    RecordedFactPlan {
-        plan,
-        diagnostics: capture.finish(),
+    let mut diagnostics = capture.finish();
+    if let Some(reuse) = reuse {
+        diagnostics["reused_advice"] = json!(reuse.hit_count().saturating_sub(hits_before));
     }
+    RecordedFactPlan { plan, diagnostics }
 }
 
 #[cfg(windows)]
@@ -2113,6 +2119,8 @@ pub(crate) struct VisionIdentityGuard {
     request_guard: Option<RequestGuard>,
     #[cfg(windows)]
     runner: Option<waypoint_inference::generation_profile::OwnedRunnerOptions>,
+    #[cfg(windows)]
+    advice_reuse: Option<waypoint_inference::ollama::AdviceReuse>,
     model: String,
     bound: Option<crate::resident_inference::ResidentIdentity>,
 }
@@ -2125,6 +2133,8 @@ impl VisionIdentityGuard {
             request_guard: None,
             #[cfg(windows)]
             runner: None,
+            #[cfg(windows)]
+            advice_reuse: None,
         }
     }
 
@@ -2135,6 +2145,8 @@ impl VisionIdentityGuard {
             request_guard: None,
             #[cfg(windows)]
             runner: None,
+            #[cfg(windows)]
+            advice_reuse: None,
         }
     }
 
@@ -2145,6 +2157,7 @@ impl VisionIdentityGuard {
         runner: Option<waypoint_inference::generation_profile::OwnedRunnerOptions>,
     ) -> Self {
         self.request_guard = Some(guard);
+        self.advice_reuse = runner.is_some().then(Default::default);
         self.runner = runner;
         self
     }

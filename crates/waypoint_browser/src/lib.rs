@@ -4734,6 +4734,11 @@ impl CdpDriver {
                 && !in_control
             {
                 if node.get("nodeId").and_then(|v| v.as_u64()).is_some() {
+                    let empty_choice = if tag == "select" {
+                        leading_empty_select_option(node, &attrs)
+                    } else {
+                        None
+                    };
                     let control = Control {
                         node_id: node
                             .get("nodeId")
@@ -4748,8 +4753,11 @@ impl CdpDriver {
                                 .cloned()
                                 .unwrap_or_default()
                         } else {
-                            options_of(node)
+                            options_of(node, empty_choice)
                         },
+                        select_prompt: empty_choice
+                            .map(option_caption)
+                            .filter(|caption| !caption.is_empty() && caption.len() <= 500),
                     };
                     if hidden {
                         add_hidden_selectors(&mut hidden_selectors, &control);
@@ -5879,6 +5887,7 @@ impl CdpDriver {
             fields.push(FormField {
                 context: waypoint_applications::form_mapping::FormFieldContext {
                     sections: section_path,
+                    select_prompt: control.select_prompt.clone(),
                 },
                 selector,
                 label,
@@ -7697,6 +7706,7 @@ struct Control {
     tag: String,
     attrs: HashMap<String, String>,
     options: Vec<String>,
+    select_prompt: Option<String>,
 }
 
 fn add_hidden_selectors(hidden: &mut std::collections::HashSet<String>, control: &Control) {
@@ -7878,10 +7888,46 @@ fn application_links_from_document(root: &Value) -> Vec<String> {
     links
 }
 
-fn options_of(node: &Value) -> Vec<String> {
+fn leading_empty_select_option<'a>(
+    node: &'a Value,
+    attrs: &HashMap<String, String>,
+) -> Option<&'a Value> {
+    if attrs.contains_key("multiple")
+        || attrs
+            .get("size")
+            .and_then(|size| size.trim().parse::<u32>().ok())
+            .is_some_and(|size| size > 1)
+    {
+        return None;
+    }
+    let first = node["children"].as_array()?.iter().find(|child| {
+        child["nodeName"].as_str().is_some_and(|tag| {
+            tag.eq_ignore_ascii_case("option") || tag.eq_ignore_ascii_case("optgroup")
+        })
+    })?;
+    (first["nodeName"]
+        .as_str()
+        .is_some_and(|tag| tag.eq_ignore_ascii_case("option"))
+        && attributes(first).get("value").is_some_and(String::is_empty))
+    .then_some(first)
+}
+
+fn option_caption(node: &Value) -> String {
+    let attrs = attributes(node);
+    let mut text = attrs.get("label").cloned().unwrap_or_default();
+    if text.is_empty() {
+        collect_text(node, false, &mut text);
+    }
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn options_of(node: &Value, empty_choice: Option<&Value>) -> Vec<String> {
     let mut options = vec![];
     if let Some(children) = node.get("children").and_then(|v| v.as_array()) {
         for child in children {
+            if empty_choice.is_some_and(|empty| std::ptr::eq(empty, child)) {
+                continue;
+            }
             let tag = child
                 .get("nodeName")
                 .and_then(|v| v.as_str())
@@ -7899,15 +7945,9 @@ fn options_of(node: &Value) -> Vec<String> {
                 continue;
             }
             if tag == "optgroup" {
-                options.extend(options_of(child));
+                options.extend(options_of(child, None));
             } else if tag == "option" {
-                let mut text = String::new();
-                if let Some(label) = attrs.get("label") {
-                    text.push_str(label);
-                } else {
-                    collect_text(child, false, &mut text);
-                }
-                let cleaned = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                let cleaned = option_caption(child);
                 if !cleaned.is_empty() {
                     options.push(cleaned);
                 }

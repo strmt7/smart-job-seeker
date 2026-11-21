@@ -26,7 +26,7 @@ td { padding: 6px }
   <select id=paired name=a7 required><option value="">Choose</option><option>Canada</option></select>
  </div>
  <div class="row below"><span>Office language</span>
-  <select id=stacked name=b7><option>Choose</option><option>French</option></select>
+  <select id=stacked name=b7><option value="" disabled selected>Choose after a separate request</option><option>French</option></select>
  </div>
  <div class=row><span>Which city?</span><span>Current worksite</span>
   <select id=ambiguous name=c7><option>Choose</option><option>Halifax</option></select>
@@ -96,6 +96,21 @@ td { padding: 6px }
     );
     assert!(form.schema.fields[0].required);
     assert!(!form.schema.fields[9].required);
+    use waypoint_applications::form_mapping::FormFieldType;
+    for (index, prompt, available) in [
+        (0, "Choose", "Canada"),
+        (1, "Choose after a separate request", "French"),
+    ] {
+        let field = &form.schema.fields[index];
+        assert_eq!(field.context.select_prompt.as_deref(), Some(prompt));
+        assert_eq!(
+            field.field_type,
+            FormFieldType::Select {
+                options: vec![available.into()]
+            }
+        );
+    }
+    assert!(form.schema.fields[7].context.select_prompt.is_none());
     let (image, bounds) = detail.unwrap();
     let bounds = bounds.unwrap();
     assert!(!image.is_empty());

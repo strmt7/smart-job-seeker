@@ -57,10 +57,13 @@ pub struct FormFieldContext {
     /// Named ancestor sections, from outermost to innermost.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sections: Vec<FormSection>,
+    /// Caption on the leading empty choice of a native single-select.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub select_prompt: Option<String>,
 }
 impl FormFieldContext {
     pub fn is_empty(&self) -> bool {
-        self.sections.is_empty()
+        self.sections.is_empty() && self.select_prompt.is_none()
     }
 }
 

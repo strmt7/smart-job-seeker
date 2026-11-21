@@ -15,7 +15,7 @@
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -134,6 +134,40 @@ enum Context {
     Owned(OwnedRunnerOptions),
 }
 
+/// One completed advisory response retained by its owned workflow.
+#[derive(Clone, Default)]
+pub struct AdviceReuse(Arc<Mutex<AdviceReuseState>>);
+
+#[derive(Default)]
+struct AdviceReuseState {
+    entry: Option<CompletedAdvice>,
+    hits: u64,
+}
+
+struct CompletedAdvice {
+    addr: SocketAddr,
+    purpose: String,
+    request: Value,
+    text: String,
+}
+
+impl AdviceReuse {
+    pub fn hit_count(&self) -> u64 {
+        self.0.lock().map(|state| state.hits).unwrap_or(0)
+    }
+
+    fn get(&self, addr: SocketAddr, purpose: &str, request: &Value) -> Option<String> {
+        let mut state = self.0.lock().ok()?;
+        let entry = state.entry.as_ref()?;
+        if entry.addr != addr || entry.purpose != purpose || &entry.request != request {
+            return None;
+        }
+        let text = entry.text.clone();
+        state.hits = state.hits.saturating_add(1);
+        Some(text)
+    }
+}
+
 pub struct OllamaInference {
     addr: SocketAddr,
     model: String,
@@ -141,6 +175,7 @@ pub struct OllamaInference {
     cancel_flag: Arc<AtomicBool>,
     request_guard: Option<Arc<dyn Fn() -> Result<(), String> + Send + Sync>>,
     response_observer: Option<ResponseObserver>,
+    advice_reuse: Option<AdviceReuse>,
     profile: crate::generation_profile::GenerationProfile,
     thinking: Option<Value>,
 }
@@ -172,6 +207,7 @@ impl OllamaInference {
             cancel_flag: Arc::new(AtomicBool::new(false)),
             request_guard: None,
             response_observer: None,
+            advice_reuse: None,
             profile,
             thinking: None,
         })
@@ -184,6 +220,7 @@ impl OllamaInference {
             return Err(InferenceError::BudgetExceeded);
         }
         self.context = Context::Explicit(tokens);
+        self.advice_reuse = None;
         Ok(self)
     }
 
@@ -191,6 +228,7 @@ impl OllamaInference {
     /// request. This is a snapshot, not a reservation against other clients.
     pub fn with_resident_context(mut self) -> Self {
         self.context = Context::Resident;
+        self.advice_reuse = None;
         self
     }
 
@@ -198,6 +236,13 @@ impl OllamaInference {
     pub fn with_owned_runner(mut self, options: OwnedRunnerOptions) -> Self {
         self.context = Context::Owned(options);
         self
+    }
+
+    /// Retain completed advice across plans in the same supervised runner.
+    pub fn set_advice_reuse(&mut self, reuse: AdviceReuse) {
+        if matches!(self.context, Context::Owned(_)) && self.request_guard.is_some() {
+            self.advice_reuse = Some(reuse);
+        }
     }
 
     /// Opt-in native generation diagnostics, before completion/JSON validation.
@@ -535,7 +580,26 @@ impl Inference for OllamaInference {
         let mut body = serde_json::json!({"model":self.model,"prompt":prompt,
             "stream":false,"think":thinking,
             "options":self.generation_options(enabled,max_output_tokens)?});
-        let out = self.post_generation(&mut body, self.generation_timeout())?;
+        crate::generation_profile::preserve_completion_context(&mut body);
+        if let Some(reuse) = &self.advice_reuse {
+            if let Some(guard) = &self.request_guard {
+                guard().map_err(InferenceError::RuntimeUnreachable)?;
+            }
+            if self.cancelled() {
+                return Err(InferenceError::Cancelled);
+            }
+            if let Some(text) = reuse.get(self.addr, purpose, &body) {
+                return Ok(Some((
+                    text,
+                    UsageReport {
+                        prompt_tokens: 0,
+                        completion_tokens: 0,
+                        wall_time_ms: 0,
+                    },
+                )));
+            }
+        }
+        let out = self.post_json("/api/generate", &body, self.generation_timeout())?;
         if let Some(observer) = &mut self.response_observer {
             observer(purpose, &out, &body);
         }
@@ -552,6 +616,16 @@ impl Inference for OllamaInference {
             .ok_or_else(|| InferenceError::StructuredOutputFailed("no final assessment".into()))?;
         if text.len() > 2048 {
             return Err(InferenceError::BudgetExceeded);
+        }
+        if let Some(reuse) = &self.advice_reuse {
+            if let Ok(mut state) = reuse.0.lock() {
+                state.entry = Some(CompletedAdvice {
+                    addr: self.addr,
+                    purpose: purpose.to_owned(),
+                    request: body,
+                    text: text.to_owned(),
+                });
+            }
         }
         Ok(Some((
             text.to_owned(),
@@ -1609,7 +1683,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let server = std::thread::spawn(move || {
             advertise_thinking(&listener, serde_json::json!([false, "high", "max"]));
-            for (index, context) in [4096, 4096, 8192].into_iter().enumerate() {
+            for (index, context) in [4096, 4096, 4096, 4096, 8192].into_iter().enumerate() {
                 let mut lookup = accept_fixture(&listener);
                 assert!(read_fixture_request(&mut lookup).starts_with(b"GET /api/ps "));
                 let reply = serde_json::json!({"models":[{"name":"local","size":1000,"size_vram":1000,"context_length":context}]}).to_string();
@@ -1620,6 +1694,9 @@ mod tests {
                 )
                 .unwrap();
                 if index == 2 {
+                    continue;
+                }
+                if index == 4 {
                     break;
                 }
                 let mut generation = accept_fixture(&listener);
@@ -1631,7 +1708,13 @@ mod tests {
                     assert_eq!(&body["options"][key], value);
                 }
                 assert_eq!(body["think"], "max");
-                let reply = serde_json::json!({"done":true,"done_reason":"stop","response":if index == 0 { "{\"ok\":true}" } else { "Fictional advice" }}).to_string();
+                let text = match index {
+                    0 => "{\"ok\":true}",
+                    1 => "Fictional advice",
+                    _ => "Changed question advice",
+                };
+                let reply = serde_json::json!({"done":true,"done_reason":"stop","response":text})
+                    .to_string();
                 write!(
                     generation,
                     "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
@@ -1643,6 +1726,9 @@ mod tests {
         let mut model = OllamaInference::new(&format!("http://{addr}"), "local")
             .unwrap()
             .with_owned_runner(runner);
+        let reuse = AdviceReuse::default();
+        model.set_request_guard(Arc::new(|| Ok(())));
+        model.set_advice_reuse(reuse.clone());
         assert_eq!(
             model
                 .generate_structured("fixture", "fictional", 100)
@@ -1657,6 +1743,21 @@ mod tests {
                 .unwrap()
                 .0,
             "Fictional advice"
+        );
+        let (cached, usage) = model
+            .generate_advice("fixture", "fictional", 768)
+            .unwrap()
+            .unwrap();
+        assert_eq!(cached, "Fictional advice");
+        assert_eq!(usage.completion_tokens, 0);
+        assert_eq!(reuse.hit_count(), 1);
+        assert_eq!(
+            model
+                .generate_advice("fixture", "different question", 768)
+                .unwrap()
+                .unwrap()
+                .0,
+            "Changed question advice"
         );
         assert!(matches!(
             model.generate_structured("fixture", "fictional", 100),
