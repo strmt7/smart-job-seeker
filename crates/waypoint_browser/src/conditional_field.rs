@@ -31,7 +31,7 @@ impl EmptyRecordedSelect {
 #[derive(Default)]
 pub(super) struct RequiredChoiceProgress {
     pub(super) refreshed: bool,
-    pub(super) pending: bool,
+    pub(super) awaiting_refresh: bool,
 }
 
 #[cfg(windows)]
@@ -64,16 +64,14 @@ impl CdpDriver {
                 .iter()
                 .find(|current| current.selector == selector)
                 .is_some_and(|current| option_refresh(field, current));
-            if !changed && initial.has_options() {
-                continue;
-            }
             let current = self.recorded_empty_select(selector).ok()
                 .filter(|current| current.backend() == initial.backend())
                 .ok_or_else(|| DriverError(
                     "An empty required dropdown was replaced or gained an answer during catalog loading; review the dependent fields".into()
                 ))?;
-            progress.refreshed |= changed && current.has_options();
-            progress.pending |= !initial.has_options() && !current.has_options();
+            let refreshed = changed && current.has_options();
+            progress.refreshed |= refreshed;
+            progress.awaiting_refresh |= !refreshed;
         }
         Ok(progress)
     }

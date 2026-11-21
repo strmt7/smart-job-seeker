@@ -140,7 +140,8 @@
         "docs/g1/EMPLOYER_LAYOUT_CAPTURE_2026-11-21.md",
         "docs/g1/VISIBLE_SELECT_CAPTIONS_2026-11-21.md",
         "docs/g1/SCOPED_CHOICE_CATALOGS_2026-11-21.md",
-        "docs/g1/STAGGERED_DEPENDENT_CHOICES_2026-11-21.md"
+        "docs/g1/STAGGERED_DEPENDENT_CHOICES_2026-11-21.md",
+        "docs/g1/PREVIOUS_CHOICE_CATALOGS_2026-11-21.md"
       ],
       "execution_batch": "B",
       "steps": [
@@ -149,7 +150,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Complete the interrupted staggered embedded development rerun when the host has headroom. Freeze untouched journeys where selectable options become stale after an earlier answer, and where unrelated reads originate from another document. Include independently scoped repeated labels and unknown preferences. Keep the diagnosed residence, long-catalog and staggered embedded cases as development evidence. Track application reachability, archive fidelity and offline completion separately. Match runtime and deadlines when comparing context or cache profiles.",
+      "next_action": "When the host has headroom, complete the interrupted staggered embedded development rerun and the frozen application with previously selectable location options and an independent help frame. Compare native options, read receipts by document, the repeated optional control and the complete final review against the frozen truth. Keep diagnosed cases as development evidence. Track application reachability, archive fidelity and offline completion separately. Match runtime and deadlines when comparing context or cache profiles.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -370,7 +371,8 @@
         "docs/g1/EMBEDDED_RESIDENCY_REVIEW_2026-11-20.md",
         "docs/g1/VISIBLE_SELECT_CAPTIONS_2026-11-21.md",
         "docs/g1/SCOPED_CHOICE_CATALOGS_2026-11-21.md",
-        "docs/g1/STAGGERED_DEPENDENT_CHOICES_2026-11-21.md"
+        "docs/g1/STAGGERED_DEPENDENT_CHOICES_2026-11-21.md",
+        "docs/g1/PREVIOUS_CHOICE_CATALOGS_2026-11-21.md"
       ],
       "execution_batch": "C",
       "steps": [

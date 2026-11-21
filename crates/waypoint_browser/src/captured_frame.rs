@@ -1536,10 +1536,12 @@ impl CdpDriver {
                     let current = self.inspect_current()?;
                     let progress =
                         self.recorded_required_choice_progress(form, &current, choices)?;
-                    // An empty catalog may depend on a later selection. After the
-                    // shared deadline, replan from proven progress and keep the
-                    // remaining required controls empty for the next step.
-                    if progress.refreshed && (!progress.pending || Instant::now() >= deadline) {
+                    // A dropdown can keep its old options while a response is
+                    // applied. At the deadline, unchanged dropdowns may belong
+                    // to independent questions or depend on a later answer.
+                    if progress.refreshed
+                        && (!progress.awaiting_refresh || Instant::now() >= deadline)
+                    {
                         return Ok(());
                     }
                 }

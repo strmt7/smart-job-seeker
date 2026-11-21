@@ -263,47 +263,81 @@ fn planned_navigation_replans_after_unmarked_archived_choice_load() {
 #[test]
 #[ignore = "explicit contained engine; staggered, chained and auto-filled archived choices"]
 fn archived_choices_wait_for_separate_catalog_updates() {
+    qualify_archived_choice_readiness(false);
+}
+
+#[test]
+#[ignore = "explicit contained engine; formerly selectable options can become stale"]
+fn archived_choices_wait_when_previous_options_remain_selectable() {
+    qualify_archived_choice_readiness(true);
+}
+
+fn qualify_archived_choice_readiness(previous_options: bool) {
     let (config, folder, python) = crate::capture_session::qualification::qualification_config();
     let url = "https://fictional.invalid/archived-staggered-choices";
     let page = r#"<!doctype html><meta charset=utf-8><link rel=icon href=data:,>
 <h1>Candidate address</h1>
 <form>
   <label for="country">Country</label><select id="country" required><option value="">Choose a country</option><option value="ca">Canada</option></select>
-  <label for="city">City</label><select id="city" required><option value="">Choose a city</option></select>
-  <label for="district">District</label><select id="district" required><option value="">Choose a district</option></select>
+  <label for="city">City</label><select id="city" required><option value="">Choose a city</option>PREVIOUS_CITY</select>
+  <label for="district">District</label><select id="district" required><option value="">Choose a district</option>PREVIOUS_DISTRICT</select>
   <label for="channel">Contact channel</label><select id="channel" required><option value="">Choose a channel</option><option value="email">Email</option></select>
 </form>
 <script>
 const city = document.getElementById('city'), district = document.getElementById('district');
-const loadDistrict = () => { district.add(new Option('North Ridge', 'north')); };
+const loadDistrict = () => { district.options.length = 1; district.add(new Option('North Ridge', 'north')); };
 document.getElementById('country').addEventListener('change', async () => {
   const response = await fetch('/catalog/cities?country=CA');
   const entries = await response.json();
   await new Promise(resolve => setTimeout(resolve, 250));
+  city.options.length = 1;
   for (const [label, value] of entries) city.add(new Option(label, value));
   LOAD_DISTRICT
 });
 </script>"#;
+    let cases = if previous_options {
+        vec![
+            ("staggered", "setTimeout(loadDistrict, 1800);", None),
+            (
+                "auto-filled",
+                "setTimeout(() => { district.value = 'legacy'; }, 1800);",
+                None,
+            ),
+        ]
+    } else {
+        vec![
+            ("staggered", "setTimeout(loadDistrict, 1800);", None),
+            (
+                "embedded",
+                "setTimeout(loadDistrict, 1800);",
+                Some("https://fictional.invalid/application-shell"),
+            ),
+            (
+                "chained",
+                "city.addEventListener('change', loadDistrict, {once:true});",
+                None,
+            ),
+            (
+                "auto-filled",
+                "setTimeout(() => { loadDistrict(); district.value = 'north'; }, 1800);",
+                None,
+            ),
+        ]
+    };
     let mut reports = Vec::new();
-    for (case, district_script, host) in [
-        ("staggered", "setTimeout(loadDistrict, 1800);", None),
-        (
-            "embedded",
-            "setTimeout(loadDistrict, 1800);",
-            Some("https://fictional.invalid/application-shell"),
-        ),
-        (
-            "chained",
-            "city.addEventListener('change', loadDistrict, {once:true});",
-            None,
-        ),
-        (
-            "auto-filled",
-            "setTimeout(() => { loadDistrict(); district.value = 'north'; }, 1800);",
-            None,
-        ),
-    ] {
-        let html = page.replace("LOAD_DISTRICT", district_script);
+    for (case, district_script, host) in cases {
+        let (previous_city, previous_district) = if previous_options {
+            (
+                r#"<option value="legacy-city">Old City</option>"#,
+                r#"<option value="legacy">Legacy District</option>"#,
+            )
+        } else {
+            ("", "")
+        };
+        let html = page
+            .replace("LOAD_DISTRICT", district_script)
+            .replace("PREVIOUS_CITY", previous_city)
+            .replace("PREVIOUS_DISTRICT", previous_district);
         let mut driver = launch_conditional_archive(
             config.clone(),
             &python,
@@ -331,6 +365,21 @@ document.getElementById('country').addEventListener('change', async () => {
             let city = selector("#city")?;
             let district = selector("#district")?;
             let channel = selector("#channel")?;
+            let options = |form: &LiveForm, selector: &str, expected: &str| {
+                form.schema.fields.iter().any(|field| {
+                    field.selector == selector
+                        && matches!(&field.field_type, FormFieldType::Select { options }
+                        if options.iter().any(|option| option == expected))
+                })
+            };
+            if previous_options
+                && (!options(&before, city, "Old City")
+                    || !options(&before, district, "Legacy District"))
+            {
+                return Err(DriverError(
+                    "The previous catalogs were not present at entry".into(),
+                ));
+            }
             let entered =
                 driver.rehearse_recorded_field_progressive(&before, country, "Canada", &[], |_| {
                     Ok(())
@@ -376,6 +425,11 @@ document.getElementById('country').addEventListener('change', async () => {
                 ));
             }
             if case == "auto-filled" {
+                let selected = if previous_options {
+                    "Legacy District"
+                } else {
+                    "North Ridge"
+                };
                 let refusal = entered.err().ok_or_else(|| DriverError(
                     "The choice can advance while a required dropdown is being populated automatically".into()
                 ))?;
@@ -383,7 +437,7 @@ document.getElementById('country').addEventListener('change', async () => {
                     || driver
                         .verify_choice(&BrowserCommand::SelectOption {
                             selector: district.into(),
-                            label: "North Ridge".into(),
+                            label: selected.into(),
                         })
                         .is_err()
                 {
@@ -397,11 +451,6 @@ document.getElementById('country').addEventListener('change', async () => {
             let after = entered.continuation().ok_or_else(|| {
                 DriverError("A changed city catalog did not yield a fresh plan".into())
             })?;
-            let options = |form: &LiveForm, selector: &str, expected: &str| {
-                form.schema.fields.iter().any(|field| field.selector == selector
-                    && matches!(&field.field_type, waypoint_applications::form_mapping::FormFieldType::Select { options }
-                        if options.iter().any(|option| option == expected)))
-            };
             driver.verify_recorded_field_observation(&entered)?;
             if !options(after, city, "Example City") || !options(after, channel, "Email") {
                 return Err(DriverError(
@@ -412,6 +461,13 @@ document.getElementById('country').addEventListener('change', async () => {
             if district_ready != (case != "chained") {
                 return Err(DriverError(
                     "The fresh plan did not match the district catalog's expected readiness".into(),
+                ));
+            }
+            if previous_options
+                && (options(after, city, "Old City") || options(after, district, "Legacy District"))
+            {
+                return Err(DriverError(
+                    "The fresh plan still contains previous location options".into(),
                 ));
             }
             if case == "chained" {
