@@ -83,6 +83,8 @@ lost-client recovery specific cutover tests. An acknowledgement of the stop
 signal remains distinct from a worker exit and durable terminal commit.
 [Start and status routes](../../apps/web_app/src/main.rs#L3444) · [Worker launch and collection](../../apps/web_app/src/job_capture.rs)
 
+The follow-up review traced the original attempt snapshot, create-only summary publication, history and details readers, replay admission, workspace lock and migration boundary. These paths share the requirements in the [saved-form cutover](SAVED_REHEARSAL_CUTOVER_2026-11-21.md). That plan is pending implementation and qualification.
+
 ## Checks in this checkpoint
 
 The duplicate-registry regression passed for both orderings. The Windows

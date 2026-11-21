@@ -13,7 +13,8 @@
     "current_map": "docs/architecture/CURRENT_ARCHITECTURE_2026-11-21.md",
     "source_audit": "docs/architecture/SOURCE_AUDIT_2026-11-21.md",
     "target": "docs/architecture/TARGET_ARCHITECTURE_2026-11-21.md",
-    "implementation": "docs/architecture/IMPLEMENTATION_2026-11-21.md"
+    "implementation": "docs/architecture/IMPLEMENTATION_2026-11-21.md",
+    "first_cutover": "docs/architecture/SAVED_REHEARSAL_CUTOVER_2026-11-21.md"
   },
   "boundaries": [
     "main only",
@@ -46,7 +47,8 @@
       "acceptance": [
         "No slow socket monopolizes workspace state",
         "Absolute read/write deadlines; bounded workers/queue/backpressure",
-        "Status/stop responsiveness, saturation and shutdown regression evidence"
+        "Status/stop responsiveness, saturation and shutdown regression evidence",
+        "Saved-form outcomes commit without a tab and recover after workspace reopen with verified report and input bindings"
       ],
       "evidence": [
         "docs/REPO_STATE_REVIEW_2026-11-11.md",
@@ -71,7 +73,7 @@
         "docs/g1/FORM_INSPECTION_HANDOFF_EXPIRY_2026-11-21.md",
         "docs/g1/WINDOWS_BROWSER_SHUTDOWN_2026-11-21.md"
       ],
-      "next_action": "Continue the source audit through the active saved-rehearsal start, status, cancel, worker and attempt paths. Freeze recovery and cancellation baselines, then implement one durable run with input binding, an owned worker lease and a verified evidence commit at those existing entry points. Preserve the qualified 65,536-token Q8 Qwen profile and supported external-runtime behavior until a matched comparison qualifies a change.",
+      "next_action": "Follow the saved-form cutover plan. Freeze the no-tab and Stop/restart baselines at the normal app entry point, then migrate admissions, owned worker collection and verified attempt results. Qualify each crash window, pre-migration history, and reopened status. Preserve the qualified 65,536-token Q8 Qwen profile and supported external-runtime behavior during this cutover.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",

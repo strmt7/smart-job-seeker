@@ -59,6 +59,8 @@ evidence. A completed slice leaves the rest of the inventory pending.
 
 ## 2. Implement one durable application run
 
+The [saved-form cutover](SAVED_REHEARSAL_CUTOVER_2026-11-21.md) specifies the first migration, ownership and recovery rules, and normal-entry-point acceptance matrix.
+
 1. Start with the saved application rehearsal in `job_capture` and
    `recorded_preview`. Route the existing start, status and cancel commands
    through typed inputs under the current HTTP surface. Keep one explicit

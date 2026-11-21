@@ -1,0 +1,65 @@
+# Durable saved-form rehearsal cutover
+
+The first R01 migration makes the workspace owner finish a saved-form operation independently of the browser tab. Start with the shared lifecycle for a public page copy, its recorded preview, and an isolated autofill rehearsal. Keep their existing browser and network permissions. The full implementation sequence and product acceptance criteria remain in the [architecture execution plan](IMPLEMENTATION_2026-11-21.md) and [active queue](../ACTIVE_DEVELOPMENT_PLAN.json).
+
+## Current behavior
+
+On `c51531e8debf5affb5a21d95b446bab0c1b3f203`, start stages an attempt and launches a bounded worker. The child writes a file and returns a size and hash receipt on stdout. The parent checks the receipt after process-tree teardown. A request to the status route then collects the result, updates the attempt, and places the latest response in an in-memory slot that expires after ten minutes. The owner loop does not collect this work on its own. Cancel sets a signal while the current shutdown path leaves the capture thread outside its explicit drain sequence. [Routes](../../apps/web_app/src/main.rs#L3444) · [Worker and result handling](../../apps/web_app/src/job_capture.rs) · [Owner loop](../../apps/web_app/src/main.rs#L9841)
+
+`source-page-summary.json` is written with create-only semantics. The history, selected details and replay entry points also read it directly. Today the live status response has no durable link to that file. Changing the worker without updating these readers would leave two ways of deciding whether an outcome is complete. [Attempt summary and details](../../apps/web_app/src/attempt_record.rs#L1027) · [Replay source and archive checks](../../apps/web_app/src/recorded_preview.rs#L58)
+
+## Ownership and durable state
+
+```mermaid
+sequenceDiagram
+    participant Tab as Local workspace tab
+    participant Owner as Workspace owner
+    participant DB as Encrypted run ledger
+    participant Worker as Owned headless worker
+    participant Files as Application record
+    Tab->>Owner: Start with an operation key
+    Owner->>DB: Reserve run and bind selection intent
+    Owner-->>Tab: Return run identity
+    Owner->>DB: Bind prepared input digests
+    Owner->>Worker: Start the bound worker generation
+    Worker->>Files: Write staged evidence
+    Worker-->>Owner: Return result receipt and teardown evidence
+    Owner->>Files: Verify and publish the selected report
+    Owner->>DB: Commit terminal outcome and report identity
+    Tab->>Owner: Read status after reconnecting
+    Owner->>DB: Read the run projection
+    Owner->>Files: Verify the selected report when requested
+    Owner-->>Tab: Return status and current input validity
+```
+
+- **Admission.** Append the next store migration. Reserve one active capture or rehearsal per workspace in a transaction. Bind a generated run ID, job and attempt ID, operation mode, an owner generation, and the caller's selection intent. Use a client operation key scoped to the workspace to recover from a lost start response. Replaying the command with that key returns the original run even after the profile changes. Reusing the key with a different command returns a conflict. The key identifies an operation, while the existing job and application identity rules still govern duplicates.
+- **Prepared inputs.** Stage under the reservation and persist the source and applicable policy revision, selected candidate revisions, and prepared input digests before launch. Bind the worker to the exact serialized request it receives. Verify the archived source inventory and entry manifest, candidate snapshot and selected PDF hashes, and requested model selection. Track the observed runtime profile separately once it is available. Save only the bindings and bounded state in the database. Keep the full attempt evidence in the existing folder. Record staging and launch failures as terminal outcomes with any partial artifacts retained.
+- **Lifecycle.** Distinguish reservation, active execution, and stop requested. The current owner collects independently of any status request and commits one terminal outcome for the admitted generation. Reject an old generation at commit. Use bounded progress reads and reuse the current worker deadlines and containment. Reserve expensive model, browser and document work for workers. Measure how finalization and database contention affect status and Stop on the owner loop.
+- **Cancellation.** A Stop response acknowledges a recorded request. Preserve the identity and ownership of the worker until teardown is proved. Once an accepted Stop wins the state transition, verified residual artifacts belong to that stopped run. A terminal state already committed wins over a later Stop. Surface uncertain teardown as a failure with ownership still tracked. Follow the same ownership and drainage contract on deliberate app exit. Release resources belonging to that run and preserve borrowed runtime state.
+- **Commit.** After exit is verified, check the worker receipt against the run and request, and validate the report and required artifact receipts using their native byte lengths and hashes. Publish the parent-verified report atomically and read it back under the existing size budget. Commit its identity and terminal state together. Record failure when a required publication step fails. A retry of the same finalization uses its existing known artifact identity and cannot duplicate terminal events. Build on the existing screenshot, PDF and replay integrity checks at their read boundaries.
+- **Recovery.** Obtain the exclusive workspace lock before reconciling abandoned runs. Report `interrupted` for a prior active generation with no committed result, including a stop request or a staged report left by a fault. Preserve those files as partial evidence. Verify prior-owner containment before admitting more work that could collide with the interrupted process. Treat missing or changed evidence behind a committed receipt as unavailable or damaged. Recover the status of historical task IDs as well as the latest run. Retain the current compatibility path for older attempt folders and verify it with a pre-migration workspace.
+- **Freshness.** Recheck source identity and the selected candidate inputs on completion and read. Distinguish input changes from corrupted evidence and from execution failures. Before a recorded preview or rehearse operation consumes a new-format copy, require the matching committed capture receipt and verify the archived inventory. Keep the existing bounded read for older copies. An operation's `complete` status confirms its report was committed. Field checks, manual stops, and end-to-end workflow completion keep their independent evidence.
+
+SQLite remains the local authority for operation admission and outcome. The database transaction and filesystem writes have independent failure points. Account for each crash window and exercise the actual database journal and filesystem behavior before making a durability claim. Preserve native process ownership independently of the ledger. The linked research informed this design and its failure cases. [SQLite, activity retries and runtime references](SOURCE_AUDIT_2026-11-21.md#primary-research-and-decisions)
+
+## Implementation order
+
+1. Freeze a current normal-entry-point run with the local tab absent and a Stop/restart baseline. Retain the existing matched and held-out archived cases, worker exit receipts and observed model configuration. Use fictional archives for interaction. Record exact source, fixture, profile and process identities.
+2. Add the migration and typed storage operations in `waypoint_store` and expose them through `Workspace`. Start with admission, state compare-and-set, terminal receipt and interrupted-generation recovery. Verify that pre-existing attempts and workspace opening still work under SQLCipher.
+3. Integrate reservation and request binding into `job_capture`. Route status and cancellation through the ledger. Retain the worker handle, collect from the workspace owner without a client, and reconcile active work at shutdown and reopening. Keep the existing status route, run identifiers and web review flow compatible.
+4. Use the same durable result reader for status, new-format attempt details and replay admission. Update the interface to distinguish stopped, interrupted, damaged evidence and needs review. Keep original job ads, draft files, answers and screenshots accessible when a run stops partway.
+5. Run the acceptance matrix below, followed by the canonical Windows workspace checks and build. Preserve the qualified 65,536-token Q8 Qwen configuration and its supported external-runtime path during this cutover. Measure alternate model profiles in a separate matched comparison after the lifecycle is stable.
+
+## Acceptance matrix
+
+| Scenario | Required evidence |
+| --- | --- |
+| Lost start response or two simultaneous starts | Same operation key recovers the same run. Conflicting payloads or distinct concurrent starts create no second active worker. |
+| No tab, reconnect, app reopen | The normal owner commits without status polling. Both the latest run and a selected earlier task ID report their committed status after reopening. |
+| Crash at reservation, launch, file publication or database commit | Reload distinguishes interrupted runs, partial files and committed results. A worker file without an authoritative commit never advances the run. |
+| Store busy, failed artifact write or invalid receipt | Other local controls remain responsive. Repeated finalization stays idempotent. Reported success requires the durable commit and verified evidence. |
+| Stop before launch, during active work and concurrent with completion | Tests prove transition ordering and process-tree exit separately. Shutdown failure remains visible. Use actual native containment for the cleanup evidence. |
+| Source, manifest, report, candidate or document changed | Identity or freshness check detects the changed input. Verify both the status response and the attempt reader. Old results cannot be displayed as current evidence. |
+| Compatibility and containment | A migrated copy of a pre-existing workspace retains old history and export. The fictional receiver sees zero deliveries and no candidate-bearing network traffic during rehearsal. Record process exit, peak memory, available RAM and new firewall events. |
+
+Move to additional form platforms after the cutover passes the normal-entry-point matrix. Keep independent work on public job discovery, document comparison and the remaining source audit in the active queue. This plan records a scoped review of the shared capture and replay lifecycle. The broader line-by-line audit and release qualification remain open.
