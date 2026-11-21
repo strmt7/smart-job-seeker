@@ -167,6 +167,50 @@ fn inspection_failure_reason(error: &str) -> String {
     }
 }
 
+fn record_inspection_failure(
+    ws: &Workspace,
+    task_id: &str,
+    job: &JobIdentityId,
+    pending_revision: i64,
+    error: String,
+) -> Result<String, String> {
+    ws.mark_manual_review(job, &inspection_failure_reason(&error), now())
+        .map_err(|e| e.to_string())?;
+    form_task::finish_pending(ws, job, task_id, pending_revision)?;
+    let record_error = match random_id()
+        .and_then(|id| attempt_record::AttemptRecord::start(ws, job, &id, now()))
+    {
+        Ok(Some(mut record)) => record
+            .inspection("", std::slice::from_ref(&error), None, now())
+            .err(),
+        Ok(None) => Some("Attempt record requires a disk-backed workspace".into()),
+        Err(problem) => Some(problem),
+    };
+    let error = if let Some(problem) = record_error {
+        format!(
+            "{}. Attempt record unavailable. {problem}",
+            error.trim_end_matches('.')
+        )
+    } else {
+        error
+    };
+    form_task::acknowledge_failure(task_id, error.clone())?;
+    Ok(error)
+}
+
+fn collect_pending_inspection_failure(ws: &Workspace) -> Result<(), String> {
+    if let Some(failure) = form_task::pending_failure()? {
+        record_inspection_failure(
+            ws,
+            &failure.task_id,
+            &failure.job_id,
+            failure.pending_revision,
+            failure.error,
+        )?;
+    }
+    Ok(())
+}
+
 struct PriorSection {
     preview: form_preview::FormPreview,
     completed: Vec<String>,
@@ -5768,24 +5812,8 @@ fn serve_request(
             let (mut driver, mut preview) = match result {
                 Ok(value) => value,
                 Err(error) => {
-                    ws.mark_manual_review(&job_id, &inspection_failure_reason(&error), now())
-                        .map_err(|e| e.to_string())?;
-                    form_task::finish_pending(ws, &job_id, task_id, pending_revision)?;
-                    let record_error = match random_id().and_then(|id| {
-                        attempt_record::AttemptRecord::start(ws, &job_id, &id, now())
-                    }) {
-                        Ok(Some(mut record)) => record
-                            .inspection("", std::slice::from_ref(&error), None, now())
-                            .err(),
-                        Ok(None) => Some("Attempt record requires a disk-backed workspace".into()),
-                        Err(problem) => Some(problem),
-                    };
-                    let error = if let Some(problem) = record_error {
-                        format!("{error}; attempt record unavailable: {problem}")
-                    } else {
-                        error
-                    };
-                    form_task::acknowledge_failure(task_id, error.clone())?;
+                    let error =
+                        record_inspection_failure(ws, task_id, &job_id, pending_revision, error)?;
                     json_reply(stream, "200 OK", json!({"status":"failed","error":error}));
                     return Ok(());
                 }
@@ -9881,6 +9909,9 @@ fn serve_loop_with_runtime(
             }
             if let Err(error) = web_search::collect_background() {
                 eprintln!("Background quick search collection failed: {error}");
+            }
+            if let Err(error) = collect_pending_inspection_failure(&ws) {
+                eprintln!("Could not save an unfinished form inspection: {error}");
             }
             match form_capture_task::pending() {
                 Ok(pending) if pending["active"] == true => {

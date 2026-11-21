@@ -1,8 +1,8 @@
-//! One background form inspection; the server thread owns the resulting session.
+//! One background form inspection with a leased transfer to the server owner.
 use crate::{doc_suggest, form_preview};
 use std::sync::{
     atomic::{AtomicBool, AtomicU8, Ordering},
-    mpsc, Arc, Mutex,
+    Arc, Condvar, Mutex,
 };
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -240,20 +240,154 @@ pub struct Finished {
     pub experience_revisions: Vec<(String, u64)>,
     pub result: Result<(waypoint_browser::CdpDriver, form_preview::FormPreview), String>,
 }
+
+#[derive(Default)]
+enum DeliveryState {
+    #[default]
+    Pending,
+    Ready(Box<Finished>, Instant),
+    Collected,
+    Closing,
+    Failed(String),
+}
+
+#[derive(Default)]
+struct Delivery {
+    state: Mutex<DeliveryState>,
+    changed: Condvar,
+}
+
+impl Delivery {
+    fn finish(&self, finished: Finished, cancelled: &AtomicBool, ttl: Duration) {
+        let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        if let Err(error) = &finished.result {
+            let reason = if cancelled.load(Ordering::Acquire) {
+                "Form inspection was stopped".into()
+            } else {
+                error.clone()
+            };
+            *state = DeliveryState::Failed(reason);
+            return;
+        }
+        *state = DeliveryState::Ready(Box::new(finished), Instant::now() + ttl);
+        let (mut state, _) = self
+            .changed
+            .wait_timeout_while(state, ttl, |state| {
+                matches!(state, DeliveryState::Ready(..)) && !cancelled.load(Ordering::Acquire)
+            })
+            .unwrap_or_else(|error| error.into_inner());
+
+        if !matches!(*state, DeliveryState::Ready(..)) {
+            return;
+        }
+        let DeliveryState::Ready(finished, _) =
+            std::mem::replace(&mut *state, DeliveryState::Closing)
+        else {
+            unreachable!("matched the ready inspection under its delivery lock")
+        };
+        drop(state);
+
+        let mut reason = if cancelled.load(Ordering::Acquire) {
+            "Form inspection was stopped".to_owned()
+        } else {
+            "The inspection expired before it was collected. Inspect the application again."
+                .to_owned()
+        };
+        if let Ok((mut driver, _)) = finished.result {
+            if let Err(error) =
+                driver.execute(&waypoint_applications::form_mapping::BrowserCommand::Close)
+            {
+                reason.push_str(&format!(" Browser cleanup was not confirmed: {error}"));
+            }
+        }
+        *self.state.lock().unwrap_or_else(|error| error.into_inner()) =
+            DeliveryState::Failed(reason);
+    }
+}
+
 struct Task {
     id: String,
-    receiver: mpsc::Receiver<Finished>,
+    delivery: Arc<Delivery>,
     job_id: JobIdentityId,
     pending_revision: i64,
     url: String,
     route_binding: Option<(String, String)>,
     profile_digest: Sha256Digest,
     visible: bool,
-    experience_revisions: Vec<(String, u64)>,
-    failure: Option<String>,
     cancelled: Arc<AtomicBool>,
     phase: Arc<AtomicU8>,
     worker: Option<JoinHandle<()>>,
+}
+
+impl Task {
+    fn request_stop(&self) {
+        let _state = self
+            .delivery
+            .state
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        self.cancelled.store(true, Ordering::Release);
+        self.delivery.changed.notify_one();
+    }
+
+    fn collect(&self) -> Result<Option<Box<Finished>>, String> {
+        let mut state = self
+            .delivery
+            .state
+            .lock()
+            .map_err(|_| "Form inspection unavailable")?;
+        if self.cancelled.load(Ordering::Acquire)
+            || !matches!(*state, DeliveryState::Ready(_, deadline) if Instant::now() < deadline)
+        {
+            return Ok(None);
+        }
+        let DeliveryState::Ready(finished, _) =
+            std::mem::replace(&mut *state, DeliveryState::Collected)
+        else {
+            unreachable!("matched the ready inspection under its delivery lock")
+        };
+        self.delivery.changed.notify_one();
+        Ok(Some(finished))
+    }
+
+    fn settled_failure(&mut self) -> Result<Option<String>, String> {
+        if self
+            .worker
+            .as_ref()
+            .is_some_and(|worker| !worker.is_finished())
+        {
+            return Ok(None);
+        }
+        let panicked = self
+            .worker
+            .take()
+            .is_some_and(|worker| worker.join().is_err());
+        let mut state = self
+            .delivery
+            .state
+            .lock()
+            .map_err(|_| "Form inspection unavailable")?;
+        if panicked || matches!(*state, DeliveryState::Pending) {
+            *state = DeliveryState::Failed("Form inspection stopped unexpectedly".into());
+        }
+        match &*state {
+            DeliveryState::Failed(error) => Ok(Some(error.clone())),
+            _ => Ok(None),
+        }
+    }
+
+    fn failure(&self, error: String) -> Finished {
+        Finished {
+            job_id: self.job_id.clone(),
+            pending_revision: self.pending_revision,
+            url: self.url.clone(),
+            route_binding: self.route_binding.clone(),
+            profile_digest: self.profile_digest.clone(),
+            visible: self.visible,
+            experience_revisions: vec![],
+            result: Err(error),
+        }
+    }
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 #[cfg(test)]
@@ -750,27 +884,22 @@ fn start_with_source(
     if task.is_some() {
         return Err("A form inspection is running or awaiting its result".into());
     }
-    let (sender, receiver) = mpsc::channel();
+    let delivery = Arc::new(Delivery::default());
+    let mailbox = delivery.clone();
     let profile_digest = Sha256Digest::of(&profile.to_string());
-    let experience_revisions: Vec<_> = experiences
-        .iter()
-        .map(|item| (item.id.clone(), item.revision))
-        .collect();
     let cancelled = Arc::new(AtomicBool::new(false));
     let flag = cancelled.clone();
     let phase = Arc::new(AtomicU8::new(0));
     let worker_phase = phase.clone();
     *task = Some(Task {
         id,
-        receiver,
+        delivery,
         job_id: job_id.clone(),
         pending_revision,
         url: url.clone(),
         route_binding: route_binding.clone(),
         profile_digest: profile_digest.clone(),
         visible,
-        experience_revisions: experience_revisions.clone(),
-        failure: None,
         cancelled,
         phase,
         worker: None,
@@ -906,7 +1035,7 @@ fn start_with_source(
             Ok((driver, preview))
         }))
         .unwrap_or_else(|_| Err("Form inspection stopped unexpectedly".into()));
-        let _ = sender.send(Finished {
+        mailbox.finish(Finished {
             job_id,
             pending_revision,
             url,
@@ -915,7 +1044,7 @@ fn start_with_source(
             visible,
             experience_revisions: used_revisions,
             result,
-        });
+        }, &flag, crate::SESSION_TTL);
     });
     match worker {
         Ok(worker) => {
@@ -935,7 +1064,15 @@ pub fn progress(id: &str) -> Result<serde_json::Value, String> {
         .as_ref()
         .filter(|task| task.id == id)
         .ok_or("Form inspection not found")?;
-    let phase = if task.cancelled.load(Ordering::Acquire) {
+    let closing = matches!(
+        *task
+            .delivery
+            .state
+            .lock()
+            .map_err(|_| "Form inspection unavailable")?,
+        DeliveryState::Closing
+    );
+    let phase = if task.cancelled.load(Ordering::Acquire) || closing {
         "stopping"
     } else {
         match task.phase.load(Ordering::Acquire) {
@@ -949,15 +1086,18 @@ pub fn progress(id: &str) -> Result<serde_json::Value, String> {
 }
 
 pub fn cancel(id: &str) -> Result<serde_json::Value, String> {
+    if completed_failure(id)?.is_some() {
+        return Ok(serde_json::json!({"status":"finished"}));
+    }
     let tasks = TASK.lock().map_err(|_| "Form inspection unavailable")?;
     let task = tasks
         .as_ref()
         .filter(|task| task.id == id)
         .ok_or("Form inspection not found")?;
-    if task.failure.is_some() || task.worker.as_ref().is_some_and(JoinHandle::is_finished) {
+    if task.worker.as_ref().is_some_and(JoinHandle::is_finished) {
         return Ok(serde_json::json!({"status":"finished"}));
     }
-    task.cancelled.store(true, Ordering::Release);
+    task.request_stop();
     Ok(serde_json::json!({"status":"stopping"}))
 }
 
@@ -967,13 +1107,12 @@ pub fn shutdown() -> Result<(), String> {
         .map_err(|_| "Form inspection unavailable")?
         .take();
     if let Some(mut task) = task {
-        task.cancelled.store(true, Ordering::Release);
+        task.request_stop();
         if let Some(worker) = task.worker.take() {
             worker
                 .join()
                 .map_err(|_| "Form inspection stopped unexpectedly during shutdown")?;
         }
-        // Dropping the receiver also drains any uncollected browser session.
     }
     Ok(())
 }
@@ -984,57 +1123,46 @@ pub fn poll(id: &str) -> Result<Option<Finished>, String> {
         .as_mut()
         .filter(|task| task.id == id)
         .ok_or("Form inspection not found")?;
-    if let Some(worker) = task.worker.as_ref() {
-        if !worker.is_finished() {
-            return Ok(None);
+    if let Some(finished) = task.collect()? {
+        // The worker relinquished the browser, so joining only finishes the
+        // in-memory transfer. Cancellation and expiry close on the worker.
+        if task
+            .worker
+            .take()
+            .is_some_and(|worker| worker.join().is_err())
+        {
+            let error = "Form inspection stopped unexpectedly".to_owned();
+            *task
+                .delivery
+                .state
+                .lock()
+                .map_err(|_| "Form inspection unavailable")? = DeliveryState::Failed(error.clone());
+            return Ok(Some(task.failure(error)));
         }
+        *tasks = None;
+        return Ok(Some(*finished));
     }
-    if let Some(worker) = task.worker.take() {
-        if worker.join().is_err() {
-            task.failure = Some("Form inspection stopped unexpectedly".into());
-        }
-    }
-    if let Some(error) = &task.failure {
-        return Ok(Some(Finished {
-            job_id: task.job_id.clone(),
-            pending_revision: task.pending_revision,
-            url: task.url.clone(),
-            route_binding: task.route_binding.clone(),
-            profile_digest: task.profile_digest.clone(),
-            visible: task.visible,
-            experience_revisions: task.experience_revisions.clone(),
-            result: Err(error.clone()),
-        }));
-    }
-    match task.receiver.try_recv() {
-        Ok(mut result) => {
-            if task.cancelled.load(Ordering::Acquire) {
-                result.result = Err("Form inspection was stopped".into());
-                result.experience_revisions.clear();
-            }
-            if let Err(error) = &result.result {
-                task.failure = Some(error.clone());
-            } else {
-                *tasks = None;
-            }
-            Ok(Some(result))
-        }
-        Err(mpsc::TryRecvError::Empty) => Ok(None),
-        Err(mpsc::TryRecvError::Disconnected) => {
-            let failed = Finished {
-                job_id: task.job_id.clone(),
-                pending_revision: task.pending_revision,
-                url: task.url.clone(),
-                route_binding: task.route_binding.clone(),
-                profile_digest: task.profile_digest.clone(),
-                visible: task.visible,
-                experience_revisions: task.experience_revisions.clone(),
-                result: Err("Form inspection stopped unexpectedly".into()),
-            };
-            task.failure = Some("Form inspection stopped unexpectedly".into());
-            Ok(Some(failed))
-        }
-    }
+    Ok(task.settled_failure()?.map(|error| task.failure(error)))
+}
+
+pub struct InspectionFailure {
+    pub task_id: String,
+    pub job_id: JobIdentityId,
+    pub pending_revision: i64,
+    pub error: String,
+}
+
+pub fn pending_failure() -> Result<Option<InspectionFailure>, String> {
+    let mut tasks = TASK.lock().map_err(|_| "Form inspection unavailable")?;
+    let Some(task) = tasks.as_mut() else {
+        return Ok(None);
+    };
+    Ok(task.settled_failure()?.map(|error| InspectionFailure {
+        task_id: task.id.clone(),
+        job_id: task.job_id.clone(),
+        pending_revision: task.pending_revision,
+        error,
+    }))
 }
 
 pub fn completed_failure(id: &str) -> Result<Option<String>, String> {
@@ -1049,10 +1177,11 @@ pub fn completed_failure(id: &str) -> Result<Option<String>, String> {
 
 pub fn acknowledge_failure(id: &str, error: String) -> Result<(), String> {
     let mut tasks = TASK.lock().map_err(|_| "Form inspection unavailable")?;
-    if !tasks
-        .as_ref()
-        .is_some_and(|task| task.id == id && task.failure.is_some())
-    {
+    let task = tasks
+        .as_mut()
+        .filter(|task| task.id == id)
+        .ok_or("Form inspection failure not found")?;
+    if task.settled_failure()?.is_none() {
         return Err("Form inspection failure not found".into());
     }
     let mut completed = COMPLETED_FAILURE
@@ -2109,18 +2238,15 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
         let _guard = TEST_LOCK.lock().unwrap();
         let dir = tempfile::tempdir().unwrap();
         let mut ws = waypoint_workspace::Workspace::open(dir.path()).unwrap();
-        let (sender, receiver) = mpsc::channel();
         *TASK.lock().unwrap() = Some(Task {
             id: "fixture-pending".into(),
-            receiver,
+            delivery: Arc::new(Delivery::default()),
             job_id: JobIdentityId::new("fixture-job").unwrap(),
             pending_revision: 0,
             url: "https://example.invalid/job".into(),
             route_binding: None,
             profile_digest: Sha256Digest::of("fixture"),
             visible: false,
-            experience_revisions: vec![],
-            failure: None,
             cancelled: Arc::new(AtomicBool::new(false)),
             phase: Arc::new(AtomicU8::new(1)),
             worker: None,
@@ -2164,7 +2290,6 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
             .unwrap_err()
             .contains("Close the active form review"));
         *TASK.lock().unwrap() = None;
-        drop(sender);
         let (removed, _) = request(
             "/api/form-experiences/revoke",
             serde_json::json!({"confirmed":true,"id":value["id"],"revision":value["revision"]}),
@@ -2208,19 +2333,15 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
         let added = crate::manual_job::add(&mut source, &posting, 1).unwrap();
         let job_id = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
         let mut ws = waypoint_workspace::Workspace::in_memory().unwrap();
-        let (sender, receiver) = mpsc::channel();
-        drop(sender);
         *TASK.lock().unwrap() = Some(Task {
             id: "fixture-write-error".into(),
-            receiver,
+            delivery: Arc::new(Delivery::default()),
             job_id: job_id.clone(),
             pending_revision: 0,
             url: "https://example.org/temporary".into(),
             route_binding: None,
             profile_digest: Sha256Digest::of("fixture"),
             visible: false,
-            experience_revisions: vec![],
-            failure: None,
             cancelled: Arc::new(AtomicBool::new(false)),
             phase: Arc::new(AtomicU8::new(1)),
             worker: None,
@@ -2287,19 +2408,15 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
         .unwrap();
         let job_id = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
         let pending_revision = begin_pending(&ws, &job_id, "fictional-task", 2).unwrap();
-        let (sender, receiver) = mpsc::channel();
-        drop(sender);
         *TASK.lock().unwrap() = Some(Task {
             id: "fictional-task".into(),
-            receiver,
+            delivery: Arc::new(Delivery::default()),
             job_id: job_id.clone(),
             pending_revision,
             url: "https://example.org/job".into(),
             route_binding: None,
             profile_digest: Sha256Digest::of("fictional-profile"),
             visible: false,
-            experience_revisions: vec![],
-            failure: None,
             cancelled: Arc::new(AtomicBool::new(false)),
             phase: Arc::new(AtomicU8::new(1)),
             worker: None,
@@ -2380,6 +2497,186 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
                     .is_some_and(|reason| reason.contains("stopped unexpectedly"))));
         }
         assert!(!busy());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "explicit private saved-page fixture and isolated browser; no model or external traffic"]
+    fn inspection_handoff_expires_and_records_manual_review() {
+        use std::path::PathBuf;
+
+        #[derive(serde::Deserialize)]
+        struct Fixture {
+            python: PathBuf,
+            config: waypoint_browser::rehearsal::RehearsalConfig,
+            url: String,
+        }
+        struct Drain;
+        impl Drop for Drain {
+            fn drop(&mut self) {
+                let _ = shutdown();
+            }
+        }
+
+        let _guard = TEST_LOCK.lock().unwrap();
+        let _drain = Drain;
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target")
+            .canonicalize()
+            .unwrap();
+        let path = PathBuf::from(
+            std::env::var_os("WAYPOINT_INSPECTION_HANDOFF_FIXTURE").expect("private fixture"),
+        )
+        .canonicalize()
+        .unwrap();
+        assert!(path.starts_with(&root));
+        assert!(path.metadata().unwrap().len() <= 128 * 1024);
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(
+            waypoint_domain::sha256_hex(&bytes),
+            std::env::var("WAYPOINT_INSPECTION_HANDOFF_FIXTURE_SHA256").unwrap()
+        );
+        let fixture: Fixture = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(fixture.config.schema, 2);
+        assert!(fixture.config.replay_manifest.is_some() && fixture.config.attachments.is_none());
+        assert!(fixture
+            .config
+            .content_root
+            .canonicalize()
+            .unwrap()
+            .starts_with(&root));
+        let workspace = tempfile::tempdir_in(path.parent().unwrap()).unwrap();
+        let mut ws = waypoint_workspace::Workspace::open(workspace.path()).unwrap();
+        let mut observations = Vec::new();
+
+        for case in ["collected", "stopped", "expired"] {
+            let url = format!("https://fictional-handoff.invalid/{case}");
+            let job = crate::manual_job::add(
+                &mut ws,
+                &serde_json::json!({
+                    "url":url, "title":format!("Archive assistant {case}"),
+                    "employer":"Fictional records office", "description":"Fictional position."
+                }),
+                1,
+            )
+            .unwrap();
+            let job_id = JobIdentityId::new(job["id"].as_str().unwrap()).unwrap();
+            let task_id = format!("fictional-inspection-{case}");
+            let pending_revision = begin_pending(&ws, &job_id, &task_id, 2).unwrap();
+            let (mut driver, ready) = waypoint_browser::CdpDriver::launch_rehearsal(
+                &fixture.python,
+                fixture.config.clone(),
+            )
+            .unwrap();
+            assert!(
+                ready.appcontainer && ready.capabilities == 0 && ready.entry_url == fixture.url
+            );
+            let form = driver.open(&fixture.url).unwrap();
+            let replay = driver.rehearsal_replay_report().unwrap();
+            assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+            assert_eq!(replay["blocked"], 0);
+            let identity = processkit::process_info(ready.pid).unwrap().unwrap();
+            let start = identity.start_time();
+            assert!(start.is_some());
+            assert!(processkit::process_is_alive(ready.pid, start).unwrap());
+            let preview =
+                form_preview::suggest_without_model(form, &serde_json::json!({}), "Fixture")
+                    .unwrap();
+            let delivery = Arc::new(Delivery::default());
+            let cancelled = Arc::new(AtomicBool::new(false));
+            let profile_digest = Sha256Digest::of("fixture-profile");
+            let worker = {
+                let delivery = delivery.clone();
+                let cancelled = cancelled.clone();
+                let result = Finished {
+                    job_id: job_id.clone(),
+                    pending_revision,
+                    url: url.clone(),
+                    route_binding: None,
+                    profile_digest: profile_digest.clone(),
+                    visible: false,
+                    experience_revisions: vec![],
+                    result: Ok((driver, preview)),
+                };
+                std::thread::spawn(move || {
+                    delivery.finish(result, &cancelled, Duration::from_secs(2));
+                })
+            };
+            *TASK.lock().unwrap() = Some(Task {
+                id: task_id.clone(),
+                delivery: delivery.clone(),
+                job_id: job_id.clone(),
+                pending_revision,
+                url,
+                route_binding: None,
+                profile_digest,
+                visible: false,
+                cancelled,
+                phase: Arc::new(AtomicU8::new(3)),
+                worker: Some(worker),
+            });
+            let deadline = Instant::now() + Duration::from_secs(1);
+            while !matches!(*delivery.state.lock().unwrap(), DeliveryState::Ready(..)) {
+                assert!(
+                    Instant::now() < deadline,
+                    "Inspection never reached handoff"
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+
+            if case == "collected" {
+                let (mut browser, _) = poll(&task_id).unwrap().unwrap().result.unwrap();
+                assert!(processkit::process_is_alive(ready.pid, start).unwrap());
+                assert_eq!(browser.current_url().unwrap(), fixture.url);
+                browser.execute(&BrowserCommand::Close).unwrap();
+                assert!(finish_pending(&ws, &job_id, &task_id, pending_revision).unwrap());
+            } else {
+                assert!(pending_failure().unwrap().is_none());
+                if case == "stopped" {
+                    assert_eq!(cancel(&task_id).unwrap()["status"], "stopping");
+                }
+                let deadline = Instant::now() + Duration::from_secs(15);
+                while pending_failure().unwrap().is_none() {
+                    assert!(Instant::now() < deadline, "Inspection cleanup timed out");
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                assert!(!processkit::process_is_alive(ready.pid, start).unwrap());
+                crate::collect_pending_inspection_failure(&ws).unwrap();
+                let expected = if case == "stopped" {
+                    "was stopped"
+                } else {
+                    "expired"
+                };
+                let late = completed_failure(&task_id).unwrap().unwrap();
+                assert!(late.contains(expected), "{late}");
+                assert!(!late.contains("cleanup was not confirmed"), "{late}");
+                assert_eq!(cancel(&task_id).unwrap()["status"], "finished");
+                let reasons = ws.manual_review_reasons(&job_id).unwrap();
+                assert!(reasons.iter().any(|entry| entry.reason.contains(expected)));
+                assert!(!reasons
+                    .iter()
+                    .any(|entry| entry.reason == pending_reason(&task_id)));
+                let records = std::fs::read_dir(workspace.path().join("application-records"))
+                    .unwrap()
+                    .count();
+                assert_eq!(records, if case == "stopped" { 1 } else { 2 });
+            }
+            assert!(!busy());
+            assert!(!processkit::process_is_alive(ready.pid, start).unwrap());
+            assert!(!ready.content_root.exists());
+            observations.push(serde_json::json!({
+                "case":case, "browser_pid":ready.pid, "creation_token":start,
+                "browser_exited":true, "profile_removed":true,
+                "external_delivery":replay["external_delivery"],
+            }));
+        }
+        let output = path.with_file_name("inspection-handoff.private.json");
+        let file = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(output)
+            .unwrap();
+        serde_json::to_writer_pretty(file, &observations).unwrap();
     }
 
     #[test]
