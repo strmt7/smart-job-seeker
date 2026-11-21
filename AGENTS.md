@@ -132,6 +132,9 @@ repo up cold. Read this first, then `README.md`, then the references below.
 
 ## Development process and host ownership
 
+- Recheck the conversation if the timing or authority of a host action is
+  unclear. Shutdown, restart, sleep, hibernation and sign-out require a fresh
+  explicit instruction for that action. Resuming a goal authorizes repository work.
 - Track every process tree, browser/profile, temporary server, worker, model load,
   timer and background task started for development. Record PID, creation time,
   executable and parent/containment identity before treating a resource as owned.

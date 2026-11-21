@@ -135,6 +135,7 @@
         "docs/g1/FROZEN_FORM_PANEL_2026-11-20.md",
         "docs/g1/QWEN_32K_AND_FORM_SCHEMA_2026-11-20.md",
         "docs/g1/EMBEDDED_RESIDENCY_REVIEW_2026-11-20.md",
+        "docs/g1/CONTACT_AND_CREDENTIAL_HELD_OUT_2026-11-21.md",
         "docs/g1/QWEN_64K_CONTEXT_2026-11-21.md"
       ],
       "execution_batch": "B",
@@ -144,7 +145,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Score the remaining frozen conditional case at maximum effort. The embedded case now verifies all five entries and terminal review on the 65,536-token profile. Keep the initial blank-widget refusal and the incomplete 32,768-token run. Introduce a new held-out slice and compare complete journeys at fixed runtime, cache precision and deadlines before attributing changes to context.",
+      "next_action": "Bind a broader held-out slice to permitted public employer layouts using read-only capture and independently authored offline fixtures. The 65,536-token candidate qualified the embedded and conditional journeys, German email confirmation and the two-step credential handoff. Track application reachability, archive fidelity and offline completion separately. Compare context and cache profiles under matched runtimes and deadlines before attributing effects to context.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -171,7 +172,8 @@
         "2026-11-20: the frozen manual-after-contact case now records the account page as a distinct blocked step after an archived document transition. Native replay preserved one reread contact value and left both account inputs empty. Independent scoring requires the receipt across documents and preserved five earlier grades. Actual local-model qualification remains open.",
         "2026-11-20: matched native nested replay now records the editable child documents and the actual review document. The independent grader also checks the archived receipt to the terminal view. Five prior grades are unchanged. Froze a separate same-origin embedded family with six controls, five known answers and one withheld reference before model use. Native read-only initial and direct later views agree with the oracle within their observed scope. No complete-journey or held-out model score yet.",
         "2026-11-20: froze an independently authored inline conditional employment history with two initial fields, five after entry, four known answers and one ineligible month. The grader checks the declared source and destination inventories, refreshed schema digest and verified triggering entry. Scope-level grades on five existing reports were preserved. Native checks and held-out model qualification have separate evidence.",
-        "2026-11-20: froze a separate-item-page workflow with two editable sections, an intermediate empty list and four expected answers. The matched native replay preserved both item groups through all three archived transitions and refused the destructive control. Qwen at xhigh verified 2 of 4 answers, visually selected the correct add action, and reached the second item. It misclassified the second role as current employment and the app withheld both fields. The unavailable-role recheck now has a focused regression; a new actual model score remains open."
+        "2026-11-20: froze a separate-item-page workflow with two editable sections, an intermediate empty list and four expected answers. The matched native replay preserved both item groups through all three archived transitions and refused the destructive control. Qwen at xhigh verified 2 of 4 answers, visually selected the correct add action, and reached the second item. It misclassified the second role as current employment and the app withheld both fields. The unavailable-role recheck now has a focused regression; a new actual model score remains open.",
+        "2026-11-21: the unchanged conditional employment case verified all four answers, the dynamic expansion and terminal review. The two additional held-out families scored both planned journeys, including one final review and one late manual handoff. All three answerable values verified and both unsupported controls stayed blank. The same private Qwen profile used 65,536 tokens and maximum advertised effort across all three runs."
       ],
       "start_requirements": [
         "Existing versioned input-binding/evaluation protocol is implemented; reviewed in tools/form_corpus.py and docs/FORM_EVALUATION.md."
