@@ -6,7 +6,15 @@
   "plan": "docs/STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md",
   "assessment": "docs/RELEASE_READINESS_REVIEW_2026-11-20.md",
   "form_intelligence_plan": "docs/FORM_INTELLIGENCE_RELEASE_PLAN.md",
-  "next_task": "R02",
+  "next_task": "R01",
+  "architecture_review": {
+    "baseline_source": "bc9609025153ca41999b9c8eaad47e1e4b82c68d",
+    "line_review_status": "in_progress",
+    "current_map": "docs/architecture/CURRENT_ARCHITECTURE_2026-11-21.md",
+    "source_audit": "docs/architecture/SOURCE_AUDIT_2026-11-21.md",
+    "target": "docs/architecture/TARGET_ARCHITECTURE_2026-11-21.md",
+    "implementation": "docs/architecture/IMPLEMENTATION_2026-11-21.md"
+  },
   "boundaries": [
     "main only",
     "headless development only",
@@ -28,6 +36,9 @@
         "apps/web_app/src/inventory_read.rs",
         "apps/web_app/src/fit_task.rs",
         "apps/web_app/src/main.rs",
+        "apps/web_app/src/job_capture.rs",
+        "apps/web_app/src/recorded_preview.rs",
+        "apps/web_app/src/attempt_record.rs",
         "crates/waypoint_inference/src/ollama.rs",
         "apps/web_app/web/app.js",
         "apps/web_app/src/form_task.rs"
@@ -60,7 +71,7 @@
         "docs/g1/FORM_INSPECTION_HANDOFF_EXPIRY_2026-11-21.md",
         "docs/g1/WINDOWS_BROWSER_SHUTDOWN_2026-11-21.md"
       ],
-      "next_action": "Keep the pinned Qwen weights and the 65,536-token private Q8 preset verified in the long-input probe, document check and embedded journey. Compare repeat journeys on the same runtime, cache precision and deadline. Measure busy-host admission, cancellation and startup with the packaged runtime before testing a larger preset. Use the reported resident context for externally managed models.",
+      "next_action": "Continue the source audit through the active saved-rehearsal start, status, cancel, worker and attempt paths. Freeze recovery and cancellation baselines, then implement one durable run with input binding, an owned worker lease and a verified evidence commit at those existing entry points. Preserve the qualified 65,536-token Q8 Qwen profile and supported external-runtime behavior until a matched comparison qualifies a change.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -1131,8 +1142,9 @@
   },
   "reviewed_source_scope": "Local implementation revision at the current assessment. Native reports bind separate effective source, fixture, model and runtime digests. Hosted results cover the recorded remote revision.",
   "immediate_sequence": [
-    "R02: freeze independent complete-journey development and held-out truth by layout ancestry",
-    "R01/R05: measure control responsiveness, cleanup and the remaining owned receiver contexts",
+    "R01/R05/R13: continue the source audit and establish the saved-rehearsal run, authority and teardown contract",
+    "R02: independently freeze embedded and clipped grouped-control cases, including manual outcomes",
+    "R01/R03/R10: migrate the saved-rehearsal start, status and stop paths and verify interrupted evidence recovery",
     "R04/R03: compare abstaining assignment and qualify a previously unseen workflow miss",
     "R06-R08/R10: connect select-job, final-PDF, form review and attempt archive through actual product entry points",
     "R11-R14: qualify a clean Windows candidate, interface consistency and exact-source hosted gates"

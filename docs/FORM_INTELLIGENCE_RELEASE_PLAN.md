@@ -6,6 +6,13 @@ This plan specifies the form, model and skill qualification work in R01–R05
 and R09. The full execution plan covers the product dependencies and acceptance
 in R06–R08 and R10–R14. Record completion in the existing active queue.
 
+The [architecture migration](architecture/IMPLEMENTATION_2026-11-21.md)
+places the production evaluator behind the saved-rehearsal run contract and
+the explicit isolated execution mode. Keep case and grading identity fixed
+while that contract changes. Extend the embedded and clipped caption panel
+independently. Record recovery, manual and verified review as distinct
+terminal outcomes. [Current grouped-control evidence](g1/ARIA_GROUP_CAPTION_EVIDENCE_2026-11-21.md)
+
 ## 1. Establish the benchmark before tuning
 
 **Owners in code** · `tools/form_corpus.py`, `tools/qualify_private_rehearsal.py`,

@@ -102,6 +102,10 @@ repo up cold. Read this first, then `README.md`, then the references below.
 - Use the [release readiness review](docs/RELEASE_READINESS_REVIEW_2026-11-20.md),
   [stable release execution plan](docs/STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md) and
   `docs/ACTIVE_DEVELOPMENT_PLAN.json` as current development entry points.
+  The [current architecture](docs/architecture/CURRENT_ARCHITECTURE_2026-11-21.md),
+  [source audit](docs/architecture/SOURCE_AUDIT_2026-11-21.md) and
+  [architecture implementation plan](docs/architecture/IMPLEMENTATION_2026-11-21.md)
+  describe the current runtime and the revised migration and review order.
   Preserve dated evidence separately instead of repeatedly prepending historical
   checkpoints to every status document. Keep R01–R14 identities stable.
 - Prefer substantial local development batches and reviewable local commits.
@@ -241,8 +245,10 @@ Run every `*-ui.test.js` after changing `app.js` startup or adding a script glob
 - `crates/` — backend components (see README table). `apps/web_app` is the
   local web interface and Windows tray entrypoint. The older native GUI packages
   were retired; do not restore them as a second product interface.
-  - `waypoint_net` — the ONLY HTTP client: HTTPS-only for public hosts, OS-native TLS
-    (schannel), resolves-then-validates every address (DNS-rebinding guard), size-capped.
+  - `waypoint_net` — the gateway for general public fetches. It uses HTTPS and
+    OS-native TLS for public hosts, validates resolved addresses, and caps sizes.
+    Keep literal-loopback inference, fixed-purpose package and Gmail clients,
+    and browser transport under their own scoped authority and lifecycle rules.
   - `waypoint_workspace` — the end-to-end pipeline (permission gate → bounded fetch →
     parse → identity/dedup → store → ranked search) plus `work.rs`: facts → prepared
     packet → one-use approval → DOCX export, with correction propagation. Degradation

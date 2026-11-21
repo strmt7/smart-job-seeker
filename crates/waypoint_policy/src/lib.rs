@@ -5,6 +5,7 @@
 //! operation for the candidate route.
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 /// Classify a public host without granting any operation. Callers still apply
 /// URL privacy, network and registry checks. DNS case and terminal dots cannot
@@ -128,9 +129,17 @@ pub struct PermissionRegistry {
 
 impl PermissionRegistry {
     pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
-        Ok(Self {
-            entries: serde_json::from_str(json)?,
-        })
+        let entries: Vec<SourcePermission> = serde_json::from_str(json)?;
+        let mut sources = HashSet::with_capacity(entries.len());
+        if entries
+            .iter()
+            .any(|entry| !sources.insert(entry.source.as_str()))
+        {
+            return Err(serde::de::Error::custom(
+                "source permission identifiers must be unique",
+            ));
+        }
+        Ok(Self { entries })
     }
 
     pub fn lookup(&self, source: &str) -> Option<&SourcePermission> {
@@ -222,6 +231,19 @@ mod tests {
         let r = registry();
         assert!(r.lookup("greenhouse").is_some());
         assert!(r.lookup("linkedin").is_some());
+    }
+
+    #[test]
+    fn conflicting_duplicate_permissions_are_refused_in_either_order() {
+        let registry = registry();
+        let public = registry.lookup("greenhouse").unwrap().clone();
+        let mut restricted = public.clone();
+        restricted.read = Capability::Forbidden;
+        for entries in [[public.clone(), restricted.clone()], [restricted, public]] {
+            let json = serde_json::to_string(&entries).unwrap();
+            let error = PermissionRegistry::from_json(&json).unwrap_err();
+            assert!(error.to_string().contains("identifiers must be unique"));
+        }
     }
 
     #[test]

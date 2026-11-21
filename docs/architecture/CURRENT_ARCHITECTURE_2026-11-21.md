@@ -1,0 +1,414 @@
+# Current Smart Jobseeker architecture
+
+This map describes local `main` at `bc9609025153ca41999b9c8eaad47e1e4b82c68d`.
+Arrows represent observed code paths. Qualification scope and the remaining
+source review are recorded separately. [Source and assumptions audit](SOURCE_AUDIT_2026-11-21.md)
+
+## System context
+
+```mermaid
+flowchart TB
+    User[Applicant]
+    subgraph Host[Windows user session]
+        Tray[Smart Jobseeker tray]
+        UI[Workspace in default browser]
+        App[waypoint_web local control process]
+        Store[(Encrypted workspace)]
+        Records[(Application evidence folders)]
+        Workers[Owned browser and document workers]
+        Model[Local Ollama runtime]
+        Tray -->|Open workspace or exit| App
+        UI -->|Authenticated loopback API| App
+        App --> Store
+        App --> Records
+        App -->|Scoped inputs and work requests| Workers
+        App -->|Literal loopback inference| Model
+        Workers -->|Private rehearsal inference| Model
+    end
+    Public[Public employers ATS boards and web search]
+    Mail[Gmail account endpoints]
+    Packages[Pinned runtime distribution sources]
+    User --> Tray
+    User --> UI
+    App -->|Public reads through policy and fetcher| Public
+    Workers -->|Public capture lane only| Public
+    App -->|Account setup inbox and fixed self-test| Mail
+    App -->|Approved runtime setup| Packages
+```
+
+The executable owns the loopback workspace and can open the default browser.
+The Windows tray reopens the workspace or signals exit. The product's
+automatic form workflow acts on saved copies. The app exposes separately
+reviewed fill and attach routes, and a website's scripts can have side
+effects during those interactions. Keep real application forms outside
+development action tests. The Gmail application path creates a local packet
+and can rehearse SMTP with a simulated transport. The real connectivity test
+requires an explicit gesture and sends a fixed message to the connected
+account itself. [Entrypoint and routes](../../apps/web_app/src/main.rs) · [Tray](../../apps/web_app/src/tray.rs) · [Self-test](../../apps/web_app/src/gmail_self_test.rs)
+
+## Processes and ownership
+
+```mermaid
+flowchart TB
+    subgraph App[Smart Jobseeker executable]
+        Main[Main thread startup tray shutdown]
+        Owner[Workspace owner thread]
+        Mio[Mio poll and bounded HTTP transport]
+        Router[serve_request dispatcher]
+        Poll[Background collection and idle maintenance]
+        Pending[Deferred model inventory waiters]
+        Slots[Per-feature task slots]
+        Index[Duplicate index background connection]
+        Main -->|Spawn and join| Owner
+        Owner --> Mio
+        Owner --> Router
+        Owner --> Poll
+        Owner --> Pending
+        Owner -.->|Dedicated restricted connection| Index
+        Router --> Slots
+        Poll --> Slots
+    end
+    DB[(Workspace database)]
+    subgraph Owned[Owned child workloads]
+        Capture[Same executable page-copy worker]
+        Browser[Headless Chromium controlled by CDP]
+        Isolated[AppContainer replay with private pipes]
+        Documents[Private Python and Office workers]
+        PrivateModel[Managed Ollama control and runner]
+        Capture --> Browser
+        Capture --> Isolated
+    end
+    Existing[Existing local Ollama service]
+    Slots --> Capture
+    Slots --> Documents
+    Slots --> PrivateModel
+    Owner --> DB
+    Index --> DB
+    Slots -->|Check and borrow| Existing
+    Isolated -->|Typed results and archived evidence| Capture
+    Capture -->|Result file and bounded receipt| Slots
+```
+
+The workspace binds `127.0.0.1` on an ephemeral port and creates a random
+32-byte capability. The startup URL exposes that token in a fragment. The
+client sends `X-Workspace-Token` and the server checks the exact Host and any
+nonempty Origin for protected requests. Static GET assets use a separate
+allowlist. The transport allocates bounded connection, request, response and
+I/O budgets. One owner thread invokes handlers and collects task results.
+Dedicated workers own some longer operations and restricted database
+connections. The owner has explicit shutdown calls for feature workers.
+[Startup and owner loop](../../apps/web_app/src/main.rs) · [HTTP transport](../../apps/web_app/src/http_server.rs) · [Deferred inventory](../../apps/web_app/src/inventory_read.rs)
+
+The source-copy worker is a subprocess of the same executable. Its framed
+request arrives on stdin, and stdout carries a bounded result receipt. The
+worker selects the public capture or recorded rehearsal path and the parent
+rechecks the result's identity. Private model and browser process ownership
+is explicit in those paths. Starting the shared-model workflow can borrow
+an existing service. App-owned runtime shutdown stops its own instance.
+These mechanisms have per-path tests. Whole-product shutdown and busy-host
+coverage remain release gates. [Worker](../../apps/web_app/src/job_capture.rs) · [Runtime start and stop](../../apps/web_app/src/runtime_start.rs) · [Private inference](../../apps/web_app/src/private_inference.rs)
+
+## Crate boundaries
+
+The graph highlights runtime layering. The table lists all direct internal
+runtime dependencies reported by Cargo metadata, including declared optional
+dependencies. Development dependencies have their own scope. [Workspace manifest](../../Cargo.toml)
+
+```mermaid
+flowchart TB
+    Web[waypoint_web]
+    Workspace[waypoint_workspace]
+    Browser[waypoint_browser]
+    Research[waypoint_research]
+    Store[waypoint_store]
+    Apps[waypoint_applications]
+    Materials[waypoint_materials]
+    Discovery[waypoint_connectors and waypoint_search]
+    Policy[waypoint_policy]
+    Net[waypoint_net]
+    Inference[waypoint_inference]
+    Seal[waypoint_seal]
+    Domain[waypoint_domain]
+    Lifecycle[waypoint_lifecycle]
+    Core[smart_job_core]
+    Web --> Workspace
+    Web --> Browser
+    Web --> Research
+    Web --> Inference
+    Workspace --> Store
+    Workspace --> Materials
+    Workspace --> Apps
+    Workspace --> Discovery
+    Workspace --> Net
+    Browser --> Apps
+    Browser --> Net
+    Browser --> Policy
+    Research --> Inference
+    Research --> Policy
+    Materials --> Inference
+    Net --> Discovery
+    Discovery --> Policy
+    Store --> Seal
+    Apps --> Domain
+    Materials --> Domain
+    Store --> Domain
+    Policy --> Domain
+    Lifecycle --> Domain
+```
+
+| Package | Direct internal runtime dependencies |
+| --- | --- |
+| `smart_job_core` | None declared |
+| `waypoint_domain` | None declared |
+| `waypoint_inference` | None declared |
+| `waypoint_seal` | None declared |
+| `waypoint_policy` | Domain |
+| `waypoint_search` | Domain |
+| `waypoint_store` | Domain, seal |
+| `waypoint_connectors` | Domain, policy, search |
+| `waypoint_net` | Connectors |
+| `waypoint_research` | Domain, inference, policy |
+| `waypoint_materials` | Domain, inference |
+| `waypoint_applications` | Connectors, domain |
+| `waypoint_browser` | Applications, domain, net, policy |
+| `waypoint_workspace` | Applications, connectors, domain, inference, materials, net, policy, seal, search, store |
+| `waypoint_lifecycle` | Domain |
+| `waypoint_web` | Applications, browser, connectors, domain, inference, net, policy, research, search, store, workspace |
+
+`smart_job_core` and `waypoint_lifecycle` have no incoming edge from the app's
+runtime dependency graph. Their workspace tests establish library behavior.
+Product integration needs evidence from an app command, its state, and UI.
+
+## A workspace request
+
+```mermaid
+sequenceDiagram
+    participant UI as Workspace browser
+    participant IO as Bounded HTTP transport
+    participant Owner as Workspace owner
+    participant Task as Feature worker
+    participant Store as Workspace and attempt records
+    UI->>IO: Load allowed assets from the loopback origin
+    UI->>IO: API request with workspace token
+    IO->>IO: Check Host frame size token and Origin
+    IO->>Owner: Complete authenticated request
+    alt Immediate handler
+        Owner->>Store: Read or update current workspace state
+        Owner-->>IO: Result independently bounded by transport
+    else Background operation
+        Owner->>Task: Start relevant worker with selected inputs
+        Owner-->>IO: Task identifier and current status
+        Task-->>Owner: Result through task-specific channel or file
+        Owner->>Store: Collect and persist where that path supports it
+        UI->>IO: Poll status or request cancellation
+        IO->>Owner: Locate the task and current authority
+        Owner-->>IO: Running completed stopped or failed
+    end
+    IO-->>UI: Same-origin response
+```
+
+The main dispatcher contains 216 distinct literal API path strings across
+6,901 physical lines in this source snapshot. Those strings include repeated
+references and aliases. The measurement locates a change boundary and does
+not count product capabilities. The UI assembles shared state through local
+JSON requests and follows separate task IDs. Several workers implement their
+own polling, cancellation, persistence and restart rules. The documented
+wide-search checkpoint recovers incomplete state after a restart. [Dispatcher](../../apps/web_app/src/main.rs#L2785) · [Web client](../../apps/web_app/web/app.js) · [Search batch](../../apps/web_app/src/web_search_batch.rs)
+
+## Data and custody
+
+```mermaid
+flowchart LR
+    Settings[Per-user control directory]
+    Profile[Workspace directory selector]
+    Secret[Windows DPAPI]
+    Key[workspace-key.dpapi]
+    Lock[Exclusive workspace lock]
+    subgraph Database[Default Windows SQLCipher database]
+        Jobs[Jobs observations aliases duplicates]
+        Facts[Candidate profile documents claims]
+        Records[Packets grants submission and mail journals]
+        Search[Ranked fit capture and search metadata]
+    end
+    Old[(Retained legacy plaintext database if migrated)]
+    Files[(Local application evidence folders)]
+    Settings --> Profile
+    Profile --> Lock
+    Secret -->|Protect per-workspace key| Key
+    Key -->|Open workspace database| Database
+    Old -->|Validated staged migration| Database
+    Jobs --> Records
+    Facts --> Records
+    Facts --> Search
+    Records -->|Bind selected artifacts and evidence| Files
+```
+
+The default workspace and control directories sit under the Windows user
+profile. The default Windows SQLCipher build checks the workspace lock, opens
+the key through DPAPI and refuses an existing encrypted database with a
+missing key. The plaintext migration validates a staged encrypted database
+before it selects the new path. It retains the original file. Some sensitive
+rows also have an authenticated, versioned sealing envelope. The attempt
+folders include user-readable files and therefore have a different custody
+requirement from the database. [Workspace selection](../../apps/web_app/src/storage_settings.rs) · [Encrypted open and migration](../../crates/waypoint_workspace/src/encrypted.rs) · [Migrations](../../crates/waypoint_store/src/lib.rs) · [Sealing](../../crates/waypoint_seal/src/lib.rs) · [Attempt records](../../apps/web_app/src/attempt_record.rs)
+
+## Finding and ranking jobs
+
+```mermaid
+flowchart TB
+    Intent[User search and constraints]
+    Planner[Local query planning]
+    Boards[Public ATS board connectors]
+    Web[Configured wider-web provider]
+    Fetch[Policy bounded fetching and verification]
+    Normalize[Posting and route observations]
+    Store[(Jobs aliases and duplicate candidates)]
+    Rank[Constraints and deterministic ranking]
+    Fit[Separate local-model fit assessment]
+    List[Ranked job list and source status]
+    Intent --> Planner
+    Intent --> Boards
+    Planner --> Web
+    Boards --> Fetch
+    Web --> Fetch
+    Fetch --> Normalize
+    Normalize --> Store
+    Store --> Rank
+    Rank --> List
+    Store --> Fit
+    Fit --> List
+```
+
+Board discovery and wider-web search are separate observed paths. The wider
+path accepts an explicit provider, retains pauses and failures, and supports
+recoverable batch progress. A job observation can be fresh or stale and its
+actual application route can still need verification. Hard constraints
+preserve `Unknown`. The duplicate index and possible-duplicate holds affect
+job selection independently of fit. The model-based fit task supplements
+ranking with scoped evidence. Product-wide calibration and duplicate recall
+remain open. [Search planning](../../apps/web_app/src/search_planner.rs) · [Web search](../../apps/web_app/src/web_search.rs) · [Workspace discovery](../../crates/waypoint_workspace/src/lib.rs) · [Search predicates](../../crates/waypoint_search/src/lib.rs) · [Fit task](../../apps/web_app/src/fit_task.rs)
+
+## Documents and candidate material
+
+```mermaid
+flowchart TB
+    Input[Profile instructions and uploaded documents]
+    Extract[Local DOCX PDF or text extraction]
+    Facts[Reviewed candidate claims and career history]
+    Job[Selected job and retained source]
+    Draft[Template or document draft and edits]
+    Convert[Local PDF conversion or PDF edit]
+    Read[PDF extraction ATS and visual checks]
+    Evidence[Versioned artifacts and review state]
+    Select[Explicit candidate snapshot and selected PDFs]
+    Input --> Extract
+    Input --> Facts
+    Extract --> Facts
+    Facts --> Draft
+    Job --> Draft
+    Draft --> Convert
+    Convert --> Read
+    Read --> Evidence
+    Evidence --> Select
+    Facts --> Select
+```
+
+These components are available through several preparation routes. DOCX and
+PDF editing, conversion and visual inspection have separate evidence and
+failure states. The automatic rehearsal admits selected, checked artifacts
+and a candidate snapshot with scoped reviewed facts. Changes to supporting
+information invalidate applicable drafts and approvals. Representative
+source-to-PDF-to-application testing is still needed across templates,
+languages, scanned inputs and cover letters. [Extraction](../../apps/web_app/src/document_extract.rs) · [Conversion](../../apps/web_app/src/document_convert.rs) · [Visual review](../../apps/web_app/src/document_visual.rs) · [Candidate snapshot](../../apps/web_app/src/rehearsal_candidate.rs) · [Correction propagation](../../crates/waypoint_materials/src/propagation.rs)
+
+## Archived application workflow
+
+```mermaid
+sequenceDiagram
+    participant UI as Workspace user
+    participant Capture as Public source capture
+    participant Archive as Saved resources and receipts
+    participant Runner as Isolated replay browser
+    participant Planner as Local planning
+    participant Vision as Blind visual inspection
+    participant Review as Attempt evidence and final review
+    UI->>Capture: Select a job and save a public page copy
+    Capture->>Capture: Check source permission URL and observations
+    Capture->>Archive: Save observed resources and request identities
+    UI->>Runner: Rehearse with selected saved inputs
+    Archive->>Runner: Serve the recorded origin and document resources
+    Runner->>Planner: Native controls current scope and selected facts
+    Planner-->>Runner: Typed suggestion or need for review
+    Runner->>Vision: Inspect target image without expected answer
+    Vision-->>Runner: Observed label scope and widget
+    Runner->>Runner: Recheck identity apply locally and reread values
+    Runner->>Vision: Transcribe visible value for independent comparison
+    Runner->>Review: Retain field and image evidence
+    alt Recorded transition is proved
+        Runner->>Archive: Match archived response and native document commit
+        Runner->>Planner: Inspect the next document or section
+    else Missing state or unsupported control
+        Runner->>Review: Stop with specific manual review status
+    end
+    Runner->>Review: Compare declared final rows with verified entries
+```
+
+The supported archived route checks matching resource hashes, native document
+identity and visual evidence. Conditional replacements require a new schema.
+The actor can reuse verified career context at a proved transition. The final
+review independently compares the displayed terminal and stored entries. The
+scope includes fictional qualifications for multiple layouts and real public
+capture observations. It leaves arbitrary employer-side behavior and live
+completion unqualified. [Recorded supervisor](../../apps/web_app/src/recorded_preview.rs) · [Native form binding](../../crates/waypoint_browser/src/captured_frame.rs) · [Delivery-free capture scope](../SOURCE_COPY_WORKFLOW.md) · [Latest grouped layout qualification](../g1/ARIA_GROUP_CAPTION_EVIDENCE_2026-11-21.md)
+
+## Approval and delivery states in the library
+
+```mermaid
+stateDiagram-v2
+    [*] --> Discovered
+    Discovered --> Shortlisted
+    Shortlisted --> Prepared
+    Prepared --> Approved: explicit bound approval
+    Approved --> Prepared: expire or cancel
+    Approved --> Submitting: consume approval and journal
+    Submitting --> Confirmed: independently matched receipt
+    Submitting --> Uncertain: ambiguous or interrupted handoff
+    Uncertain --> Confirmed: reconciliation evidence
+    Uncertain --> Approved: deliberate reviewed recovery
+```
+
+The state machine and submission library express the eventual delivery
+contract. The product rehearsal stops at local review. The web routes also
+expose unsent email preparation, approval records and local rehearsal.
+Reviewed prefill and attachment are separate routes with existing checks,
+including observation of requests after interaction. These checks leave a
+gap for scripts that cause effects before observation. Application delivery
+requires its own explicitly qualified authority and transport. [Domain state](../../crates/waypoint_domain/src/lib.rs) · [Submission journal](../../crates/waypoint_workspace/src/submit.rs) · [Recovery](../../crates/waypoint_applications/src/recovery.rs) · [Reviewed routes](../../apps/web_app/src/main.rs)
+
+## Build and installation
+
+```mermaid
+flowchart TB
+    Source[Pinned source and Cargo lock]
+    Build[Windows Rust and MSVC build helper]
+    TLS[Verified private OpenSSL development package]
+    Tests[Local tests and hosted validation]
+    Package[Windows package manifest and ZIP]
+    Install[Per-user install script]
+    Runtime[Verified private runtime setup]
+    App[Tray and local web workspace]
+    Source --> Build
+    TLS --> Build
+    Build --> Tests
+    Build --> Package
+    Package --> Install
+    Install --> App
+    App --> Runtime
+    Runtime -->|Browser PDF Office and model tools| App
+```
+
+The build helper provisions or accepts a verified developer SDK and copies
+owned runtime files beside the executable. The packaged installer and runtime
+setup handle different artifacts. Local validation depends on the exact
+runtime and required tool state. Clean-host installation, import verification,
+upgrade and recovery still need release evidence. [Build helper](../../apps/web_app/scripts/build-windows.ps1) · [Package builder](../../apps/web_app/scripts/package-windows.py) · [Installer](../../apps/web_app/scripts/install-package.ps1) · [Runtime setup](../RUNTIME_SETUP.md)
