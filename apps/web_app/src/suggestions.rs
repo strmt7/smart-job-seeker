@@ -1503,11 +1503,16 @@ fn resolve_choice_options(
             resolved.push(mapping);
             continue;
         }
-        if matches.len() > 1
-            || options.is_empty()
-            || options.len() > 100
-            || options.iter().any(|option| option.len() > 200)
-        {
+        if matches.len() > 1 || options.is_empty() {
+            continue;
+        }
+        // Account for quotes, separators and raw text before copying the catalog.
+        // The encoded item check below also accounts for JSON escapes and metadata.
+        let minimum_bytes = options.iter().try_fold(1, |used, option| {
+            let bytes = used + option.len() + 3;
+            (option.len() <= MAX_CONTEXT_OPTION_BYTES && bytes <= BATCH_BYTES).then_some(bytes)
+        });
+        if minimum_bytes.is_none() {
             continue;
         }
         let index = schema
@@ -5840,8 +5845,8 @@ mod tests {
             }
         }
         let mut schema = form();
-        let mut options: Vec<String> = (0..30)
-            .map(|index| format!("{index}-{}", "x".repeat(105)))
+        let mut options: Vec<String> = (0..150)
+            .map(|index| format!("{index}-{}", "x".repeat(20)))
             .collect();
         options.push("Deutschland".into());
         schema.fields = (0..3)
@@ -5876,6 +5881,26 @@ mod tests {
         assert!(resolved
             .iter()
             .all(|mapping| mapping.value == PacketValue::Text("Deutschland".into())));
+
+        let escaped_options: Vec<String> = (0..35)
+            .map(|index| format!("{index}-{}", "\\".repeat(105)))
+            .collect();
+        schema.fields.truncate(1);
+        schema.fields[0].field_type = FormFieldType::Select {
+            options: escaped_options,
+        };
+        let mut model = BoundedModel { calls: 0 };
+        let resolved = resolve_choice_options(
+            &mut model,
+            &schema,
+            vec![ProposedMapping {
+                field_selector: "#country-0".into(),
+                value: PacketValue::Text("Germany".into()),
+            }],
+        )
+        .unwrap();
+        assert!(resolved.is_empty());
+        assert_eq!(model.calls, 0);
     }
     #[test]
     fn duplicate_model_choice_is_left_for_review() {

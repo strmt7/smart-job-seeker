@@ -138,7 +138,8 @@
         "docs/g1/CONTACT_AND_CREDENTIAL_HELD_OUT_2026-11-21.md",
         "docs/g1/QWEN_64K_CONTEXT_2026-11-21.md",
         "docs/g1/EMPLOYER_LAYOUT_CAPTURE_2026-11-21.md",
-        "docs/g1/VISIBLE_SELECT_CAPTIONS_2026-11-21.md"
+        "docs/g1/VISIBLE_SELECT_CAPTIONS_2026-11-21.md",
+        "docs/g1/SCOPED_CHOICE_CATALOGS_2026-11-21.md"
       ],
       "execution_batch": "B",
       "steps": [
@@ -147,7 +148,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Extend the frozen journeys to untouched dropdown and custom-control layouts with repeated captions, unfamiliar option labels and unsupported preferences. Keep the diagnosed residence case as development evidence. Track application reachability, archive fidelity and offline completion separately. Compare context and cache profiles under matched runtimes and deadlines before attributing effects to context.",
+      "next_action": "Freeze untouched journeys where dependent choices change after an earlier answer, including repeated labels in embedded sections and optional preferences beside verified facts. Keep the diagnosed residence and long-catalog cases as development evidence. Track application reachability, archive fidelity and offline completion separately. Match runtime and deadlines when comparing context or cache profiles.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -366,7 +367,8 @@
         "docs/g1/FORM_PERCEPTION_AND_SKILLS_2026-11-20.md",
         "docs/g1/FROZEN_FORM_PANEL_2026-11-20.md",
         "docs/g1/EMBEDDED_RESIDENCY_REVIEW_2026-11-20.md",
-        "docs/g1/VISIBLE_SELECT_CAPTIONS_2026-11-21.md"
+        "docs/g1/VISIBLE_SELECT_CAPTIONS_2026-11-21.md",
+        "docs/g1/SCOPED_CHOICE_CATALOGS_2026-11-21.md"
       ],
       "execution_batch": "C",
       "steps": [
