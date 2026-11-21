@@ -13,18 +13,24 @@
             "pattern": "^f[1-9][0-9]{0,2}$"
           },
           "record": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "employment_current",
-              "employment_latest_completed",
-              "employment_generic",
-              "education_current",
-              "education_latest_completed",
-              "education_generic",
-              null
+            "anyOf": [
+              {
+                "enum": [
+                  "employment_current",
+                  "employment_latest_completed",
+                  "employment_generic",
+                  "employment_before_previous_section",
+                  "education_current",
+                  "education_latest_completed",
+                  "education_generic",
+                  "education_before_previous_section",
+                  null
+                ]
+              },
+              {
+                "type": "string",
+                "pattern": "^(employment|education)_completed_rank_([2-9]|[1-3][0-9]|40)$"
+              }
             ]
           },
           "component": {
