@@ -1,7 +1,8 @@
-function waypointFieldLabelContext(tightFileLabels = false, projectInline = true) {
+function waypointFieldLabelContext(tightFileLabels = false, projectInline = true, mode = 'native') {
     // Fixed read-only geometry query. No field values, expected labels, model
     // instructions, scrolling, focus or page mutation enter this operation.
-    if (!this.isConnected || typeof tightFileLabels !== 'boolean' || typeof projectInline !== 'boolean') return null;
+    if (!this.isConnected || typeof tightFileLabels !== 'boolean' || typeof projectInline !== 'boolean'
+        || !['native', 'recorded', 'caption'].includes(mode)) return null;
     // The native file-detail caller starts with rendered text ranges. Other
     // controls keep the element crop when it fits the detail budget.
     if (tightFileLabels && (this.localName !== 'input' || this.type !== 'file')) return null;
@@ -24,6 +25,53 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
         if (this.labels.length > 16) return null;
         for (const label of this.labels) labels.add(label);
     }
+    const adjacentSelectCaption = () => {
+        if (!(this instanceof HTMLSelectElement) || this.multiple || this.size > 1
+            || this.hasAttribute('aria-label') || this.hasAttribute('aria-labelledby')) return null;
+        const controls = 'a[href],input:not([type="hidden" i]),textarea,select,button,[contenteditable]:not([contenteditable="false" i]),[role="button" i],[role="combobox" i],[role="listbox" i],[role="textbox" i],[role="radio" i],[role="checkbox" i]';
+        const interactive = 'label,a,button,input,select,textarea,[role],[tabindex],[contenteditable]';
+        let branch = this;
+        for (let depth = 0; depth < 4; depth++) {
+            const parent = branch.parentElement;
+            if (!parent || ['FORM', 'FIELDSET', 'SECTION', 'BODY'].includes(parent.tagName)
+                || parent.children.length > 20 || parent.childNodes.length > 64) return null;
+            const fields = parent.querySelectorAll(controls);
+            if (fields.length !== 1 || fields[0] !== this || Array.from(parent.childNodes)
+                .some(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim())) return null;
+            let caption = null;
+            for (const sibling of parent.children) {
+                if (sibling === branch || !sibling.getClientRects().length) continue;
+                const style = getComputedStyle(sibling);
+                if (style.visibility !== 'visible' || Number(style.opacity) === 0
+                    || sibling.getAttribute('aria-hidden') === 'true') continue;
+                const text = (sibling.innerText || '').trim().replace(/\s+/g, ' ');
+                if (!text) continue;
+                if (caption || sibling !== branch.previousElementSibling || sibling.matches(interactive)
+                    || sibling.querySelector(interactive) || text.length > 500
+                    || style.clipPath !== 'none' || style.clip !== 'auto'
+                    || style.contentVisibility === 'hidden') return null;
+                const range = this.ownerDocument.createRange();
+                range.selectNodeContents(sibling);
+                const box = range.getBoundingClientRect();
+                if (!(box.width > 0 && box.height > 0 && control.width > 0 && control.height > 0)) return null;
+                // Limit the distance from the caption to the near edge of the
+                // control. Responsive width alone says nothing about the pairing.
+                const side = Math.min(box.bottom, control.bottom) > Math.max(box.top, control.top)
+                    && ((box.right <= control.left && control.left - box.left <= 704)
+                        || (control.right <= box.left && box.right - control.right <= 704));
+                const above = box.bottom <= control.top && control.top - box.top <= 384
+                    && Math.min(box.right, control.right) > Math.max(box.left, control.left);
+                if (!(side || above) || box.width > 704 || box.height > 384) return null;
+                caption = {element:sibling, text};
+            }
+            if (caption) return caption;
+            branch = parent;
+        }
+        return null;
+    };
+    const adjacent = labels.size === 0 && mode !== 'native' ? adjacentSelectCaption() : null;
+    if (mode === 'caption') return adjacent?.text ?? null;
+    if (adjacent) labels.add(adjacent.element);
     if (!labels.size) return {unavailable:true};
     const captions = [];
     const directLabels = new Set(labels);
@@ -100,8 +148,8 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
         return {left, top, right, bottom};
     };
     const fits = box => box && box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight
-        && box.right - box.left <= 704 && box.bottom - box.top <= 384;
-    let capture = tightFileLabels ? measure(textRegions(), true) : measure([controlRegion, ...labels], false);
+        && box.right - box.left <= (adjacent ? 1584 : 704) && box.bottom - box.top <= 384;
+    let capture = tightFileLabels || adjacent ? measure(textRegions(), true) : measure([controlRegion, ...labels], false);
     if (!tightFileLabels && capture && !fits(capture)) {
         // A block label can be much wider than its visible text. Keep the
         // control and every associated text fragment inside the same limit.
@@ -158,5 +206,5 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
     }
     if (!view) return null;
     return {bounds:[left,top,right,top,right,bottom,left,bottom], viewport:[view.innerWidth,view.innerHeight],
-        focus, section_focus:sectionFocus};
+        focus, section_focus:sectionFocus, adjacent_caption:adjacent?.text ?? null};
 }

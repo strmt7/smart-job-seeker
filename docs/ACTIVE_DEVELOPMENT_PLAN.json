@@ -137,7 +137,8 @@
         "docs/g1/EMBEDDED_RESIDENCY_REVIEW_2026-11-20.md",
         "docs/g1/CONTACT_AND_CREDENTIAL_HELD_OUT_2026-11-21.md",
         "docs/g1/QWEN_64K_CONTEXT_2026-11-21.md",
-        "docs/g1/EMPLOYER_LAYOUT_CAPTURE_2026-11-21.md"
+        "docs/g1/EMPLOYER_LAYOUT_CAPTURE_2026-11-21.md",
+        "docs/g1/VISIBLE_SELECT_CAPTIONS_2026-11-21.md"
       ],
       "execution_batch": "B",
       "steps": [
@@ -146,7 +147,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Use the read-only observations from five public employer layouts to freeze independently authored fictional journeys across distinct form families. Three public pages yielded partial offline previews. Track application reachability, archive fidelity and offline completion separately. Compare context and cache profiles under matched runtimes and deadlines before attributing effects to context.",
+      "next_action": "Extend the frozen journeys to untouched dropdown and custom-control layouts with repeated captions, unfamiliar option labels and unsupported preferences. Keep the diagnosed residence case as development evidence. Track application reachability, archive fidelity and offline completion separately. Compare context and cache profiles under matched runtimes and deadlines before attributing effects to context.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -195,6 +196,8 @@
         "apps/web_app/src/job_capture.rs",
         "crates/waypoint_browser/src/capture_discovery.rs",
         "crates/waypoint_browser/src/capture_session_qualification.rs",
+        "crates/waypoint_browser/src/field_label_context.js",
+        "crates/waypoint_browser/src/recorded_caption_qualification.rs",
         "crates/waypoint_browser/src/rehearsal_capture.rs",
         "crates/waypoint_browser/src/rehearsal_replay.py",
         "crates/waypoint_browser/tests/test_rehearsal_replay.py",
@@ -230,7 +233,8 @@
         "docs/g1/FRAME_VIEWPORT_AVAILABILITY_2026-11-13.md",
         "docs/g1/SAME_SITE_FRAME_FIXTURE_READINESS_2026-11-14.md",
         "docs/g1/FORM_PERCEPTION_AND_SKILLS_2026-11-20.md",
-        "docs/g1/EMPLOYER_LAYOUT_CAPTURE_2026-11-21.md"
+        "docs/g1/EMPLOYER_LAYOUT_CAPTURE_2026-11-21.md",
+        "docs/g1/VISIBLE_SELECT_CAPTIONS_2026-11-21.md"
       ],
       "execution_batch": "B",
       "steps": [
@@ -239,7 +243,7 @@
         "Qualify adversarial scripted-submit, stale, credential/body, wrong-target and changed-value cases before native earlier/untouched workflows. No unsupported server response may be invented.",
         "Continue independent requiredness/answer/workflow truth collection with R02; preserve remaining acceptance and resource-lifecycle obligations."
       ],
-      "next_action": "Inspect the supporting requests missing from permitted employer captures. Use native origin and representation evidence to identify resources eligible for replay, with existing permission checks enforced. Extend target-less child and transformed-layout qualification. Keep incomplete employer layouts in review.",
+      "next_action": "Inspect the supporting requests missing from permitted employer captures. Use native origin and representation evidence to identify resources eligible for replay. Extend recovered caption geometry tests to transformed, clipped and embedded layouts. Keep incomplete employer layouts in review.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Observed absent-Origin GET Stylesheet binding and strict capture/replay proof; malformed/conflicting/cross-type cases refused.",
@@ -361,7 +365,8 @@
         "docs/g1/REPEATED_ITEM_PAGES_2026-11-20.md",
         "docs/g1/FORM_PERCEPTION_AND_SKILLS_2026-11-20.md",
         "docs/g1/FROZEN_FORM_PANEL_2026-11-20.md",
-        "docs/g1/EMBEDDED_RESIDENCY_REVIEW_2026-11-20.md"
+        "docs/g1/EMBEDDED_RESIDENCY_REVIEW_2026-11-20.md",
+        "docs/g1/VISIBLE_SELECT_CAPTIONS_2026-11-21.md"
       ],
       "execution_batch": "C",
       "steps": [

@@ -32,6 +32,8 @@ mod inline_frame_qualification;
 #[cfg(all(test, windows))]
 mod logical_control_qualification;
 #[cfg(all(test, windows))]
+mod recorded_caption_qualification;
+#[cfg(all(test, windows))]
 mod recorded_navigation_qualification;
 #[cfg(all(test, windows))]
 mod recorded_number_qualification;
@@ -219,6 +221,7 @@ struct FieldLabelContextBounds {
     viewport: [f64; 2],
     focus: [f64; 4],
     section_focus: Vec<[f64; 4]>,
+    adjacent_caption: Option<String>,
 }
 
 // A radio's question and option text usually extend beyond its tiny input box.
@@ -2309,6 +2312,7 @@ impl CdpDriver {
             .ok_or_else(|| DriverError("Field is unavailable for detail capture".into()))?;
         let locator = self.control_dom_locator(node)?;
         if let Some(bounds) = self.field_label_context_bounds(&locator, tight_file_labels)? {
+            let wide_caption = bounds.adjacent_caption.is_some();
             #[cfg(windows)]
             let inline = if self.captured_scope.is_some() {
                 self.recorded_inline_control_scope(selector)?
@@ -2320,10 +2324,13 @@ impl CdpDriver {
                 Some(inline) => {
                     self.screenshot_inline_viewport_bounds(&inline, bounds.bounds, bounds.viewport)?
                 }
-                None => self.screenshot_viewport_bounds(bounds.bounds, bounds.viewport, false)?,
+                None => {
+                    self.screenshot_viewport_bounds(bounds.bounds, bounds.viewport, wide_caption)?
+                }
             };
             #[cfg(not(windows))]
-            let image = self.screenshot_viewport_bounds(bounds.bounds, bounds.viewport, false)?;
+            let image =
+                self.screenshot_viewport_bounds(bounds.bounds, bounds.viewport, wide_caption)?;
             if self
                 .field_label_context_bounds(&locator, tight_file_labels)?
                 .as_ref()
@@ -2355,39 +2362,18 @@ impl CdpDriver {
         locator: &Value,
         tight_file_labels: bool,
     ) -> Result<Option<FieldLabelContextBounds>, DriverError> {
-        let resolved = self
-            .cdp
-            .call("DOM.resolveNode", locator.clone())
-            .map_err(derr)?;
-        let object = resolved
-            .pointer("/object/objectId")
-            .and_then(Value::as_str)
-            .ok_or_else(|| DriverError("Field label context is unavailable".into()))?;
-        let found = self.cdp.call(
-            "Runtime.callFunctionOn",
-            json!({"objectId":object,
-            "functionDeclaration":include_str!("field_label_context.js"),"arguments":[{"value":tight_file_labels},{"value":self.captured_scope.is_none()}],"returnByValue":true}),
-        );
-        let released = self
-            .cdp
-            .call("Runtime.releaseObject", json!({"objectId":object}));
-        let found = found.map_err(derr)?;
-        released.map_err(derr)?;
-        if found.get("exceptionDetails").is_some() {
-            return Err(DriverError(
-                "Field label context could not be inspected".into(),
-            ));
-        }
-        let value = &found["result"]["value"];
+        let mode = match self.browser {
+            #[cfg(windows)]
+            BrowserOwner::Rehearsal(_) => "recorded",
+            BrowserOwner::Standard(_) => "native",
+        };
+        let value = self.field_label_context(locator, tight_file_labels, mode)?;
         if value["unavailable"] == true {
             return Ok(None);
         }
-        let bounds: FieldLabelContextBounds =
-            serde_json::from_value(value.clone()).map_err(|_| {
-                DriverError(
-                    "Associated labels are clipped, hidden or exceed the detail budget".into(),
-                )
-            })?;
+        let bounds: FieldLabelContextBounds = serde_json::from_value(value).map_err(|_| {
+            DriverError("Associated labels are clipped, hidden or exceed the detail budget".into())
+        })?;
         if bounds.section_focus.len() > 16
             || std::iter::once(&bounds.focus)
                 .chain(&bounds.section_focus)
@@ -2403,6 +2389,38 @@ impl CdpDriver {
             ));
         }
         Ok(Some(bounds))
+    }
+
+    fn field_label_context(
+        &mut self,
+        locator: &Value,
+        tight_file_labels: bool,
+        mode: &str,
+    ) -> Result<Value, DriverError> {
+        let resolved = self
+            .cdp
+            .call("DOM.resolveNode", locator.clone())
+            .map_err(derr)?;
+        let object = resolved
+            .pointer("/object/objectId")
+            .and_then(Value::as_str)
+            .ok_or_else(|| DriverError("Field label context is unavailable".into()))?;
+        let found = self.cdp.call(
+            "Runtime.callFunctionOn",
+            json!({"objectId":object,
+            "functionDeclaration":include_str!("field_label_context.js"),"arguments":[{"value":tight_file_labels},{"value":self.captured_scope.is_none()},{"value":mode}],"returnByValue":true}),
+        );
+        let released = self
+            .cdp
+            .call("Runtime.releaseObject", json!({"objectId":object}));
+        let found = found.map_err(derr)?;
+        released.map_err(derr)?;
+        if found.get("exceptionDetails").is_some() {
+            return Err(DriverError(
+                "Field label context could not be inspected".into(),
+            ));
+        }
+        Ok(found["result"]["value"].clone())
     }
 
     /// Capture post-entry context, including more of a native file chooser's
@@ -5306,6 +5324,26 @@ impl CdpDriver {
             }
             if label_unverified {
                 label = format!("Unverified label (review): {label}");
+            }
+            #[cfg(windows)]
+            if matches!(self.browser, BrowserOwner::Rehearsal(_))
+                && control.tag == "select"
+                && !has_usable_label
+                && !label_unverified
+                && unassociated_question_count < 16
+            {
+                unassociated_question_count += 1;
+                if let Ok(context) = self.with_review_timeout(|driver| {
+                    driver.field_label_context(&json!({"nodeId":control.node_id}), false, "caption")
+                }) {
+                    if let Some(caption) = context
+                        .as_str()
+                        .filter(|text| !text.is_empty() && text.len() <= 500)
+                    {
+                        visible_label_required_marker = caption.trim_end().ends_with('*');
+                        label = caption.to_owned();
+                    }
+                }
             }
             let unassociated_textarea = control.tag == "textarea" && !has_usable_label;
             if unassociated_textarea && unassociated_question_count < 16 {
