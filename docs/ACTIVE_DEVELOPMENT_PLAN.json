@@ -149,7 +149,8 @@
         "docs/g1/SELECT_PROMPTS_AND_REHEARSAL_TIMING_2026-11-21.md",
         "docs/g1/CONTACT_REPLANNING_AND_FINAL_REVIEW_2026-11-21.md",
         "docs/g1/HELD_OUT_REMOUNT_AND_APPLICATION_JOURNEYS_2026-11-21.md",
-        "docs/g1/VERIFIED_HISTORY_ACROSS_APPLICATION_PAGES_2026-11-21.md"
+        "docs/g1/VERIFIED_HISTORY_ACROSS_APPLICATION_PAGES_2026-11-21.md",
+        "docs/g1/SEPARATED_FORM_LABEL_PIXELS_2026-11-21.md"
       ],
       "execution_batch": "B",
       "steps": [
@@ -158,7 +159,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Reproduce the focused-caption misread from the catalog rehearsal against its saved image, native bounds and independent heading truth. Separate caption pixels from the focused control where their evidence can be bound to one native view. Reject conflicting labels or section paths, preserve every entry check, and measure the repaired path on the matched case plus an untouched grouped layout. Use the relative-history receipts to improve first-pass classification and reduce repeated semantic work. Keep the original deadline failures and the qualified normal-deadline outcome visible.",
+      "next_action": "Correct the first-pass structured history schema, whose allowed answers omit both ranked and verified-relative roles. Replay the frozen two-page case at its original deadline and measure initial classifications, rechecks and independent answer audits. Preserve the required native and visual gates. Keep the original deadline failures and the qualified normal-deadline outcome visible.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -189,7 +190,8 @@
         "2026-11-21: the unchanged conditional employment case verified all four answers, the dynamic expansion and terminal review. The two additional held-out families scored both planned journeys, including one final review and one late manual handoff. All three answerable values verified and both unsupported controls stayed blank. The same private Qwen profile used 65,536 tokens and maximum advertised effort across all three runs.",
         "2026-11-21: the matched replacement-catalog repeat verified all three entries and all three final review rows at the original deadline; the optional answer stayed blank. Scoped replanning after the refresh took 34.518 seconds versus 492.903 seconds previously. The first plan took 672.088 seconds. The diagnosed repeat is tracked separately from new held-out coverage.",
         "2026-11-21: froze three additional fictional layout families with schema 6 candidate and journey evidence. The first panel scored 3 of 8 answerable fields, 0 of 2 final reviews and 1 of 1 manual handoffs. Both withheld answers stayed blank. The repaired dropdown-remount repeat then verified 3 of 3 entries, the inventory change and final review. Earlier unsuccessful repeats and the separate employment ambiguity remain available.",
-        "2026-11-21: checked history can now resolve relative questions using one verified role from the preceding archived document. A new frozen case with a second-ranked referent verified both entries and final review. The original wizard verified four entries and final review at the app's normal 2,700-second deadline. Its paired 1,200-second run verified the prior role and two answers before timing out. Both qualified runs needed a classification recheck."
+        "2026-11-21: checked history can now resolve relative questions using one verified role from the preceding archived document. A new frozen case with a second-ranked referent verified both entries and final review. The original wizard verified four entries and final review at the app's normal 2,700-second deadline. Its paired 1,200-second run verified the prior role and two answers before timing out. Both qualified runs needed a classification recheck.",
+        "2026-11-21: separated the headings, printed label and widget for native-bound visual detail checks. The old catalog case used the same source PNG and now verified three of three answers and final review. A newly frozen nested-fieldset layout verified its one answer and final review. Both runs used Qwen at xhigh and the original 1,200-second deadline, with zero critical entry errors or false-ready outcomes."
       ],
       "start_requirements": [
         "Existing versioned input-binding/evaluation protocol is implemented; reviewed in tools/form_corpus.py and docs/FORM_EVALUATION.md."

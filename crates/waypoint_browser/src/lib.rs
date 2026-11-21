@@ -220,6 +220,7 @@ struct FieldLabelContextBounds {
     bounds: [f64; 8],
     viewport: [f64; 2],
     focus: [f64; 4],
+    label_focus: Option<[f64; 4]>,
     section_focus: Vec<[f64; 4]>,
     adjacent_caption: Option<String>,
 }
@@ -2373,6 +2374,7 @@ impl CdpDriver {
         })?;
         if bounds.section_focus.len() > 16
             || std::iter::once(&bounds.focus)
+                .chain(bounds.label_focus.iter())
                 .chain(&bounds.section_focus)
                 .any(|region| {
                     let [left, top, right, bottom] = *region;

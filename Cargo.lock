@@ -3330,6 +3330,7 @@ dependencies = [
  "mio",
  "native-tls",
  "percent-encoding",
+ "png",
  "processkit",
  "quick-xml",
  "reqwest",

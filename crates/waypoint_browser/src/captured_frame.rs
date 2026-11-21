@@ -305,6 +305,7 @@ struct RecordedDetailCapture {
     image: Option<String>,
     error: Option<String>,
     focus: Option<[f64; 4]>,
+    label_focus: Option<[f64; 4]>,
     section_focus: Vec<[f64; 4]>,
 }
 
@@ -324,6 +325,12 @@ pub struct RecordedControlIdentity {
     logical: Option<LogicalControlIdentity>,
     #[serde(skip_serializing_if = "Option::is_none")]
     logical_error: Option<String>,
+}
+
+impl RecordedControlIdentity {
+    pub fn sections(&self) -> &[String] {
+        &self.sections
+    }
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -486,6 +493,10 @@ impl RecordedTargetCapture {
     /// Only stable, native-associated detail captures include this information.
     pub fn detail_focus(&self) -> Option<[f64; 4]> {
         self.detail.focus
+    }
+    /// Printed field label edges in the same stable capture as the control.
+    pub fn detail_label_focus(&self) -> Option<[f64; 4]> {
+        self.detail.label_focus
     }
     /// Stable rendered fieldset captions, outermost first, in detail coordinates.
     pub fn detail_section_focus(&self) -> &[[f64; 4]] {
@@ -1988,6 +1999,7 @@ impl CdpDriver {
             Ok((image, bounds)) => RecordedDetailCapture {
                 image: Some(image),
                 focus: bounds.as_ref().map(|item| item.focus),
+                label_focus: bounds.as_ref().and_then(|item| item.label_focus),
                 section_focus: bounds.map(|item| item.section_focus).unwrap_or_default(),
                 error: None,
             },

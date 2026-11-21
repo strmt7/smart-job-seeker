@@ -949,7 +949,17 @@ impl RehearsalVision {
             },
             self.memory.check(),
         ) {
-            crate::visual_review::review_recorded_target(model, self.addr, target)
+            crate::visual_review::review_recorded_target(
+                model,
+                self.addr,
+                target,
+                |image, label| {
+                    let (image, digest) = evidence.save(image)?;
+                    record["focused_image"] =
+                        json!({"image":image,"sha256":digest,"label_bounds":label});
+                    Ok(())
+                },
+            )
         } else {
             (RecordedVisionOutcome::Stopped, None)
         };

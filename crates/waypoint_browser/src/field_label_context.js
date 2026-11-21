@@ -178,17 +178,24 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
     // geometry observation even if the surrounding label bounds stay fixed.
     const focus = [(control.left-left)/(right-left), (control.top-top)/(bottom-top),
         (control.right-left)/(right-left), (control.bottom-top)/(bottom-top)];
+    const relative = box => [(box.left-left)/(right-left), (box.top-top)/(bottom-top),
+        (box.right-left)/(right-left), (box.bottom-top)/(bottom-top)];
+    const inside = box => box && box.left >= left && box.top >= top && box.right <= right && box.bottom <= bottom;
     const sectionFocus = [];
     if (captionsAvailable && captions.length <= 16) {
         for (const caption of captions) {
             const box = measure(textRegions([caption], false), 'text');
-            if (!box || box.left < left || box.top < top || box.right > right || box.bottom > bottom) {
+            if (!inside(box)) {
                 sectionFocus.length = 0;
                 break;
             }
-            sectionFocus.push([(box.left-left)/(right-left), (box.top-top)/(bottom-top),
-                (box.right-left)/(right-left), (box.bottom-top)/(bottom-top)]);
+            sectionFocus.push(relative(box));
         }
+    }
+    let labelFocus = null;
+    if (mode === 'recorded' && sectionFocus.length && !tightFileLabels) {
+        const label = measure(textRegions(directLabels, false), 'text');
+        if (inside(label)) labelFocus = relative(label);
     }
     // DOM ranges in same-origin frames use child viewport coordinates. Bind
     // the rendered crop to each native frame owner before using page pixels.
@@ -220,5 +227,5 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
     }
     if (!view) return null;
     return {bounds:[left,top,right,top,right,bottom,left,bottom], viewport:[view.innerWidth,view.innerHeight],
-        focus, section_focus:sectionFocus, adjacent_caption:adjacent?.text ?? null};
+        focus, label_focus:labelFocus, section_focus:sectionFocus, adjacent_caption:adjacent?.text ?? null};
 }

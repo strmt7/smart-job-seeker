@@ -99,6 +99,8 @@ mod qualification_number;
 mod recorded_preview;
 #[cfg(windows)]
 mod recorded_summary;
+#[cfg(any(windows, test))]
+mod recorded_target_image;
 mod rehearsal_candidate;
 mod rehearsal_facts;
 mod resident_inference;
