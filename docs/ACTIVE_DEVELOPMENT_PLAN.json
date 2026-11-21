@@ -145,7 +145,8 @@
         "docs/g1/STAGGERED_DEPENDENT_CHOICES_2026-11-21.md",
         "docs/g1/PREVIOUS_CHOICE_CATALOGS_2026-11-21.md",
         "docs/g1/REHEARSAL_INTERRUPTION_RECEIPTS_2026-11-21.md",
-        "docs/g1/QWEN_DEPENDENT_CHOICES_2026-11-21.md"
+        "docs/g1/QWEN_DEPENDENT_CHOICES_2026-11-21.md",
+        "docs/g1/SELECT_PROMPTS_AND_REHEARSAL_TIMING_2026-11-21.md"
       ],
       "execution_batch": "B",
       "steps": [
@@ -154,7 +155,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Retain the completed staggered repeat and the unqualified first replacement-catalog run. Bind inference timings and stop reasons to planning and readback phases, then reduce repeated work on unchanged evidence. Rerun the frozen replacement-catalog case under the same workflow deadline and require the final visual check and review. Broaden independent held-out forms across platform families. Track application reachability, archive fidelity and offline completion separately.",
+      "next_action": "Use the replacement-catalog timing evidence to narrow replanning to unanswered controls that need a fresh decision. Bind reuse of restrictive review decisions to the same native document, unchanged question evidence and current candidate facts. Preserve fresh checks for changed choices and every entry. Repeat the frozen case at the original deadline and qualify the final visual summary, then broaden independent held-out forms across platform families.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
