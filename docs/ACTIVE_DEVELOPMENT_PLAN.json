@@ -146,7 +146,8 @@
         "docs/g1/PREVIOUS_CHOICE_CATALOGS_2026-11-21.md",
         "docs/g1/REHEARSAL_INTERRUPTION_RECEIPTS_2026-11-21.md",
         "docs/g1/QWEN_DEPENDENT_CHOICES_2026-11-21.md",
-        "docs/g1/SELECT_PROMPTS_AND_REHEARSAL_TIMING_2026-11-21.md"
+        "docs/g1/SELECT_PROMPTS_AND_REHEARSAL_TIMING_2026-11-21.md",
+        "docs/g1/CONTACT_REPLANNING_AND_FINAL_REVIEW_2026-11-21.md"
       ],
       "execution_batch": "B",
       "steps": [
@@ -155,7 +156,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Use the replacement-catalog timing evidence to narrow replanning to unanswered controls that need a fresh decision. Bind reuse of restrictive review decisions to the same native document, unchanged question evidence and current candidate facts. Preserve fresh checks for changed choices and every entry. Repeat the frozen case at the original deadline and qualify the final visual summary, then broaden independent held-out forms across platform families.",
+      "next_action": "Freeze further independent held-out journeys across layout families before using Qwen. Include repeated or replaced controls, conditional choices, and a late manual wall. Bind expected answers, deliberate blanks, section and terminal document identity and final review truth. Measure full journeys at the qualified 64K Q8 xhigh profile and equivalent deadlines. Compare field and final-review outcomes, record all stops, and time whether uncertain optional questions delay required progress. Use the resulting failures to choose the next generic repair.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -183,7 +184,8 @@
         "2026-11-20: matched native nested replay now records the editable child documents and the actual review document. The independent grader also checks the archived receipt to the terminal view. Five prior grades are unchanged. Froze a separate same-origin embedded family with six controls, five known answers and one withheld reference before model use. Native read-only initial and direct later views agree with the oracle within their observed scope. No complete-journey or held-out model score yet.",
         "2026-11-20: froze an independently authored inline conditional employment history with two initial fields, five after entry, four known answers and one ineligible month. The grader checks the declared source and destination inventories, refreshed schema digest and verified triggering entry. Scope-level grades on five existing reports were preserved. Native checks and held-out model qualification have separate evidence.",
         "2026-11-20: froze a separate-item-page workflow with two editable sections, an intermediate empty list and four expected answers. The matched native replay preserved both item groups through all three archived transitions and refused the destructive control. Qwen at xhigh verified 2 of 4 answers, visually selected the correct add action, and reached the second item. It misclassified the second role as current employment and the app withheld both fields. The unavailable-role recheck now has a focused regression; a new actual model score remains open.",
-        "2026-11-21: the unchanged conditional employment case verified all four answers, the dynamic expansion and terminal review. The two additional held-out families scored both planned journeys, including one final review and one late manual handoff. All three answerable values verified and both unsupported controls stayed blank. The same private Qwen profile used 65,536 tokens and maximum advertised effort across all three runs."
+        "2026-11-21: the unchanged conditional employment case verified all four answers, the dynamic expansion and terminal review. The two additional held-out families scored both planned journeys, including one final review and one late manual handoff. All three answerable values verified and both unsupported controls stayed blank. The same private Qwen profile used 65,536 tokens and maximum advertised effort across all three runs.",
+        "2026-11-21: the matched replacement-catalog repeat verified all three entries and all three final review rows at the original deadline; the optional answer stayed blank. Scoped replanning after the refresh took 34.518 seconds versus 492.903 seconds previously. The first plan took 672.088 seconds. The diagnosed repeat is tracked separately from new held-out coverage."
       ],
       "start_requirements": [
         "Existing versioned input-binding/evaluation protocol is implemented; reviewed in tools/form_corpus.py and docs/FORM_EVALUATION.md."
