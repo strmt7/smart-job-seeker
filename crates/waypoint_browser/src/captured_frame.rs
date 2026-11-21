@@ -281,6 +281,13 @@ struct RecordedFieldBinding {
     form: LiveForm,
 }
 
+type VerifyFieldDocument<'a> = &'a dyn Fn(&mut CdpDriver) -> Result<(), DriverError>;
+
+struct RecordedFieldScope<'a> {
+    progressive: bool,
+    verify_document: Option<VerifyFieldDocument<'a>>,
+}
+
 /// A fresh, focused target image made by the recorded driver before an action.
 /// The caller may refuse the action; accepting never bypasses native checks.
 pub struct RecordedTargetCapture {
@@ -1415,7 +1422,10 @@ impl CdpDriver {
             selector,
             value,
             verified_fields,
-            false,
+            RecordedFieldScope {
+                progressive: false,
+                verify_document: None,
+            },
             review_target,
         )
     }
@@ -1435,7 +1445,37 @@ impl CdpDriver {
             selector,
             value,
             verified_fields,
-            true,
+            RecordedFieldScope {
+                progressive: true,
+                verify_document: None,
+            },
+            review_target,
+        )
+    }
+
+    /// Recheck the archived destination at the field-entry boundaries. Context
+    /// carried from the preceding document expires on reload or another route.
+    #[cfg(windows)]
+    pub fn rehearse_recorded_field_after_transition(
+        &mut self,
+        form: &LiveForm,
+        selector: &str,
+        value: &str,
+        verified_fields: &[&RecordedFieldCapture],
+        transition: &RecordedDocumentTransition,
+        review_target: impl FnMut(&RecordedTargetCapture) -> Result<(), DriverError>,
+    ) -> Result<RecordedFieldCapture, DriverError> {
+        self.rehearse_recorded_field_inner(
+            form,
+            selector,
+            value,
+            verified_fields,
+            RecordedFieldScope {
+                progressive: true,
+                verify_document: Some(&|driver| {
+                    driver.verify_recorded_transition_destination(form, transition)
+                }),
+            },
             review_target,
         )
     }
@@ -1572,10 +1612,11 @@ impl CdpDriver {
         selector: &str,
         value: &str,
         verified_fields: &[&RecordedFieldCapture],
-        progressive: bool,
+        scope: RecordedFieldScope<'_>,
         mut review_target: impl FnMut(&RecordedTargetCapture) -> Result<(), DriverError>,
     ) -> Result<RecordedFieldCapture, DriverError> {
         use waypoint_applications::form_mapping::FormFieldType;
+        let progressive = scope.progressive;
         self.require_recorded_frames()?;
         let fields: Vec<_> = form
             .schema
@@ -1653,6 +1694,9 @@ impl CdpDriver {
             let current = driver.inspect_current()?;
             if current != *form || driver.recorded_document()? != document {
                 return Err(DriverError(format!("The saved form changed {phase}; inspect it again before continuing (schema changed: {}, review notes changed: {}).", current.schema != form.schema, current.walls != form.walls)));
+            }
+            if let Some(verify) = scope.verify_document {
+                verify(driver)?;
             }
             Ok(())
         };
@@ -1865,6 +1909,9 @@ impl CdpDriver {
                 return Err(DriverError(
                     "The saved document changed during field entry".into(),
                 ));
+            }
+            if let Some(verify) = scope.verify_document {
+                verify(self)?;
             }
             if current != *form && !self.recorded_conditional_form(form, &current, &choice_state) {
                 return Err(DriverError(format!(
@@ -2130,6 +2177,29 @@ impl CdpDriver {
         }
         if let Some(scope) = &document.inline {
             self.recorded_inline_root(scope)?;
+        }
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    pub fn verify_recorded_transition_destination(
+        &mut self,
+        form: &LiveForm,
+        transition: &RecordedDocumentTransition,
+    ) -> Result<(), DriverError> {
+        self.require_recorded_frames()?;
+        let container = self.recorded_document()?;
+        let navigation = match self.recorded_section_address(std::iter::once(form))? {
+            None => container,
+            Some(address) => {
+                self.bind_recorded_inline_scope(&container.frame, address)?
+                    .navigation
+            }
+        };
+        if !transition.matches_destination(&navigation) {
+            return Err(DriverError(
+                "The application page changed after the verified section transition".into(),
+            ));
         }
         Ok(())
     }

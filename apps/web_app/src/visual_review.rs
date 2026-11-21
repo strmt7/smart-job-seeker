@@ -1841,6 +1841,8 @@ pub(crate) fn propose_recorded_history(
     addr: std::net::SocketAddr,
     fields: &[waypoint_applications::form_mapping::FormField],
     records: &[crate::candidate_history::SelectedRecord],
+    previous: Option<&crate::history_batch::PreviousSectionHistory>,
+    deadline: std::time::Instant,
 ) -> Result<Value, String> {
     let capture = crate::mapping_diagnostics::Capture::default();
     let observer = capture.clone();
@@ -1848,11 +1850,13 @@ pub(crate) fn propose_recorded_history(
         inference.set_generation_observer(move |schema, native, request| {
             observer.observe(schema, native, request)
         });
-        crate::history_batch::propose(
+        crate::history_batch::propose_with_previous(
             inference,
             fields,
             records,
             &crate::local_advice::Control::default(),
+            previous,
+            deadline,
         )
     })?;
     result["diagnostics"] = capture.finish();

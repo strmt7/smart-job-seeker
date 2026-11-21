@@ -41,6 +41,10 @@ fn document_identity(document: &RecordedDocument) -> String {
 }
 
 impl RecordedDocumentTransition {
+    pub(super) fn matches_destination(&self, document: &RecordedDocument) -> bool {
+        self.to_document == document_identity(document)
+    }
+
     /// A repeated visit to the same archived URL cannot establish a new item.
     pub fn revisits(&self, history: &[Self]) -> bool {
         history.iter().any(|prior| {
@@ -274,7 +278,14 @@ mod tests {
             }}),
         );
         let events = [event];
-        assert!(transition(&before, &after, &checkpoint, &complete, &events).is_some());
+        let admitted = transition(&before, &after, &checkpoint, &complete, &events).unwrap();
+        assert!(admitted.matches_destination(&after));
+        assert!(!admitted.matches_destination(&before));
+        let fresh_loader = RecordedDocument {
+            loader: "reopened-loader".into(),
+            ..after.clone()
+        };
+        assert!(!admitted.matches_destination(&fresh_loader));
         assert!(transition(&before, &after, &checkpoint, &complete, &[]).is_none());
         let mut event_changed = events.clone();
         for key in ["requestId", "url_sha256", "loaderId", "frameId"] {

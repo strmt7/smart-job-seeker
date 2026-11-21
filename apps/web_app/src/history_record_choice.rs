@@ -171,21 +171,31 @@ fn select_completed<'a>(
     as_of: Option<u32>,
 ) -> Option<&'a SelectedRecord> {
     let month = as_of?;
-    let records = records
+    let ended = records
         .iter()
         .copied()
-        .filter(|record| !record.ongoing_confirmed);
-    let ended = records
+        .filter(|record| !record.ongoing_confirmed)
         .map(|record| {
-            let (mut first, last) = known_date_range(record.values.get("end_date")?)?;
-            if let Some(start) = record.values.get("start_date") {
-                // A role cannot end before its earliest checked start.
-                // Narrow the ranking interval while preserving the saved date.
-                first = first.max(known_date_range(start)?.0);
-            }
-            (first <= last && last < month).then_some((record, first, last))
+            let (first, last) = completed_end(record, month)?;
+            Some((record, first, last))
         })
         .collect::<Option<Vec<_>>>()?;
+    completed_at_rank(&ended, rank)
+}
+
+fn completed_end(record: &SelectedRecord, month: u32) -> Option<(u32, u32)> {
+    let (mut first, last) = known_date_range(record.values.get("end_date")?)?;
+    if let Some(start) = record.values.get("start_date") {
+        // A role cannot end before its earliest checked start.
+        first = first.max(known_date_range(start)?.0);
+    }
+    (first <= last && last < month).then_some((first, last))
+}
+
+fn completed_at_rank<'a>(
+    ended: &[(&'a SelectedRecord, u32, u32)],
+    rank: usize,
+) -> Option<&'a SelectedRecord> {
     if !(1..=ended.len()).contains(&rank) {
         return None;
     }
@@ -202,6 +212,50 @@ fn select_completed<'a>(
             .count();
         (newer == rank - 1 && older == ended.len() - rank).then_some(*record)
     })
+}
+
+pub(crate) fn resolve_before_verified_role<'a>(
+    records: &'a [SelectedRecord],
+    kind: &str,
+    reference_id: &str,
+) -> Option<&'a SelectedRecord> {
+    let month = current_utc_month()?;
+    if records.len() > 40 {
+        return None;
+    }
+    let mut matches = records.iter().filter(|record| record.id == reference_id);
+    let reference = matches.next()?;
+    if matches.next().is_some() || reference.kind != kind {
+        return None;
+    }
+    let (reference_start, latest_start) = known_date_range(reference.values.get("start_date")?)?;
+    if latest_start >= month {
+        return None;
+    }
+    let reference_end = if reference.ongoing_confirmed {
+        month
+    } else {
+        completed_end(reference, month)?.1
+    };
+    let mut earlier = Vec::new();
+    for record in records.iter().filter(|record| {
+        record.kind == kind && record.id != reference_id && !record.ongoing_confirmed
+    }) {
+        let (first, last) = completed_end(record, month)?;
+        if last < reference_start {
+            earlier.push((record, first, last));
+        } else if !record
+            .values
+            .get("start_date")
+            .and_then(|start| known_date_range(start))
+            .is_some_and(|(start, _)| start > reference_end)
+        {
+            // A record that could overlap the reference cannot establish the
+            // immediately preceding role.
+            return None;
+        }
+    }
+    completed_at_rank(&earlier, 1)
 }
 
 pub(crate) fn resolve_classification<'a>(
@@ -406,6 +460,44 @@ mod tests {
                 .id,
             "b".repeat(32)
         );
+    }
+
+    #[test]
+    fn a_relative_role_uses_checked_nonoverlapping_dates_and_the_bound_record() {
+        let mut records = records();
+        let reference = "b".repeat(32);
+        records[1]
+            .values
+            .insert("start_date".into(), "2022-03".into());
+        let mut later = records[1].clone();
+        later.id = "e".repeat(32);
+        later.values.insert("start_date".into(), "2024-07".into());
+        later.values.insert("end_date".into(), "2025-09".into());
+        records.insert(0, later);
+        for _ in 0..records.len() {
+            assert_eq!(
+                resolve_before_verified_role(&records, "employment", &reference)
+                    .unwrap()
+                    .id,
+                "a".repeat(32),
+            );
+            records.rotate_left(1);
+        }
+        assert!(resolve_before_verified_role(&records, "education", &reference).is_none());
+        assert!(resolve_before_verified_role(&records, "employment", "unknown").is_none());
+
+        let older = records
+            .iter_mut()
+            .find(|record| record.id == "a".repeat(32))
+            .unwrap();
+        older.values.insert("end_date".into(), "2022".into());
+        assert!(resolve_before_verified_role(&records, "employment", &reference).is_none());
+        let earlier = records
+            .iter_mut()
+            .find(|record| record.id == "a".repeat(32))
+            .unwrap();
+        earlier.values.remove("end_date");
+        assert!(resolve_before_verified_role(&records, "employment", &reference).is_none());
     }
     #[test]
     fn future_current_month_and_unknown_clock_do_not_prove_completion() {

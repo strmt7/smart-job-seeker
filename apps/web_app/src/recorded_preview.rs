@@ -396,6 +396,7 @@ fn record_scope(
     if let Some(rehearsal) = rehearsal.as_deref_mut() {
         rehearsal.captures.clear();
         rehearsal.contact_review = None;
+        rehearsal.previous_history = None;
     }
     loop {
         let view = views.len() + 1;
@@ -462,6 +463,7 @@ fn record_scope(
                 rehearsal.resolve_dialog(driver, evidence, view, &form, &mut section_dialogs)
             {
                 pending_dialog = Some(view);
+                rehearsal.previous_history = None;
                 form = next;
                 continue;
             }
@@ -551,6 +553,10 @@ fn record_scope(
                 } else {
                     prior.push(form);
                 }
+                rehearsal.previous_history = document_transition
+                    .as_ref()
+                    .filter(|_| item_list.is_none() && read_only_document.is_none())
+                    .and_then(|proof| rehearsal.bind_previous_history(proof));
                 section += 1;
                 pending = Some((view, control, document_transition));
                 item_list = read_only_document;
@@ -796,10 +802,18 @@ impl RehearsalVision {
         &mut self,
         fields: &[waypoint_applications::form_mapping::FormField],
         records: &[crate::candidate_history::SelectedRecord],
+        previous: Option<&crate::history_batch::PreviousSectionHistory>,
     ) -> Result<Value, String> {
         self.memory.check()?;
         let model = self.model.as_mut().ok_or("The local model needs review")?;
-        crate::visual_review::propose_recorded_history(model, self.addr, fields, records)
+        crate::visual_review::propose_recorded_history(
+            model,
+            self.addr,
+            fields,
+            records,
+            previous,
+            self.deadline,
+        )
     }
     fn plan_profile(
         &mut self,
@@ -1270,6 +1284,10 @@ struct Rehearsal {
     contact_review: Option<(String, waypoint_browser::RecordedReviewBinding)>,
     candidate_metadata: Value,
     history: Result<Vec<crate::candidate_history::SelectedRecord>, String>,
+    previous_history: Option<(
+        crate::history_batch::PreviousSectionHistory,
+        waypoint_browser::RecordedDocumentTransition,
+    )>,
     history_plans: Vec<Value>,
     qualifications: Option<crate::rehearsal_facts::Snapshot>,
     qualification_plans: Vec<Value>,
@@ -1344,6 +1362,7 @@ impl Rehearsal {
             contact_review: None,
             candidate_metadata,
             history,
+            previous_history: None,
             history_plans: Vec::new(),
             qualifications,
             qualification_plans: Vec::new(),
@@ -1356,6 +1375,27 @@ impl Rehearsal {
             public_research,
             research_notes: Vec::new(),
         }
+    }
+
+    fn bind_previous_history(
+        &self,
+        proof: &waypoint_browser::RecordedDocumentTransition,
+    ) -> Option<(
+        crate::history_batch::PreviousSectionHistory,
+        waypoint_browser::RecordedDocumentTransition,
+    )> {
+        let digest = waypoint_domain::Sha256Digest::of(&serde_json::to_string(proof).ok()?);
+        let entries = self
+            .captures
+            .iter()
+            .map(|(index, _, _)| &self.fields[*index]);
+        let history = crate::history_batch::PreviousSectionHistory::from_verified_entries(
+            entries,
+            self.history.as_ref().ok()?,
+            &self.candidate_metadata,
+            &digest,
+        )?;
+        Some((history, proof.clone()))
     }
 
     fn record_section_stop(&mut self, view: usize, reason: waypoint_browser::RecordedSectionStop) {
@@ -1517,10 +1557,27 @@ impl Rehearsal {
                 if !offered.is_empty() {
                     let index = self.history_plans.len() + 1;
                     let mut report = json!({"view":view,"source":self.candidate_metadata,"eligible_fields":eligible.len(),"offered_fields":offered.len(),"omitted_eligible_fields":eligible.len()-offered.len(),"status":"needs_review"});
-                    match self.vision.plan_history(offered, records).and_then(|plan| {
-                        crate::history_batch::resolve_checked_proposals(offered, records, &plan)
+                    let previous = self.previous_history.as_ref().and_then(|(history, proof)| {
+                        match driver.verify_recorded_transition_destination(form, proof) {
+                            Ok(()) => {
+                                report["previous_section"] = json!({"status":"verified"});
+                                Some(history)
+                            }
+                            Err(error) => {
+                                report["previous_section"] = json!({"status":"needs_review","reason":bounded_text(&error.to_string())});
+                                None
+                            }
+                        }
+                    });
+                    match self
+                        .vision
+                        .plan_history(offered, records, previous)
+                        .and_then(|plan| {
+                            crate::history_batch::resolve_checked_proposals(
+                                offered, records, &plan, previous,
+                            )
                             .map(|resolved| (plan, resolved))
-                    }) {
+                        }) {
                         Ok((plan, resolved)) => {
                             report["status"] = json!("proposed");
                             report["plan"] = plan;
@@ -1789,21 +1846,42 @@ impl Rehearsal {
                 .map(|(_, capture, _)| capture)
                 .collect();
             let replay_before = driver.rehearsal_replay_report().ok();
-            match driver.rehearse_recorded_field_progressive(
-                form,
-                &field.selector,
-                value,
-                &verified,
-                |target| {
-                    result["control"] = json!(target.control());
-                    witness = target.witness();
-                    let reviewed =
-                        self.vision
-                            .review_target(evidence, view, "before_entry", target);
-                    target_refused = reviewed.is_err();
-                    reviewed
-                },
-            ) {
+            let review_target = |target: &waypoint_browser::RecordedTargetCapture| {
+                result["control"] = json!(target.control());
+                witness = target.witness();
+                let reviewed = self
+                    .vision
+                    .review_target(evidence, view, "before_entry", target);
+                target_refused = reviewed.is_err();
+                reviewed
+            };
+            let relative = history_sources.get(&field.selector).is_some_and(|source| {
+                source["selection"]["basis"] == crate::history_batch::BEFORE_PREVIOUS_SECTION
+            });
+            let entry = if relative {
+                match &self.previous_history {
+                    Some((_, proof)) => driver.rehearse_recorded_field_after_transition(
+                        form,
+                        &field.selector,
+                        value,
+                        &verified,
+                        proof,
+                        review_target,
+                    ),
+                    None => Err(waypoint_applications::driver::DriverError(
+                        "The verified previous section is unavailable".into(),
+                    )),
+                }
+            } else {
+                driver.rehearse_recorded_field_progressive(
+                    form,
+                    &field.selector,
+                    value,
+                    &verified,
+                    review_target,
+                )
+            };
+            match entry {
                 Ok(mut capture) => {
                     if let Some(next) = capture.continuation() {
                         result["caused_reinspection"] = json!(true);
