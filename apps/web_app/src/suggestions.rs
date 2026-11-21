@@ -68,6 +68,28 @@ pub(crate) fn contact_profile_snapshot(profile: &Value) -> Result<Value, String>
     Ok(Value::Object(contacts))
 }
 
+#[derive(Default)]
+pub(crate) struct ContactPlanningScope {
+    pub verified: HashSet<String>,
+    pub deferred: HashSet<String>,
+}
+
+impl ContactPlanningScope {
+    fn excludes(&self, selector: &str) -> bool {
+        self.verified.contains(selector) || self.deferred.contains(selector)
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct ContactPlan {
+    pub suggestions: Vec<ProposedMapping>,
+    pub warnings: Vec<String>,
+    pub review_selectors: HashSet<String>,
+    /// Explicit applicant decisions from complete structured classifications.
+    pub candidate_decisions: HashSet<String>,
+}
+
+#[cfg(test)]
 type SuggestionsWithReview = (Vec<ProposedMapping>, Vec<String>, HashSet<String>);
 
 // Internal frame paths can be long and are not meaningful to a language model.
@@ -116,7 +138,7 @@ fn restore_model_selectors(
             }
         }
     }
-    for name in ["manual_review", "uncertain"] {
+    for name in ["manual_review", "uncertain", "candidate_decisions"] {
         if let Some(items) = output.get_mut(name).and_then(Value::as_array_mut) {
             for selector in items {
                 translate(selector);
@@ -175,6 +197,7 @@ fn mapping_decisions(
         // explicitly defer some fields while retaining the rest.
         if let Some(object) = output.as_object_mut() {
             object.remove("uncertain");
+            object.remove("candidate_decisions");
         }
         return Ok(output);
     };
@@ -197,6 +220,7 @@ fn mapping_decisions(
     let mut mappings = Vec::new();
     let mut manual_review = Vec::new();
     let mut uncertain = Vec::new();
+    let mut candidate_decisions = Vec::new();
     for item in decisions {
         if item.as_object().is_none_or(|object| object.len() != 2) {
             return Err(invalid());
@@ -208,6 +232,10 @@ fn mapping_decisions(
         }
         match decision {
             "unmapped" => {}
+            "candidate_decision" => {
+                manual_review.push(selector);
+                candidate_decisions.push(selector);
+            }
             reason
                 if reason == "manual_review"
                     || CONTACT_REVIEW_REASONS
@@ -226,7 +254,12 @@ fn mapping_decisions(
     if !pending.is_empty() {
         return Err(invalid());
     }
-    Ok(json!({"mappings": mappings, "manual_review": manual_review, "uncertain": uncertain}))
+    Ok(json!({
+        "mappings": mappings,
+        "manual_review": manual_review,
+        "uncertain": uncertain,
+        "candidate_decisions": candidate_decisions
+    }))
 }
 
 fn record_review_selectors(
@@ -812,6 +845,16 @@ fn recover_uncertain_contacts(
         .as_array_mut()
         .expect("parsed reviews")
         .extend(reviews.iter().cloned());
+    output["candidate_decisions"]
+        .as_array_mut()
+        .expect("parsed candidate decisions")
+        .extend(
+            recovered["candidate_decisions"]
+                .as_array()
+                .expect("parsed candidate decisions")
+                .iter()
+                .cloned(),
+        );
     Ok(())
 }
 
@@ -825,15 +868,35 @@ pub fn suggest_with_diagnostics(
         .map(|(mappings, warnings, _)| (mappings, warnings))
 }
 
+#[cfg(test)]
 pub fn suggest_with_review(
     inference: &mut dyn Inference,
     schema: &FormSchema,
     profile: &Value,
 ) -> Result<SuggestionsWithReview, String> {
+    let plan = plan_contacts(inference, schema, profile, &ContactPlanningScope::default())?;
+    Ok((plan.suggestions, plan.warnings, plan.review_selectors))
+}
+
+pub(crate) fn plan_contacts(
+    inference: &mut dyn Inference,
+    schema: &FormSchema,
+    profile: &Value,
+    scope: &ContactPlanningScope,
+) -> Result<ContactPlan, String> {
     if schema.fields.len() > MAX_FIELDS {
         return Err("Form exceeds the 200-field mapping limit".into());
     }
-    let exact = suggest_exact(schema, profile)?;
+    let mut selectors = HashSet::new();
+    if schema
+        .fields
+        .iter()
+        .any(|field| !selectors.insert(&field.selector))
+    {
+        return Err("Form has duplicate field selectors; inspect manually".into());
+    }
+    let mut exact = suggest_exact(schema, profile)?;
+    exact.retain(|mapping| !scope.excludes(&mapping.field_selector));
     let profile = profile.as_object().ok_or("Profile must be an object")?;
     // No field reference is needed for available keys; handle an empty form too.
     let keys: Vec<&str> = profile
@@ -846,13 +909,6 @@ pub fn suggest_with_review(
             .then_some(key.as_str())
         })
         .collect();
-    if schema.fields.is_empty() {
-        return Ok((
-            vec![],
-            missing_required_warnings(schema, &[]),
-            HashSet::new(),
-        ));
-    }
     let mut model_review_selectors: HashSet<String> = schema
         .fields
         .iter()
@@ -860,30 +916,37 @@ pub fn suggest_with_review(
         .map(|field| field.selector.clone())
         .collect();
     let credential_count = model_review_selectors.len();
+    model_review_selectors.extend(scope.deferred.iter().cloned());
     let fields: Vec<_> = schema
         .fields
         .iter()
-        .filter(|field| !field.sensitive && !credential_autocomplete(field))
+        .filter(|field| {
+            !field.sensitive && !credential_autocomplete(field) && !scope.excludes(&field.selector)
+        })
         .collect();
-    if fields.is_empty() {
-        let warnings = if credential_count > 0 {
-            vec![format!(
-                "{credential_count} sign-in or authentication field(s) need manual review"
-            )]
-        } else {
-            vec![]
-        };
-        return Ok((vec![], warnings, model_review_selectors));
+    let mut warnings = Vec::new();
+    if credential_count > 0 {
+        warnings.push(format!(
+            "{credential_count} sign-in or authentication field(s) need manual review"
+        ));
     }
-    let mut selectors = HashSet::new();
-    if schema
-        .fields
-        .iter()
-        .any(|field| !selectors.insert(&field.selector))
-    {
-        return Err("Form has duplicate field selectors; inspect manually".into());
+    for field in &schema.fields {
+        if scope.deferred.contains(&field.selector) {
+            warnings.push(format!(
+                "Applicant decision still needs review: {}",
+                field.label
+            ));
+        }
+    }
+    if fields.is_empty() {
+        return Ok(ContactPlan {
+            warnings,
+            review_selectors: model_review_selectors,
+            ..ContactPlan::default()
+        });
     }
     let mut mappings = Vec::new();
+    let mut candidate_decisions = HashSet::new();
     let mut invalid_selectors = HashSet::new();
     let mut repairable_selectors = HashSet::new();
     let mut unclassified_selectors = HashSet::new();
@@ -1051,6 +1114,10 @@ pub fn suggest_with_review(
                 restore_model_selectors(&mut output, chunk, descriptions);
                 if let Some(fields) = output["uncertain"].as_array() {
                     uncertain_selectors
+                        .extend(fields.iter().filter_map(Value::as_str).map(str::to_owned));
+                }
+                if let Some(fields) = output["candidate_decisions"].as_array() {
+                    candidate_decisions
                         .extend(fields.iter().filter_map(Value::as_str).map(str::to_owned));
                 }
                 if !record_review_selectors(&output, chunk, &mut model_review_selectors) {
@@ -1283,17 +1350,11 @@ pub fn suggest_with_review(
             mappings.push(mapping);
         }
     }
-    let mut warnings = Vec::new();
     if reasoning_unavailable {
         warnings.push(
             "Additional local reasoning was unavailable; the original mapping review was retained."
                 .into(),
         );
-    }
-    if credential_count > 0 {
-        warnings.push(format!(
-            "{credential_count} sign-in or authentication field(s) need manual review"
-        ));
     }
     if failed_batches > 0 {
         warnings.push(format!("{failed_batches} form mapping batch(es) could not be interpreted; affected fields may need manual review"));
@@ -1326,7 +1387,9 @@ pub fn suggest_with_review(
                 "The local model could not determine what this field asks for: {}",
                 field.label
             ));
-        } else if model_review_selectors.contains(&field.selector) {
+        } else if model_review_selectors.contains(&field.selector)
+            && !scope.deferred.contains(&field.selector)
+        {
             warnings.push(format!(
                 "Model flagged a field for manual review: {}",
                 field.label
@@ -1388,8 +1451,17 @@ pub fn suggest_with_review(
     if has_split_phone_review(schema, &resolved, profile) {
         warnings.push("This form has a separate calling-code field and the suggested phone number starts with +. Check whether the number field expects a national number; do not duplicate the country code.".into());
     }
-    warnings.extend(missing_required_warnings(schema, &resolved));
-    Ok((resolved, warnings, model_review_selectors))
+    warnings.extend(missing_required_warnings(
+        schema,
+        &resolved,
+        &scope.verified,
+    ));
+    Ok(ContactPlan {
+        suggestions: resolved,
+        warnings,
+        review_selectors: model_review_selectors,
+        candidate_decisions,
+    })
 }
 
 // A calling-code control may mean the adjacent phone input expects only the
@@ -1428,13 +1500,18 @@ fn has_split_phone_review(
         )
 }
 
-fn missing_required_warnings(schema: &FormSchema, mappings: &[ProposedMapping]) -> Vec<String> {
+fn missing_required_warnings(
+    schema: &FormSchema,
+    mappings: &[ProposedMapping],
+    verified: &HashSet<String>,
+) -> Vec<String> {
     let count = schema
         .fields
         .iter()
         .filter(|field| {
             field.required
                 && !field.sensitive
+                && !verified.contains(&field.selector)
                 && matches!(
                     field.field_type,
                     FormFieldType::Text
@@ -2204,11 +2281,16 @@ mod tests {
             ]}),
             last_prompt: String::new(),
         };
-        let (mappings, _, manual) =
-            suggest_with_review(&mut inference, &schema, &json!({"city":"North Bay"})).unwrap();
-        assert_eq!(mappings.len(), 1);
-        assert_eq!(mappings[0].field_selector, "#residence");
-        assert!(manual.contains("#conditional"));
+        let profile = json!({"city":"North Bay"});
+        let mut scope = ContactPlanningScope::default();
+        let plan = plan_contacts(&mut inference, &schema, &profile, &scope).unwrap();
+        assert_eq!(plan.suggestions.len(), 1);
+        assert_eq!(plan.suggestions[0].field_selector, "#residence");
+        assert!(plan.review_selectors.contains("#conditional"));
+        assert_eq!(
+            plan.candidate_decisions,
+            HashSet::from(["#conditional".to_owned()])
+        );
         assert!(inference
             .last_prompt
             .contains("\"select_prompt\":\"Choose only after a separate request\""));
@@ -2218,6 +2300,25 @@ mod tests {
         assert!(inference
             .last_prompt
             .contains("separate request, permission or preference"));
+
+        scope.deferred = plan.candidate_decisions;
+        scope.verified.insert("#residence".into());
+        let mut new_city = schema.fields[0].clone();
+        new_city.selector = "#new-city".into();
+        schema.fields.push(new_city);
+        inference.response = json!({
+            "mappings":[{"selector":"#new-city","profile_key":"city"}],
+            "manual_review":[],
+            "candidate_decisions":["#new-city"]
+        });
+        let replan = plan_contacts(&mut inference, &schema, &profile, &scope).unwrap();
+        assert!(!inference.last_prompt.contains("#conditional"));
+        assert!(!inference.last_prompt.contains("#residence"));
+        assert!(inference.last_prompt.contains("#new-city"));
+        assert_eq!(replan.suggestions.len(), 1);
+        assert_eq!(replan.suggestions[0].field_selector, "#new-city");
+        assert_eq!(replan.review_selectors, scope.deferred);
+        assert!(replan.candidate_decisions.is_empty());
     }
     #[test]
     #[ignore = "requires an already resident local model and resource preflight"]
@@ -5597,11 +5698,12 @@ mod tests {
             autocomplete: None,
         })
         .collect();
-        let warnings = missing_required_warnings(&schema, &[]);
+        let warnings = missing_required_warnings(&schema, &[], &HashSet::new());
         assert_eq!(warnings.len(), 1);
         assert!(warnings[0].contains("4 required field(s)"));
         schema.fields[0].required = false;
-        assert!(missing_required_warnings(&schema, &[])[0].contains("3 required field(s)"));
+        assert!(missing_required_warnings(&schema, &[], &HashSet::new())[0]
+            .contains("3 required field(s)"));
     }
 
     #[test]

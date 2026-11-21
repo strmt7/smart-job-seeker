@@ -1,6 +1,8 @@
 //! Form inspection and a model-generated plan. This path does not execute
 //! field commands or submit; the caller controls the browser's lifetime.
+use crate::suggestions::ContactPlanningScope;
 use serde_json::Value;
+use std::collections::HashSet;
 use waypoint_applications::driver::BrowserDriver;
 use waypoint_applications::form_mapping::{
     BrowserCommand, FormFieldType, FormSchema, PacketValue, ProposedMapping,
@@ -1035,13 +1037,7 @@ pub fn suggest_for_live_form(
     inference: &mut dyn Inference,
     profile: &Value,
 ) -> Result<FormPreview, String> {
-    build_preview(
-        live,
-        Some(inference),
-        profile,
-        "",
-        MappingFailurePolicy::RetainExact,
-    )
+    build_preview(live, Some(inference), profile, "", None).map(|(preview, _)| preview)
 }
 
 /// Proposals for the contained rehearsal. A failed model call must not silently
@@ -1052,20 +1048,9 @@ pub(crate) fn suggest_for_recorded_form(
     live: waypoint_applications::driver::LiveForm,
     inference: &mut dyn Inference,
     profile: &Value,
-) -> Result<FormPreview, String> {
-    build_preview(
-        live,
-        Some(inference),
-        profile,
-        "",
-        MappingFailurePolicy::ReturnError,
-    )
-}
-
-enum MappingFailurePolicy {
-    RetainExact,
-    #[cfg(any(windows, test))]
-    ReturnError,
+    scope: &ContactPlanningScope,
+) -> Result<(FormPreview, HashSet<String>), String> {
+    build_preview(live, Some(inference), profile, "", Some(scope))
 }
 
 pub fn suggest_without_model(
@@ -1073,13 +1058,7 @@ pub fn suggest_without_model(
     profile: &Value,
     reason: &str,
 ) -> Result<FormPreview, String> {
-    build_preview(
-        live,
-        None,
-        profile,
-        reason,
-        MappingFailurePolicy::RetainExact,
-    )
+    build_preview(live, None, profile, reason, None).map(|(preview, _)| preview)
 }
 
 fn build_preview(
@@ -1087,8 +1066,10 @@ fn build_preview(
     inference: Option<&mut dyn Inference>,
     profile: &Value,
     no_model_reason: &str,
-    failure_policy: MappingFailurePolicy,
-) -> Result<FormPreview, String> {
+    recorded_scope: Option<&ContactPlanningScope>,
+) -> Result<(FormPreview, HashSet<String>), String> {
+    let unscoped = ContactPlanningScope::default();
+    let scope = recorded_scope.unwrap_or(&unscoped);
     let has_captcha = live.walls.iter().any(|wall| wall == "captcha present");
     let has_ambiguity = live
         .walls
@@ -1138,21 +1119,24 @@ fn build_preview(
     if !model_review_selectors.is_empty() {
         manual_review.push("Sign-in or authentication fields require manual review.".into());
     }
+    model_review_selectors.extend(scope.deferred.iter().cloned());
+    let mut candidate_decisions = HashSet::new();
     let mut suggestions = if !blocked {
         let mapped = match inference {
             Some(inference) => {
-                crate::suggestions::suggest_with_review(inference, &live.schema, profile)
+                crate::suggestions::plan_contacts(inference, &live.schema, profile, scope)
             }
             None => Err(no_model_reason.to_owned()),
         };
         match mapped {
-            Ok((items, warnings, model_review)) => {
-                model_review_selectors.extend(model_review);
-                manual_review.extend(warnings);
-                items
+            Ok(plan) => {
+                model_review_selectors.extend(plan.review_selectors);
+                manual_review.extend(plan.warnings);
+                candidate_decisions = plan.candidate_decisions;
+                plan.suggestions
             }
             Err(error) => {
-                if !matches!(failure_policy, MappingFailurePolicy::RetainExact) {
+                if recorded_scope.is_some() {
                     return Err(error);
                 }
                 manual_review.push(format!(
@@ -1217,16 +1201,22 @@ fn build_preview(
         manual_review,
         model_review_selectors,
     };
-    refresh_required_review(&mut preview);
-    Ok(preview)
+    refresh_required_review_with_verified(&mut preview, &scope.verified);
+    Ok((preview, candidate_decisions))
 }
 
 pub fn refresh_required_review(preview: &mut FormPreview) {
-    let valid_selectors: std::collections::HashSet<_> = preview
+    refresh_required_review_with_verified(preview, &HashSet::new());
+}
+
+fn refresh_required_review_with_verified(preview: &mut FormPreview, verified: &HashSet<String>) {
+    let valid_selectors: HashSet<_> = preview
         .schema
         .fields
         .iter()
-        .filter(|field| has_valid_reviewed_mapping(preview, field))
+        .filter(|field| {
+            verified.contains(&field.selector) || has_valid_reviewed_mapping(preview, field)
+        })
         .map(|field| field.selector.clone())
         .collect();
     let field_warnings: std::collections::HashSet<_> = preview
@@ -1337,11 +1327,18 @@ pub fn refresh_required_review(preview: &mut FormPreview) {
         }
         true
     });
-    let (_, required) = fill_coverage(preview);
     preview.manual_review.extend(
-        required
-            .into_iter()
-            .map(|label| format!("Required field needs review: {label}")),
+        preview
+            .schema
+            .fields
+            .iter()
+            .filter(|field| field.required && !valid_selectors.contains(&field.selector))
+            .map(|field| {
+                format!(
+                    "Required field needs review: {}",
+                    field_review_label(&preview.schema, field)
+                )
+            }),
     );
     for field in &preview.schema.fields {
         if matches!(field.field_type, FormFieldType::Email)
@@ -1438,11 +1435,13 @@ mod tests {
             },
         };
         let profile = json!({"first_name":"Avery"});
+        let scope = ContactPlanningScope::default();
         for (fail, manual, expected) in [(false, false, 1), (false, true, 0), (true, false, 0)] {
-            let plan = suggest_for_recorded_form(
+            let (plan, _) = suggest_for_recorded_form(
                 live.clone(),
                 &mut ContactModel { fail, manual },
                 &profile,
+                &scope,
             )
             .unwrap();
             assert_eq!(
@@ -1457,13 +1456,14 @@ mod tests {
         }
         let mut constrained = live.clone();
         constrained.schema.fields[0].max_length_utf16 = Some(4);
-        let plan = suggest_for_recorded_form(
+        let (plan, _) = suggest_for_recorded_form(
             constrained.clone(),
             &mut ContactModel {
                 fail: false,
                 manual: false,
             },
             &profile,
+            &scope,
         )
         .unwrap();
         assert!(plan.suggestions.is_empty());
@@ -1474,13 +1474,34 @@ mod tests {
             .any(|w| w.contains("exceeds field limit")));
         let mut duplicate = live.clone();
         duplicate.schema.fields.push(live.schema.fields[0].clone());
+        let scope = ContactPlanningScope {
+            verified: HashSet::from(["#candidate".to_owned()]),
+            ..ContactPlanningScope::default()
+        };
+        let (replan, _) = suggest_for_recorded_form(
+            live.clone(),
+            &mut ContactModel {
+                fail: true,
+                manual: false,
+            },
+            &profile,
+            &scope,
+        )
+        .unwrap();
+        assert_eq!(replan.schema, live.schema);
+        assert!(replan.suggestions.is_empty());
+        assert!(!replan
+            .manual_review
+            .iter()
+            .any(|warning| warning.contains("Required field needs review")));
         assert!(suggest_for_recorded_form(
             duplicate.clone(),
             &mut ContactModel {
                 fail: false,
                 manual: false
             },
-            &profile
+            &profile,
+            &scope
         )
         .is_err());
         // The existing informational preview keeps its explicit exact fallback;

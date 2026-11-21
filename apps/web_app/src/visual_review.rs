@@ -1777,7 +1777,13 @@ pub(crate) fn propose_recorded_attachments(
 
 #[cfg(windows)]
 pub(crate) struct RecordedFactPlan {
-    pub plan: Result<crate::form_preview::FormPreview, String>,
+    pub plan: Result<
+        (
+            crate::form_preview::FormPreview,
+            std::collections::HashSet<String>,
+        ),
+        String,
+    >,
     pub diagnostics: Value,
 }
 
@@ -1807,6 +1813,7 @@ pub(crate) fn propose_recorded_facts(
     addr: std::net::SocketAddr,
     form: &waypoint_applications::driver::LiveForm,
     profile: &Value,
+    scope: &crate::suggestions::ContactPlanningScope,
 ) -> RecordedFactPlan {
     let reuse = model.advice_reuse.clone();
     let hits_before = reuse.as_ref().map_or(0, |reuse| reuse.hit_count());
@@ -1819,7 +1826,7 @@ pub(crate) fn propose_recorded_facts(
         inference.set_generation_observer(move |schema, native, request| {
             observer.observe(schema, native, request)
         });
-        crate::form_preview::suggest_for_recorded_form(form.clone(), inference, profile)
+        crate::form_preview::suggest_for_recorded_form(form.clone(), inference, profile, scope)
     });
     let mut diagnostics = capture.finish();
     if let Some(reuse) = reuse {

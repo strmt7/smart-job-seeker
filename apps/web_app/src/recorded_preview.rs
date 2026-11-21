@@ -395,6 +395,7 @@ fn record_scope(
     let mut section_dialogs = crate::dialog_planning::SectionDialogs::default();
     if let Some(rehearsal) = rehearsal.as_deref_mut() {
         rehearsal.captures.clear();
+        rehearsal.contact_review = None;
     }
     loop {
         let view = views.len() + 1;
@@ -555,6 +556,7 @@ fn record_scope(
                 item_list = read_only_document;
                 form = next;
                 rehearsal.captures.clear();
+                rehearsal.contact_review = None;
                 section_dialogs = crate::dialog_planning::SectionDialogs::default();
             }
             Ok(RecordedSectionOutcome::ReviewRequired {
@@ -803,11 +805,12 @@ impl RehearsalVision {
         &mut self,
         form: &waypoint_applications::driver::LiveForm,
         profile: &Value,
+        scope: &crate::suggestions::ContactPlanningScope,
     ) -> Result<crate::visual_review::RecordedFactPlan, String> {
         self.memory.check()?;
         let model = self.model.as_mut().ok_or("The local model needs review")?;
         Ok(crate::visual_review::propose_recorded_facts(
-            model, self.addr, form, profile,
+            model, self.addr, form, profile, scope,
         ))
     }
 
@@ -1264,6 +1267,7 @@ struct Rehearsal {
     conditionals: usize,
     session_duration: std::time::Duration,
     profile: Result<Value, String>,
+    contact_review: Option<(String, waypoint_browser::RecordedReviewBinding)>,
     candidate_metadata: Value,
     history: Result<Vec<crate::candidate_history::SelectedRecord>, String>,
     history_plans: Vec<Value>,
@@ -1337,6 +1341,7 @@ impl Rehearsal {
             conditionals: 0,
             session_duration,
             profile,
+            contact_review: None,
             candidate_metadata,
             history,
             history_plans: Vec::new(),
@@ -1408,27 +1413,59 @@ impl Rehearsal {
             return None;
         }
         let directory = evidence.directory;
-        for (index, capture, _) in &self.captures {
+        let mut scope = crate::suggestions::ContactPlanningScope::default();
+        for (index, capture, image_saved) in &self.captures {
             if driver.verify_recorded_field(capture).is_err() {
                 self.fields[*index]["status"] = json!("changed_after_entry");
                 self.fields[*index]["native_verified"] = json!(false);
                 self.halted = true;
                 return None;
             }
+            if *image_saved && self.fields[*index]["status"] == "visually_matched" {
+                scope.verified.extend(
+                    form.schema
+                        .fields
+                        .iter()
+                        .filter(|field| capture.matches_field(field))
+                        .map(|field| field.selector.clone()),
+                );
+            }
         }
         let Ok(profile) = self.profile.as_ref() else {
             return None;
         };
         let profile_sha = self.candidate_metadata["profile_sha256"].clone();
+        let contact_sha = waypoint_domain::sha256_hex(profile.to_string().as_bytes());
+        let mut prior_review = self
+            .contact_review
+            .take()
+            .filter(|(sha, _)| sha == &contact_sha)
+            .map(|(_, binding)| binding);
+        if let Some(binding) = &mut prior_review {
+            scope.deferred = driver.retain_recorded_review(binding, form);
+        }
+        let document_before_plan = driver.recorded_view_document(form).ok();
         let schema_sha = waypoint_domain::sha256_hex(form.schema.schema_hash_input().as_bytes());
         let started = std::time::Instant::now();
-        let (plan, diagnostics) = match self.vision.plan_profile(form, profile) {
+        let (plan, diagnostics) = match self.vision.plan_profile(form, profile, &scope) {
             Ok(result) => (result.plan, Some(result.diagnostics)),
             Err(error) => (Err(error), None),
         };
         let timing = rehearsal_inference_timing(started, self.vision.deadline);
+        let replanning = json!({
+            "verified_fields_omitted":scope.verified.len(),"prior_review_fields_omitted":scope.deferred.len()
+        });
+        let mut candidate_decisions = scope.deferred.clone();
         let (mut mappings, review_selectors) = match plan {
-            Ok(plan) if plan.schema == form.schema => {
+            Ok((plan, new_decisions)) if plan.schema == form.schema => {
+                if !new_decisions.is_empty() {
+                    if let Some(document) = document_before_plan {
+                        prior_review = driver
+                            .bind_recorded_review(form, document, &new_decisions, prior_review)
+                            .ok();
+                    }
+                    candidate_decisions.extend(new_decisions.iter().cloned());
+                }
                 let warnings: Vec<_> = plan
                     .manual_review
                     .iter()
@@ -1438,6 +1475,7 @@ impl Rehearsal {
                 self.fact_plans.push(json!({"view":view,"status":"proposed","source":self.candidate_metadata["scope"],
                     "profile_sha256":profile_sha,"schema_sha256":schema_sha,"proposed_fields":plan.suggestions.len(),
                     "manual_fields":plan.model_review_selectors.len(),"warnings":warnings,
+                    "new_candidate_decisions":new_decisions.len(),"replanning":replanning,
                     "omitted_warnings":plan.manual_review.len().saturating_sub(12),"diagnostics":diagnostics,"timing":timing}));
                 (plan.suggestions, plan.model_review_selectors)
             }
@@ -1447,12 +1485,13 @@ impl Rehearsal {
                     .unwrap_or_else(|| "The form changed during profile matching".into());
                 self.fact_plans.push(json!({"view":view,"status":"needs_review","source":self.candidate_metadata["scope"],
                     "profile_sha256":profile_sha,"schema_sha256":schema_sha,"reason":bounded_text(&reason),
-                    "diagnostic":reason.chars().take(512).collect::<String>(),"diagnostics":diagnostics,"timing":timing}));
+                    "diagnostic":reason.chars().take(512).collect::<String>(),"replanning":replanning,"diagnostics":diagnostics,"timing":timing}));
                 // Other actors can still propose independent documents. No
                 // exact-label fallback becomes a contact-entry plan here.
-                (Vec::new(), std::collections::HashSet::new())
+                (Vec::new(), scope.deferred)
             }
         };
+        self.contact_review = prior_review.map(|binding| (contact_sha, binding));
         let history_start = self.fields.len();
         let mut history_sources = std::collections::BTreeMap::new();
         if let Ok(records) = &self.history {
@@ -1689,6 +1728,7 @@ impl Rehearsal {
             }
             if field.sensitive
                 || crate::suggestions::credential_autocomplete(field)
+                || candidate_decisions.contains(&field.selector)
                 || (field.field_type != FormFieldType::File
                     && review_selectors.contains(&field.selector))
             {

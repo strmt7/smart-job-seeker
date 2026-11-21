@@ -272,6 +272,79 @@ fn archived_choices_wait_when_previous_options_remain_selectable() {
     qualify_archived_choice_readiness(true);
 }
 
+#[test]
+#[ignore = "explicit isolated headless engine with an archived fictional form"]
+fn archived_review_reuse_requires_the_same_document_and_question() {
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    let url = "https://fictional.invalid/reviewed-contact";
+    let html = r#"<!doctype html><meta charset=utf-8><link rel=icon href=data:,>
+<form>
+  <label for="keep">Contact preference</label><input id="keep" type="text">
+  <label for="prompt">Optional detail</label><select id="prompt"><option value="">Choose only if requested</option><option value="a">A</option></select>
+  <label for="catalog">Destination preference</label><select id="catalog"><option value="">Choose a destination</option><option value="a">A</option></select>
+  <label for="replaced">Notification preference</label><input id="replaced" type="text">
+</form>"#;
+    for (case, host) in [
+        ("top", None),
+        ("inline", Some("https://fictional.invalid/review-shell")),
+    ] {
+        let mut driver = launch_conditional_archive(
+            config.clone(),
+            &python,
+            &folder.join(case),
+            url,
+            html,
+            false,
+            host,
+        );
+        let before = driver.open(host.unwrap_or(url)).unwrap();
+        assert_eq!(before.schema.fields.len(), 4);
+        let all: HashSet<_> = before
+            .schema
+            .fields
+            .iter()
+            .map(|field| field.selector.clone())
+            .collect();
+        let keep: HashSet<_> = all
+            .iter()
+            .filter(|selector| selector.ends_with("#keep"))
+            .cloned()
+            .collect();
+        assert_eq!(keep.len(), 1);
+        let document = driver.recorded_view_document(&before).unwrap();
+        let mut binding = driver
+            .bind_recorded_review(&before, document, &all, None)
+            .unwrap();
+        assert_eq!(driver.retain_recorded_review(&mut binding, &before), all);
+
+        let changed = driver
+            .cdp
+            .call(
+                "Runtime.evaluate",
+                json!({"expression":r#"(() => {
+                    const doc = document.querySelector('iframe')?.contentDocument || document;
+                    doc.querySelector('#prompt').options[0].text = 'Choose at any time';
+                    doc.querySelector('#catalog').options[1].text = 'B';
+                    const previous = doc.querySelector('#replaced');
+                    previous.replaceWith(previous.cloneNode());
+                    return true;
+                })()"#, "returnByValue":true}),
+            )
+            .unwrap();
+        assert_eq!(changed["result"]["value"], true);
+        let after = driver.inspect_current().unwrap();
+        assert_eq!(driver.retain_recorded_review(&mut binding, &after), keep);
+
+        let reloaded = driver.open(host.unwrap_or(url)).unwrap();
+        assert!(driver
+            .retain_recorded_review(&mut binding, &reloaded)
+            .is_empty());
+        let replay = driver.rehearsal_replay_report().unwrap();
+        assert_eq!(replay["cached_non_read_replies"], 0);
+        assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+    }
+}
+
 fn qualify_archived_choice_readiness(previous_options: bool) {
     let (config, folder, python) = crate::capture_session::qualification::qualification_config();
     let url = "https://fictional.invalid/archived-staggered-choices";

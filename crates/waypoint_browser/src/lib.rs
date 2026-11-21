@@ -45,9 +45,9 @@ pub use captured_frame::{
 pub use captured_frame::{DialogChoice, DialogDescription, RecordedDialog, RecordedDialogOutcome};
 #[cfg(windows)]
 pub use captured_frame::{
-    RecordedAttachmentVerification, RecordedAttachmentWitness, RecordedSectionOutcome,
-    RecordedSectionStop, RecordedSummaryCapture, RecordedSummaryRegion, RecordedViewDocument,
-    SummaryAnswer, SummaryKey,
+    RecordedAttachmentVerification, RecordedAttachmentWitness, RecordedReviewBinding,
+    RecordedSectionOutcome, RecordedSectionStop, RecordedSummaryCapture, RecordedSummaryRegion,
+    RecordedViewDocument, SummaryAnswer, SummaryKey,
 };
 #[cfg(windows)]
 pub use captured_frame::{

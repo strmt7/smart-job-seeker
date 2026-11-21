@@ -529,6 +529,15 @@ impl RecordedViewDocument {
     }
 }
 
+/// A rehearsal-only record of questions already deferred to the applicant.
+/// It has no authority to enter a value, navigate or perform an external write.
+#[cfg(windows)]
+pub struct RecordedReviewBinding {
+    document: RecordedViewDocument,
+    form: LiveForm,
+    controls: std::collections::HashMap<String, (FormField, u64)>,
+}
+
 #[cfg(windows)]
 #[derive(Clone, Copy)]
 struct RecordedTransportObservation {
@@ -2122,6 +2131,93 @@ impl CdpDriver {
             self.recorded_inline_root(scope)?;
         }
         Ok(())
+    }
+
+    /// Bind explicit review decisions to the inspected questions after the model
+    /// returns. The caller must supply the native document observed before inference.
+    #[cfg(windows)]
+    pub fn bind_recorded_review(
+        &mut self,
+        form: &LiveForm,
+        document: RecordedViewDocument,
+        selectors: &std::collections::HashSet<String>,
+        previous: Option<RecordedReviewBinding>,
+    ) -> Result<RecordedReviewBinding, DriverError> {
+        self.require_recorded_frames()?;
+        self.verify_recorded_view_document(&document)?;
+        if form.independent_field_entry_blocked() || self.inspect_current()? != *form {
+            return Err(review());
+        }
+        // Preserve the original native identity of any retained question.
+        // Rebinding it here would silently accept a replacement control.
+        let mut controls = previous
+            .filter(|binding| {
+                binding.document == document
+                    && binding.form.shares_inspected_native_scope(form)
+                    && binding.form.walls == form.walls
+            })
+            .map_or_else(std::collections::HashMap::new, |binding| binding.controls);
+        for selector in selectors {
+            let mut matches = form
+                .schema
+                .fields
+                .iter()
+                .filter(|field| &field.selector == selector);
+            if let Some(field) = matches.next().filter(|_| matches.next().is_none()) {
+                if let Ok(backend) = self.recorded_field_backend(selector) {
+                    controls.insert(selector.clone(), (field.clone(), backend));
+                }
+            }
+        }
+        self.verify_recorded_view_document(&document)?;
+        Ok(RecordedReviewBinding {
+            document,
+            form: form.clone(),
+            controls,
+        })
+    }
+
+    /// Reuse only unchanged, still-readable questions in the same native
+    /// document. An unverified binding returns no decisions for reuse.
+    #[cfg(windows)]
+    pub fn retain_recorded_review(
+        &mut self,
+        binding: &mut RecordedReviewBinding,
+        current: &LiveForm,
+    ) -> std::collections::HashSet<String> {
+        let same_document = |driver: &mut Self| {
+            driver
+                .verify_recorded_view_document(&binding.document)
+                .is_ok()
+        };
+        if !binding.controls.is_empty()
+            && binding.form.shares_inspected_native_scope(current)
+            && binding.form.walls == current.walls
+            && same_document(self)
+            && self
+                .inspect_current()
+                .is_ok_and(|observed| observed == *current)
+        {
+            binding.controls.retain(|selector, (previous, backend)| {
+                let mut matches = current
+                    .schema
+                    .fields
+                    .iter()
+                    .filter(|field| &field.selector == selector);
+                matches.next().is_some_and(|field| {
+                    field == previous
+                        && matches.next().is_none()
+                        && self
+                            .recorded_field_backend(selector)
+                            .is_ok_and(|id| id == *backend)
+                })
+            });
+            if same_document(self) {
+                return binding.controls.keys().cloned().collect();
+            }
+        }
+        binding.controls.clear();
+        std::collections::HashSet::new()
     }
 
     pub fn verify_recorded_field(
