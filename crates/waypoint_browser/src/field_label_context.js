@@ -47,13 +47,9 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
                 const text = (sibling.innerText || '').trim().replace(/\s+/g, ' ');
                 if (!text) continue;
                 if (caption || sibling !== branch.previousElementSibling || sibling.matches(interactive)
-                    || sibling.querySelector(interactive) || text.length > 500
-                    || style.clipPath !== 'none' || style.clip !== 'auto'
-                    || style.contentVisibility === 'hidden') return null;
-                const range = this.ownerDocument.createRange();
-                range.selectNodeContents(sibling);
-                const box = range.getBoundingClientRect();
-                if (!(box.width > 0 && box.height > 0 && control.width > 0 && control.height > 0)) return null;
+                    || sibling.querySelector(interactive) || text.length > 500) return null;
+                const box = measure(textRegions([sibling], false), 'inferred-caption');
+                if (!box || !measure([controlRegion], 'inferred-caption')) return null;
                 // Limit the distance from the caption to the near edge of the
                 // control. Responsive width alone says nothing about the pairing.
                 const side = Math.min(box.bottom, control.bottom) > Math.max(box.top, control.top)
@@ -61,7 +57,7 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
                         || (control.right <= box.left && box.right - control.right <= 704));
                 const above = box.bottom <= control.top && control.top - box.top <= 384
                     && Math.min(box.right, control.right) > Math.max(box.left, control.left);
-                if (!(side || above) || box.width > 704 || box.height > 384) return null;
+                if (!(side || above) || box.right - box.left > 704 || box.bottom - box.top > 384) return null;
                 caption = {element:sibling, text};
             }
             if (caption) return caption;
@@ -69,31 +65,6 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
         }
         return null;
     };
-    const adjacent = labels.size === 0 && mode !== 'native' ? adjacentSelectCaption() : null;
-    if (mode === 'caption') return adjacent?.text ?? null;
-    if (adjacent) labels.add(adjacent.element);
-    if (!labels.size) return {unavailable:true};
-    const captions = [];
-    const directLabels = new Set(labels);
-    let captionsAvailable = true;
-    let ancestor = this.parentElement, depth = 0;
-    while (ancestor && depth++ < 64) {
-        if (ancestor.localName === 'fieldset') {
-            const legends = Array.from(ancestor.children).filter(child => child.localName === 'legend');
-            if (legends.length > 1) return null;
-            for (const legend of legends) {
-                labels.add(legend);
-                captions.unshift(legend);
-                if (directLabels.has(legend)) captionsAvailable = false;
-            }
-        }
-        if (['group', 'radiogroup'].includes(ancestor.getAttribute('role'))) {
-            if (!references(ancestor)) return null;
-            if (ancestor.hasAttribute('aria-labelledby')) captionsAvailable = false;
-        }
-        ancestor = ancestor.parentElement;
-    }
-    if (ancestor || labels.size > 24) return null;
     const textRegions = (included = labels, withControl = true) => {
         const regions = withControl ? [controlRegion] : [];
         let nodes = 0, rects = 0, characters = 0;
@@ -125,20 +96,38 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
         }
         return regions;
     };
-    const measure = (regions, paintedText) => {
+    const measure = (regions, geometry) => {
         if (!regions) return null;
+        const paintedText = geometry !== 'elements';
+        const inferredCaption = geometry === 'inferred-caption';
         let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
         for (const region of regions) {
             const element = region.element || region;
             const rect = region.rect || element.getBoundingClientRect();
             if (!(rect.width > 0 && rect.height > 0)) return null;
-            let parent = element, depth = 0;
+            let parent = element, depth = 0, clientClip = false;
             while (parent && depth++ < 128) {
                 const style = getComputedStyle(parent), bounds = parent.getBoundingClientRect();
                 if (style.display === 'none' || style.visibility !== 'visible' || Number(style.opacity) === 0) return null;
                 if (paintedText && (style.clipPath !== 'none' || style.clip !== 'auto' || style.contentVisibility === 'hidden')) return null;
-                if (/^(hidden|clip|scroll|auto)$/.test(style.overflowX) && (rect.left < bounds.left || rect.right > bounds.right)) return null;
-                if (/^(hidden|clip|scroll|auto)$/.test(style.overflowY) && (rect.top < bounds.top || rect.bottom > bounds.bottom)) return null;
+                if (inferredCaption && ((style.maskImage && style.maskImage !== 'none')
+                    || parent.getAttribute('aria-hidden') === 'true')) return null;
+                const clipX = /^(hidden|clip|scroll|auto)$/.test(style.overflowX);
+                const clipY = /^(hidden|clip|scroll|auto)$/.test(style.overflowY);
+                let clip = bounds;
+                if (inferredCaption && (clipX || clipY) && !(region === controlRegion && parent === element)) {
+                    if ((style.overflowX === 'clip' || style.overflowY === 'clip') && style.overflowClipMargin !== '0px') return null;
+                    // Overflow clips the contents inside the border and scrollbars.
+                    const x = bounds.left + parent.clientLeft, y = bounds.top + parent.clientTop;
+                    clip = {left:x, top:y, right:x + parent.clientWidth, bottom:y + parent.clientHeight};
+                    clientClip = true;
+                }
+                // CSSOM client dimensions are unscaled. A transformed clip needs
+                // a separate projection before it can prove a caption is painted.
+                if (clientClip && (style.transform !== 'none' || style.perspective !== 'none'
+                    || style.rotate !== 'none' || style.scale !== 'none' || Number(style.zoom) !== 1)) return null;
+                if (clipX && (rect.left < clip.left || rect.right > clip.right)) return null;
+                if (clipY && (rect.top < clip.top || rect.bottom > clip.bottom)) return null;
                 parent = parent.parentElement;
             }
             if (parent) return null;
@@ -147,13 +136,38 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
         }
         return {left, top, right, bottom};
     };
+    const adjacent = labels.size === 0 && mode !== 'native' ? adjacentSelectCaption() : null;
+    if (mode === 'caption') return adjacent?.text ?? null;
+    if (adjacent) labels.add(adjacent.element);
+    if (!labels.size) return {unavailable:true};
+    const captions = [];
+    const directLabels = new Set(labels);
+    let captionsAvailable = true;
+    let ancestor = this.parentElement, depth = 0;
+    while (ancestor && depth++ < 64) {
+        if (ancestor.localName === 'fieldset') {
+            const legends = Array.from(ancestor.children).filter(child => child.localName === 'legend');
+            if (legends.length > 1) return null;
+            for (const legend of legends) {
+                labels.add(legend);
+                captions.unshift(legend);
+                if (directLabels.has(legend)) captionsAvailable = false;
+            }
+        }
+        if (['group', 'radiogroup'].includes(ancestor.getAttribute('role'))) {
+            if (!references(ancestor)) return null;
+            if (ancestor.hasAttribute('aria-labelledby')) captionsAvailable = false;
+        }
+        ancestor = ancestor.parentElement;
+    }
+    if (ancestor || labels.size > 24) return null;
     const fits = box => box && box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight
         && box.right - box.left <= (adjacent ? 1584 : 704) && box.bottom - box.top <= 384;
-    let capture = tightFileLabels || adjacent ? measure(textRegions(), true) : measure([controlRegion, ...labels], false);
+    let capture = tightFileLabels || adjacent ? measure(textRegions(), 'text') : measure([controlRegion, ...labels], 'elements');
     if (!tightFileLabels && capture && !fits(capture)) {
         // A block label can be much wider than its visible text. Keep the
         // control and every associated text fragment inside the same limit.
-        capture = measure(textRegions(), true);
+        capture = measure(textRegions(), 'text');
     }
     if (!fits(capture)) return null;
     let {left, top, right, bottom} = capture;
@@ -167,7 +181,7 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
     const sectionFocus = [];
     if (captionsAvailable && captions.length <= 16) {
         for (const caption of captions) {
-            const box = measure(textRegions([caption], false), true);
+            const box = measure(textRegions([caption], false), 'text');
             if (!box || box.left < left || box.top < top || box.right > right || box.bottom > bottom) {
                 sectionFocus.length = 0;
                 break;
