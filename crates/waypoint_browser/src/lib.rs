@@ -649,10 +649,7 @@ enum BrowserOwner {
 impl BrowserOwner {
     fn shutdown(&mut self) -> Result<(), cdp::CdpError> {
         match self {
-            Self::Standard(browser) => {
-                browser.shutdown();
-                Ok(())
-            }
+            Self::Standard(browser) => browser.shutdown(),
             #[cfg(windows)]
             Self::Rehearsal(browser) => browser.shutdown(),
         }

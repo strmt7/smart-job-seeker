@@ -272,45 +272,139 @@ fn registered_browsers() -> Vec<PathBuf> {
 /// A browser process owned by us, with a private profile.
 pub struct BrowserProcess {
     child: OwnedBrowserChild,
+    shutdown_result: Option<Result<(), String>>,
     pub port: u16,
     pub ws_url: String,
     pub user_data_dir: PathBuf,
 }
 
+#[derive(Debug)]
+enum BrowserLaunchError {
+    Startup(String),
+    Cleanup { startup: String, cleanup: String },
+}
+
+impl BrowserLaunchError {
+    fn after_cleanup(startup: String, result: Result<(), String>) -> Self {
+        match result {
+            Ok(()) => Self::Startup(startup),
+            Err(cleanup) => Self::Cleanup { startup, cleanup },
+        }
+    }
+}
+
+struct BrowserProfile {
+    directory: tempfile::TempDir,
+    canonical: PathBuf,
+}
+
+impl BrowserProfile {
+    fn create(parent: &Path) -> Result<Self, String> {
+        let expected_parent = parent
+            .canonicalize()
+            .map_err(|error| format!("Cannot identify the browser profile parent: {error}"))?;
+        let mut directory = tempfile::Builder::new()
+            .prefix("waypoint-profile-")
+            .tempdir_in(parent)
+            .map_err(|error| format!("Cannot create a private browser profile: {error}"))?;
+        directory.disable_cleanup(true);
+        let canonical = directory
+            .path()
+            .canonicalize()
+            .map_err(|error| format!("Cannot identify the private browser profile: {error}"))?;
+        if canonical.parent() != Some(expected_parent.as_path()) {
+            return Err("The browser profile changed during creation".into());
+        }
+        directory.disable_cleanup(false);
+        Ok(Self {
+            directory,
+            canonical,
+        })
+    }
+
+    fn path(&self) -> &Path {
+        self.directory.path()
+    }
+
+    fn close(mut self) -> Result<(), String> {
+        self.directory.disable_cleanup(true);
+        let metadata = match self.path().symlink_metadata() {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => {
+                return Err(format!(
+                    "Cannot inspect the private browser profile: {error}"
+                ))
+            }
+        };
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if metadata.file_attributes() & 0x400 != 0 {
+                return Err("The private browser profile became a reparse point".into());
+            }
+        }
+        if !metadata.is_dir() || self.path().canonicalize().ok().as_ref() != Some(&self.canonical) {
+            return Err("The private browser profile changed before cleanup".into());
+        }
+        self.directory
+            .close()
+            .map_err(|error| format!("Could not remove the private browser profile: {error}"))
+    }
+}
+
 #[cfg(not(windows))]
-struct OwnedBrowserChild(Child);
+struct OwnedBrowserChild {
+    child: Child,
+    profile: Option<BrowserProfile>,
+}
 
 #[cfg(not(windows))]
 impl OwnedBrowserChild {
-    fn spawn(command: &mut Command, _timeout: Duration, _profile: &Path) -> Result<Self, String> {
-        command.spawn().map(Self).map_err(|e| e.to_string())
+    fn spawn(
+        command: &mut Command,
+        _timeout: Duration,
+        mut profile: BrowserProfile,
+    ) -> Result<Self, BrowserLaunchError> {
+        let child = command
+            .spawn()
+            .map_err(|error| BrowserLaunchError::Startup(error.to_string()))?;
+        profile.directory.disable_cleanup(true);
+        Ok(Self {
+            child,
+            profile: Some(profile),
+        })
     }
     fn exited(&mut self) -> Result<bool, String> {
-        self.0
+        self.child
             .try_wait()
             .map(|status| status.is_some())
             .map_err(|e| e.to_string())
     }
-    fn stop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+    fn stop(&mut self) -> Result<(), String> {
+        if !self.exited()? {
+            self.child.kill().map_err(|error| error.to_string())?;
+        }
+        self.child.wait().map_err(|error| error.to_string())?;
+        self.profile.take().map_or(Ok(()), BrowserProfile::close)
     }
 }
 
 #[cfg(windows)]
-enum BrowserWorkerCommand {
-    Check(std::sync::mpsc::Sender<Result<bool, String>>),
-    Stop(std::sync::mpsc::Sender<()>),
-}
+type BrowserStatusReply = std::sync::mpsc::Sender<Result<Vec<u32>, String>>;
 
 #[cfg(windows)]
 struct OwnedBrowserChild {
-    commands: std::sync::mpsc::Sender<BrowserWorkerCommand>,
+    pid: Option<u32>,
+    checks: Option<std::sync::mpsc::Sender<BrowserStatusReply>>,
+    completion: std::sync::mpsc::Receiver<Result<(), String>>,
+    worker: Option<std::thread::JoinHandle<()>>,
 }
 
 #[cfg(all(windows, test))]
-static TEST_OWNER_READY_DELAY_MS: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
+thread_local! {
+    static TEST_OWNER_READY_DELAY_MS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
 
 #[cfg(windows)]
 fn owned_group_command(command: &Command) -> processkit::Command {
@@ -342,13 +436,19 @@ fn owned_group_command(command: &Command) -> processkit::Command {
 
 #[cfg(windows)]
 impl OwnedBrowserChild {
-    fn spawn(command: &mut Command, timeout: Duration, profile: &Path) -> Result<Self, String> {
+    fn spawn(
+        command: &mut Command,
+        timeout: Duration,
+        mut profile: BrowserProfile,
+    ) -> Result<Self, BrowserLaunchError> {
         use processkit::ProcessGroup;
         let command = owned_group_command(command);
-        let profile = profile.to_owned();
-        let (commands, receiver) = std::sync::mpsc::channel();
+        let (checks, receiver) = std::sync::mpsc::channel::<BrowserStatusReply>();
         let (ready, started) = std::sync::mpsc::sync_channel(1);
-        std::thread::Builder::new()
+        let (completed, completion) = std::sync::mpsc::sync_channel(1);
+        #[cfg(test)]
+        let delay = TEST_OWNER_READY_DELAY_MS.with(|value| value.replace(0));
+        let worker = std::thread::Builder::new()
             .name("waypoint-browser-owner".into())
             .spawn(move || {
                 let setup = || -> Result<_, String> {
@@ -357,88 +457,136 @@ impl OwnedBrowserChild {
                         .build()
                         .map_err(|e| e.to_string())?;
                     let group = ProcessGroup::new().map_err(|e| e.to_string())?;
-                    let process = runtime
-                        .block_on(group.start(&command))
-                        .map_err(|e| e.to_string())?;
-                    let pid = process
-                        .pid()
-                        .ok_or("Browser process identity unavailable")?;
-                    Ok((runtime, group, process, pid))
+                    Ok((runtime, group))
                 };
-                let (runtime, group, process, pid) = match setup() {
+                let (runtime, group) = match setup() {
                     Ok(owned) => owned,
                     Err(error) => {
-                        if ready.send(Err(error)).is_err() {
-                            let _ = std::fs::remove_dir_all(&profile);
-                        }
+                        let _ = ready.send(Err(error));
+                        let _ = completed.send(profile.close());
                         return;
                     }
                 };
-                #[cfg(test)]
-                std::thread::sleep(Duration::from_millis(
-                    TEST_OWNER_READY_DELAY_MS.swap(0, std::sync::atomic::Ordering::SeqCst),
-                ));
-                if ready.send(Ok(())).is_err() {
-                    let _ = group.kill_all();
-                    let _ = runtime.block_on(async {
-                        tokio::time::timeout(Duration::from_secs(1), process.wait()).await
-                    });
-                    drop(group);
-                    drop(runtime);
-                    let _ = std::fs::remove_dir_all(&profile);
-                    return;
-                }
-                while let Ok(command) = receiver.recv() {
-                    match command {
-                        BrowserWorkerCommand::Check(reply) => {
-                            let state = group
-                                .members()
-                                .map(|members| !members.contains(&pid))
-                                .map_err(|e| e.to_string());
-                            let _ = reply.send(state);
+                // A dropped owner must retain the profile unless the job has
+                // drained. Only the worker can perform its verified removal.
+                profile.directory.disable_cleanup(true);
+                let process = match runtime.block_on(group.start(&command)) {
+                    Ok(process) => Some(process),
+                    Err(error) => {
+                        let _ = ready.send(Err(error.to_string()));
+                        None
+                    }
+                };
+                if let Some(process) = &process {
+                    if let Some(pid) = process.pid() {
+                        #[cfg(test)]
+                        if delay != 0 {
+                            std::thread::sleep(Duration::from_millis(delay));
                         }
-                        BrowserWorkerCommand::Stop(reply) => {
-                            let _ = group.kill_all();
-                            let _ = runtime.block_on(async {
-                                tokio::time::timeout(Duration::from_secs(1), process.wait()).await
-                            });
-                            drop(group);
-                            drop(runtime);
-                            let _ = reply.send(());
-                            return;
+                        if ready.send(Ok(pid)).is_ok() {
+                            for reply in receiver {
+                                let state = group.members().map_err(|error| error.to_string());
+                                let _ = reply.send(state);
+                            }
                         }
+                    } else {
+                        let _ = ready.send(Err("Browser process identity unavailable".into()));
                     }
                 }
-                drop(process);
-                drop(group);
+                let stopped = drain_browser_job(&runtime, group, process);
                 drop(runtime);
-                let _ = std::fs::remove_dir_all(&profile);
+                let _ = completed.send(stopped.and_then(|()| profile.close()));
             })
-            .map_err(|e| format!("Cannot start browser ownership worker: {e}"))?;
-        started
+            .map_err(|error| {
+                BrowserLaunchError::Startup(format!(
+                    "Cannot start browser ownership worker: {error}"
+                ))
+            })?;
+        let mut owner = Self {
+            pid: None,
+            checks: Some(checks),
+            completion,
+            worker: Some(worker),
+        };
+        let startup = started
             .recv_timeout(timeout.min(Duration::from_secs(5)))
-            .map_err(|_| "Browser ownership setup timed out".to_string())??;
-        Ok(Self { commands })
+            .map_err(|error| format!("Browser ownership setup did not complete: {error}"))
+            .and_then(|result| result);
+        drop(started);
+        match startup {
+            Ok(pid) => {
+                owner.pid = Some(pid);
+                Ok(owner)
+            }
+            Err(error) => Err(BrowserLaunchError::after_cleanup(error, owner.stop())),
+        }
     }
+
     fn exited(&mut self) -> Result<bool, String> {
+        let pid = self.pid.ok_or("Browser process identity is unavailable")?;
+        Ok(!self.members()?.contains(&pid))
+    }
+
+    fn members(&self) -> Result<Vec<u32>, String> {
         let (reply, response) = std::sync::mpsc::channel();
-        self.commands
-            .send(BrowserWorkerCommand::Check(reply))
+        self.checks
+            .as_ref()
+            .ok_or("Browser ownership is closing")?
+            .send(reply)
             .map_err(|_| "Browser ownership worker stopped")?;
         response
             .recv_timeout(Duration::from_secs(1))
             .map_err(|_| "Browser ownership check timed out".to_string())?
     }
-    fn stop(&mut self) {
-        let (reply, response) = std::sync::mpsc::channel();
+    fn stop(&mut self) -> Result<(), String> {
+        // Disconnecting the only control sender signals shutdown even if the
+        // owner has not finished starting.
+        drop(self.checks.take());
+        let completed = self
+            .completion
+            .recv_timeout(Duration::from_secs(5))
+            .map_err(|error| format!("Browser cleanup was not confirmed: {error}"))?;
         if self
-            .commands
-            .send(BrowserWorkerCommand::Stop(reply))
-            .is_ok()
+            .worker
+            .take()
+            .is_some_and(|worker| worker.join().is_err())
         {
-            let _ = response.recv_timeout(Duration::from_secs(2));
+            return Err("Browser ownership worker stopped unexpectedly".into());
         }
+        completed
     }
+}
+
+#[cfg(windows)]
+fn drain_browser_job(
+    runtime: &tokio::runtime::Runtime,
+    group: processkit::ProcessGroup,
+    process: Option<processkit::RunningProcess>,
+) -> Result<(), String> {
+    let killed = group
+        .kill_all()
+        .map_err(|error| format!("Could not stop the browser job: {error}"));
+    let waited = process.map_or(Ok(()), |process| {
+        runtime.block_on(async {
+            tokio::time::timeout(Duration::from_secs(2), process.wait())
+                .await
+                .map_err(|_| "Browser process exit was not observed".to_owned())?
+                .map(|_| ())
+                .map_err(|error| format!("Could not observe browser process exit: {error}"))
+        })
+    });
+    let deadline = Instant::now() + Duration::from_secs(1);
+    let drained = loop {
+        match group.members() {
+            Ok(members) if members.is_empty() => break Ok(()),
+            Ok(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            Ok(_) => break Err("Browser job still had live descendants".into()),
+            Err(error) => break Err(format!("Could not verify the empty browser job: {error}")),
+        }
+    };
+    // Close the kill-on-close handle even when exit verification fails.
+    drop(group);
+    killed.and(waited).and(drained)
 }
 
 impl BrowserProcess {
@@ -545,7 +693,15 @@ impl BrowserProcess {
             attempted += 1;
             match Self::launch_one(exe, budget, visible) {
                 Ok(browser) => return Ok(browser),
-                Err(error) => last_error = Some(error),
+                Err(BrowserLaunchError::Startup(error)) => {
+                    last_error = Some(CdpError(format!("{}: {error}", exe.display())));
+                }
+                Err(BrowserLaunchError::Cleanup { startup, cleanup }) => {
+                    return err(format!(
+                        "{}: {startup}. Browser cleanup incomplete. {cleanup}",
+                        exe.display()
+                    ));
+                }
             }
         }
         let error = last_error.unwrap_or_else(|| CdpError("browser startup timed out".into()));
@@ -556,16 +712,14 @@ impl BrowserProcess {
         )))
     }
 
-    fn launch_one(exe: &Path, timeout: Duration, visible: bool) -> Result<Self, CdpError> {
-        // Unique per launch: pid alone is not enough (two launches in one
-        // process, or a recycled pid, would collide).
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let user_data_dir =
-            std::env::temp_dir().join(format!("waypoint-profile-{}-{nonce}", std::process::id()));
-        std::fs::create_dir_all(&user_data_dir).map_err(|e| CdpError(e.to_string()))?;
+    fn launch_one(
+        exe: &Path,
+        timeout: Duration,
+        visible: bool,
+    ) -> Result<Self, BrowserLaunchError> {
+        let profile =
+            BrowserProfile::create(&std::env::temp_dir()).map_err(BrowserLaunchError::Startup)?;
+        let user_data_dir = profile.path().to_owned();
 
         let mut cmd = Command::new(exe);
         if !visible {
@@ -597,26 +751,31 @@ impl BrowserProcess {
         cmd.arg("about:blank")
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        let child = match OwnedBrowserChild::spawn(&mut cmd, timeout, &user_data_dir) {
-            Ok(child) => child,
-            Err(error) => {
-                let _ = std::fs::remove_dir_all(&user_data_dir);
-                return err(format!("spawn {}: {error}", exe.display()));
-            }
-        };
+        let child = OwnedBrowserChild::spawn(&mut cmd, timeout, profile)?;
         // Own the child immediately, so every later error path runs Drop.
         let mut browser = Self {
             child,
+            shutdown_result: None,
             port: 0,
             ws_url: String::new(),
             user_data_dir,
         };
+        browser.initialize(timeout)?;
+        Ok(browser)
+    }
 
-        let port_file = browser.user_data_dir.join("DevToolsActivePort");
+    fn initialize(&mut self, timeout: Duration) -> Result<(), BrowserLaunchError> {
+        self.initialize_endpoint(timeout).map_err(|startup| {
+            BrowserLaunchError::after_cleanup(startup.0, self.shutdown().map_err(|error| error.0))
+        })
+    }
+
+    fn initialize_endpoint(&mut self, timeout: Duration) -> Result<(), CdpError> {
+        let port_file = self.user_data_dir.join("DevToolsActivePort");
         let deadline = Instant::now() + timeout;
         let mut port = 0u16;
         while Instant::now() < deadline {
-            match browser.child.exited() {
+            match self.child.exited() {
                 Ok(true) => return err("browser exited before its debugging endpoint was ready"),
                 Ok(false) => {}
                 Err(error) => {
@@ -636,7 +795,7 @@ impl BrowserProcess {
         if port == 0 {
             return err("browser did not report a debugging port in time");
         }
-        browser.port = port;
+        self.port = port;
 
         // Ask the browser itself for the WebSocket endpoint.
         let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
@@ -668,13 +827,13 @@ impl BrowserProcess {
         };
         let parsed: Value = serde_json::from_slice(&version.body)
             .map_err(|e| CdpError(format!("/json/version: {e}")))?;
-        browser.ws_url = parsed
+        self.ws_url = parsed
             .get("webSocketDebuggerUrl")
             .and_then(|v| v.as_str())
             .ok_or_else(|| CdpError("no webSocketDebuggerUrl reported".into()))?
             .to_string();
 
-        Ok(browser)
+        Ok(())
     }
 
     pub fn connect(&self) -> Result<Ws, CdpError> {
@@ -691,8 +850,11 @@ impl BrowserProcess {
         Ok(ws)
     }
 
-    /// Stop the browser and delete its private profile.
-    pub fn shutdown(&mut self) {
+    /// Stop the owned browser before deleting its private profile.
+    pub fn shutdown(&mut self) -> Result<(), CdpError> {
+        if let Some(result) = &self.shutdown_result {
+            return result.clone().map_err(CdpError);
+        }
         // Ask the owned browser to close its own process tree before falling
         // back to a forced kill. Bound the handshake and wait: an unhealthy
         // browser must never hold the app open indefinitely.
@@ -711,7 +873,6 @@ impl BrowserProcess {
                     }
                 }
             }
-            self.ws_url.clear();
             let deadline = Instant::now() + Duration::from_millis(1500);
             while Instant::now() < deadline {
                 match self.child.exited() {
@@ -720,14 +881,20 @@ impl BrowserProcess {
                 }
             }
         }
-        self.child.stop();
-        let _ = std::fs::remove_dir_all(&self.user_data_dir);
+        self.ws_url.clear();
+        let result = self.child.stop();
+        self.shutdown_result = Some(result.clone());
+        result.map_err(CdpError)
     }
 }
 
 impl Drop for BrowserProcess {
     fn drop(&mut self) {
-        self.shutdown();
+        if self.shutdown_result.is_none() {
+            if let Err(error) = self.shutdown() {
+                eprintln!("Browser cleanup was not confirmed: {error}");
+            }
+        }
     }
 }
 
@@ -1374,41 +1541,163 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn late_browser_owner_cleans_its_unclaimed_profile() {
-        use std::sync::atomic::Ordering;
-        let temp = std::env::temp_dir();
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let parent = tempfile::tempdir().unwrap();
+        let profile = BrowserProfile::create(parent.path()).unwrap();
+        let path = profile.path().to_owned();
+        let mut command = browser_owner_fixture_command(&path, "leaf");
+        TEST_OWNER_READY_DELAY_MS.with(|delay| delay.set(200));
+        let result = OwnedBrowserChild::spawn(&mut command, Duration::from_millis(25), profile);
+        assert!(
+            matches!(result, Err(BrowserLaunchError::Startup(_))),
+            "the owner should time out and confirm cleanup"
+        );
+        assert!(
+            !path.exists(),
+            "startup returned before the late owner removed its private profile"
+        );
+    }
+
+    #[cfg(windows)]
+    fn browser_owner_fixture_command(profile: &Path, role: &str) -> Command {
+        use std::os::windows::process::CommandExt;
+
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args([
+                "cdp::tests::browser_owner_process_fixture",
+                "--ignored",
+                "--exact",
+            ])
+            .env("WAYPOINT_BROWSER_OWNER_FIXTURE", profile)
+            .env("WAYPOINT_BROWSER_OWNER_FIXTURE_ROLE", role)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(0x0800_0000);
+        command
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "owned subprocess fixture only; no browser or network"]
+    fn browser_owner_process_fixture() {
+        let profile = PathBuf::from(std::env::var_os("WAYPOINT_BROWSER_OWNER_FIXTURE").unwrap());
+        match std::env::var("WAYPOINT_BROWSER_OWNER_FIXTURE_ROLE")
             .unwrap()
-            .as_nanos();
-        let profile = temp.join(format!(
-            "waypoint-owner-timeout-{}-{nonce}",
-            std::process::id()
-        ));
-        std::fs::create_dir(&profile).unwrap();
-        let system_root = std::env::var_os("SystemRoot").unwrap();
-        let mut command = Command::new(PathBuf::from(system_root).join("System32/cmd.exe"));
-        command.args(["/C", "ping -n 10 127.0.0.1 >nul"]);
-        struct ResetDelay;
-        impl Drop for ResetDelay {
-            fn drop(&mut self) {
-                TEST_OWNER_READY_DELAY_MS.store(0, Ordering::SeqCst);
+            .as_str()
+        {
+            "root" => {
+                let mut child = browser_owner_fixture_command(&profile, "leaf")
+                    .spawn()
+                    .unwrap();
+                let pids = json!([std::process::id(), child.id()]);
+                let staged = profile.join("pids.pending");
+                std::fs::write(&staged, pids.to_string()).unwrap();
+                std::fs::rename(staged, profile.join("pids.json")).unwrap();
+                let deadline = Instant::now() + Duration::from_secs(20);
+                while !profile.join("exit-root").is_file() && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                if profile.join("exit-root").is_file() {
+                    // Exercise a still-live descendant after the root exits.
+                    std::process::exit(0);
+                }
+                child.wait().unwrap();
             }
+            "leaf" => std::thread::sleep(Duration::from_secs(20)),
+            _ => panic!("Unexpected owned fixture role"),
         }
-        let _reset = ResetDelay;
-        TEST_OWNER_READY_DELAY_MS.store(200, Ordering::SeqCst);
-        let result = OwnedBrowserChild::spawn(&mut command, Duration::from_millis(25), &profile);
-        assert!(
-            result.is_err(),
-            "the owner should time out before the delayed handoff"
-        );
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while profile.exists() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(50));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn browser_shutdown_drains_descendants_and_reports_profile_errors() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        for keep_file_open in [false, true] {
+            let parent = tempfile::tempdir().unwrap();
+            let profile = BrowserProfile::create(parent.path()).unwrap();
+            let path = profile.path().to_owned();
+            let mut command = browser_owner_fixture_command(&path, "root");
+            let mut browser = BrowserProcess {
+                child: OwnedBrowserChild::spawn(&mut command, Duration::from_secs(5), profile)
+                    .unwrap(),
+                shutdown_result: None,
+                port: 0,
+                ws_url: "unused fixture endpoint".into(),
+                user_data_dir: path.clone(),
+            };
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let pids: [u32; 2] = loop {
+                if let Ok(bytes) = std::fs::read(path.join("pids.json")) {
+                    break serde_json::from_slice(&bytes).unwrap();
+                }
+                assert!(Instant::now() < deadline, "Browser fixture did not start");
+                std::thread::sleep(Duration::from_millis(10));
+            };
+            let identities = pids.map(|pid| {
+                let start = processkit::process_info(pid).unwrap().unwrap().start_time();
+                assert!(start.is_some());
+                (pid, start)
+            });
+            // Queryable process handles can outlive exit on Windows. The
+            // snapshot-backed parent PID proves presence in the process table.
+            let alive = |(pid, start)| {
+                processkit::process_info(pid)
+                    .unwrap()
+                    .is_some_and(|info| info.start_time() == start && info.ppid().is_some())
+            };
+            assert!(identities.iter().copied().all(alive));
+            let members = browser.child.members().unwrap();
+            assert!(pids.iter().all(|pid| members.contains(pid)));
+
+            if !keep_file_open {
+                std::fs::write(path.join("exit-root"), b"exit").unwrap();
+                let deadline = Instant::now() + Duration::from_secs(5);
+                while !browser.child.exited().unwrap() {
+                    assert!(Instant::now() < deadline, "Fixture root did not exit");
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                assert!(alive(identities[1]));
+                assert!(browser.child.members().unwrap().contains(&pids[1]));
+            }
+
+            let locked = keep_file_open.then(|| {
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .share_mode(0)
+                    .open(path.join("locked.txt"))
+                    .unwrap()
+            });
+            if keep_file_open {
+                let error = browser.initialize(Duration::ZERO).unwrap_err();
+                let BrowserLaunchError::Cleanup { startup, cleanup } = error else {
+                    panic!("The startup error lost its cleanup failure: {error:?}");
+                };
+                assert!(startup.contains("debugging port"), "{startup}");
+                assert!(
+                    cleanup.contains("Could not remove the private browser profile"),
+                    "{cleanup}"
+                );
+                assert!(path.exists());
+                assert_eq!(browser.shutdown().unwrap_err().0, cleanup);
+            } else {
+                browser.shutdown().unwrap();
+                assert!(!path.exists());
+                browser.shutdown().unwrap();
+            }
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while identities.iter().copied().any(alive) {
+                assert!(
+                    Instant::now() < deadline,
+                    "An owned process remained in the process table after shutdown"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert!(browser.ws_url.is_empty());
+            drop(locked);
         }
-        assert!(
-            !profile.exists(),
-            "late owner did not remove its private profile"
-        );
     }
 
     #[test]

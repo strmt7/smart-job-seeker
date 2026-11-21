@@ -1632,7 +1632,7 @@ fn normal_browser_shutdown_closes_its_private_profile() {
         waypoint_browser::cdp::BrowserProcess::launch(std::time::Duration::from_secs(20)).unwrap();
     let profile = browser.user_data_dir.clone();
     assert!(profile.is_dir());
-    browser.shutdown();
+    browser.shutdown().unwrap();
     assert!(
         !profile.exists(),
         "owned browser profile remained after shutdown"

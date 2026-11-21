@@ -57,7 +57,8 @@
         "docs/g1/CONTEXT_INTEGRITY_2026-11-20.md",
         "docs/g1/QWEN_32K_AND_FORM_SCHEMA_2026-11-20.md",
         "docs/g1/QWEN_64K_CONTEXT_2026-11-21.md",
-        "docs/g1/FORM_INSPECTION_HANDOFF_EXPIRY_2026-11-21.md"
+        "docs/g1/FORM_INSPECTION_HANDOFF_EXPIRY_2026-11-21.md",
+        "docs/g1/WINDOWS_BROWSER_SHUTDOWN_2026-11-21.md"
       ],
       "next_action": "Keep the pinned Qwen weights and the 65,536-token private Q8 preset verified in the long-input probe, document check and embedded journey. Compare repeat journeys on the same runtime, cache precision and deadline. Measure busy-host admission, cancellation and startup with the packaged runtime before testing a larger preset. Use the reported resident context for externally managed models.",
       "execution_batch": "A",
@@ -78,7 +79,7 @@
         "2026-11-13: native cleanup errors preserve the already-recorded owner failure, retaining failure outcome/eight-second deadline. One earlier expanded run left Close unconfirmed; cause remains open. Later isolated repeat, final15-case matrix and4-context radio each close their browsers; scoped audit0matches. Not proof of sustained leak freedom or a fix for the earlier failure.",
         "2026-11-14: profile correction cancels the source-bound offline rehearsal while its owned model runtime is live; native model exit and pending=false are observed. This is not mid-native-call interruption-latency, idle-expiry or sustained-memory qualification."
       ],
-      "open_checkpoint": "The inspection handoff expires without a client and the owner records manual review. Collection, Stop and expiry passed with isolated browser processes. Ordinary browser cleanup, native-observation latency and broader admitted-workload behavior remain unqualified.",
+      "open_checkpoint": "The inspection handoff expires without a client and the owner records manual review. Collection, Stop and expiry passed with isolated browser processes. Standard Windows job shutdown and profile failure reporting passed with native process fixtures. Installed browser communication, native-observation latency and broader admitted-workload behavior remain unqualified.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {

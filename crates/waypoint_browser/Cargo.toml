@@ -12,6 +12,7 @@ waypoint_policy = { path = "../waypoint_policy" }
 robotstxt = "=0.3.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["unbounded_depth"] }
+tempfile = "3"
 url = "2"
 tungstenite = "0.30"
 
@@ -24,6 +25,5 @@ tokio-stream = "=0.1.19"
 workspace = true
 
 [dev-dependencies]
-tempfile = "3"
 waypoint_workspace = { path = "../waypoint_workspace" }
 waypoint_store = { path = "../waypoint_store" }
