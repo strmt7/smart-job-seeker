@@ -1274,7 +1274,9 @@ fn asset_response(
     let Some(mime) = response_mime(response) else {
         return false;
     };
-    kinds.iter().any(|kind| kind.accepts_mime(&mime))
+    kinds
+        .iter()
+        .any(|kind| scope.accepts_asset(*kind, &mime, &response.body))
 }
 fn is_redirect(status: u16) -> bool {
     matches!(status, 301 | 302 | 303 | 307 | 308)
@@ -1852,6 +1854,53 @@ mod tests {
             &BTreeSet::from([AssetKind::Stylesheet]),
             SnapshotScope::Ordinary
         ));
+    }
+
+    #[test]
+    fn generic_binary_raster_requires_native_anonymous_image_context() {
+        let mut captured = response(200, "", "application/octet-stream");
+        let image = AssetKind::Image;
+        let kinds = BTreeSet::from([image]);
+        let scope = SnapshotScope::OriginAbsentAsset(image);
+        captured.request_header_names = Some(vec!["host".into()]);
+        let signatures: &[&[u8]] = &[
+            b"\0\0\x01\0",
+            b"\0\0\x02\0",
+            b"BM",
+            b"GIF87a",
+            b"GIF89a",
+            b"RIFF\x10\0\0\0WEBPVP",
+            b"\x89PNG\r\n\x1a\n",
+            b"\xff\xd8\xff",
+        ];
+        for signature in signatures {
+            captured.body = signature.to_vec();
+            assert!(asset_response(&captured, &kinds, scope), "{signature:?}");
+        }
+        for other in [
+            b"<svg/>".as_slice(),
+            b"RIFF\0\0\0\0WAVEPV",
+            b"\xff\xd8",
+            b"",
+        ] {
+            captured.body = other.to_vec();
+            assert!(!asset_response(&captured, &kinds, scope), "{other:?}");
+        }
+        captured.body = b"\x89PNG\r\n\x1a\n".to_vec();
+        assert!(!asset_response(&captured, &kinds, SnapshotScope::Ordinary));
+        assert!(!asset_response(
+            &captured,
+            &BTreeSet::from([AssetKind::Script]),
+            SnapshotScope::OriginAbsentAsset(AssetKind::Script),
+        ));
+        captured
+            .request_header_names
+            .as_mut()
+            .unwrap()
+            .push("cookie".into());
+        assert!(!asset_response(&captured, &kinds, scope));
+        captured.request_header_names = None;
+        assert!(!asset_response(&captured, &kinds, scope));
     }
 
     #[test]

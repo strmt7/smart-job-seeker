@@ -207,6 +207,7 @@
         "crates/waypoint_browser/src/rehearsal_capture.rs",
         "crates/waypoint_browser/src/rehearsal_replay.py",
         "crates/waypoint_browser/tests/test_rehearsal_replay.py",
+        "tools/qualify_capture_replay.py",
         "crates/waypoint_net/src/http.rs",
         "crates/waypoint_net/src/lib.rs",
         "apps/web_app/web/source-copy.js",
@@ -240,7 +241,8 @@
         "docs/g1/SAME_SITE_FRAME_FIXTURE_READINESS_2026-11-14.md",
         "docs/g1/FORM_PERCEPTION_AND_SKILLS_2026-11-20.md",
         "docs/g1/EMPLOYER_LAYOUT_CAPTURE_2026-11-21.md",
-        "docs/g1/VISIBLE_SELECT_CAPTIONS_2026-11-21.md"
+        "docs/g1/VISIBLE_SELECT_CAPTIONS_2026-11-21.md",
+        "docs/g1/GENERIC_BINARY_RASTER_REPLAY_2026-11-21.md"
       ],
       "execution_batch": "B",
       "steps": [
@@ -249,7 +251,7 @@
         "Qualify adversarial scripted-submit, stale, credential/body, wrong-target and changed-value cases before native earlier/untouched workflows. No unsupported server response may be invented.",
         "Continue independent requiredness/answer/workflow truth collection with R02; preserve remaining acceptance and resource-lifecycle obligations."
       ],
-      "next_action": "Inspect the supporting requests missing from permitted employer captures. Use native origin and representation evidence to identify resources eligible for replay. Extend recovered caption geometry tests to transformed, clipped and embedded layouts. Keep incomplete employer layouts in review.",
+      "next_action": "Assess the remaining supporting requests in the recaptures for eligible native origin and representation evidence. Extend caption geometry qualification to transformed, clipped and embedded layouts. Keep incomplete employer layouts in review.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Observed absent-Origin GET Stylesheet binding and strict capture/replay proof; malformed/conflicting/cross-type cases refused.",

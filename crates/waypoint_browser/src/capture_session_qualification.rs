@@ -392,23 +392,30 @@ fn anonymous_assets_collect_and_render_without_live_transport() {
     let (mut config, folder, python) = qualification_config();
     let entry = "https://fixture.invalid/assets";
     let cdn = "https://cdn.fixture.invalid";
-    let wire = |body: &str, mime: &str, vary: bool| {
-        format!(
-            "HTTP/1.1 200 Fictional\r\nContent-Type: {mime}\r\nContent-Length: {}\r\n{}\r\n{body}",
+    let raster_url = format!("{cdn}/badge.bin");
+    let raster_mime = "application/octet-stream";
+    // 16 by 12 pixel solid blue PNG.
+    let raster = b"\x89\x50\x4e\x47\x0d\x0a\x1a\x0a\x00\x00\x00\x0d\x49\x48\x44\x52\x00\x00\x00\x10\x00\x00\x00\x0c\x08\x02\x00\x00\x00\xe4\x85\xaa\xd6\x00\x00\x00\x15\x49\x44\x41\x54\x78\x9c\x63\x10\x4a\xdf\x4f\x12\x62\x18\xd5\x30\xaa\x01\x3b\x02\x00\x4c\x40\xea\x01\xb0\xd7\x8d\x91\x00\x00\x00\x00\x49\x45\x4e\x44\xae\x42\x60\x82";
+    let wire = |body: &[u8], mime: &str, vary: bool| {
+        let mut bytes = format!(
+            "HTTP/1.1 200 Fictional\r\nContent-Type: {mime}\r\nContent-Length: {}\r\n{}\r\n",
             body.len(),
             if vary { "Vary: Origin\r\n" } else { "" }
         )
-        .into_bytes()
+        .into_bytes();
+        bytes.extend_from_slice(body);
+        bytes
     };
-    let html=format!("<!doctype html><html lang=en><meta charset=utf-8><link rel=icon href=data:,><title>Fictional asset capture</title><style>body{{font:18px Arial;margin:24px}}label{{display:block;margin:16px 0}}img{{width:160px;height:120px}}</style><h1>Application details</h1><img id=logo alt='Fictional blue symbol' src={cdn}/logo.svg><form id=fields><label>Email<input type=email id=email></label></form><script src={cdn}/questions.js></script></html>");
+    let html=format!("<!doctype html><html lang=en><meta charset=utf-8><link rel=icon href=data:,><title>Fictional asset capture</title><style>body{{font:18px Arial;margin:24px}}label{{display:block;margin:16px 0}}img{{width:160px;height:120px}}</style><h1>Application details</h1><img id=logo alt='Fictional blue symbol' src={cdn}/logo.svg><img id=raster alt='Fictional badge' src={raster_url}><form id=fields><label>Email<input type=email id=email></label></form><script src={cdn}/questions.js></script></html>");
     let script="fetch('https://fixture.invalid/questions',{credentials:'omit'}).then(r=>r.json()).then(q=>{const label=document.createElement('label');label.textContent=q.label;const input=document.createElement('input');input.id='office';input.required=true;label.append(input);document.getElementById('fields').append(label)})";
     let responses=BTreeMap::from([
-        ("https://fixture.invalid/robots.txt".into(),wire("User-agent: *\nAllow: /","text/plain",false)),
-        (format!("{cdn}/robots.txt"),wire("User-agent: *\nAllow: /","text/plain",false)),
-        (entry.into(),wire(&html,"text/html",false)),
-        (format!("{cdn}/logo.svg"),wire("<svg xmlns='http://www.w3.org/2000/svg' width='16' height='12'><rect width='16' height='12' fill='#1267bf'/></svg>","image/svg+xml",true)),
-        (format!("{cdn}/questions.js"),wire(script,"text/javascript",true)),
-        ("https://fixture.invalid/questions".into(),wire("{\"label\":\"Preferred office\"}","application/json",true)),
+        ("https://fixture.invalid/robots.txt".into(),wire(b"User-agent: *\nAllow: /","text/plain",false)),
+        (format!("{cdn}/robots.txt"),wire(b"User-agent: *\nAllow: /","text/plain",false)),
+        (entry.into(),wire(html.as_bytes(),"text/html",false)),
+        (format!("{cdn}/logo.svg"),wire(b"<svg xmlns='http://www.w3.org/2000/svg' width='16' height='12'><rect width='16' height='12' fill='#1267bf'/></svg>","image/svg+xml",true)),
+        (raster_url.clone(),wire(raster,raster_mime,false)),
+        (format!("{cdn}/questions.js"),wire(script.as_bytes(),"text/javascript",true)),
+        ("https://fixture.invalid/questions".into(),wire(b"{\"label\":\"Preferred office\"}","application/json",true)),
     ]);
     let calls = Arc::new(Mutex::new(vec![]));
     let dropped = Arc::new(AtomicBool::new(false));
@@ -447,12 +454,34 @@ fn anonymous_assets_collect_and_render_without_live_transport() {
     assert_eq!(discovery.rounds.len(), 3);
     let frozen = capture.freeze().unwrap();
     assert!(dropped.load(Ordering::Acquire));
-    assert_eq!(frozen.report.recorded_resources, 4);
-    assert_eq!(calls.lock().unwrap().len(), 6);
+    assert_eq!(frozen.report.recorded_resources, 5);
+    assert_eq!(calls.lock().unwrap().len(), 7);
     let manifest: Value =
         serde_json::from_slice(&std::fs::read(frozen.snapshot.root.join("replay.json")).unwrap())
             .unwrap();
     assert_eq!(manifest["schema"], 3);
+    let saved_raster = manifest["resources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|resource| resource["url"] == raster_url)
+        .unwrap();
+    assert_eq!(saved_raster["request_origin_absent_asset"], "image");
+    assert_eq!(
+        saved_raster["body_sha256"],
+        waypoint_domain::sha256_hex(raster)
+    );
+    assert!(saved_raster["headers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|header| {
+            header["name"]
+                .as_str()
+                .unwrap()
+                .eq_ignore_ascii_case("content-type")
+                && header["value"] == raster_mime
+        }));
     config.schema = 2;
     config.content_root = frozen.snapshot.root;
     config.content_files = frozen.snapshot.files;
@@ -465,17 +494,22 @@ fn anonymous_assets_collect_and_render_without_live_transport() {
         assert_eq!(form.schema.fields.len(), 2);
         assert_eq!(form.schema.fields[1].label, "Preferred office");
         assert!(form.schema.fields[1].required);
-        let observed=browser.cdp.call("Runtime.evaluate",serde_json::json!({"expression":"JSON.stringify({imageComplete:document.getElementById('logo').complete,width:document.getElementById('logo').naturalWidth,height:document.getElementById('logo').naturalHeight})","returnByValue":true})).map_err(|e|e.to_string())?;
-        let image: Value = serde_json::from_str(
+        let observed = browser.cdp.call("Runtime.evaluate", serde_json::json!({
+            "expression": "JSON.stringify(Object.fromEntries(['logo','raster'].map(id=>{const image=document.getElementById(id);return [id,{imageComplete:image.complete,width:image.naturalWidth,height:image.naturalHeight}]})))",
+            "returnByValue": true,
+        })).map_err(|e| e.to_string())?;
+        let images: Value = serde_json::from_str(
             observed["result"]["value"]
                 .as_str()
                 .ok_or("Image observation unavailable")?,
         )
         .map_err(|e| e.to_string())?;
-        assert_eq!(
-            image,
-            serde_json::json!({"imageComplete":true,"width":16,"height":12})
-        );
+        for id in ["logo", "raster"] {
+            assert_eq!(
+                images[id],
+                serde_json::json!({"imageComplete":true,"width":16,"height":12})
+            );
+        }
         assert_eq!(
             browser
                 .rehearsal_replay_report()
@@ -488,7 +522,7 @@ fn anonymous_assets_collect_and_render_without_live_transport() {
         )
         .map_err(|e| e.to_string())?;
         Ok(
-            serde_json::json!({"complete":true,"manifest_schema":3,"rounds":3,"recorded_resources":4,"transport_requests":6,"native_fields":2,"image":image,"fields_entered":0,"external_delivery":"not_performed"}),
+            serde_json::json!({"complete":true,"manifest_schema":3,"rounds":3,"recorded_resources":5,"transport_requests":7,"native_fields":2,"image":images["logo"],"raster":images["raster"],"fields_entered":0,"external_delivery":"not_performed"}),
         )
     })();
     browser.execute(&BrowserCommand::Close).unwrap();

@@ -101,7 +101,35 @@ impl SnapshotScope {
             Self::OriginAbsentAsset(kind) => Some(kind),
         }
     }
+
+    pub(super) fn accepts_asset(self, kind: AssetKind, mime: &str, body: &[u8]) -> bool {
+        kind.accepts_mime(mime)
+            || (matches!(
+                (self, kind),
+                (Self::OriginAbsentAsset(AssetKind::Image), AssetKind::Image)
+            ) && mime == "application/octet-stream"
+                && has_raster_image_signature(body))
+    }
 }
+
+fn has_raster_image_signature(body: &[u8]) -> bool {
+    // WHATWG MIME Sniffing image patterns. Replay keeps the original media type
+    // and uses these signatures only in the same anonymous Image context.
+    let signatures: &[&[u8]] = &[
+        b"\0\0\x01\0",
+        b"\0\0\x02\0",
+        b"BM",
+        b"GIF87a",
+        b"GIF89a",
+        b"\x89PNG\r\n\x1a\n",
+        b"\xff\xd8\xff",
+    ];
+    signatures
+        .iter()
+        .any(|signature| body.starts_with(signature))
+        || (body.starts_with(b"RIFF") && body.get(8..14) == Some(b"WEBPVP"))
+}
+
 pub(super) fn snapshot_origin_binding(
     response: &CapturedResponse,
 ) -> Result<SnapshotRequestBinding, String> {
@@ -184,16 +212,11 @@ pub(super) fn snapshot_binding_scoped(
             })
         });
     if let Some(kind) = anonymous_asset {
-        let mime: Vec<_> = response
-            .headers
-            .iter()
-            .filter(|h| h.name.eq_ignore_ascii_case("content-type"))
-            .collect();
         let accepted = mime.len() == 1
             && std::str::from_utf8(&mime[0].value).is_ok_and(|v| {
-                v.split(';')
-                    .next()
-                    .is_some_and(|v| kind.accepts_mime(&v.trim().to_ascii_lowercase()))
+                v.split(';').next().is_some_and(|v| {
+                    scope.accepts_asset(kind, &v.trim().to_ascii_lowercase(), &response.body)
+                })
             });
         let anonymous = names.as_ref().is_some_and(|names| {
             !names.iter().any(|name| {

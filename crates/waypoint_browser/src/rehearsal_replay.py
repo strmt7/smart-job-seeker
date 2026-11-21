@@ -289,14 +289,23 @@ def origin_absent_stylesheet(request, resource_type):
     return resource_type == 'Stylesheet' and anonymous_asset_get(request)
 
 
-def asset_mime_allowed(kind, mime):
+def has_raster_image_signature(prefix):
+    # WHATWG MIME Sniffing image patterns, shared with rehearsal_capture.rs.
+    return prefix.startswith((b'\0\0\x01\0', b'\0\0\x02\0', b'BM', b'GIF87a', b'GIF89a',
+                              b'\x89PNG\r\n\x1a\n', b'\xff\xd8\xff')) or (
+        prefix.startswith(b'RIFF') and prefix[8:14] == b'WEBPVP')
+
+
+def asset_mime_allowed(kind, mime, body_prefix):
     token=r"[!#$%&'*+.^_`|~0-9A-Za-z-]+"
     if len(mime)>256 or not re.fullmatch(token+'/'+token,mime) or '*' in mime.split('/'):
         return False
     if kind=='script':return mime in ('text/javascript','application/javascript','text/ecmascript','application/ecmascript','application/x-javascript')
     if kind=='stylesheet':return mime=='text/css'
     if kind=='font':return mime.startswith('font/') or mime in ('application/font-woff','application/font-sfnt','application/vnd.ms-fontobject','application/x-font-ttf','application/octet-stream')
-    if kind=='image':return mime.startswith('image/')
+    if kind == 'image':
+        return mime.startswith('image/') or (
+            mime == 'application/octet-stream' and has_raster_image_signature(body_prefix))
     return kind in ('json','manifest') and (mime=='application/json' or mime.startswith('application/') and mime.endswith('+json'))
 
 
@@ -382,11 +391,14 @@ class Archive:
             if body_file not in files or not sha(item['body_sha256']) or item['body_sha256'] != files[body_file]:
                 raise ReplayError('replay_body_not_in_inventory')
             if body_file not in checked:
-                checked[body_file] = len(self.body(body_file, item['body_sha256']))
-                total += checked[body_file]
+                body = self.body(body_file, item['body_sha256'])
+                checked[body_file] = (len(body), body[:14])
+                total += len(body)
+                del body
                 if total > MAX_TOTAL:
                     raise ReplayError('replay_body_budget_exceeded')
-            if ((item['status'] in (204, 205) or item['method'] == 'HEAD') and checked[body_file]
+            body_length, body_prefix = checked[body_file]
+            if ((item['status'] in (204, 205) or item['method'] == 'HEAD') and body_length
                     or item['method'] in ('GET', 'HEAD') and item['request_body_sha256'] != hashlib.sha256(b'').hexdigest()):
                 raise ReplayError('invalid_replay_empty_body')
             headers = item['headers']
@@ -410,7 +422,7 @@ class Archive:
                     head_length = head_value
                 if key not in ('content-length', 'content-encoding', 'transfer-encoding', 'connection', 'keep-alive', 'trailer', 'upgrade'):
                     normalized.append(header)
-            normalized.append({'name': 'Content-Length', 'value': head_length if head_length is not None else str(checked[body_file])})
+            normalized.append({'name': 'Content-Length', 'value': head_length if head_length is not None else str(body_length)})
             vary = next((h['value'] for h in normalized if h['name'].lower() == 'vary'), None)
             fields = {v.strip().lower() for v in vary.split(',')} if vary is not None else set()
             bound_origin = item.get('request_origin_absent') is True
@@ -434,7 +446,7 @@ class Archive:
                 if (self.schema!=3 or not isinstance(absent_asset,str) or absent_asset not in ASSET_TYPES.values()
                         or absent_style or document_variant or not bound_origin or item['method']!='GET'
                         or item['request_body_sha256']!=hashlib.sha256(b'').hexdigest()
-                        or not (item['status'] in (301,302,303,307,308) or len(mime)==1 and asset_mime_allowed(absent_asset,mime[0]))):
+                        or not (item['status'] in (301,302,303,307,308) or len(mime)==1 and asset_mime_allowed(absent_asset,mime[0],body_prefix))):
                     raise ReplayError('unbound_replay_variant')
             if 'request_origin_absent_stylesheet' in item and not absent_style:
                 raise ReplayError('unbound_replay_variant')

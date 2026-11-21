@@ -71,6 +71,35 @@ class ReplayTests(unittest.TestCase):
         self.fixture.add(url,'other.bin',b'other',content_type='image/png');self.fixture.resources[-1].update(request_origin_absent=True,request_origin_absent_asset='image')
         with self.assertRaisesRegex(replay.ReplayError,'ambiguous_replay_resource'):self.fixture.archive({'schema':3})
 
+    def test_generic_binary_raster_stays_bound_to_anonymous_image_requests(self):
+        url = 'https://cdn.fixture.invalid/logo'
+        body = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAABAAAAAMCAIAAADkharWAAAAFUlEQVR4nGMQSt9PEmIY1TCqATsCAExA6gGw142RAAAAAElFTkSuQmCC')
+        mime = 'application/octet-stream'
+        self.fixture.add(url, 'logo.bin', body, content_type=mime)
+        self.fixture.resources[-1].update(request_origin_absent=True, request_origin_absent_asset='image')
+        archive = self.fixture.archive({'schema': 3})
+        request = {'url': url, 'method': 'GET', 'headers': {'Accept': '*/*'}}
+        reply, reason = archive.response(request, 'Image')
+        self.assertEqual(reason, 'recorded_response')
+        self.assertEqual(base64.b64decode(reply['body']), body)
+        self.assertIn({'name': 'Content-Type', 'value': mime}, reply['responseHeaders'])
+        for wrong in ('Document', 'Script', 'Other', 'Font', 'Fetch'):
+            self.assertIsNone(archive.response(request, wrong)[0])
+        for header in ('Origin', 'Authorization', 'Cookie'):
+            with self.subTest(header=header):
+                self.assertIsNone(archive.response({**request, 'headers': {header: 'value'}}, 'Image')[0])
+        (self.fixture.root / 'logo.bin').write_bytes(b'changed')
+        with self.assertRaisesRegex(replay.ReplayError, 'replay_body_changed'):
+            archive.response(request, 'Image')
+
+        for invalid in (b'', b'\xff\xd8', b'RIFF....WAVEPV', b'<!doctype html>', b'<svg/>', b'alert(1)'):
+            with self.subTest(invalid=invalid):
+                self.fixture.resources.pop()
+                self.fixture.add(url, 'logo.bin', invalid, content_type=mime)
+                self.fixture.resources[-1].update(request_origin_absent=True, request_origin_absent_asset='image')
+                with self.assertRaisesRegex(replay.ReplayError, 'unbound_replay_variant'):
+                    self.fixture.archive({'schema': 3})
+
     def test_version3_selects_disjoint_asset_bodies_and_does_not_admit_asset_redirect_origins(self):
         url='https://cdn.fixture.invalid/shared'
         for kind,mime,body in [('image','image/png',b'image'),('script','text/javascript',b'script')]:

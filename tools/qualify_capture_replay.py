@@ -78,7 +78,11 @@ def main():
             report['screenshot_sha256']=sha(folder/'screenshot.png')
         if args.anonymous_assets:
             native=folder/'anonymous-assets.private.json';observed=json.loads(native.read_bytes())
-            if observed!={'complete':True,'manifest_schema':3,'rounds':3,'recorded_resources':4,'transport_requests':6,'native_fields':2,'image':{'imageComplete':True,'width':16,'height':12},'fields_entered':0,'external_delivery':'not_performed'}:raise RuntimeError('Anonymous asset native evidence differs')
+            image = {'imageComplete': True, 'width': 16, 'height': 12}
+            if observed != {'complete': True, 'manifest_schema': 3, 'rounds': 3, 'recorded_resources': 5,
+                            'transport_requests': 7, 'native_fields': 2, 'image': image, 'raster': image,
+                            'fields_entered': 0, 'external_delivery': 'not_performed'}:
+                raise RuntimeError('Anonymous asset native evidence differs')
             (folder/'anonymous-assets.png').write_bytes(base64.b64decode((folder/'anonymous-assets-screenshot.base64').read_bytes(),validate=True))
             report['anonymous_assets']={'native_sha256':sha(native),'image_sha256':sha(folder/'anonymous-assets.png')}
         if args.request_variants:
