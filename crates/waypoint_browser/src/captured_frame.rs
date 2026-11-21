@@ -3530,6 +3530,12 @@ mod tests {
             ("referenced", "<div id=caption>Upload your resume</div><input id=upload type=file aria-labelledby=caption>", "", true),
             ("grouped", "<h1>Application</h1><fieldset><legend>Documents</legend><label for=upload>Resume</label><input id=upload type=file></fieldset>", "", true),
             ("nested", "<fieldset><legend>Application</legend><fieldset><legend>Documents</legend><label for=upload>Resume</label><input id=upload type=file></fieldset></fieldset>", "", true),
+            ("aria-external", "<h2 id=heading>Qualifications</h2><div role=group aria-labelledby=heading><label for=upload>Resume</label><input id=upload type=file></div>", "", true),
+            ("aria-nested", "<fieldset><legend>Application</legend><h2><span id=first>Supporting</span> <span id=second>documents</span></h2><div role=group aria-labelledby='first second'><label for=upload>Resume</label><input id=upload type=file></div></fieldset>", "", true),
+            ("aria-name-only", "<div role=group aria-label=Documents><label for=upload>Resume</label><input id=upload type=file></div>", "", true),
+            ("aria-reused-label", "<div role=group aria-labelledby=heading><h2 id=heading>Resume</h2><input id=upload type=file aria-labelledby=heading></div>", "", true),
+            ("aria-hidden", "<h2 id=heading>Qualifications</h2><div role=group aria-labelledby=heading><label for=upload>Resume</label><input id=upload type=file></div>", "h2{visibility:hidden}", false),
+            ("aria-duplicate-id", "<h2 id=heading>Qualifications</h2><div id=heading>References</div><div role=group aria-labelledby=heading><label for=upload>Resume</label><input id=upload type=file></div>", "", false),
             ("group-label", "<fieldset><legend id=caption>Resume</legend><input id=upload type=file aria-labelledby=caption></fieldset>", "", true),
             ("multiline", "<label for=upload>Professional registration certificate with additional details</label><input id=upload type=file>", "label{width:190px}", true),
             ("unicode", "<label for=upload><span>Curriculum vitæ</span> — <span>Pièces jointes</span></label><input id=upload type=file>", "", true),
@@ -3561,15 +3567,18 @@ mod tests {
                     let image=detail.image.ok_or_else(||DriverError(format!("File detail missing: {:?}",detail.error)))?;
                     let focus=detail.focus.ok_or_else(||DriverError("File label association was not bound".into()))?;
                     let expected_sections = match name {
-                        "grouped" => 1,
-                        "nested" => 2,
+                        "grouped" | "aria-external" => 1,
+                        "nested" | "aria-nested" => 2,
                         _ => 0,
                     };
                     if detail.section_focus.len() != expected_sections
                         || detail.section_focus.iter().any(|bounds| bounds[3] >= focus[1])
                         || detail.section_focus.windows(2).any(|pair| pair[0][1] >= pair[1][1])
                     {
-                        return Err(DriverError("File group captions were not scoped in order".into()));
+                        return Err(DriverError(format!(
+                            "File group captions were not scoped in order: expected {expected_sections}, observed {}",
+                            detail.section_focus.len()
+                        )));
                     }
                     let node=driver.node_id("#upload")?.ok_or_else(||DriverError("File input disappeared".into()))?;
                     let bounds=driver.field_label_context_bounds(&json!({"nodeId":node}),true)?.ok_or_else(||DriverError("File label context disappeared".into()))?.bounds;
@@ -3599,7 +3608,7 @@ mod tests {
             &serde_json::to_vec_pretty(&cases).unwrap(),
         )
         .unwrap();
-        assert_eq!(cases.len(), 15);
+        assert_eq!(cases.len(), 21);
         assert!(cases
             .iter()
             .all(|case| case["closed"] == true && case["result"].get("Ok").is_some()));

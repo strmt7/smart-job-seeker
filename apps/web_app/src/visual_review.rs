@@ -1599,7 +1599,10 @@ pub(crate) fn review_recorded_target(
     let structured_file = target.kind() == "file";
     let detail_focus = target.detail_focus().filter(|_| !structured_file);
     let captions = target.detail_section_focus();
-    let native_sections = target.control().map(|control| control.sections());
+    let native_sections = target
+        .control()
+        .map(|control| control.sections())
+        .filter(|sections| !captions.is_empty() && sections.len() == captions.len());
     let mut raw_reads = Vec::new();
     let mut focused_read = None;
     let (outcome, mut report) = review_blind_target_with_detail(
@@ -1612,13 +1615,14 @@ pub(crate) fn review_recorded_target(
         |prompt| {
             let initial = prompt == RECORDED_CONTROL_PROMPT;
             let focus = detail_focus.filter(|_| !initial);
-            let scoped_captions = focus.is_some() && !captions.is_empty();
+            // Some form sections have inferred headings or names without
+            // pixels of their own. A partial caption set needs the full view.
+            let scoped_captions = focus.is_some() && native_sections.is_some();
             let detail_image = target.detail_image().unwrap_or(target.image());
-            let separated = if let Some((focus, label)) =
-                focus.zip(target.detail_label_focus()).filter(|_| {
-                    scoped_captions
-                        && native_sections.is_some_and(|sections| sections.len() == captions.len())
-                }) {
+            let separated = if let Some((focus, label)) = focus
+                .zip(target.detail_label_focus())
+                .filter(|_| scoped_captions)
+            {
                 match crate::recorded_target_image::separate(detail_image, captions, label, focus) {
                     Ok(Some(image)) => {
                         if let Err(reason) = retain_focused_image(&image, label) {
@@ -1706,7 +1710,7 @@ pub(crate) fn review_recorded_target(
                                 require_single_focused_control(raw.clone())
                             };
                             let sections_match = native_sections
-                                .filter(|sections| scoped_captions && sections.len() == captions.len())
+                                .filter(|_| scoped_captions)
                                 .and_then(|sections| scoped_sections_match(&raw, sections));
                             focused_read = Some(json!({"bounds":focus,"caption_bounds":captions,
                                 "observed":raw,

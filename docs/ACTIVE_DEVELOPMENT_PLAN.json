@@ -151,7 +151,8 @@
         "docs/g1/HELD_OUT_REMOUNT_AND_APPLICATION_JOURNEYS_2026-11-21.md",
         "docs/g1/VERIFIED_HISTORY_ACROSS_APPLICATION_PAGES_2026-11-21.md",
         "docs/g1/SEPARATED_FORM_LABEL_PIXELS_2026-11-21.md",
-        "docs/g1/STRUCTURED_HISTORY_ROLE_CHOICES_2026-11-21.md"
+        "docs/g1/STRUCTURED_HISTORY_ROLE_CHOICES_2026-11-21.md",
+        "docs/g1/ARIA_GROUP_CAPTION_EVIDENCE_2026-11-21.md"
       ],
       "execution_batch": "B",
       "steps": [
@@ -160,7 +161,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Qualify the corrected first-pass history schema on the original four-field wizard and a newly frozen multi-record layout with both known and ambiguous role questions. Grade the first classifications, audit calls, withheld controls and final review independently. Preserve the original short-deadline failures and qualified normal-deadline results. Extend grouped-control coverage to unfamiliar caption layouts and retain separate evidence for controls that need manual review.",
+      "next_action": "Extend the frozen journey panel to embedded and clipped grouped controls. Pair complete visual states with a manual-review case where the visible caption cannot establish the section path. Bind the independent answer and final-review truth before inference. Retain the earlier short-deadline failures and the successful normal-deadline runs when comparing local-model behavior.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -193,7 +194,8 @@
         "2026-11-21: froze three additional fictional layout families with schema 6 candidate and journey evidence. The first panel scored 3 of 8 answerable fields, 0 of 2 final reviews and 1 of 1 manual handoffs. Both withheld answers stayed blank. The repaired dropdown-remount repeat then verified 3 of 3 entries, the inventory change and final review. Earlier unsuccessful repeats and the separate employment ambiguity remain available.",
         "2026-11-21: checked history can now resolve relative questions using one verified role from the preceding archived document. A new frozen case with a second-ranked referent verified both entries and final review. The original wizard verified four entries and final review at the app's normal 2,700-second deadline. Its paired 1,200-second run verified the prior role and two answers before timing out. Both qualified runs needed a classification recheck.",
         "2026-11-21: separated the headings, printed label and widget for native-bound visual detail checks. The old catalog case used the same source PNG and now verified three of three answers and final review. A newly frozen nested-fieldset layout verified its one answer and final review. Both runs used Qwen at xhigh and the original 1,200-second deadline, with zero critical entry errors or false-ready outcomes.",
-        "2026-11-21: corrected the local runner schemas that omitted supported ranked and relative history roles. Qwen classified both questions on the first pass in a matched two-page replay. History calls fell from eight to four with zero rechecks. Both independent answer audits and the declared final review passed at the original 1,200-second deadline. Timing variation remains visible."
+        "2026-11-21: corrected the local runner schemas that omitted supported ranked and relative history roles. Qwen classified both questions on the first pass in a matched two-page replay. History calls fell from eight to four with zero rechecks. Both independent answer audits and the declared final review passed at the original 1,200-second deadline. Timing variation remains visible.",
+        "2026-11-21: native capture binds visible ARIA group captions with fieldset legends. A new frozen layout verified both same-label employer entries, including a two-part reference, and left one ambiguous field blank. The original wizard verified four answers again at the normal 2,700-second deadline. Its first classifications improved from two of four to four of four and the prior recheck was unnecessary. Both runs reached declared final review."
       ],
       "start_requirements": [
         "Existing versioned input-binding/evaluation protocol is implemented; reviewed in tools/form_corpus.py and docs/FORM_EVALUATION.md."

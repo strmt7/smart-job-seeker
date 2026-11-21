@@ -10,17 +10,20 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
     const root = this.getRootNode(), labels = new Set(), controlRegion = {element:this, rect:control};
     const references = element => {
         const raw = element.getAttribute('aria-labelledby');
-        if (raw === null) return true;
+        if (raw === null) return [];
         const ids = raw.trim().split(/\s+/).filter(Boolean);
-        if (!ids.length || ids.length > 16 || raw.length > 512 || new Set(ids).size !== ids.length) return false;
+        if (!ids.length || ids.length > 16 || raw.length > 512 || new Set(ids).size !== ids.length) return null;
+        const elements = [];
         for (const id of ids) {
             const found = root.querySelectorAll('#' + CSS.escape(id));
-            if (found.length !== 1) return false;
-            labels.add(found[0]);
+            if (found.length !== 1) return null;
+            elements.push(found[0]);
         }
-        return true;
+        return elements;
     };
-    if (!references(this)) return null;
+    const referencedLabels = references(this);
+    if (!referencedLabels) return null;
+    for (const label of referencedLabels) labels.add(label);
     if (this.labels) {
         if (this.labels.length > 16) return null;
         for (const label of this.labels) labels.add(label);
@@ -145,18 +148,30 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
     let captionsAvailable = true;
     let ancestor = this.parentElement, depth = 0;
     while (ancestor && depth++ < 64) {
-        if (ancestor.localName === 'fieldset') {
-            const legends = Array.from(ancestor.children).filter(child => child.localName === 'legend');
-            if (legends.length > 1) return null;
-            for (const legend of legends) {
-                labels.add(legend);
-                captions.unshift(legend);
-                if (directLabels.has(legend)) captionsAvailable = false;
+        const fieldset = ancestor.localName === 'fieldset';
+        const role = ancestor.getAttribute('role')?.toLowerCase();
+        if (fieldset || role === 'group' || role === 'radiogroup') {
+            const linked = references(ancestor);
+            if (!linked) return null;
+            let caption = linked;
+            if (!linked.length) {
+                // A name from an attribute has no source pixels. A legend
+                // may still provide visible context on the original crop.
+                if (ancestor.getAttribute('aria-label')?.trim()) captionsAvailable = false;
+                if (fieldset) {
+                    caption = Array.from(ancestor.children).filter(child => child.localName === 'legend');
+                    if (caption.length > 1) return null;
+                }
             }
-        }
-        if (['group', 'radiogroup'].includes(ancestor.getAttribute('role'))) {
-            if (!references(ancestor)) return null;
-            if (ancestor.hasAttribute('aria-labelledby')) captionsAvailable = false;
+            if (caption.length) {
+                // An IDREF list names one group. Keep its visible parts in
+                // the same section box and reject reused caption elements.
+                for (const element of caption) {
+                    if (labels.has(element)) captionsAvailable = false;
+                    labels.add(element);
+                }
+                captions.unshift(caption);
+            }
         }
         ancestor = ancestor.parentElement;
     }
@@ -184,7 +199,7 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
     const sectionFocus = [];
     if (captionsAvailable && captions.length <= 16) {
         for (const caption of captions) {
-            const box = measure(textRegions([caption], false), 'text');
+            const box = measure(textRegions(caption, false), 'text');
             if (!inside(box)) {
                 sectionFocus.length = 0;
                 break;
