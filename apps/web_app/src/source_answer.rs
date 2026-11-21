@@ -53,19 +53,15 @@ pub fn inputs(
     )?;
     let record: Value =
         serde_json::from_slice(&bytes).map_err(|_| "Invalid saved question record")?;
-    let url = selected
-        .canonical_url
-        .as_deref()
-        .ok_or("Job has no source URL")?;
-    let url = url::Url::parse(url).map_err(|_| "Invalid job source URL")?;
+    let stale = "Save a new copy of the current job page before preparing answers";
+    let digest = record["source_url_sha256"].as_str().ok_or(stale)?;
     if record["status"] != "complete"
         || record["job_id"] != job.as_str()
         || record["attempt_id"] != attempt
         || record["result"]["archive_written"] != true
-        || record["source_url_sha256"].as_str()
-            != Some(waypoint_domain::sha256_hex(url.as_str().as_bytes()).as_str())
+        || crate::job_capture::capture_url(ws, &selected, Some(digest))?.is_none()
     {
-        return Err("Save a new copy of the current job page before preparing answers".into());
+        return Err(stale.into());
     }
     let discovery = &record["result"]["report"]["discovery"];
     let snapshot = discovery["form_outline_snapshot_sha256"]
@@ -282,8 +278,31 @@ mod tests {
     ) -> (tempfile::TempDir, Workspace, JobIdentityId, Value) {
         let dir = tempfile::tempdir().unwrap();
         let mut ws = Workspace::open(dir.path()).unwrap();
-        let added = crate::manual_job::add(&mut ws, &json!({"url":"https://example.org/fictional-question","title":"Fictional engineer","employer":"Fictional organization","description":"Build reliable software using Rust."}), 1).unwrap();
-        let job = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
+        let listing = "https://jobs.ashbyhq.com/fictional/question";
+        let application = "https://jobs.ashbyhq.com/fictional/question/application";
+        let payload = json!({"jobs":[{
+            "id":"question", "title":"Fictional engineer",
+            "jobUrl":listing, "applyUrl":application,
+            "descriptionPlain":"Build reliable software using Rust."
+        }]});
+        let fetcher = waypoint_workspace::StaticFetcher::default().route(
+            "https://api.ashbyhq.com/posting-api/job-board/fictional",
+            &payload.to_string(),
+        );
+        assert_eq!(
+            ws.discover(
+                &[waypoint_workspace::DiscoveryTarget::new(
+                    "ashby",
+                    "fictional"
+                )],
+                &fetcher,
+                1,
+            )
+            .inserted,
+            1
+        );
+        let job =
+            JobIdentityId::new(ws.job_id_by_canonical_url(listing).unwrap().unwrap()).unwrap();
         if shortlisted {
             ws.set_state(&job, ApplicationState::Shortlisted).unwrap();
         }
@@ -295,7 +314,7 @@ mod tests {
         let record = crate::attempt_record::AttemptRecord::start(&ws, &job, ATTEMPT, 2)
             .unwrap()
             .unwrap();
-        let value = json!({"status":"complete","job_id":job.as_str(),"attempt_id":ATTEMPT,"source_url_sha256":waypoint_domain::sha256_hex(b"https://example.org/fictional-question"),"result":{"archive_written":true,"report":{"discovery":{"form_outline_snapshot_sha256":"a".repeat(64),"form_outline":{"schema":1,"scope":"root_frame_accessibility_tree","status":"observed","reason":null,"nodes":3,"omitted_controls":0,"unlabelled_controls":0,"omitted_texts":0,"controls":[{"number":1,"role":"textbox","label":"Describe relevant experience","description":"Use a concrete example","context":["Engineering"],"context_incomplete":false,"required":true,"disabled":null}]}}}}});
+        let value = json!({"status":"complete","job_id":job.as_str(),"attempt_id":ATTEMPT,"source_url_sha256":waypoint_domain::sha256_hex(application.as_bytes()),"result":{"archive_written":true,"report":{"discovery":{"form_outline_snapshot_sha256":"a".repeat(64),"form_outline":{"schema":1,"scope":"root_frame_accessibility_tree","status":"observed","reason":null,"nodes":3,"omitted_controls":0,"unlabelled_controls":0,"omitted_texts":0,"controls":[{"number":1,"role":"textbox","label":"Describe relevant experience","description":"Use a concrete example","context":["Engineering"],"context_incomplete":false,"required":true,"disabled":null}]}}}}});
         record.source_capture_result(&value).unwrap();
         (dir, ws, job, value)
     }

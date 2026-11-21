@@ -57,7 +57,7 @@ pub(crate) fn read(path: &Path, max: usize) -> Result<Vec<u8>, String> {
 }
 
 impl Source {
-    pub(crate) fn validate(&self, url: &str) -> Result<(), String> {
+    pub(crate) fn source_digest(&self) -> Result<String, String> {
         if let Some(digest) = &self.candidate_snapshot_sha256 {
             if !self.rehearse
                 || digest.len() != 64
@@ -80,14 +80,26 @@ impl Source {
             crate::job_capture::SOURCE_SUMMARY_BYTES,
         )?)
         .map_err(|_| "Invalid saved page record")?;
-        let digest = waypoint_domain::sha256_hex(url.as_bytes());
         if summary["status"] != "complete"
             || summary["result"]["archive_written"] != true
             || summary["attempt_id"] != self.attempt_id
             || summary["task_id"] != self.attempt_id
             || summary["job_id"] != self.job_id
-            || summary["source_url_sha256"] != digest
         {
+            return Err("Save a page copy for the current job link first".into());
+        }
+        summary["source_url_sha256"]
+            .as_str()
+            .filter(|digest| {
+                digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
+            .map(str::to_owned)
+            .ok_or_else(|| "Save a page copy for the current job link first".into())
+    }
+
+    #[cfg(any(windows, test))]
+    fn validate(&self, url: &str) -> Result<(), String> {
+        if self.source_digest()? != waypoint_domain::sha256_hex(url.as_bytes()) {
             return Err("Save a page copy for the current job link first".into());
         }
         Ok(())

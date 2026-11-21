@@ -693,7 +693,7 @@
     client = dependencies.api; finished = dependencies.onFinished;
     const el = dependencies.element;
     const root = el('section', '', 'source-copy'); root.setAttribute('aria-label', 'Saved source page');
-    const title = el('h4', 'Page copy'), hint = el('p', 'Save the original page and available resources with this job’s records.', 'footnote');
+    const title = el('h4', 'Page copy'), hint = el('p', 'Save the application page when a direct link is available. The job posting stays in the same record.', 'footnote');
     const actions = el('div', '', 'source-copy-actions'), save = el('button', 'Save page copy'), stop = el('button', 'Stop current copy');
     save.type = stop.type = 'button'; stop.className = 'button-secondary';
     const progress = document.createElement('progress'); progress.setAttribute('aria-label', 'Page-copy stages'); progress.max=4;progress.value=0;

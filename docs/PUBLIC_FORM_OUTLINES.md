@@ -6,6 +6,9 @@ states from the anonymous rendering checkpoint. Application records retain the
 same inventory after reload. Controls remain plain text; a label such as
 “Submit application” cannot become an action button in this view.
 
+New page copies use the source's direct application link when available. The
+original job posting stays with the copy in the application record.
+
 The subsequent [answer-preparation path](SAVED_QUESTION_DRAFTS.md) offers a
 separate local drafting action for eligible saved text questions. It does not
 turn observed controls into live selectors or application actions.

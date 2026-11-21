@@ -136,7 +136,8 @@
         "docs/g1/QWEN_32K_AND_FORM_SCHEMA_2026-11-20.md",
         "docs/g1/EMBEDDED_RESIDENCY_REVIEW_2026-11-20.md",
         "docs/g1/CONTACT_AND_CREDENTIAL_HELD_OUT_2026-11-21.md",
-        "docs/g1/QWEN_64K_CONTEXT_2026-11-21.md"
+        "docs/g1/QWEN_64K_CONTEXT_2026-11-21.md",
+        "docs/g1/EMPLOYER_LAYOUT_CAPTURE_2026-11-21.md"
       ],
       "execution_batch": "B",
       "steps": [
@@ -145,7 +146,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Bind a broader held-out slice to permitted public employer layouts using read-only capture and independently authored offline fixtures. The 65,536-token candidate qualified the embedded and conditional journeys, German email confirmation and the two-step credential handoff. Track application reachability, archive fidelity and offline completion separately. Compare context and cache profiles under matched runtimes and deadlines before attributing effects to context.",
+      "next_action": "Use the read-only observations from five public employer layouts to freeze independently authored fictional journeys across distinct form families. Three public pages yielded partial offline previews. Track application reachability, archive fidelity and offline completion separately. Compare context and cache profiles under matched runtimes and deadlines before attributing effects to context.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -228,7 +229,8 @@
         "docs/g1/INLINE_FRAME_COMPLETENESS_2026-11-13.md",
         "docs/g1/FRAME_VIEWPORT_AVAILABILITY_2026-11-13.md",
         "docs/g1/SAME_SITE_FRAME_FIXTURE_READINESS_2026-11-14.md",
-        "docs/g1/FORM_PERCEPTION_AND_SKILLS_2026-11-20.md"
+        "docs/g1/FORM_PERCEPTION_AND_SKILLS_2026-11-20.md",
+        "docs/g1/EMPLOYER_LAYOUT_CAPTURE_2026-11-21.md"
       ],
       "execution_batch": "B",
       "steps": [
@@ -237,7 +239,7 @@
         "Qualify adversarial scripted-submit, stale, credential/body, wrong-target and changed-value cases before native earlier/untouched workflows. No unsupported server response may be invented.",
         "Continue independent requiredness/answer/workflow truth collection with R02; preserve remaining acceptance and resource-lifecycle obligations."
       ],
-      "next_action": "Continue faithful permitted saved-page context and target-less child qualification without invented target IDs, access bypass or weakened barriers. Current common-viewport owner availability and zero-field review classification pass24native cases plus compiled clipped/tall paths. Wholly offscreen, clipped/transparent, covered and unavailable contexts remain review; arbitrary transformed layouts and saved employer completeness remain unqualified.",
+      "next_action": "Inspect the supporting requests missing from permitted employer captures. Use native origin and representation evidence to identify resources eligible for replay, with existing permission checks enforced. Extend target-less child and transformed-layout qualification. Keep incomplete employer layouts in review.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Observed absent-Origin GET Stylesheet binding and strict capture/replay proof; malformed/conflicting/cross-type cases refused.",
@@ -532,7 +534,8 @@
         "docs/g1/SEARCH_PAGE_RECOVERY_2026-11-18.md",
         "docs/g1/WORKFLOW_LIMITS_2026-11-18.md",
         "docs/g1/UNSEEN_FAMILIES_AND_QUESTION_CONTEXT_2026-11-13.md",
-        "docs/g1/MIXED_APPLICATION_WORKFLOW_2026-11-18.md"
+        "docs/g1/MIXED_APPLICATION_WORKFLOW_2026-11-18.md",
+        "docs/g1/EMPLOYER_LAYOUT_CAPTURE_2026-11-21.md"
       ],
       "execution_batch": "D",
       "steps": [
@@ -541,7 +544,7 @@
         "Retain original ads and verify actual application routes; classify freshness, closure, login/challenge and email-only outcomes.",
         "Measure labeled retrieval and route reachability; add sources only for measured coverage benefit."
       ],
-      "next_action": "Preserve resumable plans and observations across separate provider runs. Expand independent labels across providers and employers. The 12-query FreeSerp run returned 106 links and found none of six exact reference vacancies. The Greenhouse feed provided 85 saved jobs, including all six references with independently observed question schemas. Qualify rendered route reachability separately and retain access and provider failures.",
+      "next_action": "Preserve resumable plans and observations across providers. Expand independent labels across employers and distinguish discovery, observed form reachability and review barriers. The 12-query FreeSerp run found none of six reference vacancies in 106 links. The Greenhouse feed found all six among 85 saved jobs. One Lever board yielded 13 postings and a selected, source-bound application route with a partial offline preview.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {

@@ -129,6 +129,32 @@ fn checked_id(id: &str) -> bool {
 pub fn busy() -> bool {
     TASK.lock().map(|t| t.is_some()).unwrap_or(true)
 }
+
+/// Prefer the current application link for a new copy. An existing copy can
+/// still refer to either the current listing or its current application link.
+pub(crate) fn capture_url(
+    ws: &Workspace,
+    job: &waypoint_store::StoredJob,
+    saved_digest: Option<&str>,
+) -> Result<Option<String>, String> {
+    let Some(listing) = job.canonical_url.as_deref() else {
+        return Ok(None);
+    };
+    let application = ws
+        .job_application_route(&job.id)
+        .map_err(|e| e.to_string())?;
+    let Some(digest) = saved_digest else {
+        return Ok(Some(application.unwrap_or_else(|| listing.to_owned())));
+    };
+    Ok(application
+        .as_deref()
+        .into_iter()
+        .chain(std::iter::once(listing))
+        .filter_map(|raw| url::Url::parse(raw).ok())
+        .find(|url| waypoint_domain::sha256_hex(url.as_str().as_bytes()) == digest)
+        .map(|url| url.to_string()))
+}
+
 fn public_url(raw: &str, profile: &Value) -> Result<(String, String), String> {
     let url = url::Url::parse(raw).map_err(|_| "Invalid source page URL")?;
     if url.scheme() != "https"
@@ -357,16 +383,18 @@ fn start_task(
                 .map(|raw| waypoint_domain::sha256_hex(raw.as_bytes()))
         })
         .flatten();
-    let (url, source) = public_url(
-        selected
-            .canonical_url
-            .as_deref()
-            .ok_or("Job has no source URL")?,
-        &profile,
+    let source_digest = replay
+        .as_ref()
+        .map(crate::recorded_preview::Source::source_digest)
+        .transpose()?;
+    let raw_url = capture_url(ws, &selected, source_digest.as_deref())?.ok_or(
+        if source_digest.is_some() {
+            "Save a page copy for the current job link first"
+        } else {
+            "Job has no source URL"
+        },
     )?;
-    if let Some(source) = &replay {
-        source.validate(&url)?;
-    }
+    let (url, source) = public_url(&raw_url, &profile)?;
     let cache_root = workspace
         .parent()
         .ok_or("Workspace model cache folder is unavailable")?
@@ -660,11 +688,11 @@ pub fn poll(ws: &Workspace, id: &str) -> Result<Value, String> {
 fn with_current_source(ws: &Workspace, mut value: Value) -> Value {
     let matches = (|| {
         let job = JobIdentityId::new(value["job_id"].as_str()?).ok()?;
-        let raw = ws.job(&job).ok()??.canonical_url?;
-        let url = url::Url::parse(&raw).ok()?;
+        let digest = value["source_url_sha256"].as_str()?;
         Some(
-            value["source_url_sha256"].as_str()?
-                == waypoint_domain::sha256_hex(url.as_str().as_bytes()),
+            capture_url(ws, &ws.job(&job).ok()??, Some(digest))
+                .ok()?
+                .is_some(),
         )
     })();
     value["current_source"] = json!(matches);
@@ -716,12 +744,11 @@ fn finalize(
     result: Result<Value, String>,
 ) -> Result<Value, String> {
     let id = task.id.clone();
-    let current = ws
-        .job(&task.job)
-        .map_err(|e| e.to_string())?
-        .and_then(|j| j.canonical_url)
-        .and_then(|raw| url::Url::parse(&raw).ok())
-        .is_some_and(|url| url.as_str() == task.source_url);
+    let digest = waypoint_domain::sha256_hex(task.source_url.as_bytes());
+    let current = match ws.job(&task.job).map_err(|e| e.to_string())? {
+        Some(job) => capture_url(ws, &job, Some(&digest))?.is_some(),
+        None => false,
+    };
     let mut value = match result {
         Ok(result) => {
             let mut outcome = json!({"status":"complete","task_id":id,"job_id":task.job.as_str(),"attempt_id":id,"current_source":current});
@@ -742,7 +769,7 @@ fn finalize(
     if task.replay {
         value["kind"] = json!("recorded_preview");
     }
-    value["source_url_sha256"] = json!(waypoint_domain::sha256_hex(task.source_url.as_bytes()));
+    value["source_url_sha256"] = json!(digest);
     value = with_current_candidate(ws, value);
     let event = task.record.event(json!({
         "type":"source_capture_result",
@@ -1405,6 +1432,63 @@ mod tests {
         value.as_object_mut().unwrap().remove("source_url_sha256");
         assert!(with_current_source(&ws, value)["current_source"].is_null());
     }
+
+    #[test]
+    fn stored_application_link_and_listing_are_both_current_capture_sources() {
+        let listing = "https://jobs.lever.co/fictional/fixture";
+        let application = "https://jobs.lever.co/fictional/fixture/apply";
+        let replacement = "https://jobs.lever.co/fictional/fixture/apply-now";
+        let mut ws = Workspace::in_memory().unwrap();
+        let discover = |ws: &mut Workspace, route: Option<&str>, time| {
+            let response = json!([{
+                "id":"fixture", "text":"Engineer", "hostedUrl":listing, "applyUrl":route
+            }]);
+            let fetcher = waypoint_workspace::StaticFetcher::default().route(
+                "https://api.lever.co/v0/postings/fictional?mode=json",
+                &response.to_string(),
+            );
+            ws.discover(
+                &[waypoint_workspace::DiscoveryTarget::new(
+                    "lever",
+                    "fictional",
+                )],
+                &fetcher,
+                time,
+            )
+        };
+        assert_eq!(discover(&mut ws, Some(application), 100).inserted, 1);
+        let id = JobIdentityId::new(ws.job_id_by_canonical_url(listing).unwrap().unwrap()).unwrap();
+        let job = ws.job(&id).unwrap().unwrap();
+        for (time, reported, route) in [
+            (100, Some(application), Some(application)),
+            (101, Some(replacement), Some(replacement)),
+            (102, Some("https://example.org/apply"), None),
+            (103, Some(application), Some(application)),
+            (104, None, None),
+        ] {
+            if time > 100 {
+                assert_eq!(discover(&mut ws, reported, time).unchanged, 1);
+            }
+            assert_eq!(
+                capture_url(&ws, &job, None).unwrap().as_deref(),
+                Some(route.unwrap_or(listing)),
+            );
+            for url in [listing, application, replacement] {
+                let digest = waypoint_domain::sha256_hex(url.as_bytes());
+                let expected = (url == listing || Some(url) == route).then_some(url);
+                assert_eq!(
+                    capture_url(&ws, &job, Some(&digest)).unwrap().as_deref(),
+                    expected
+                );
+                let value = json!({"job_id":id,"source_url_sha256":digest});
+                assert_eq!(
+                    with_current_source(&ws, value)["current_source"],
+                    expected.is_some()
+                );
+            }
+        }
+    }
+
     #[test]
     fn qualification_corrections_cancel_the_bound_task_and_change_cached_freshness() {
         let (_dir, mut ws, mut task) = fixture();

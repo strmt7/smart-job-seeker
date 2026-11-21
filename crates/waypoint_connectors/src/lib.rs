@@ -87,6 +87,8 @@ struct LeverPosting {
     categories: LeverCategories,
     #[serde(default, rename = "hostedUrl")]
     hosted_url: String,
+    #[serde(default, rename = "applyUrl")]
+    apply_url: Option<String>,
     #[serde(default, rename = "workplaceType")]
     workplace_type: Option<String>,
     #[serde(default, rename = "createdAt")]
@@ -538,8 +540,11 @@ pub fn parse_lever(company: &str, payload: &str) -> Result<Vec<RawPosting>, Conn
             RawPosting {
                 identity: identity_key("lever", Some(&j.id), &j.hosted_url),
                 source: "lever".into(),
-                source_url: j.hosted_url.clone(),
-                application_url: None,
+                application_url: j
+                    .apply_url
+                    .as_deref()
+                    .and_then(|application| safe_application_url(&j.hosted_url, application)),
+                source_url: j.hosted_url,
                 identity_requisition_id: None,
                 requisition_id: Some(j.id.clone()),
                 employer_namespace: company.to_string(),

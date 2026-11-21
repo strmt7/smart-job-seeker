@@ -1242,14 +1242,6 @@ impl Workspace {
                     posted_at: posting.posted_at.clone(),
                 };
                 self.store.upsert_job(&job)?;
-                if posting.source == "ashby" {
-                    self.store.set_job_application_route(
-                        &id,
-                        &posting.source,
-                        &posting.source_url,
-                        posting.application_url.as_deref(),
-                    )?;
-                }
                 self.store
                     .set_job_remote_evidence(&id, &hash, posting.remote_evidence)?;
                 self.store
@@ -1263,7 +1255,6 @@ impl Workspace {
                     &hash,
                 )?;
                 outcome.inserted += 1;
-                Ok(true)
             }
             Some(existing) => {
                 match dedup_decision(&existing.id, &id, existing.content_hash.as_deref(), &hash) {
@@ -1333,17 +1324,17 @@ impl Workspace {
                 }
                 self.store
                     .set_job_remote_evidence(&id, &hash, posting.remote_evidence)?;
-                if posting.source == "ashby" {
-                    self.store.set_job_application_route(
-                        &id,
-                        &posting.source,
-                        &posting.source_url,
-                        posting.application_url.as_deref(),
-                    )?;
-                }
-                Ok(true)
             }
         }
+        if matches!(posting.source.as_str(), "ashby" | "lever") {
+            self.store.set_job_application_route(
+                &id,
+                &posting.source,
+                &posting.source_url,
+                posting.application_url.as_deref(),
+            )?;
+        }
+        Ok(true)
     }
 
     /// Strict-first ranking with a separate excluded bucket (D3).
