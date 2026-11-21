@@ -208,9 +208,17 @@ const ARCHIVED_CITY_URL: &str = "https://fictional.invalid/archived-dependent-ci
 const ARCHIVED_CITY_ENDPOINT: &str = "https://fictional.invalid/catalog/cities?country=CA";
 const ARCHIVED_CITY_JSON: &str = r#"[["Example City","example"],["Sample City","sample"]]"#;
 
-fn archived_city_response_count(driver: &mut CdpDriver) -> Result<u64, DriverError> {
+fn archived_city_response_count(
+    driver: &mut CdpDriver,
+    embedded: bool,
+) -> Result<u64, DriverError> {
     let encoded = serde_json::to_string(ARCHIVED_CITY_ENDPOINT).unwrap();
-    let expression = format!("performance.getEntriesByName({encoded}, 'resource').filter(entry => entry.initiatorType === 'fetch' && entry.responseStatus === 200).length");
+    let window = if embedded {
+        "document.querySelector('iframe').contentWindow"
+    } else {
+        "window"
+    };
+    let expression = format!("{window}.performance.getEntriesByName({encoded}, 'resource').filter(entry => entry.initiatorType === 'fetch' && entry.responseStatus === 200).length");
     let observed = driver
         .cdp
         .call(
@@ -253,6 +261,197 @@ fn planned_navigation_replans_after_unmarked_archived_choice_load() {
 }
 
 #[test]
+#[ignore = "explicit contained engine; staggered, chained and auto-filled archived choices"]
+fn archived_choices_wait_for_separate_catalog_updates() {
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    let url = "https://fictional.invalid/archived-staggered-choices";
+    let page = r#"<!doctype html><meta charset=utf-8><link rel=icon href=data:,>
+<h1>Candidate address</h1>
+<form>
+  <label for="country">Country</label><select id="country" required><option value="">Choose a country</option><option value="ca">Canada</option></select>
+  <label for="city">City</label><select id="city" required><option value="">Choose a city</option></select>
+  <label for="district">District</label><select id="district" required><option value="">Choose a district</option></select>
+  <label for="channel">Contact channel</label><select id="channel" required><option value="">Choose a channel</option><option value="email">Email</option></select>
+</form>
+<script>
+const city = document.getElementById('city'), district = document.getElementById('district');
+const loadDistrict = () => { district.add(new Option('North Ridge', 'north')); };
+document.getElementById('country').addEventListener('change', async () => {
+  const response = await fetch('/catalog/cities?country=CA');
+  const entries = await response.json();
+  await new Promise(resolve => setTimeout(resolve, 250));
+  for (const [label, value] of entries) city.add(new Option(label, value));
+  LOAD_DISTRICT
+});
+</script>"#;
+    let mut reports = Vec::new();
+    for (case, district_script, host) in [
+        ("staggered", "setTimeout(loadDistrict, 1800);", None),
+        (
+            "embedded",
+            "setTimeout(loadDistrict, 1800);",
+            Some("https://fictional.invalid/application-shell"),
+        ),
+        (
+            "chained",
+            "city.addEventListener('change', loadDistrict, {once:true});",
+            None,
+        ),
+        (
+            "auto-filled",
+            "setTimeout(() => { loadDistrict(); district.value = 'north'; }, 1800);",
+            None,
+        ),
+    ] {
+        let html = page.replace("LOAD_DISTRICT", district_script);
+        let mut driver = launch_conditional_archive(
+            config.clone(),
+            &python,
+            &folder.join(case),
+            url,
+            &html,
+            true,
+            host,
+        );
+        let result = (|| -> Result<Value, DriverError> {
+            let before = driver.open(host.unwrap_or(url))?;
+            driver.load_wait = Duration::from_secs(4);
+            let selector = |id: &str| {
+                before
+                    .schema
+                    .fields
+                    .iter()
+                    .find(|field| {
+                        field.selector == id || field.selector.ends_with(&format!(":{id}"))
+                    })
+                    .map(|field| field.selector.as_str())
+                    .ok_or_else(|| DriverError(format!("Expected fixture control {id} is missing")))
+            };
+            let country = selector("#country")?;
+            let city = selector("#city")?;
+            let district = selector("#district")?;
+            let channel = selector("#channel")?;
+            let entered =
+                driver.rehearse_recorded_field_progressive(&before, country, "Canada", &[], |_| {
+                    Ok(())
+                });
+            let catalog_responses = archived_city_response_count(&mut driver, host.is_some())?;
+            let replay = driver.rehearsal_replay_report()?;
+            let tree = driver
+                .cdp
+                .call("Page.getFrameTree", json!({}))
+                .map_err(derr)?;
+            let frame = if host.is_some() {
+                &tree["frameTree"]["childFrames"][0]["frame"]["id"]
+            } else {
+                &tree["frameTree"]["frame"]["id"]
+            };
+            let bound = frame.is_string()
+                && replay["archive_read_responses"]
+                    .as_array()
+                    .is_some_and(|receipts| {
+                        let url = waypoint_domain::sha256_hex(ARCHIVED_CITY_ENDPOINT.as_bytes());
+                        let body = waypoint_domain::sha256_hex(ARCHIVED_CITY_JSON.as_bytes());
+                        receipts
+                            .iter()
+                            .filter(|reply| {
+                                &reply["frame"] == frame
+                                    && reply["url_sha256"] == url
+                                    && reply["body_sha256"] == body
+                                    && reply["status"] == 200
+                                    && reply["bodyless_get"] == true
+                                    && reply["acknowledged"] == true
+                            })
+                            .count()
+                            == 1
+                    });
+            if catalog_responses != 1
+                || !bound
+                || replay["blocked"] != 0
+                || replay["cached_non_read_replies"] != 0
+                || replay["external_delivery"] != "not_performed_by_replay"
+            {
+                return Err(DriverError(
+                    "The saved catalog request was not independently verified".into(),
+                ));
+            }
+            if case == "auto-filled" {
+                let refusal = entered.err().ok_or_else(|| DriverError(
+                    "The choice can advance while a required dropdown is being populated automatically".into()
+                ))?;
+                if !refusal.0.contains("catalog loading")
+                    || driver
+                        .verify_choice(&BrowserCommand::SelectOption {
+                            selector: district.into(),
+                            label: "North Ridge".into(),
+                        })
+                        .is_err()
+                {
+                    return Err(DriverError(format!("The automatic selection or its refusal did not match the fixture: {refusal}")));
+                }
+                return Ok(
+                    json!({"stopped":true,"reason":refusal.to_string(),"catalog_responses":catalog_responses,"archive_read_receipt_bound":bound}),
+                );
+            }
+            let entered = entered?;
+            let after = entered.continuation().ok_or_else(|| {
+                DriverError("A changed city catalog did not yield a fresh plan".into())
+            })?;
+            let options = |form: &LiveForm, selector: &str, expected: &str| {
+                form.schema.fields.iter().any(|field| field.selector == selector
+                    && matches!(&field.field_type, waypoint_applications::form_mapping::FormFieldType::Select { options }
+                        if options.iter().any(|option| option == expected)))
+            };
+            driver.verify_recorded_field_observation(&entered)?;
+            if !options(after, city, "Example City") || !options(after, channel, "Email") {
+                return Err(DriverError(
+                    "The changed or independent catalog was lost".into(),
+                ));
+            }
+            let district_ready = options(after, district, "North Ridge");
+            if district_ready != (case != "chained") {
+                return Err(DriverError(
+                    "The fresh plan did not match the district catalog's expected readiness".into(),
+                ));
+            }
+            if case == "chained" {
+                let entered_city = driver.rehearse_recorded_field_progressive(
+                    after,
+                    city,
+                    "Example City",
+                    &[&entered],
+                    |_| Ok(()),
+                )?;
+                if !entered_city
+                    .continuation()
+                    .is_some_and(|next| options(next, district, "North Ridge"))
+                {
+                    return Err(DriverError(
+                        "The subsequent selection did not refresh the chained catalog".into(),
+                    ));
+                }
+            }
+            Ok(
+                json!({"district_ready":district_ready,"catalog_responses":catalog_responses,"archive_read_receipt_bound":bound,"chained_completed":case=="chained"}),
+            )
+        })();
+        let closed = driver.execute(&BrowserCommand::Close).is_ok();
+        reports.push(
+            json!({"case":case,"result":result.map_err(|error|error.to_string()),"closed":closed}),
+        );
+    }
+    crate::rehearsal_capture::write_new(
+        &folder,
+        "staggered-choice-cases.private.json",
+        &serde_json::to_vec_pretty(&reports).unwrap(),
+    )
+    .unwrap();
+    assert!(reports
+        .iter()
+        .all(|report| report["closed"] == true && report["result"].get("Ok").is_some()));
+}
+
+#[test]
 #[ignore = "explicit contained engine; archived choice loading must stop for missing responses and timeouts"]
 fn archived_choice_loading_refuses_missing_response_and_unfinished_update() {
     let (config, folder, python) = crate::capture_session::qualification::qualification_config();
@@ -291,6 +490,7 @@ fn archived_choice_loading_refuses_missing_response_and_unfinished_update() {
             url,
             html,
             serve_response,
+            None,
         );
         let result = (|| -> Result<Value, DriverError> {
             let before = driver.open(url)?;
@@ -333,7 +533,7 @@ fn archived_choice_loading_refuses_missing_response_and_unfinished_update() {
                 .as_u64()
                 .zip(replay_before["served"].as_u64())
                 .and_then(|(after, before)| after.checked_sub(before));
-            let catalog_responses = archived_city_response_count(&mut driver)?;
+            let catalog_responses = archived_city_response_count(&mut driver, false)?;
             if new_blocked != Some(u64::from(!serve_response))
                 || catalog_responses != u64::from(serve_response)
                 || replay_after["cached_non_read_replies"] != 0
@@ -379,8 +579,10 @@ fn launch_conditional_archive(
     url: &str,
     html: &str,
     archived_response: bool,
+    host: Option<&str>,
 ) -> CdpDriver {
-    let mut builder = crate::rehearsal_capture::SnapshotBuilder::start(root, url).unwrap();
+    let mut builder =
+        crate::rehearsal_capture::SnapshotBuilder::start(root, host.unwrap_or(url)).unwrap();
     let mut add = |source: &str, content_type: &str, body: &str| {
         let wire = format!("HTTP/1.1 200 Fictional\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\r\n{body}", body.len());
         let response =
@@ -388,6 +590,15 @@ fn launch_conditional_archive(
                 .unwrap();
         builder.add(source, response).unwrap();
     };
+    if let Some(host) = host {
+        add(
+            host,
+            "text/html; charset=utf-8",
+            &format!(
+                r#"<!doctype html><link rel=icon href=data:,><iframe title="Address details" width=930 height=620 src="{url}"></iframe>"#
+            ),
+        );
+    }
     add(url, "text/html; charset=utf-8", html);
     if archived_response {
         add(
@@ -418,6 +629,7 @@ fn qualify_conditional_career(url: &str, html: &str, change: ConditionalCareerCh
         url,
         html,
         archives_options,
+        None,
     );
     let mut observed = json!({});
     let result = (|| -> Result<(), DriverError> {
@@ -479,7 +691,7 @@ fn qualify_conditional_career(url: &str, html: &str, change: ConditionalCareerCh
                 .ok_or_else(|| DriverError("No replay response count before the choice".into()))?;
             let replay = driver.rehearsal_replay_report()?;
             let served_after = replay["served"].as_u64();
-            let catalog_responses = archived_city_response_count(&mut driver)?;
+            let catalog_responses = archived_city_response_count(&mut driver, false)?;
             let viewport = driver
                 .cdp
                 .call("Page.getFrameTree", json!({}))

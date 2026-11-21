@@ -5,7 +5,33 @@ use waypoint_applications::form_mapping::{FormField, FormFieldType};
 #[derive(Default)]
 pub(super) struct RecordedChoiceState<'a> {
     empty_optional_text: HashSet<&'a str>,
-    empty_selects: HashMap<&'a str, u64>,
+    empty_selects: HashMap<&'a str, EmptyRecordedSelect>,
+}
+
+#[derive(Clone, Copy)]
+enum EmptyRecordedSelect {
+    Available(u64),
+    Pending(u64),
+}
+
+impl EmptyRecordedSelect {
+    fn backend(self) -> u64 {
+        match self {
+            Self::Available(backend) | Self::Pending(backend) => backend,
+        }
+    }
+
+    #[cfg(windows)]
+    fn has_options(self) -> bool {
+        matches!(self, Self::Available(_))
+    }
+}
+
+#[cfg(windows)]
+#[derive(Default)]
+pub(super) struct RequiredChoiceProgress {
+    pub(super) refreshed: bool,
+    pub(super) pending: bool,
 }
 
 #[cfg(windows)]
@@ -18,19 +44,40 @@ impl RecordedChoiceState<'_> {
             field.required && self.empty_selects.contains_key(field.selector.as_str())
         })
     }
-
-    pub(super) fn required_choice_refreshed(&self, before: &LiveForm, after: &LiveForm) -> bool {
-        self.watched_required_choices(before).any(|field| {
-            after
-                .schema
-                .fields
-                .iter()
-                .any(|current| current.selector == field.selector && option_refresh(field, current))
-        })
-    }
 }
 
 impl CdpDriver {
+    #[cfg(windows)]
+    pub(super) fn recorded_required_choice_progress(
+        &mut self,
+        before: &LiveForm,
+        after: &LiveForm,
+        choices: &RecordedChoiceState<'_>,
+    ) -> Result<RequiredChoiceProgress, DriverError> {
+        let mut progress = RequiredChoiceProgress::default();
+        for field in choices.watched_required_choices(before) {
+            let selector = field.selector.as_str();
+            let initial = choices.empty_selects[selector];
+            let changed = after
+                .schema
+                .fields
+                .iter()
+                .find(|current| current.selector == selector)
+                .is_some_and(|current| option_refresh(field, current));
+            if !changed && initial.has_options() {
+                continue;
+            }
+            let current = self.recorded_empty_select(selector).ok()
+                .filter(|current| current.backend() == initial.backend())
+                .ok_or_else(|| DriverError(
+                    "An empty required dropdown was replaced or gained an answer during catalog loading; review the dependent fields".into()
+                ))?;
+            progress.refreshed |= changed && current.has_options();
+            progress.pending |= !initial.has_options() && !current.has_options();
+        }
+        Ok(progress)
+    }
+
     #[cfg(windows)]
     pub(super) fn recorded_choice_loading(&mut self, backend: u64) -> Result<bool, DriverError> {
         let resolved = self
@@ -101,8 +148,8 @@ impl CdpDriver {
             }
             match field.field_type {
                 FormFieldType::Select { .. } => {
-                    if let Ok(backend) = self.recorded_empty_select(selector) {
-                        state.empty_selects.insert(selector, backend);
+                    if let Ok(select) = self.recorded_empty_select(selector) {
+                        state.empty_selects.insert(selector, select);
                     }
                 }
                 FormFieldType::Text | FormFieldType::Email | FormFieldType::TextArea
@@ -119,7 +166,10 @@ impl CdpDriver {
         state
     }
 
-    fn recorded_empty_select(&mut self, selector: &str) -> Result<u64, DriverError> {
+    fn recorded_empty_select(
+        &mut self,
+        selector: &str,
+    ) -> Result<EmptyRecordedSelect, DriverError> {
         let backend = self.recorded_field_backend(selector)?;
         let resolved = self
             .cdp
@@ -133,22 +183,28 @@ impl CdpDriver {
             if (!(this instanceof HTMLSelectElement) || !this.isConnected || this.multiple ||
                 this.matches(':disabled') || !this.getClientRects().length ||
                 getComputedStyle(this).visibility !== 'visible' ||
-                this.closest('[inert],[aria-disabled="true" i],[aria-readonly="true" i],[aria-hidden="true" i]')) return false;
-            return this.selectedIndex === -1 || (this.required && this.validity.valueMissing);
+                this.closest('[inert],[aria-disabled="true" i],[aria-readonly="true" i],[aria-hidden="true" i]')) return null;
+            if (this.selectedIndex !== -1 && !(this.required && this.validity.valueMissing)) return null;
+            return Array.from(this.options).some(option =>
+                option.value !== '' && option.label.trim() && !option.matches(':disabled') &&
+                !option.closest('[hidden],[inert],[aria-disabled="true" i],[aria-readonly="true" i],[aria-hidden="true" i]'));
         }"#,"returnByValue":true}));
         let released = self
             .cdp
             .call("Runtime.releaseObject", json!({"objectId":object}));
         let result = result.map_err(derr)?;
         released.map_err(derr)?;
-        if result.get("exceptionDetails").is_some()
-            || result.pointer("/result/value").and_then(Value::as_bool) != Some(true)
+        match result
+            .pointer("/result/value")
+            .and_then(Value::as_bool)
+            .filter(|_| result.get("exceptionDetails").is_none())
         {
-            return Err(DriverError(
+            Some(true) => Ok(EmptyRecordedSelect::Available(backend)),
+            Some(false) => Ok(EmptyRecordedSelect::Pending(backend)),
+            None => Err(DriverError(
                 "Choice has a value or cannot be inspected".into(),
-            ));
+            )),
         }
-        Ok(backend)
     }
 
     pub(super) fn recorded_conditional_form(
@@ -158,8 +214,9 @@ impl CdpDriver {
         choice: &RecordedChoiceState<'_>,
     ) -> bool {
         conditional_recorded_form(before, after, &choice.empty_optional_text, |selector| {
-            choice.empty_selects.get(selector).is_some_and(|backend| {
-                self.recorded_empty_select(selector).ok().as_ref() == Some(backend)
+            choice.empty_selects.get(selector).is_some_and(|initial| {
+                self.recorded_empty_select(selector)
+                    .is_ok_and(|current| current.backend() == initial.backend())
             })
         })
     }

@@ -1494,13 +1494,17 @@ impl CdpDriver {
     fn wait_recorded_choice_ready(
         &mut self,
         backend: u64,
-        document: &RecordedDocument,
+        document: &RecordedViewDocument,
         network_before: u64,
         transport_before: RecordedTransportObservation,
         form: &LiveForm,
         choices: &crate::conditional_field::RecordedChoiceState<'_>,
     ) -> Result<(), DriverError> {
         let deadline = Instant::now() + self.load_wait;
+        let frame = document.inline.as_ref().map_or(
+            document.container.frame.as_str(),
+            InlineRecordedScope::frame,
+        );
         let watches_unmarked_reads = choices.watched_required_choices(form).next().is_some();
         loop {
             self.stop_if_non_read_request_observed(network_before)?;
@@ -1509,11 +1513,7 @@ impl CdpDriver {
             if observed.blocked_requests != transport_before.blocked_requests {
                 return Err(DriverError("A request made by the saved choice had no approved archived response; review the form".into()));
             }
-            if self.recorded_document()? != *document {
-                return Err(DriverError(
-                    "The saved document changed while the choice was loading".into(),
-                ));
-            }
+            self.verify_recorded_view_document(document)?;
             if !self.recorded_choice_loading(backend)? {
                 if !watches_unmarked_reads {
                     return Ok(());
@@ -1527,13 +1527,21 @@ impl CdpDriver {
                     .ok_or_else(review)?;
                 let mut relevant = reads
                     .iter()
-                    .filter(|receipt| receipt["frame"].as_str() == Some(document.frame.as_str()))
+                    .filter(|receipt| receipt["frame"].as_str() == Some(frame))
                     .peekable();
-                if relevant.peek().is_none()
-                    || relevant.all(|receipt| receipt["acknowledged"] == true)
-                        && choices.required_choice_refreshed(form, &self.inspect_current()?)
-                {
+                if relevant.peek().is_none() {
                     return Ok(());
+                }
+                if relevant.all(|receipt| receipt["acknowledged"] == true) {
+                    let current = self.inspect_current()?;
+                    let progress =
+                        self.recorded_required_choice_progress(form, &current, choices)?;
+                    // An empty catalog may depend on a later selection. After the
+                    // shared deadline, replan from proven progress and keep the
+                    // remaining required controls empty for the next step.
+                    if progress.refreshed && (!progress.pending || Instant::now() >= deadline) {
+                        return Ok(());
+                    }
                 }
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -1751,6 +1759,16 @@ impl CdpDriver {
                         ));
                     }
                     #[cfg(windows)]
+                    let choice_document = if progressive {
+                        Some(RecordedViewDocument {
+                            container: document.clone(),
+                            inline: self.recorded_inline_control_scope(selector)?,
+                            item_list: false,
+                        })
+                    } else {
+                        None
+                    };
+                    #[cfg(windows)]
                     let choice_transport = if progressive {
                         let checked =
                             self.verify_recorded_transport_activity(Some(transport_before))?;
@@ -1775,10 +1793,10 @@ impl CdpDriver {
                         self.execute(&command)?;
                     }
                     #[cfg(windows)]
-                    if progressive {
+                    if let Some(choice_document) = choice_document.as_ref() {
                         self.wait_recorded_choice_ready(
                             backend.ok_or_else(review)?,
-                            &document,
+                            choice_document,
                             network_before,
                             choice_transport,
                             form,
