@@ -21,7 +21,6 @@ impl EmptyRecordedSelect {
         }
     }
 
-    #[cfg(windows)]
     fn has_options(self) -> bool {
         matches!(self, Self::Available(_))
     }
@@ -32,6 +31,7 @@ impl EmptyRecordedSelect {
 pub(super) struct RequiredChoiceProgress {
     pub(super) refreshed: bool,
     pub(super) awaiting_refresh: bool,
+    pub(super) awaiting_replacement_readback: bool,
 }
 
 #[cfg(windows)]
@@ -64,14 +64,16 @@ impl CdpDriver {
                 .iter()
                 .find(|current| current.selector == selector)
                 .is_some_and(|current| option_refresh(field, current));
-            let current = self.recorded_empty_select(selector).ok()
-                .filter(|current| current.backend() == initial.backend())
-                .ok_or_else(|| DriverError(
-                    "An empty required dropdown was replaced or gained an answer during catalog loading; review the dependent fields".into()
-                ))?;
+            let current = self.recorded_empty_select(selector).map_err(|_| DriverError(
+                "An empty required dropdown gained an answer or could not be observed during catalog loading; review the dependent fields".into()
+            ))?;
             let refreshed = changed && current.has_options();
             progress.refreshed |= refreshed;
             progress.awaiting_refresh |= !refreshed;
+            // The schema and native selection observations are separate. A
+            // remount between them needs another inspection within the deadline.
+            progress.awaiting_replacement_readback |=
+                current.backend() != initial.backend() && !refreshed;
         }
         Ok(progress)
     }
@@ -211,10 +213,15 @@ impl CdpDriver {
         after: &LiveForm,
         choice: &RecordedChoiceState<'_>,
     ) -> bool {
-        conditional_recorded_form(before, after, &choice.empty_optional_text, |selector| {
+        conditional_recorded_form(before, after, &choice.empty_optional_text, |field| {
+            let selector = field.selector.as_str();
             choice.empty_selects.get(selector).is_some_and(|initial| {
-                self.recorded_empty_select(selector)
-                    .is_ok_and(|current| current.backend() == initial.backend())
+                self.recorded_empty_select(selector).is_ok_and(|current| {
+                    // This branch is only for a changed catalog on the same
+                    // question. An empty remount gets a fresh plan and target.
+                    current.backend() == initial.backend()
+                        || (field.required && current.has_options())
+                })
             })
         })
     }
@@ -238,7 +245,7 @@ fn conditional_recorded_form(
     before: &LiveForm,
     after: &LiveForm,
     empty_optional: &HashSet<&str>,
-    mut same_empty_select: impl FnMut(&str) -> bool,
+    mut rechecked_empty_select: impl FnMut(&FormField) -> bool,
 ) -> bool {
     use std::collections::BTreeMap;
     if !before.shares_inspected_native_scope(after)
@@ -268,7 +275,7 @@ fn conditional_recorded_form(
     for (selector, field) in first {
         match next.get(selector) {
             Some(current) if *current == field => (),
-            Some(current) if option_refresh(field, current) && same_empty_select(selector) => {
+            Some(current) if option_refresh(field, current) && rechecked_empty_select(field) => {
                 progressed = true;
             }
             None if empty_optional.contains(selector) && !field.required && !field.sensitive => (),
@@ -369,7 +376,7 @@ mod tests {
             },
             ..dependent
         };
-        let proof = |selector: &str| selector == "#city";
+        let proof = |field: &FormField| field.selector == "#city";
         let after = inspected(vec![parent.clone(), refreshed.clone()], Some("scope"));
         assert!(conditional_recorded_form(
             &before,

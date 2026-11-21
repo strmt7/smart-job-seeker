@@ -273,6 +273,112 @@ fn archived_choices_wait_when_previous_options_remain_selectable() {
 }
 
 #[test]
+#[ignore = "explicit isolated headless engine with a fictional remounted catalog"]
+fn archived_choices_replan_after_an_empty_required_dropdown_is_remounted() {
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    let url = "https://fictional.invalid/remounted-city";
+    let page = r#"<!doctype html><meta charset=utf-8><link rel=icon href=data:,>
+<h1>Residence</h1><form>
+<label for="country">Country of residence</label>
+<select id="country" required><option value="">Choose your country</option><option value="ca">Canada</option></select>
+<label for="city" id="city-label">City of residence</label>
+<select id="city" required><option value="">Choose your city</option><option value="old">Old City</option></select>
+</form><script>
+document.getElementById('country').addEventListener('change', async () => {
+    const response = await fetch('/catalog/cities?country=CA');
+    const entries = await response.json();
+    const previous = document.getElementById('city');
+    const replacement = previous.cloneNode(false);
+    replacement.append(previous.options[0].cloneNode(true));
+    for (const [label, value] of entries) replacement.add(new Option(label, value));
+    CHANGE
+    previous.replaceWith(replacement);
+});
+</script>"#;
+    for (case, change) in [
+        ("empty", ""),
+        ("filled", "replacement.selectedIndex = 1;"),
+        (
+            "relabelled",
+            "document.getElementById('city-label').textContent = 'City of birth';",
+        ),
+    ] {
+        let html = page.replace("CHANGE", change);
+        let mut driver = launch_conditional_archive(
+            config.clone(),
+            &python,
+            &folder.join(case),
+            url,
+            &html,
+            true,
+            None,
+        );
+        let before = driver.open(url).unwrap();
+        driver.load_wait = Duration::from_secs(3);
+        let before_choice = driver.recorded_choice_state(&before, "#country");
+        let stale_backend = driver.recorded_field_backend("#city").unwrap();
+        let entered =
+            driver.rehearse_recorded_field_progressive(&before, "#country", "Canada", &[], |_| {
+                Ok(())
+            });
+        assert_eq!(archived_city_response_count(&mut driver, false).unwrap(), 1);
+        assert_ne!(
+            driver.recorded_field_backend("#city").unwrap(),
+            stale_backend
+        );
+        if case == "empty" {
+            let entered = entered.unwrap();
+            let after = entered.continuation().expect("Fresh catalog plan");
+            let mixed = driver
+                .recorded_required_choice_progress(&before, &before, &before_choice)
+                .unwrap();
+            assert!(mixed.awaiting_replacement_readback);
+            assert!(!mixed.refreshed);
+            let fresh = driver
+                .recorded_required_choice_progress(&before, after, &before_choice)
+                .unwrap();
+            assert!(fresh.refreshed);
+            assert!(!fresh.awaiting_replacement_readback);
+            driver.verify_recorded_field(&entered).unwrap();
+            assert!(driver
+                .rehearse_recorded_field_progressive(
+                    &before,
+                    "#city",
+                    "Old City",
+                    &[&entered],
+                    |_| Ok(()),
+                )
+                .is_err());
+            let city = driver
+                .rehearse_recorded_field_progressive(
+                    after,
+                    "#city",
+                    "Example City",
+                    &[&entered],
+                    |_| Ok(()),
+                )
+                .unwrap();
+            driver.verify_recorded_field(&city).unwrap();
+        } else {
+            let error = match entered {
+                Ok(_) => panic!("An incompatible remount advanced: {case}"),
+                Err(error) => error,
+            };
+            let reason = if case == "filled" {
+                "catalog loading"
+            } else {
+                "load deadline"
+            };
+            assert!(error.0.contains(reason), "{case}: {error}");
+        }
+        let replay = driver.rehearsal_replay_report().unwrap();
+        assert_eq!(replay["blocked"], 0);
+        assert_eq!(replay["cached_non_read_replies"], 0);
+        assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+    }
+}
+
+#[test]
 #[ignore = "explicit isolated headless engine with an archived fictional form"]
 fn archived_review_reuse_requires_the_same_document_and_question() {
     let (config, folder, python) = crate::capture_session::qualification::qualification_config();
@@ -346,7 +452,13 @@ fn archived_review_reuse_requires_the_same_document_and_question() {
 }
 
 fn qualify_archived_choice_readiness(previous_options: bool) {
-    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    let (config, root, python) = crate::capture_session::qualification::qualification_config();
+    let folder = root.join(if previous_options {
+        "previous-selectable-catalogs"
+    } else {
+        "pending-empty-catalogs"
+    });
+    std::fs::create_dir(&folder).unwrap();
     let url = "https://fictional.invalid/archived-staggered-choices";
     let page = r#"<!doctype html><meta charset=utf-8><link rel=icon href=data:,>
 <h1>Candidate address</h1>

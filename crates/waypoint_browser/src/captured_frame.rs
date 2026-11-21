@@ -1549,6 +1549,7 @@ impl CdpDriver {
                     // applied. At the deadline, unchanged dropdowns may belong
                     // to independent questions or depend on a later answer.
                     if progress.refreshed
+                        && !progress.awaiting_replacement_readback
                         && (!progress.awaiting_refresh || Instant::now() >= deadline)
                     {
                         return Ok(());
