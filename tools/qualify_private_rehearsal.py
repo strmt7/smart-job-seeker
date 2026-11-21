@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
@@ -19,12 +20,15 @@ from urllib.request import ProxyHandler, build_opener
 
 from owned_process import available_physical_bytes
 from form_corpus import bind_case, case_passed, evaluate_saved_preview
-from qualify_rehearsal import run, test_denominator
+from qualify_rehearsal import QualificationInterrupted, run, test_denominator
 from qualify_history_ui import RamSamples
 
 REPO = Path(__file__).resolve().parents[1]
 TEST = 'recorded_preview::tests::automatic_private_model_rehearsal'
 GIB = 1024**3
+# Mirrors the per-answer archive bound in recorded_preview.rs.
+CHECKPOINT_LIMIT_BYTES = 512 * 1024
+CHECKPOINT_NAME = re.compile(r'progress-entries-([0-9]{3,})\.json')
 SOURCE_INPUTS = (
     'Cargo.toml', 'Cargo.lock', 'rust-toolchain', 'rust-toolchain.toml', '.cargo',
     'apps/web_app', 'crates', 'third_party/libsqlite3-sys',
@@ -86,6 +90,45 @@ def source_snapshot(root):
 def resolve_model(store, name):
     worker = runpy.run_path(str(REPO / 'apps/web_app/src/local_model_worker.py'))
     return worker['resolve_choice']({'model': name, 'directory': str(store)})
+
+
+def partial_checkpoints(folder):
+    """Index retained observations after the controller confirms process exit."""
+    answers = folder / 'automatic-rehearsal/answers'
+    result = {'checkpoints': [], 'unreadable_checkpoints': 0}
+    if not answers.exists():
+        return result
+    if not answers.is_dir() or answers.resolve(strict=True) != answers:
+        raise ValueError('The entry checkpoint directory changed')
+    for path in sorted(answers.glob('progress-entries-*.json')):
+        try:
+            name = CHECKPOINT_NAME.fullmatch(path.name)
+            if name is None or not path.is_file() or path.resolve(strict=True) != path:
+                raise ValueError('Invalid checkpoint file identity')
+            with path.open('rb') as stream:
+                raw = stream.read(CHECKPOINT_LIMIT_BYTES + 1)
+            if len(raw) > CHECKPOINT_LIMIT_BYTES:
+                raise ValueError('Checkpoint exceeds the native archive limit')
+            entry = json.loads(raw)
+            index = int(name[1])
+            if (not isinstance(entry, dict) or entry.get('schema') != 2
+                    or entry.get('scope') != 'partial_entry_checkpoint'
+                    or entry.get('final_review') is not False
+                    or type(entry.get('entry_index')) is not int
+                    or index < 1 or entry['entry_index'] != index
+                    or path.name != f'progress-entries-{index:03}.json'
+                    or not isinstance(entry.get('fields'), list) or len(entry['fields']) != 1
+                    or not isinstance(entry['fields'][0], dict)):
+                raise ValueError('Checkpoint is outside the partial entry contract')
+        except (OSError, ValueError):
+            result['unreadable_checkpoints'] += 1
+            continue
+        result['checkpoints'].append({
+            'file': path.relative_to(folder).as_posix(),
+            'entry_index': index, 'sha256': hashlib.sha256(raw).hexdigest(),
+        })
+    result['checkpoints'].sort(key=lambda checkpoint: checkpoint['entry_index'])
+    return result
 
 
 def main():
@@ -244,12 +287,34 @@ def main():
             report['evaluation'] = evaluation
             if not case_passed(evaluation):
                 raise RuntimeError('The frozen case did not meet its outcome gate; inspect ' + str(folder))
+    except QualificationInterrupted as stop:
+        if stop.result is not None:
+            report['run'] = stop.result
+            if binding is not None:
+                report['evaluation']['status'] = 'interrupted'
+            if stop.result['interruption']['owned_tree_drained']:
+                try:
+                    report['partial_evidence'] = partial_checkpoints(folder)
+                except (OSError, ValueError) as error:
+                    report['partial_evidence'] = {'unavailable': type(error).__name__}
+        raise
     finally:
-        report['memory'] = memory.finish()
-        report['ended_at'] = datetime.now(timezone.utc).isoformat()
-        report['cache_retained'] = cache.exists()
-        (folder / 'result.private.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
-        print('Private rehearsal qualification:', folder)
+        try:
+            report['memory'] = memory.finish()
+        except RuntimeError:
+            report['complete'] = False
+            report['memory'] = {'status': 'sampler_shutdown_unverified'}
+            raise
+        finally:
+            report['ended_at'] = datetime.now(timezone.utc).isoformat()
+            report['cache_retained'] = cache.exists()
+            pending = folder / 'result.pending'
+            with pending.open('x', encoding='utf-8') as output:
+                json.dump(report, output, indent=2)
+                output.flush()
+                os.fsync(output.fileno())
+            pending.replace(folder / 'result.private.json')
+            print('Private rehearsal qualification:', folder)
 
 
 if __name__ == '__main__':

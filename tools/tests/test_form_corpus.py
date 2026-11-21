@@ -426,6 +426,21 @@ class SavedJourneyCorpusTests(unittest.TestCase):
             base, evaluation={'status': 'pending', 'binding': stopped},
         )))
         self.assertEqual(panel.summarize(path, [receipt, incomplete], 'held_out', self.root)['counts']['harness_failures'], 1)
+        interrupted = dict(
+            base, complete=False, evaluation={'status': 'interrupted', 'binding': stopped},
+            run={'exit_code': 1, 'interruption': {
+                'reason': 'host_ram_reserve', 'owned_tree_drained': True,
+            }},
+        )
+        self.write('early-stop.json', json.dumps(interrupted))
+        interruptions = panel.summarize(path, [receipt, incomplete], 'held_out', self.root)
+        self.assertEqual(interruptions['counts']['harness_failures'], 1)
+        self.assertEqual(interruptions['counts']['interruptions'], {'host_ram_reserve': 1})
+        self.assertEqual(interruptions['counts']['scored'], 1)
+        self.assertEqual(interruptions['cases'][1]['owned_tree_drained'], True)
+        self.write('early-stop.json', json.dumps(dict(interrupted, complete=True)))
+        with self.assertRaisesRegex(ValueError, 'Interrupted receipt'):
+            panel.summarize(path, [incomplete], 'held_out', self.root)
 
         with self.assertRaisesRegex(ValueError, 'repeats a case'):
             panel.summarize(path, [receipt, receipt], 'held_out', self.root)

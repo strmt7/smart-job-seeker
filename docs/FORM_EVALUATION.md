@@ -190,9 +190,12 @@ panels with the same frozen corpus.
 The panel records planned, received and scored cases, expected and verified
 manual outcomes, verified final reviews, unqualified journeys, harness
 failures and missing receipts. It includes per-family counts, field totals
-from scored cases and false-ready results. Record invocations and failed
-startup logs separately. A missing receipt alone does not establish whether
-the case ran.
+from scored cases and false-ready results. Interrupted private rehearsals
+retain the controller's stop reason and worker exit status. The launcher
+indexes partial entry checkpoints after confirmed teardown. These receipts
+count as harness failures and carry zero scored fields. Record invocations
+and failed startup logs separately. A missing receipt alone does not
+establish whether the case ran.
 
 ## Schema 6 — Exact saved candidate input
 

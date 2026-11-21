@@ -21,6 +21,7 @@ from unittest.mock import patch
 TOOLS = Path(__file__).resolve().parents[1]
 with patch.object(sys, 'path', [str(TOOLS), *sys.path]):
     from owned_process import ChildContainment, CREATE_SUSPENDED, admit_child_memory_bytes, resume_owned_child
+    import qualify_rehearsal
 
 
 def spawn(mode, folder):
@@ -32,6 +33,23 @@ def spawn(mode, folder):
 
 
 def fixture(mode, folder):
+    if mode == '--qualification':
+        reserve = 6 * 1024**3
+
+        def available():
+            return reserve - 1 if (folder / 'stop').is_file() else 2 * reserve
+
+        with patch.object(qualify_rehearsal, 'available_physical_bytes', side_effect=available):
+            try:
+                qualify_rehearsal.run(
+                    [sys.executable, '-B', str(Path(__file__).resolve()), '--branch', str(folder)],
+                    os.environ.copy(), folder / 'native.log', 20, 128 * 1024**2,
+                    host_reserve_bytes=reserve,
+                )
+            except qualify_rehearsal.QualificationInterrupted as stopped:
+                (folder / 'interruption.json').write_text(json.dumps(stopped.result), encoding='utf-8')
+                return
+        raise RuntimeError('The recordable RAM interruption was not observed')
     if mode == '--leaf':
         time.sleep(30)
         return
@@ -62,7 +80,7 @@ def fixture(mode, folder):
 
 @unittest.skipUnless(os.name == 'nt', 'Windows job objects required')
 class NativeOwnedLifecycle(unittest.TestCase):
-    def exercise(self, abrupt):
+    def exercise(self, abrupt, qualification=False):
         kernel = ctypes.WinDLL('kernel32', use_last_error=True)
         kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
         kernel.OpenProcess.restype = wintypes.HANDLE
@@ -75,7 +93,7 @@ class NativeOwnedLifecycle(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='sjs-owned-lifecycle-') as temp:
             folder = Path(temp)
             budget = admit_child_memory_bytes(256 * 1024**2)
-            controller = spawn('--controller', folder)
+            controller = spawn('--qualification' if qualification else '--controller', folder)
             try:
                 outer = ChildContainment(controller, budget)
                 resume_owned_child(controller)
@@ -102,6 +120,13 @@ class NativeOwnedLifecycle(unittest.TestCase):
                     self.assertNotEqual(code, 0)
                 else:
                     self.assertEqual(code, 0)
+                if qualification:
+                    result = json.loads((folder / 'interruption.json').read_bytes())
+                    self.assertEqual(result['interruption'], {
+                        'reason': 'host_ram_reserve', 'available_bytes': 6 * 1024**3 - 1,
+                        'required_bytes': 6 * 1024**3, 'owned_tree_drained': True,
+                    })
+                    self.assertNotEqual(result['exit_code'], 0)
                 for handle in handles:
                     self.assertEqual(kernel.WaitForSingleObject(handle, 5000), 0,
                                      'Owned descendant survived controller shutdown')
@@ -124,9 +149,12 @@ class NativeOwnedLifecycle(unittest.TestCase):
     def test_forced_controller_exit_drains_children_and_grandchildren(self):
         self.exercise(abrupt=True)
 
+    def test_qualification_ram_interruption_drains_owned_descendants(self):
+        self.exercise(abrupt=False, qualification=True)
+
 
 if __name__ == '__main__':
-    if len(sys.argv) == 3 and sys.argv[1] in {'--controller', '--branch', '--leaf'}:
+    if len(sys.argv) == 3 and sys.argv[1] in {'--controller', '--branch', '--leaf', '--qualification'}:
         fixture(sys.argv[1], Path(sys.argv[2]))
     else:
         unittest.main()

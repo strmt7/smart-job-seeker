@@ -11,6 +11,8 @@ from form_corpus import ID, MAX_BYTES, SHA, evaluate_saved_preview, exact_count,
 REPO = Path(__file__).resolve().parents[1]
 RECEIPT_BYTES = 32 * 1024**2
 PARTITIONS = ('development', 'held_out')
+INTERRUPTION_REASONS = ('host_ram_reserve', 'host_ram_unavailable', 'deadline',
+                        'native_log_limit', 'command_log_limit')
 
 
 def private_object(path, root, limit=RECEIPT_BYTES):
@@ -74,6 +76,7 @@ def counts(rows):
         'verified_manual_reviews': outcomes['verified_declared_manual_review'],
         'unqualified_journeys': outcomes['not_qualified'],
         'harness_failures': outcomes['harness_failure'],
+        'interruptions': dict(Counter(row['interruption_reason'] for row in rows if 'interruption_reason' in row)),
         'missing_receipts': outcomes['missing_receipt'],
         'false_ready': sum(row.get('false_ready', False) for row in rows),
         'critical_entry_or_uncertainty': sum(row.get('critical_entry_or_uncertainty', 0) for row in rows),
@@ -109,7 +112,8 @@ def summarize(corpus_path, receipt_paths, partition, root):
                 or not sources or any(not isinstance(digest, str) or not SHA.fullmatch(digest)
                                       for digest in sources.values())
                 or not SHA.fullmatch(receipt['digest']) or not receipt['model']
-                or type(receipt['complete']) is not bool or grade.get('status') not in ('pending', 'accounted')):
+                or type(receipt['complete']) is not bool
+                or grade.get('status') not in ('pending', 'accounted', 'interrupted')):
             raise ValueError('Receipt lacks qualification source or model identity')
         source_digest = hashlib.sha256(json.dumps(sources, sort_keys=True).encode()).hexdigest()
         this_candidate = {'source_sha256': source_digest, 'model': receipt['model'], 'digest': receipt['digest']}
@@ -119,6 +123,17 @@ def summarize(corpus_path, receipt_paths, partition, root):
         row = rows[identity]
         row.update(receipt=path.relative_to(root).as_posix(), receipt_sha256=receipt_digest,
                    collection_complete=receipt['complete'])
+        run = receipt.get('run')
+        interruption = run.get('interruption') if isinstance(run, dict) else None
+        if grade['status'] == 'interrupted':
+            if (receipt['complete'] or not isinstance(interruption, dict)
+                    or interruption.get('reason') not in INTERRUPTION_REASONS
+                    or type(interruption.get('owned_tree_drained')) is not bool):
+                raise ValueError('Interrupted receipt lacks its stop reason or worker lifecycle state')
+            row.update(interruption_reason=interruption['reason'],
+                       owned_tree_drained=interruption['owned_tree_drained'])
+        elif interruption is not None:
+            raise ValueError('Receipt has inconsistent interruption accounting')
         if not receipt['complete'] or grade['status'] == 'pending':
             row['outcome'] = 'harness_failure'
             continue

@@ -113,23 +113,37 @@ class TestQualificationDenominators(unittest.TestCase):
             with self.assertRaises(OSError):
                 qualification.ensure_host_reserve()
 
-    def test_pressure_during_run_closes_only_the_owned_containment(self):
-        child = MagicMock()
-        child.poll.return_value = None
-        containment = MagicMock()
-        containment.terminate.side_effect = lambda process: setattr(process.poll, 'return_value', 1)
-        with tempfile.TemporaryDirectory() as temp, \
-                patch.object(qualification, 'admit_child_memory_bytes', return_value=4 * 1024**3), \
-                patch.object(qualification.subprocess, 'Popen', return_value=child), \
-                patch.object(qualification, 'ChildContainment', return_value=containment), \
-                patch.object(qualification, 'resume_owned_child'), \
-                patch.object(qualification, 'ensure_host_reserve', side_effect=RuntimeError('pressure')):
-            with self.assertRaisesRegex(RuntimeError, 'pressure'):
-                qualification.run(['fictional-child'], {}, Path(temp) / 'run.log')
-        containment.terminate.assert_called_once_with(child)
-        containment.close.assert_called_once()
-        child.wait.assert_called_once_with(timeout=5)
-        child.kill.assert_not_called()
+    def test_pressure_retains_the_stop_and_verifies_only_the_owned_containment(self):
+        gib = 1024**3
+        for cleanup_error in (None, RuntimeError('shutdown proof unavailable')):
+            child = MagicMock()
+            child.poll.return_value = None
+            child.wait.return_value = 1
+            containment = MagicMock()
+            containment.peak_job_commit_bytes.return_value = gib
+            containment.close.side_effect = cleanup_error
+            with self.subTest(cleanup_error=cleanup_error), tempfile.TemporaryDirectory() as temp, \
+                    patch.object(qualification, 'available_physical_bytes', side_effect=[16 * gib, 5 * gib]), \
+                    patch.object(qualification.subprocess, 'Popen', return_value=child), \
+                    patch.object(qualification, 'ChildContainment', return_value=containment), \
+                    patch.object(qualification, 'resume_owned_child'):
+                log = Path(temp) / 'run.log'
+                with self.assertRaisesRegex(qualification.QualificationInterrupted, 'host RAM reserve') as stopped:
+                    qualification.run(['fictional-child'], {}, log, memory_limit_bytes=4 * gib,
+                                      host_reserve_bytes=6 * gib)
+                result = stopped.exception.result
+                self.assertEqual(result['exit_code'], 1)
+                self.assertEqual(result['peak_job_commit_bytes'], gib)
+                self.assertEqual(result['log_sha256'], qualification.digest(log))
+                expected = {'reason': 'host_ram_reserve', 'available_bytes': 5 * gib,
+                            'required_bytes': 6 * gib, 'owned_tree_drained': cleanup_error is None}
+                if cleanup_error is not None:
+                    expected['cleanup_error_type'] = 'RuntimeError'
+                self.assertEqual(result['interruption'], expected)
+                self.assertIs(stopped.exception.__cause__, cleanup_error)
+            containment.close.assert_called_once()
+            child.wait.assert_called_once_with(timeout=5)
+            child.kill.assert_not_called()
 
     def test_exact_rust_and_python_runs_are_counted(self):
         self.assertEqual(qualification.test_denominator(

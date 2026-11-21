@@ -96,6 +96,21 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                 self.assertEqual(budget['host_reserve_bytes'], 6 * launcher.GIB)
                 self.assertEqual(seconds, 3900)
                 self.assertEqual(command[-3:], [launcher.TEST, '-Ignored', '-NoCapture'])
+                if mutation in ('ram-stop', 'unverified-stop'):
+                    answers = receipt / 'automatic-rehearsal/answers'
+                    answers.mkdir(parents=True)
+                    progress = {'schema': 2, 'scope': 'partial_entry_checkpoint',
+                                'final_review': False, 'entry_index': 1, 'fields': [{'native_verified': True}]}
+                    (answers / 'progress-entries-001.json').write_text(json.dumps(progress), encoding='utf-8')
+                    (answers / 'progress-entries-002.json').write_text('{"partial":', encoding='utf-8')
+                    stop = launcher.QualificationInterrupted(
+                        'host_ram_reserve', 'Fixture crossed the host RAM reserve',
+                        available_bytes=5 * launcher.GIB, required_bytes=6 * launcher.GIB,
+                    )
+                    stop.result = {'exit_code': 1, 'interruption': {
+                        **stop.details, 'owned_tree_drained': mutation == 'ram-stop',
+                    }}
+                    raise stop
                 passed = 'test result: ok. 1 passed; 0 failed; 0 ignored;\n'
                 log.write_text(passed * (2 if mutation == 'runner' else 1), encoding='utf-8')
                 if mutation == 'fixture':
@@ -111,6 +126,8 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                     '--digest', digest, '--model-store', str(root), '--trace-native']
             for mutation, message in (
                 ('unchanged', None),
+                ('ram-stop', 'Fixture crossed the host RAM reserve'),
+                ('unverified-stop', 'Fixture crossed the host RAM reserve'),
                 ('runner', 'Missing or ambiguous Rust test denominator'),
                 ('fixture', 'Qualification fixture or archive changed'),
                 ('model', 'Private model or archive observation differs'),
@@ -140,6 +157,19 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                     })
                     if message is None:
                         self.assertEqual(report['shared_after'], report['shared_before'])
+                    if mutation in ('ram-stop', 'unverified-stop'):
+                        self.assertIs(report['complete'], False)
+                        self.assertEqual(report['run']['interruption']['reason'], 'host_ram_reserve')
+                        self.assertNotIn('native_result_sha256', report)
+                        if mutation == 'ram-stop':
+                            file = 'automatic-rehearsal/answers/progress-entries-001.json'
+                            self.assertEqual(report['partial_evidence'], {
+                                'checkpoints': [{'file': file, 'entry_index': 1,
+                                                 'sha256': launcher.digest(receipt / file)}],
+                                'unreadable_checkpoints': 1,
+                            })
+                        else:
+                            self.assertNotIn('partial_evidence', report)
                     for path in (
                         'apps/web_app/src/form_preview.rs',
                         'apps/web_app/scripts/build-windows.ps1',

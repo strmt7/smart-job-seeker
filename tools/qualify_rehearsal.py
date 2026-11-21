@@ -25,6 +25,8 @@ from owned_process import ChildContainment, CREATE_SUSPENDED, admit_child_memory
 from internet_canary import InternetCanary
 
 REPO = Path(__file__).resolve().parents[1]
+HOST_RESERVE_BYTES = 3 * 1024**3
+LOG_LIMIT_BYTES = 8 * 1024**2
 FIXTURE = '''<!doctype html><meta charset="utf-8"><title>Fictional rehearsal</title>
 <label for="name">Applicant name</label><input id="name">
 <button type="button" id="next" onclick="document.querySelector('#section').hidden=false">Continue</button>
@@ -74,10 +76,21 @@ def inventory(root: Path) -> dict[str, str]:
     return files
 
 
-def ensure_host_reserve():
+class QualificationInterrupted(RuntimeError):
+    def __init__(self, reason: str, message: str, **observations: int):
+        super().__init__(message)
+        self.details = {'reason': reason, **observations}
+        self.result: dict | None = None
+
+
+def ensure_host_reserve(required_bytes: int = HOST_RESERVE_BYTES):
     """Stop only our contained qualification when external RAM pressure rises."""
-    if available_physical_bytes() < 3 * 1024**3:
-        raise RuntimeError('Qualification stopped to preserve the 3 GiB host RAM reserve')
+    available = available_physical_bytes()
+    if available < required_bytes:
+        raise QualificationInterrupted(
+            'host_ram_reserve', 'Qualification stopped at the host RAM reserve',
+            available_bytes=available, required_bytes=required_bytes,
+        )
 
 
 def run(command: list[str], environment: dict[str, str], log: Path, seconds: int = 240,
@@ -88,7 +101,7 @@ def run(command: list[str], environment: dict[str, str], log: Path, seconds: int
     if host_reserve_bytes is None:
         budget = admit_child_memory_bytes(memory_limit_bytes)
     else:
-        if (type(host_reserve_bytes) is not int or host_reserve_bytes < 3 * 1024**3
+        if (type(host_reserve_bytes) is not int or host_reserve_bytes < HOST_RESERVE_BYTES
                 or type(memory_limit_bytes) is not int or memory_limit_bytes <= 0):
             raise ValueError('Invalid production-profile RAM budget')
         if memory_limit_bytes + host_reserve_bytes > available_physical_bytes():
@@ -99,6 +112,10 @@ def run(command: list[str], environment: dict[str, str], log: Path, seconds: int
     containment = None
     peak = None
     peak_error = None
+    interruption = None
+    cleanup_error = None
+    code = None
+    reserve = host_reserve_bytes if host_reserve_bytes is not None else HOST_RESERVE_BYTES
     started = time.monotonic()
     with log.open('xb') as output:
         process = subprocess.Popen(command, cwd=REPO, env=environment, stdin=subprocess.DEVNULL,
@@ -110,32 +127,63 @@ def run(command: list[str], environment: dict[str, str], log: Path, seconds: int
             memory_checked = 0.0
             while process.poll() is None:
                 if time.monotonic() - memory_checked >= .5:
-                    ensure_host_reserve()
-                    if host_reserve_bytes is not None and available_physical_bytes() < host_reserve_bytes:
-                        raise RuntimeError('Qualification reached the declared host RAM reserve')
-                    if any(path.is_file() and path.stat().st_size > 8 * 1024**2 for path in watched_logs):
-                        raise RuntimeError('Qualification native log budget exceeded')
+                    try:
+                        ensure_host_reserve(reserve)
+                    except QualificationInterrupted:
+                        raise
+                    except (OSError, RuntimeError) as error:
+                        raise QualificationInterrupted(
+                            'host_ram_unavailable', 'Qualification could not observe host RAM',
+                            required_bytes=reserve,
+                        ) from error
+                    if any(path.is_file() and path.stat().st_size > LOG_LIMIT_BYTES for path in watched_logs):
+                        raise QualificationInterrupted(
+                            'native_log_limit', 'Qualification native log budget exceeded',
+                            limit_bytes=LOG_LIMIT_BYTES,
+                        )
                     memory_checked = time.monotonic()
-                if time.monotonic() - started > seconds or log.stat().st_size > 8 * 1024**2:
-                    raise RuntimeError('Qualification time or log budget exceeded')
+                if time.monotonic() - started > seconds:
+                    raise QualificationInterrupted(
+                        'deadline', 'Qualification time budget exceeded', limit_seconds=seconds,
+                    )
+                if log.stat().st_size > LOG_LIMIT_BYTES:
+                    raise QualificationInterrupted(
+                        'command_log_limit', 'Qualification command log budget exceeded',
+                        limit_bytes=LOG_LIMIT_BYTES,
+                    )
                 time.sleep(.05)
-            code = process.wait(timeout=5)
-            try:
-                peak = containment.peak_job_commit_bytes()
-            except RuntimeError as error:
-                peak_error = str(error)
+        except QualificationInterrupted as error:
+            interruption = error
         finally:
             try:
-                if containment is not None:
-                    containment.terminate(process)
-                    containment.close()
-                elif process.poll() is None:
-                    process.kill()
-            finally:
-                process.wait(timeout=5)
+                try:
+                    if containment is not None:
+                        try:
+                            peak = containment.peak_job_commit_bytes()
+                        except RuntimeError as error:
+                            peak_error = str(error)
+                        finally:
+                            containment.close()
+                    elif process.poll() is None:
+                        process.kill()
+                finally:
+                    code = process.wait(timeout=5)
+            except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+                if interruption is None:
+                    raise
+                cleanup_error = error
     result = {'command': command, 'exit_code': code, 'seconds': round(time.monotonic() - started, 3),
               'job_memory_limit': budget, 'peak_job_commit_bytes': peak, 'job_memory_observation_error': peak_error,
               'log_sha256': digest(log)}
+    if interruption is not None:
+        result['interruption'] = {
+            **interruption.details, 'owned_tree_drained': cleanup_error is None,
+        }
+        interruption.result = result
+        if cleanup_error is not None:
+            result['interruption']['cleanup_error_type'] = type(cleanup_error).__name__
+            raise interruption from cleanup_error
+        raise interruption
     return result
 
 
