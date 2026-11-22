@@ -10,7 +10,8 @@ prototype. Its Rust backend serves a local web workspace and runs Qwen 3.8 27B
 through an owned llama.cpp process for qualification review, search planning,
 job-fit assessment, duplicate review, listing contact advice, application page
 assessment and link ranking, read-only form mapping, targeted control review,
-choice advice, answer and document drafting, template tailoring and PDF review.
+choice advice, whole-form visual review, answer and document drafting, template
+tailoring and PDF review.
 Some features, including saved-form rehearsals, still use Ollama while the
 runtime migration is in progress.
 The [application workflow checkpoint](docs/g1/UNMARKED_ARCHIVED_DROPDOWN_2026-11-20.md)

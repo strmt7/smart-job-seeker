@@ -7573,9 +7573,7 @@ fn serve_request(
                 .as_mut()
                 .filter(|s| s.id == id && s.created.elapsed() <= s.ttl)
                 .ok_or("Form session expired")?;
-            let model = resident_model()?.ok_or(
-                "No single Ollama model is available within the GPU and system-memory budgets",
-            )?;
+            let (_, model) = model_preferences::read(ws)?;
             let segment = body["segment"].as_u64().unwrap_or(0);
             if segment > 5 {
                 return Err("Visual segment is outside the capture limit".into());
@@ -9941,6 +9939,11 @@ fn serve_loop_with_runtime(
             control_vision::collect_orphaned(session.as_ref().map(|s| s.id.as_str()))
         {
             eprintln!("Could not release expired control visual review: {error}");
+        }
+        if let Err(error) =
+            visual_review::collect_orphaned(&ws, session.as_ref().map(|s| s.id.as_str()))
+        {
+            eprintln!("Could not release expired form visual review: {error}");
         }
         if let Err(error) = transport.poll() {
             eprintln!("Local transport failed: {error}");
