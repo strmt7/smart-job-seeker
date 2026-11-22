@@ -1,0 +1,125 @@
+use super::{inspect_listing, ModelSelection, TEXT_SAMPLE_BYTES};
+use serde_json::json;
+use std::path::PathBuf;
+use waypoint_applications::{driver::BrowserDriver, form_mapping::BrowserCommand};
+use waypoint_domain::Sha256Digest;
+
+#[test]
+#[ignore = "requires an isolated fictional listing and an owned native model"]
+fn native_listing_inspection_binds_recovered_identity_to_the_capture() {
+    let target = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target")
+        .canonicalize()
+        .unwrap();
+    let manifest = PathBuf::from(std::env::var_os("WAYPOINT_NATIVE_LISTING_FIXTURE").unwrap())
+        .canonicalize()
+        .unwrap();
+    assert!(manifest.starts_with(&target) && manifest.metadata().unwrap().len() <= 128 * 1024);
+    let bytes = std::fs::read(&manifest).unwrap();
+    assert_eq!(
+        waypoint_domain::sha256_hex(&bytes),
+        std::env::var("WAYPOINT_NATIVE_LISTING_FIXTURE_SHA256").unwrap()
+    );
+    let config: waypoint_browser::rehearsal::RehearsalConfig =
+        serde_json::from_slice(&bytes).unwrap();
+    assert!(config.schema == 1 && config.replay_manifest.is_none() && config.attachments.is_none());
+    assert!(config
+        .content_root
+        .canonicalize()
+        .unwrap()
+        .starts_with(&target));
+    let python = crate::pdf_extract::configured_python().unwrap();
+    let (mut browser, ready) =
+        waypoint_browser::CdpDriver::launch_rehearsal(&python, config).unwrap();
+    assert!(ready.appcontainer && ready.capabilities == 0 && ready.entry_url.starts_with("file:"));
+
+    let structured = inspect_listing(
+        &mut browser,
+        &ready.entry_url,
+        None,
+        Err("Fictional invalid model settings".into()),
+    )
+    .unwrap();
+    assert_eq!(structured.job["extraction"], "structured");
+    assert_eq!(structured.job["title"], "Fictional Research Engineer");
+    assert_eq!(structured.job["employer"], "Example Lab");
+    assert_eq!(
+        structured.capture.metadata["structured_source_status"],
+        "captured"
+    );
+    assert!(structured.job.get("inference").is_none());
+    println!(
+        "Listing structured bypass {}",
+        json!({"extraction":structured.job["extraction"],"title":structured.job["title"],"segments":structured.capture.segments.len()})
+    );
+
+    let url = url::Url::parse(&ready.entry_url)
+        .unwrap()
+        .join("partial.html")
+        .unwrap();
+    let ws = crate::Workspace::in_memory().unwrap();
+    let listing = inspect_listing(
+        &mut browser,
+        url.as_str(),
+        None,
+        ModelSelection::configured(&ws),
+    )
+    .unwrap();
+    let sample = &listing.job["extraction_sample"];
+    let inference = &listing.job["inference"];
+    let capture = &listing.capture.metadata;
+    println!(
+        "Listing native extraction {}",
+        json!({"title":listing.job["title"],"employer":listing.job["employer"],"location":listing.job["location"],"requisition_id":listing.job["requisition_id"],"employer_audit":listing.job["employer_audit"],"page_kind":listing.job["page_kind"],"source_sample":sample,"capture_status":capture["page_text_status"],"inference":inference,"warnings":listing.job["extraction_warnings"]})
+    );
+    assert_eq!(listing.job["extraction"], "local_model");
+    assert_eq!(listing.job["page_kind"], "vacancy");
+    assert_eq!(listing.job["title"], "Research Engineer");
+    assert_eq!(listing.job["employer"], "Example Lab");
+    assert_eq!(listing.job["location"], "Berlin");
+    assert_eq!(
+        listing.job["description"],
+        "Build materials systems in a cross-functional team."
+    );
+    assert_eq!(listing.job["employer_audit"]["status"], "supported");
+    assert_eq!(listing.job["requisition_id"], "EX-123");
+    assert_eq!(
+        listing.job["partial_structured_fields"],
+        json!(["description", "requisition_id"])
+    );
+    assert_eq!(listing.job["other_open_roles"], json!([]));
+    assert_eq!(capture["page_text_status"], "captured");
+    assert_eq!(sample["max_bytes"], TEXT_SAMPLE_BYTES);
+    assert_eq!(sample["truncated"], false);
+    assert_eq!(
+        sample["sha256"],
+        Sha256Digest::of(capture["page_text"].as_str().unwrap()).as_str()
+    );
+    assert_eq!(
+        capture["extraction_provenance"]["extraction_sample"],
+        *sample
+    );
+    assert_eq!(capture["extraction_provenance"]["inference"], *inference);
+    assert_eq!(inference["engine"], "llama.cpp");
+    assert_eq!(inference["context_tokens"], 65_536);
+    assert_eq!(inference["reasoning_effort"], "xhigh");
+    assert_eq!(inference["stopped"], true);
+    assert!(inference["verified_completions"].as_u64().unwrap() >= 4);
+    assert!(capture["email_links"]["contacts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|contact| contact["address"] == "jobs@example.org"));
+    assert!(browser.trace.iter().all(|entry| ![
+        "typed",
+        "clicked",
+        "attached",
+        "selected",
+        "submitted"
+    ]
+    .iter()
+    .any(|action| entry.contains(action))));
+    let evidence = manifest.parent().unwrap().join("listing-capture.png");
+    std::fs::write(evidence, listing.capture.segments.first().unwrap()).unwrap();
+    browser.execute(&BrowserCommand::Close).unwrap();
+}

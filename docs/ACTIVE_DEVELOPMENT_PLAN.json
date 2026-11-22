@@ -38,6 +38,7 @@
         "apps/web_app/src/fit_task.rs",
         "apps/web_app/src/local_advice.rs",
         "apps/web_app/src/history_advice.rs",
+        "apps/web_app/src/candidate_task.rs",
         "apps/web_app/src/main.rs",
         "apps/web_app/src/job_capture.rs",
         "apps/web_app/src/capture_child.rs",
@@ -99,7 +100,8 @@
         "docs/g1/LLAMA_CPP_APPLICATION_PAGE_ADVICE_2026-11-22.md",
         "docs/g1/LLAMA_CPP_CONTROL_REVIEW_2026-11-22.md",
         "docs/g1/LLAMA_CPP_WHOLE_FORM_READBACK_2026-11-22.md",
-        "docs/g1/LLAMA_CPP_HISTORY_ADVICE_2026-11-22.md"
+        "docs/g1/LLAMA_CPP_HISTORY_ADVICE_2026-11-22.md",
+        "docs/g1/LLAMA_CPP_LISTING_EXTRACTION_2026-11-22.md"
       ],
       "next_action": "Qualify initial database opening and control responsiveness under sustained mixed workspace load. Include selected evidence checks, history and screenshot readers, and active Stop responses. Review the remaining native launchers and verify bounded teardown.",
       "execution_batch": "A",

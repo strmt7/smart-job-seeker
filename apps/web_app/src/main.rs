@@ -2359,6 +2359,7 @@ fn resident_model_identity_at(
     }))
 }
 
+#[cfg(test)]
 fn resident_model() -> Result<Option<String>, String> {
     Ok(resident_model_identity()?.map(|identity| identity.name))
 }
@@ -3795,7 +3796,8 @@ fn serve_request(
                 .map_err(|e| e.to_string())?;
             let id = random_id()?;
             let context = candidate_selection::search_context(&body["search_context"])?;
-            candidate_task::start(id.clone(), parsed.to_string(), context)?;
+            let model = model_preferences::ModelSelection::configured(ws);
+            candidate_task::start(id.clone(), parsed.to_string(), context, model)?;
             json_reply(stream, "200 OK", json!({"task_id":id}));
         }
         "/api/listing-inspect/pending" => {

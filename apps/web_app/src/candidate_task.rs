@@ -1,9 +1,16 @@
-//! Inspect one selected public search result for schema.org JobPosting data.
+//! Inspect one selected public listing and retain its source evidence.
+use crate::model_preferences::ModelSelection;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use std::sync::{mpsc, Arc, Mutex};
+use std::time::{Duration, Instant};
 use waypoint_applications::driver::BrowserDriver;
-use waypoint_inference::{Inference, OllamaInference};
+use waypoint_inference::Inference;
+#[cfg(test)]
+use waypoint_inference::OllamaInference;
+
+const TEXT_SAMPLE_BYTES: usize = 16_000;
+const MODEL_WORK_BUDGET: Duration = Duration::from_secs(15 * 60);
 
 pub struct ListingCapture {
     pub metadata: Value,
@@ -556,6 +563,13 @@ fn attach_provenance(capture: &mut ListingCapture, job: &Value) {
         .as_str()
         .filter(|status| matches!(*status, "review" | "unavailable"));
     capture.metadata["extraction_provenance"] = json!({"kind":kind,"partial_structured_fields":fields,"warnings":warnings,"page_text_truncated":job["page_text_truncated"].as_bool(),"listing_digest":listing_digest(job),"employer_audit":saved_employer_audit(&job["employer_audit"]),"deadline_excerpt":saved_deadline_excerpt(&job["deadline_excerpt"]),"possible_closure_evidence":saved_deadline_excerpt(&job["possible_closure_evidence"]),"other_roles_status":roles_status,"other_role_assessments":saved_role_assessments(job, job["url"].as_str().unwrap_or(""))});
+    if kind == Some("local_model") {
+        for key in ["inference", "extraction_sample"] {
+            if let Some(value) = job.get(key) {
+                capture.metadata["extraction_provenance"][key] = value.clone();
+            }
+        }
+    }
     if serde_json::to_vec(&capture.metadata)
         .ok()
         .is_none_or(|bytes| bytes.len() > 512 * 1024)
@@ -1999,20 +2013,20 @@ fn warn_same_site_path_redirect(job: &mut Value, original: &url::Url, reached: &
     job["extraction_warnings"].as_array_mut().expect("warnings array").insert(0, json!("The requested listing redirected to a different page on the same site. The extracted position may be different; verify the original job and destination before saving."));
 }
 
-fn no_model_inspection_reason(
+fn fallback_inspection_error(
     original: &url::Url,
     reached: &url::Url,
     course_hint: bool,
+    error: &str,
 ) -> String {
     let mut reason = String::new();
     if crate::application_check::same_origin_path_redirect_notice(original, reached).is_some() {
         reason.push_str("The listing redirected to a different page on the same site and may be stale or describe another position. Verify the original listing and destination. ");
     }
-    reason.push_str(if course_hint {
-        "No structured job found. The page includes course metadata and may not be a vacancy; no eligible local model is loaded. Review manually"
-    } else {
-        "No structured job found and no eligible local model is loaded; review manually"
-    });
+    if course_hint {
+        reason.push_str("The page includes course metadata and may not be a vacancy. ");
+    }
+    reason.push_str(error);
     reason
 }
 
@@ -2079,7 +2093,12 @@ fn open_listing(
         .map_err(|error| crate::application_check::navigation_failure("listing page", &error))
 }
 
-pub fn start(id: String, url: String, search_context: Option<Value>) -> Result<(), String> {
+pub fn start(
+    id: String,
+    url: String,
+    search_context: Option<Value>,
+    model: Result<ModelSelection, String>,
+) -> Result<(), String> {
     let search_context = match search_context {
         Some(context) => crate::candidate_selection::search_context(&context)?,
         None => None,
@@ -2095,123 +2114,250 @@ pub fn start(id: String, url: String, search_context: Option<Value>) -> Result<(
         rx,
         result: None,
     });
-    drop(tasks);
-    std::thread::spawn(move || {
-        let result = std::panic::catch_unwind(|| -> Result<InspectedListing, String> {
-            let parsed = waypoint_net::parse_url(&url).map_err(|e| e.to_string())?;
-            waypoint_net::resolve_public(&parsed).map_err(|e| e.to_string())?;
-            let mut browser =
-                crate::runtime_setup::launch_browser(vec![], false).map_err(|e| e.to_string())?;
-            let page = open_listing(&mut browser, &url)?;
-            let current = browser.current_url().map_err(|e| e.to_string())?;
-            let original = url::Url::parse(&url).map_err(|_| "Invalid URL")?;
-            let reached = url::Url::parse(&current).map_err(|_| "Invalid destination")?;
-            if original.origin() != reached.origin() {
-                return Err("The listing redirected to another site; review it manually".into());
-            }
-            let frame_warnings = match listing_embedded_warnings(&page.walls) {
-                Ok(warnings) => warnings,
-                Err(error) => {
-                    if let Ok((text, truncated)) = browser.page_text_bounded(16_000) {
-                        ensure_listing_address(&mut browser, &current)?;
-                        if require_readable_listing(&page.walls, &text).is_ok() {
-                            return Err(inspection_error_with_page_samples(&mut browser, &current, error, &text, truncated)?);
-                        }
-                    }
-                    return Err(error);
-                }
-            };
-            let section_hint = if reached.fragment().is_some_and(|fragment| !fragment.is_empty() && !fragment.starts_with('/')) {
-                let links = browser.with_review_timeout(|browser| browser.page_links()).map_err(|_| "Could not inspect the selected page section; review manually")?;
-                ensure_listing_address(&mut browser, &current)?;
-                fragment_title_hint(&current, &links)?
-            } else { None };
-            let section_text = if section_hint.is_some() {
-                match reached.fragment() {
-                    Some(fragment) => browser.with_review_timeout(|browser| browser.page_section_text_bounded(fragment, 16_000)).ok().flatten(),
-                    None => None,
-                }
-            } else { None };
-            ensure_listing_address(&mut browser, &current)?;
-            let scripts = browser.structured_data_scripts().map_err(|e| e.to_string())?;
-            ensure_listing_address(&mut browser, &current)?;
-            let (structured, incomplete_structured) = structured_or_fallback(&scripts, &current)?;
-            let mut job = if let Some(job) = structured {
-                if section_hint.as_deref().is_some_and(|hint| !job["title"].as_str().is_some_and(|title| title.eq_ignore_ascii_case(hint))) {
-                    return Err("Structured job title does not match the selected page section; review manually".into());
-                }
-                job
-            } else {
-                let (page_text, truncated) = browser.page_text_bounded(16_000).map_err(|e|e.to_string())?;
-                ensure_listing_address(&mut browser, &current)?;
-                // A short challenge page is not evidence of a job listing.
-                // Longer pages still require exact-source extraction and review.
-                require_readable_listing(&page.walls, &page_text)?;
-                let job = (|| -> Result<Value, String> {
-                    let model = crate::resident_model()?.ok_or_else(|| no_model_inspection_reason(
-                        &original,
-                        &reached,
-                        incomplete_structured.is_none() && structured_course_hint(&scripts),
-                    ))?;
-                    let _lease = crate::doc_suggest::lease()?;
-                    let llm = OllamaInference::new("http://127.0.0.1:11434",model.clone()).map_err(|e|e.to_string())?.with_resident_context();
-                    let mut inference = crate::resident_inference::ResidentInference::new(llm, model, crate::resident_model_identity);
-                    extract_page_text_with_hint(&mut inference,&page_text,&current,section_hint.as_deref(),section_text.as_ref().map(|(text, _)| text.as_str()))
-                })();
-                let mut job = match job {
-                    Ok(job) => job,
-                    Err(error) => return Err(inspection_error_with_page_samples(&mut browser, &current, error, &page_text, truncated)?),
-                };
-                job["page_text_truncated"]=json!(truncated);
-                if let Some((text, truncated)) = section_text.as_ref() {
-                    job["observed_section"] = json!({"text":text,"truncated":truncated});
-                }
-                if section_text.as_ref().is_some_and(|(_, truncated)| *truncated) {
-                    job["extraction_warnings"].as_array_mut().expect("warnings array").push(json!("The selected role section was truncated; review the full section."));
-                }
-                merge_partial_structured(&mut job, incomplete_structured.as_ref());
-                job
-            };
-            ensure_listing_address(&mut browser, &current)?;
-            warn_same_site_path_redirect(&mut job, &original, &reached);
-            if !frame_warnings.is_empty() {
-                if job["extraction_warnings"].as_array().is_none() {
-                    job["extraction_warnings"] = json!([]);
-                }
-                job["extraction_warnings"].as_array_mut().expect("warnings array").extend(frame_warnings.into_iter().map(Value::String));
-            }
-            let mut capture=capture_listing(&mut browser,&url,&current,&scripts);
-            ensure_listing_address(&mut browser, &current)?;
-            let warnings_before = job["extraction_warnings"].as_array().map_or(0, Vec::len);
-            attach_page_closure_hint(&mut job, &capture.metadata);
-            if capture.metadata["page_text_status"] == "truncated"
-                && job["extraction_warnings"].as_array().map_or(0, Vec::len) == warnings_before
-            {
-                if let Ok((tail, tail_truncated)) = browser.page_text_tail_bounded(16_000) {
-                    ensure_listing_address(&mut browser, &current)?;
-                    attach_tail_closure_hint(&mut job, &mut capture, &tail, tail_truncated);
-                }
-            }
-            let mut email_links = match browser.with_review_timeout(|browser| browser.page_links()) {
-                Ok(links) if browser.current_url().ok().as_deref() == Some(current.as_str()) => {
-                    attach_role_targets(&mut job, &current, &links);
-                    email_link_candidates(&links)
-                },
-                _ => json!({"status":"unavailable","contacts":[]}),
-            };
-            add_page_text_contacts(&mut email_links, &capture.metadata);
-            ensure_listing_address(&mut browser, &current)?;
-            capture.metadata["email_links"] = email_links;
-            attach_provenance(&mut capture, &job);
-            if let Some(context) = search_context {
-                attach_search_context(&mut capture, context);
-            }
-            Ok(InspectedListing { job, capture })
-        })
-        .unwrap_or_else(|_| Err("Listing inspection stopped unexpectedly".into()));
-        let _ = tx.send(result);
-    });
+    let worker = std::thread::Builder::new()
+        .name("waypoint-listing-inspection".into())
+        .spawn(move || {
+            let result = std::panic::catch_unwind(|| {
+                let parsed = waypoint_net::parse_url(&url).map_err(|e| e.to_string())?;
+                waypoint_net::resolve_public(&parsed).map_err(|e| e.to_string())?;
+                crate::runtime_start::check_shutting_down()?;
+                let mut browser = crate::runtime_setup::launch_browser(vec![], false)
+                    .map_err(|e| e.to_string())?;
+                inspect_listing(&mut browser, &url, search_context, model)
+            })
+            .unwrap_or_else(|_| Err("Listing inspection stopped unexpectedly".into()));
+            let _ = tx.send(result);
+        });
+    if worker.is_err() {
+        *tasks = None;
+        return Err("Could not start the listing inspection worker".into());
+    }
     Ok(())
+}
+
+fn require_same_text_sample(metadata: &Value, input: &str, truncated: bool) -> Result<(), String> {
+    let archived = metadata["page_text"]
+        .as_str()
+        .filter(|_| {
+            matches!(
+                metadata["page_text_status"].as_str(),
+                Some("captured" | "truncated")
+            )
+        })
+        .ok_or("Could not verify the interpreted text against the saved page capture")?;
+    let same = if truncated {
+        archived.starts_with(input)
+    } else {
+        metadata["page_text_status"] == "captured" && archived == input
+    };
+    if !same {
+        return Err(
+            "The listing text changed while it was being interpreted; inspect it again".into(),
+        );
+    }
+    Ok(())
+}
+
+fn inspect_listing(
+    browser: &mut waypoint_browser::CdpDriver,
+    url: &str,
+    search_context: Option<Value>,
+    model: Result<ModelSelection, String>,
+) -> Result<InspectedListing, String> {
+    let page = open_listing(browser, url)?;
+    let current = browser.current_url().map_err(|e| e.to_string())?;
+    let original = url::Url::parse(url).map_err(|_| "Invalid URL")?;
+    let reached = url::Url::parse(&current).map_err(|_| "Invalid destination")?;
+    if original != reached && original.origin() != reached.origin() {
+        return Err("The listing redirected to another site; review it manually".into());
+    }
+    let frame_warnings = match listing_embedded_warnings(&page.walls) {
+        Ok(warnings) => warnings,
+        Err(error) => {
+            if let Ok((text, truncated)) = browser.page_text_bounded(TEXT_SAMPLE_BYTES) {
+                ensure_listing_address(browser, &current)?;
+                if require_readable_listing(&page.walls, &text).is_ok() {
+                    return Err(inspection_error_with_page_samples(
+                        browser, &current, error, &text, truncated,
+                    )?);
+                }
+            }
+            return Err(error);
+        }
+    };
+    let section_hint = if reached
+        .fragment()
+        .is_some_and(|fragment| !fragment.is_empty() && !fragment.starts_with('/'))
+    {
+        let links = browser
+            .with_review_timeout(|browser| browser.page_links())
+            .map_err(|_| "Could not inspect the selected page section; review manually")?;
+        ensure_listing_address(browser, &current)?;
+        fragment_title_hint(&current, &links)?
+    } else {
+        None
+    };
+    let section_text = if section_hint.is_some() {
+        match reached.fragment() {
+            Some(fragment) => browser
+                .with_review_timeout(|browser| {
+                    browser.page_section_text_bounded(fragment, TEXT_SAMPLE_BYTES)
+                })
+                .ok()
+                .flatten(),
+            None => None,
+        }
+    } else {
+        None
+    };
+    ensure_listing_address(browser, &current)?;
+    let scripts = browser
+        .structured_data_scripts()
+        .map_err(|e| e.to_string())?;
+    ensure_listing_address(browser, &current)?;
+    let (structured, incomplete_structured) = structured_or_fallback(&scripts, &current)?;
+    let mut interpreted_text = None;
+    let mut job = if let Some(job) = structured {
+        if section_hint.as_deref().is_some_and(|hint| {
+            !job["title"]
+                .as_str()
+                .is_some_and(|title| title.eq_ignore_ascii_case(hint))
+        }) {
+            return Err(
+                "Structured job title does not match the selected page section; review manually"
+                    .into(),
+            );
+        }
+        job
+    } else {
+        let (page_text, truncated) = browser
+            .page_text_bounded(TEXT_SAMPLE_BYTES)
+            .map_err(|e| e.to_string())?;
+        ensure_listing_address(browser, &current)?;
+        // A short challenge page is not evidence of a job listing.
+        // Longer pages still require exact-source extraction and review.
+        require_readable_listing(&page.walls, &page_text)?;
+        let result = (|| {
+            let model = model?;
+            let _lease = crate::doc_suggest::lease()?;
+            let deadline = Instant::now() + MODEL_WORK_BUDGET;
+            let check: crate::visual_review::RequestGuard = Arc::new(move || {
+                crate::runtime_start::check_shutting_down()?;
+                if Instant::now() >= deadline {
+                    return Err("The local listing analysis reached its time limit; review the page manually".into());
+                }
+                Ok(())
+            });
+            let result = model.run_advisory(check.clone(), |inference| {
+                extract_page_text_with_hint(
+                    inference,
+                    &page_text,
+                    &current,
+                    section_hint.as_deref(),
+                    section_text.as_ref().map(|(text, _)| text.as_str()),
+                )
+            })?;
+            check()?;
+            Ok::<_, String>(result)
+        })();
+        let (mut job, receipt) = match result {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                let reason = fallback_inspection_error(
+                    &original,
+                    &reached,
+                    incomplete_structured.is_none() && structured_course_hint(&scripts),
+                    &error,
+                );
+                return Err(inspection_error_with_page_samples(
+                    browser, &current, reason, &page_text, truncated,
+                )?);
+            }
+        };
+        if let Some(receipt) = receipt {
+            job["inference"] = receipt;
+        }
+        job["page_text_truncated"] = json!(truncated);
+        job["extraction_sample"] = json!({"sha256":waypoint_domain::Sha256Digest::of(&page_text).as_str(),"max_bytes":TEXT_SAMPLE_BYTES,"truncated":truncated});
+        if let Some((text, truncated)) = section_text.as_ref() {
+            job["observed_section"] = json!({"text":text,"truncated":truncated});
+            job["extraction_sample"]["section_sha256"] =
+                json!(waypoint_domain::Sha256Digest::of(text).as_str());
+        }
+        if section_text
+            .as_ref()
+            .is_some_and(|(_, truncated)| *truncated)
+        {
+            job["extraction_warnings"]
+                .as_array_mut()
+                .expect("warnings array")
+                .push(json!(
+                    "The selected role section was truncated; review the full section."
+                ));
+        }
+        merge_partial_structured(&mut job, incomplete_structured.as_ref());
+        interpreted_text = Some((page_text, truncated));
+        job
+    };
+    ensure_listing_address(browser, &current)?;
+    warn_same_site_path_redirect(&mut job, &original, &reached);
+    if !frame_warnings.is_empty() {
+        if job["extraction_warnings"].as_array().is_none() {
+            job["extraction_warnings"] = json!([]);
+        }
+        job["extraction_warnings"]
+            .as_array_mut()
+            .expect("warnings array")
+            .extend(frame_warnings.into_iter().map(Value::String));
+    }
+    let mut capture = capture_listing(browser, url, &current, &scripts);
+    ensure_listing_address(browser, &current)?;
+    if let Some((text, truncated)) = interpreted_text {
+        require_same_text_sample(&capture.metadata, &text, truncated)?;
+        if let Some((fragment, previous)) = reached.fragment().zip(section_text.as_ref()) {
+            let section = browser
+                .with_review_timeout(|browser| {
+                    browser.page_section_text_bounded(fragment, TEXT_SAMPLE_BYTES)
+                })
+                .map_err(|e| e.to_string())?;
+            if section.as_ref() != Some(previous) {
+                return Err("The selected listing section changed while it was being interpreted; inspect it again".into());
+            }
+        }
+        let latest_scripts = browser
+            .structured_data_scripts()
+            .map_err(|e| e.to_string())?;
+        let (latest, partial) = structured_or_fallback(&latest_scripts, &current)?;
+        if latest.is_some() || partial != incomplete_structured {
+            return Err("The structured listing data changed while the page was being interpreted; inspect it again".into());
+        }
+        ensure_listing_address(browser, &current)?;
+    }
+    let warnings_before = job["extraction_warnings"].as_array().map_or(0, Vec::len);
+    attach_page_closure_hint(&mut job, &capture.metadata);
+    if capture.metadata["page_text_status"] == "truncated"
+        && job["extraction_warnings"].as_array().map_or(0, Vec::len) == warnings_before
+    {
+        if let Ok((tail, tail_truncated)) = browser.page_text_tail_bounded(TEXT_SAMPLE_BYTES) {
+            ensure_listing_address(browser, &current)?;
+            attach_tail_closure_hint(&mut job, &mut capture, &tail, tail_truncated);
+        }
+    }
+    let mut email_links = match browser.with_review_timeout(|browser| browser.page_links()) {
+        Ok(links) if browser.current_url().ok().as_deref() == Some(current.as_str()) => {
+            attach_role_targets(&mut job, &current, &links);
+            email_link_candidates(&links)
+        }
+        _ => json!({"status":"unavailable","contacts":[]}),
+    };
+    add_page_text_contacts(&mut email_links, &capture.metadata);
+    ensure_listing_address(browser, &current)?;
+    capture.metadata["email_links"] = email_links;
+    attach_provenance(&mut capture, &job);
+    if let Some(context) = search_context {
+        attach_search_context(&mut capture, context);
+    }
+    Ok(InspectedListing { job, capture })
 }
 
 pub fn poll(id: &str) -> Result<Option<Result<Arc<InspectedListing>, String>>, String> {
@@ -2262,6 +2408,10 @@ pub fn complete(id: &str, value: Value) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(all(windows, test))]
+#[path = "listing_native_qualification.rs"]
+mod native_qualification;
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -2269,11 +2419,17 @@ mod tests {
         let original = url::Url::parse("https://example.org/jobs/123").unwrap();
         let reached = url::Url::parse("https://example.org/careers?secret=fictional").unwrap();
         let reason = super::inspection_error_with_page_hint(
-            super::no_model_inspection_reason(&original, &reached, false),
+            super::fallback_inspection_error(
+                &original,
+                &reached,
+                false,
+                "The selected model could not start",
+            ),
             "Deadline: Closed Positions",
         );
         assert!(reason.contains("redirected to a different page"));
         assert!(reason.contains("may be stale"));
+        assert!(reason.contains("The selected model could not start"));
         assert!(reason.contains("Deadline: Closed Positions"));
         assert!(reason.contains("another role"));
         let unpublished = super::inspection_error_with_page_hint(
@@ -2306,12 +2462,36 @@ mod tests {
         assert!(!reason.contains("fictional"));
         let same_path = url::Url::parse("https://example.org/jobs/123?secret=fictional").unwrap();
         let reason = super::inspection_error_with_page_hint(
-            super::no_model_inspection_reason(&original, &same_path, true),
+            super::fallback_inspection_error(
+                &original,
+                &same_path,
+                true,
+                "The selected model could not start",
+            ),
             "Applications are open",
         );
         assert!(!reason.contains("redirected"));
         assert!(reason.contains("course metadata"));
         assert!(!reason.contains("closure wording"));
+    }
+
+    #[test]
+    fn interpreted_text_requires_the_same_archived_sample() {
+        use serde_json::json;
+        let full = json!({"page_text_status":"captured","page_text":"Research Engineer in Berlin"});
+        let check = super::require_same_text_sample;
+        assert!(check(&full, "Research Engineer in Berlin", false).is_ok());
+        assert!(check(&full, "Research Engineer in Paris", false)
+            .unwrap_err()
+            .contains("changed"));
+        assert!(check(&full, "Research Engineer", false).is_err());
+        assert!(check(&full, "Research Engineer", true).is_ok());
+        let unverified = json!({"page_text_status":"unavailable_capture_incomplete","page_text":"Research Engineer in Berlin"});
+        assert!(check(&unverified, "Research Engineer in Berlin", false).is_err());
+        let truncated =
+            json!({"page_text_status":"truncated","page_text":"Research Engineer in Berlin"});
+        assert!(check(&truncated, "Research Engineer in Berlin", false).is_err());
+        assert!(check(&truncated, "Research Engineer in Berlin", true).is_ok());
     }
 
     #[test]
@@ -2888,7 +3068,14 @@ mod tests {
             assert_eq!(parsed.host_str(), Some("apply.workable.com"));
             crate::form_links::check_destination(&url, waypoint_policy::Operation::Read).unwrap();
             let id = "redirected-listing-worker-diagnostic";
-            start(id.into(), url, None).unwrap();
+            let model = crate::resident_model().unwrap().expect("resident model");
+            start(
+                id.into(),
+                url,
+                None,
+                Ok(ModelSelection::LegacyFixture(model)),
+            )
+            .unwrap();
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
             let result = loop {
                 if let Some(result) = poll(id).unwrap() {
