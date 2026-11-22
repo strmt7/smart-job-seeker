@@ -5,8 +5,11 @@ use std::sync::{
     Arc, Mutex,
 };
 use std::thread::JoinHandle;
+#[cfg(test)]
 use std::time::{Duration, Instant};
-use waypoint_inference::{Inference, InferenceError, OllamaInference};
+#[cfg(test)]
+use waypoint_inference::OllamaInference;
+use waypoint_inference::{Inference, InferenceError};
 
 struct Task {
     id: String,
@@ -21,6 +24,7 @@ struct Task {
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
+const STOPPED: &str = "Assessment was stopped";
 
 pub struct FactPool {
     pub facts: Vec<String>,
@@ -31,6 +35,13 @@ pub struct FitListing {
     pub model_text: String,
     pub verification_text: Option<String>,
 }
+
+pub(crate) enum Runtime {
+    Native(Option<crate::model_preferences::Choice>),
+    #[cfg(test)]
+    LegacyFixture(std::net::SocketAddr),
+}
+
 #[derive(Clone)]
 struct FitModel {
     pub name: String,
@@ -47,14 +58,17 @@ impl Task {
                 .expect("finished worker")
                 .join()
                 .unwrap_or_else(|_| Err("Assessment stopped unexpectedly".into()));
-            self.result = Some(if self.cancelled.load(Ordering::Acquire) {
-                Err("Assessment was stopped".into())
-            } else {
-                result
-            });
+            self.result = Some(
+                if self.cancelled.load(Ordering::Acquire) && result.is_ok() {
+                    Err(STOPPED.into())
+                } else {
+                    result
+                },
+            );
         }
     }
 }
+#[cfg(test)]
 fn same_model_snapshot(
     status: &Value,
     name: &str,
@@ -231,16 +245,13 @@ pub fn pending() -> Result<Value, String> {
 
 pub fn start(
     id: String,
-    runtime: std::net::SocketAddr,
+    runtime: Runtime,
     job_id: String,
     input_digest: String,
     pool: FactPool,
     instructions: String,
     listing: FitListing,
 ) -> Result<(), String> {
-    if runtime.ip() != std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST) || runtime.port() == 0 {
-        return Err("Fit assessment requires a literal local runtime address".into());
-    }
     let mut task = TASK.lock().map_err(|_| "Assessment unavailable")?;
     if task.is_some() {
         return Err("An assessment is running or awaiting its result".into());
@@ -263,8 +274,16 @@ pub fn start(
         .name("job-fit-assessment".into())
         .spawn(move || {
             let _lease = lease;
-            std::panic::catch_unwind(|| run(&id, runtime, &flag, pool, instructions, listing))
-                .unwrap_or_else(|_| Err("Assessment stopped unexpectedly".into()))
+            std::panic::catch_unwind(|| match runtime {
+                Runtime::Native(choice) => {
+                    run_native(&id, choice, &flag, pool, instructions, listing)
+                }
+                #[cfg(test)]
+                Runtime::LegacyFixture(addr) => {
+                    run_legacy(&id, addr, &flag, pool, instructions, listing)
+                }
+            })
+            .unwrap_or_else(|_| Err("Assessment stopped unexpectedly".into()))
         });
     match worker {
         Ok(worker) => {
@@ -280,12 +299,13 @@ pub fn start(
 
 fn check_cancel(cancelled: &AtomicBool) -> Result<(), String> {
     if cancelled.load(Ordering::Acquire) {
-        Err("Assessment was stopped".into())
+        Err(STOPPED.into())
     } else {
         Ok(())
     }
 }
 
+#[cfg(test)]
 fn runtime_status(runtime: std::net::SocketAddr, cancelled: &AtomicBool) -> Result<Value, String> {
     let started = Instant::now();
     let guard = || {
@@ -299,6 +319,7 @@ fn runtime_status(runtime: std::net::SocketAddr, cancelled: &AtomicBool) -> Resu
     crate::resident_model_status_at_guarded(runtime, Some(&guard))
 }
 
+#[cfg(test)]
 fn selected_model(status: &Value) -> Result<FitModel, String> {
     let name = status["model"]
         .as_str()
@@ -319,6 +340,7 @@ fn selected_model(status: &Value) -> Result<FitModel, String> {
     })
 }
 
+#[cfg(test)]
 fn model_identity(
     status: &Value,
     expected: &FitModel,
@@ -340,7 +362,85 @@ fn model_identity(
     })
 }
 
-fn run(
+fn record_model(id: &str, cancelled: &AtomicBool, model: FitModel) -> Result<(), String> {
+    let mut task = TASK.lock().map_err(|_| "Assessment unavailable")?;
+    let task = task
+        .as_mut()
+        .filter(|task| task.id == id)
+        .ok_or("Assessment is no longer active")?;
+    check_cancel(cancelled)?;
+    task.model = Some(model.name);
+    task.model_digest = model.digest;
+    task.context_length = model.context_length;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn run_native(
+    id: &str,
+    choice: Option<crate::model_preferences::Choice>,
+    cancelled: &Arc<AtomicBool>,
+    pool: FactPool,
+    instructions: String,
+    listing: FitListing,
+) -> Result<Value, String> {
+    let flag = cancelled.clone();
+    let (mut result, inference) = crate::llama_cpp_runtime::run_guarded(
+        choice,
+        Arc::new(move || check_cancel(&flag)),
+        |client| {
+            record_model(
+                id,
+                cancelled,
+                FitModel {
+                    name: waypoint_inference::generation_profile::DEFAULT_MODEL.into(),
+                    digest: None,
+                    context_length: None,
+                },
+            )?;
+            assess_fit(client, cancelled, pool, &instructions, &listing)
+        },
+    )?;
+    record_model(
+        id,
+        cancelled,
+        FitModel {
+            name: inference["model"]
+                .as_str()
+                .ok_or("Missing model identity")?
+                .into(),
+            digest: Some(
+                inference["profile_sha256"]
+                    .as_str()
+                    .ok_or("Missing model profile")?
+                    .into(),
+            ),
+            context_length: Some(
+                inference["context_tokens"]
+                    .as_u64()
+                    .ok_or("Missing model context")?,
+            ),
+        },
+    )?;
+    result["model_identity_verified"] = json!(true);
+    result["inference"] = inference;
+    Ok(result)
+}
+
+#[cfg(not(windows))]
+fn run_native(
+    _id: &str,
+    _choice: Option<crate::model_preferences::Choice>,
+    _cancelled: &Arc<AtomicBool>,
+    _pool: FactPool,
+    _instructions: String,
+    _listing: FitListing,
+) -> Result<Value, String> {
+    Err("Native job-fit assessment is available on Windows".into())
+}
+
+#[cfg(test)]
+fn run_legacy(
     id: &str,
     runtime: std::net::SocketAddr,
     cancelled: &Arc<AtomicBool>,
@@ -348,20 +448,13 @@ fn run(
     instructions: String,
     listing: FitListing,
 ) -> Result<Value, String> {
+    if runtime.ip() != std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST) || runtime.port() == 0 {
+        return Err("Fit assessment requires a literal local runtime address".into());
+    }
     let status = runtime_status(runtime, cancelled)?;
     check_cancel(cancelled)?;
     let selected_model = selected_model(&status)?;
-    {
-        let mut task = TASK.lock().map_err(|_| "Assessment unavailable")?;
-        let task = task
-            .as_mut()
-            .filter(|task| task.id == id)
-            .ok_or("Assessment is no longer active")?;
-        check_cancel(cancelled)?;
-        task.model = Some(selected_model.name.clone());
-        task.model_digest = selected_model.digest.clone();
-        task.context_length = selected_model.context_length;
-    }
+    record_model(id, cancelled, selected_model.clone())?;
     let llm = OllamaInference::new(&format!("http://{runtime}"), selected_model.name.clone())
         .map_err(|e| e.to_string())?
         .with_resident_context()
@@ -385,22 +478,7 @@ fn run(
         resident,
     )
     .with_identity(identity)?;
-    let (selected, selection) = select_semantic_facts(
-        &mut model,
-        &pool.facts,
-        pool.available,
-        &instructions,
-        &listing.model_text,
-    );
-    check_cancel(cancelled)?;
-    let mut result = assess_with_source(
-        &mut model,
-        &selected,
-        &instructions,
-        &listing.model_text,
-        listing.verification_text.as_deref(),
-    )?;
-    check_cancel(cancelled)?;
+    let mut result = assess_fit(&mut model, cancelled, pool, &instructions, &listing)?;
     let identity_same = runtime_status(runtime, cancelled)
         .ok()
         .is_some_and(|status| {
@@ -413,6 +491,33 @@ fn run(
         });
     check_cancel(cancelled)?;
     result["model_identity_verified"] = json!(identity_same);
+    Ok(result)
+}
+
+fn assess_fit(
+    model: &mut dyn Inference,
+    cancelled: &AtomicBool,
+    pool: FactPool,
+    instructions: &str,
+    listing: &FitListing,
+) -> Result<Value, String> {
+    let (selected, selection) = select_semantic_facts(
+        model,
+        &pool.facts,
+        pool.available,
+        instructions,
+        &listing.model_text,
+    );
+    check_cancel(cancelled)?;
+    let assessed = assess_with_source(
+        model,
+        &selected,
+        instructions,
+        &listing.model_text,
+        listing.verification_text.as_deref(),
+    );
+    check_cancel(cancelled)?;
+    let mut result = assessed?;
     result["selection"] = selection;
     Ok(result)
 }
@@ -837,7 +942,7 @@ pub fn poll(id: &str) -> Result<Value, String> {
             json!({"status":"complete","assessment":assessment,"job_id":job_id,"input_digest":input_digest,"model":model,"model_digest":if assessment["model_identity_verified"] == true { task.model_digest.as_deref() } else { None },"context_length":if assessment["model_identity_verified"] == true { task.context_length } else { None }})
         }
         Err(error) => {
-            json!({"status":if task.cancelled.load(Ordering::Acquire){"stopped"}else{"failed"},"error":error})
+            json!({"status":if task.cancelled.load(Ordering::Acquire) && error == STOPPED {"stopped"} else {"failed"},"error":error})
         }
     })
 }
@@ -5178,7 +5283,7 @@ mod tests {
             let id = format!("fictional-live-fit-{index}");
             start(
                 id.clone(),
-                "127.0.0.1:11434".parse().unwrap(),
+                Runtime::LegacyFixture("127.0.0.1:11434".parse().unwrap()),
                 "fictional-job".into(),
                 "fictional-input".into(),
                 FactPool {
@@ -8745,7 +8850,7 @@ mod tests {
         assert_eq!(poll("first").unwrap()["status"], "complete");
         let result = start(
             "second".into(),
-            "127.0.0.1:11434".parse().unwrap(),
+            Runtime::Native(None),
             "job".into(),
             "digest".into(),
             FactPool {
@@ -8768,6 +8873,29 @@ mod tests {
         assert_eq!(poll("first").unwrap(), saved);
         complete("first", saved).unwrap();
     }
+
+    #[test]
+    fn cancelled_assessment_keeps_cleanup_failure_visible() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let id = "cancelled-fit-with-cleanup-error";
+        let error = "Assessment was stopped. Worker cleanup: exit was not confirmed";
+        *TASK.lock().unwrap() = Some(Task {
+            id: id.into(),
+            result: Some(Err(error.into())),
+            job_id: "job".into(),
+            input_digest: "digest".into(),
+            model: None,
+            model_digest: None,
+            context_length: None,
+            cancelled: Arc::new(AtomicBool::new(true)),
+            worker: None,
+        });
+        let result = poll(id).unwrap();
+        assert_eq!(result["status"], "failed");
+        assert_eq!(result["error"], error);
+        complete(id, result).unwrap();
+    }
+
     #[test]
     fn rejects_invented_excerpt_and_unknown_qualification() {
         let facts = vec!["Research with Python".to_owned()];

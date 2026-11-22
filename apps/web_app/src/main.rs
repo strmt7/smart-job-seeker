@@ -4254,9 +4254,17 @@ fn serve_request(
                     job.title, job.employer, job.location, description
                 )
             });
+            let (_, choice) = model_preferences::read(ws)?;
+            let fit_runtime = fit_task::Runtime::Native(choice);
+            #[cfg(test)]
+            let fit_runtime = if std::env::var("WAYPOINT_FIT_TEST_ISOLATED").as_deref() == Ok("1") {
+                fit_task::Runtime::LegacyFixture(runtime)
+            } else {
+                fit_runtime
+            };
             fit_task::start(
                 task_id.clone(),
-                runtime,
+                fit_runtime,
                 job_id.as_str().to_owned(),
                 digest,
                 fit_task::FactPool { facts, available },

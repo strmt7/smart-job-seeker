@@ -42,10 +42,10 @@ requires its own allocation and workflow evidence.
    add explicit selection of compatible GGUF and projector pairs, and qualify
    resource admission for additional hardware profiles.
    [Installation evidence](../g1/LLAMA_CPP_GGUF_INSTALL_2026-11-22.md)
-3. Make the selected model and runtime lease the shared inputs to application,
-   search, scoring and document features. Replace direct Ollama generation in
-   each Rust and Python caller. Keep the earlier runtime available for
-   historical qualification and fixture comparisons.
+3. The selected model and owned native session are wired into job-fit assessment
+   and answer drafting. Migrate the remaining search, document and application
+   consumers to the same session and preserve the earlier runtime for paired
+   qualification. [Job-fit evidence](../g1/LLAMA_CPP_JOB_FIT_2026-11-22.md)
 4. Admit each profile using native context, rendering, typed reasoning,
    structured output, vision and tool checks. Test cold starts, long inputs,
    interrupted requests and restart behavior. Separate disk admission from

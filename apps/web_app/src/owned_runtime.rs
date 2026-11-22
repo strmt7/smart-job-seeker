@@ -1,5 +1,7 @@
 //! Retain a bounded Windows process tree until explicit shutdown or owner exit.
-use processkit::{Command, MemberInfo, ProcessGroup, ProcessGroupOptions, RunningProcess};
+use processkit::{
+    Command, MemberInfo, ProcessGroup, ProcessGroupOptions, ProcessResult, RunningProcess,
+};
 use std::{
     sync::mpsc::{self, Sender},
     thread::JoinHandle,
@@ -58,6 +60,43 @@ pub(crate) fn wait_until_drained(group: &ProcessGroup) -> Result<(), String> {
             Err(error) => return Err(error.to_string()),
         }
     }
+}
+
+pub(crate) async fn capture_guarded(
+    group: &ProcessGroup,
+    command: &Command,
+    check: &dyn Fn() -> Result<(), String>,
+) -> Result<ProcessResult<Vec<u8>>, String> {
+    check()?;
+    let process = group
+        .start(command)
+        .await
+        .map_err(|error| error.to_string())?;
+    let output = process.output_bytes();
+    tokio::pin!(output);
+    let result = loop {
+        tokio::select! {
+            value = &mut output => break value.map_err(|error| error.to_string()),
+            _ = tokio::time::sleep(Duration::from_millis(100)) => {
+                if let Err(reason) = check() {
+                    let killed = group.kill_all().map_err(|error| error.to_string());
+                    let exited = tokio::time::timeout(Duration::from_secs(5), &mut output)
+                        .await
+                        .map(|_| ())
+                        .map_err(|_| "Worker exit was not confirmed".to_owned());
+                    let drained = wait_until_drained(group);
+                    return Err(match killed.and(exited).and(drained) {
+                        Ok(()) => reason,
+                        Err(error) => format!("{reason}. Worker cleanup: {error}"),
+                    });
+                }
+            }
+        }
+    };
+    group.kill_all().map_err(|error| error.to_string())?;
+    wait_until_drained(group)?;
+    check()?;
+    result
 }
 
 fn drain(

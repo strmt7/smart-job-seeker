@@ -23,14 +23,16 @@ use crate::{
     model_preferences::Choice,
     native_model_install::{self, Catalogue},
     owned_runtime::OwnedRuntime,
-    private_inference::{idle_shared_runtime_at, model_worker},
+    private_inference::{idle_shared_runtime_guarded, model_worker, model_worker_guarded},
     runtime_setup::{self, Tool},
+    visual_review::RequestGuard,
 };
 
 const GIB: u64 = 1024 * 1024 * 1024;
 const RAM_RESERVE_BYTES: u64 = 6 * GIB;
 const JOB_LIMIT_BYTES: u64 = 20 * GIB;
 const CONTEXT_TOKENS: u32 = 65_536;
+const COMPLETION_BUDGET_TOKENS: u32 = 4096;
 const ALIAS: &str = "smart-jobseeker-qwen-native";
 
 #[derive(Deserialize)]
@@ -238,9 +240,14 @@ impl Model {
         .map_err(|error| format!("{error}. Install the native Qwen model from Settings"))
     }
 
-    fn verify(&self, python: &Path, script: &Path) -> Result<(), String> {
+    fn verify(
+        &self,
+        python: &Path,
+        script: &Path,
+        check: &dyn Fn() -> Result<(), String>,
+    ) -> Result<(), String> {
         // The same read locks remain held during native hashing and inference.
-        let response = model_worker(
+        let response = model_worker_guarded(
             python,
             script,
             &json!({"action":"verify-model-files","files":[
@@ -248,6 +255,7 @@ impl Model {
                 {"path":self.projector,"size":self.catalogue.projector.size,"sha256":self.catalogue.projector.sha256}
             ]}),
             610,
+            check,
         )?;
         if response["verified"] != 2 {
             return Err("The native model artifacts could not be verified".into());
@@ -297,7 +305,11 @@ fn largest_vulkan_device(output: &str) -> Option<String> {
         .map(|(_, name)| name.to_owned())
 }
 
-fn device_probe(binary: &Path, profile: &Path) -> Result<String, String> {
+fn device_probe(
+    binary: &Path,
+    profile: &Path,
+    check: &dyn Fn() -> Result<(), String>,
+) -> Result<String, String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -309,8 +321,7 @@ fn device_probe(binary: &Path, profile: &Path) -> Result<String, String> {
     runtime.block_on(async {
         let group = ProcessGroup::with_options(ProcessGroupOptions::default().max_memory(GIB))
             .map_err(|e| e.to_string())?;
-        let process = group.start(&command).await.map_err(|e| e.to_string())?;
-        let result = process.output_bytes().await.map_err(|e| e.to_string())?;
+        let result = crate::owned_runtime::capture_guarded(&group, &command, check).await?;
         if !result.is_success() || result.timed_out() || result.truncated() {
             return Err("The native Vulkan device probe failed. Check the GPU driver".into());
         }
@@ -344,16 +355,17 @@ fn with_server<T>(
     model: &Model,
     python: &Path,
     profile: &Path,
+    check: &RequestGuard,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
 ) -> Result<(T, String), String> {
     let script = profile.join("listener-inspection.py");
     fs::write(&script, include_bytes!("local_model_worker.py"))
         .map_err(|_| "Cannot stage native listener inspection")?;
-    model.verify(python, &script)?;
+    model.verify(python, &script, check.as_ref())?;
     let shared = SocketAddr::from((Ipv4Addr::LOCALHOST, 11434));
-    idle_shared_runtime_at(python, &script, shared)?;
+    idle_shared_runtime_guarded(python, &script, shared, check.as_ref())?;
     owner_resources()?;
-    let device = device_probe(&bundle.binary, profile)?;
+    let device = device_probe(&bundle.binary, profile, check.as_ref())?;
     owner_resources()?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .map_err(|_| "Cannot reserve a native runtime port")?;
@@ -442,7 +454,7 @@ fn with_server<T>(
         ])
         .stdout(StdioMode::Null)
         .stderr(StdioMode::Null);
-    crate::runtime_start::check_shutting_down()?;
+    check()?;
     drop(listener);
     let mut owner = Arc::new(OwnedRuntime::spawn_with_reserve(
         command,
@@ -459,8 +471,9 @@ fn with_server<T>(
     let listener_script = script.clone();
     let request = json!({"action":"listener","pid":pid,"port":addr.port()});
     let checked = Mutex::new(None::<Instant>);
+    let request_check = check.clone();
     let guard = Arc::new(move || {
-        crate::runtime_start::check_shutting_down()?;
+        request_check()?;
         let owner = weak
             .upgrade()
             .ok_or("Native model owner has been released")?;
@@ -471,22 +484,36 @@ fn with_server<T>(
             .lock()
             .map_err(|_| "Listener inspection is unavailable")?;
         if checked.is_none_or(|time| time.elapsed() >= Duration::from_secs(1)) {
-            model_worker(&inspector, &listener_script, &request, 4)?;
+            model_worker_guarded(
+                &inspector,
+                &listener_script,
+                &request,
+                4,
+                request_check.as_ref(),
+            )?;
             *checked = Some(Instant::now());
         }
         Ok(())
     });
     let result = (|| {
-        let mut client =
-            LlamaCppInference::new(addr, key, ALIAS.into(), CONTEXT_TOKENS, 4096, guard)
-                .map_err(|e| e.to_string())?;
+        let mut client = LlamaCppInference::new(
+            addr,
+            key,
+            ALIAS.into(),
+            CONTEXT_TOKENS,
+            COMPLETION_BUDGET_TOKENS,
+            guard,
+        )
+        .map_err(|e| e.to_string())?;
         let deadline = Instant::now() + Duration::from_secs(90);
         loop {
-            crate::runtime_start::check_shutting_down()?;
+            check()?;
             if !owner.running()? {
                 return Err("llama.cpp exited before 64K readiness was verified".into());
             }
-            match client.check_ready() {
+            let ready = client.check_ready();
+            check()?;
+            match ready {
                 Ok(()) => break,
                 Err(error) if Instant::now() >= deadline => {
                     return Err(format!("llama.cpp did not become ready: {error}"))
@@ -536,25 +563,40 @@ pub(crate) fn run<T>(
     choice: Option<Choice>,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
 ) -> Result<(T, Value), String> {
+    run_guarded(choice, Arc::new(|| Ok(())), operation)
+}
+
+pub(crate) fn run_guarded<T>(
+    choice: Option<Choice>,
+    task_check: RequestGuard,
+    operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
+) -> Result<(T, Value), String> {
+    let check: RequestGuard = Arc::new(move || {
+        crate::runtime_start::check_shutting_down()?;
+        task_check()
+    });
+    check()?;
     owner_resources()?;
     let model = Model::installed(choice.as_ref())?;
     let bundle = verified_runtime().or_else(|_| {
+        check()?;
         runtime_setup::ensure(Tool::LlamaCpp)?;
+        check()?;
         verified_runtime()
     })?;
     let python = crate::pdf_extract::configured_python()
         .filter(|path| path.is_absolute())
         .map(Ok)
         .unwrap_or_else(runtime_setup::ensure_pdf_tools)?;
+    check()?;
     let profile = tempfile::Builder::new()
         .prefix("smart-jobseeker-llama-cpp-")
         .tempdir()
         .map_err(|_| "Cannot create the native runtime profile")?;
-    let result = with_server(&bundle, &model, &python, profile.path(), |client| {
-        let effort = client
-            .reasoning_effort()
-            .map_err(|e| e.to_string())?
-            .to_owned();
+    let result = with_server(&bundle, &model, &python, profile.path(), &check, |client| {
+        let configured_effort = client.reasoning_effort();
+        check()?;
+        let effort = configured_effort.map_err(|e| e.to_string())?.to_owned();
         Ok((operation(client)?, effort))
     });
     let cleanup = profile
@@ -566,13 +608,17 @@ pub(crate) fn run<T>(
         (Err(error), Ok(())) => return Err(error),
         (Err(error), Err(cleanup)) => return Err(format!("{error}. {cleanup}")),
     };
-    Ok((
-        value,
-        json!({"engine":"llama.cpp","version":bundle.version,"commit":bundle.commit,"device":device,
+    let mut receipt = json!({"engine":"llama.cpp","version":bundle.version,"commit":bundle.commit,"device":device,
         "model":DEFAULT_MODEL,"weights_sha256":model.catalogue.weights.sha256,"projector_sha256":model.catalogue.projector.sha256,
-        "model_source":if model.managed {"managed_gguf"} else {"reviewed_existing_files"},
-        "context_tokens":CONTEXT_TOKENS,"reasoning_effort":effort,"stopped":true}),
-    ))
+        "context_tokens":CONTEXT_TOKENS,"completion_budget_tokens":COMPLETION_BUDGET_TOKENS,"reasoning_effort":effort});
+    receipt["profile_sha256"] = json!(waypoint_domain::sha256_hex(receipt.to_string().as_bytes()));
+    receipt["model_source"] = json!(if model.managed {
+        "managed_gguf"
+    } else {
+        "reviewed_existing_files"
+    });
+    receipt["stopped"] = json!(true);
+    Ok((value, receipt))
 }
 
 pub(crate) fn check(choice: Option<Choice>) -> Result<Value, String> {

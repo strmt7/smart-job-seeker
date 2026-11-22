@@ -234,6 +234,16 @@ mod windows {
         body: &Value,
         seconds: u64,
     ) -> Result<Value, String> {
+        helper_guarded(python, script, body, seconds, &|| Ok(()))
+    }
+
+    pub(crate) fn helper_guarded(
+        python: &Path,
+        script: &Path,
+        body: &Value,
+        seconds: u64,
+        check: &dyn Fn() -> Result<(), String>,
+    ) -> Result<Value, String> {
         let bytes = serde_json::to_vec(body).map_err(|_| "Cannot prepare model worker input")?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -253,13 +263,7 @@ mod windows {
                 .output_buffer(
                     OutputBufferPolicy::fail_loud(usize::MAX).with_max_bytes(256 * 1024),
                 );
-            let output = group
-                .start(&command)
-                .await
-                .map_err(|e| e.to_string())?
-                .output_bytes()
-                .await
-                .map_err(|e| e.to_string())?;
+            let output = crate::owned_runtime::capture_guarded(&group, &command, check).await?;
             if output.timed_out() || output.truncated() {
                 return Err("Local model worker exceeded its bounds".to_owned());
             }
@@ -279,7 +283,18 @@ mod windows {
         script: &Path,
         addr: SocketAddr,
     ) -> Result<(), String> {
-        match http_request(addr, "GET", "/api/ps", None, 1000) {
+        idle_shared_runtime_guarded(python, script, addr, &|| Ok(()))
+    }
+
+    pub(crate) fn idle_shared_runtime_guarded(
+        python: &Path,
+        script: &Path,
+        addr: SocketAddr,
+        check: &(dyn Fn() -> Result<(), String> + Send + Sync),
+    ) -> Result<(), String> {
+        let status = http_request_with_guard(addr, "GET", "/api/ps", None, 1000, check);
+        check()?;
+        match status {
             Ok((200, bytes)) => {
                 let value: Value = serde_json::from_slice(&bytes)
                     .map_err(|_| "The shared model state is unavailable")?;
@@ -292,11 +307,12 @@ mod windows {
                 }
             }
             Err(_) => {
-                let endpoint = helper(
+                let endpoint = helper_guarded(
                     python,
                     script,
                     &json!({"action":"endpoint","port":addr.port()}),
                     4,
+                    check,
                 )?;
                 if endpoint["owners"].as_array().is_some_and(Vec::is_empty) {
                     Ok(())
@@ -861,7 +877,9 @@ mod windows {
 }
 
 #[cfg(windows)]
-pub(crate) use windows::{helper as model_worker, idle_shared_runtime_at};
+pub(crate) use windows::{
+    helper as model_worker, helper_guarded as model_worker_guarded, idle_shared_runtime_guarded,
+};
 #[cfg(windows)]
 pub(crate) use windows::{AdmissionError, RuntimeBinding, Session};
 
