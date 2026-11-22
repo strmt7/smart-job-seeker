@@ -713,7 +713,7 @@ fn run_with_budget<T>(
         &check,
         completion,
         |client| {
-            let configured_effort = client.reasoning_effort();
+            let configured_effort = client.required_reasoning_effort();
             check()?;
             let effort = configured_effort.map_err(|e| e.to_string())?.to_owned();
             let value = operation(client)?;

@@ -20,9 +20,34 @@ type ResponseObserver = Box<dyn FnMut(&str, &Value, &Value, u32) + Send>;
 
 struct Capabilities {
     quantization: String,
-    effort: String,
+    reasoning: ReasoningControl,
     vision: bool,
     tools: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum ReasoningControl {
+    Effort(String),
+    Thinking,
+    Automatic,
+}
+
+impl ReasoningControl {
+    fn label(&self) -> &str {
+        match self {
+            Self::Effort(effort) => effort,
+            Self::Thinking => "enabled",
+            Self::Automatic => "automatic",
+        }
+    }
+
+    fn apply(&self, request: &mut Value) {
+        match self {
+            Self::Effort(effort) => add_reasoning(request, true, Some(effort)),
+            Self::Thinking => add_reasoning(request, true, None),
+            Self::Automatic => {}
+        }
+    }
 }
 
 /// A validated proposal has no execution authority. Callers still validate
@@ -173,10 +198,10 @@ impl LlamaCppInference {
         serde_json::from_slice(&raw).map_err(|_| runtime_error("Invalid llama.cpp JSON response"))
     }
 
-    fn render(&self, effort: &str) -> Result<String, InferenceError> {
+    fn render(&self, thinking: bool, effort: Option<&str>) -> Result<String, InferenceError> {
         let mut request =
             json!({"messages":[{"role":"user","content":"Check reasoning configuration."}]});
-        add_reasoning(&mut request, effort);
+        add_reasoning(&mut request, thinking, effort);
         let reply = self.request("/apply-template", Some(&request), PROBE_TIMEOUT_MS)?;
         reply["prompt"]
             .as_str()
@@ -194,9 +219,19 @@ impl LlamaCppInference {
         }
     }
 
-    /// Verify the configured model, native context and highest rendered effort.
+    /// Report the highest verified named effort, the verified thinking toggle,
+    /// or the template's automatic behavior when neither control applies.
     pub fn reasoning_effort(&mut self) -> Result<&str, InferenceError> {
-        Ok(&self.capabilities()?.effort)
+        Ok(self.capabilities()?.reasoning.label())
+    }
+
+    /// Keep established named-effort profiles strict if a runtime or template
+    /// changes its reported capabilities.
+    pub fn required_reasoning_effort(&mut self) -> Result<&str, InferenceError> {
+        match &self.capabilities()?.reasoning {
+            ReasoningControl::Effort(effort) => Ok(effort),
+            _ => Err(InferenceError::ReasoningUnavailable),
+        }
     }
 
     fn capabilities(&mut self) -> Result<&Capabilities, InferenceError> {
@@ -217,20 +252,14 @@ impl LlamaCppInference {
                 return Err(InferenceError::BudgetExceeded);
             }
             let template = &properties["chat_template_caps"];
-            let efforts = reasoning_levels(template)?;
-            let highest = efforts.last().ok_or(InferenceError::ReasoningUnavailable)?;
-            let rendered = self.render(highest)?;
-            if let Some(lower) = efforts.iter().rev().nth(1) {
-                if self.render(lower)? == rendered {
-                    return Err(InferenceError::ReasoningUnavailable);
-                }
-            }
+            let reasoning =
+                reasoning_control(template, |thinking, effort| self.render(thinking, effort))?;
             self.capabilities = Some(Capabilities {
                 quantization: properties["model_ftype"]
                     .as_str()
                     .unwrap_or("unknown")
                     .to_owned(),
-                effort: (*highest).to_owned(),
+                reasoning,
                 vision: properties["modalities"]["vision"] == true,
                 tools: template["supports_tools"] == true
                     && template["supports_tool_calls"] == true,
@@ -257,13 +286,12 @@ impl LlamaCppInference {
         if requested_output == 0 || requested_output > self.completion.tokens {
             return Err(InferenceError::BudgetExceeded);
         }
-        let effort = self.capabilities()?.effort.clone();
         body["model"] = json!(self.model);
         body["stream"] = json!(false);
         // The server counts reasoning and answer tokens together. Reserve the
         // admitted total so a small structured answer can still be reasoned out.
         body["max_tokens"] = json!(self.completion.tokens);
-        add_reasoning(&mut body, &effort);
+        self.capabilities()?.reasoning.apply(&mut body);
         Ok(body)
     }
 
@@ -286,13 +314,15 @@ impl LlamaCppInference {
             &self.model,
             self.context,
             self.completion.tokens,
+            body["chat_template_kwargs"]["enable_thinking"] == true,
             start,
         )?;
         self.verified_completions += 1;
         Ok(completion)
     }
 
-    /// Native responses with a verified stop, reasoning and token accounting.
+    /// Native responses with a verified stop, applicable reasoning evidence
+    /// and token accounting.
     /// Task-specific parsing and correctness checks remain the caller's work.
     pub fn verified_completions(&self) -> u64 {
         self.verified_completions
@@ -310,7 +340,7 @@ impl LlamaCppInference {
         content: Value,
         schema: Option<&Value>,
         max_output_tokens: u32,
-    ) -> Result<(Value, UsageReport), InferenceError> {
+    ) -> Result<(Value, UsageReport, bool), InferenceError> {
         let response_format = schema.map_or_else(
             || json!({"type":"json_object"}),
             |schema| json!({"type":"json_schema","json_schema":{"name":"result","strict":true,"schema":schema}}),
@@ -322,7 +352,7 @@ impl LlamaCppInference {
         )?;
         let output = serde_json::from_str(reply.text()?)
             .map_err(|_| output_error("Native final answer is not valid JSON"))?;
-        Ok((output, reply.usage))
+        Ok((output, reply.usage, reply.reasoning_present))
     }
 
     pub fn generate_png_structured(
@@ -355,6 +385,7 @@ impl LlamaCppInference {
             Some(schema),
             max_output_tokens,
         )
+        .map(|(value, usage, _)| (value, usage))
     }
 
     pub fn propose_tools(
@@ -427,7 +458,7 @@ impl Inference for LlamaCppInference {
         let quantization = self.capabilities()?.quantization.clone();
         let schema = json!({"type":"object","properties":{"ready":{"type":"boolean"}},
                             "required":["ready"],"additionalProperties":false});
-        let (result, _) = self.complete_json(
+        let (result, _, reasoning_present) = self.complete_json(
             "capability_probe",
             json!("Return the field ready with the boolean value true."),
             Some(&schema),
@@ -443,7 +474,7 @@ impl Inference for LlamaCppInference {
             model_name: self.model.clone(),
             quantization,
             context_window_tokens: self.context,
-            supports_reasoning: true,
+            supports_reasoning: reasoning_present,
             supports_structured_output: true,
             cpu_offload_bytes: None,
             gpu_reserved_bytes: None,
@@ -468,6 +499,7 @@ impl Inference for LlamaCppInference {
             schema.as_ref(),
             max_output_tokens,
         )
+        .map(|(value, usage, _)| (value, usage))
     }
 
     fn generate_structured_with_schema(
@@ -478,6 +510,7 @@ impl Inference for LlamaCppInference {
         schema: &Value,
     ) -> Result<(Value, UsageReport), InferenceError> {
         self.complete_json(schema_name, json!(prompt), Some(schema), max_output_tokens)
+            .map(|(value, usage, _)| (value, usage))
     }
 
     fn generate_advice(
@@ -522,18 +555,46 @@ impl Inference for LlamaCppInference {
     }
 }
 
-fn add_reasoning(request: &mut Value, effort: &str) {
-    request["reasoning_effort"] = json!(effort);
-    request["chat_template_kwargs"] = json!({"enable_thinking":true,"reasoning_effort":effort});
+fn add_reasoning(request: &mut Value, thinking: bool, effort: Option<&str>) {
+    request["chat_template_kwargs"] = json!({"enable_thinking":thinking});
+    if let Some(effort) = effort {
+        request["reasoning_effort"] = json!(effort);
+        request["chat_template_kwargs"]["reasoning_effort"] = json!(effort);
+    }
+}
+
+fn reasoning_control(
+    template: &Value,
+    render: impl Fn(bool, Option<&str>) -> Result<String, InferenceError>,
+) -> Result<ReasoningControl, InferenceError> {
+    let levels = reasoning_levels(template)?;
+    if let Some(highest) = levels.last() {
+        let rendered = render(true, Some(highest))?;
+        if let Some(lower) = levels.iter().rev().nth(1) {
+            if render(true, Some(lower))? == rendered {
+                return Err(InferenceError::ReasoningUnavailable);
+            }
+        }
+        Ok(ReasoningControl::Effort((*highest).to_owned()))
+    } else if render(true, None)? != render(false, None)? {
+        Ok(ReasoningControl::Thinking)
+    } else {
+        Ok(ReasoningControl::Automatic)
+    }
 }
 
 fn reasoning_levels(template: &Value) -> Result<Vec<&str>, InferenceError> {
-    let levels = template["reasoning_effort_levels"]
-        .as_array()
-        .filter(|levels| {
-            template["supports_reasoning_effort"] == true && (1..=16).contains(&levels.len())
-        })
-        .ok_or(InferenceError::ReasoningUnavailable)?;
+    let advertised = &template["reasoning_effort_levels"];
+    let levels = match template["supports_reasoning_effort"].as_bool() {
+        Some(true) => advertised
+            .as_array()
+            .filter(|levels| (1..=16).contains(&levels.len()))
+            .ok_or(InferenceError::ReasoningUnavailable)?,
+        Some(false) if advertised.is_null() || advertised.as_array().is_some_and(Vec::is_empty) => {
+            return Ok(Vec::new());
+        }
+        _ => return Err(InferenceError::ReasoningUnavailable),
+    };
     let mut ordered = Vec::with_capacity(levels.len());
     for level in levels {
         let name = level
@@ -559,6 +620,7 @@ struct NativeCompletion {
     message: Value,
     finish_reason: String,
     usage: UsageReport,
+    reasoning_present: bool,
 }
 
 impl NativeCompletion {
@@ -583,6 +645,7 @@ fn decode_completion(
     model: &str,
     context: u32,
     completion_budget: u32,
+    require_reasoning: bool,
     start: Instant,
 ) -> Result<NativeCompletion, InferenceError> {
     if reply["model"] != model {
@@ -624,16 +687,18 @@ fn decode_completion(
             "Native completion did not contain an assistant message",
         ));
     }
-    let reasoning = message["reasoning_content"].take();
-    if reasoning
-        .as_str()
-        .is_none_or(|reasoning| reasoning.trim().is_empty())
-    {
+    let reasoning_present = match message["reasoning_content"].take() {
+        Value::Null => false,
+        Value::String(reasoning) => !reasoning.trim().is_empty(),
+        _ => return Err(output_error("Native reasoning content has the wrong type")),
+    };
+    if require_reasoning && !reasoning_present {
         return Err(InferenceError::ReasoningUnavailable);
     }
     Ok(NativeCompletion {
         message,
         finish_reason: finish_reason.to_owned(),
+        reasoning_present,
         usage: UsageReport {
             prompt_tokens: prompt,
             completion_tokens: completion,
@@ -666,17 +731,20 @@ mod tests {
 
     #[test]
     fn native_reply_requires_binding_usage_and_a_complete_final_answer() {
-        let decode = |value| decode_completion(value, "fixture", 100, 40, Instant::now());
+        let decode = |value| decode_completion(value, "fixture", 100, 40, true, Instant::now());
         let valid = decode(example_reply()).unwrap();
         assert_eq!(valid.text().unwrap(), r#"{"ready":true}"#);
         assert!(valid.message["reasoning_content"].is_null());
+        assert!(valid.reasoning_present);
 
         let mut unavailable = example_reply();
         unavailable["choices"][0]["message"]["reasoning_content"] = json!("");
         assert!(matches!(
-            decode(unavailable),
+            decode(unavailable.clone()),
             Err(InferenceError::ReasoningUnavailable)
         ));
+        let automatic = decode_completion(unavailable, "fixture", 100, 40, false, Instant::now());
+        assert!(!automatic.unwrap().reasoning_present);
         let mut truncated = example_reply();
         truncated["choices"][0]["finish_reason"] = json!("length");
         assert!(matches!(
@@ -706,6 +774,40 @@ mod tests {
         assert!(reasoning_levels(&json!({"supports_reasoning_effort":false,
                                       "reasoning_effort_levels":["xhigh"]}))
         .is_err());
+    }
+
+    #[test]
+    fn native_reasoning_uses_the_control_verified_by_rendering() {
+        let template = json!({"supports_reasoning_effort":true,
+                              "reasoning_effort_levels":["high","xhigh","max"]});
+        let named = reasoning_control(&template, |enabled, effort| {
+            assert!(enabled);
+            Ok(effort.unwrap().into())
+        })
+        .unwrap();
+        assert_eq!(named, ReasoningControl::Effort("max".into()));
+        assert!(reasoning_control(&template, |_, _| Ok("unchanged".into())).is_err());
+
+        let template = json!({"supports_reasoning_effort":false,"reasoning_effort_levels":[]});
+        let thinking = reasoning_control(&template, |enabled, effort| {
+            assert!(effort.is_none());
+            Ok(enabled.to_string())
+        })
+        .unwrap();
+        assert_eq!(thinking, ReasoningControl::Thinking);
+        let automatic = reasoning_control(&template, |_, _| Ok("unchanged".into())).unwrap();
+        assert_eq!(automatic, ReasoningControl::Automatic);
+        let mut body = json!({});
+        automatic.apply(&mut body);
+        assert_eq!(body, json!({}));
+        thinking.apply(&mut body);
+        assert_eq!(
+            body,
+            json!({"chat_template_kwargs":{"enable_thinking":true}})
+        );
+        named.apply(&mut body);
+        assert_eq!(body["reasoning_effort"], "max");
+        assert_eq!(body["chat_template_kwargs"]["reasoning_effort"], "max");
     }
 
     #[test]
@@ -759,6 +861,11 @@ mod tests {
         let capabilities = client.probe().unwrap();
         assert_eq!(capabilities.backend, "llama.cpp");
         assert_eq!(capabilities.context_window_tokens, 65_536);
+        assert!(capabilities.supports_reasoning);
+        assert_eq!(
+            client.reasoning_effort().unwrap(),
+            fixture["reasoning_effort"].as_str().unwrap_or("xhigh")
+        );
 
         let heading = json!({"type":"object","properties":{"heading":{"type":"string"}},
                             "required":["heading"],"additionalProperties":false});
@@ -771,7 +878,8 @@ mod tests {
             )
             .unwrap();
         assert_eq!(vision, json!({"heading":"Review your application"}));
-        assert!(usage.prompt_tokens > 1000);
+        let visual_prompt_floor = fixture["visual_prompt_floor"].as_u64().unwrap_or(1000);
+        assert!(usage.prompt_tokens > visual_prompt_floor);
 
         let tools = [json!({
             "type":"function",

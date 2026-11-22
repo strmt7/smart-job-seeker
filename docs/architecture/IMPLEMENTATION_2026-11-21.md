@@ -75,6 +75,7 @@ requires its own allocation and workflow evidence.
    claiming the runtime migration complete.
 
 [Native runtime research](../g1/LLAMA_CPP_RUNTIME_REVIEW_2026-11-22.md)
+· [Verified reasoning controls](../g1/LLAMA_CPP_REASONING_CONTROLS_2026-11-23.md)
 
 ### Ollama retirement gate
 

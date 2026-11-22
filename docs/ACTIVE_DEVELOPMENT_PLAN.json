@@ -462,7 +462,8 @@
         "docs/g1/SCOPED_CHOICE_CATALOGS_2026-11-21.md",
         "docs/g1/STAGGERED_DEPENDENT_CHOICES_2026-11-21.md",
         "docs/g1/PREVIOUS_CHOICE_CATALOGS_2026-11-21.md",
-        "docs/g1/CAREER_DATE_BOUNDS_2026-11-21.md"
+        "docs/g1/CAREER_DATE_BOUNDS_2026-11-21.md",
+        "docs/g1/LLAMA_CPP_REASONING_CONTROLS_2026-11-23.md"
       ],
       "execution_batch": "C",
       "steps": [
