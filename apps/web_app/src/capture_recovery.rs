@@ -148,10 +148,7 @@ pub(super) fn reconcile(ws: &Workspace, run: &SourceRun) -> Result<(), String> {
         }
     }
     clear_scratch(&attempt, &run.task_id)?;
-    if exists(&attempt.join("model-runtime"))? {
-        crate::private_inference::cleanup_namespace(&attempt, &run.task_id)?;
-    }
-    Ok(())
+    crate::private_inference::cleanup_namespace(&attempt, &run.task_id)
 }
 
 /// Called only after exit checks for this run. Browser recovery uses its native

@@ -83,9 +83,10 @@
         "docs/g1/SAVED_FORM_OWNER_LOSS_2026-11-22.md",
         "docs/g1/SQLITE_SOURCE_RUN_CONTENTION_2026-11-22.md",
         "docs/g1/SAVED_FORM_STALLED_PROGRESS_2026-11-22.md",
-        "docs/g1/SAVED_FORM_LAUNCH_GATE_2026-11-22.md"
+        "docs/g1/SAVED_FORM_LAUNCH_GATE_2026-11-22.md",
+        "docs/g1/SAVED_FORM_INTERRUPTED_CLEANUP_2026-11-22.md"
       ],
-      "next_action": "Make scoped runtime cleanup recoverable after an interrupted deletion. Test stalls during startup, publication and recovery. Review the remaining native launcher boundaries and identify any suspend-then-assign gap outside the gated capture path.",
+      "next_action": "Test filesystem stalls during startup, report publication and recovery while observing owner controls and durable status. Review the remaining native launcher boundaries for a suspend-then-assign gap outside the gated capture path. Measure control responsiveness under sustained whole-workspace load.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -104,7 +105,7 @@
         "2026-11-13: native cleanup errors preserve the already-recorded owner failure, retaining failure outcome/eight-second deadline. One earlier expanded run left Close unconfirmed; cause remains open. Later isolated repeat, final15-case matrix and4-context radio each close their browsers; scoped audit0matches. Not proof of sustained leak freedom or a fix for the earlier failure.",
         "2026-11-14: profile correction cancels the source-bound offline rehearsal while its owned model runtime is live; native model exit and pending=false are observed. This is not mid-native-call interruption-latency, idle-expiry or sustained-memory qualification."
       ],
-      "open_checkpoint": "The saved-form capture worker exits on pipe EOF if its launcher dies before Job admission. Compiled headless checks verified exact worker exit, held-file Stop, the ordinary preview lifecycle and owner loss with a loaded 65,536-token Qwen run. Whole-workspace saturation, interrupted deletion, remaining native launchers and filesystem stalls outside the tested paths remain open.",
+      "open_checkpoint": "The saved-form capture worker exits on pipe EOF if its launcher dies before Job admission. Private model cleanup resumes after a held runtime file or empty namespace directory is released. Compiled headless checks preserved the interrupted attempt and admitted a fresh preview after reopening. A loaded 65,536-token Qwen owner-loss run also recovered. A nonempty namespace with missing ownership evidence still requires review. Whole-workspace saturation, remaining native launchers and filesystem stalls outside the tested paths remain open.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {

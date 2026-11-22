@@ -1,6 +1,6 @@
 //! A selected model and its workspace-owned cache, carried to the isolated worker.
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::{fs, io::ErrorKind, path::PathBuf};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -63,97 +63,152 @@ fn namespace(attempt: &std::path::Path, task: &str) -> Result<PathBuf, String> {
     Ok(attempt.join("model-runtime"))
 }
 
+const NAMESPACE_OWNER: &str = "owner.json";
+
 pub(crate) fn create_namespace(attempt: &std::path::Path, task: &str) -> Result<(), String> {
     use std::io::Write;
     let path = namespace(attempt, task)?;
+    crate::recorded_preview::directory(attempt)?;
+    // Stage the complete receipt outside the runtime tree. Interruption
+    // before publication can leave an empty namespace, never a partial owner.
+    let mut marker =
+        tempfile::NamedTempFile::new_in(attempt).map_err(|_| "Cannot stage model ownership")?;
+    let bytes = serde_json::to_vec(&serde_json::json!({"schema":1,"task_id":task}))
+        .map_err(|_| "Cannot encode model ownership")?;
+    marker
+        .write_all(&bytes)
+        .and_then(|_| marker.as_file().sync_all())
+        .map_err(|_| "Cannot write model ownership")?;
+    fs::create_dir(&path).map_err(|_| "Cannot create a new private model namespace")?;
+    let selected =
+        namespace_directory(attempt, &path)?.ok_or("Private model namespace is unavailable")?;
+    if marker
+        .persist_noclobber(selected.join(NAMESPACE_OWNER))
+        .is_ok()
+    {
+        return Ok(());
+    }
+    match fs::remove_dir(selected) {
+        Ok(()) => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(_) => {
+            return Err("Cannot bind private model namespace; its files were retained".into())
+        }
+    }
+    Err("Cannot persist model namespace ownership".into())
+}
+
+fn namespace_directory(
+    attempt: &std::path::Path,
+    path: &std::path::Path,
+) -> Result<Option<PathBuf>, String> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err("Private model namespace is unavailable".into()),
+    };
+    if !metadata.is_dir() || crate::recorded_preview::linked(&metadata) {
+        return Err("Private model namespace path changed".into());
+    }
+    crate::recorded_preview::directory(attempt)?;
     let parent = attempt
         .canonicalize()
         .map_err(|_| "Model record folder is unavailable")?;
-    std::fs::create_dir(&path).map_err(|_| "Cannot create a new private model namespace")?;
-    if path
+    let selected = path
         .canonicalize()
-        .map_err(|_| "Private model path is unavailable")?
-        .parent()
-        != Some(parent.as_path())
-    {
+        .map_err(|_| "Private model path is unavailable")?;
+    if selected.parent() != Some(parent.as_path()) {
         return Err("Private model namespace escaped its record".into());
     }
-    let result = (|| -> Result<(), String> {
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path.join("owner.json"))
-            .map_err(|_| "Cannot bind private model namespace")?;
-        let bytes = serde_json::to_vec(&serde_json::json!({"schema":1,"task_id":task}))
-            .map_err(|_| "Cannot encode model ownership")?;
-        file.write_all(&bytes)
-            .and_then(|_| file.sync_all())
-            .map_err(|_| "Cannot persist model namespace ownership".into())
-    })();
-    if result.is_err() {
-        let metadata = std::fs::symlink_metadata(&path)
-            .map_err(|_| "Unstarted namespace could not be inspected")?;
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::MetadataExt;
-            if metadata.file_attributes() & 0x400 != 0 {
-                return Err("Unstarted namespace path changed; files were retained".into());
-            }
-        }
-        if metadata.file_type().is_symlink()
-            || path
-                .canonicalize()
-                .map_err(|_| "Unstarted namespace path changed")?
-                .parent()
-                != Some(parent.as_path())
-        {
-            return Err("Unstarted namespace path changed; files were retained".into());
-        }
-        std::fs::remove_dir_all(&path).map_err(|_| "Unstarted model namespace cleanup failed")?;
-    }
-    result
+    Ok(Some(selected))
 }
 
-fn checked_namespace(attempt: &std::path::Path, task: &str) -> Result<PathBuf, String> {
-    let path = namespace(attempt, task)?;
-    let metadata =
-        std::fs::symlink_metadata(&path).map_err(|_| "Private model namespace is unavailable")?;
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if metadata.file_attributes() & 0x400 != 0 {
-            return Err("Private namespace is a reparse point".into());
-        }
-    }
-    if !metadata.is_dir()
-        || metadata.file_type().is_symlink()
-        || path
-            .canonicalize()
-            .map_err(|_| "Private model path is unavailable")?
-            .parent()
-            != Some(
-                attempt
-                    .canonicalize()
-                    .map_err(|_| "Model record folder is unavailable")?
-                    .as_path(),
-            )
-    {
-        return Err("Private model namespace path changed".into());
-    }
-    let bytes = crate::recorded_preview::read(&path.join("owner.json"), 1024)?;
+fn verify_namespace_owner(marker: &std::path::Path, task: &str) -> Result<(), String> {
+    let bytes = crate::recorded_preview::read(marker, 1024)?;
     if serde_json::from_slice::<serde_json::Value>(&bytes).ok()
         != Some(serde_json::json!({"schema":1,"task_id":task}))
     {
         return Err("Private model ownership changed; files were retained".into());
     }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn checked_namespace(attempt: &std::path::Path, task: &str) -> Result<PathBuf, String> {
+    let path = namespace_directory(attempt, &namespace(attempt, task)?)?
+        .ok_or("Private model namespace is unavailable")?;
+    verify_namespace_owner(&path.join(NAMESPACE_OWNER), task)?;
     Ok(path)
 }
 
 /// Caller must first confirm that its worker process group has drained.
 pub(crate) fn cleanup_namespace(attempt: &std::path::Path, task: &str) -> Result<(), String> {
-    let path = checked_namespace(attempt, task)?;
-    std::fs::remove_dir_all(path)
-        .map_err(|_| "Private model profile files could not be removed".into())
+    let Some(path) = namespace_directory(attempt, &namespace(attempt, task)?)? else {
+        return Ok(());
+    };
+    let owner = path.join(NAMESPACE_OWNER);
+    if let Err(error) = fs::symlink_metadata(&owner) {
+        if error.kind() == ErrorKind::NotFound {
+            // A new directory or an interrupted final removal can be empty.
+            // The nonrecursive operation refuses any surviving payload.
+            return match fs::remove_dir(&path) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+                Err(_) => Err("Private model ownership is unavailable; files were retained".into()),
+            };
+        }
+        return Err("Cannot inspect private model ownership; files were retained".into());
+    }
+    verify_namespace_owner(&owner, task)?;
+    let owner = owner
+        .canonicalize()
+        .map_err(|_| "Cannot resolve private model ownership")?;
+    let owner_name = owner
+        .file_name()
+        .ok_or("Invalid private model ownership path")?;
+    if owner.parent() != Some(path.as_path()) {
+        return Err("Private model ownership escaped its namespace".into());
+    }
+    let inspect_error = "Cannot inspect private model profile files";
+    let remove_error = "Private model profile files could not be removed";
+    for entry in fs::read_dir(&path).map_err(|_| inspect_error)? {
+        let entry = entry.map_err(|_| inspect_error)?;
+        if entry.file_name() == owner_name {
+            continue;
+        }
+        let child = entry.path();
+        let metadata = match fs::symlink_metadata(&child) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            Err(_) => return Err(inspect_error.into()),
+        };
+        if crate::recorded_preview::linked(&metadata) {
+            return Err(
+                "Private model profile contains a redirected entry; files were retained".into(),
+            );
+        }
+        let removed = if metadata.is_dir() {
+            fs::remove_dir_all(child)
+        } else {
+            fs::remove_file(child)
+        };
+        if removed.is_err_and(|error| error.kind() != ErrorKind::NotFound) {
+            return Err(remove_error.into());
+        }
+    }
+    // Retain the marker if a file remains or appeared during removal.
+    for entry in fs::read_dir(&path).map_err(|_| inspect_error)? {
+        if entry.map_err(|_| inspect_error)?.file_name() != owner_name {
+            return Err(remove_error.into());
+        }
+    }
+    verify_namespace_owner(&owner, task)?;
+    fs::remove_file(owner).map_err(|_| remove_error)?;
+    match fs::remove_dir(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(_) => Err(remove_error.into()),
+    }
 }
 
 #[cfg(windows)]
@@ -863,6 +918,12 @@ mod tests {
         let namespace = attempt.join("model-runtime");
         std::fs::write(namespace.join("profile"), b"owned temporary data").unwrap();
         assert!(cleanup_namespace(&attempt, "wrong").is_err());
+        std::fs::remove_file(namespace.join(NAMESPACE_OWNER)).unwrap();
+        assert!(cleanup_namespace(&attempt, "attempt").is_err());
+        assert_eq!(
+            std::fs::read(namespace.join("profile")).unwrap(),
+            b"owned temporary data"
+        );
         std::fs::write(namespace.join("owner.json"), b"{}").unwrap();
         assert!(cleanup_namespace(&attempt, "attempt").is_err());
         assert!(namespace.join("profile").is_file());
@@ -874,6 +935,48 @@ mod tests {
         cleanup_namespace(&attempt, "attempt").unwrap();
         assert!(!namespace.exists());
         assert_eq!(std::fs::read(outside).unwrap(), b"preserve");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn namespace_cleanup_retries_file_and_final_directory_sharing_failures() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        const SHARE_READ_WRITE: u32 = 3;
+        const OPEN_DIRECTORY: u32 = 0x0200_0000;
+        let folder = tempfile::tempdir().unwrap();
+        let attempt = folder.path().join("attempt");
+        fs::create_dir(&attempt).unwrap();
+        create_namespace(&attempt, "attempt").unwrap();
+        let namespace = attempt.join("model-runtime");
+        let marker = namespace.join(NAMESPACE_OWNER);
+        let owned = fs::read(&marker).unwrap();
+        let profile = namespace.join("profile");
+        fs::create_dir(&profile).unwrap();
+        let held_file = profile.join("held.bin");
+        fs::write(&held_file, b"fictional runtime data").unwrap();
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(SHARE_READ_WRITE)
+            .open(&held_file)
+            .unwrap();
+        assert!(cleanup_namespace(&attempt, "attempt").is_err());
+        assert_eq!(fs::read(&marker).unwrap(), owned);
+        assert!(held_file.is_file());
+        drop(held);
+
+        let held = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(SHARE_READ_WRITE)
+            .custom_flags(OPEN_DIRECTORY)
+            .open(&namespace)
+            .unwrap();
+        assert!(cleanup_namespace(&attempt, "attempt").is_err());
+        assert_eq!(fs::read_dir(&namespace).unwrap().count(), 0);
+        drop(held);
+        cleanup_namespace(&attempt, "attempt").unwrap();
+        cleanup_namespace(&attempt, "attempt").unwrap();
+        assert!(!namespace.exists());
     }
 
     #[test]
