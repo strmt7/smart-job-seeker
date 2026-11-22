@@ -22,7 +22,24 @@ impl Store {
         key: &[u8; 32],
         sealer: Arc<dyn Sealer>,
     ) -> rusqlite::Result<Self> {
-        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        Self::existing_encrypted_connection(path, key, sealer, OpenFlags::SQLITE_OPEN_READ_WRITE)
+    }
+
+    pub fn open_existing_encrypted_read_only(
+        path: &Path,
+        key: &[u8; 32],
+        sealer: Arc<dyn Sealer>,
+    ) -> rusqlite::Result<Self> {
+        Self::existing_encrypted_connection(path, key, sealer, OpenFlags::SQLITE_OPEN_READ_ONLY)
+    }
+
+    fn existing_encrypted_connection(
+        path: &Path,
+        key: &[u8; 32],
+        sealer: Arc<dyn Sealer>,
+        flags: OpenFlags,
+    ) -> rusqlite::Result<Self> {
+        let conn = Connection::open_with_flags(path, flags)?;
         Self::apply_encryption_key(&conn, key)?;
         Self::existing_connection(conn, Some(sealer))
     }

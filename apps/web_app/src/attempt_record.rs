@@ -1245,8 +1245,51 @@ fn valid_attempt_id(attempt: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
+pub(crate) struct HistoryContext {
+    profile: Option<String>,
+    facts: Option<String>,
+    job: Option<waypoint_store::StoredJob>,
+    description: Option<String>,
+}
+
+impl HistoryContext {
+    pub(crate) fn load(ws: &Workspace, id: &JobIdentityId) -> Self {
+        Self {
+            profile: ws
+                .candidate_profile()
+                .ok()
+                .flatten()
+                .map(|raw| waypoint_domain::sha256_hex(raw.as_bytes())),
+            facts: ws.active_facts_digest().ok(),
+            job: ws.job(id).ok().flatten(),
+            description: ws.job_description(id).ok().flatten(),
+        }
+    }
+
+    pub(crate) fn digest(&self) -> Sha256Digest {
+        Sha256Digest::of(
+            &json!([
+                self.profile,
+                self.facts,
+                self.job,
+                self.description.as_deref().map(Sha256Digest::of),
+            ])
+            .to_string(),
+        )
+    }
+}
+
 /// Return one bounded page from the first 2,000 directory entries inspected.
 pub fn list_page(ws: &Workspace, id: &JobIdentityId, page: usize) -> Result<Value, String> {
+    list_page_with_context(ws, id, page, &HistoryContext::load(ws, id))
+}
+
+pub(crate) fn list_page_with_context(
+    ws: &Workspace,
+    id: &JobIdentityId,
+    page: usize,
+    context: &HistoryContext,
+) -> Result<Value, String> {
     if page >= 40 {
         return Err("Application history page exceeds the scan limit".into());
     }
@@ -1261,12 +1304,6 @@ pub fn list_page(ws: &Workspace, id: &JobIdentityId, page: usize) -> Result<Valu
             json!({"attempts":[],"truncated":false,"unreadable":0,"page":page,"has_more":false,"scan_truncated":false}),
         );
     }
-    let current_profile = ws
-        .candidate_profile()
-        .ok()
-        .flatten()
-        .map(|raw| waypoint_domain::sha256_hex(raw.as_bytes()));
-    let current_facts = ws.active_facts_digest().ok();
     let hash = Sha256Digest::of(id.as_str());
     let prefix = format!("{}-", &hash.as_str()[..16]);
     let mut indices = Vec::new();
@@ -1359,8 +1396,8 @@ pub fn list_page(ws: &Workspace, id: &JobIdentityId, page: usize) -> Result<Valu
         } else {
             source_page_copy_summary(
                 &dir,
-                current_profile.as_deref(),
-                current_facts.as_deref(),
+                context.profile.as_deref(),
+                context.facts.as_deref(),
                 run.as_ref(),
             )
         };
@@ -1390,8 +1427,6 @@ pub fn list_page(ws: &Workspace, id: &JobIdentityId, page: usize) -> Result<Valu
         }));
     }
     let mut integrity_budget = 32 * 1024 * 1024u64;
-    let current_job = ws.job(id).ok().flatten();
-    let current_description = ws.job_description(id).ok().flatten();
     for attempt in &mut attempts {
         let Some(folder) = attempt["folder"].as_str() else {
             continue;
@@ -1399,8 +1434,8 @@ pub fn list_page(ws: &Workspace, id: &JobIdentityId, page: usize) -> Result<Valu
         let dir = PathBuf::from(folder);
         attempt["listing_snapshot_comparison"] = json!(listing_snapshot_comparison(
             &dir,
-            current_job.as_ref(),
-            current_description.as_deref(),
+            context.job.as_ref(),
+            context.description.as_deref(),
             &mut integrity_budget
         ));
         let original = listing_capture_integrity(&dir, attempt, false, &mut integrity_budget);
@@ -1418,12 +1453,14 @@ pub(crate) fn attempt_directory(
     job: &JobIdentityId,
     attempt: &str,
 ) -> Result<PathBuf, String> {
-    let root = ws
-        .db_path
+    attempt_directory_at(archive_root(ws)?, job, attempt)
+}
+
+pub(crate) fn archive_root(ws: &Workspace) -> Result<&Path, String> {
+    ws.db_path
         .as_ref()
         .and_then(|p| p.parent())
-        .ok_or("Attempt records require a disk-backed workspace")?;
-    attempt_directory_at(root, job, attempt)
+        .ok_or_else(|| "Attempt records require a disk-backed workspace".to_owned())
 }
 
 pub(crate) fn attempt_directory_at(
@@ -1451,26 +1488,48 @@ pub(crate) fn attempt_directory_at(
 }
 
 /// Summarize selected recorded events; never infer current completion or delivery.
-pub fn review_summary(ws: &Workspace, job: &JobIdentityId, attempt: &str) -> Result<Value, String> {
-    let directory = attempt_directory(ws, job, attempt)?;
+pub fn review_summary(root: &Path, job: &JobIdentityId, attempt: &str) -> Result<Value, String> {
+    let directory = attempt_directory_at(root, job, attempt)?;
     serde_json::to_value(crate::attempt_review::read(&directory)?)
         .map_err(|_| "Cannot display saved review activity".into())
 }
 
-/// Read a bounded set of answer snapshots from the selected job's own attempt.
-/// Older records may not contain the answers directory.
+#[cfg(test)]
 pub fn answer_history(
     ws: &Workspace,
     job: &JobIdentityId,
     attempt: &str,
     after: u32,
 ) -> Result<Value, String> {
-    let dir = attempt_directory(ws, job, attempt)?;
+    answer_history_at(archive_root(ws)?, job, attempt, after, || {
+        ws.candidate_profile()
+            .map_err(|_| "Saved profile cannot be read".into())
+    })
+    .map(|(history, _)| history)
+}
+
+pub(crate) fn answer_profile_revision(profile: Option<&str>) -> Sha256Digest {
+    Sha256Digest::of(&json!(profile).to_string())
+}
+
+/// Older records may lack answers. A candidate revision is used only when a
+/// historical answer needs to be compared with the current career record.
+pub(crate) fn answer_history_at(
+    root: &Path,
+    job: &JobIdentityId,
+    attempt: &str,
+    after: u32,
+    read_profile: impl Fn() -> Result<Option<String>, String>,
+) -> Result<(Value, Option<Sha256Digest>), String> {
+    let dir = attempt_directory_at(root, job, attempt)?;
     let directory = dir.join("answers");
     let meta = match fs::symlink_metadata(&directory) {
         Ok(meta) => meta,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(json!({"available":false,"items":[],"truncated":false,"unreadable":0}))
+            return Ok((
+                json!({"available":false,"items":[],"truncated":false,"unreadable":0}),
+                None,
+            ))
         }
         Err(_) => return Err("Cannot inspect answer records".into()),
     };
@@ -1512,6 +1571,7 @@ pub fn answer_history(
     files.sort_by_key(|(number, _, _)| *number);
     let mut items = Vec::new();
     let mut current_history = None;
+    let mut profile_revision = None;
     let mut bytes_read = 0u64;
     let mut next_after = None;
     let mut last_processed = None;
@@ -1583,16 +1643,15 @@ pub fn answer_history(
                 for field in fields {
                     if field.get("source_career_history").is_some() {
                         let records = current_history.get_or_insert_with(|| {
-                            ws.candidate_profile()
-                                .map_err(|_| "Saved profile cannot be read".to_owned())
-                                .and_then(|raw| {
-                                    let profile: Value = raw
-                                        .map(|raw| serde_json::from_str(&raw))
-                                        .transpose()
-                                        .map_err(|_| "Saved profile is unreadable")?
-                                        .unwrap_or(json!({}));
-                                    crate::history_answer_source::current_records(&profile)
-                                })
+                            read_profile().and_then(|raw| {
+                                profile_revision = Some(answer_profile_revision(raw.as_deref()));
+                                let profile: Value = raw
+                                    .map(|raw| serde_json::from_str(&raw))
+                                    .transpose()
+                                    .map_err(|_| "Saved profile is unreadable")?
+                                    .unwrap_or(json!({}));
+                                crate::history_answer_source::current_records(&profile)
+                            })
                         });
                         let status = crate::history_answer_source::current_status(
                             records,
@@ -1608,9 +1667,10 @@ pub fn answer_history(
         }
         items.push(json!({"file":format!("answers/{name}"),"data":value}));
     }
-    Ok(
+    Ok((
         json!({"available":true,"items":items,"truncated":truncated,"unreadable":unreadable,"next_after":next_after}),
-    )
+        profile_revision,
+    ))
 }
 
 fn screenshot_number(name: &str) -> Option<u32> {
@@ -1641,11 +1701,11 @@ fn readable_screenshot_header(path: &std::path::Path) -> bool {
 }
 
 fn screenshot_directory(
-    ws: &Workspace,
+    root: &Path,
     job: &JobIdentityId,
     attempt: &str,
 ) -> Result<PathBuf, String> {
-    let path = attempt_directory(ws, job, attempt)?.join("screenshots");
+    let path = attempt_directory_at(root, job, attempt)?.join("screenshots");
     let meta = fs::symlink_metadata(&path).map_err(|_| "Screenshot directory is unavailable")?;
     if !meta.is_dir() || meta.file_type().is_symlink() {
         return Err("Invalid screenshot directory".into());
@@ -1867,12 +1927,12 @@ fn screenshot_context(
 
 /// List a bounded page; each image is loaded only when explicitly requested.
 pub fn screenshot_index(
-    ws: &Workspace,
+    root: &Path,
     job: &JobIdentityId,
     attempt: &str,
     after: u32,
 ) -> Result<Value, String> {
-    let directory = screenshot_directory(ws, job, attempt)?;
+    let directory = screenshot_directory(root, job, attempt)?;
     let mut names = Vec::new();
     let (mut truncated, mut unreadable) = (false, 0usize);
     for (index, entry) in fs::read_dir(&directory)
@@ -1916,14 +1976,14 @@ pub fn screenshot_index(
 }
 
 pub fn screenshot_image(
-    ws: &Workspace,
+    root: &Path,
     job: &JobIdentityId,
     attempt: &str,
     name: &str,
 ) -> Result<Value, String> {
     use std::io::Read;
     screenshot_number(name).ok_or("Invalid screenshot name")?;
-    let path = screenshot_directory(ws, job, attempt)?.join(name);
+    let path = screenshot_directory(root, job, attempt)?.join(name);
     let meta = fs::symlink_metadata(&path).map_err(|_| "Screenshot is unavailable")?;
     if !meta.is_file() || meta.file_type().is_symlink() || meta.len() > 6 * 1024 * 1024 {
         return Err("Invalid screenshot file".into());
@@ -1943,7 +2003,7 @@ pub fn screenshot_image(
 
 /// The worker records this before subsequent live-value and freshness checks.
 pub fn saved_visual_result(
-    ws: &Workspace,
+    root: &Path,
     job: &JobIdentityId,
     attempt: &str,
     task_id: &str,
@@ -1952,7 +2012,8 @@ pub fn saved_visual_result(
     if task_id.len() != 32 || !task_id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err("Invalid visual review identity".into());
     }
-    let path = attempt_directory(ws, job, attempt)?.join(format!("visual-result-{task_id}.json"));
+    let path =
+        attempt_directory_at(root, job, attempt)?.join(format!("visual-result-{task_id}.json"));
     let meta = fs::symlink_metadata(&path).map_err(|_| "Saved visual review is unavailable")?;
     if !meta.is_file() || meta.file_type().is_symlink() || meta.len() > 512 * 1024 {
         return Err("Invalid saved visual review".into());
@@ -3480,7 +3541,7 @@ mod tests {
             128,
         )
         .unwrap();
-        let first = screenshot_index(&ws, &job, "screens-fixture", 0).unwrap();
+        let first = screenshot_index(directory.path(), &job, "screens-fixture", 0).unwrap();
         assert_eq!(first["missing_references"], 3);
         assert_eq!(first["contexts"]["0004.png"]["capture_outcome"], "changed");
         assert_eq!(first["contexts"]["0005.png"]["capture_outcome"], "complete");
@@ -3500,8 +3561,8 @@ mod tests {
             .event(json!({"type":"visual_page_changed","task_id":visual_id}))
             .unwrap();
         assert_eq!(
-            screenshot_index(&ws, &job, "screens-fixture", 0).unwrap()["contexts"]["0003.png"]
-                ["visual_followup"]["status"],
+            screenshot_index(directory.path(), &job, "screens-fixture", 0).unwrap()["contexts"]
+                ["0003.png"]["visual_followup"]["status"],
             "page_changed"
         );
         assert_eq!(
@@ -3520,12 +3581,15 @@ mod tests {
             true
         );
         assert_eq!(
-            saved_visual_result(&ws, &job, "screens-fixture", visual_id).unwrap()["status"],
+            saved_visual_result(directory.path(), &job, "screens-fixture", visual_id).unwrap()
+                ["status"],
             "complete"
         );
-        assert!(saved_visual_result(&ws, &job, "screens-fixture", "../invalid").is_err());
+        assert!(
+            saved_visual_result(directory.path(), &job, "screens-fixture", "../invalid").is_err()
+        );
         assert!(saved_visual_result(
-            &ws,
+            directory.path(),
             &JobIdentityId::new("different-job").unwrap(),
             "screens-fixture",
             visual_id
@@ -3544,7 +3608,7 @@ mod tests {
             "page_capture_changed"
         );
         assert!(first["contexts"]["0025.png"].is_null());
-        let second = screenshot_index(&ws, &job, "screens-fixture", 24).unwrap();
+        let second = screenshot_index(directory.path(), &job, "screens-fixture", 24).unwrap();
         assert_eq!(second["items"], json!(["0025.png"]));
         assert!(second["next_after"].is_null());
         assert_eq!(
@@ -3552,7 +3616,8 @@ mod tests {
             "attachment_viewport"
         );
         assert_eq!(second["contexts"]["0025.png"]["field_label"], "Resume");
-        let image = screenshot_image(&ws, &job, "screens-fixture", "0001.png").unwrap();
+        let image =
+            screenshot_image(directory.path(), &job, "screens-fixture", "0001.png").unwrap();
         assert_eq!(
             STANDARD
                 .decode(image["image_base64"].as_str().unwrap())
@@ -3577,24 +3642,27 @@ mod tests {
                 serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
             assert_eq!(body, image);
         }
-        assert!(screenshot_image(&ws, &job, "screens-fixture", "../attempt.json").is_err());
-        assert!(screenshot_image(&ws, &job, "screens-fixture", "9999.png").is_err());
+        assert!(
+            screenshot_image(directory.path(), &job, "screens-fixture", "../attempt.json").is_err()
+        );
+        assert!(screenshot_image(directory.path(), &job, "screens-fixture", "9999.png").is_err());
         assert!(screenshot_image(
-            &ws,
+            directory.path(),
             &JobIdentityId::new("different-job").unwrap(),
             "screens-fixture",
             "0001.png"
         )
         .is_err());
         fs::write(record.dir.join("screenshots/0001.png"), b"not a PNG").unwrap();
-        assert!(screenshot_image(&ws, &job, "screens-fixture", "0001.png").is_err());
+        assert!(screenshot_image(directory.path(), &job, "screens-fixture", "0001.png").is_err());
         let file = fs::OpenOptions::new()
             .write(true)
             .open(record.dir.join("events.jsonl"))
             .unwrap();
         file.set_len(2 * 1024 * 1024 + 1).unwrap();
         assert_eq!(
-            screenshot_index(&ws, &job, "screens-fixture", 0).unwrap()["context_status"],
+            screenshot_index(directory.path(), &job, "screens-fixture", 0).unwrap()
+                ["context_status"],
             "partial"
         );
     }

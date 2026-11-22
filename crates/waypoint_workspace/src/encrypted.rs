@@ -51,6 +51,20 @@ fn create_key(
 }
 
 impl Workspace {
+    pub(super) fn read_archive_encrypted(
+        path: &Path,
+        sealer: Option<Arc<dyn Sealer>>,
+    ) -> Result<Store, WorkspaceError> {
+        let dir = path
+            .parent()
+            .ok_or_else(|| error("database has no parent directory"))?;
+        let sealer = sealer
+            .filter(|backend| backend.kind() == SealerKind::Dpapi)
+            .ok_or_else(|| error("Windows DPAPI is required"))?;
+        let key = read_key(&dir.join("workspace-key.dpapi"), sealer.as_ref())?;
+        Store::open_existing_encrypted_read_only(path, &key, sealer).map_err(error)
+    }
+
     pub(super) fn encrypted_background_store(&self, path: &Path) -> Result<Store, WorkspaceError> {
         let dir = path
             .parent()
@@ -177,6 +191,23 @@ mod tests {
             .any(|w| w == position));
         assert_eq!(ws.jobs().unwrap()[0].title, "fictional-position-private");
         let id = JobIdentityId::new("fictional-migrated-job").unwrap();
+        let archive = Workspace::open_archive_reader(ws.db_path.as_deref().unwrap()).unwrap();
+        assert_eq!(
+            archive.facts().unwrap()[0].text,
+            ws.facts().unwrap()[0].text
+        );
+        assert!(archive
+            .store
+            .set_job_description(&id, Some("forbidden archive write"))
+            .is_err());
+        assert_eq!(
+            ws.job_description(&id).unwrap().as_deref(),
+            Some("fictional-private-position-description")
+        );
+        drop(archive);
+        let missing = dir.join("missing").join("jobs.encrypted.sqlite3");
+        assert!(Workspace::open_archive_reader(&missing).is_err());
+        assert!(!missing.exists());
         ws.store
             .set_job_description(&id, Some("updated fictional description"))
             .unwrap();

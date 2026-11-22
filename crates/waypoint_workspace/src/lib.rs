@@ -494,6 +494,34 @@ impl Workspace {
         })
     }
 
+    /// Attach a read-only process to the exact database selected by a live owner.
+    /// The owner must retain its workspace lock and contain the reader for its lifetime.
+    pub fn open_archive_reader(path: &Path) -> Result<Self, WorkspaceError> {
+        let sealer = waypoint_seal::platform_sealer();
+        let (store, database_encrypted) = match path.file_name().and_then(|name| name.to_str()) {
+            Some("jobs.sqlite3") => (Store::open_existing_read_only(path, sealer)?, false),
+            #[cfg(feature = "sqlcipher")]
+            Some("jobs.encrypted.sqlite3") => (Self::read_archive_encrypted(path, sealer)?, true),
+            _ => {
+                return Err(WorkspaceError::Export(
+                    "Invalid archive database path".into(),
+                ))
+            }
+        };
+        Ok(Self {
+            store,
+            registry: default_registry(),
+            budgets: ResourceBudgets::default(),
+            coverage: CoverageReport::default(),
+            last_outcome: None,
+            db_path: Some(path.to_owned()),
+            sealed_now: 0,
+            database_encrypted,
+            legacy_plaintext: false,
+            _workspace_lock: None,
+        })
+    }
+
     /// How the candidate's own material is protected at rest, in words they can
     /// act on. Never overstated: with no backend it says so.
     pub fn sealing_status(&self) -> String {

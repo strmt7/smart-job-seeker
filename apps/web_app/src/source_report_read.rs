@@ -1,23 +1,22 @@
 //! Verify saved page evidence and archive drafts without holding the workspace owner.
-use super::{capture_child, status, SelectedReport, Status};
+use super::{
+    capture_child::{FileWorker, FILE_EXIT_UNCONFIRMED},
+    status, SelectedReport, Status,
+};
 use crate::attempt_record::SourcePage;
 use crate::http_server::{Request, Response, Server};
 use crate::source_answer::{self, Completion, DraftFile, DraftHistory};
-use processkit::{ProcessGroup, ProcessGroupOptions};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     io::{Read, Write},
     path::{Path, PathBuf},
-    process::Stdio,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
     },
     thread::JoinHandle,
-    time::Duration,
 };
-use tokio::{io::AsyncReadExt, time};
 use waypoint_domain::{JobIdentityId, Sha256Digest};
 use waypoint_workspace::Workspace;
 
@@ -25,13 +24,9 @@ pub(crate) const WORKER_FLAG: &str = "--job-source-report-worker";
 const WORKSPACE_ROOT: &str = "WAYPOINT_SOURCE_REPORT_WORKSPACE";
 const INPUT_BYTES: usize = source_answer::DRAFT_BYTES + 64 * 1024;
 const OUTPUT_BYTES: usize = super::SOURCE_SUMMARY_BYTES + source_answer::DRAFT_HISTORY_BYTES + 4096;
-const WORKER_MEMORY: u64 = 512 * 1024 * 1024;
-// Leave room in the HTTP deadline to verify exit and return an explicit result.
-const READ_TIMEOUT: Duration = Duration::from_secs(5);
 const WAITERS: usize = 3;
 const REPORT_UNAVAILABLE: &str =
     "The saved page report could not be verified. Available files remain in the application record.";
-const EXIT_UNCONFIRMED: &str = "The report reader could not be closed. Reopen Smart Jobseeker.";
 
 struct Outcome {
     result: Result<DiskResult, String>,
@@ -419,7 +414,7 @@ impl Pending {
         reply: Reply,
     ) -> Result<(), String> {
         if self.exit_unconfirmed {
-            return Err(EXIT_UNCONFIRMED.into());
+            return Err(FILE_EXIT_UNCONFIRMED.into());
         }
         let request = serde_json::to_vec(&request).map_err(|_| "Cannot encode report request")?;
         if request.len() > INPUT_BYTES {
@@ -474,12 +469,12 @@ impl Pending {
         }
         let reading = self.reading.take().expect("finished report reader");
         let result = reading.worker.join().unwrap_or_else(|_| Outcome {
-            result: Err(EXIT_UNCONFIRMED.into()),
+            result: Err(FILE_EXIT_UNCONFIRMED.into()),
             exit_verified: false,
         });
         if !result.exit_verified {
             self.exit_unconfirmed = true;
-            eprintln!("{EXIT_UNCONFIRMED}");
+            eprintln!("{FILE_EXIT_UNCONFIRMED}");
         }
         for (id, reply) in reading.waiters {
             self.deliver(ws, server, id, reply.finish(ws, result.result.clone()));
@@ -496,7 +491,7 @@ impl Drop for Pending {
                 .join()
                 .is_ok_and(|outcome| outcome.exit_verified)
             {
-                eprintln!("{EXIT_UNCONFIRMED}");
+                eprintln!("{FILE_EXIT_UNCONFIRMED}");
             }
         }
     }
@@ -523,71 +518,13 @@ fn read(
     stop: &AtomicBool,
     exit_verified: &mut bool,
 ) -> Result<DiskResult, String> {
-    let mut memory =
-        sysinfo::System::new().map_err(|_| "Cannot sample memory for report verification")?;
-    memory.refresh_memory();
-    super::host_reserve(
-        memory.available_memory().saturating_sub(WORKER_MEMORY),
-        memory.total_memory(),
-    )
-    .map_err(|_| "Report verification is paused to preserve host memory. Try again shortly.")?;
-    let exe = std::env::current_exe().map_err(|_| "Cannot locate the report worker")?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|_| "Cannot start the report worker runtime")?;
-    runtime.block_on(async {
-        if stop.load(Ordering::Acquire) {
-            return Err("The report check was stopped".into());
-        }
-        let group = ProcessGroup::with_options(ProcessGroupOptions::default().max_memory(WORKER_MEMORY))
-            .map_err(|_| "Cannot contain the report worker")?;
-        let mut child = capture_child::gated_command(&exe)
-            .arg(WORKER_FLAG)
-            .env(WORKSPACE_ROOT, root)
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|_| "Cannot start the report worker")?;
-        *exit_verified = false;
-        let mut contained = false;
-        let result = async {
-            let pid = child.id().ok_or("The report worker has no process identity")?;
-            group.adopt(&child).map_err(|_| "Cannot assign the report worker to its owned group")?;
-            contained = true;
-            capture_child::verify_member(&group, pid)?;
-            let verify = async {
-                capture_child::send(&mut child, &request)
-                    .await.map_err(|_| "Cannot request report verification")?;
-                let mut output = Vec::new();
-                child.stdout.take().ok_or("The report worker has no result pipe")?
-                    .take(OUTPUT_BYTES as u64 + 1)
-                    .read_to_end(&mut output).await.map_err(|_| REPORT_UNAVAILABLE)?;
-                if output.len() > OUTPUT_BYTES {
-                    return Err("The verified report exceeds its size limit");
-                }
-                if !child.wait().await.map_err(|_| REPORT_UNAVAILABLE)?.success() {
-                    return Err(REPORT_UNAVAILABLE);
-                }
-                Ok(output)
-            };
-            let cancelled = async {
-                while !stop.load(Ordering::Acquire) {
-                    time::sleep(Duration::from_millis(50)).await;
-                }
-            };
-            tokio::select! {
-                output = time::timeout(READ_TIMEOUT, verify) => {
-                    output.map_err(|_| "Report verification timed out. Try again to check the saved report.")?
-                        .map_err(str::to_owned)
-                }
-                _ = cancelled => Err("The report check was stopped".into()),
-            }
-        }.await;
-        capture_child::drain(&group, &mut child, contained)
-            .await.map_err(|_| EXIT_UNCONFIRMED)?;
-        *exit_verified = true;
-        serde_json::from_slice(&result?).map_err(|_| REPORT_UNAVAILABLE.into())
-    })
+    let result = FileWorker {
+        flag: WORKER_FLAG,
+        path_env: WORKSPACE_ROOT,
+        output_bytes: OUTPUT_BYTES,
+    }
+    .read(root, request, stop, exit_verified)?;
+    serde_json::from_slice(&result).map_err(|_| REPORT_UNAVAILABLE.into())
 }
 
 pub(crate) fn worker_main() -> i32 {

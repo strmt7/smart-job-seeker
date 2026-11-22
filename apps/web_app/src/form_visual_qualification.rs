@@ -210,7 +210,9 @@ fn live_form_visual_api_checks_reviewed_values_and_freshness() {
             assert!(observed("Last name", "Kearns"));
             first_task = Some(id.to_owned());
         }
-        let saved = crate::attempt_record::saved_visual_result(&ws, &job_id, attempt, id).unwrap();
+        let saved =
+            crate::attempt_record::saved_visual_result(directory.path(), &job_id, attempt, id)
+                .unwrap();
         assert_eq!(saved["visual_review"]["inference"], *receipt);
         assert_eq!(
             saved["visual_review"]["observations"],

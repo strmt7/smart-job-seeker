@@ -3,8 +3,10 @@ use super::{RunControl, CAPTURE_DRAIN_TIMEOUT};
 use processkit::ProcessGroup;
 use std::{
     io,
-    path::Path,
+    path::{Path, PathBuf},
     process::{ExitStatus, Stdio},
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
 };
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
@@ -14,6 +16,113 @@ use tokio::{
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const PIPE_BYTES: usize = 16 * 1024;
+const FILE_WORKER_MEMORY: u64 = 512 * 1024 * 1024;
+const FILE_TIMEOUT: Duration = Duration::from_secs(5);
+
+pub(super) const FILE_EXIT_UNCONFIRMED: &str =
+    "The saved record reader could not be closed. Reopen Smart Jobseeker.";
+
+pub(super) struct FileWorker {
+    pub flag: &'static str,
+    pub path_env: &'static str,
+    pub output_bytes: usize,
+}
+
+impl FileWorker {
+    pub fn read(
+        self,
+        path: PathBuf,
+        request: Vec<u8>,
+        stop: &AtomicBool,
+        exit_verified: &mut bool,
+    ) -> Result<Vec<u8>, String> {
+        const UNAVAILABLE: &str = "The saved record could not be read.";
+        let mut memory =
+            sysinfo::System::new().map_err(|_| "Cannot check memory for the reader")?;
+        memory.refresh_memory();
+        // An archive reader and a report verifier can be active at the same time.
+        super::host_reserve(
+            memory
+                .available_memory()
+                .saturating_sub(2 * FILE_WORKER_MEMORY),
+            memory.total_memory(),
+        )
+        .map_err(|_| {
+            "Saved record checks are paused to preserve host memory. Try again shortly."
+        })?;
+        let exe = std::env::current_exe().map_err(|_| "Cannot locate the saved record reader")?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| "Cannot start the saved record reader runtime")?;
+        runtime.block_on(async {
+            if stop.load(Ordering::Acquire) {
+                return Err("The saved record check was stopped".into());
+            }
+            let group = ProcessGroup::with_options(
+                processkit::ProcessGroupOptions::default().max_memory(FILE_WORKER_MEMORY),
+            )
+            .map_err(|_| "Cannot contain the saved record reader")?;
+            let mut child = gated_command(&exe)
+                .arg(self.flag)
+                .env(self.path_env, path)
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|_| "Cannot start the saved record reader")?;
+            *exit_verified = false;
+            let mut contained = false;
+            let result = async {
+                let pid = child
+                    .id()
+                    .ok_or("The saved record reader has no process identity")?;
+                group
+                    .adopt(&child)
+                    .map_err(|_| "Cannot assign the saved record reader to its owned group")?;
+                contained = true;
+                verify_member(&group, pid)?;
+                let verify = async {
+                    send(&mut child, &request)
+                        .await
+                        .map_err(|_| "Cannot request a saved record check")?;
+                    let mut output = Vec::new();
+                    child
+                        .stdout
+                        .take()
+                        .ok_or("The saved record reader has no result pipe")?
+                        .take(self.output_bytes as u64 + 1)
+                        .read_to_end(&mut output)
+                        .await
+                        .map_err(|_| UNAVAILABLE)?;
+                    if output.len() > self.output_bytes {
+                        return Err("The saved record response exceeds its size limit");
+                    }
+                    if !child.wait().await.map_err(|_| UNAVAILABLE)?.success() {
+                        return Err(UNAVAILABLE);
+                    }
+                    Ok(output)
+                };
+                let cancelled = async {
+                    while !stop.load(Ordering::Acquire) {
+                        sleep(Duration::from_millis(50)).await;
+                    }
+                };
+                tokio::select! {
+                    output = tokio::time::timeout(FILE_TIMEOUT, verify) => {
+                        output.map_err(|_| "The saved record check timed out. Try again shortly.")?
+                            .map_err(str::to_owned)
+                    }
+                    _ = cancelled => Err("The saved record check was stopped".into()),
+                }
+            }
+            .await;
+            drain(&group, &mut child, contained)
+                .await
+                .map_err(|_| FILE_EXIT_UNCONFIRMED)?;
+            *exit_verified = true;
+            result
+        })
+    }
+}
 
 /// Starts the application worker running so a closed request pipe can end it
 /// even if the parent exits before it assigns the worker to a Job.

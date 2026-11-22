@@ -18,6 +18,9 @@ use waypoint_store::source_runs::{
 use waypoint_workspace::{SourceRunAccess, Workspace, WorkspaceError};
 
 #[cfg(windows)]
+#[path = "archive_read.rs"]
+pub(crate) mod archive_read;
+#[cfg(windows)]
 #[path = "capture_child.rs"]
 mod capture_child;
 #[cfg(windows)]

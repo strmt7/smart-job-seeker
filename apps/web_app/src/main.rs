@@ -6,6 +6,7 @@ pub mod application_email;
 mod ats_check;
 #[cfg(any(windows, test))]
 mod attachment_mapping;
+mod attempt_history;
 mod attempt_record;
 mod attempt_review;
 mod candidate_history;
@@ -2999,6 +3000,24 @@ fn serve_request(
         return Ok(());
     }
     let body: Value = serde_json::from_slice(&body_bytes).map_err(|_| "invalid JSON")?;
+    #[cfg(any(test, not(windows)))]
+    if let Some(route) = attempt_history::Route::select(&path) {
+        let request = attempt_history::ReadRequest::prepare(ws, route, &body)?;
+        let value = match request.execute(ws)? {
+            attempt_history::ReadResult::Listing { listing, revision } => {
+                attempt_history::finish_listing(ws, &request.job, listing, revision)?
+            }
+            attempt_history::ReadResult::Attempt {
+                value,
+                profile_revision,
+            } => {
+                attempt_history::check_answer_profile(ws, profile_revision)?;
+                value
+            }
+        };
+        json_reply(stream, "200 OK", value);
+        return Ok(());
+    }
     match path.as_str() {
         "/api/office-path" => {
             let value = body["path"].as_str().ok_or("Missing LibreOffice path")?;
@@ -5516,38 +5535,6 @@ fn serve_request(
                 json!({"total":total,"pending":pending,"bounded":bounded,"missing_employer":missing_employer,"index_pending":ws.duplicate_index_pending().map_err(|e| e.to_string())?}),
             );
         }
-        "/api/attempts/list" => {
-            let id = JobIdentityId::new(body["id"].as_str().ok_or("missing id")?)
-                .map_err(|e| e.to_string())?;
-            ws.job(&id)
-                .map_err(|e| e.to_string())?
-                .ok_or("Job not found")?;
-            let page = match body.get("page") {
-                None => 0,
-                Some(value) => value
-                    .as_u64()
-                    .and_then(|n| usize::try_from(n).ok())
-                    .ok_or("Invalid application history page")?,
-            };
-            let mut listing = attempt_record::list_page(ws, &id, page)?;
-            let (handoffs, truncated) = ws.email_handoff_history(&id)?;
-            listing["email_handoffs"] = json!(handoffs.into_iter().map(|item| json!({"attempt_id":item.id,"state":item.state,"reconciliation":item.reconciliation,"created_at":item.created_at})).collect::<Vec<_>>());
-            listing["email_handoffs_truncated"] = json!(truncated);
-            json_reply(stream, "200 OK", listing);
-        }
-        "/api/attempts/review-summary" => {
-            let job = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
-                .map_err(|e| e.to_string())?;
-            ws.job(&job)
-                .map_err(|e| e.to_string())?
-                .ok_or("Job not found")?;
-            let attempt = body["attempt_id"].as_str().ok_or("missing attempt id")?;
-            json_reply(
-                stream,
-                "200 OK",
-                attempt_record::review_summary(ws, &job, attempt)?,
-            );
-        }
         #[cfg(any(test, not(windows)))]
         "/api/attempts/source-page-details" => {
             let job = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
@@ -5560,74 +5547,6 @@ fn serve_request(
                 stream,
                 "200 OK",
                 attempt_record::source_page_details(ws, &job, attempt)?,
-            );
-        }
-        "/api/attempts/answers" => {
-            let job = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
-                .map_err(|e| e.to_string())?;
-            ws.job(&job)
-                .map_err(|e| e.to_string())?
-                .ok_or("Job not found")?;
-            let attempt = body["attempt_id"].as_str().ok_or("missing attempt id")?;
-            let after = match body.get("after") {
-                None | Some(Value::Null) => 0,
-                Some(value) => value
-                    .as_u64()
-                    .and_then(|n| u32::try_from(n).ok())
-                    .ok_or("Invalid answer history cursor")?,
-            };
-            json_reply(
-                stream,
-                "200 OK",
-                attempt_record::answer_history(ws, &job, attempt, after)?,
-            );
-        }
-        "/api/attempts/screenshots" => {
-            let job = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
-                .map_err(|e| e.to_string())?;
-            ws.job(&job)
-                .map_err(|e| e.to_string())?
-                .ok_or("Job not found")?;
-            let attempt = body["attempt_id"].as_str().ok_or("missing attempt id")?;
-            let after = match body.get("after") {
-                None | Some(Value::Null) => 0,
-                Some(value) => value
-                    .as_u64()
-                    .and_then(|n| u32::try_from(n).ok())
-                    .ok_or("Invalid screenshot cursor")?,
-            };
-            json_reply(
-                stream,
-                "200 OK",
-                attempt_record::screenshot_index(ws, &job, attempt, after)?,
-            );
-        }
-        "/api/attempts/screenshot" => {
-            let job = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
-                .map_err(|e| e.to_string())?;
-            ws.job(&job)
-                .map_err(|e| e.to_string())?
-                .ok_or("Job not found")?;
-            let attempt = body["attempt_id"].as_str().ok_or("missing attempt id")?;
-            let name = body["name"].as_str().ok_or("missing screenshot name")?;
-            json_reply(
-                stream,
-                "200 OK",
-                attempt_record::screenshot_image(ws, &job, attempt, name)?,
-            );
-        }
-        "/api/attempts/visual-result" => {
-            let job = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
-                .map_err(|e| e.to_string())?;
-            ws.job(&job)
-                .map_err(|e| e.to_string())?
-                .ok_or("Job not found")?;
-            let attempt = body["attempt_id"].as_str().ok_or("missing attempt id")?;
-            let task = body["task_id"].as_str().ok_or("missing visual review id")?;
-            json_reply(
-                stream,
-                "200 OK",
-                attempt_record::saved_visual_result(ws, &job, attempt, task)?,
             );
         }
         "/api/gmail/reconcile-handoff" => {
@@ -9684,6 +9603,10 @@ fn main() {
         if command == job_capture::report_read::WORKER_FLAG {
             std::process::exit(job_capture::report_read::worker_main());
         }
+        #[cfg(windows)]
+        if command == job_capture::archive_read::WORKER_FLAG {
+            std::process::exit(job_capture::archive_read::worker_main());
+        }
     }
     let result = run();
     if let Err(error) = runtime_start::shutdown() {
@@ -9875,6 +9798,8 @@ fn serve_open_workspace(
     };
     #[cfg(windows)]
     let mut report_reads = job_capture::report_read::Pending::default();
+    #[cfg(windows)]
+    let mut archive_reads = job_capture::archive_read::Pending::default();
     let mut index_worker = indexer.map(|indexer| {
         let index_stop = stop.clone();
         std::thread::spawn(move || {
@@ -10010,7 +9935,10 @@ fn serve_open_workspace(
         }
         inventory_reads.retain(|id| transport.is_handling(id));
         #[cfg(windows)]
-        report_reads.poll(&ws, &mut transport);
+        {
+            report_reads.poll(&ws, &mut transport);
+            archive_reads.poll(&ws, &mut transport);
+        }
         if let Some((waiters, result)) = inventory_reads
             .collect()
             .filter(|(waiters, _)| !waiters.is_empty())
@@ -10034,7 +9962,8 @@ fn serve_open_workspace(
         }
         if let Some((id, request)) = transport.next_request() {
             #[cfg(windows)]
-            let handled = report_reads.handle(&ws, &mut transport, id, &request);
+            let handled = report_reads.handle(&ws, &mut transport, id, &request)
+                || archive_reads.handle(&ws, &mut transport, id, &request);
             #[cfg(not(windows))]
             let handled = false;
             if !handled {
@@ -10087,7 +10016,10 @@ fn serve_open_workspace(
     drop(transport);
     drop(inventory_reads);
     #[cfg(windows)]
-    drop(report_reads);
+    {
+        drop(report_reads);
+        drop(archive_reads);
+    }
     if let Err(error) = job_capture::shutdown(&ws) {
         eprintln!("Page-copy shutdown needs review: {error}");
     }
@@ -11001,9 +10933,9 @@ mod tests {
         assert_eq!(result["submission_status"], "not_assessed");
         assert!(!response.contains("fictional private answer"));
         assert_eq!(ws.manual_review_reasons(&id).unwrap(), before);
-        assert!(attempt_record::review_summary(&ws, &id, "../other").is_err());
+        assert!(attempt_record::review_summary(directory.path(), &id, "../other").is_err());
         assert!(attempt_record::review_summary(
-            &ws,
+            directory.path(),
             &JobIdentityId::new("other-job").unwrap(),
             &attempt
         )

@@ -693,6 +693,15 @@ impl Store {
         Self::existing_connection(conn, sealer)
     }
 
+    /// Read the current schema without creating, migrating or writing the database.
+    pub fn open_existing_read_only(
+        path: &std::path::Path,
+        sealer: Option<Arc<dyn Sealer>>,
+    ) -> Result<Self, StoreError> {
+        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        Self::existing_connection(conn, sealer)
+    }
+
     fn existing_connection(
         conn: Connection,
         sealer: Option<Arc<dyn Sealer>>,
