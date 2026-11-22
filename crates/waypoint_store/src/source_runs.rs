@@ -127,8 +127,8 @@ fn read_run(row: &Row<'_>) -> Result<SourceRun, StoreError> {
 }
 
 impl Store {
-    // The workspace owner is synchronous. Leave the result available for the
-    // next owner tick when a different connection briefly owns the write lock.
+    // Keep synchronous admission short. The report worker can retry the same
+    // operation on its own connection when another connection has the lock.
     fn write_source_run(
         &self,
         sql: &str,

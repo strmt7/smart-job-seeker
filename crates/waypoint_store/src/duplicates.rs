@@ -706,8 +706,7 @@ impl Store {
     }
 
     pub fn duplicate_index_is_busy(error: &rusqlite::Error) -> bool {
-        matches!(error, rusqlite::Error::SqliteFailure(code, _) if
-            matches!(code.code, rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked))
+        crate::is_database_busy(error)
     }
 
     /// Index one job or advance one bounded legacy-recheck page.

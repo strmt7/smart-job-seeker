@@ -172,9 +172,11 @@ open; the earlier statements that those mechanisms are absent are superseded.
 
 Saved-form restart recovery covers runs with a bound cleanup reservation in
 schema 53. Historical runs keep their recorded outcomes and files. Recovery
-holds new capture work when its ownership evidence cannot be verified. Launch
-interruption before Windows Job assignment, filesystem calls that stall,
-and sustained storage contention still need qualification. [Saved-form lifecycle](docs/architecture/SAVED_REHEARSAL_CUTOVER_2026-11-21.md)
+holds new capture work when its ownership evidence cannot be verified. Both
+immediate and exclusive SQLite writer locks have been qualified for saved-form
+Stop and active status. Launch interruption before Windows Job assignment,
+stalled filesystem calls and sustained whole-workspace load remain open.
+[Saved-form lifecycle](docs/architecture/SAVED_REHEARSAL_CUTOVER_2026-11-21.md) · [SQLite qualification](docs/g1/SQLITE_SOURCE_RUN_CONTENTION_2026-11-22.md)
 
 Current choice/radio continuation, 2026-11-13: complete prompt sizing repairs a
 reproduced skipped-field batch. Main-page radio images no longer clip the full

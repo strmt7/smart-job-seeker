@@ -15,7 +15,7 @@ pub(crate) use waypoint_store::source_runs::SOURCE_SUMMARY_BYTES;
 use waypoint_store::source_runs::{
     SourceRun, SourceRunKind, SourceRunOutcome, SourceRunReceipt, SourceRunState,
 };
-use waypoint_workspace::{SourceRunAccess, Workspace};
+use waypoint_workspace::{SourceRunAccess, Workspace, WorkspaceError};
 
 #[cfg(windows)]
 #[path = "capture_recovery.rs"]
@@ -24,6 +24,8 @@ mod capture_recovery;
 pub const WORKER_FLAG: &str = "--job-source-worker";
 const CANCELLED: &str = "Page capture was cancelled; partial files were retained";
 const CAPTURE_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
+const REPORT_RETRY_INTERVAL: Duration = Duration::from_millis(150);
+const REPORT_WAIT: &str = "The workspace is busy. The app will keep trying to save the report.";
 #[cfg(windows)]
 const CAPTURE_SETUP_SECONDS: u64 = 1500;
 // A single selected report is decoded in memory. Browser images and response
@@ -136,29 +138,35 @@ struct PreparedCapture {
 
 struct Task {
     id: String,
+    job: JobIdentityId,
+    preview: bool,
     workspace: PathBuf,
     inputs: crate::rehearsal_candidate::InputSelection,
     control: Arc<RunControl>,
-    worker: JoinHandle<PendingCommit>,
+    worker: JoinHandle<Result<(), String>>,
 }
 
 struct RunControl {
     cancel: AtomicBool,
+    stop_publication: AtomicBool,
     progress: Mutex<RunProgress>,
 }
 
 struct RunProgress {
     phase: &'static str,
     invalidated: Option<&'static str>,
+    waiting_for_storage: bool,
 }
 
 impl RunControl {
     fn new() -> Self {
         Self {
             cancel: AtomicBool::new(false),
+            stop_publication: AtomicBool::new(false),
             progress: Mutex::new(RunProgress {
                 phase: "preparing",
                 invalidated: None,
+                waiting_for_storage: false,
             }),
         }
     }
@@ -184,14 +192,6 @@ impl RunControl {
     }
 }
 
-struct PendingCommit {
-    id: String,
-    workspace: PathBuf,
-    request_sha256: Option<Sha256Digest>,
-    outcome: SourceRunOutcome,
-    commit_blocked: bool,
-}
-
 struct Recovery {
     workspace: PathBuf,
     worker: JoinHandle<Result<(), String>>,
@@ -199,18 +199,16 @@ struct Recovery {
 
 enum Work {
     Running(Task),
-    Finalizing(PendingCommit),
     Recovering(Recovery),
-    TeardownUnverified { workspace: PathBuf, error: String },
+    NeedsRecovery { workspace: PathBuf, error: String },
 }
 
 impl Work {
     fn workspace(&self) -> &Path {
         match self {
             Self::Running(task) => &task.workspace,
-            Self::Finalizing(commit) => &commit.workspace,
             Self::Recovering(recovery) => &recovery.workspace,
-            Self::TeardownUnverified { workspace, .. } => workspace,
+            Self::NeedsRecovery { workspace, .. } => workspace,
         }
     }
 }
@@ -376,7 +374,7 @@ pub(crate) fn start(ws: &Workspace, command: &StartCommand) -> Result<String, St
                 "Checking cleanup from the previous page copy. Try again in a moment.".into(),
             );
         }
-        Some(Work::TeardownUnverified { error, .. }) => return Err(error.clone()),
+        Some(Work::NeedsRecovery { error, .. }) => return Err(error.clone()),
         Some(_) => return Err("Another page copy is already running".into()),
         None => {}
     }
@@ -419,22 +417,31 @@ pub(crate) fn start(ws: &Workspace, command: &StartCommand) -> Result<String, St
                 &worker_control,
             )
         });
-    *active = Some(match worker {
-        Ok(worker) => Work::Running(Task {
-            id: id.clone(),
-            workspace,
-            inputs: command.inputs(),
-            control,
-            worker,
-        }),
-        Err(_) => Work::Finalizing(PendingCommit {
-            id: id.clone(),
-            workspace,
-            request_sha256: None,
-            commit_blocked: false,
-            outcome: failed("Cannot start page capture".into(), true),
-        }),
-    });
+    match worker {
+        Ok(worker) => {
+            *active = Some(Work::Running(Task {
+                id: id.clone(),
+                job: command.job.clone(),
+                preview: command.kind() != SourceRunKind::Copy,
+                workspace,
+                inputs: command.inputs(),
+                control,
+                worker,
+            }))
+        }
+        Err(_) => {
+            let outcome = failed("Cannot start page capture".into(), true);
+            if !matches!(
+                ws.finish_source_run(&id, None, &outcome, crate::now()),
+                Ok(true)
+            ) {
+                *active = Some(Work::NeedsRecovery {
+                    workspace,
+                    error: "Could not record the page-copy startup failure. Reopen the app to recover it.".into(),
+                });
+            }
+        }
+    }
     Ok(id)
 }
 
@@ -444,12 +451,12 @@ fn prepare_run_and_publish(
     id: String,
     workspace: PathBuf,
     control: &RunControl,
-) -> PendingCommit {
+) -> Result<(), String> {
+    let ws = access.open().map_err(|e| e.to_string())?;
     let drained = AtomicBool::new(true);
     let mut binding = None;
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         control.check_running()?;
-        let ws = access.open().map_err(|e| e.to_string())?;
         let (mut prepared, request, input) =
             prepare_capture(&ws, &command, &id, workspace.clone(), control)?;
         let result = execute_prepared(
@@ -498,12 +505,45 @@ fn prepare_run_and_publish(
         },
         Err(error) => failed(error, drained),
     };
-    PendingCommit {
-        id,
-        workspace,
-        request_sha256: binding,
-        outcome,
-        commit_blocked: false,
+    save_outcome(&ws, &id, binding.as_ref(), &outcome, control)?;
+    if !drained {
+        return Err(
+            "Page-copy cleanup could not be verified. Reopen the app to check it again.".into(),
+        );
+    }
+    Ok(())
+}
+
+fn save_outcome(
+    ws: &Workspace,
+    id: &str,
+    binding: Option<&Sha256Digest>,
+    outcome: &SourceRunOutcome,
+    control: &RunControl,
+) -> Result<(), String> {
+    loop {
+        if control.stop_publication.load(Ordering::Acquire) {
+            return Err("Report saving was interrupted. Reopen the app to recover the run.".into());
+        }
+        let saved = (|| {
+            if outcome.state == SourceRunState::Cancelled && !ws.stop_source_run(id)? {
+                return Ok(false);
+            }
+            ws.finish_source_run(id, binding, outcome, crate::now())
+        })();
+        match saved {
+            Ok(true) => return Ok(()),
+            Ok(false) => return Err("Page-copy result no longer matches its reservation".into()),
+            Err(WorkspaceError::Store(error)) if waypoint_store::is_database_busy(&error) => {
+                control.progress()?.waiting_for_storage = true;
+                std::thread::sleep(REPORT_RETRY_INTERVAL);
+            }
+            Err(error) => {
+                return Err(format!(
+                "Could not save the page-copy report. Reopen the app to recover the run. {error}"
+            ))
+            }
+        }
     }
 }
 
@@ -886,22 +926,20 @@ fn refresh_prepared_inputs(ws: &Workspace, task: &mut PreparedCapture) {
 }
 
 pub fn pending(ws: &Workspace) -> Result<Value, String> {
+    if let Some(status) = active_status(ws, None)? {
+        return Ok(status);
+    }
     let Some(run) = ws.latest_source_run().map_err(|e| e.to_string())? else {
         return Ok(json!({"active":false}));
     };
-    if run.state.active() {
-        return Ok(
-            json!({"active":true,"task_id":run.task_id,"job_id":run.job_id.as_str(),"preview":run.kind != SourceRunKind::Copy}),
-        );
-    }
-    let mut value = json!({"active":false,"last":terminal_value(ws, &run)});
+    let mut value = json!({"active":false,"last":saved_status(ws, &run)?});
     if run.cleanup_pending {
         let active = TASK.lock().map_err(|_| "Page capture unavailable")?;
         value["cleanup"] = match active
             .as_ref()
             .filter(|work| ws.db_path.as_deref() == Some(work.workspace()))
         {
-            Some(Work::TeardownUnverified { error, .. }) => {
+            Some(Work::NeedsRecovery { error, .. }) => {
                 json!({"status":"unverified","error":error})
             }
             _ => json!({"status":"recovering"}),
@@ -935,7 +973,7 @@ pub(crate) fn recover_on_open(ws: &Workspace) -> Result<(), String> {
         .spawn(move || reconcile_runtime(access, run));
     *active = Some(match worker {
         Ok(worker) => Work::Recovering(Recovery { workspace, worker }),
-        Err(_) => Work::TeardownUnverified {
+        Err(_) => Work::NeedsRecovery {
             workspace,
             error: "Cannot start previous page-copy cleanup".into(),
         },
@@ -975,17 +1013,11 @@ pub fn cancel(ws: &Workspace, id: &str) -> Result<Value, String> {
         _ => return Err("This page copy has finished or is saving its report".into()),
     };
     let progress = task.control.progress()?;
-    if progress.phase == "publishing" {
+    if progress.phase == "publishing" && !task.control.cancel.load(Ordering::Acquire) {
         return Err("This page copy is saving its report".into());
     }
     task.control.cancel.store(true, Ordering::Release);
-    if !ws
-        .stop_source_run(id)
-        .map_err(|_| "The worker received Stop. The workspace could not record it yet.")?
-    {
-        return Err("The page copy has already finished".into());
-    }
-    Ok(json!({"ok":true}))
+    Ok(json!({"ok":true,"stop_state":"requested"}))
 }
 
 pub(crate) fn collect_background(ws: &Workspace) -> Result<(), String> {
@@ -996,72 +1028,27 @@ pub(crate) fn collect_background(ws: &Workspace) -> Result<(), String> {
     {
         return Ok(());
     }
-    if matches!(active.as_ref(), Some(Work::Recovering(recovery)) if recovery.worker.is_finished())
-    {
-        let Some(Work::Recovering(recovery)) = active.take() else {
-            unreachable!()
-        };
-        let result = recovery
-            .worker
-            .join()
-            .unwrap_or_else(|_| Err("Previous page-copy cleanup stopped unexpectedly".into()));
-        if let Err(error) = result {
-            *active = Some(Work::TeardownUnverified {
-                workspace: recovery.workspace,
-                error: bounded_error(&error),
-            });
-            return Err(error);
-        }
+    let finished = match active.as_ref() {
+        Some(Work::Running(task)) => task.worker.is_finished(),
+        Some(Work::Recovering(recovery)) => recovery.worker.is_finished(),
+        _ => false,
+    };
+    if !finished {
+        return Ok(());
     }
-    if matches!(active.as_ref(), Some(Work::Running(task)) if task.worker.is_finished()) {
-        let Some(Work::Running(task)) = active.take() else {
-            unreachable!()
-        };
-        match task.worker.join() {
-            Ok(commit) => *active = Some(Work::Finalizing(commit)),
-            Err(_) => {
-                let error = "Page-copy worker exited without a verified teardown or report";
-                *active = Some(Work::TeardownUnverified {
-                    workspace: task.workspace,
-                    error: error.into(),
-                });
-                return Err(error.into());
-            }
-        }
-    }
-    if let Some(Work::Finalizing(commit)) = active.as_mut() {
-        let stored = (|| {
-            if commit.outcome.state == SourceRunState::Cancelled
-                && !ws.stop_source_run(&commit.id).map_err(|e| e.to_string())?
-            {
-                return Err("Page-copy stop state changed before collection".into());
-            }
-            if !ws
-                .finish_source_run(
-                    &commit.id,
-                    commit.request_sha256.as_ref(),
-                    &commit.outcome,
-                    crate::now(),
-                )
-                .map_err(|e| e.to_string())?
-            {
-                return Err("Page-copy result no longer matches its reservation".into());
-            }
-            Ok::<_, String>(())
-        })();
-        if let Err(error) = stored {
-            commit.commit_blocked = true;
-            return Err(error);
-        }
-        *active = if commit.outcome.runtime_drained {
-            None
-        } else {
-            Some(Work::TeardownUnverified {
-                workspace: commit.workspace.clone(),
-                error: "Page-copy cleanup could not be verified. Reopen the app to check it again."
-                    .into(),
-            })
-        };
+    let (workspace, worker) = match active.take() {
+        Some(Work::Running(task)) => (task.workspace, task.worker),
+        Some(Work::Recovering(recovery)) => (recovery.workspace, recovery.worker),
+        _ => unreachable!(),
+    };
+    if let Err(error) = worker.join().unwrap_or_else(|_| {
+        Err("Page-copy worker stopped unexpectedly. Reopen the app to recover the run.".into())
+    }) {
+        *active = Some(Work::NeedsRecovery {
+            workspace,
+            error: bounded_error(&error),
+        });
+        return Err(error);
     }
     Ok(())
 }
@@ -1074,26 +1061,31 @@ pub(crate) fn shutdown(ws: &Workspace) -> Result<(), String> {
     let timeout = CAPTURE_DRAIN_TIMEOUT * 3;
     let deadline = Instant::now() + timeout;
     loop {
+        let expired = Instant::now() >= deadline;
         {
             let active = TASK.lock().map_err(|_| "Page capture unavailable")?;
             match active
                 .as_ref()
                 .filter(|work| ws.db_path.as_deref() == Some(work.workspace()))
             {
-                Some(Work::Running(task)) => task.control.cancel.store(true, Ordering::Release),
-                Some(Work::TeardownUnverified { error, .. }) => return Err(error.clone()),
-                Some(Work::Finalizing(_) | Work::Recovering(_)) => {}
+                Some(Work::Running(task)) => {
+                    let progress = task.control.progress()?;
+                    if progress.phase != "publishing" {
+                        task.control.cancel.store(true, Ordering::Release);
+                    }
+                    if expired {
+                        task.control.stop_publication.store(true, Ordering::Release);
+                    }
+                }
+                Some(Work::NeedsRecovery { error, .. }) => return Err(error.clone()),
+                Some(Work::Recovering(_)) => {}
                 None => return Ok(()),
             }
         }
-        if Instant::now() >= deadline {
+        if expired {
             return Err("Page-copy shutdown did not reach a verified terminal state".into());
         }
-        if let Err(error) = collect_background(ws) {
-            // The owned job still receives the stop signal even if the store
-            // is busy. Keep the worker and its evidence until a later tick.
-            eprintln!("Page-copy shutdown collection delayed: {error}");
-        }
+        collect_background(ws)?;
         std::thread::sleep(Duration::from_millis(50));
     }
 }
@@ -1126,35 +1118,56 @@ pub fn poll(ws: &Workspace, id: &str) -> Result<Value, String> {
     if !checked_id(id) {
         return Err("Page copy not found".into());
     }
+    if let Some(status) = active_status(ws, Some(id))? {
+        return Ok(status);
+    }
     let run = ws
         .source_run(id)
         .map_err(|e| e.to_string())?
         .ok_or("Page copy not found")?;
+    saved_status(ws, &run)
+}
+
+/// A live worker's status stays available while SQL or report I/O is blocked.
+fn active_status(ws: &Workspace, id: Option<&str>) -> Result<Option<Value>, String> {
+    let active = TASK.lock().map_err(|_| "Page capture unavailable")?;
+    let Some(Work::Running(task)) = active
+        .as_ref()
+        .filter(|work| ws.db_path.as_deref() == Some(work.workspace()))
+    else {
+        return Ok(None);
+    };
+    if id.is_some_and(|id| id != task.id) {
+        return Ok(None);
+    }
+    let progress = task.control.progress()?;
+    Ok(Some(json!({
+        "active":true,"status":"running","task_id":task.id,"job_id":task.job.as_str(),
+        "phase":progress.phase,"preview":task.preview,"cancelling":task.control.cancel.load(Ordering::Acquire),
+        "progress_warning":progress.waiting_for_storage.then_some(REPORT_WAIT)
+    })))
+}
+
+fn saved_status(ws: &Workspace, run: &SourceRun) -> Result<Value, String> {
     if !run.state.active() {
-        return Ok(terminal_value(ws, &run));
+        return Ok(terminal_value(ws, run));
     }
     let active = TASK.lock().map_err(|_| "Page capture unavailable")?;
-    let (phase, cancelling, warning) = match active.as_ref() {
-        Some(Work::Running(task))
-            if task.id == id && ws.db_path.as_ref() == Some(&task.workspace) =>
-        {
-            (
-                task.control.progress()?.phase,
-                task.control.cancel.load(Ordering::Acquire),
-                None,
-            )
-        }
-        Some(Work::Finalizing(commit))
-            if commit.id == id && ws.db_path.as_ref() == Some(&commit.workspace) =>
-        {
-            ("publishing", run.state == SourceRunState::Stopping, commit.commit_blocked.then_some("The workspace could not save the report yet. It will retry while this app stays open."))
-        }
-        _ => ("preparing", false, None),
+    let error = match active
+        .as_ref()
+        .filter(|work| ws.db_path.as_deref() == Some(work.workspace()))
+    {
+        Some(Work::NeedsRecovery { error, .. }) => error,
+        _ => "The saved run must be recovered. Reopen the app.",
     };
-    Ok(
-        json!({"status":"running","task_id":id,"job_id":run.job_id.as_str(),"phase":phase,
-        "preview":run.kind != SourceRunKind::Copy,"cancelling":cancelling || run.state == SourceRunState::Stopping,"progress_warning":warning}),
-    )
+    let mut value = json!({
+        "status":"recovery_required","error":error,"task_id":run.task_id,"attempt_id":run.task_id,
+        "job_id":run.job_id.as_str(),"record_saved":false
+    });
+    if run.kind != SourceRunKind::Copy {
+        value["kind"] = json!("recorded_preview");
+    }
+    Ok(value)
 }
 
 /// The same size, identity and digest checks serve status, history and replay.
@@ -2433,5 +2446,47 @@ mod tests {
         std::fs::write(task.root.join("archive/replay.json"), b"changed").unwrap();
         assert_eq!(poll(&ws, ID).unwrap()["status"], "evidence_unavailable");
         assert!(crate::attempt_record::source_page_report(&ws, &task.job, ID).is_err());
+    }
+
+    #[test]
+    fn stopped_run_saves_on_its_own_connection_after_a_held_writer() {
+        let (_dir, ws, task) = fixture();
+        reserve_fixture(&ws, &task);
+        let access = ws.source_run_access().unwrap();
+        let control = RunControl::new();
+        control.cancel.store(true, Ordering::Release);
+        control.publish().unwrap();
+        std::thread::scope(|scope| {
+            let blocker = rusqlite::Connection::open(ws.db_path.as_ref().unwrap()).unwrap();
+            blocker.execute_batch("BEGIN IMMEDIATE").unwrap();
+            let worker = scope.spawn(|| {
+                let attached = access.open().unwrap();
+                save_outcome(
+                    &attached,
+                    ID,
+                    Some(&task.request_sha256),
+                    &SourceRunOutcome {
+                        state: SourceRunState::Cancelled,
+                        receipt: None,
+                        error: Some(CANCELLED.into()),
+                        runtime_drained: true,
+                    },
+                    &control,
+                )
+            });
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !control.progress().unwrap().waiting_for_storage {
+                assert!(!worker.is_finished() && Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let before = ws.source_run(ID).unwrap().unwrap();
+            assert_eq!(before.state, SourceRunState::Running);
+            assert!(before.cleanup_pending);
+            blocker.execute_batch("ROLLBACK").unwrap();
+            worker.join().unwrap().unwrap();
+        });
+        let terminal = ws.source_run(ID).unwrap().unwrap();
+        assert_eq!(terminal.state, SourceRunState::Cancelled);
+        assert!(!terminal.cleanup_pending);
     }
 }

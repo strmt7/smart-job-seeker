@@ -15,6 +15,11 @@ use waypoint_seal::{SealError, Sealer, SealerKind};
 /// storage engine directly (keeps the persistence choice swappable).
 pub use rusqlite::Error as StoreError;
 
+pub fn is_database_busy(error: &StoreError) -> bool {
+    matches!(error, rusqlite::Error::SqliteFailure(code, _) if
+        matches!(code.code, rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked))
+}
+
 /// Migration steps; each runs inside a foreign-keys-on transaction.
 const MIGRATIONS: &[&str] = &[
     // v1
