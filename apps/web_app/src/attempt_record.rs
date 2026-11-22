@@ -233,6 +233,15 @@ pub fn load_gmail_review(
     if !metadata.is_dir() || metadata.file_type().is_symlink() {
         return Err("Invalid application record".into());
     }
+    let attempt_info = read_attempt_metadata(&dir)?;
+    if attempt_info["job_id"].as_str() != Some(job.as_str())
+        || attempt_info["attempt_id"].as_str() != Some(attempt)
+    {
+        return Err("Saved Gmail review does not match this attempt".into());
+    }
+    if attempt_info["status"] == "email_draft_incomplete" {
+        return Err("Email draft preparation did not complete. Prepare a new draft.".into());
+    }
     let read_bounded = |path: &std::path::Path, limit: u64| -> Result<Vec<u8>, String> {
         let meta = fs::symlink_metadata(path).map_err(|_| "Saved packet file is unavailable")?;
         if !meta.is_file() || meta.file_type().is_symlink() || meta.len() > limit {
@@ -352,42 +361,23 @@ pub fn matching_document_reviews(
     document_sha: &str,
     context_sha: &str,
 ) -> Result<Value, String> {
-    let listing = list(ws, job)?;
-    let root = ws
-        .db_path
-        .as_ref()
-        .and_then(|p| p.parent())
-        .ok_or("Application records require a disk workspace")?;
-    let hash = Sha256Digest::of(job.as_str());
+    let index = collect_attempt_index(ws, job, Some("document-visual-review.json"))?;
     let mut reviews = Vec::new();
-    let mut unreadable = 0usize;
-    let mut limited = false;
-    for item in listing["attempts"]
-        .as_array()
-        .ok_or("Invalid application record listing")?
-    {
-        if item["document_visual_review"] != true {
-            continue;
-        }
-        let Some(attempt) = item["attempt_id"]
-            .as_str()
-            .filter(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-        else {
-            unreadable += 1;
-            continue;
-        };
-        let path = root
-            .join("application-records")
-            .join(format!("{}-{attempt}", &hash.as_str()[..16]))
-            .join("document-visual-review.json");
-        let meta = match fs::symlink_metadata(&path) {
-            Ok(m) if m.is_file() && !m.file_type().is_symlink() && m.len() <= 512 * 1024 => m,
+    let mut unreadable = index.unreadable;
+    let mut limited = index.truncated || index.entries.len() > 50;
+    for (started, attempt, directory) in index.entries.into_iter().take(50) {
+        let path = directory.join("document-visual-review.json");
+        match fs::symlink_metadata(&path) {
+            Ok(meta)
+                if meta.is_file()
+                    && !crate::recorded_preview::linked(&meta)
+                    && meta.len() <= 512 * 1024 => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
             _ => {
                 unreadable += 1;
                 continue;
             }
-        };
-        let _ = meta;
+        }
         let parsed: Value = match fs::read(&path)
             .ok()
             .and_then(|v| serde_json::from_slice(&v).ok())
@@ -405,14 +395,12 @@ pub fn matching_document_reviews(
             limited = true;
             break;
         }
-        match document_visual_review(ws,job,attempt) {
-            Ok(review)=>reviews.push(json!({"attempt_id":attempt,"started_at":item["started_at"],"status":review["status"],"context_current":review["context_sha256"].as_str()==Some(context_sha),"report":review["report"]})),
+        match document_visual_review(ws,job,&attempt) {
+            Ok(review)=>reviews.push(json!({"attempt_id":attempt,"started_at":started,"status":review["status"],"context_current":review["context_sha256"].as_str()==Some(context_sha),"report":review["report"]})),
             Err(_)=>unreadable+=1,
         }
     }
-    Ok(
-        json!({"reviews":reviews,"truncated":limited || listing["truncated"]==true,"unreadable":unreadable + listing["unreadable"].as_u64().unwrap_or(0) as usize}),
-    )
+    Ok(json!({"reviews":reviews,"truncated":limited,"unreadable":unreadable}))
 }
 
 pub struct GeneratedEvidence {
@@ -467,8 +455,8 @@ pub fn matching_generated_evidence(
     document_id: &str,
     pdf: &[u8],
 ) -> Result<GeneratedEvidenceLookup, String> {
-    let listing = list(ws, job)?;
-    matching_generated_evidence_in_listing(ws, job, document_id, pdf, &listing)
+    let index = generated_evidence_index(ws, job)?;
+    matching_generated_evidence_in_index(ws, job, document_id, pdf, &index)
 }
 
 /// Check one explicitly selected attempt without relying on the bounded history listing.
@@ -482,16 +470,40 @@ pub fn matching_generated_evidence_for_attempt(
     if attempt_id.len() != 32 || !attempt_id.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("Invalid export attempt".into());
     }
-    let listing = json!({"attempts":[{"attempt_id":attempt_id}],"truncated":false,"unreadable":0});
-    matching_generated_evidence_in_listing(ws, job, document_id, pdf, &listing)
+    let index = GeneratedEvidenceIndex {
+        attempts: vec![attempt_id.to_owned()],
+        incomplete: false,
+    };
+    matching_generated_evidence_in_index(ws, job, document_id, pdf, &index)
 }
 
-pub fn matching_generated_evidence_in_listing(
+pub(crate) struct GeneratedEvidenceIndex {
+    attempts: Vec<String>,
+    incomplete: bool,
+}
+
+pub(crate) fn generated_evidence_index(
+    ws: &Workspace,
+    job: &JobIdentityId,
+) -> Result<GeneratedEvidenceIndex, String> {
+    let index = collect_attempt_index(ws, job, Some("document-export.json"))?;
+    let incomplete = index.truncated || index.unreadable > 0;
+    Ok(GeneratedEvidenceIndex {
+        attempts: index
+            .entries
+            .into_iter()
+            .map(|(_, attempt, _)| attempt)
+            .collect(),
+        incomplete,
+    })
+}
+
+pub(crate) fn matching_generated_evidence_in_index(
     ws: &Workspace,
     job: &JobIdentityId,
     document_id: &str,
     pdf: &[u8],
-    listing: &Value,
+    index: &GeneratedEvidenceIndex,
 ) -> Result<GeneratedEvidenceLookup, String> {
     let root = ws
         .db_path
@@ -501,8 +513,7 @@ pub fn matching_generated_evidence_in_listing(
     let hash = Sha256Digest::of(job.as_str());
     let pdf_hash = waypoint_domain::sha256_hex(pdf);
     let mut found = None;
-    let mut incomplete =
-        listing["truncated"] == true || listing["unreadable"].as_u64().unwrap_or(0) > 0;
+    let mut incomplete = index.incomplete;
     let read = |path: &std::path::Path, limit: u64| -> Result<Vec<u8>, String> {
         let meta = fs::symlink_metadata(path).map_err(|_| "Evidence file unavailable")?;
         if !meta.is_file() || meta.file_type().is_symlink() || meta.len() > limit {
@@ -523,17 +534,7 @@ pub fn matching_generated_evidence_in_listing(
         }
         Ok(name.to_owned())
     };
-    for item in listing["attempts"]
-        .as_array()
-        .ok_or("Invalid application record listing")?
-    {
-        let Some(attempt) = item["attempt_id"]
-            .as_str()
-            .filter(|id| id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()))
-        else {
-            incomplete = true;
-            continue;
-        };
+    for attempt in &index.attempts {
         let dir = root
             .join("application-records")
             .join(format!("{}-{attempt}", &hash.as_str()[..16]));
@@ -553,7 +554,7 @@ pub fn matching_generated_evidence_in_listing(
             let info: Value = serde_json::from_slice(&read(&dir.join("attempt.json"), 65536)?)
                 .map_err(|_| "Invalid record metadata")?;
             if info["job_id"].as_str() != Some(job.as_str())
-                || info["attempt_id"].as_str() != Some(attempt)
+                || info["attempt_id"].as_str() != Some(attempt.as_str())
             {
                 return Err("Wrong record identity".into());
             }
@@ -643,7 +644,7 @@ pub fn matching_generated_evidence_in_listing(
                 return Err("Export receipt has no retained evidence or template".into());
             }
             Ok(Some(GeneratedEvidence {
-                attempt_id: attempt.to_owned(),
+                attempt_id: attempt.clone(),
                 kind: kind.to_owned(),
                 context_sha256: context.to_owned(),
                 evidence,
@@ -1020,6 +1021,7 @@ fn reviewed_export_document_id(dir: &std::path::Path) -> Option<String> {
 }
 
 /// List a bounded number of locally saved attempts without reading their materials.
+#[cfg(test)]
 pub fn list(ws: &Workspace, id: &JobIdentityId) -> Result<Value, String> {
     list_page(ws, id, 0)
 }
@@ -1280,36 +1282,37 @@ impl HistoryContext {
 }
 
 /// Return one bounded page from the first 2,000 directory entries inspected.
+#[cfg(test)]
 pub fn list_page(ws: &Workspace, id: &JobIdentityId, page: usize) -> Result<Value, String> {
     list_page_with_context(ws, id, page, &HistoryContext::load(ws, id))
 }
 
-pub(crate) fn list_page_with_context(
+#[derive(Default)]
+struct AttemptIndex {
+    entries: Vec<(i64, String, PathBuf)>,
+    unreadable: usize,
+    truncated: bool,
+}
+
+fn collect_attempt_index(
     ws: &Workspace,
     id: &JobIdentityId,
-    page: usize,
-    context: &HistoryContext,
-) -> Result<Value, String> {
-    if page >= 40 {
-        return Err("Application history page exceeds the scan limit".into());
-    }
-    let root = ws
-        .db_path
-        .as_ref()
-        .and_then(|p| p.parent())
-        .ok_or("Attempt records require a disk-backed workspace")?
-        .join("application-records");
-    if !root.exists() {
-        return Ok(
-            json!({"attempts":[],"truncated":false,"unreadable":0,"page":page,"has_more":false,"scan_truncated":false}),
-        );
-    }
+    required_artifact: Option<&str>,
+) -> Result<AttemptIndex, String> {
+    let root = archive_root(ws)?.join("application-records");
+    let entries = match fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(AttemptIndex::default())
+        }
+        Err(error) => return Err(error.to_string()),
+    };
     let hash = Sha256Digest::of(id.as_str());
     let prefix = format!("{}-", &hash.as_str()[..16]);
     let mut indices = Vec::new();
     let mut unreadable = 0;
     let mut truncated = false;
-    for (index, entry) in fs::read_dir(&root).map_err(|e| e.to_string())?.enumerate() {
+    for (index, entry) in entries.enumerate() {
         if index >= 2000 {
             truncated = true;
             break;
@@ -1337,6 +1340,16 @@ pub(crate) fn list_page_with_context(
             continue;
         }
         let dir = entry.path();
+        if let Some(filename) = required_artifact {
+            match fs::symlink_metadata(dir.join(filename)) {
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => {
+                    unreadable += 1;
+                    continue;
+                }
+            }
+        }
         let Ok(value) = read_attempt_metadata(&dir) else {
             unreadable += 1;
             continue;
@@ -1357,12 +1370,32 @@ pub(crate) fn list_page_with_context(
     indices.sort_unstable_by(|(a_time, a_id, _), (b_time, b_id, _)| {
         b_time.cmp(a_time).then_with(|| b_id.cmp(a_id))
     });
-    let scan_truncated = truncated;
+    Ok(AttemptIndex {
+        entries: indices,
+        unreadable,
+        truncated,
+    })
+}
+
+pub(crate) fn list_page_with_context(
+    ws: &Workspace,
+    id: &JobIdentityId,
+    page: usize,
+    context: &HistoryContext,
+) -> Result<Value, String> {
+    if page >= 40 {
+        return Err("Application history page exceeds the scan limit".into());
+    }
+    let AttemptIndex {
+        entries,
+        mut unreadable,
+        truncated: scan_truncated,
+    } = collect_attempt_index(ws, id, None)?;
     let start = page * 50;
-    let has_more = indices.len() > start + 50;
-    truncated |= start > 0 || has_more;
+    let has_more = entries.len() > start + 50;
+    let truncated = scan_truncated || has_more || (start > 0 && !entries.is_empty());
     let mut attempts = Vec::new();
-    for (started, attempt_id, dir) in indices.into_iter().skip(start).take(50) {
+    for (started, attempt_id, dir) in entries.into_iter().skip(start).take(50) {
         let Ok(value) = read_attempt_metadata(&dir) else {
             unreadable += 1;
             continue;
@@ -1378,9 +1411,10 @@ pub(crate) fn list_page_with_context(
             unreadable += 1;
             continue;
         }
-        let gmail_review = fs::symlink_metadata(dir.join("gmail-review.json")).is_ok_and(|meta| {
-            meta.is_file() && !meta.file_type().is_symlink() && meta.len() <= 65536
-        });
+        let gmail_review = status != "email_draft_incomplete"
+            && fs::symlink_metadata(dir.join("gmail-review.json")).is_ok_and(|meta| {
+                meta.is_file() && !meta.file_type().is_symlink() && meta.len() <= 65536
+            });
         let has_record = |name| {
             fs::symlink_metadata(dir.join(name)).is_ok_and(|meta| {
                 meta.is_file() && !meta.file_type().is_symlink() && meta.len() <= 65536
@@ -2223,6 +2257,41 @@ impl AttemptRecord {
         timestamp: i64,
         include_materials: bool,
     ) -> Result<Option<Self>, String> {
+        Self::start_record(
+            ws,
+            id,
+            attempt_id,
+            timestamp,
+            include_materials,
+            "record_incomplete",
+        )
+    }
+
+    pub(crate) fn start_email_draft(
+        ws: &Workspace,
+        id: &JobIdentityId,
+        attempt_id: &str,
+        timestamp: i64,
+    ) -> Result<Self, String> {
+        Self::start_record(
+            ws,
+            id,
+            attempt_id,
+            timestamp,
+            true,
+            "email_draft_incomplete",
+        )?
+        .ok_or_else(|| "Email draft requires a disk-backed workspace".into())
+    }
+
+    fn start_record(
+        ws: &Workspace,
+        id: &JobIdentityId,
+        attempt_id: &str,
+        timestamp: i64,
+        include_materials: bool,
+        initial_status: &str,
+    ) -> Result<Option<Self>, String> {
         if attempt_id.is_empty()
             || attempt_id.len() > 64
             || !attempt_id
@@ -2278,7 +2347,12 @@ impl AttemptRecord {
         fs::create_dir(&dir).map_err(|e| format!("Could not create a new attempt folder: {e}"))?;
         // Establish a discoverable incomplete record before writing the rest of
         // the archive. A later failure must not look like a completed snapshot.
-        let meta = json!({"attempt_id":attempt_id,"job_id":id.as_str(),"employer":job.employer,"title":job.title,"job_url":job.canonical_url,"started_at":timestamp,"status":"record_incomplete","submitted":null,"submitted_by_waypoint":false,"page_capture_available":captured.is_some(),"page_capture_coverage":page_capture_coverage,"followup_capture_available":followup.is_some(),"followup_capture_segment_count":followup.as_ref().map(|(_, segments)| segments.len()),"page_capture_segment_count":captured.as_ref().map(|(_, segments)| segments.len()),"source_only_metadata_available":source_only.is_some(),"page_capture_source_url":capture_source_url,"page_capture_matches_current_url":capture_matches_current_url,"note":"Archive initialization did not complete; files may be missing. External submission is not monitored."});
+        let note = if initial_status == "email_draft_incomplete" {
+            "Email draft preparation has not completed. Some files may be missing."
+        } else {
+            "Archive initialization did not complete; files may be missing. External submission is not monitored."
+        };
+        let meta = json!({"attempt_id":attempt_id,"job_id":id.as_str(),"employer":job.employer,"title":job.title,"job_url":job.canonical_url,"started_at":timestamp,"status":initial_status,"submitted":null,"submitted_by_waypoint":false,"page_capture_available":captured.is_some(),"page_capture_coverage":page_capture_coverage,"followup_capture_available":followup.is_some(),"followup_capture_segment_count":followup.as_ref().map(|(_, segments)| segments.len()),"page_capture_segment_count":captured.as_ref().map(|(_, segments)| segments.len()),"source_only_metadata_available":source_only.is_some(),"page_capture_source_url":capture_source_url,"page_capture_matches_current_url":capture_matches_current_url,"note":note});
         let mut initial = tempfile::NamedTempFile::new_in(&dir).map_err(|e| e.to_string())?;
         serde_json::to_writer_pretty(&mut initial, &meta).map_err(|e| e.to_string())?;
         initial.flush().map_err(|e| e.to_string())?;
@@ -2416,7 +2490,9 @@ impl AttemptRecord {
             }
         }
         let mut record = Self { dir, sequence: 0 };
-        record.status("preparation_in_progress", timestamp)?;
+        if initial_status != "email_draft_incomplete" {
+            record.status("preparation_in_progress", timestamp)?;
+        }
         Ok(Some(record))
     }
     pub fn event(&mut self, value: Value) -> Result<(), String> {
@@ -2529,7 +2605,10 @@ impl AttemptRecord {
     ) -> Result<(), String> {
         if !matches!(
             status,
-            "preparation_in_progress" | "manual_review" | "review_session_closed"
+            "preparation_in_progress"
+                | "manual_review"
+                | "review_session_closed"
+                | "email_draft_saved"
         ) {
             return Err("Invalid attempt status".into());
         }
@@ -2539,11 +2618,15 @@ impl AttemptRecord {
             return Err("Attempt metadata exceeds limit".into());
         }
         let mut meta: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+        let saving_email = meta["status"] == "email_draft_incomplete";
         if meta["status"] != "manual_review" || status == "manual_review" {
             meta["status"] = json!(status);
         }
         if meta["status"] == "preparation_in_progress" {
             meta["note"] = json!("External submission is not monitored; this record does not prove whether an application was submitted.");
+        }
+        if saving_email {
+            meta["note"] = json!("Email draft saved locally for review.");
         }
         if material_manifest_incomplete {
             meta["material_manifest_incomplete"] = json!(true);
@@ -2599,14 +2682,23 @@ impl AttemptRecord {
         self.event(json!({"type":"source_application_route","time":timestamp,"source":source,"url":route,"note":"Source-reported starting route; this does not establish a usable form or submission."}))
     }
     pub fn email_draft(&mut self, bytes: &[u8]) -> Result<(), String> {
-        fs::write(self.dir.join("email-draft.eml"), bytes).map_err(|e| e.to_string())
+        self.save_packet_file("email-draft.eml", bytes)
     }
     pub fn gmail_review(&mut self, review: &GmailReview) -> Result<(), String> {
         let bytes = serde_json::to_vec_pretty(review).map_err(|e| e.to_string())?;
         if bytes.len() > 65536 {
             return Err("Gmail review exceeds size limit".into());
         }
-        fs::write(self.dir.join("gmail-review.json"), bytes).map_err(|e| e.to_string())
+        self.save_packet_file("gmail-review.json", &bytes)
+    }
+
+    fn save_packet_file(&self, name: &str, bytes: &[u8]) -> Result<(), String> {
+        let mut file = tempfile::NamedTempFile::new_in(&self.dir).map_err(|e| e.to_string())?;
+        file.write_all(bytes).map_err(|e| e.to_string())?;
+        file.as_file().sync_all().map_err(|e| e.to_string())?;
+        file.persist_noclobber(self.dir.join(name))
+            .map_err(|e| e.to_string())?;
+        Ok(())
     }
     pub fn document_export_receipt(&mut self, receipt: &Value) -> Result<(), String> {
         let bytes = serde_json::to_vec_pretty(receipt).map_err(|e| e.to_string())?;

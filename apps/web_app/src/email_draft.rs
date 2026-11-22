@@ -80,15 +80,8 @@ fn extended_filename_parameters(name: &str) -> String {
         .join(";\r\n ")
 }
 
-pub fn build(
-    recipient: &str,
-    subject: &str,
-    body: &str,
-    attachments: &[(String, Vec<u8>)],
-    boundary: &str,
-) -> Result<Vec<u8>, String> {
-    let email = recipient.trim();
-    if !crate::smtp_handoff::address_valid(email) {
+pub(crate) fn validate_message(recipient: &str, subject: &str, body: &str) -> Result<(), String> {
+    if !crate::smtp_handoff::address_valid(recipient) {
         return Err(
             "Enter one supported ASCII recipient address (for example, name@example.com)".into(),
         );
@@ -101,6 +94,18 @@ pub fn build(
     {
         return Err("Enter a subject and message within the size limits".into());
     }
+    Ok(())
+}
+
+pub fn build(
+    recipient: &str,
+    subject: &str,
+    body: &str,
+    attachments: &[(String, Vec<u8>)],
+    boundary: &str,
+) -> Result<Vec<u8>, String> {
+    let email = recipient.trim();
+    validate_message(email, subject, body)?;
     if attachments.len() > 5
         || attachments
             .iter()

@@ -40,6 +40,7 @@ mod draft_task;
 mod duplicate_compare;
 mod duplicate_search;
 mod email_draft;
+mod email_prepare;
 pub mod email_worker;
 mod experience_inference;
 mod extract_task;
@@ -4691,221 +4692,16 @@ fn serve_request(
                 .ok_or("document not found")?;
             document_reply(stream, &bytes);
         }
+        #[cfg(any(test, not(windows)))]
         "/api/email-draft" | "/api/gmail/prepare-application" => {
-            let id = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
-                .map_err(|e| e.to_string())?;
-            if ws.has_duplicate_hold(&id).map_err(|e| e.to_string())? {
-                return Err(
-                    "Review possible duplicate jobs before preparing an email application".into(),
-                );
-            }
-            let job = ws
-                .job(&id)
-                .map_err(|e| e.to_string())?
-                .ok_or("Job not found")?;
-            if !matches!(
-                job.state,
-                ApplicationState::Shortlisted | ApplicationState::Prepared
-            ) {
-                return Err("Shortlist the job before creating an email draft".into());
-            }
-            let selected = body["documents"].as_array().ok_or("missing documents")?;
-            if selected.len() > 5 {
-                return Err("Choose at most five PDF files".into());
-            }
-            let documents = ws.documents().map_err(|e| e.to_string())?;
-            let mut attachments = Vec::new();
-            let mut total = 0usize;
-            for value in selected {
-                let doc_id = value.as_str().ok_or("invalid document id")?;
-                if attachments
-                    .iter()
-                    .any(|(id, _, _): &(String, String, Vec<u8>)| id == doc_id)
-                {
-                    return Err("Duplicate attachment".into());
-                }
-                let doc = documents
-                    .iter()
-                    .find(|doc| doc.id == doc_id)
-                    .ok_or("document not found")?;
-                total = total.checked_add(doc.size).ok_or("Attachments too large")?;
-                if total > 10 * 1024 * 1024 {
-                    return Err("Attachments exceed 10 MiB".into());
-                }
-                let bytes = ws
-                    .document_content(doc_id)
-                    .map_err(|e| e.to_string())?
-                    .ok_or("document not found")?;
-                attachments.push((doc_id.to_owned(), doc.name.clone(), bytes));
-            }
-            let visual_inputs = match body.get("visual_reviews") {
-                None | Some(Value::Null) => &[][..],
-                Some(Value::Array(items)) if items.len() <= 5 => items.as_slice(),
-                _ => return Err("Invalid visual review selections".into()),
-            };
-            let mut linked = std::collections::HashMap::new();
-            for item in visual_inputs {
-                let doc_id = item["document_id"]
-                    .as_str()
-                    .ok_or("Missing reviewed document")?;
-                let attempt = item["attempt_id"].as_str().ok_or("Missing visual review")?;
-                if item["reviewed"].as_bool() != Some(true) {
-                    return Err("Review visual findings before linking them".into());
-                }
-                let (_, _, bytes) = attachments
-                    .iter()
-                    .find(|(id, _, _)| id == doc_id)
-                    .ok_or("Visual review refers to an unselected attachment")?;
-                if linked.contains_key(doc_id) {
-                    return Err("Duplicate visual review selection".into());
-                }
-                linked.insert(
-                    doc_id.to_owned(),
-                    (
-                        attempt.to_owned(),
-                        verified_visual_review(ws, &id, attempt, bytes)?,
-                    ),
-                );
-            }
-            let recipient = body["recipient"].as_str().ok_or("missing recipient")?;
-            let subject = body["subject"].as_str().ok_or("missing subject")?;
-            let text = body["message"].as_str().ok_or("missing message")?;
-            let pairs: Vec<_> = attachments
-                .iter()
-                .map(|(_, name, bytes)| (name.clone(), bytes.clone()))
-                .collect();
-            let attempt_id = random_id()?;
-            let gmail_sender = if path == "/api/gmail/prepare-application" {
-                Some(application_email::connected_sender(ws)?)
-            } else {
-                None
-            };
-            let draft = if let Some(sender) = gmail_sender.as_deref() {
-                application_email::PreparedApplicationEmail::prepare(
-                    sender,
-                    recipient,
-                    subject,
-                    text,
-                    &pairs,
-                    &attempt_id,
-                )?
-                .mime()
-                .to_vec()
-            } else {
-                email_draft::build(recipient, subject, text, &pairs, &attempt_id)?
-            };
-            // Reuse one bounded listing for all selected files; do not rescan
-            // the workspace separately for each attachment.
-            let evidence_listing = (!attachments.is_empty()).then(|| attempt_record::list(ws, &id));
-            let mut record = attempt_record::AttemptRecord::start(ws, &id, &attempt_id, now())?
-                .ok_or("Email draft requires a disk-backed workspace")?;
-            let mut saved_materials = Vec::new();
-            let mut missing_visual = false;
-            let (mut evidence_incomplete, mut evidence_historical, mut evidence_linked) =
-                (false, false, false);
-            for (doc_id, name, bytes) in &attachments {
-                let visual_review_file = if let Some((attempt, review)) = linked.get(doc_id) {
-                    let file = record.document_visual_evidence(attempt, review)?;
-                    record.event(json!({"type":"document_visual_review_linked","time":now(),"source_attempt":attempt,"file":file,"document":name,"note":"Advisory review, not proof of correctness."}))?;
-                    Some(file)
-                } else {
-                    missing_visual = true;
-                    None
-                };
-                let lookup = match evidence_listing.as_ref() {
-                    Some(Ok(listing)) => attempt_record::matching_generated_evidence_in_listing(
-                        ws, &id, doc_id, bytes, listing,
-                    )
-                    .unwrap_or(attempt_record::GeneratedEvidenceLookup {
-                        found: None,
-                        incomplete: true,
-                    }),
-                    _ => attempt_record::GeneratedEvidenceLookup {
-                        found: None,
-                        incomplete: true,
-                    },
-                };
-                evidence_incomplete |= lookup.incomplete;
-                if let Some(evidence) = lookup.found {
-                    let current = draft_context_digest(ws, &id, &evidence.kind)
-                        .ok()
-                        .as_deref()
-                        == Some(evidence.context_sha256.as_str());
-                    evidence_historical |= !current;
-                    record_generated_evidence(
-                        &mut record,
-                        &evidence,
-                        GeneratedEvidenceLink {
-                            document_id: doc_id,
-                            document_name: name,
-                            selector: None,
-                            pdf: bytes,
-                            context_current: current,
-                            lookup_incomplete: lookup.incomplete,
-                        },
-                    )?;
-                    evidence_linked = true;
-                }
-                let stored_name = record.material(name, bytes)?;
-                saved_materials.push(attempt_record::GmailReviewAttachment {
-                    name: name.clone(),
-                    stored_name,
-                    visual_review_file,
-                });
-            }
-            if linked
-                .values()
-                .any(|(_, review)| document_visual::needs_followup(review))
-            {
-                record.status("manual_review", now())?;
-                ws.mark_manual_review(
-                    &id,
-                    "Email attachment visual review has findings or incomplete checks",
-                    now(),
-                )
-                .map_err(|e| e.to_string())?;
-                record.event(json!({"type":"document_visual_followup_needed","time":now(),"note":"A linked review contains findings or unavailable checks; inspect the PDF."}))?;
-            }
-            if missing_visual {
-                record.status("manual_review", now())?;
-                ws.mark_manual_review(&id, "Email attachment needs visual review", now())
-                    .map_err(|e| e.to_string())?;
-                record.event(json!({"type":"document_visual_review_missing","time":now(),"note":"At least one email attachment has no linked visual review."}))?;
-            }
-            if evidence_incomplete || evidence_historical {
-                record.status("manual_review", now())?;
-                let reason = if evidence_incomplete {
-                    "Email attachment draft evidence lookup was incomplete"
-                } else {
-                    "Email attachment draft evidence is from an older context"
-                };
-                ws.mark_manual_review(&id, reason, now())
-                    .map_err(|e| e.to_string())?;
-                record.event(json!({"type":"document_draft_evidence_review_needed","time":now(),"lookup_incomplete":evidence_incomplete,"historical":evidence_historical,"note":"Review document provenance and current qualifications manually."}))?;
-            }
-            record.email_draft(&draft)?;
-            if let Some(sender) = gmail_sender.as_ref() {
-                record.gmail_review(&attempt_record::GmailReview {
-                    job_id: id.as_str().to_owned(),
-                    attempt_id: attempt_id.clone(),
-                    sender: sender.clone(),
-                    recipient: recipient.trim().to_owned(),
-                    subject: subject.to_owned(),
-                    message: text.to_owned(),
-                    attachments: saved_materials,
-                    mime_sha256: waypoint_domain::sha256_hex(&draft),
-                })?;
-            }
-            record.event(json!({"type":"email_draft_created", "time":now(), "sender":gmail_sender, "recipient":recipient, "subject":subject, "attachments":attachments.len(), "mime_sha256":waypoint_domain::sha256_hex(&draft), "sent":false}))?;
-            let evidence_status = match (evidence_incomplete, evidence_historical, evidence_linked)
-            {
-                (true, true, _) => "incomplete-historical",
-                (true, false, _) => "incomplete",
-                (false, true, _) => "historical",
-                (false, false, true) => "linked",
-                (false, false, false) => "none",
-            };
-            email_document_reply(stream, &draft, evidence_status);
+            let preparation = email_prepare::Preparation::admit(
+                ws,
+                &body,
+                path == "/api/gmail/prepare-application",
+            )?;
+            let draft = preparation.save(ws)?;
+            preparation.acknowledge(ws, &draft.receipt)?;
+            email_document_reply(stream, &draft.mime, draft.receipt.evidence_status());
         }
         "/api/gmail/review-application" => {
             let id = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
@@ -9607,6 +9403,10 @@ fn main() {
         if command == job_capture::archive_read::WORKER_FLAG {
             std::process::exit(job_capture::archive_read::worker_main());
         }
+        #[cfg(windows)]
+        if command == job_capture::email_prepare_worker::WORKER_FLAG {
+            std::process::exit(job_capture::email_prepare_worker::worker_main());
+        }
     }
     let result = run();
     if let Err(error) = runtime_start::shutdown() {
@@ -9800,6 +9600,8 @@ fn serve_open_workspace(
     let mut report_reads = job_capture::report_read::Pending::default();
     #[cfg(windows)]
     let mut archive_reads = job_capture::archive_read::Pending::default();
+    #[cfg(windows)]
+    let mut email_preparations = job_capture::email_prepare_worker::Pending::default();
     let mut index_worker = indexer.map(|indexer| {
         let index_stop = stop.clone();
         std::thread::spawn(move || {
@@ -9938,6 +9740,7 @@ fn serve_open_workspace(
         {
             report_reads.poll(&ws, &mut transport);
             archive_reads.poll(&ws, &mut transport);
+            email_preparations.poll(&ws, &mut transport);
         }
         if let Some((waiters, result)) = inventory_reads
             .collect()
@@ -9963,7 +9766,8 @@ fn serve_open_workspace(
         if let Some((id, request)) = transport.next_request() {
             #[cfg(windows)]
             let handled = report_reads.handle(&ws, &mut transport, id, &request)
-                || archive_reads.handle(&ws, &mut transport, id, &request);
+                || archive_reads.handle(&ws, &mut transport, id, &request)
+                || email_preparations.handle(&ws, &mut transport, id, &request);
             #[cfg(not(windows))]
             let handled = false;
             if !handled {
@@ -10019,6 +9823,7 @@ fn serve_open_workspace(
     {
         drop(report_reads);
         drop(archive_reads);
+        drop(email_preparations);
     }
     if let Err(error) = job_capture::shutdown(&ws) {
         eprintln!("Page-copy shutdown needs review: {error}");

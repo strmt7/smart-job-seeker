@@ -27,6 +27,9 @@ mod capture_child;
 #[path = "capture_recovery.rs"]
 mod capture_recovery;
 #[cfg(windows)]
+#[path = "email_prepare_worker.rs"]
+pub(crate) mod email_prepare_worker;
+#[cfg(windows)]
 #[path = "source_report_read.rs"]
 pub(crate) mod report_read;
 

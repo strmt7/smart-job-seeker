@@ -1,6 +1,6 @@
 //! Verify saved page evidence and archive drafts without holding the workspace owner.
 use super::{
-    capture_child::{FileWorker, FILE_EXIT_UNCONFIRMED},
+    capture_child::{FileWorker, FILE_EXIT_UNCONFIRMED, FILE_TIMEOUT},
     status, SelectedReport, Status,
 };
 use crate::attempt_record::SourcePage;
@@ -522,6 +522,7 @@ fn read(
         flag: WORKER_FLAG,
         path_env: WORKSPACE_ROOT,
         output_bytes: OUTPUT_BYTES,
+        timeout: FILE_TIMEOUT,
     }
     .read(root, request, stop, exit_verified)?;
     serde_json::from_slice(&result).map_err(|_| REPORT_UNAVAILABLE.into())

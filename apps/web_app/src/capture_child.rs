@@ -17,7 +17,7 @@ use tokio::{
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const PIPE_BYTES: usize = 16 * 1024;
 const FILE_WORKER_MEMORY: u64 = 512 * 1024 * 1024;
-const FILE_TIMEOUT: Duration = Duration::from_secs(5);
+pub(super) const FILE_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub(super) const FILE_EXIT_UNCONFIRMED: &str =
     "The saved record reader could not be closed. Reopen Smart Jobseeker.";
@@ -26,6 +26,7 @@ pub(super) struct FileWorker {
     pub flag: &'static str,
     pub path_env: &'static str,
     pub output_bytes: usize,
+    pub timeout: Duration,
 }
 
 impl FileWorker {
@@ -40,11 +41,11 @@ impl FileWorker {
         let mut memory =
             sysinfo::System::new().map_err(|_| "Cannot check memory for the reader")?;
         memory.refresh_memory();
-        // An archive reader and a report verifier can be active at the same time.
+        // Archive reads, report verification and draft preparation can overlap.
         super::host_reserve(
             memory
                 .available_memory()
-                .saturating_sub(2 * FILE_WORKER_MEMORY),
+                .saturating_sub(3 * FILE_WORKER_MEMORY),
             memory.total_memory(),
         )
         .map_err(|_| {
@@ -107,7 +108,7 @@ impl FileWorker {
                     }
                 };
                 tokio::select! {
-                    output = tokio::time::timeout(FILE_TIMEOUT, verify) => {
+                    output = tokio::time::timeout(self.timeout, verify) => {
                         output.map_err(|_| "The saved record check timed out. Try again shortly.")?
                             .map_err(str::to_owned)
                     }

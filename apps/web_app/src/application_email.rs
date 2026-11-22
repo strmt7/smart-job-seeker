@@ -125,6 +125,10 @@ impl PreparedApplicationEmail {
     pub fn mime(&self) -> &[u8] {
         &self.mime
     }
+
+    pub(crate) fn into_mime(self) -> Vec<u8> {
+        self.mime
+    }
     pub fn approve(
         &self,
         ws: &mut Workspace,

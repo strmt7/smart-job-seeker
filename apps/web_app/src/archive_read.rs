@@ -1,5 +1,5 @@
 //! Bound archive I/O without making held files delay workspace controls.
-use super::capture_child::{FileWorker, FILE_EXIT_UNCONFIRMED};
+use super::capture_child::{FileWorker, FILE_EXIT_UNCONFIRMED, FILE_TIMEOUT};
 use crate::attempt_history::{self, ReadRequest, ReadResult, Route};
 use crate::http_server::{Request, Response, Server};
 use serde_json::{json, Value};
@@ -182,6 +182,7 @@ fn launch(ws: &Workspace, connection: usize, request: ReadRequest) -> Result<Rea
                 flag: WORKER_FLAG,
                 path_env: DATABASE,
                 output_bytes: OUTPUT_BYTES,
+                timeout: FILE_TIMEOUT,
             }
             .read(path, bytes, &stop, &mut exit_verified)
             .and_then(|bytes| decode(&bytes));
