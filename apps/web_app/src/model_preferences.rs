@@ -13,6 +13,38 @@ pub(crate) struct Choice {
     pub directory: Option<PathBuf>,
 }
 
+pub(crate) enum DocumentModel {
+    Native(Option<Choice>),
+    #[cfg(test)]
+    LegacyFixture(String),
+}
+
+impl DocumentModel {
+    pub(crate) fn name(&self) -> &str {
+        match self {
+            Self::Native(choice) => choice.as_ref().map_or(
+                waypoint_inference::generation_profile::DEFAULT_MODEL,
+                |choice| choice.name.as_str(),
+            ),
+            #[cfg(test)]
+            Self::LegacyFixture(name) => name,
+        }
+    }
+}
+
+pub(crate) fn for_documents(ws: &Workspace) -> Result<DocumentModel, String> {
+    // The old document journey runner supplies a separately owned Ollama
+    // runtime. Keep the same controlled baseline for paired qualification.
+    #[cfg(test)]
+    if std::env::var("WAYPOINT_DOCUMENT_UI_CONTAINED").as_deref() == Ok("1") {
+        return crate::resident_model()?
+            .map(DocumentModel::LegacyFixture)
+            .ok_or_else(|| "No eligible legacy fixture model is available".into());
+    }
+    let (_, choice) = read(ws)?;
+    Ok(DocumentModel::Native(choice))
+}
+
 impl Choice {
     pub(crate) fn validate(&self) -> Result<(), String> {
         let safe_parts = self.name.rsplit_once(':').is_some_and(|(name, tag)| {

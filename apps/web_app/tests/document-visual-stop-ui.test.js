@@ -18,7 +18,7 @@ vm.runInContext(helper, context);
   assert.equal(calls[0][0], '/api/documents/visual-review-cancel');
   assert.equal(calls[0][1].task_id, 'task');
   assert.equal(control.stop.disabled, true);
-  assert.match(control.notice.textContent, /current render or model call/);
+  assert.equal(control.notice.textContent, 'Stopping visual review…');
   response = new Error('offline');
   control = context.visualReviewStopControl({ id: 'doc' });
   await control.stop.click();

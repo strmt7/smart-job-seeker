@@ -33,6 +33,7 @@ const RAM_RESERVE_BYTES: u64 = 6 * GIB;
 const JOB_LIMIT_BYTES: u64 = 20 * GIB;
 const CONTEXT_TOKENS: u32 = 65_536;
 const COMPLETION_BUDGET_TOKENS: u32 = 4096;
+const DOCUMENT_COMPLETION_BUDGET_TOKENS: u32 = 8192;
 const ALIAS: &str = "smart-jobseeker-qwen-native";
 
 #[derive(Deserialize)]
@@ -356,6 +357,7 @@ fn with_server<T>(
     python: &Path,
     profile: &Path,
     check: &RequestGuard,
+    completion_budget: u32,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
 ) -> Result<(T, String), String> {
     let script = profile.join("listener-inspection.py");
@@ -501,7 +503,7 @@ fn with_server<T>(
             key,
             ALIAS.into(),
             CONTEXT_TOKENS,
-            COMPLETION_BUDGET_TOKENS,
+            completion_budget,
             guard,
         )
         .map_err(|e| e.to_string())?;
@@ -571,6 +573,29 @@ pub(crate) fn run_guarded<T>(
     task_check: RequestGuard,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
 ) -> Result<(T, Value), String> {
+    run_with_budget(choice, task_check, COMPLETION_BUDGET_TOKENS, operation)
+}
+
+/// Document layout and transcription share the larger completion limit.
+pub(crate) fn run_document<T>(
+    choice: Option<Choice>,
+    task_check: RequestGuard,
+    operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
+) -> Result<(T, Value), String> {
+    run_with_budget(
+        choice,
+        task_check,
+        DOCUMENT_COMPLETION_BUDGET_TOKENS,
+        operation,
+    )
+}
+
+fn run_with_budget<T>(
+    choice: Option<Choice>,
+    task_check: RequestGuard,
+    completion_budget: u32,
+    operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
+) -> Result<(T, Value), String> {
     let check: RequestGuard = Arc::new(move || {
         crate::runtime_start::check_shutting_down()?;
         task_check()
@@ -593,12 +618,20 @@ pub(crate) fn run_guarded<T>(
         .prefix("smart-jobseeker-llama-cpp-")
         .tempdir()
         .map_err(|_| "Cannot create the native runtime profile")?;
-    let result = with_server(&bundle, &model, &python, profile.path(), &check, |client| {
-        let configured_effort = client.reasoning_effort();
-        check()?;
-        let effort = configured_effort.map_err(|e| e.to_string())?.to_owned();
-        Ok((operation(client)?, effort))
-    });
+    let result = with_server(
+        &bundle,
+        &model,
+        &python,
+        profile.path(),
+        &check,
+        completion_budget,
+        |client| {
+            let configured_effort = client.reasoning_effort();
+            check()?;
+            let effort = configured_effort.map_err(|e| e.to_string())?.to_owned();
+            Ok((operation(client)?, effort))
+        },
+    );
     let cleanup = profile
         .close()
         .map_err(|_| "The runtime's temporary folder could not be removed");
@@ -610,7 +643,7 @@ pub(crate) fn run_guarded<T>(
     };
     let mut receipt = json!({"engine":"llama.cpp","version":bundle.version,"commit":bundle.commit,"device":device,
         "model":DEFAULT_MODEL,"weights_sha256":model.catalogue.weights.sha256,"projector_sha256":model.catalogue.projector.sha256,
-        "context_tokens":CONTEXT_TOKENS,"completion_budget_tokens":COMPLETION_BUDGET_TOKENS,"reasoning_effort":effort});
+        "context_tokens":CONTEXT_TOKENS,"completion_budget_tokens":completion_budget,"reasoning_effort":effort});
     receipt["profile_sha256"] = json!(waypoint_domain::sha256_hex(receipt.to_string().as_bytes()));
     receipt["model_source"] = json!(if model.managed {
         "managed_gguf"

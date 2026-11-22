@@ -2,9 +2,12 @@
 #[cfg(all(test, windows))]
 #[path = "draft_history_qualification.rs"]
 mod history_qualification;
+use crate::model_preferences::{Choice, DocumentModel};
 use serde_json::{json, Value};
 use std::sync::Mutex;
-use waypoint_inference::{Inference, OllamaInference};
+use waypoint_inference::Inference;
+#[cfg(test)]
+use waypoint_inference::OllamaInference;
 struct Task {
     id: String,
     job_id: String,
@@ -264,26 +267,40 @@ pub fn requested_scanned_template_page(
     Ok((page - 1) as usize)
 }
 
+#[cfg(windows)]
 fn transcribe_scanned_template(
     bytes: &[u8],
     page: Option<usize>,
-    guard: &mut crate::visual_review::VisionIdentityGuard,
+    model: &mut waypoint_inference::llama_cpp::LlamaCppInference,
 ) -> Result<(String, Option<Value>, Value), String> {
-    let addr = "127.0.0.1:11434"
-        .parse()
-        .map_err(|_| "Invalid local runtime address")?;
+    let schema = json!({
+        "type":"object",
+        "properties":{"text":{"type":"string"},"uncertain":{"type":"boolean"}},
+        "required":["text","uncertain"],
+        "additionalProperties":false
+    });
     scanned_template(bytes, page, |bytes, page| {
         crate::pdf_transcribe::transcribe(
             bytes,
             page,
             "full",
             crate::pdf_extract::render_page,
-            |image| guard.generate(addr, image, crate::pdf_transcribe::TRANSCRIBE_PROMPT),
+            |image| {
+                model
+                    .generate_png_structured(
+                        crate::pdf_transcribe::TRANSCRIBE_PROMPT,
+                        image,
+                        &schema,
+                        4096,
+                    )
+                    .map(|(value, _)| value)
+                    .map_err(|error| error.to_string())
+            },
         )
     })
 }
 
-pub fn start(id: String, model: String, input: Inputs) -> Result<(), String> {
+pub fn start(id: String, model: DocumentModel, input: Inputs) -> Result<(), String> {
     let lease = {
         let mut task = TASK.lock().map_err(|_| "Draft state unavailable")?;
         if task.is_some() {
@@ -303,107 +320,10 @@ pub fn start(id: String, model: String, input: Inputs) -> Result<(), String> {
     };
     std::thread::spawn(move || {
         let _lease = lease;
-        let result = std::panic::catch_unwind(|| {
-            let identity = crate::resident_model_identity()?
-                .filter(|identity| identity.name == model)
-                .ok_or("The selected resident model changed; drafting stopped")?;
-            let mut visual_guard =
-                crate::visual_review::VisionIdentityGuard::from_identity(identity.clone());
-            let (template, template_coverage, template_vision) = if let Some((reviewed, vision)) =
-                &input.reviewed_template
-            {
-                let (_, bytes) = input
-                    .template
-                    .as_ref()
-                    .ok_or("Selected template is unavailable")?;
-                let (_, coverage, page_texts) =
-                    crate::pdf_extract::scan_coverage_with_pages(bytes)?;
-                let mut pages = retained_pages(vision, reviewed)?;
-                let empty = coverage["pages_without_selectable_text"]
-                    .as_array()
-                    .ok_or("PDF page coverage unavailable")?;
-                let blank = coverage["structurally_blank_pages"]
-                    .as_array()
-                    .ok_or("PDF page coverage unavailable")?;
-                if pages.iter().any(|(page, _)| {
-                    page.checked_add(1)
-                        .is_none_or(|p| !empty.contains(&json!(p)) || blank.contains(&json!(p)))
-                }) {
-                    return Err("Reviewed page is no longer a nonblank scanned page".into());
-                }
-                // Validate retained text before starting another vision request.
-                merge_reviewed_pages(page_texts.clone(), &pages)?;
-                if let Some(next) = input.template_scan_page {
-                    if pages.len() >= 3 || pages.iter().any(|(page, _)| *page == next) {
-                        return Err(
-                            "Choose a different page; at most three scanned pages can be combined"
-                                .into(),
-                        );
-                    }
-                    let (_, _, mut next_vision) =
-                        transcribe_scanned_template(bytes, Some(next), &mut visual_guard)?;
-                    let new_text = next_vision["text"]
-                        .as_str()
-                        .ok_or("Invalid template transcription")?
-                        .to_owned();
-                    let retained = pages
-                        .iter()
-                        .map(|(page, text)| json!({"page":page + 1,"text":text}))
-                        .collect::<Vec<_>>();
-                    pages.push((next, new_text));
-                    let text = merge_reviewed_pages(page_texts, &pages)?;
-                    next_vision["reviewed_pages"] = json!(retained);
-                    next_vision["other_pages_not_transcribed"] = json!(coverage["pages"]
-                        .as_u64()
-                        .ok_or("PDF page coverage unavailable")?
-                        .saturating_sub(pages.len() as u64));
-                    (text, Some(coverage), Some(next_vision))
-                } else {
-                    let text = merge_reviewed_pages(page_texts, &pages)?;
-                    (text, Some(coverage), Some(vision.clone()))
-                }
-            } else {
-                match &input.template {
-                    Some((name, bytes)) => match extract_template(name, bytes) {
-                        Ok(_) if input.template_scan_page.is_some() => {
-                            return Err(
-                                "The selected template has no scanned page to transcribe".into()
-                            );
-                        }
-                        Ok((text, coverage)) => (text, coverage, None),
-                        Err(error)
-                            if name
-                                .rsplit_once('.')
-                                .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("pdf"))
-                                && (error.to_ascii_lowercase().contains("no selectable text")
-                                    || error == "PDF extractor returned invalid text") =>
-                        {
-                            let (text, coverage, vision) = transcribe_scanned_template(
-                                bytes,
-                                input.template_scan_page,
-                                &mut visual_guard,
-                            )?;
-                            (text, coverage, Some(vision))
-                        }
-                        Err(error) => return Err(error),
-                    },
-                    None => (String::new(), None, None),
-                }
-            };
-            let llm = OllamaInference::new("http://127.0.0.1:11434", model.clone())
-                .map_err(|e| e.to_string())?
-                .with_resident_context();
-            let mut llm = crate::resident_inference::ResidentInference::new(
-                llm,
-                model,
-                crate::resident_model_identity,
-            )
-            .with_identity(identity)?;
-            let mut draft =
-                generate_with_selection(&mut llm, &input, &template, template_vision.as_ref())?;
-            draft["template_pdf_coverage"] = json!(template_coverage);
-            draft["template_vision"] = json!(template_vision);
-            Ok(draft)
+        let result = std::panic::catch_unwind(|| match model {
+            DocumentModel::Native(choice) => run_native(choice, &input),
+            #[cfg(test)]
+            DocumentModel::LegacyFixture(name) => run_legacy(&name, &input),
         })
         .unwrap_or_else(|_| Err("Drafting stopped unexpectedly".into()));
         if let Ok(mut task) = TASK.lock() {
@@ -415,6 +335,147 @@ pub fn start(id: String, model: String, input: Inputs) -> Result<(), String> {
         }
     });
     Ok(())
+}
+
+#[cfg(windows)]
+fn run_native(choice: Option<Choice>, input: &Inputs) -> Result<Value, String> {
+    let (mut draft, inference) =
+        crate::llama_cpp_runtime::run_document(choice, std::sync::Arc::new(|| Ok(())), |model| {
+            let template = prepare_template(input, |bytes, page| {
+                transcribe_scanned_template(bytes, page, model)
+            })?;
+            draft_from_template(model, input, template)
+        })?;
+    draft["inference"] = inference;
+    Ok(draft)
+}
+
+#[cfg(not(windows))]
+fn run_native(_choice: Option<Choice>, _input: &Inputs) -> Result<Value, String> {
+    Err("Native document drafting is available on Windows".into())
+}
+
+#[cfg(test)]
+fn run_legacy(name: &str, input: &Inputs) -> Result<Value, String> {
+    let identity = crate::resident_model_identity()?
+        .filter(|identity| identity.name == name)
+        .ok_or("The selected resident model changed; drafting stopped")?;
+    let mut guard = crate::visual_review::VisionIdentityGuard::from_identity(identity.clone());
+    let addr = "127.0.0.1:11434".parse().expect("literal runtime address");
+    let template = prepare_template(input, |bytes, page| {
+        scanned_template(bytes, page, |bytes, page| {
+            crate::pdf_transcribe::transcribe(
+                bytes,
+                page,
+                "full",
+                crate::pdf_extract::render_page,
+                |image| guard.generate(addr, image, crate::pdf_transcribe::TRANSCRIBE_PROMPT),
+            )
+        })
+    })?;
+    let llm = OllamaInference::new("http://127.0.0.1:11434", name)
+        .map_err(|error| error.to_string())?
+        .with_resident_context();
+    let mut llm = crate::resident_inference::ResidentInference::new(
+        llm,
+        name.into(),
+        crate::resident_model_identity,
+    )
+    .with_identity(identity)?;
+    draft_from_template(&mut llm, input, template)
+}
+
+#[cfg(any(windows, test))]
+type PreparedTemplate = (String, Option<Value>, Option<Value>);
+
+#[cfg(any(windows, test))]
+fn prepare_template(
+    input: &Inputs,
+    mut transcribe: impl FnMut(&[u8], Option<usize>) -> Result<(String, Option<Value>, Value), String>,
+) -> Result<PreparedTemplate, String> {
+    let template = if let Some((reviewed, vision)) = &input.reviewed_template {
+        let (_, bytes) = input
+            .template
+            .as_ref()
+            .ok_or("Selected template is unavailable")?;
+        let (_, coverage, page_texts) = crate::pdf_extract::scan_coverage_with_pages(bytes)?;
+        let mut pages = retained_pages(vision, reviewed)?;
+        let empty = coverage["pages_without_selectable_text"]
+            .as_array()
+            .ok_or("PDF page coverage unavailable")?;
+        let blank = coverage["structurally_blank_pages"]
+            .as_array()
+            .ok_or("PDF page coverage unavailable")?;
+        if pages.iter().any(|(page, _)| {
+            page.checked_add(1)
+                .is_none_or(|p| !empty.contains(&json!(p)) || blank.contains(&json!(p)))
+        }) {
+            return Err("Reviewed page is no longer a nonblank scanned page".into());
+        }
+        // Validate retained text before starting another vision request.
+        merge_reviewed_pages(page_texts.clone(), &pages)?;
+        if let Some(next) = input.template_scan_page {
+            if pages.len() >= 3 || pages.iter().any(|(page, _)| *page == next) {
+                return Err(
+                    "Choose a different page; at most three scanned pages can be combined".into(),
+                );
+            }
+            let (_, _, mut next_vision) = transcribe(bytes, Some(next))?;
+            let new_text = next_vision["text"]
+                .as_str()
+                .ok_or("Invalid template transcription")?
+                .to_owned();
+            let retained = pages
+                .iter()
+                .map(|(page, text)| json!({"page":page + 1,"text":text}))
+                .collect::<Vec<_>>();
+            pages.push((next, new_text));
+            let text = merge_reviewed_pages(page_texts, &pages)?;
+            next_vision["reviewed_pages"] = json!(retained);
+            next_vision["other_pages_not_transcribed"] = json!(coverage["pages"]
+                .as_u64()
+                .ok_or("PDF page coverage unavailable")?
+                .saturating_sub(pages.len() as u64));
+            (text, Some(coverage), Some(next_vision))
+        } else {
+            let text = merge_reviewed_pages(page_texts, &pages)?;
+            (text, Some(coverage), Some(vision.clone()))
+        }
+    } else {
+        match &input.template {
+            Some((name, bytes)) => match extract_template(name, bytes) {
+                Ok(_) if input.template_scan_page.is_some() => {
+                    return Err("The selected template has no scanned page to transcribe".into());
+                }
+                Ok((text, coverage)) => (text, coverage, None),
+                Err(error)
+                    if name
+                        .rsplit_once('.')
+                        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("pdf"))
+                        && (error.to_ascii_lowercase().contains("no selectable text")
+                            || error == "PDF extractor returned invalid text") =>
+                {
+                    let (text, coverage, vision) = transcribe(bytes, input.template_scan_page)?;
+                    (text, coverage, Some(vision))
+                }
+                Err(error) => return Err(error),
+            },
+            None => (String::new(), None, None),
+        }
+    };
+    Ok(template)
+}
+
+#[cfg(any(windows, test))]
+fn draft_from_template(
+    model: &mut dyn Inference,
+    input: &Inputs,
+    (template, template_coverage, template_vision): PreparedTemplate,
+) -> Result<Value, String> {
+    let mut draft = generate_with_selection(model, input, &template, template_vision.as_ref())?;
+    draft["template_pdf_coverage"] = json!(template_coverage);
+    draft["template_vision"] = json!(template_vision);
+    Ok(draft)
 }
 
 /// Use the same bounded prompt budget while exposing style from more than the
@@ -2566,7 +2627,7 @@ mod tests {
         };
         start(
             "fictional-selected-page".into(),
-            model.clone(),
+            DocumentModel::LegacyFixture(model.clone()),
             input.clone(),
         )
         .unwrap();
@@ -2603,7 +2664,12 @@ mod tests {
             )
             .unwrap(),
         );
-        start("fictional-combined-pages".into(), model, next).unwrap();
+        start(
+            "fictional-combined-pages".into(),
+            DocumentModel::LegacyFixture(model),
+            next,
+        )
+        .unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(240);
         loop {
             let result = poll("fictional-combined-pages").unwrap();
@@ -2667,7 +2733,7 @@ mod tests {
         };
         start(
             "fictional-scanned-draft".into(),
-            model.clone(),
+            DocumentModel::LegacyFixture(model.clone()),
             input.clone(),
         )
         .unwrap();
@@ -2739,7 +2805,12 @@ mod tests {
             )
             .unwrap(),
         );
-        start("fictional-corrected-draft".into(), model, corrected_input).unwrap();
+        start(
+            "fictional-corrected-draft".into(),
+            DocumentModel::LegacyFixture(model),
+            corrected_input,
+        )
+        .unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(240);
         loop {
             let result = poll("fictional-corrected-draft").unwrap();

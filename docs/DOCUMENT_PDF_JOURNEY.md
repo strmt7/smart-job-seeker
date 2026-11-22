@@ -1,5 +1,11 @@
 # Document drafting through saved PDF review
 
+Current Windows drafting and page review use the selected llama.cpp profile.
+Settings can install and verify the default model and its vision projector.
+The native qualification includes scanned-template transcription, PDF export,
+page-image archives and restart recovery.
+[Native document qualification](g1/LLAMA_CPP_DOCUMENTS_2026-11-22.md)
+
 Later follow-up: [profile-sourced signatures and pagination](LETTER_SIGNATURES.md)
 addresses the generated-letter signature gap noted below. Its fixed-body tests
 load no model; the earlier actual-model measurements remain historical evidence.

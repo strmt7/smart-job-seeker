@@ -1,4 +1,5 @@
 //! Sequential local visual inspection of a candidate PDF for one job.
+use crate::model_preferences::{Choice, DocumentModel};
 use serde_json::{json, Value};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -233,11 +234,123 @@ where
 }
 
 fn ensure_not_cancelled(cancelled: &AtomicBool) -> Result<(), String> {
-    if cancelled.load(Ordering::Relaxed) {
+    if cancelled.load(Ordering::Acquire) {
         Err("Visual review stopped by user".into())
     } else {
         Ok(())
     }
+}
+
+#[cfg(any(windows, test))]
+fn inspect_recorded_pdf(
+    id: &str,
+    bytes: &[u8],
+    cancelled: &AtomicBool,
+    record: &mut crate::attempt_record::AttemptRecord,
+    mut analyze: impl FnMut(&str) -> Result<PageAnalysis, String>,
+) -> Result<Value, String> {
+    inspect_analyzed(
+        bytes,
+        |bytes, page| {
+            ensure_not_cancelled(cancelled)?;
+            #[cfg(windows)]
+            crate::runtime_start::check_shutting_down()?;
+            let mut rendered = crate::pdf_extract::render_page_for_review(bytes, page)?;
+            preserve_page_image(page, &mut rendered, |name, bytes| {
+                record.material(name, bytes)
+            })?;
+            Ok(rendered)
+        },
+        |image| {
+            ensure_not_cancelled(cancelled)?;
+            let analysis = analyze(image);
+            ensure_not_cancelled(cancelled)?;
+            let analysis = analysis?;
+            if let Ok(mut task) = TASK.lock() {
+                if let Some(task) = task.as_mut().filter(|task| task.id == id) {
+                    task.pages_processed += 1;
+                }
+            }
+            Ok(analysis)
+        },
+    )
+}
+
+#[cfg(windows)]
+fn review_native(
+    id: &str,
+    choice: Option<Choice>,
+    bytes: &[u8],
+    context: &str,
+    cancelled: &Arc<AtomicBool>,
+    record: &mut crate::attempt_record::AttemptRecord,
+) -> Result<Value, String> {
+    let prompt = visual_prompt(context);
+    let schema: Value = serde_json::from_str(include_str!("document_visual.schema.json"))
+        .map_err(|_| "Document visual schema is invalid")?;
+    let stop = cancelled.clone();
+    let (mut report, inference) = crate::llama_cpp_runtime::run_document(
+        choice,
+        Arc::new(move || ensure_not_cancelled(&stop)),
+        |client| {
+            inspect_recorded_pdf(id, bytes, cancelled, record, |image| {
+                let (value, _) = client
+                    .generate_png_structured(&prompt, image, &schema, 4096)
+                    .map_err(|error| error.to_string())?;
+                let mut analysis = PageAnalysis::from_model(value)?;
+                adjudicate_content(client, &mut analysis, context);
+                Ok(analysis)
+            })
+        },
+    )?;
+    report["inference"] = inference;
+    Ok(report)
+}
+
+#[cfg(not(windows))]
+fn review_native(
+    _id: &str,
+    _choice: Option<Choice>,
+    _bytes: &[u8],
+    _context: &str,
+    _cancelled: &Arc<AtomicBool>,
+    _record: &mut crate::attempt_record::AttemptRecord,
+) -> Result<Value, String> {
+    Err("Native document visual review is available on Windows".into())
+}
+
+#[cfg(test)]
+fn review_legacy(
+    id: &str,
+    model: &str,
+    bytes: &[u8],
+    context: &str,
+    cancelled: &Arc<AtomicBool>,
+    record: &mut crate::attempt_record::AttemptRecord,
+) -> Result<Value, String> {
+    let prompt = visual_prompt(context);
+    let schema = serde_json::from_str(include_str!("document_visual.schema.json"))
+        .map_err(|_| "Document visual schema is invalid")?;
+    let addr = "127.0.0.1:11434".parse().expect("literal runtime address");
+    let mut guard = crate::visual_review::VisionIdentityGuard::new(model);
+    inspect_recorded_pdf(id, bytes, cancelled, record, |image| {
+        if crate::resident_model()?.as_deref() != Some(model) {
+            return Err("Resident model changed during visual review".into());
+        }
+        let value = guard.generate_with_schema(addr, image, &prompt, &schema)?;
+        let mut analysis = PageAnalysis::from_model(value)?;
+        let inference = waypoint_inference::OllamaInference::new("http://127.0.0.1:11434", model)
+            .map_err(|error| error.to_string())?
+            .with_resident_context()
+            .with_cancel_flag(cancelled.clone());
+        let mut checker = crate::resident_inference::ResidentInference::new(
+            inference,
+            model.into(),
+            crate::resident_model_identity,
+        );
+        adjudicate_content(&mut checker, &mut analysis, context);
+        Ok(analysis)
+    })
 }
 #[cfg(test)]
 fn inspect<F, G>(bytes: &[u8], render: F, mut analyze: G) -> Result<Value, String>
@@ -390,13 +503,14 @@ pub fn needs_followup(review: &Value) -> bool {
 
 pub fn start(
     id: String,
-    model: String,
+    model: DocumentModel,
     bytes: Vec<u8>,
     context: crate::DocumentVisualContext,
     ws: &waypoint_workspace::Workspace,
     job: &waypoint_domain::JobIdentityId,
     name: &str,
 ) -> Result<(), String> {
+    let model_name = model.name().to_owned();
     let crate::DocumentVisualContext {
         prompt: context,
         digest: context_sha,
@@ -421,7 +535,7 @@ pub fn start(
     record.status("manual_review", crate::now())?;
     let material = record.material(name, &bytes)?;
     let document_sha = waypoint_domain::sha256_hex(&bytes);
-    record.event(json!({"type":"document_visual_started","time":crate::now(),"material":material,"document_sha256":document_sha,"context_sha256":context_sha,"reference_date_utc":reference_date_utc,"source_coverage":source_coverage,"model":model,"note":"Visual review is advisory and does not submit an application."}))?;
+    record.event(json!({"type":"document_visual_started","time":crate::now(),"material":material,"document_sha256":document_sha,"context_sha256":context_sha,"reference_date_utc":reference_date_utc,"source_coverage":source_coverage,"model":model_name,"note":"Visual review is advisory and does not submit an application."}))?;
     let cancelled = Arc::new(AtomicBool::new(false));
     *task = Some(Task {
         id: id.clone(),
@@ -433,56 +547,19 @@ pub fn start(
     });
     drop(task);
     let name_for_record = name.to_owned();
-    let model_for_record = model.clone();
+    let model_for_record = model_name;
     std::thread::spawn(move || {
         let _lease = lease;
         // Partial archive writes are retained on panic; the outcome becomes an
         // error and no model work or page write is resumed with this record.
-        let mut outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let prompt = visual_prompt(&context);
-            let schema: Value = serde_json::from_str(include_str!("document_visual.schema.json"))
-                .map_err(|_| "Document visual schema is invalid")?;
-            let mut guard = crate::visual_review::VisionIdentityGuard::new(&model);
-            let addr = "127.0.0.1:11434"
-                .parse()
-                .map_err(|_| "Invalid local runtime address")?;
-            inspect_analyzed(
-                &bytes,
-                |bytes, page| {
-                    ensure_not_cancelled(&cancelled)?;
-                    let mut rendered = crate::pdf_extract::render_page_for_review(bytes, page)?;
-                    preserve_page_image(page, &mut rendered, |name, bytes| {
-                        record.material(name, bytes)
-                    })?;
-                    Ok(rendered)
-                },
-                |image| {
-                    ensure_not_cancelled(&cancelled)?;
-                    if crate::resident_model()?.as_deref() != Some(model.as_str()) {
-                        return Err("Resident model changed during visual review".into());
-                    }
-                    let value = guard.generate_with_schema(addr, image, &prompt, &schema)?;
-                    let mut analysis = PageAnalysis::from_model(value)?;
-                    let inference =
-                        waypoint_inference::OllamaInference::new("http://127.0.0.1:11434", &model)
-                            .map_err(|e| e.to_string())?
-                            .with_resident_context()
-                            .with_cancel_flag(cancelled.clone());
-                    let mut checker = crate::resident_inference::ResidentInference::new(
-                        inference,
-                        model.clone(),
-                        crate::resident_model_identity,
-                    );
-                    adjudicate_content(&mut checker, &mut analysis, &context);
-                    ensure_not_cancelled(&cancelled)?;
-                    if let Ok(mut task) = TASK.lock() {
-                        if let Some(task) = task.as_mut().filter(|t| t.id == id) {
-                            task.pages_processed += 1;
-                        }
-                    }
-                    Ok(analysis)
-                },
-            )
+        let mut outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match model {
+            DocumentModel::Native(choice) => {
+                review_native(&id, choice, &bytes, &context, &cancelled, &mut record)
+            }
+            #[cfg(test)]
+            DocumentModel::LegacyFixture(name) => {
+                review_legacy(&id, &name, &bytes, &context, &cancelled, &mut record)
+            }
         }))
         .unwrap_or_else(|_| Err("Document visual review stopped unexpectedly".into()));
         if let Ok(report) = outcome.as_mut() {
@@ -509,7 +586,7 @@ pub fn start(
     });
     Ok(())
 }
-/// Stop after the current render or model call completes; never discard a partial report.
+/// Ask the worker to stop and preserve any partial report.
 pub fn cancel(id: &str) -> Result<bool, String> {
     let tasks = TASK
         .lock()
@@ -527,7 +604,7 @@ pub fn cancel(id: &str) -> Result<bool, String> {
     if task.outcome.is_some() {
         return Ok(false);
     }
-    task.cancelled.store(true, Ordering::Relaxed);
+    task.cancelled.store(true, Ordering::Release);
     Ok(true)
 }
 pub fn poll(id: &str) -> Result<Value, String> {

@@ -45,7 +45,17 @@ async function until(check, milliseconds = 180000) { const end = Date.now() + mi
       await until(async()=>{const terminal=evidence['/api/draft/status'];if(terminal?.status==='failed')throw Error('Draft failed: '+terminal.error);return panel.getByRole('textbox',{name:`Editable ${label} draft`,exact:true}).isVisible();});
       assert.equal(await panel.locator('.draft-source-text').count()>=2,true);
       const reviewed = await panel.getByRole('textbox',{name:`Editable ${label} draft`,exact:true}).inputValue();
-      if(kind==='cover_letter'){const framing=evidence['/api/draft/status']?.draft?.framing;assert(framing?.opening&&framing?.closing,'Cover-letter opening and closing must be present');assert(reviewed.startsWith(framing.opening)&&reviewed.endsWith(framing.closing));}
+      if(kind==='cover_letter'){
+        const draft=evidence['/api/draft/status']?.draft;
+        const framing=draft?.framing;
+        const name=`${profile.first_name} ${profile.last_name}`;
+        assert(framing?.opening&&framing?.closing,'Cover-letter opening and closing must be present');
+        assert.equal(draft.signature?.status,'available');
+        assert.equal(draft.signature.text,name);
+        assert.deepEqual(draft.signature.source_fields,['first_name','last_name']);
+        assert(reviewed.startsWith(framing.opening));
+        assert(reviewed.endsWith(`${framing.closing}\n${name}`),'Closing and profile signature must end the letter');
+      }
       assert(reviewed.includes('Fictional Signal Lab') && reviewed.includes('2019') && reviewed.includes('2023'),'Expected employment disappeared');
       assert(!reviewed.includes('Fictional runtime') && !reviewed.includes('private runtime'),'Template content was imported as a candidate claim');
       await panel.getByRole('button',{name:`Save reviewed ${label} as PDF`,exact:true}).click();

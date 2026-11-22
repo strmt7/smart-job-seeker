@@ -5259,9 +5259,7 @@ fn serve_request(
                 .document_content(id)
                 .map_err(|e| e.to_string())?
                 .ok_or("Document not found")?;
-            let model = resident_model()?.ok_or(
-                "No single Ollama model is available within the GPU and system-memory budgets",
-            )?;
+            let model = model_preferences::for_documents(ws)?;
             let task_id = random_id()?;
             // Visual model output is advisory, including when every page is processed.
             // Record the need for human review before starting the background worker,
@@ -9443,8 +9441,7 @@ fn serve_request(
                 job.title, job.employer, job.location, description
             );
             let facts = fit_semantic_pool(&all_facts, &selection_listing);
-            let model =
-                resident_model()?.ok_or("No eligible already-loaded local model is available")?;
+            let model = model_preferences::for_documents(ws)?;
             let task_id = match draft_request_id(&body["request_id"])? {
                 Some(id) => id,
                 None => random_id()?,

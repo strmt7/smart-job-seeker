@@ -2293,6 +2293,7 @@ impl VisionIdentityGuard {
         let model = self.model.clone();
         self.checked(|| generate_vision_with_context(addr, &model, image, prompt, None))
     }
+    #[cfg(test)]
     pub(crate) fn generate_with_schema(
         &mut self,
         addr: std::net::SocketAddr,
