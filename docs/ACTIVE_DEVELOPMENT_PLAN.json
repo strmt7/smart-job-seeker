@@ -38,6 +38,7 @@
         "apps/web_app/src/fit_task.rs",
         "apps/web_app/src/main.rs",
         "apps/web_app/src/job_capture.rs",
+        "apps/web_app/src/capture_child.rs",
         "apps/web_app/src/capture_recovery.rs",
         "apps/web_app/src/private_inference.rs",
         "apps/web_app/src/recorded_preview.rs",
@@ -81,9 +82,10 @@
         "docs/g1/OWNED_QWEN_STOP_2026-11-22.md",
         "docs/g1/SAVED_FORM_OWNER_LOSS_2026-11-22.md",
         "docs/g1/SQLITE_SOURCE_RUN_CONTENTION_2026-11-22.md",
-        "docs/g1/SAVED_FORM_STALLED_PROGRESS_2026-11-22.md"
+        "docs/g1/SAVED_FORM_STALLED_PROGRESS_2026-11-22.md",
+        "docs/g1/SAVED_FORM_LAUNCH_GATE_2026-11-22.md"
       ],
-      "next_action": "Qualify owner loss while launching the native capture worker before Windows Job assignment. Close the launch gap and make scoped cleanup recoverable after an interrupted deletion. Extend stall evidence beyond progress files to startup, publication and recovery.",
+      "next_action": "Make scoped runtime cleanup recoverable after an interrupted deletion. Test stalls during startup, publication and recovery. Review the remaining native launcher boundaries and identify any suspend-then-assign gap outside the gated capture path.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -102,7 +104,7 @@
         "2026-11-13: native cleanup errors preserve the already-recorded owner failure, retaining failure outcome/eight-second deadline. One earlier expanded run left Close unconfirmed; cause remains open. Later isolated repeat, final15-case matrix and4-context radio each close their browsers; scoped audit0matches. Not proof of sustained leak freedom or a fix for the earlier failure.",
         "2026-11-14: profile correction cancels the source-bound offline rehearsal while its owned model runtime is live; native model exit and pending=false are observed. This is not mid-native-call interruption-latency, idle-expiry or sustained-memory qualification."
       ],
-      "open_checkpoint": "Compiled headless checks verified saved-form Stop under held immediate and exclusive SQLite locks and a held Windows progress-file oplock. The app recorded cancellation in 931 ms with the file still blocked. Earlier checks verified 56 MiB staging and owner-loss recovery with a loaded 65,536-token Qwen run. Other filesystem stalls, whole-workspace saturation, interrupted deletion and the native launch window before job assignment remain open.",
+      "open_checkpoint": "The saved-form capture worker exits on pipe EOF if its launcher dies before Job admission. Compiled headless checks verified exact worker exit, held-file Stop, the ordinary preview lifecycle and owner loss with a loaded 65,536-token Qwen run. Whole-workspace saturation, interrupted deletion, remaining native launchers and filesystem stalls outside the tested paths remain open.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {

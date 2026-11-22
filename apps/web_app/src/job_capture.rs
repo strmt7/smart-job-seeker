@@ -18,6 +18,9 @@ use waypoint_store::source_runs::{
 use waypoint_workspace::{SourceRunAccess, Workspace, WorkspaceError};
 
 #[cfg(windows)]
+#[path = "capture_child.rs"]
+mod capture_child;
+#[cfg(windows)]
 #[path = "capture_recovery.rs"]
 mod capture_recovery;
 
@@ -466,7 +469,7 @@ fn prepare_run_and_publish(
     command: StartCommand,
     id: String,
     workspace: PathBuf,
-    control: &Arc<RunControl>,
+    control: &RunControl,
 ) -> Result<(), String> {
     let ws = access.open().map_err(|e| e.to_string())?;
     let drained = AtomicBool::new(true);
@@ -794,7 +797,7 @@ fn execute_prepared(
     request: Request,
     input: String,
     binding: &mut Option<Sha256Digest>,
-    control: &Arc<RunControl>,
+    control: &RunControl,
     drained: &AtomicBool,
 ) -> Result<Value, String> {
     control.check_running()?;
@@ -1450,13 +1453,14 @@ fn memory_limit(free: u64, total: u64) -> Result<u64, String> {
 fn run_request(
     request: Request,
     input: String,
-    control: &Arc<RunControl>,
+    control: &RunControl,
     drained: &AtomicBool,
 ) -> Result<Value, String> {
     drained.store(true, Ordering::Release);
     control.check_running()?;
     control.progress()?.phase = "starting";
-    use processkit::{Command, OutputBufferPolicy, ProcessGroup, ProcessGroupOptions};
+    use processkit::{ProcessGroup, ProcessGroupOptions};
+    use tokio::io::AsyncWriteExt;
     let mut sys = sysinfo::System::new().map_err(|_| "Cannot sample memory for page capture")?;
     sys.refresh_memory();
     let memory = if request.model_choice.is_some() {
@@ -1490,32 +1494,28 @@ fn run_request(
             let group =
                 ProcessGroup::with_options(ProcessGroupOptions::default().max_memory(memory))
                     .map_err(|_| "Cannot contain page capture")?;
-            drained.store(false, Ordering::Release);
+            let mut process = capture_child::gated_command(&exe)
+                .arg(WORKER_FLAG)
+                .env("TEMP", &scratch)
+                .env("TMP", &scratch)
+                .env(
+                    waypoint_browser::rehearsal::CAPTURE_RECOVERY_ID_ENV,
+                    &request.task_id,
+                )
+                .spawn()
+                .map_err(|_| "Cannot start page capture worker")?;
+            let deadline = Instant::now() + worker_time;
+            let mut contained = false;
             let outcome = async {
-                let progress = Arc::clone(control);
-                let task_id = request.task_id.clone();
-                let command = Command::new(exe)
-                    .args([WORKER_FLAG])
-                    .create_no_window()
-                    .env("TEMP", &scratch)
-                    .env("TMP", &scratch)
-                    .env(
-                        waypoint_browser::rehearsal::CAPTURE_RECOVERY_ID_ENV,
-                        &request.task_id,
-                    )
-                    .keep_stdin_open()
-                    .timeout(worker_time)
-                    .on_stderr_line(move |line| progress.observe_worker_progress(line, &task_id))
-                    .output_buffer(
-                        OutputBufferPolicy::fail_loud(usize::MAX).with_max_bytes(16 * 1024),
-                    );
-                let mut process = group
-                    .start(&command)
-                    .await
-                    .map_err(|_| "Cannot start page capture worker")?;
                 let pid = process
-                    .pid()
+                    .id()
                     .ok_or("Capture process identity is unavailable")?;
+                // No request can reach the child until its native handle has
+                // been assigned and the job reports this child as a member.
+                group
+                    .adopt(&process)
+                    .map_err(|_| "Cannot assign page capture to its owned group")?;
+                contained = true;
                 if !group
                     .members()
                     .map_err(|_| "Capture process containment is unavailable")?
@@ -1532,63 +1532,42 @@ fn run_request(
                 )?;
                 control.check_running()?;
                 let mut stdin = process
-                    .take_stdin()
+                    .stdin
+                    .take()
                     .ok_or("Capture input pipe is unavailable")?;
                 tokio::time::timeout(CAPTURE_DRAIN_TIMEOUT, async {
-                    stdin.write(input.as_bytes()).await?;
-                    stdin.finish().await
+                    stdin.write_all(input.as_bytes()).await?;
+                    stdin.shutdown().await
                 })
                 .await
                 .map_err(|_| "Capture input pipe timed out")?
                 .map_err(|_| "Cannot send page capture request")?;
-                let future = process.output_bytes();
+                drop(stdin);
+                let future = capture_child::output(&mut process, control, &request.task_id);
                 tokio::pin!(future);
                 let mut memory_checked = Instant::now();
-                let output = loop {
-                    let reserve_error = if memory_checked.elapsed() >= Duration::from_millis(500) {
+                let (exit, output) = loop {
+                    control.check_running()?;
+                    if Instant::now() >= deadline {
+                        return Err("Page capture timed out; partial files were retained".into());
+                    }
+                    if memory_checked.elapsed() >= Duration::from_millis(500) {
                         sys.refresh_memory();
                         memory_checked = Instant::now();
-                        host_reserve(sys.available_memory(), sys.total_memory()).err()
-                    } else {
-                        None
-                    };
-                    let stop_reason = if control.cancel.load(Ordering::Acquire) {
-                        Some(CANCELLED.to_owned())
-                    } else {
-                        reserve_error
-                    };
-                    if let Some(reason) = stop_reason {
-                        group
-                            .kill_all()
-                            .map_err(|_| "Could not stop the owned capture process")?;
-                        let _stopped = tokio::time::timeout(CAPTURE_DRAIN_TIMEOUT, future.as_mut())
-                            .await
-                            .map_err(|_| {
-                                "Capture shutdown is unconfirmed; partial files were retained"
-                            })?
-                            .map_err(|_| "Capture shutdown failed")?;
-                        return Err(reason);
+                        host_reserve(sys.available_memory(), sys.total_memory())?;
                     }
                     if let Ok(result) =
                         tokio::time::timeout(Duration::from_millis(150), future.as_mut()).await
                     {
-                        break result.map_err(|_| "Page capture worker failed")?;
+                        break result?;
                     }
                 };
-                if output.timed_out() {
-                    return Err("Page capture timed out; partial files were retained".into());
-                }
-                if output.truncated() {
-                    return Err(
-                        "Page capture worker could not finish; partial files were retained".into(),
-                    );
-                }
-                let value: Value = serde_json::from_slice(output.stdout())
-                    .map_err(|_| "Invalid page capture result")?;
+                let value: Value =
+                    serde_json::from_slice(&output).map_err(|_| "Invalid page capture result")?;
                 if value["task_id"] != request.task_id {
                     return Err("Page capture result does not match the request".into());
                 }
-                if !output.is_success() {
+                if !exit.success() {
                     return Err(value["error"]
                         .as_str()
                         .unwrap_or("Page capture worker failed")
@@ -1600,10 +1579,29 @@ fn run_request(
                     .map_err(|_| "Invalid page capture result receipt".to_owned())
             }
             .await;
+            drop(process.stdin.take());
             let stopped = group
                 .kill_all()
                 .map_err(|_| "Capture process tree could not be stopped".to_owned());
             let deadline = Instant::now() + CAPTURE_DRAIN_TIMEOUT;
+            let root_exit = async {
+                if !contained
+                    && process
+                        .try_wait()
+                        .map_err(|_| "Cannot inspect capture process exit")?
+                        .is_none()
+                {
+                    process
+                        .start_kill()
+                        .map_err(|_| "Could not stop the unassigned capture worker")?;
+                }
+                tokio::time::timeout_at(deadline.into(), process.wait())
+                    .await
+                    .map_err(|_| "Capture shutdown is unconfirmed; partial files were retained")?
+                    .map_err(|_| "Capture shutdown failed")?;
+                Ok::<_, String>(())
+            }
+            .await;
             let empty = loop {
                 match group.members() {
                     Ok(members) if members.is_empty() => break Ok(()),
@@ -1616,7 +1614,7 @@ fn run_request(
                     }
                 }
             };
-            let cleanup = stopped.and(empty);
+            let cleanup = stopped.and(root_exit).and(empty);
             if cleanup.is_ok() {
                 drained.store(true, Ordering::Release);
             }
@@ -1654,7 +1652,7 @@ fn run_request(
 fn run_request(
     _: Request,
     _: String,
-    _: &Arc<RunControl>,
+    _: &RunControl,
     drained: &AtomicBool,
 ) -> Result<Value, String> {
     drained.store(true, Ordering::Release);
@@ -1896,6 +1894,11 @@ pub fn worker_main() -> i32 {
     use std::io::Read;
     let mut bytes = Vec::new();
     let read = std::io::stdin().take(65537).read_to_end(&mut bytes);
+    if matches!(read, Ok(0)) {
+        // The launcher closed before admitting this worker. Exit before any
+        // native setup or writes to a result pipe that no longer has a reader.
+        return 1;
+    }
     let mut identity = String::new();
     let result = if read.is_err() || bytes.len() > 65536 {
         Err("Invalid capture worker input".to_owned())

@@ -1,0 +1,233 @@
+//! Windows capture child launch and its bounded private pipes.
+use super::{RunControl, CAPTURE_DRAIN_TIMEOUT};
+use std::{
+    path::Path,
+    process::{ExitStatus, Stdio},
+};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, BufReader},
+    process::{Child, ChildStderr, ChildStdout, Command},
+};
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const PIPE_BYTES: usize = 16 * 1024;
+
+/// Starts the application worker running so a closed request pipe can end it
+/// even if the parent exits before it assigns the worker to a Job.
+pub(super) fn gated_command(exe: &Path) -> Command {
+    let mut command = Command::new(exe);
+    command
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    command
+}
+
+pub(super) async fn output(
+    child: &mut Child,
+    control: &RunControl,
+    task: &str,
+) -> Result<(ExitStatus, Vec<u8>), &'static str> {
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or("Capture result pipe is unavailable")?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or("Capture progress pipe is unavailable")?;
+    let pipes = async {
+        let (out, ()) = tokio::try_join!(
+            read_receipt(stdout),
+            observe_progress(stderr, control, task)
+        )?;
+        Ok::<_, &'static str>(out)
+    };
+    tokio::pin!(pipes);
+    tokio::select! {
+        result = child.wait() => {
+            let exit = result.map_err(|_| "Cannot confirm capture process exit")?;
+            let bytes = tokio::time::timeout(CAPTURE_DRAIN_TIMEOUT, pipes.as_mut())
+                .await
+                .map_err(|_| "Capture output pipes did not close")??;
+            Ok((exit, bytes))
+        }
+        result = pipes.as_mut() => {
+            let bytes = result?;
+            let exit = child.wait().await.map_err(|_| "Cannot confirm capture process exit")?;
+            Ok((exit, bytes))
+        }
+    }
+}
+
+async fn read_receipt(stdout: ChildStdout) -> Result<Vec<u8>, &'static str> {
+    let mut bytes = Vec::new();
+    stdout
+        .take(PIPE_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(|_| "Cannot read the capture result pipe")?;
+    check_size(bytes.len())?;
+    Ok(bytes)
+}
+
+async fn observe_progress(
+    stderr: ChildStderr,
+    control: &RunControl,
+    task: &str,
+) -> Result<(), &'static str> {
+    let mut reader = BufReader::new(stderr.take(PIPE_BYTES as u64 + 1));
+    let mut line = Vec::new();
+    let mut size = 0;
+    loop {
+        let count = reader
+            .read_until(b'\n', &mut line)
+            .await
+            .map_err(|_| "Cannot read the capture progress pipe")?;
+        if count == 0 {
+            return Ok(());
+        }
+        size += count;
+        check_size(size)?;
+        if let Ok(text) = std::str::from_utf8(&line) {
+            control.observe_worker_progress(text.trim_end_matches(['\r', '\n']), task);
+        }
+        line.clear();
+    }
+}
+
+fn check_size(size: usize) -> Result<(), &'static str> {
+    if size > PIPE_BYTES {
+        return Err("Page capture output exceeded its budget; partial files were retained");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use processkit::{ProcessGroup, ProcessGroupOptions};
+    use serde_json::{json, Value};
+    use std::{io::Read, time::Duration};
+    use tokio::io::AsyncWriteExt;
+    use tokio::time::{sleep, timeout, Instant};
+
+    const FIXTURE: &str = "job_capture::capture_child::tests::launch_fixture";
+    const ROLE: &str = "WAYPOINT_CAPTURE_LAUNCH_FIXTURE_ROLE";
+    const FOLDER: &str = "WAYPOINT_CAPTURE_LAUNCH_FIXTURE_FOLDER";
+    const CREATE_SUSPENDED: u32 = 0x4;
+
+    fn fixture_command(role: &str, folder: &Path) -> Command {
+        let mut command = gated_command(&std::env::current_exe().unwrap());
+        command
+            .args(["--ignored", "--exact", FIXTURE])
+            .env(ROLE, role)
+            .env(FOLDER, folder);
+        command
+    }
+
+    #[test]
+    #[ignore = "launches only as a contained child of the owner-loss test"]
+    fn launch_fixture() {
+        let Some(role) = std::env::var_os(ROLE) else {
+            return;
+        };
+        if role == "worker" {
+            std::process::exit(super::super::worker_main());
+        }
+        assert!(role == "suspended" || role == "gated");
+        let mut ready = [0];
+        if std::io::stdin().read_exact(&mut ready).is_err() {
+            return;
+        }
+        assert_eq!(ready, [1]);
+        let folder = std::path::PathBuf::from(std::env::var_os(FOLDER).unwrap());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let mut command = fixture_command("worker", &folder);
+            if role == "suspended" {
+                command.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
+            }
+            let child = command.spawn().unwrap();
+            let pid = child.id().unwrap();
+            let process = processkit::process_info(pid).unwrap().unwrap();
+            assert_eq!(process.ppid(), Some(std::process::id()));
+            std::fs::write(
+                folder.join("spawning.json"),
+                json!({"pid":pid,"creation_token":process.start_time().unwrap()}).to_string(),
+            )
+            .unwrap();
+            std::fs::rename(folder.join("spawning.json"), folder.join("spawned.json")).unwrap();
+            // Retain the empty request pipe and keep the process unassigned to
+            // any app job until the test terminates this launcher.
+            let _ = std::io::stdin().read(&mut [0u8; 1]);
+            drop(child);
+        });
+    }
+
+    #[test]
+    fn unassigned_capture_gate_exits_after_launcher_death() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            for role in ["suspended", "gated"] {
+                let folder = tempfile::tempdir().unwrap();
+                let harness = ProcessGroup::with_options(
+                    ProcessGroupOptions::default().max_memory(256 << 20),
+                )
+                .unwrap();
+                let mut launcher = fixture_command(role, folder.path()).spawn().unwrap();
+                harness.adopt(&launcher).unwrap();
+                launcher
+                    .stdin
+                    .as_mut()
+                    .unwrap()
+                    .write_all(&[1])
+                    .await
+                    .unwrap();
+                let ready = folder.path().join("spawned.json");
+                let identity: Value = timeout(Duration::from_secs(5), async {
+                    loop {
+                        if let Ok(bytes) = std::fs::read(&ready) {
+                            break serde_json::from_slice(&bytes).unwrap();
+                        }
+                        assert!(launcher.try_wait().unwrap().is_none());
+                        sleep(Duration::from_millis(20)).await;
+                    }
+                })
+                .await
+                .unwrap();
+                let pid = u32::try_from(identity["pid"].as_u64().unwrap()).unwrap();
+                let created = identity["creation_token"].as_u64().unwrap();
+                assert!(harness.members().unwrap().contains(&pid));
+                assert!(processkit::process_is_alive(pid, Some(created)).unwrap());
+                launcher.start_kill().unwrap();
+                timeout(Duration::from_secs(5), launcher.wait())
+                    .await
+                    .unwrap()
+                    .unwrap();
+                if role == "suspended" {
+                    sleep(Duration::from_millis(200)).await;
+                    assert!(processkit::process_is_alive(pid, Some(created)).unwrap());
+                    harness.kill_all().unwrap();
+                }
+                let deadline = Instant::now() + Duration::from_secs(5);
+                // Windows can still return a creation stamp briefly after the
+                // process has left the job. Observe both under one deadline.
+                while !harness.members().unwrap().is_empty()
+                    || processkit::process_is_alive(pid, Some(created)).unwrap()
+                {
+                    assert!(Instant::now() < deadline, "{role} fixture did not drain");
+                    sleep(Duration::from_millis(20)).await;
+                }
+            }
+        });
+    }
+}
