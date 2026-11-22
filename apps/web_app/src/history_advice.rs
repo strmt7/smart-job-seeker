@@ -98,14 +98,18 @@ pub(crate) fn value_for(field: &FormField, component: &str, value: &str) -> Opti
         _ => None,
     }
 }
+#[cfg(test)]
 pub fn propose(model: &mut dyn Inference, input: &Inputs) -> Result<Value, String> {
+    propose_controlled(model, input, &crate::local_advice::Control::default())
+}
+
+pub fn propose_controlled(
+    model: &mut dyn Inference,
+    input: &Inputs,
+    control: &crate::local_advice::Control,
+) -> Result<Value, String> {
     if let HistorySource::AllFields(records) = &input.source {
-        return crate::history_batch::propose(
-            model,
-            &input.fields,
-            records,
-            &crate::local_advice::Control::default(),
-        );
+        return crate::history_batch::propose(model, &input.fields, records, control);
     }
     validate_scope(&input.fields)?;
     let (record, selection) = match &input.source {

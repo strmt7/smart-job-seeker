@@ -5,6 +5,10 @@ use std::{io::Write, path::Path};
 use waypoint_applications::{driver::BrowserDriver, form_mapping::ProposedMapping};
 use waypoint_inference::{CapabilityReport, Inference, InferenceError, UsageReport};
 
+#[cfg(windows)]
+#[path = "history_native_qualification.rs"]
+mod native_qualification;
+
 struct Trace<'a> {
     inner: &'a mut dyn Inference,
     file: std::fs::File,

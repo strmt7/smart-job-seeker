@@ -1,15 +1,20 @@
 //! Bounded, single-result background slot for local advisory inference.
+use crate::model_preferences::Choice;
 use serde_json::{json, Value};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
 };
 use std::time::{Duration, Instant};
-use waypoint_inference::{Inference, OllamaInference};
+use waypoint_inference::Inference;
+
+pub const RUN_BUDGET: Duration = Duration::from_secs(600);
+const CANCELLED: &str = "History advice was cancelled";
 
 #[derive(Default)]
 pub struct Control {
     cancelled: AtomicBool,
+    #[cfg(test)]
     transport: Mutex<Option<Arc<AtomicBool>>>,
     progress: Mutex<Value>,
 }
@@ -19,6 +24,7 @@ impl Control {
     }
     pub fn cancel(&self) -> Result<(), String> {
         self.cancelled.store(true, Ordering::Relaxed);
+        #[cfg(test)]
         if let Some(flag) = self
             .transport
             .lock()
@@ -29,6 +35,7 @@ impl Control {
         }
         Ok(())
     }
+    #[cfg(test)]
     fn connect(&self, flag: Arc<AtomicBool>) -> Result<(), String> {
         let mut transport = self
             .transport
@@ -39,6 +46,34 @@ impl Control {
         }
         *transport = Some(flag);
         Ok(())
+    }
+
+    #[cfg(any(windows, test))]
+    fn request_guard(self: &Arc<Self>, deadline: Instant) -> crate::visual_review::RequestGuard {
+        let control = self.clone();
+        Arc::new(move || {
+            if control.cancelled() {
+                return Err(CANCELLED.into());
+            }
+            if Instant::now() >= deadline {
+                return Err("History advice reached its time limit".into());
+            }
+            Ok(())
+        })
+    }
+
+    fn finish(&self, result: Result<Value, String>) -> Result<Value, String> {
+        result.and_then(|mut advice| {
+            if self.cancelled() {
+                // Form-wide planning can retain work that has already passed
+                // its independent answer check. Single-entry advice is atomic.
+                if advice["mode"] != "form" {
+                    return Err(CANCELLED.into());
+                }
+                advice["cancelled"] = json!(true);
+            }
+            Ok(advice)
+        })
     }
     pub fn report(
         &self,
@@ -146,16 +181,7 @@ impl Slot {
         &'static self,
         id: String,
         binding: Value,
-        model: String,
-        action: impl FnOnce(&mut dyn Inference) -> Result<Value, String> + Send + 'static,
-    ) -> Result<(), String> {
-        self.start_controlled(id, binding, model, move |model, _| action(model))
-    }
-    pub fn start_controlled(
-        &'static self,
-        id: String,
-        binding: Value,
-        model: String,
+        model: Option<Choice>,
         action: impl FnOnce(&mut dyn Inference, &Control) -> Result<Value, String> + Send + 'static,
     ) -> Result<(), String> {
         let lease = crate::doc_suggest::lease()?;
@@ -165,6 +191,8 @@ impl Slot {
             return Err("Local advice is running or awaiting collection".into());
         }
         let control = Arc::new(Control::default());
+        #[cfg(windows)]
+        let guard = control.request_guard(Instant::now() + RUN_BUDGET);
         state.active = Some(Work {
             id: id.clone(),
             binding,
@@ -178,23 +206,27 @@ impl Slot {
         if std::thread::Builder::new()
             .name("waypoint-history-advice".into())
             .spawn(move || {
-                let _lease = lease;
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    let llm = OllamaInference::new("http://127.0.0.1:11434", model.clone())
-                        .map_err(|error| error.to_string())?
-                        .with_resident_context();
-                    control.connect(llm.cancel_handle())?;
-                    let mut llm = crate::resident_inference::ResidentInference::new(
-                        llm,
-                        model,
-                        crate::resident_model_identity,
-                    );
-                    action(&mut llm, &control)
+                    #[cfg(windows)]
+                    {
+                        let (mut advice, receipt) =
+                            crate::llama_cpp_runtime::run_guarded(model, guard, |client| {
+                                action(client, &control)
+                            })?;
+                        advice["inference"] = receipt;
+                        Ok(advice)
+                    }
+                    #[cfg(not(windows))]
+                    {
+                        let _ = (model, action);
+                        Err("Native history advice is available on Windows".into())
+                    }
                 }))
                 .unwrap_or_else(|_| Err("Local advice stopped unexpectedly".into()));
                 if let Ok(mut state) = self.0.lock() {
+                    drop(lease);
                     if let Some(work) = state.active.as_mut().filter(|work| work.id == id) {
-                        work.result = Some(result);
+                        work.result = Some(control.finish(result));
                         work.completed = Some(Instant::now());
                     }
                 }
@@ -335,6 +367,10 @@ mod tests {
         let transport = Arc::new(AtomicBool::new(false));
         control.connect(transport.clone()).unwrap();
         assert!(transport.load(Ordering::Relaxed));
+        assert_eq!(
+            control.request_guard(Instant::now() + RUN_BUDGET)().unwrap_err(),
+            CANCELLED
+        );
         assert!(control.report(1, 1, usize::MAX, 1, 0).is_err());
         let slot = Slot::new();
         let active = Arc::new(Control::default());
@@ -370,5 +406,29 @@ mod tests {
                 json!({"status":"complete","advice":{"private":"must never"}})
             )
             .is_err());
+    }
+
+    #[test]
+    fn late_cancellation_keeps_checked_batch_work_and_refuses_single_entry_advice() {
+        let control = Arc::new(Control::default());
+        assert!(control.request_guard(Instant::now())().is_err());
+        assert!(control.request_guard(Instant::now() + RUN_BUDGET)().is_ok());
+        control.cancel().unwrap();
+        assert_eq!(
+            control.finish(Ok(json!({"proposals":[]}))).unwrap_err(),
+            CANCELLED
+        );
+        let checked = json!([{"selector":"#example","semantic_check":{"status":"supported"}}]);
+        let partial = control
+            .finish(Ok(json!({"mode":"form","proposals":checked})))
+            .unwrap();
+        assert_eq!(partial["cancelled"], true);
+        assert_eq!(partial["proposals"], checked);
+        assert_eq!(
+            control
+                .finish(Err("Cleanup could not be verified".into()))
+                .unwrap_err(),
+            "Cleanup could not be verified"
+        );
     }
 }

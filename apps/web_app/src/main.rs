@@ -7978,31 +7978,16 @@ fn serve_request(
                 .filter(|session| session.id == id)
                 .ok_or("Form session expired")?;
             let (input, digest) = history_inputs(ws, current, entry, &selectors)?;
-            let model = resident_model()?.ok_or("No eligible resident local model is available")?;
+            let (_, model) = model_preferences::read(ws)?;
             let task = random_id()?;
             let binding =
                 json!({"session_id":id,"entry_id":entry,"selectors":selectors,"digest":digest});
-            if entry == "all" {
-                history_advice::TASK.start_controlled(
-                    task.clone(),
-                    binding,
-                    model,
-                    move |model, control| {
-                        let history_advice::HistorySource::AllFields(records) = &input.source
-                        else {
-                            return Err("History planning mode changed".into());
-                        };
-                        history_batch::propose(model, &input.fields, records, control)
-                    },
-                )?;
-                if let Some(current) = session.as_mut().filter(|session| session.id == id) {
-                    current.created = Instant::now();
-                    current.ttl = current.ttl.max(Duration::from_secs(600));
-                }
-            } else {
-                history_advice::TASK.start(task.clone(), binding, model, move |model| {
-                    history_advice::propose(model, &input)
-                })?;
+            history_advice::TASK.start(task.clone(), binding, model, move |model, control| {
+                history_advice::propose_controlled(model, &input, control)
+            })?;
+            if let Some(current) = session.as_mut().filter(|session| session.id == id) {
+                current.created = Instant::now();
+                current.ttl = current.ttl.max(local_advice::RUN_BUDGET);
             }
             let expires = session
                 .as_ref()
