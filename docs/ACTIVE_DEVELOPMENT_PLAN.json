@@ -90,7 +90,8 @@
         "docs/g1/SAVED_FORM_INTERRUPTED_CLEANUP_2026-11-22.md",
         "docs/g1/SAVED_FORM_REPORT_READS_2026-11-22.md",
         "docs/g1/SELECTED_PAGE_EVIDENCE_2026-11-22.md",
-        "docs/g1/LLAMA_CPP_TEMPLATE_TAILORING_2026-11-22.md"
+        "docs/g1/LLAMA_CPP_TEMPLATE_TAILORING_2026-11-22.md",
+        "docs/g1/LLAMA_CPP_QUALIFICATIONS_AND_SEARCH_2026-11-22.md"
       ],
       "next_action": "Qualify initial database opening and control responsiveness under sustained mixed workspace load. Include selected evidence checks, history and screenshot readers, and active Stop responses. Review the remaining native launchers and verify bounded teardown.",
       "execution_batch": "A",
@@ -179,6 +180,7 @@
         "docs/g1/LLAMA_CPP_JOB_FIT_2026-11-22.md",
         "docs/g1/LLAMA_CPP_DOCUMENTS_2026-11-22.md",
         "docs/g1/LLAMA_CPP_TEMPLATE_TAILORING_2026-11-22.md",
+        "docs/g1/LLAMA_CPP_QUALIFICATIONS_AND_SEARCH_2026-11-22.md",
         "docs/g1/EMPLOYER_LAYOUT_CAPTURE_2026-11-21.md",
         "docs/g1/VISIBLE_SELECT_CAPTIONS_2026-11-21.md",
         "docs/g1/SCOPED_CHOICE_CATALOGS_2026-11-21.md",
@@ -570,7 +572,8 @@
         "docs/g1/QWEN_32K_AND_FORM_SCHEMA_2026-11-20.md",
         "docs/g1/GROUNDED_TEMPLATE_PDF_2026-11-21.md",
         "docs/g1/LLAMA_CPP_DOCUMENTS_2026-11-22.md",
-        "docs/g1/LLAMA_CPP_TEMPLATE_TAILORING_2026-11-22.md"
+        "docs/g1/LLAMA_CPP_TEMPLATE_TAILORING_2026-11-22.md",
+        "docs/g1/LLAMA_CPP_QUALIFICATIONS_AND_SEARCH_2026-11-22.md"
       ],
       "execution_batch": "D",
       "steps": [
@@ -579,7 +582,7 @@
         "Convert every final attachment to PDF; independently check extracted text/order and render every page.",
         "Repair within the documented budget or require review; bind exact exported attachment hashes and provenance."
       ],
-      "next_action": "Migrate source-grounded qualification suggestions to the owned native session. Compare engines on frozen candidate, listing and document inputs, including long, scanned and multilingual examples. Verify varied DOCX/PDF formats and complete visual reviews. Bind accepted PDF hashes and provenance to saved form and email rehearsals.",
+      "next_action": "Compare native and legacy qualification review and document preparation on frozen candidate, listing and document inputs, including long, scanned and multilingual examples. Verify varied DOCX/PDF formats and complete visual reviews. Bind accepted PDF hashes and provenance to saved form and email rehearsals.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {
@@ -611,7 +614,8 @@
         "docs/g1/WORKFLOW_LIMITS_2026-11-18.md",
         "docs/g1/UNSEEN_FAMILIES_AND_QUESTION_CONTEXT_2026-11-13.md",
         "docs/g1/MIXED_APPLICATION_WORKFLOW_2026-11-18.md",
-        "docs/g1/EMPLOYER_LAYOUT_CAPTURE_2026-11-21.md"
+        "docs/g1/EMPLOYER_LAYOUT_CAPTURE_2026-11-21.md",
+        "docs/g1/LLAMA_CPP_QUALIFICATIONS_AND_SEARCH_2026-11-22.md"
       ],
       "execution_batch": "D",
       "steps": [

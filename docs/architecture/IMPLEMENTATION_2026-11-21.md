@@ -42,12 +42,13 @@ requires its own allocation and workflow evidence.
    add explicit selection of compatible GGUF and projector pairs, and qualify
    resource admission for additional hardware profiles.
    [Installation evidence](../g1/LLAMA_CPP_GGUF_INSTALL_2026-11-22.md)
-3. The selected model and owned native session are wired into job-fit
-   assessment, answer drafting, CV and cover-letter drafting, PDF transcription
-   and visual review, and template recommendations. Migrate qualification
-   suggestions and the remaining search and application consumers to the same
-   runtime. Preserve the earlier implementation for paired qualification.
-   [Job-fit evidence](../g1/LLAMA_CPP_JOB_FIT_2026-11-22.md) · [Document evidence](../g1/LLAMA_CPP_DOCUMENTS_2026-11-22.md)
+3. The selected model and owned native session are wired into qualification
+   review, search planning, job-fit assessment, answer drafting, CV and
+   cover-letter drafting, PDF transcription and visual review, and template
+   recommendations. Migrate the remaining discovery, deduplication and
+   application consumers to the same runtime. Preserve the earlier
+   implementation for paired qualification.
+   [Qualification and search evidence](../g1/LLAMA_CPP_QUALIFICATIONS_AND_SEARCH_2026-11-22.md) · [Job-fit evidence](../g1/LLAMA_CPP_JOB_FIT_2026-11-22.md) · [Document evidence](../g1/LLAMA_CPP_DOCUMENTS_2026-11-22.md)
 4. Admit each profile using native context, rendering, typed reasoning,
    structured output, vision and tool checks. Test cold starts, long inputs,
    interrupted requests and restart behavior. Separate disk admission from

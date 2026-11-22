@@ -1,5 +1,5 @@
 //! Sequential local visual inspection of a candidate PDF for one job.
-use crate::model_preferences::{Choice, DocumentModel};
+use crate::model_preferences::{Choice, ModelSelection};
 use serde_json::{json, Value};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -503,7 +503,7 @@ pub fn needs_followup(review: &Value) -> bool {
 
 pub fn start(
     id: String,
-    model: DocumentModel,
+    model: ModelSelection,
     bytes: Vec<u8>,
     context: crate::DocumentVisualContext,
     ws: &waypoint_workspace::Workspace,
@@ -553,11 +553,11 @@ pub fn start(
         // Partial archive writes are retained on panic; the outcome becomes an
         // error and no model work or page write is resumed with this record.
         let mut outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match model {
-            DocumentModel::Native(choice) => {
+            ModelSelection::Native(choice) => {
                 review_native(&id, choice, &bytes, &context, &cancelled, &mut record)
             }
             #[cfg(test)]
-            DocumentModel::LegacyFixture(name) => {
+            ModelSelection::LegacyFixture(name) => {
                 review_legacy(&id, &name, &bytes, &context, &cancelled, &mut record)
             }
         }))

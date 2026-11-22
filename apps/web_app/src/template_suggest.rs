@@ -1,5 +1,5 @@
 //! Local suggestion for a user-selected PDF or DOCX passage. No document is modified here.
-use crate::model_preferences::{Choice, DocumentModel};
+use crate::model_preferences::{Choice, ModelSelection};
 use crate::template_plan::{BoundJobExcerpt, JobExcerpt};
 use serde_json::{json, Value};
 use std::sync::Mutex;
@@ -68,7 +68,7 @@ fn run_native(_choice: Option<Choice>, _input: Inputs) -> Result<Value, String> 
     Err("Native template suggestions are available on Windows".into())
 }
 
-pub fn start(id: String, model: DocumentModel, input: Inputs) -> Result<(), String> {
+pub fn start(id: String, model: ModelSelection, input: Inputs) -> Result<(), String> {
     let lease = crate::doc_suggest::lease()?;
     let mut task = TASK
         .lock()
@@ -93,9 +93,9 @@ pub fn start(id: String, model: DocumentModel, input: Inputs) -> Result<(), Stri
     std::thread::spawn(move || {
         let _lease = lease;
         let result = std::panic::catch_unwind(|| match model {
-            DocumentModel::Native(choice) => run_native(choice, input),
+            ModelSelection::Native(choice) => run_native(choice, input),
             #[cfg(test)]
-            DocumentModel::LegacyFixture(name) => {
+            ModelSelection::LegacyFixture(name) => {
                 let llm = OllamaInference::new("http://127.0.0.1:11434", name.clone())
                     .map_err(|e| e.to_string())?
                     .with_resident_context();

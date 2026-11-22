@@ -2,7 +2,7 @@
 #[cfg(all(test, windows))]
 #[path = "draft_history_qualification.rs"]
 mod history_qualification;
-use crate::model_preferences::{Choice, DocumentModel};
+use crate::model_preferences::{Choice, ModelSelection};
 use serde_json::{json, Value};
 use std::sync::Mutex;
 use waypoint_inference::Inference;
@@ -278,7 +278,7 @@ fn transcribe_scanned_template(
     })
 }
 
-pub fn start(id: String, model: DocumentModel, input: Inputs) -> Result<(), String> {
+pub fn start(id: String, model: ModelSelection, input: Inputs) -> Result<(), String> {
     let lease = {
         let mut task = TASK.lock().map_err(|_| "Draft state unavailable")?;
         if task.is_some() {
@@ -299,9 +299,9 @@ pub fn start(id: String, model: DocumentModel, input: Inputs) -> Result<(), Stri
     std::thread::spawn(move || {
         let _lease = lease;
         let result = std::panic::catch_unwind(|| match model {
-            DocumentModel::Native(choice) => run_native(choice, &input),
+            ModelSelection::Native(choice) => run_native(choice, &input),
             #[cfg(test)]
-            DocumentModel::LegacyFixture(name) => run_legacy(&name, &input),
+            ModelSelection::LegacyFixture(name) => run_legacy(&name, &input),
         })
         .unwrap_or_else(|_| Err("Drafting stopped unexpectedly".into()));
         if let Ok(mut task) = TASK.lock() {
@@ -2605,7 +2605,7 @@ mod tests {
         };
         start(
             "fictional-selected-page".into(),
-            DocumentModel::LegacyFixture(model.clone()),
+            ModelSelection::LegacyFixture(model.clone()),
             input.clone(),
         )
         .unwrap();
@@ -2644,7 +2644,7 @@ mod tests {
         );
         start(
             "fictional-combined-pages".into(),
-            DocumentModel::LegacyFixture(model),
+            ModelSelection::LegacyFixture(model),
             next,
         )
         .unwrap();
@@ -2711,7 +2711,7 @@ mod tests {
         };
         start(
             "fictional-scanned-draft".into(),
-            DocumentModel::LegacyFixture(model.clone()),
+            ModelSelection::LegacyFixture(model.clone()),
             input.clone(),
         )
         .unwrap();
@@ -2785,7 +2785,7 @@ mod tests {
         );
         start(
             "fictional-corrected-draft".into(),
-            DocumentModel::LegacyFixture(model),
+            ModelSelection::LegacyFixture(model),
             corrected_input,
         )
         .unwrap();

@@ -4413,9 +4413,8 @@ fn serve_request(
             if facts.is_empty() && instructions.trim().is_empty() {
                 return Err("Add qualifications or search instructions first".into());
             }
-            let model = resident_model()?.ok_or(
-                "No single Ollama model is available within the GPU and system-memory budgets",
-            )?;
+            let (_, choice) = model_preferences::read(ws)?;
+            let model = model_preferences::ModelSelection::Native(choice);
             let id = random_id()?;
             search_planner::start(id.clone(), model, facts, instructions, digest, protected)?;
             json_reply(stream, "200 OK", json!({"task_id":id}));
@@ -4443,6 +4442,10 @@ fn serve_request(
                 result["source_coverage"] = search_plan_coverage(ws, &facts, &instructions)?;
             }
             json_reply(stream, "200 OK", result);
+        }
+        "/api/search-plan/cancel" => {
+            let id = body["task_id"].as_str().ok_or("missing task id")?;
+            json_reply(stream, "200 OK", search_planner::cancel(id)?);
         }
         "/api/search-plan/current" => {
             let digest = body["input_digest"]
@@ -5443,8 +5446,7 @@ fn serve_request(
                 .document_content(id)
                 .map_err(|e| e.to_string())?
                 .ok_or("document not found")?;
-            let model =
-                resident_model()?.ok_or("No eligible already-loaded local model is available")?;
+            let model = model_preferences::for_documents(ws)?;
             let task_id = random_id()?;
             doc_suggest::start(task_id.clone(), model, info.name, bytes)?;
             json_reply(stream, "200 OK", json!({"task_id":task_id}));
@@ -5452,6 +5454,10 @@ fn serve_request(
         "/api/documents/suggest-status" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;
             json_reply(stream, "200 OK", doc_suggest::poll(id)?);
+        }
+        "/api/documents/suggest-cancel" => {
+            let id = body["task_id"].as_str().ok_or("missing task id")?;
+            json_reply(stream, "200 OK", doc_suggest::cancel(id)?);
         }
         "/api/shortlist" => {
             let id = JobIdentityId::new(body["id"].as_str().ok_or("missing id")?)

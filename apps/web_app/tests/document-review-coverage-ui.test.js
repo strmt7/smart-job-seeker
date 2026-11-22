@@ -17,6 +17,10 @@ assert.match(text,/Some document text was not attempted/);
 assert.match(text,/One or more sections could not be reviewed/);
 assert.match(text,/at least 12 suggestions in 1 section; it may have missed more\. 2 additional distinct excerpts/);
 assert.match(text,/3 model suggestions were discarded because they were not exact/);
+const stopped=node('div');
+render(stopped,{status:'cancelled'});
+assert.equal(stopped.children.length,1);
+assert.equal(stopped.children[0].textContent,'Document review stopped.');
 console.log('Document review coverage checks passed.');
 
 const partial=node('div');

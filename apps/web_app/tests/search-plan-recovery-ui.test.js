@@ -6,12 +6,14 @@ const start = source.indexOf('function renderSearchPlan(');
 const end = source.indexOf("\ndocument.querySelector('#jobicy-search')", start);
 assert.ok(start >= 0 && end > start, 'search planning UI must exist');
 
-async function fixture(saved, active, current = true, query = 'Fictional engineer') {
+async function fixture(saved, active, current = true, query = 'Fictional engineer', stopPlan = false) {
     const storage = new Map(saved ? [['waypoint-search-plan', saved]] : []);
     const calls = [];
     const button = { disabled: false, addEventListener() {} };
     const field = { value: '', dataset: {}, closest() { return null; }, focus() {}, addEventListener() {} };
     const panel = { rows: [], replaceChildren(...rows) { this.rows = rows; }, append(row) { this.rows.push(row); } };
+    let finish;
+    const stopped = new Promise(resolve => { finish = resolve; });
     const context = {
         document: { querySelector(selector) {
             if (selector === '#plan-search') return button;
@@ -22,18 +24,29 @@ async function fixture(saved, active, current = true, query = 'Fictional enginee
             throw Error(`Unexpected selector ${selector}`);
         } },
         sessionStorage: { getItem: key => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
-        element: (_tag, text) => ({ text, children: [], events: {}, append(...children) { this.children.push(...children); }, addEventListener(name, handler) { this.events[name] = handler; } }),
+        element: (_tag, text) => ({ text, children: [], events: {}, append(...children) { this.children.push(...children); }, addEventListener(name, handler) { this.events[name] = handler; }, remove() {} }),
         notify: message => { throw Error(message); }, setTimeout: callback => callback(),
         api: async (path, body) => {
             calls.push([path, body]);
             if (path === '/api/search-plan/pending') return { task_id: active };
-            if (path === '/api/search-plan/status') return { status: 'complete', queries: [query], input_digest: 'fixture-digest', omitted_private: 1, omitted_invalid: 2 };
+            if (path === '/api/search-plan/status') return stopPlan ? stopped : { status: 'complete', queries: [query], input_digest: 'fixture-digest', omitted_private: 1, omitted_invalid: 2 };
+            if (path === '/api/search-plan/cancel' && stopPlan) {
+                finish({status:'cancelled'});
+                return {status:'stopping'};
+            }
             if (path === '/api/search-plan/current') return { current };
             throw Error(`Unexpected request ${path}`);
         },
     };
     vm.runInNewContext(source.slice(start, end), context);
     await new Promise(resolve => setImmediate(resolve));
+    if (stopPlan) {
+        const stop = panel.rows.find(row => row.text === 'Stop');
+        assert.ok(stop);
+        await stop.events.click();
+        assert.equal(stop.disabled, true);
+        await new Promise(resolve => setImmediate(resolve));
+    }
     return { storage, calls, button, panel, field };
 }
 
@@ -60,6 +73,11 @@ async function fixture(saved, active, current = true, query = 'Fictional enginee
     const replay = await fixture('new-plan', null);
     assert.equal(replay.calls[1][1].task_id, 'new-plan');
     assert.ok(!replay.calls.some(([path]) => path === '/api/search-plan/start'));
+    const stopped = await fixture(null, 'active-plan', true, 'Fictional engineer', true);
+    assert.equal(stopped.calls.find(([path]) => path === '/api/search-plan/cancel')[1].task_id, 'active-plan');
+    assert.equal(stopped.storage.has('waypoint-search-plan'), false);
+    assert.equal(stopped.button.disabled, false);
+    assert.equal(stopped.panel.rows[0].text, 'Search planning stopped.');
     const stale = await fixture('new-plan', null, false);
     const phrase = stale.panel.rows.find(row => row.children?.some(child => child.text === 'Fictional engineer'));
     await phrase.children.find(child => child.text === 'Use on web').events.click();

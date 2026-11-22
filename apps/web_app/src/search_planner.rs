@@ -1,18 +1,27 @@
 //! Local, reviewable search query suggestions. No web requests are made here.
+use crate::model_preferences::{Choice, ModelSelection};
 use serde_json::{json, Value};
-use std::sync::Mutex;
-use waypoint_inference::{Inference, OllamaInference};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
+use waypoint_inference::Inference;
+#[cfg(test)]
+use waypoint_inference::OllamaInference;
 
+const STOPPED: &str = "Search planning stopped";
 struct Task {
     id: String,
     input_digest: String,
-    result: Option<Result<GeneratedPlan, String>>,
+    result: Option<Result<Option<GeneratedPlan>, String>>,
+    cancelled: Arc<AtomicBool>,
 }
 #[derive(Clone)]
 struct GeneratedPlan {
     queries: Vec<String>,
     omitted_private: usize,
     omitted_invalid: usize,
+    inference: Option<Value>,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
@@ -25,15 +34,63 @@ pub fn pending() -> Result<Option<String>, String> {
         .map(|task| task.id.clone()))
 }
 
+#[cfg(windows)]
+fn run_native(
+    choice: Option<Choice>,
+    cancelled: &Arc<AtomicBool>,
+    facts: &[String],
+    instructions: &str,
+    protected: &[String],
+) -> Result<Option<GeneratedPlan>, String> {
+    let flag = cancelled.clone();
+    let result = crate::llama_cpp_runtime::run_guarded(
+        choice,
+        Arc::new(move || {
+            if flag.load(Ordering::Acquire) {
+                return Err(STOPPED.into());
+            }
+            Ok(())
+        }),
+        |model| {
+            let result = generate(model, facts, instructions, protected);
+            if cancelled.load(Ordering::Acquire) {
+                Ok(None)
+            } else {
+                result.map(Some)
+            }
+        },
+    );
+    match result {
+        Ok((plan, inference)) => Ok(plan.map(|mut plan| {
+            plan.inference = Some(inference);
+            plan
+        })),
+        Err(error) if error == STOPPED => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(not(windows))]
+fn run_native(
+    _choice: Option<Choice>,
+    _cancelled: &Arc<AtomicBool>,
+    _facts: &[String],
+    _instructions: &str,
+    _protected: &[String],
+) -> Result<Option<GeneratedPlan>, String> {
+    Err("Native search planning is available on Windows".into())
+}
+
 pub fn start(
     id: String,
-    model: String,
+    model: ModelSelection,
     facts: Vec<String>,
     instructions: String,
     input_digest: String,
     protected: Vec<String>,
 ) -> Result<(), String> {
     let lease = crate::doc_suggest::lease()?;
+    let cancelled = Arc::new(AtomicBool::new(false));
     {
         let mut task = TASK.lock().map_err(|_| "Search planning unavailable")?;
         if task.is_some() {
@@ -43,29 +100,68 @@ pub fn start(
             id: id.clone(),
             input_digest,
             result: None,
+            cancelled: cancelled.clone(),
         });
     }
     std::thread::spawn(move || {
-        let _lease = lease;
-        let result = std::panic::catch_unwind(|| {
-            let llm = OllamaInference::new("http://127.0.0.1:11434", model.clone())
-                .map_err(|e| e.to_string())?
-                .with_resident_context();
-            let mut llm = crate::resident_inference::ResidentInference::new(
-                llm,
-                model,
-                crate::resident_model_identity,
-            );
-            generate(&mut llm, &facts, &instructions, &protected)
+        let result = std::panic::catch_unwind(|| match model {
+            ModelSelection::Native(choice) => {
+                run_native(choice, &cancelled, &facts, &instructions, &protected)
+            }
+            #[cfg(test)]
+            ModelSelection::LegacyFixture(name) => {
+                let llm = OllamaInference::new("http://127.0.0.1:11434", &name)
+                    .map_err(|e| e.to_string())?
+                    .with_resident_context()
+                    .with_cancel_flag(cancelled.clone());
+                let mut llm = crate::resident_inference::ResidentInference::new(
+                    llm,
+                    name,
+                    crate::resident_model_identity,
+                );
+                let result = generate(&mut llm, &facts, &instructions, &protected);
+                if cancelled.load(Ordering::Acquire) {
+                    Ok(None)
+                } else {
+                    result.map(Some)
+                }
+            }
         })
         .unwrap_or_else(|_| Err("Search planning stopped unexpectedly".into()));
+        drop(lease);
         if let Ok(mut task) = TASK.lock() {
             if let Some(task) = task.as_mut().filter(|task| task.id == id) {
-                task.result = Some(result);
+                task.result = Some(result.map(|plan| {
+                    if cancelled.load(Ordering::Acquire) {
+                        None
+                    } else {
+                        plan
+                    }
+                }));
             }
         }
     });
     Ok(())
+}
+
+pub fn cancel(id: &str) -> Result<Value, String> {
+    let tasks = TASK.lock().map_err(|_| "Search planning unavailable")?;
+    if let Some(task) = tasks.as_ref().filter(|task| task.id == id) {
+        if task.result.is_none() {
+            task.cancelled.store(true, Ordering::Release);
+            return Ok(json!({"status":"stopping"}));
+        }
+        return Ok(json!({"status":"finished"}));
+    }
+    if COMPLETED
+        .lock()
+        .map_err(|_| "Search planning unavailable")?
+        .as_ref()
+        .is_some_and(|(key, _)| key == id)
+    {
+        return Ok(json!({"status":"finished"}));
+    }
+    Err("Search plan not found".into())
 }
 
 pub fn poll(id: &str) -> Result<Value, String> {
@@ -83,9 +179,10 @@ pub fn poll(id: &str) -> Result<Value, String> {
         None => Ok(json!({"status":"running"})),
         Some(result) => {
             let terminal = match result {
-                Ok(plan) => {
-                    json!({"status":"complete","queries":plan.queries,"omitted_private":plan.omitted_private,"omitted_invalid":plan.omitted_invalid,"input_digest":task.input_digest})
+                Ok(Some(plan)) => {
+                    json!({"status":"complete","queries":plan.queries,"omitted_private":plan.omitted_private,"omitted_invalid":plan.omitted_invalid,"input_digest":task.input_digest,"inference":plan.inference})
                 }
+                Ok(None) => json!({"status":"cancelled","error":STOPPED}),
                 Err(error) => json!({"status":"failed","error":error}),
             };
             *COMPLETED
@@ -253,6 +350,7 @@ fn generate(
         queries,
         omitted_private,
         omitted_invalid,
+        inference: None,
     })
 }
 
@@ -684,13 +782,17 @@ mod tests {
         *TASK.lock().unwrap() = Some(Task {
             id: "fictional-plan".into(),
             input_digest: "fictional-digest".into(),
-            result: Some(Ok(GeneratedPlan {
+            result: Some(Ok(Some(GeneratedPlan {
                 queries: vec!["Rust engineer".into()],
                 omitted_private: 0,
                 omitted_invalid: 0,
-            })),
+                inference: None,
+            }))),
+            cancelled: Arc::new(AtomicBool::new(false)),
         });
         assert_eq!(pending().unwrap().as_deref(), Some("fictional-plan"));
+        assert!(cancel("other-plan").is_err());
+        assert_eq!(cancel("fictional-plan").unwrap()["status"], "finished");
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -719,6 +821,7 @@ mod tests {
             id: "failed-plan".into(),
             input_digest: "fictional-digest".into(),
             result: Some(Err("fixture failure".into())),
+            cancelled: Arc::new(AtomicBool::new(false)),
         });
         let failed = poll("failed-plan").unwrap();
         assert_eq!(failed["status"], "failed");
@@ -734,11 +837,13 @@ mod tests {
         *TASK.lock().unwrap() = Some(Task {
             id: "stale-plan".into(),
             input_digest: digest,
-            result: Some(Ok(GeneratedPlan {
+            result: Some(Ok(Some(GeneratedPlan {
                 queries: vec!["Engineer".into()],
                 omitted_private: 0,
                 omitted_invalid: 0,
-            })),
+                inference: None,
+            }))),
+            cancelled: Arc::new(AtomicBool::new(false)),
         });
         workspace
             .correct_fact(&fact, "Fictional analyst", 1)
