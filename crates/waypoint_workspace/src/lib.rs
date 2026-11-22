@@ -290,6 +290,8 @@ impl From<std::io::Error> for WorkspaceError {
 /// Default freshness window for a job observation.
 pub const STALE_AFTER_SECONDS: i64 = 72 * 3600;
 
+mod source_runs;
+
 pub struct Workspace {
     store: Store,
     registry: PermissionRegistry,

@@ -17,7 +17,7 @@ const status = root => find(root, node => node.attributes.role === 'status');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 function harness(api, onFinished) {
   const timers = [], window = {};
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../web/source-copy.js'), 'utf8'), { window, URL, document: { createElement: tag => new Node(tag) }, setTimeout: callback => { timers.push(callback); } });
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../web/source-copy.js'), 'utf8'), { window, URL, crypto: require('node:crypto').webcrypto, document: { createElement: tag => new Node(tag) }, setTimeout: callback => { timers.push(callback); } });
   const element = (tag, text, style) => new Node(tag, text, style);
   return {
     actions: (id, attempt, documents=[]) => window.WaypointSourceCopies.previewAction(id, attempt, {api, documents:()=>documents, element, onFinished}),
@@ -499,9 +499,9 @@ function harness(api, onFinished) {
 
 (async () => {
   let finish, starts = 0, pending = 0;
-  const h = harness(async route => {
+  const h = harness(async (route, body) => {
     if (route.endsWith('/pending')) { pending++; return { active: false }; }
-    if (route.endsWith('/start')) { starts++; return { task_id: 'copy-a' }; }
+    if (route.endsWith('/start')) { assert.match(body.operation_key, /^[a-f0-9]{32}$/); starts++; return { task_id: 'copy-a' }; }
     if (route.endsWith('/status')) return { task_id: 'copy-a', job_id: 'a', status: 'complete', attempt_id: 'record-a', result: {} };
     throw Error('Unexpected route');
   }, () => new Promise(resolve => { finish = resolve; }));

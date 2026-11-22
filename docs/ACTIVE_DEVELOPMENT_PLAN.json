@@ -40,6 +40,8 @@
         "apps/web_app/src/job_capture.rs",
         "apps/web_app/src/recorded_preview.rs",
         "apps/web_app/src/attempt_record.rs",
+        "crates/waypoint_store/src/source_runs.rs",
+        "crates/waypoint_workspace/src/source_runs.rs",
         "crates/waypoint_inference/src/ollama.rs",
         "apps/web_app/web/app.js",
         "apps/web_app/src/form_task.rs"
@@ -71,9 +73,10 @@
         "docs/g1/QWEN_32K_AND_FORM_SCHEMA_2026-11-20.md",
         "docs/g1/QWEN_64K_CONTEXT_2026-11-21.md",
         "docs/g1/FORM_INSPECTION_HANDOFF_EXPIRY_2026-11-21.md",
-        "docs/g1/WINDOWS_BROWSER_SHUTDOWN_2026-11-21.md"
+        "docs/g1/WINDOWS_BROWSER_SHUTDOWN_2026-11-21.md",
+        "docs/g1/SAVED_FORM_RUN_RECOVERY_2026-11-22.md"
       ],
-      "next_action": "Follow the saved-form cutover plan. Freeze the no-tab and Stop/restart baselines at the normal app entry point, then migrate admissions, owned worker collection and verified attempt results. Qualify each crash window, pre-migration history, and reopened status. Preserve the qualified 65,536-token Q8 Qwen profile and supported external-runtime behavior during this cutover.",
+      "next_action": "Extend the qualified saved-form run lifecycle through preparation, publication and native shutdown under contention. Measure responsiveness on large selected inputs, disk-pressure failures and actual model workloads. Expand crash-window coverage while preserving the verified ledger and the qualified 65,536-token Q8 Qwen profile.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -92,7 +95,7 @@
         "2026-11-13: native cleanup errors preserve the already-recorded owner failure, retaining failure outcome/eight-second deadline. One earlier expanded run left Close unconfirmed; cause remains open. Later isolated repeat, final15-case matrix and4-context radio each close their browsers; scoped audit0matches. Not proof of sustained leak freedom or a fix for the earlier failure.",
         "2026-11-14: profile correction cancels the source-bound offline rehearsal while its owned model runtime is live; native model exit and pending=false are observed. This is not mid-native-call interruption-latency, idle-expiry or sustained-memory qualification."
       ],
-      "open_checkpoint": "The inspection handoff expires without a client and the owner records manual review. Collection, Stop and expiry passed with isolated browser processes. Standard Windows job shutdown and profile failure reporting passed with native process fixtures. Installed browser communication, native-observation latency and broader admitted-workload behavior remain unqualified.",
+      "open_checkpoint": "One compiled isolated-preview comparison verified no-tab collection, Stop, lost-owner interruption, old task IDs, tampered evidence and an encrypted workspace migration. The inspection handoff and isolated browser shutdown evidence still applies to its own scopes. Large staged inputs, engine and model contention, broader crash fault coverage and sustained responsiveness remain unqualified.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {
@@ -677,7 +680,8 @@
       ],
       "evidence": [
         "docs/g1/INDEPENDENT_ENTRY_EVIDENCE_2026-11-11.md",
-        "docs/g1/REVIEWED_QUALIFICATION_ANSWERS_2026-11-14.md"
+        "docs/g1/REVIEWED_QUALIFICATION_ANSWERS_2026-11-14.md",
+        "docs/g1/SAVED_FORM_RUN_RECOVERY_2026-11-22.md"
       ],
       "execution_batch": "E",
       "steps": [
@@ -721,7 +725,7 @@
         "Qualify SQLCipher/DPAPI migration, backup/restore, wrong-user/machine and deliberate export contracts.",
         "Measure model/context RAM/VRAM/cache footprint, low-memory admission, cancellation and owned exit; record unavailable clean-host gates honestly."
       ],
-      "next_action": "Integrate the actually observed Q8 256k capacity through owned profile/cache/context/memory contracts, then measure long-input quality and full workflows. Current managed rehearsal remains 16k. Preserve host reserve, explicit custom choices and borrowed services; clean-host install/repair/rollback remains unqualified.",
+      "next_action": "Qualify larger Q8 contexts through owned profile/cache/context/memory contracts and matched long-input workflows. Managed rehearsal now requests 65,536 tokens with Q8 caches. Preserve host reserve, explicit custom choices and borrowed services while qualifying clean-host install, repair and rollback.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {

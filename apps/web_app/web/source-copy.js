@@ -631,7 +631,19 @@
       const pending = await client('/api/job-source/pending', {});
       if (pending.active) { await follow(pending.task_id, pending.job_id, pending.preview === true); return; }
       const route = attempt ? '/api/job-source/preview-start' : '/api/job-source/start';
-      const value = await client(route, attempt ? { id: job, attempt_id: attempt, ...(rehearse ? { rehearse } : {}), ...(publicResearch ? { public_research: true } : {}), ...(useSavedContacts ? { use_saved_contacts: true } : {}), ...(useSavedHistory ? { use_saved_history: true } : {}), ...(useReviewedFacts ? { use_reviewed_facts: true } : {}), ...(selectedDocuments.length ? { selected_documents: selectedDocuments } : {}) } : { id: job });
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      const operationKey = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+      const options = { id: job, operation_key: operationKey };
+      if (attempt) {
+        options.attempt_id = attempt;
+        if (rehearse) options.rehearse = true;
+        if (publicResearch) options.public_research = true;
+        if (useSavedContacts) options.use_saved_contacts = true;
+        if (useSavedHistory) options.use_saved_history = true;
+        if (useReviewedFacts) options.use_reviewed_facts = true;
+        if (selectedDocuments.length) options.selected_documents = selectedDocuments;
+      }
+      const value = await client(route, options);
       await follow(value.task_id, job, Boolean(attempt));
     } catch (error) {
       state.active = false;
@@ -685,6 +697,7 @@
   function recover() {
     if (recovering || monitor) return;
     recovering = client('/api/job-source/pending', {}).then(value => {
+      if (state.active || monitor) return;
       if (value.active) void follow(value.task_id, value.job_id, value.preview === true);
       else if (value.last) {Object.assign(state,{task:value.last.task_id,job:value.last.job_id,preview:value.last.kind==='recorded_preview',active:false,result:value.last});publish();}
     }).catch(error => { state.error = error.message; publish(); }).finally(() => { recovering = null; });

@@ -8,6 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use waypoint_domain::{JobIdentityId, Sha256Digest};
+use waypoint_store::source_runs::{SourceRun, SourceRunReceipt};
 use waypoint_workspace::Workspace;
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -1028,25 +1029,38 @@ fn source_page_copy_summary(
     root: &std::path::Path,
     current_profile: Option<&str>,
     current_facts: Option<&str>,
+    run: Option<&SourceRun>,
 ) -> Value {
     use crate::job_capture::SOURCE_SUMMARY_BYTES;
     const INLINE_BYTES: u64 = 256 * 1024;
+    if let Some(run) = run.filter(|run| run.receipt.is_none()) {
+        return json!({"status":run.state.name(),"details_available":false});
+    }
     let path = root.join("source-page-summary.json");
     let meta = match fs::symlink_metadata(&path) {
         Ok(meta) => meta,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Value::Null,
+        Err(error) if run.is_none() && error.kind() == std::io::ErrorKind::NotFound => {
+            return Value::Null
+        }
         Err(_) => return json!({"status":"unreadable"}),
     };
     if !meta.is_file()
         || crate::recorded_preview::linked(&meta)
         || meta.len() > SOURCE_SUMMARY_BYTES as u64
+        || run
+            .and_then(|run| run.receipt.as_ref())
+            .is_some_and(|receipt| meta.len() != receipt.bytes as u64)
     {
         return json!({"status":"unreadable"});
     }
     if meta.len() > INLINE_BYTES {
         return json!({"status":"deferred","details_available":true});
     }
-    match read_source_page_copy(&path, INLINE_BYTES as usize) {
+    let result = match run {
+        Some(run) => crate::job_capture::verified_report(run, root, INLINE_BYTES as usize),
+        None => read_source_page_copy(&path, INLINE_BYTES as usize),
+    };
+    match result {
         Ok(value) => project_source_page_copy(value, current_profile, current_facts),
         Err(_) => json!({"status":"unreadable"}),
     }
@@ -1096,21 +1110,38 @@ fn project_source_page_copy(
     json!({"status":value["status"],"archive_written":value["result"]["archive_written"],"needs_review":value["result"]["needs_review"],"resources":value["result"]["report"]["recorded_resources"],"requests":value["result"]["report"]["requests"],"form_outline":outline})
 }
 
-/// Read one selected attempt's stored page result, with current fact revision checks.
-pub fn source_page_details(
+/// New runs require the authoritative receipt. Old attempts retain their bounded reader.
+pub(crate) fn source_page_report(
     ws: &Workspace,
     job: &JobIdentityId,
     attempt: &str,
 ) -> Result<Value, String> {
     let root = attempt_directory(ws, job, attempt)?;
     crate::recorded_preview::directory(&root)?;
-    let value = read_source_page_copy(
-        &root.join("source-page-summary.json"),
-        crate::job_capture::SOURCE_SUMMARY_BYTES,
-    )?;
+    let value = if let Some(run) = ws.source_run(attempt).map_err(|e| e.to_string())? {
+        if run.job_id != *job {
+            return Err("Saved page result belongs to another job".into());
+        }
+        crate::job_capture::verified_report(&run, &root, crate::job_capture::SOURCE_SUMMARY_BYTES)?
+    } else {
+        read_source_page_copy(
+            &root.join("source-page-summary.json"),
+            crate::job_capture::SOURCE_SUMMARY_BYTES,
+        )?
+    };
     if value["job_id"] != job.as_str() || value["attempt_id"] != attempt {
         return Err("Saved page result does not match this application record".into());
     }
+    Ok(value)
+}
+
+/// Read one selected attempt's stored page result, with current fact revision checks.
+pub fn source_page_details(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    attempt: &str,
+) -> Result<Value, String> {
+    let value = source_page_report(ws, job, attempt)?;
     let profile = ws
         .candidate_profile()
         .ok()
@@ -1259,6 +1290,17 @@ pub fn list_page(ws: &Workspace, id: &JobIdentityId, page: usize) -> Result<Valu
             .is_ok_and(|meta| {
                 meta.is_file() && !meta.file_type().is_symlink() && meta.len() <= 512 * 1024
             });
+        let run = ws.source_run(&attempt_id).map_err(|e| e.to_string())?;
+        let page_copy = if run.as_ref().is_some_and(|run| run.job_id != *id) {
+            json!({"status":"unreadable"})
+        } else {
+            source_page_copy_summary(
+                &dir,
+                current_profile.as_deref(),
+                current_facts.as_deref(),
+                run.as_ref(),
+            )
+        };
         attempts.push(json!({
             "attempt_id": attempt_id,
             "status": status,
@@ -1276,9 +1318,7 @@ pub fn list_page(ws: &Workspace, id: &JobIdentityId, page: usize) -> Result<Valu
             "followup_capture_segment_count": value["followup_capture_segment_count"],
             "page_capture_source_url": value["page_capture_source_url"],
             "page_capture_matches_current_url": value["page_capture_matches_current_url"],
-            "source_page_copy": source_page_copy_summary(
-                &dir, current_profile.as_deref(), current_facts.as_deref()
-            ),
+            "source_page_copy": page_copy,
             "gmail_review": gmail_review,
             "email_outcome_file": has_record("email-handoff.json"),
             "email_reconciliation_file": has_record("email-reconciliation.json"),
@@ -2014,19 +2054,27 @@ impl AttemptRecord {
     pub(crate) fn source_capture_directory(&self) -> PathBuf {
         self.dir.join("source-page")
     }
-    pub(crate) fn source_capture_result(&self, value: &Value) -> Result<(), String> {
-        let bytes = serde_json::to_vec(value).map_err(|_| "Cannot encode page-copy summary")?;
-        if bytes.len() > crate::job_capture::SOURCE_SUMMARY_BYTES {
+    pub(crate) fn source_capture_result(&self, value: &Value) -> Result<SourceRunReceipt, String> {
+        let report = serde_json::to_string(value).map_err(|_| "Cannot encode page-copy summary")?;
+        if report.len() > crate::job_capture::SOURCE_SUMMARY_BYTES {
             return Err("Page-copy summary exceeds its selected-report budget".into());
         }
+        crate::recorded_preview::directory(&self.dir)?;
+        let destination = self.dir.join("source-page-summary.json");
         let mut file = tempfile::NamedTempFile::new_in(&self.dir)
             .map_err(|_| "Cannot save page-copy summary")?;
-        file.write_all(&bytes)
+        file.write_all(report.as_bytes())
             .and_then(|()| file.as_file().sync_all())
             .map_err(|_| "Cannot save page-copy summary")?;
-        file.persist_noclobber(self.dir.join("source-page-summary.json"))
+        file.persist_noclobber(&destination)
             .map_err(|_| "Cannot preserve page-copy summary")?;
-        Ok(())
+        if crate::recorded_preview::read(&destination, report.len())? != report.as_bytes() {
+            return Err("The saved page-copy summary differs from its report".into());
+        }
+        Ok(SourceRunReceipt {
+            sha256: Sha256Digest::of(&report),
+            bytes: report.len(),
+        })
     }
     pub fn start(
         ws: &Workspace,
@@ -3019,17 +3067,17 @@ mod tests {
         let raw=serde_json::to_vec(&serde_json::json!({"kind":"recorded_preview","status":"complete","result":{"preview":{"rehearsal":{"candidate_source":{"scope":"saved_candidate_materials","history_selected":true,"contacts_selected":false,"source_profile_sha256":"a".repeat(64)}}}}})).unwrap();
         std::fs::write(&path, &raw).unwrap();
         assert_eq!(
-            super::source_page_copy_summary(folder.path(), Some(&"a".repeat(64)), None)["preview"]
-                ["candidate_profile_current"],
+            super::source_page_copy_summary(folder.path(), Some(&"a".repeat(64)), None, None)
+                ["preview"]["candidate_profile_current"],
             true
         );
         assert_eq!(
-            super::source_page_copy_summary(folder.path(), Some(&"b".repeat(64)), None)["preview"]
-                ["candidate_profile_current"],
+            super::source_page_copy_summary(folder.path(), Some(&"b".repeat(64)), None, None)
+                ["preview"]["candidate_profile_current"],
             false
         );
         assert!(
-            super::source_page_copy_summary(folder.path(), None, None)["preview"]
+            super::source_page_copy_summary(folder.path(), None, None, None)["preview"]
                 ["candidate_profile_current"]
                 .is_null()
         );
@@ -5211,18 +5259,20 @@ mod tests {
         let bytes=serde_json::to_vec(&json!({"kind":"recorded_preview","status":"complete","result":{"preview":{"rehearsal":{"candidate_source":{"scope":"saved_candidate_materials","facts_selected":true,"source_facts_sha256":"a".repeat(64)}}}}})).unwrap();
         fs::write(&path, &bytes).unwrap();
         assert_eq!(
-            source_page_copy_summary(root.path(), None, Some(&"a".repeat(64)))["preview"]
+            source_page_copy_summary(root.path(), None, Some(&"a".repeat(64)), None)["preview"]
                 ["candidate_facts_current"],
             true
         );
         assert_eq!(
-            source_page_copy_summary(root.path(), None, Some(&"b".repeat(64)))["preview"]
+            source_page_copy_summary(root.path(), None, Some(&"b".repeat(64)), None)["preview"]
                 ["candidate_facts_current"],
             false
         );
-        assert!(source_page_copy_summary(root.path(), None, None)["preview"]
-            ["candidate_facts_current"]
-            .is_null());
+        assert!(
+            source_page_copy_summary(root.path(), None, None, None)["preview"]
+                ["candidate_facts_current"]
+                .is_null()
+        );
         assert_eq!(fs::read(path).unwrap(), bytes);
     }
 }

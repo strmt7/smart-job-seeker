@@ -1,0 +1,245 @@
+//! Durable ownership and terminal evidence for source-copy and replay tasks.
+use crate::{Store, StoreError};
+use rusqlite::{params, OptionalExtension, Row};
+use waypoint_domain::{JobIdentityId, Sha256Digest};
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum SourceRunKind {
+    Copy,
+    Preview,
+    Rehearsal,
+}
+
+impl SourceRunKind {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Copy => "copy",
+            Self::Preview => "preview",
+            Self::Rehearsal => "rehearsal",
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum SourceRunState {
+    Reserved,
+    Running,
+    Stopping,
+    Complete,
+    Cancelled,
+    Failed,
+    Interrupted,
+}
+
+impl SourceRunState {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Reserved => "reserved",
+            Self::Running => "running",
+            Self::Stopping => "stopping",
+            Self::Complete => "complete",
+            Self::Cancelled => "cancelled",
+            Self::Failed => "failed",
+            Self::Interrupted => "interrupted",
+        }
+    }
+
+    pub fn active(self) -> bool {
+        matches!(self, Self::Reserved | Self::Running | Self::Stopping)
+    }
+}
+
+pub const SOURCE_SUMMARY_BYTES: usize = 8 * 1024 * 1024 + 16 * 1024;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SourceRunReceipt {
+    pub sha256: Sha256Digest,
+    pub bytes: usize,
+}
+
+#[derive(Debug)]
+pub struct SourceRun {
+    pub task_id: String,
+    pub job_id: JobIdentityId,
+    pub kind: SourceRunKind,
+    pub command_sha256: Sha256Digest,
+    pub request_sha256: Option<Sha256Digest>,
+    pub state: SourceRunState,
+    pub receipt: Option<SourceRunReceipt>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug)]
+pub struct SourceRunOutcome {
+    pub state: SourceRunState,
+    pub receipt: Option<SourceRunReceipt>,
+    pub error: Option<String>,
+}
+
+const COLUMNS: &str =
+    "task_id,job_id,kind,command_sha256,request_sha256,state,summary_sha256,summary_bytes,error";
+
+fn digest(row: &Row<'_>, column: usize) -> Result<Option<Sha256Digest>, StoreError> {
+    row.get::<_, Option<String>>(column)?
+        .map(Sha256Digest::new)
+        .transpose()
+        .map_err(|_| rusqlite::Error::InvalidQuery)
+}
+
+fn read_run(row: &Row<'_>) -> Result<SourceRun, StoreError> {
+    let kind = match row.get::<_, String>(2)?.as_str() {
+        "copy" => SourceRunKind::Copy,
+        "preview" => SourceRunKind::Preview,
+        "rehearsal" => SourceRunKind::Rehearsal,
+        _ => return Err(rusqlite::Error::InvalidQuery),
+    };
+    let state = match row.get::<_, String>(5)?.as_str() {
+        "reserved" => SourceRunState::Reserved,
+        "running" => SourceRunState::Running,
+        "stopping" => SourceRunState::Stopping,
+        "complete" => SourceRunState::Complete,
+        "cancelled" => SourceRunState::Cancelled,
+        "failed" => SourceRunState::Failed,
+        "interrupted" => SourceRunState::Interrupted,
+        _ => return Err(rusqlite::Error::InvalidQuery),
+    };
+    let receipt = match (digest(row, 6)?, row.get::<_, Option<usize>>(7)?) {
+        (None, None) => None,
+        (Some(sha256), Some(bytes)) if (1..=SOURCE_SUMMARY_BYTES).contains(&bytes) => {
+            Some(SourceRunReceipt { sha256, bytes })
+        }
+        _ => return Err(rusqlite::Error::InvalidQuery),
+    };
+    Ok(SourceRun {
+        task_id: row.get(0)?,
+        job_id: JobIdentityId::new(row.get::<_, String>(1)?)
+            .map_err(|_| rusqlite::Error::InvalidQuery)?,
+        kind,
+        command_sha256: digest(row, 3)?.ok_or(rusqlite::Error::InvalidQuery)?,
+        request_sha256: digest(row, 4)?,
+        state,
+        receipt,
+        error: row.get(8)?,
+    })
+}
+
+impl Store {
+    // The workspace owner is synchronous. Leave the result available for the
+    // next owner tick when a different connection briefly owns the write lock.
+    fn write_source_run(
+        &self,
+        sql: &str,
+        args: impl rusqlite::Params,
+    ) -> Result<usize, StoreError> {
+        use std::time::Duration;
+        let timeout = self
+            .conn
+            .pragma_query_value(None, "busy_timeout", |row| row.get(0))?;
+        self.conn.busy_timeout(Duration::from_millis(50))?;
+        let result = self.conn.execute(sql, args);
+        self.conn.busy_timeout(Duration::from_millis(timeout))?;
+        result
+    }
+
+    /// The never-reused task ID is also this execution's generation token.
+    pub fn reserve_source_run(
+        &self,
+        task_id: &str,
+        operation_key: &str,
+        job: &JobIdentityId,
+        kind: SourceRunKind,
+        command: &Sha256Digest,
+        at: i64,
+    ) -> Result<bool, StoreError> {
+        Ok(self.write_source_run(
+            "INSERT INTO source_runs(task_id,operation_key,job_id,kind,command_sha256,started_at)
+             VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT DO NOTHING",
+            params![
+                task_id,
+                operation_key,
+                job.as_str(),
+                kind.name(),
+                command.as_str(),
+                at
+            ],
+        )? == 1)
+    }
+
+    pub fn source_run(&self, task_id: &str) -> Result<Option<SourceRun>, StoreError> {
+        self.conn
+            .query_row(
+                &format!("SELECT {COLUMNS} FROM source_runs WHERE task_id=?1"),
+                [task_id],
+                read_run,
+            )
+            .optional()
+    }
+
+    pub fn source_run_for_key(&self, key: &str) -> Result<Option<SourceRun>, StoreError> {
+        self.conn
+            .query_row(
+                &format!("SELECT {COLUMNS} FROM source_runs WHERE operation_key=?1"),
+                [key],
+                read_run,
+            )
+            .optional()
+    }
+
+    pub fn latest_source_run(&self) -> Result<Option<SourceRun>, StoreError> {
+        self.conn
+            .query_row(
+                &format!("SELECT {COLUMNS} FROM source_runs ORDER BY sequence DESC LIMIT 1"),
+                [],
+                read_run,
+            )
+            .optional()
+    }
+
+    pub fn bind_source_run(&self, id: &str, request: &Sha256Digest) -> Result<bool, StoreError> {
+        Ok(self.write_source_run(
+            "UPDATE source_runs SET state='running',request_sha256=?2
+             WHERE task_id=?1 AND state='reserved'",
+            params![id, request.as_str()],
+        )? == 1)
+    }
+
+    pub fn stop_source_run(&self, id: &str) -> Result<bool, StoreError> {
+        Ok(self.write_source_run(
+            "UPDATE source_runs SET state='stopping' WHERE task_id=?1
+             AND state IN ('reserved','running','stopping')",
+            [id],
+        )? == 1)
+    }
+
+    pub fn finish_source_run(
+        &self,
+        id: &str,
+        request: Option<&Sha256Digest>,
+        outcome: &SourceRunOutcome,
+        at: i64,
+    ) -> Result<bool, StoreError> {
+        if !matches!(
+            outcome.state,
+            SourceRunState::Complete | SourceRunState::Cancelled | SourceRunState::Failed
+        ) {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        let receipt = outcome.receipt.as_ref();
+        Ok(self.write_source_run(
+            "UPDATE source_runs SET state=?3,finished_at=?4,summary_sha256=?5,summary_bytes=?6,error=?7
+             WHERE task_id=?1 AND request_sha256 IS ?2 AND finished_at IS NULL AND (
+               ?3='failed' OR (?3='complete' AND state='running') OR (?3='cancelled' AND state='stopping')
+             )",
+            params![id, request.map(Sha256Digest::as_str), outcome.state.name(), at,
+                receipt.map(|value| value.sha256.as_str()), receipt.map(|value| value.bytes), outcome.error],
+        )? == 1)
+    }
+
+    /// Only the newly opened exclusive workspace owner may reconcile these rows.
+    pub fn interrupt_source_runs(&self, at: i64) -> Result<usize, StoreError> {
+        self.write_source_run(
+            "UPDATE source_runs SET state='interrupted',finished_at=?1 WHERE finished_at IS NULL",
+            [at],
+        )
+    }
+}

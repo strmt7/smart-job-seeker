@@ -21,6 +21,49 @@ pub(crate) struct Source {
     pub(crate) public_research: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) candidate_snapshot_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) proof: Option<SourceProof>,
+}
+
+const ARCHIVE_INVENTORY_BYTES: usize = 128 * 1024;
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SourceProof {
+    pub(crate) summary_sha256: String,
+    pub(crate) inventory_sha256: String,
+}
+
+impl SourceProof {
+    pub(crate) fn read(attempt: &Path) -> Result<Self, String> {
+        directory(attempt.parent().ok_or("Saved page parent is unavailable")?)?;
+        directory(attempt)?;
+        let summary = read(
+            &attempt.join("source-page-summary.json"),
+            crate::job_capture::SOURCE_SUMMARY_BYTES,
+        )?;
+        Ok(Self {
+            summary_sha256: waypoint_domain::sha256_hex(&summary),
+            inventory_sha256: inventory_digest(&attempt.join("source-page"))?,
+        })
+    }
+}
+
+pub(crate) fn inventory_digest(capture: &Path) -> Result<String, String> {
+    directory(capture)?;
+    let bytes = read(&capture.join("inventory.json"), ARCHIVE_INVENTORY_BYTES)?;
+    let inventory: Inventory =
+        serde_json::from_slice(&bytes).map_err(|_| "Invalid saved page inventory")?;
+    if inventory.schema != 1 || inventory.task_id.is_empty() || inventory.files.len() > 516 {
+        return Err("Invalid saved page inventory".into());
+    }
+    let archive = capture.join("archive");
+    directory(&archive)?;
+    let manifest = read(&archive.join("replay.json"), 1024 * 1024)?;
+    if inventory.files.get("replay.json") != Some(&waypoint_domain::sha256_hex(&manifest)) {
+        return Err("Saved page manifest changed".into());
+    }
+    Ok(waypoint_domain::sha256_hex(&bytes))
 }
 
 pub(crate) fn linked(metadata: &fs::Metadata) -> bool {
@@ -75,11 +118,19 @@ impl Source {
                 .ok_or("Saved page parent is unavailable")?,
         )?;
         directory(&self.directory)?;
-        let summary: Value = serde_json::from_slice(&read(
+        let bytes = read(
             &self.directory.join("source-page-summary.json"),
             crate::job_capture::SOURCE_SUMMARY_BYTES,
-        )?)
-        .map_err(|_| "Invalid saved page record")?;
+        )?;
+        if self
+            .proof
+            .as_ref()
+            .is_some_and(|proof| proof.summary_sha256 != waypoint_domain::sha256_hex(&bytes))
+        {
+            return Err("Saved page report changed after the rehearsal was prepared".into());
+        }
+        let summary: Value =
+            serde_json::from_slice(&bytes).map_err(|_| "Invalid saved page record")?;
         if summary["status"] != "complete"
             || summary["result"]["archive_written"] != true
             || summary["attempt_id"] != self.attempt_id
@@ -106,7 +157,6 @@ impl Source {
     }
 }
 
-#[cfg(windows)]
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Inventory {
@@ -153,9 +203,14 @@ fn render_at(
     directory(&capture)?;
     directory(&archive)?;
     directory(screenshots)?;
+    let inventory_bytes = read(&capture.join("inventory.json"), ARCHIVE_INVENTORY_BYTES)?;
+    if source.proof.as_ref().is_some_and(|proof| {
+        proof.inventory_sha256 != waypoint_domain::sha256_hex(&inventory_bytes)
+    }) {
+        return Err("Saved page inventory changed after the rehearsal was prepared".into());
+    }
     let inventory: Inventory =
-        serde_json::from_slice(&read(&capture.join("inventory.json"), 128 * 1024)?)
-            .map_err(|_| "Invalid saved page inventory")?;
+        serde_json::from_slice(&inventory_bytes).map_err(|_| "Invalid saved page inventory")?;
     if inventory.schema != 1
         || inventory.task_id != source.attempt_id
         || inventory.files.len() > 516
@@ -4102,6 +4157,7 @@ mod tests {
             rehearse: false,
             public_research: false,
             candidate_snapshot_sha256: None,
+            proof: None,
         };
         let url = "https://example.org/fictional";
         let summary_path = source.directory.join("source-page-summary.json");

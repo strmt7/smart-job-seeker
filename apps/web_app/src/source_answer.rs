@@ -46,13 +46,7 @@ pub fn inputs(
     if ws.has_duplicate_hold(job).map_err(|e| e.to_string())? {
         return Err("Review possible duplicates before preparing answers".into());
     }
-    let root = crate::attempt_record::attempt_directory(ws, job, attempt)?;
-    let bytes = crate::recorded_preview::read(
-        &root.join("source-page-summary.json"),
-        crate::job_capture::SOURCE_SUMMARY_BYTES,
-    )?;
-    let record: Value =
-        serde_json::from_slice(&bytes).map_err(|_| "Invalid saved question record")?;
+    let record = crate::attempt_record::source_page_report(ws, job, attempt)?;
     let stale = "Save a new copy of the current job page before preparing answers";
     let digest = record["source_url_sha256"].as_str().ok_or(stale)?;
     if record["status"] != "complete"

@@ -2,6 +2,8 @@
 
 The first R01 migration makes the workspace owner finish a saved-form operation independently of the browser tab. Start with the shared lifecycle for a public page copy, its recorded preview, and an isolated autofill rehearsal. Keep their existing browser and network permissions. The full implementation sequence and product acceptance criteria remain in the [architecture execution plan](IMPLEMENTATION_2026-11-21.md) and [active queue](../ACTIVE_DEVELOPMENT_PLAN.json).
 
+The first implementation checkpoint verified the shared owner and report lifecycle on a compiled Windows preview. The next work covers storage contention, larger input staging and broader native failure cases. [Saved-form run recovery evidence](../g1/SAVED_FORM_RUN_RECOVERY_2026-11-22.md)
+
 ## Current behavior
 
 On `c51531e8debf5affb5a21d95b446bab0c1b3f203`, start stages an attempt and launches a bounded worker. The child writes a file and returns a size and hash receipt on stdout. The parent checks the receipt after process-tree teardown. A request to the status route then collects the result, updates the attempt, and places the latest response in an in-memory slot that expires after ten minutes. The owner loop does not collect this work on its own. Cancel sets a signal while the current shutdown path leaves the capture thread outside its explicit drain sequence. [Routes](../../apps/web_app/src/main.rs#L3444) · [Worker and result handling](../../apps/web_app/src/job_capture.rs) · [Owner loop](../../apps/web_app/src/main.rs#L9841)

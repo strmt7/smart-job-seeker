@@ -438,6 +438,31 @@ const MIGRATIONS: &[&str] = &[
        from_retry_after INTEGER NOT NULL CHECK(from_retry_after IN (0,1))
      );
      UPDATE meta SET value='51' WHERE key='schema_version';",
+    // v52 — a durable, single active source capture or recorded rehearsal.
+    "CREATE TABLE source_runs(
+       sequence INTEGER PRIMARY KEY,
+       task_id TEXT UNIQUE NOT NULL,
+       operation_key TEXT UNIQUE NOT NULL,
+       job_id TEXT NOT NULL REFERENCES jobs(id),
+       kind TEXT NOT NULL CHECK(kind IN ('copy','preview','rehearsal')),
+       command_sha256 TEXT NOT NULL CHECK(length(command_sha256)=64),
+       request_sha256 TEXT CHECK(length(request_sha256)=64),
+       state TEXT NOT NULL DEFAULT 'reserved' CHECK(state IN (
+         'reserved','running','stopping','complete','cancelled','failed','interrupted'
+       )),
+       started_at INTEGER NOT NULL,
+       finished_at INTEGER,
+       summary_sha256 TEXT CHECK(length(summary_sha256)=64),
+       summary_bytes INTEGER CHECK(summary_bytes BETWEEN 1 AND 8404992),
+       error TEXT CHECK(length(error)<=2048),
+       CHECK((summary_sha256 IS NULL) = (summary_bytes IS NULL)),
+       CHECK((finished_at IS NULL) = (state IN ('reserved','running','stopping'))),
+       CHECK(summary_sha256 IS NULL OR finished_at IS NOT NULL),
+       CHECK(state NOT IN ('running','complete') OR request_sha256 IS NOT NULL),
+       CHECK(state <> 'complete' OR summary_sha256 IS NOT NULL)
+     );
+     CREATE UNIQUE INDEX one_active_source_run ON source_runs((1)) WHERE finished_at IS NULL;
+     UPDATE meta SET value='52' WHERE key='schema_version';",
 ];
 
 pub mod documents;
@@ -453,6 +478,7 @@ pub mod prefill_grants;
 pub mod profile;
 pub mod review;
 pub mod search_history;
+pub mod source_runs;
 #[cfg(feature = "sqlcipher")]
 pub mod sqlcipher;
 pub mod work;
@@ -1294,6 +1320,88 @@ mod tests {
             requisition_id: Some(id.to_string()),
             posted_at: None,
         }
+    }
+
+    #[test]
+    fn source_run_admission_and_terminal_transitions_are_durable() {
+        use source_runs::{SourceRunKind, SourceRunOutcome, SourceRunReceipt, SourceRunState};
+        use waypoint_domain::Sha256Digest;
+
+        let mut store = Store::in_memory().unwrap();
+        let listing = job("fictional-source-run");
+        store.upsert_job(&listing).unwrap();
+        let command = Sha256Digest::of("selection intent");
+        let request = Sha256Digest::of("prepared request");
+        assert!(store
+            .reserve_source_run(
+                "one",
+                "key-one",
+                &listing.id,
+                SourceRunKind::Copy,
+                &command,
+                1
+            )
+            .unwrap());
+        assert!(!store
+            .reserve_source_run(
+                "two",
+                "key-two",
+                &listing.id,
+                SourceRunKind::Preview,
+                &command,
+                2
+            )
+            .unwrap());
+        assert!(store.bind_source_run("one", &request).unwrap());
+        assert!(!store.bind_source_run("one", &command).unwrap());
+        assert!(store.stop_source_run("one").unwrap());
+        let mut result = SourceRunOutcome {
+            state: SourceRunState::Complete,
+            receipt: Some(SourceRunReceipt {
+                bytes: 6,
+                sha256: Sha256Digest::of("report"),
+            }),
+            error: None,
+        };
+        assert!(!store
+            .finish_source_run("one", Some(&request), &result, 3)
+            .unwrap());
+        result.state = SourceRunState::Cancelled;
+        assert!(store
+            .finish_source_run("one", Some(&request), &result, 4)
+            .unwrap());
+        assert!(!store
+            .finish_source_run("one", Some(&request), &result, 5)
+            .unwrap());
+        assert!(!store
+            .reserve_source_run(
+                "two",
+                "key-one",
+                &listing.id,
+                SourceRunKind::Preview,
+                &command,
+                6
+            )
+            .unwrap());
+        assert!(store
+            .reserve_source_run(
+                "two",
+                "key-two",
+                &listing.id,
+                SourceRunKind::Preview,
+                &command,
+                7
+            )
+            .unwrap());
+        assert_eq!(store.interrupt_source_runs(8).unwrap(), 1);
+        assert_eq!(
+            store.latest_source_run().unwrap().unwrap().state,
+            SourceRunState::Interrupted
+        );
+        let old = store.source_run_for_key("key-one").unwrap().unwrap();
+        assert_eq!(old.state, SourceRunState::Cancelled);
+        assert_eq!(old.receipt, result.receipt);
+        assert_eq!(old.task_id, "one");
     }
 
     #[test]

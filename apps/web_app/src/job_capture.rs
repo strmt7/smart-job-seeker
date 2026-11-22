@@ -5,11 +5,16 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc, Mutex,
+        Arc, Mutex,
     },
+    thread::JoinHandle,
     time::{Duration, Instant},
 };
-use waypoint_domain::JobIdentityId;
+use waypoint_domain::{JobIdentityId, Sha256Digest};
+pub(crate) use waypoint_store::source_runs::SOURCE_SUMMARY_BYTES;
+use waypoint_store::source_runs::{
+    SourceRun, SourceRunKind, SourceRunOutcome, SourceRunReceipt, SourceRunState,
+};
 use waypoint_workspace::Workspace;
 
 pub const WORKER_FLAG: &str = "--job-source-worker";
@@ -19,7 +24,6 @@ const CAPTURE_SETUP_SECONDS: u64 = 1500;
 // A single selected report is decoded in memory. Browser images and response
 // bodies live in separate files. Keep the pipe for the receipt and errors.
 pub(crate) const CAPTURE_RESULT_BYTES: usize = 8 * 1024 * 1024;
-pub(crate) const SOURCE_SUMMARY_BYTES: usize = CAPTURE_RESULT_BYTES + 16 * 1024;
 #[cfg(any(windows, test))]
 const WORKER_RESULT: &str = "worker-result.json";
 
@@ -29,6 +33,7 @@ const WORKER_RESULT: &str = "worker-result.json";
 struct WorkerReceipt {
     schema: u8,
     task_id: String,
+    request_sha256: String,
     bytes: usize,
     sha256: String,
 }
@@ -37,6 +42,7 @@ struct WorkerReceipt {
 fn save_worker_result(
     destination: &Path,
     task_id: &str,
+    request_sha256: &str,
     result: &Value,
 ) -> Result<WorkerReceipt, String> {
     use std::io::Write;
@@ -59,8 +65,9 @@ fn save_worker_result(
     file.persist_noclobber(destination.join(WORKER_RESULT))
         .map_err(|_| "Cannot preserve page capture result")?;
     Ok(WorkerReceipt {
-        schema: 1,
+        schema: 2,
         task_id: task_id.to_owned(),
+        request_sha256: request_sha256.to_owned(),
         bytes: bytes.len(),
         sha256: waypoint_domain::sha256_hex(&bytes),
     })
@@ -70,11 +77,13 @@ fn save_worker_result(
 fn load_worker_result(
     destination: &Path,
     task_id: &str,
+    request_sha256: &str,
     receipt: WorkerReceipt,
 ) -> Result<Value, String> {
-    if receipt.schema != 1
+    if receipt.schema != 2
         || !checked_id(task_id)
         || receipt.task_id != task_id
+        || receipt.request_sha256 != request_sha256
         || !(1..=CAPTURE_RESULT_BYTES).contains(&receipt.bytes)
         || receipt.sha256.len() != 64
         || !receipt.sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
@@ -100,6 +109,7 @@ struct Request {
     url: String,
     source: String,
     destination: PathBuf,
+    policy_sha256: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     replay: Option<crate::recorded_preview::Source>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -114,14 +124,42 @@ struct Task {
     record: crate::attempt_record::AttemptRecord,
     root: PathBuf,
     cancel: Arc<AtomicBool>,
-    rx: mpsc::Receiver<Result<Value, String>>,
-    result: Option<Result<Value, String>>,
+    worker: Option<JoinHandle<WorkerOutcome>>,
+    request_sha256: Sha256Digest,
     candidate_revision: Option<String>,
     facts_revision: Option<String>,
     invalidated: Option<&'static str>,
 }
-static TASK: Mutex<Option<Task>> = Mutex::new(None);
-static COMPLETED: Mutex<Option<(String, PathBuf, Value, Instant)>> = Mutex::new(None);
+struct WorkerOutcome {
+    result: Result<Value, String>,
+    drained: bool,
+}
+
+struct PendingCommit {
+    id: String,
+    workspace: PathBuf,
+    request_sha256: Option<Sha256Digest>,
+    outcome: SourceRunOutcome,
+    drained: bool,
+}
+
+enum Work {
+    Running(Box<Task>),
+    Finalizing(PendingCommit),
+    TeardownUnverified(PathBuf),
+}
+
+impl Work {
+    fn workspace(&self) -> &Path {
+        match self {
+            Self::Running(task) => &task.workspace,
+            Self::Finalizing(commit) => &commit.workspace,
+            Self::TeardownUnverified(path) => path,
+        }
+    }
+}
+
+static TASK: Mutex<Option<Work>> = Mutex::new(None);
 
 fn checked_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
@@ -182,141 +220,188 @@ fn public_url(raw: &str, profile: &Value) -> Result<(String, String), String> {
         .map_err(|e| e.to_string())?;
     Ok((url.to_string(), source))
 }
-pub fn start(ws: &Workspace, job: &JobIdentityId, id: String) -> Result<(), String> {
-    start_task(
-        ws,
-        job,
-        id,
-        None,
-        crate::rehearsal_candidate::InputSelection::default(),
-        &[],
-    )
-}
-pub fn start_preview(
-    ws: &Workspace,
-    job: &JobIdentityId,
-    id: String,
-    attempt: &str,
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StartCommand {
+    #[serde(rename = "id")]
+    pub(crate) job: JobIdentityId,
+    #[serde(default, skip_serializing)]
+    operation_key: Option<String>,
+    attempt_id: Option<String>,
+    #[serde(default)]
     rehearse: bool,
-) -> Result<(), String> {
-    start_preview_with_research(ws, job, id, attempt, rehearse, false)
+    #[serde(default)]
+    public_research: bool,
+    #[serde(default)]
+    use_saved_contacts: bool,
+    #[serde(default)]
+    use_saved_history: bool,
+    #[serde(default)]
+    use_reviewed_facts: bool,
+    #[serde(default)]
+    selected_documents: Vec<crate::rehearsal_candidate::DocumentSelection>,
 }
 
-pub fn start_preview_with_research(
-    ws: &Workspace,
-    job: &JobIdentityId,
-    id: String,
-    attempt: &str,
-    rehearse: bool,
-    public_research: bool,
-) -> Result<(), String> {
-    start_preview_options(ws, job, id, attempt, rehearse, public_research, false)
-}
-pub fn start_preview_options(
-    ws: &Workspace,
-    job: &JobIdentityId,
-    id: String,
-    attempt: &str,
-    rehearse: bool,
-    public_research: bool,
-    use_saved_contacts: bool,
-) -> Result<(), String> {
-    start_selected_preview(
-        ws,
-        job,
-        id,
-        attempt,
-        PreviewOptions {
-            rehearse,
-            public_research,
-            use_saved_contacts,
-            use_saved_history: false,
-            use_reviewed_facts: false,
-            documents: Vec::new(),
-        },
-    )
-}
-pub(crate) struct PreviewOptions {
-    pub(crate) rehearse: bool,
-    pub(crate) public_research: bool,
-    pub(crate) use_saved_contacts: bool,
-    pub(crate) use_saved_history: bool,
-    pub(crate) use_reviewed_facts: bool,
-    pub(crate) documents: Vec<crate::rehearsal_candidate::DocumentSelection>,
-}
-pub(crate) fn start_selected_preview(
-    ws: &Workspace,
-    job: &JobIdentityId,
-    id: String,
-    attempt: &str,
-    options: PreviewOptions,
-) -> Result<(), String> {
-    let PreviewOptions {
-        rehearse,
-        public_research,
-        use_saved_contacts,
-        use_saved_history,
-        use_reviewed_facts,
-        documents,
-    } = options;
-    crate::rehearsal_candidate::validate_selections(&documents)?;
-    if (public_research
-        || use_saved_contacts
-        || use_saved_history
-        || use_reviewed_facts
-        || !documents.is_empty())
-        && !rehearse
-    {
-        return Err(
-            "Research, saved contacts and selected PDFs are offline autofill rehearsal options"
-                .into(),
-        );
+impl StartCommand {
+    pub(crate) fn parse(value: Value, preview: bool) -> Result<Self, String> {
+        let command: Self =
+            serde_json::from_value(value).map_err(|_| "Invalid page-copy options")?;
+        if command.job.as_str().trim().is_empty() || command.job.as_str().len() > 256 {
+            return Err("Invalid job identity".into());
+        }
+        if command.attempt_id.is_some() != preview || (command.rehearse && !preview) {
+            return Err("Invalid saved page selection".into());
+        }
+        if command
+            .operation_key
+            .as_deref()
+            .is_some_and(|key| !checked_id(key))
+        {
+            return Err("Invalid page-copy operation key".into());
+        }
+        crate::rehearsal_candidate::validate_selections(&command.selected_documents)?;
+        if !command.rehearse
+            && (command.public_research
+                || command.use_saved_contacts
+                || command.use_saved_history
+                || command.use_reviewed_facts
+                || !command.selected_documents.is_empty())
+        {
+            return Err("Research, saved candidate information and selected PDFs require an offline rehearsal".into());
+        }
+        Ok(command)
     }
-    let directory = crate::attempt_record::attempt_directory(ws, job, attempt)?;
-    start_task(
-        ws,
-        job,
-        id,
-        Some(crate::recorded_preview::Source {
-            directory,
-            attempt_id: attempt.to_owned(),
-            job_id: job.as_str().to_owned(),
-            rehearse,
-            public_research,
-            candidate_snapshot_sha256: None,
-        }),
-        crate::rehearsal_candidate::InputSelection {
-            contacts: use_saved_contacts,
-            history: use_saved_history,
-            facts: use_reviewed_facts,
-        },
-        &documents,
-    )
-}
-fn start_task(
-    ws: &Workspace,
-    job: &JobIdentityId,
-    id: String,
-    mut replay: Option<crate::recorded_preview::Source>,
-    inputs: crate::rehearsal_candidate::InputSelection,
-    documents: &[crate::rehearsal_candidate::DocumentSelection],
-) -> Result<(), String> {
-    let crate::rehearsal_candidate::InputSelection {
-        contacts: use_saved_contacts,
-        history: use_saved_history,
-        facts: use_reviewed_facts,
-    } = inputs;
-    if !checked_id(&id) {
-        return Err("Invalid page-copy identity".into());
+
+    fn kind(&self) -> SourceRunKind {
+        if self.rehearse {
+            SourceRunKind::Rehearsal
+        } else if self.attempt_id.is_some() {
+            SourceRunKind::Preview
+        } else {
+            SourceRunKind::Copy
+        }
     }
+
+    fn digest(&self) -> Result<Sha256Digest, String> {
+        let json = serde_json::to_string(self).map_err(|_| "Cannot bind page-copy options")?;
+        Ok(Sha256Digest::of(&json))
+    }
+
+    pub(crate) fn existing(&self, ws: &Workspace) -> Result<Option<String>, String> {
+        let Some(key) = self.operation_key.as_deref() else {
+            return Ok(None);
+        };
+        let Some(run) = ws.source_run_for_key(key).map_err(|e| e.to_string())? else {
+            return Ok(None);
+        };
+        if run.command_sha256 != self.digest()? {
+            return Err("The operation key already identifies a different page copy".into());
+        }
+        Ok(Some(run.task_id))
+    }
+}
+
+pub(crate) fn start(ws: &Workspace, command: &StartCommand) -> Result<String, String> {
     let mut active = TASK.lock().map_err(|_| "Page capture unavailable")?;
+    if let Some(id) = command.existing(ws)? {
+        return Ok(id);
+    }
     if active.is_some() {
-        return Err("Another page copy is running".into());
+        return Err("Another page copy is running or awaiting teardown verification".into());
     }
     let workspace = ws
         .db_path
         .clone()
         .ok_or("Page copies require a saved workspace")?;
+    if ws.job(&command.job).map_err(|e| e.to_string())?.is_none() {
+        return Err("Job not found".into());
+    }
+    let id = crate::random_id()?;
+    let key = command.operation_key.as_deref().unwrap_or(&id);
+    if !ws
+        .reserve_source_run(
+            &id,
+            key,
+            &command.job,
+            command.kind(),
+            &command.digest()?,
+            crate::now(),
+        )
+        .map_err(|e| e.to_string())?
+    {
+        return Err("Another page copy is already reserved".into());
+    }
+    let mut binding = None;
+    *active = Some(
+        match start_task(ws, command, &id, workspace.clone(), &mut binding) {
+            Ok(task) => Work::Running(Box::new(task)),
+            Err(error) => Work::Finalizing(PendingCommit {
+                id: id.clone(),
+                workspace,
+                request_sha256: binding,
+                drained: true,
+                outcome: failed(error),
+            }),
+        },
+    );
+    drop(active);
+    // Return the reserved identity even when preparation failed. The owner can
+    // retry persisting that outcome if another store writer is momentarily busy.
+    if let Err(error) = collect_background(ws) {
+        eprintln!("Could not record page-copy start outcome: {error}");
+    }
+    Ok(id)
+}
+
+fn start_task(
+    ws: &Workspace,
+    command: &StartCommand,
+    id: &str,
+    workspace: PathBuf,
+    binding: &mut Option<Sha256Digest>,
+) -> Result<Task, String> {
+    let job = &command.job;
+    let documents = &command.selected_documents;
+    let use_saved_contacts = command.use_saved_contacts;
+    let use_saved_history = command.use_saved_history;
+    let use_reviewed_facts = command.use_reviewed_facts;
+    let inputs = crate::rehearsal_candidate::InputSelection {
+        contacts: use_saved_contacts,
+        history: use_saved_history,
+        facts: use_reviewed_facts,
+    };
+    let mut replay = command
+        .attempt_id
+        .as_deref()
+        .map(|attempt| {
+            let directory = crate::attempt_record::attempt_directory(ws, job, attempt)?;
+            let proof = crate::recorded_preview::SourceProof::read(&directory)?;
+            if let Some(run) = ws.source_run(attempt).map_err(|e| e.to_string())? {
+                if run.job_id != *job
+                    || run.kind != SourceRunKind::Copy
+                    || run.state != SourceRunState::Complete
+                {
+                    return Err("The selected page copy has no committed archive".into());
+                }
+                let report = verified_report(&run, &directory, SOURCE_SUMMARY_BYTES)?;
+                if run.receipt.as_ref().map(|receipt| receipt.sha256.as_str())
+                    != Some(proof.summary_sha256.as_str())
+                    || report["result"]["archive_inventory_sha256"] != proof.inventory_sha256
+                {
+                    return Err("The saved page archive inventory changed".into());
+                }
+            }
+            Ok::<_, String>(crate::recorded_preview::Source {
+                directory,
+                attempt_id: attempt.to_owned(),
+                job_id: job.as_str().to_owned(),
+                rehearse: command.rehearse,
+                public_research: command.public_research,
+                candidate_snapshot_sha256: None,
+                proof: Some(proof),
+            })
+        })
+        .transpose()?;
     let selected = ws
         .job(job)
         .map_err(|e| e.to_string())?
@@ -417,7 +502,7 @@ fn start_task(
     let mut record = crate::attempt_record::AttemptRecord::start_with_materials(
         ws,
         job,
-        &id,
+        id,
         crate::now(),
         include_materials,
     )?
@@ -479,30 +564,44 @@ fn start_task(
         .parent()
         .ok_or("Model record folder is unavailable")?
         .to_owned();
-    if model_namespace {
-        crate::private_inference::create_namespace(&model_attempt, &id)?;
-    }
-    let model_task = id.clone();
+    let model_task = id.to_owned();
     let cleanup_attempt = model_attempt.clone();
     let cleanup_task = model_task.clone();
     let request = Request {
-        task_id: id.clone(),
+        task_id: id.to_owned(),
         url: url.clone(),
         source,
         destination: root.clone(),
+        policy_sha256: waypoint_domain::sha256_hex(
+            waypoint_policy::INITIAL_REGISTRY_JSON.as_bytes(),
+        ),
         replay,
         model_choice,
     };
+    let input = serde_json::to_string(&request).map_err(|_| "Cannot prepare page capture")?;
+    if input.len() > 65536 {
+        return Err("Page capture request exceeds its input budget".into());
+    }
+    let request_sha256 = Sha256Digest::of(&input);
+    if !ws
+        .bind_source_run(id, &request_sha256)
+        .map_err(|e| e.to_string())?
+    {
+        return Err("Page capture reservation changed before launch".into());
+    }
+    *binding = Some(request_sha256.clone());
+    if model_namespace {
+        crate::private_inference::create_namespace(&model_attempt, id)?;
+    }
     let cancel = Arc::new(AtomicBool::new(false));
     let child_cancel = cancel.clone();
-    let (tx, rx) = mpsc::channel();
     let spawned = std::thread::Builder::new()
         .name("job-page-copy".into())
         .spawn(move || {
             let _model_lease = model_lease;
             let drained = AtomicBool::new(false);
             let mut result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                run_request(request, child_cancel, &drained)
+                run_request(request, input, child_cancel, &drained)
             }))
             .unwrap_or_else(|_| Err("Page capture stopped unexpectedly".into()));
             if model_namespace {
@@ -518,7 +617,10 @@ fn start_task(
                     });
                 }
             }
-            let _ = tx.send(result);
+            WorkerOutcome {
+                result,
+                drained: drained.load(Ordering::Acquire),
+            }
         });
     let spawned = match spawned {
         Ok(worker) => worker,
@@ -529,9 +631,8 @@ fn start_task(
             return Err("Cannot start page capture".into());
         }
     };
-    drop(spawned);
-    *active = Some(Task {
-        id,
+    Ok(Task {
+        id: id.to_owned(),
         job: job.clone(),
         workspace,
         source_url: url,
@@ -539,19 +640,18 @@ fn start_task(
         record,
         root,
         cancel,
-        rx,
-        result: None,
+        worker: Some(spawned),
+        request_sha256,
         candidate_revision,
         facts_revision,
         invalidated: None,
-    });
-    Ok(())
+    })
 }
 /// Revoke a running saved-candidate input after a correction. The owned worker
 /// remains tracked until native teardown is observed; no retry is scheduled.
 pub(crate) fn invalidate_candidate_profile(ws: &Workspace) -> Result<(), String> {
     let mut active = TASK.lock().map_err(|_| "Page capture unavailable")?;
-    if let Some(task) = active.as_mut() {
+    if let Some(Work::Running(task)) = active.as_mut() {
         invalidate_task_profile(ws, task);
     }
 
@@ -590,33 +690,124 @@ fn invalidate_task_profile(ws: &Workspace, task: &mut Task) {
     }
 }
 pub fn pending(ws: &Workspace) -> Result<Value, String> {
-    let active = TASK.lock().map_err(|_| "Page capture unavailable")?;
-    if let Some(task) = active
-        .as_ref()
-        .filter(|t| ws.db_path.as_ref() == Some(&t.workspace))
-    {
+    let Some(run) = ws.latest_source_run().map_err(|e| e.to_string())? else {
+        return Ok(json!({"active":false}));
+    };
+    if run.state.active() {
         return Ok(
-            json!({"active":true,"task_id":task.id,"job_id":task.job.as_str(),"preview":task.replay}),
+            json!({"active":true,"task_id":run.task_id,"job_id":run.job_id.as_str(),"preview":run.kind != SourceRunKind::Copy}),
         );
     }
-    let completed = COMPLETED.lock().map_err(|_| "Page capture unavailable")?;
-    if let Some((_, path, value, at)) = completed.as_ref().filter(|(_, path, _, at)| {
-        ws.db_path.as_ref() == Some(path) && at.elapsed() < Duration::from_secs(600)
-    }) {
-        let _ = (path, at);
-        return Ok(json!({"active":false,"last":with_current_source(ws,value.clone())}));
-    }
-    Ok(json!({"active":false}))
+    Ok(json!({"active":false,"last":terminal_value(ws, &run)}))
 }
+
 pub fn cancel(ws: &Workspace, id: &str) -> Result<Value, String> {
     let active = TASK.lock().map_err(|_| "Page capture unavailable")?;
-    let task = active
-        .as_ref()
-        .filter(|t| t.id == id && ws.db_path.as_ref() == Some(&t.workspace))
-        .ok_or("Page copy not found")?;
+    let task = match active.as_ref() {
+        Some(Work::Running(task))
+            if task.id == id && ws.db_path.as_ref() == Some(&task.workspace) =>
+        {
+            task
+        }
+        _ => return Err("This page copy has finished or is saving its report".into()),
+    };
+    if !ws.stop_source_run(id).map_err(|e| e.to_string())? {
+        return Err("The page copy has already finished".into());
+    }
     task.cancel.store(true, Ordering::Release);
     Ok(json!({"ok":true}))
 }
+
+pub(crate) fn collect_background(ws: &Workspace) -> Result<(), String> {
+    let mut active = TASK.lock().map_err(|_| "Page capture unavailable")?;
+    if !active
+        .as_ref()
+        .is_some_and(|work| ws.db_path.as_deref() == Some(work.workspace()))
+    {
+        return Ok(());
+    }
+    if let Some(Work::Running(task)) = active.as_mut() {
+        if !task.worker.as_ref().is_some_and(JoinHandle::is_finished) {
+            return Ok(());
+        }
+        invalidate_task_profile(ws, task);
+        let stop = task.cancel.load(Ordering::Acquire);
+        if stop && !ws.stop_source_run(&task.id).map_err(|e| e.to_string())? {
+            return Err("Page-copy stop state changed before collection".into());
+        }
+        let worker = task.worker.take().expect("finished page-copy worker");
+        let WorkerOutcome { result, drained } = worker.join().unwrap_or_else(|_| WorkerOutcome {
+            result: Err("Page capture worker stopped unexpectedly".into()),
+            drained: false,
+        });
+        let (value, receipt) = finalize(ws, task, result, stop, drained);
+        let state = match value["status"].as_str() {
+            Some("complete") => SourceRunState::Complete,
+            Some("cancelled") => SourceRunState::Cancelled,
+            _ => SourceRunState::Failed,
+        };
+        *active = Some(Work::Finalizing(PendingCommit {
+            id: task.id.clone(),
+            workspace: task.workspace.clone(),
+            request_sha256: Some(task.request_sha256.clone()),
+            drained,
+            outcome: SourceRunOutcome {
+                state,
+                receipt,
+                error: value["error"].as_str().map(bounded_error),
+            },
+        }));
+    }
+    if let Some(Work::Finalizing(commit)) = active.as_ref() {
+        if !ws
+            .finish_source_run(
+                &commit.id,
+                commit.request_sha256.as_ref(),
+                &commit.outcome,
+                crate::now(),
+            )
+            .map_err(|e| e.to_string())?
+        {
+            return Err("Page-copy result no longer matches its reservation".into());
+        }
+        *active = if commit.drained {
+            None
+        } else {
+            Some(Work::TeardownUnverified(commit.workspace.clone()))
+        };
+    }
+    Ok(())
+}
+
+pub(crate) fn shutdown(ws: &Workspace) -> Result<(), String> {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        {
+            let active = TASK.lock().map_err(|_| "Page capture unavailable")?;
+            match active
+                .as_ref()
+                .filter(|work| ws.db_path.as_deref() == Some(work.workspace()))
+            {
+                Some(Work::Running(task)) => task.cancel.store(true, Ordering::Release),
+                Some(Work::TeardownUnverified(_)) => {
+                    return Err("Owned page-copy teardown is unverified".into())
+                }
+                Some(Work::Finalizing(_)) => {}
+                None => return Ok(()),
+            }
+        }
+        if Instant::now() >= deadline {
+            return Err("Page-copy shutdown did not reach a verified terminal state".into());
+        }
+        if let Err(error) = collect_background(ws) {
+            // The owned job still receives the stop signal even if the store
+            // is busy. Keep the worker and its evidence until a later tick.
+            eprintln!("Page-copy shutdown collection delayed: {error}");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 fn progress(root: &Path, id: &str) -> Value {
     use std::io::Read;
     for phase in [
@@ -641,48 +832,108 @@ fn progress(root: &Path, id: &str) -> Value {
     json!("starting")
 }
 pub fn poll(ws: &Workspace, id: &str) -> Result<Value, String> {
-    invalidate_candidate_profile(ws)?;
-    let mut active = TASK.lock().map_err(|_| "Page capture unavailable")?;
-    let Some(task) = active
-        .as_mut()
-        .filter(|t| t.id == id && ws.db_path.as_ref() == Some(&t.workspace))
-    else {
-        let completed = COMPLETED.lock().map_err(|_| "Page capture unavailable")?;
-        return completed
-            .as_ref()
-            .filter(|(key, path, _, at)| {
-                key == id
-                    && ws.db_path.as_ref() == Some(path)
-                    && at.elapsed() < Duration::from_secs(600)
-            })
-            .map(|(_, _, result, _)| with_current_source(ws, result.clone()))
-            .ok_or("Page copy not found".into());
-    };
-    let result = if let Some(result) = task.result.as_ref() {
-        result.clone()
-    } else {
-        match task.rx.try_recv() {
-            Err(mpsc::TryRecvError::Empty) => {
-                return Ok(
-                    json!({"status":"running","task_id":id,"job_id":task.job.as_str(),"phase":progress(&task.root,id),"preview":task.replay,"cancelling":task.cancel.load(Ordering::Acquire)}),
-                )
-            }
-            Err(mpsc::TryRecvError::Disconnected) => {
-                Err("Page capture stopped unexpectedly".into())
-            }
-            Ok(result) => result,
+    if !checked_id(id) {
+        return Err("Page copy not found".into());
+    }
+    let run = ws
+        .source_run(id)
+        .map_err(|e| e.to_string())?
+        .ok_or("Page copy not found")?;
+    if !run.state.active() {
+        return Ok(terminal_value(ws, &run));
+    }
+    let active = TASK.lock().map_err(|_| "Page capture unavailable")?;
+    let (phase, cancelling) = match active.as_ref() {
+        Some(Work::Running(task))
+            if task.id == id && ws.db_path.as_ref() == Some(&task.workspace) =>
+        {
+            (
+                progress(&task.root, id),
+                task.cancel.load(Ordering::Acquire),
+            )
         }
+        Some(Work::Finalizing(commit))
+            if commit.id == id && ws.db_path.as_ref() == Some(&commit.workspace) =>
+        {
+            (json!("saved"), false)
+        }
+        _ => (json!("starting"), false),
     };
-    task.result = Some(result.clone());
-    let value = finalize(ws, task, result)?;
-    *COMPLETED.lock().map_err(|_| "Page capture unavailable")? = Some((
-        id.to_owned(),
-        task.workspace.clone(),
-        value.clone(),
-        Instant::now(),
-    ));
-    *active = None;
+    Ok(
+        json!({"status":"running","task_id":id,"job_id":run.job_id.as_str(),"phase":phase,
+        "preview":run.kind != SourceRunKind::Copy,"cancelling":cancelling || run.state == SourceRunState::Stopping}),
+    )
+}
+
+/// The same size, identity and digest checks serve status, history and replay.
+pub(crate) fn verified_report(
+    run: &SourceRun,
+    directory: &Path,
+    limit: usize,
+) -> Result<Value, String> {
+    let receipt = run
+        .receipt
+        .as_ref()
+        .ok_or("The page copy has no committed report")?;
+    if receipt.bytes > limit {
+        return Err("The selected page report exceeds its read budget".into());
+    }
+    let parent = directory
+        .parent()
+        .ok_or("Page copy directory is unavailable")?;
+    crate::recorded_preview::directory(parent)?;
+    crate::recorded_preview::directory(directory)?;
+    let bytes =
+        crate::recorded_preview::read(&directory.join("source-page-summary.json"), receipt.bytes)?;
+    if bytes.len() != receipt.bytes
+        || waypoint_domain::sha256_hex(&bytes) != receipt.sha256.as_str()
+    {
+        return Err("The saved page report has changed".into());
+    }
+    let value: Value = serde_json::from_slice(&bytes).map_err(|_| "Invalid saved page report")?;
+    if value["task_id"] != run.task_id
+        || value["attempt_id"] != run.task_id
+        || value["job_id"] != run.job_id.as_str()
+        || value["status"] != run.state.name()
+        || value["request_sha256"].as_str() != run.request_sha256.as_ref().map(Sha256Digest::as_str)
+        || (value["kind"] == "recorded_preview") != (run.kind != SourceRunKind::Copy)
+        || value["record_saved"] != true
+    {
+        return Err("The saved page report does not match its run".into());
+    }
+    if run.kind == SourceRunKind::Copy && value["result"]["archive_written"] == true {
+        let digest = crate::recorded_preview::inventory_digest(&directory.join("source-page"))?;
+        if value["result"]["archive_inventory_sha256"] != digest {
+            return Err("The saved page archive inventory changed".into());
+        }
+    }
     Ok(value)
+}
+
+fn terminal_value(ws: &Workspace, run: &SourceRun) -> Value {
+    let (state, error) = if run.receipt.is_some() {
+        let result = crate::attempt_record::attempt_directory(ws, &run.job_id, &run.task_id)
+            .and_then(|directory| verified_report(run, &directory, SOURCE_SUMMARY_BYTES));
+        if let Ok(value) = result {
+            return with_current_source(ws, value);
+        }
+        ("evidence_unavailable", "The saved page report could not be verified. Available files remain in the application record.")
+    } else if run.state == SourceRunState::Interrupted {
+        ("interrupted", "The previous session ended before the page copy finished. Available files remain in the application record.")
+    } else {
+        (
+            run.state.name(),
+            run.error
+                .as_deref()
+                .unwrap_or("The page copy could not finish."),
+        )
+    };
+    let mut value = json!({"status":state,"error":error,"task_id":run.task_id,
+        "attempt_id":run.task_id,"job_id":run.job_id.as_str(),"record_saved":false});
+    if run.kind != SourceRunKind::Copy {
+        value["kind"] = json!("recorded_preview");
+    }
+    value
 }
 
 fn with_current_source(ws: &Workspace, mut value: Value) -> Value {
@@ -738,63 +989,113 @@ pub(crate) fn candidate_facts_match(source: &Value, current: Option<&str>) -> Op
     current.map(|current| current == expected)
 }
 
+fn bounded_error(error: &str) -> String {
+    error
+        .chars()
+        .take(2048)
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
+fn failed(error: String) -> SourceRunOutcome {
+    SourceRunOutcome {
+        state: SourceRunState::Failed,
+        receipt: None,
+        error: Some(bounded_error(&error)),
+    }
+}
+
 fn finalize(
     ws: &Workspace,
     task: &mut Task,
     result: Result<Value, String>,
-) -> Result<Value, String> {
-    let id = task.id.clone();
-    let digest = waypoint_domain::sha256_hex(task.source_url.as_bytes());
-    let current = match ws.job(&task.job).map_err(|e| e.to_string())? {
-        Some(job) => capture_url(ws, &job, Some(&digest))?.is_some(),
-        None => false,
-    };
-    let mut value = match result {
-        Ok(result) => {
-            let mut outcome = json!({"status":"complete","task_id":id,"job_id":task.job.as_str(),"attempt_id":id,"current_source":current});
-            outcome["result"] = result;
-            outcome
+    stop: bool,
+    drained: bool,
+) -> (Value, Option<SourceRunReceipt>) {
+    let result = result.and_then(|result| {
+        if !drained {
+            return Err("Owned page-copy teardown is unverified".into());
         }
-        Err(error) => {
-            json!({"status":if error==CANCELLED{"cancelled"}else{"failed"},"task_id":id,"job_id":task.job.as_str(),"attempt_id":id,"error":error})
+        if !task.replay && result["archive_written"] == true {
+            let digest = crate::recorded_preview::inventory_digest(&task.root)?;
+            if result["archive_inventory_sha256"] != digest {
+                return Err("The page copy inventory differs from its worker receipt".into());
+            }
         }
-    };
-    if let Some(reason) = task.invalidated {
-        value["candidate_input_invalidated"] = json!(reason);
-        if value["status"] == "complete" || value["status"] == "cancelled" {
-            value["status"] = json!("cancelled");
-            value["error"] = json!("Saved candidate information changed or became unavailable; start a fresh rehearsal. Partial evidence was retained.");
-        }
-    }
+        Ok(result)
+    });
+    let id = &task.id;
+    let mut value = json!({
+        "task_id":id,"job_id":task.job.as_str(),"attempt_id":id,
+        "request_sha256":task.request_sha256.as_str(),
+        "source_url_sha256":waypoint_domain::sha256_hex(task.source_url.as_bytes()),
+    });
     if task.replay {
         value["kind"] = json!("recorded_preview");
     }
-    value["source_url_sha256"] = json!(digest);
-    value = with_current_candidate(ws, value);
+    match result {
+        Ok(result) => {
+            value["status"] = json!(if stop { "cancelled" } else { "complete" });
+            value["result"] = result;
+            if stop {
+                value["error"] = json!(CANCELLED);
+            }
+        }
+        Err(error) => {
+            value["status"] = json!(if error == CANCELLED && drained {
+                "cancelled"
+            } else {
+                "failed"
+            });
+            value["error"] = json!(bounded_error(&error));
+        }
+    }
+    if let Some(reason) = task.invalidated {
+        value["candidate_input_invalidated"] = json!(reason);
+        if value["status"] == "cancelled" {
+            value["error"] = json!("Saved candidate information changed or became unavailable. Start a fresh rehearsal. Partial evidence was retained.");
+        }
+    }
+    value = with_current_source(ws, value);
     let event = task.record.event(json!({
-        "type":"source_capture_result",
-        "time":crate::now(),
-        "task_id":id,
-        "status":value["status"],
-        "current_source":current,
-        "archive_written":value["result"]["archive_written"],
-        "needs_review":value["result"]["needs_review"],
+        "type":"source_capture_result","time":crate::now(),"task_id":id,
+        "status":value["status"],"current_source":value["current_source"],
+        "archive_written":value["result"]["archive_written"],"needs_review":value["result"]["needs_review"],
     }));
-    let summary_saved = task.record.source_capture_result(&value).is_ok();
-    let status_saved = task.record.status("manual_review", crate::now()).is_ok();
-    let saved = event.is_ok() && summary_saved && status_saved;
-    value["record_saved"] = json!(saved);
+    let status = task.record.status("manual_review", crate::now());
+    let metadata_saved = event.is_ok() && status.is_ok();
     if !task.replay
         && (value["status"] != "complete"
             || value["result"]["needs_review"] == true
-            || !current
-            || !saved)
+            || value["current_source"] != true
+            || !metadata_saved)
     {
         value["review_flag_saved"] = json!(ws
             .mark_manual_review(&task.job, "Saved page copy needs review", crate::now())
             .is_ok());
     }
-    Ok(value)
+    value["record_saved"] = json!(metadata_saved);
+    let receipt = task
+        .record
+        .source_capture_result(&value)
+        .ok()
+        .filter(|_| metadata_saved);
+    if receipt.is_none() {
+        value["record_saved"] = json!(false);
+        // Keep any already-written files, but publish no success without a
+        // fully finalized report and its attempt record.
+        if value["status"] != "failed" {
+            value["status"] = json!("failed");
+            value["error"] =
+                json!("The page-copy report could not be saved. Partial evidence was retained.");
+        }
+        if !task.replay && value["review_flag_saved"].is_null() {
+            value["review_flag_saved"] = json!(ws
+                .mark_manual_review(&task.job, "Saved page copy needs review", crate::now())
+                .is_ok());
+        }
+    }
+    (value, receipt)
 }
 
 #[cfg(any(windows, test))]
@@ -820,10 +1121,14 @@ fn memory_limit(free: u64, total: u64) -> Result<u64, String> {
 #[cfg(windows)]
 fn run_request(
     request: Request,
+    input: String,
     cancel: Arc<AtomicBool>,
     drained: &AtomicBool,
 ) -> Result<Value, String> {
     drained.store(true, Ordering::Release);
+    if cancel.load(Ordering::Acquire) {
+        return Err(CANCELLED.into());
+    }
     use processkit::{Command, OutputBufferPolicy, ProcessGroup, ProcessGroupOptions, Stdin};
     let mut sys = sysinfo::System::new().map_err(|_| "Cannot sample memory for page capture")?;
     sys.refresh_memory();
@@ -832,7 +1137,7 @@ fn run_request(
     } else {
         memory_limit(sys.available_memory(), sys.total_memory())?
     };
-    let input = serde_json::to_vec(&request).map_err(|_| "Cannot prepare page capture")?;
+    let request_sha256 = Sha256Digest::of(&input);
     let rehearsal_seconds = request
         .replay
         .as_ref()
@@ -853,7 +1158,7 @@ fn run_request(
             let command = Command::new(exe)
                 .args([WORKER_FLAG])
                 .create_no_window()
-                .stdin(Stdin::from_bytes(input))
+                .stdin(Stdin::from_bytes(input.into_bytes()))
                 .timeout(worker_time)
                 .output_buffer(OutputBufferPolicy::fail_loud(usize::MAX).with_max_bytes(16 * 1024));
             let process = group
@@ -943,15 +1248,23 @@ fn run_request(
             (Err(error), Err(cleanup)) => Err(format!("{error}; {cleanup}")),
             (Err(error), _) => Err(error),
             (Ok(_), Ok(())) if cancel.load(Ordering::Acquire) => Err(CANCELLED.to_owned()),
-            (Ok(receipt), Ok(())) => {
-                load_worker_result(&request.destination, &request.task_id, receipt)
-            }
+            (Ok(receipt), Ok(())) => load_worker_result(
+                &request.destination,
+                &request.task_id,
+                request_sha256.as_str(),
+                receipt,
+            ),
             (Ok(_), Err(error)) => Err(error),
         }
     })
 }
 #[cfg(not(windows))]
-fn run_request(_: Request, _: Arc<AtomicBool>, drained: &AtomicBool) -> Result<Value, String> {
+fn run_request(
+    _: Request,
+    _: String,
+    _: Arc<AtomicBool>,
+    drained: &AtomicBool,
+) -> Result<Value, String> {
     drained.store(true, Ordering::Release);
     Err("Background page capture requires Windows".into())
 }
@@ -1036,6 +1349,11 @@ fn worker(request: Request) -> Result<Value, String> {
         || !request.destination.is_dir()
     {
         return Err("Invalid capture worker request".into());
+    }
+    if request.policy_sha256
+        != waypoint_domain::sha256_hex(waypoint_policy::INITIAL_REGISTRY_JSON.as_bytes())
+    {
+        return Err("Page capture policy changed before launch".into());
     }
     if request.model_choice.is_some()
         && !request
@@ -1152,7 +1470,7 @@ fn worker(request: Request) -> Result<Value, String> {
         || report["records"]
             .as_array()
             .is_some_and(|r| r.iter().any(|v| v["outcome"]["state"] == "needs_review"));
-    if let Ok(archive) = frozen.as_ref() {
+    let archive_inventory_sha256 = if let Ok(archive) = frozen.as_ref() {
         let mut file = tempfile::NamedTempFile::new_in(&request.destination)
             .map_err(|_| "Cannot save capture inventory")?;
         serde_json::to_writer_pretty(
@@ -1163,10 +1481,15 @@ fn worker(request: Request) -> Result<Value, String> {
         std::io::Write::flush(&mut file).map_err(|_| "Cannot save capture inventory")?;
         file.persist_noclobber(request.destination.join("inventory.json"))
             .map_err(|_| "Cannot preserve capture inventory")?;
-    }
+        Some(crate::recorded_preview::inventory_digest(
+            &request.destination,
+        )?)
+    } else {
+        None
+    };
     phase(&request, "saved")?;
     Ok(
-        json!({"task_id":request.task_id,"needs_review":needs_review,"archive_written":frozen.is_ok(),"report":report}),
+        json!({"task_id":request.task_id,"needs_review":needs_review,"archive_written":frozen.is_ok(),"archive_inventory_sha256":archive_inventory_sha256,"report":report}),
     )
 }
 pub fn worker_main() -> i32 {
@@ -1185,7 +1508,13 @@ pub fn worker_main() -> i32 {
                 {
                     let destination = request.destination.clone();
                     let result = worker(request)?;
-                    save_worker_result(&destination, &identity, &result).and_then(|receipt| {
+                    save_worker_result(
+                        &destination,
+                        &identity,
+                        &waypoint_domain::sha256_hex(&bytes),
+                        &result,
+                    )
+                    .and_then(|receipt| {
                         serde_json::to_value(receipt)
                             .map_err(|_| "Cannot encode page capture receipt".into())
                     })
@@ -1222,19 +1551,23 @@ mod tests {
     fn page_worker_receipt_binds_a_large_result_to_one_task() {
         let root = tempfile::tempdir().unwrap();
         let value = json!({"task_id":ID,"report":{"details":"x".repeat(512 * 1024)}});
-        let receipt = save_worker_result(root.path(), ID, &value).unwrap();
+        let binding = Sha256Digest::of("fictional request");
+        let receipt = save_worker_result(root.path(), ID, binding.as_str(), &value).unwrap();
         let compact = serde_json::to_vec(&receipt).unwrap();
         assert!(compact.len() < 1024);
         assert!(receipt.bytes > 256 * 1024);
         let decode = || serde_json::from_slice(&compact).unwrap();
         assert_eq!(
-            load_worker_result(root.path(), ID, decode()).unwrap(),
+            load_worker_result(root.path(), ID, binding.as_str(), decode()).unwrap(),
             value
         );
-        assert!(load_worker_result(root.path(), &"f".repeat(32), decode()).is_err());
-        assert!(save_worker_result(root.path(), ID, &value).is_err());
+        assert!(
+            load_worker_result(root.path(), &"f".repeat(32), binding.as_str(), decode()).is_err()
+        );
+        assert!(load_worker_result(root.path(), ID, &"f".repeat(64), decode()).is_err());
+        assert!(save_worker_result(root.path(), ID, binding.as_str(), &value).is_err());
         assert_eq!(
-            load_worker_result(root.path(), ID, decode()).unwrap(),
+            load_worker_result(root.path(), ID, binding.as_str(), decode()).unwrap(),
             value
         );
         let path = root.path().join(WORKER_RESULT);
@@ -1242,7 +1575,7 @@ mod tests {
         let index = changed.iter().position(|byte| *byte == b'x').unwrap();
         changed[index] = b'y';
         std::fs::write(path, changed).unwrap();
-        assert!(load_worker_result(root.path(), ID, decode()).is_err());
+        assert!(load_worker_result(root.path(), ID, binding.as_str(), decode()).is_err());
     }
 
     #[test]
@@ -1272,10 +1605,10 @@ mod tests {
     }
     #[test]
     fn child_request_has_no_candidate_or_credential_fields() {
-        let valid = json!({"task_id":ID,"url":"https://example.org/jobs","source":"user_supplied_url","destination":std::env::temp_dir()});
+        let valid = json!({"task_id":ID,"url":"https://example.org/jobs","source":"user_supplied_url","destination":std::env::temp_dir(),"policy_sha256":"a".repeat(64)});
         let request: Request = serde_json::from_value(valid.clone()).unwrap();
         let value = serde_json::to_value(request).unwrap();
-        assert_eq!(value.as_object().unwrap().len(), 4);
+        assert_eq!(value.as_object().unwrap().len(), 5);
         let mut preview = valid.clone();
         preview["replay"] =
             json!({"directory":std::env::temp_dir(),"attempt_id":"fixture","job_id":"fictional"});
@@ -1349,7 +1682,10 @@ mod tests {
             .unwrap();
         let root = record.source_capture_directory();
         std::fs::create_dir(&root).unwrap();
-        let (_tx, rx) = mpsc::channel();
+        let archive = root.join("archive");
+        std::fs::create_dir(&archive).unwrap();
+        std::fs::write(archive.join("replay.json"), TEST_MANIFEST).unwrap();
+        std::fs::write(root.join("inventory.json"), test_inventory()).unwrap();
         let task = Task {
             id: ID.into(),
             job,
@@ -1359,21 +1695,33 @@ mod tests {
             record,
             root,
             cancel: Arc::new(AtomicBool::new(false)),
-            rx,
-            result: None,
+            worker: None,
+            request_sha256: Sha256Digest::of("fictional request"),
             candidate_revision: None,
             facts_revision: None,
             invalidated: None,
         };
         (dir, ws, task)
     }
+    const TEST_MANIFEST: &str =
+        r#"{"schema":1,"entry_url":"https://example.org/fictional","resources":[]}"#;
+
+    fn test_inventory() -> String {
+        json!({"schema":1,"task_id":ID,"files":{"replay.json":Sha256Digest::of(TEST_MANIFEST).as_str()}}).to_string()
+    }
+
     fn completed() -> Value {
-        json!({"task_id":ID,"archive_written":true,"needs_review":false,"report":{"recorded_resources":1,"requests":2}})
+        json!({"task_id":ID,"archive_written":true,"archive_inventory_sha256":Sha256Digest::of(&test_inventory()).as_str(),"needs_review":false,"report":{"recorded_resources":1,"requests":2}})
+    }
+
+    fn finalize_fixture(ws: &Workspace, task: &mut Task, result: Result<Value, String>) -> Value {
+        let stopping = task.cancel.load(Ordering::Acquire);
+        finalize(ws, task, result, stopping, true).0
     }
     #[test]
     fn completion_saves_summary_and_original_job_without_applying() {
         let (_dir, ws, mut task) = fixture();
-        let value = finalize(&ws, &mut task, Ok(completed())).unwrap();
+        let value = finalize_fixture(&ws, &mut task, Ok(completed()));
         assert_eq!(value["status"], "complete");
         assert_eq!(value["record_saved"], true);
         assert_eq!(value["current_source"], true);
@@ -1400,7 +1748,7 @@ mod tests {
                 outline["controls"][0]["value"] = json!("private-value-must-not-be-projected");
             }
             result["report"]["discovery"] = json!({"form_outline":outline});
-            finalize(&ws, &mut task, Ok(result)).unwrap();
+            finalize_fixture(&ws, &mut task, Ok(result));
             let records = crate::attempt_record::list(&ws, &task.job).unwrap();
             let saved = &records["attempts"][0]["source_page_copy"]["form_outline"];
             if injected {
@@ -1417,7 +1765,7 @@ mod tests {
     #[test]
     fn cached_results_recheck_source_identity_instead_of_trusting_cached_flags() {
         let (_dir, ws, mut task) = fixture();
-        let mut value = finalize(&ws, &mut task, Ok(completed())).unwrap();
+        let mut value = finalize_fixture(&ws, &mut task, Ok(completed()));
         value["current_source"] = json!(false);
         assert_eq!(
             with_current_source(&ws, value.clone())["current_source"],
@@ -1518,7 +1866,7 @@ mod tests {
             with_current_candidate(&ws, value)["current_candidate_facts"],
             false
         );
-        let value = finalize(&ws, &mut task, Ok(completed())).unwrap();
+        let value = finalize_fixture(&ws, &mut task, Ok(completed()));
         assert_eq!(value["status"], "cancelled");
         assert_eq!(value["record_saved"], true);
     }
@@ -1540,7 +1888,7 @@ mod tests {
         invalidate_task_profile(&ws, &mut task);
         assert!(task.cancel.load(Ordering::Acquire));
         assert_eq!(task.invalidated, Some("candidate_profile_changed"));
-        let value = finalize(&ws, &mut task, Ok(completed())).unwrap();
+        let value = finalize_fixture(&ws, &mut task, Ok(completed()));
         assert_eq!(value["status"], "cancelled");
         assert_eq!(value["result"], completed());
         assert_eq!(value["record_saved"], true);
@@ -1554,12 +1902,11 @@ mod tests {
     fn candidate_invalidation_never_hides_a_failed_native_shutdown() {
         let (_dir, ws, mut task) = fixture();
         task.invalidated = Some("candidate_profile_changed");
-        let value = finalize(
+        let value = finalize_fixture(
             &ws,
             &mut task,
             Err("Capture shutdown is unconfirmed".into()),
-        )
-        .unwrap();
+        );
         assert_eq!(value["status"], "failed");
         assert_eq!(value["error"], "Capture shutdown is unconfirmed");
         assert_eq!(
@@ -1593,7 +1940,7 @@ mod tests {
         ] {
             let (_dir, ws, mut task) = fixture();
             task.cancel.store(true, Ordering::Release);
-            let value = finalize(&ws, &mut task, Err(error.into())).unwrap();
+            let value = finalize_fixture(&ws, &mut task, Err(error.into()));
             assert_eq!(value["status"], status);
             assert!(!ws.manual_review_reasons(&task.job).unwrap().is_empty());
         }
@@ -1607,12 +1954,103 @@ mod tests {
                 .join("source-page-summary.json"),
         )
         .unwrap();
-        let value = finalize(&ws, &mut task, Ok(completed())).unwrap();
+        let value = finalize_fixture(&ws, &mut task, Ok(completed()));
         assert_eq!(value["record_saved"], false);
         assert_eq!(
             crate::attempt_record::list(&ws, &task.job).unwrap()["attempts"][0]["status"],
             "manual_review"
         );
         assert!(!ws.manual_review_reasons(&task.job).unwrap().is_empty());
+    }
+
+    fn reserve_fixture(ws: &Workspace, task: &Task) {
+        let cmd =
+            StartCommand::parse(json!({"id":task.job.as_str(),"operation_key":ID}), false).unwrap();
+        assert!(ws
+            .reserve_source_run(
+                ID,
+                ID,
+                &task.job,
+                SourceRunKind::Copy,
+                &cmd.digest().unwrap(),
+                2
+            )
+            .unwrap());
+        assert!(ws.bind_source_run(ID, &task.request_sha256).unwrap());
+        assert_eq!(cmd.existing(ws).unwrap().as_deref(), Some(ID));
+        let changed = StartCommand::parse(
+            json!({"id":task.job.as_str(),"operation_key":ID,"attempt_id":"older"}),
+            true,
+        )
+        .unwrap();
+        assert!(changed.existing(ws).is_err());
+    }
+
+    #[test]
+    fn staged_report_without_a_commit_stays_interrupted_after_workspace_reopen() {
+        let (dir, ws, mut task) = fixture();
+        reserve_fixture(&ws, &task);
+        assert!(ws.stop_source_run(ID).unwrap());
+        let (_, receipt) = finalize(&ws, &mut task, Ok(completed()), true, true);
+        assert!(receipt.is_some());
+        let report = task
+            .record
+            .test_directory()
+            .join("source-page-summary.json");
+        let request = task.request_sha256.clone();
+        let job = task.job.clone();
+        drop(ws);
+        let reopened = Workspace::open(dir.path()).unwrap();
+        assert_eq!(reopened.interrupt_source_runs(3).unwrap(), 1);
+        assert_eq!(reopened.interrupt_source_runs(4).unwrap(), 0);
+        assert_eq!(poll(&reopened, ID).unwrap()["status"], "interrupted");
+        assert!(report.is_file());
+        assert!(crate::attempt_record::source_page_report(&reopened, &job, ID).is_err());
+        let attempts = crate::attempt_record::list(&reopened, &job).unwrap();
+        assert_eq!(
+            attempts["attempts"][0]["source_page_copy"]["status"],
+            "interrupted"
+        );
+        assert!(!reopened
+            .finish_source_run(
+                ID,
+                Some(&request),
+                &SourceRunOutcome {
+                    state: SourceRunState::Cancelled,
+                    receipt,
+                    error: None
+                },
+                5
+            )
+            .unwrap());
+    }
+
+    #[test]
+    fn committed_report_and_archive_must_match_for_status_and_attempt_reads() {
+        let (_dir, ws, mut task) = fixture();
+        reserve_fixture(&ws, &task);
+        let (_, receipt) = finalize(&ws, &mut task, Ok(completed()), false, true);
+        let outcome = SourceRunOutcome {
+            state: SourceRunState::Complete,
+            receipt,
+            error: None,
+        };
+        assert!(!ws
+            .finish_source_run(
+                ID,
+                Some(&Sha256Digest::of("different generation")),
+                &outcome,
+                3
+            )
+            .unwrap());
+        assert!(ws
+            .finish_source_run(ID, Some(&task.request_sha256), &outcome, 4)
+            .unwrap());
+        assert!(!ws.stop_source_run(ID).unwrap());
+        assert_eq!(poll(&ws, ID).unwrap()["status"], "complete");
+        assert!(crate::attempt_record::source_page_report(&ws, &task.job, ID).is_ok());
+        std::fs::write(task.root.join("archive/replay.json"), b"changed").unwrap();
+        assert_eq!(poll(&ws, ID).unwrap()["status"], "evidence_unavailable");
+        assert!(crate::attempt_record::source_page_report(&ws, &task.job, ID).is_err());
     }
 }

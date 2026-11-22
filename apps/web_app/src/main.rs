@@ -3442,95 +3442,30 @@ fn serve_request(
             json_reply(stream, "200 OK", value);
         }
         "/api/job-source/start" | "/api/job-source/preview-start" => {
-            if session.is_some()
-                || form_task::busy()
-                || candidate_task::busy()
-                || form_links::busy()
-                || custom_choice_action::busy()
-                || form_capture_task::busy()
-                || job_capture::busy()
-            {
-                return Err("Finish the current form review before saving a page copy".into());
-            }
-            let job = JobIdentityId::new(body["id"].as_str().ok_or("Missing job identity")?)
-                .map_err(|e| e.to_string())?;
-            let id = random_id()?;
-            if path == "/api/job-source/preview-start" {
-                let rehearse = match body.get("rehearse") {
-                    None => false,
-                    Some(value) => value.as_bool().ok_or("Invalid rehearsal mode")?,
-                };
-                let public_research = match body.get("public_research") {
-                    None => false,
-                    Some(value) => value.as_bool().ok_or("Invalid public research option")?,
-                };
-                let use_saved_contacts = match body.get("use_saved_contacts") {
-                    None => false,
-                    Some(value) => value.as_bool().ok_or("Invalid saved-contact option")?,
-                };
-                let use_saved_history = match body.get("use_saved_history") {
-                    None => false,
-                    Some(value) => value.as_bool().ok_or("Invalid checked-history option")?,
-                };
-                let use_reviewed_facts = match body.get("use_reviewed_facts") {
-                    None => false,
-                    Some(value) => value
-                        .as_bool()
-                        .ok_or("Invalid reviewed-qualification option")?,
-                };
-                let attempt = body["attempt_id"]
-                    .as_str()
-                    .ok_or("Missing saved page identity")?;
-                let documents: Vec<rehearsal_candidate::DocumentSelection> =
-                    match body.get("selected_documents") {
-                        None => Vec::new(),
-                        Some(value) => serde_json::from_value(value.clone())
-                            .map_err(|_| "Invalid candidate PDF selection")?,
-                    };
-                if !documents.is_empty() || use_saved_history || use_reviewed_facts {
-                    job_capture::start_selected_preview(
-                        ws,
-                        &job,
-                        id.clone(),
-                        attempt,
-                        job_capture::PreviewOptions {
-                            rehearse,
-                            public_research,
-                            use_saved_contacts,
-                            use_saved_history,
-                            use_reviewed_facts,
-                            documents,
-                        },
-                    )?;
-                } else if use_saved_contacts {
-                    job_capture::start_preview_options(
-                        ws,
-                        &job,
-                        id.clone(),
-                        attempt,
-                        rehearse,
-                        public_research,
-                        true,
-                    )?;
-                } else if public_research {
-                    job_capture::start_preview_with_research(
-                        ws,
-                        &job,
-                        id.clone(),
-                        attempt,
-                        rehearse,
-                        true,
-                    )?;
-                } else {
-                    job_capture::start_preview(ws, &job, id.clone(), attempt, rehearse)?;
+            let command =
+                job_capture::StartCommand::parse(body, path == "/api/job-source/preview-start")?;
+            let id = match command.existing(ws)? {
+                Some(id) => id,
+                None => {
+                    if session.is_some()
+                        || form_task::busy()
+                        || candidate_task::busy()
+                        || form_links::busy()
+                        || custom_choice_action::busy()
+                        || form_capture_task::busy()
+                        || job_capture::busy()
+                    {
+                        return Err(
+                            "Finish the current form review before saving a page copy".into()
+                        );
+                    }
+                    job_capture::start(ws, &command)?
                 }
-            } else {
-                job_capture::start(ws, &job, id.clone())?;
-            }
+            };
             json_reply(
                 stream,
                 "200 OK",
-                json!({"task_id":id,"job_id":job.as_str()}),
+                json!({"task_id":id,"job_id":command.job.as_str()}),
             );
         }
         "/api/job-source/pending" => {
@@ -9773,6 +9708,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let ws = Workspace::open_encrypted(&data)?;
     #[cfg(not(all(feature = "sqlcipher", windows)))]
     let ws = Workspace::open(&data)?;
+    ws.interrupt_source_runs(now())?;
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let port = listener.local_addr()?.port();
     let mut bytes = [0u8; 32];
@@ -9903,6 +9839,9 @@ fn serve_loop_with_runtime(
     let mut next_discovery_collect = Instant::now();
     while !stop.load(std::sync::atomic::Ordering::Acquire) {
         if Instant::now() >= next_discovery_collect {
+            if let Err(error) = job_capture::collect_background(&ws) {
+                eprintln!("Background page-copy collection failed: {error}");
+            }
             if let Err(error) = discovery_task::collect_background(&mut ws) {
                 eprintln!("Background discovery collection failed: {error}");
             }
@@ -10055,6 +9994,9 @@ fn serve_loop_with_runtime(
     }
     drop(transport);
     drop(inventory_reads);
+    if let Err(error) = job_capture::shutdown(&ws) {
+        eprintln!("Page-copy shutdown needs review: {error}");
+    }
     if let Err(error) = form_task::shutdown() {
         eprintln!("Form inspection shutdown needs review: {error}");
     }
