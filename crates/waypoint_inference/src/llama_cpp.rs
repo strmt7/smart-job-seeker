@@ -51,6 +51,7 @@ pub struct LlamaCppInference {
     request_guard: Option<Guard>,
     capabilities: Option<Capabilities>,
     cancelled: bool,
+    verified_completions: u64,
 }
 
 impl LlamaCppInference {
@@ -85,6 +86,7 @@ impl LlamaCppInference {
             request_guard: None,
             capabilities: None,
             cancelled: false,
+            verified_completions: 0,
         })
     }
 
@@ -222,13 +224,21 @@ impl LlamaCppInference {
             Some(&body),
             self.completion.timeout_ms,
         )?;
-        decode_completion(
+        let completion = decode_completion(
             reply,
             &self.model,
             self.context,
             self.completion.tokens,
             start,
-        )
+        )?;
+        self.verified_completions += 1;
+        Ok(completion)
+    }
+
+    /// Native responses with a verified stop, reasoning and token accounting.
+    /// Task-specific parsing and correctness checks remain the caller's work.
+    pub fn verified_completions(&self) -> u64 {
+        self.verified_completions
     }
 
     /// Context allocation verified against the owned server's properties.

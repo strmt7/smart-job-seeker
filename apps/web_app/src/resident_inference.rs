@@ -30,6 +30,7 @@ where
             bound_identity: None,
         }
     }
+    #[cfg(test)]
     pub fn with_identity(mut self, identity: ResidentIdentity) -> Result<Self, String> {
         if identity.name != self.model {
             return Err("The selected resident model changed".into());

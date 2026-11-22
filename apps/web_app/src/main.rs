@@ -2795,7 +2795,7 @@ fn serve_request(
     request: http_server::Request,
     ws: &mut Workspace,
     session: &mut Option<ReviewSession>,
-    runtime: std::net::SocketAddr,
+    #[cfg(test)] runtime: std::net::SocketAddr,
 ) -> Result<(), String> {
     let http_server::Request {
         method,
@@ -5726,15 +5726,16 @@ fn serve_request(
                 }
                 None => json!({}),
             };
+            let model = model_preferences::read(ws)?.1;
             interrupt_session(ws, session, "Another application was opened")?;
             let task_id = random_id()?;
             let pending_revision = form_task::begin_pending(ws, &id, &task_id, now())?;
-            if let Err(error) = form_task::start_resident_bound(
+            if let Err(error) = form_task::start_selected(
                 task_id.clone(),
                 id.clone(),
                 url,
                 profile,
-                runtime,
+                model,
                 visible,
                 (pending_revision, experiences, route_binding),
             ) {
@@ -5770,6 +5771,7 @@ fn serve_request(
                 profile_digest,
                 visible,
                 experience_revisions,
+                inference,
                 result,
             } = finished;
             let (mut driver, mut preview) = match result {
@@ -5863,7 +5865,7 @@ fn serve_request(
             json_reply(
                 stream,
                 "200 OK",
-                json!({"status":"complete","fields":preview.fields_for_review(),"model_review_selectors":preview.model_review_selectors,"repeated_label_selectors":preview.repeated_label_selectors(),"suggestions":preview.suggestions,"manual_review":preview.manual_review,"session_id":session_id,"origin":preview.schema.origin,"expires_in_seconds":ttl.as_secs(),"visible":visible,"source_route":route_binding.is_some(),"fill_attempted":false,"screenshot":screenshot,"links":links,"other_links":other_links,"other_links_available":other_links_available}),
+                json!({"status":"complete","fields":preview.fields_for_review(),"model_review_selectors":preview.model_review_selectors,"repeated_label_selectors":preview.repeated_label_selectors(),"suggestions":preview.suggestions,"manual_review":preview.manual_review,"session_id":session_id,"origin":preview.schema.origin,"expires_in_seconds":ttl.as_secs(),"visible":visible,"source_route":route_binding.is_some(),"fill_attempted":false,"screenshot":screenshot,"links":links,"other_links":other_links,"other_links_available":other_links_available,"inference":inference}),
             );
             *session = Some(ReviewSession {
                 id: session_id,
@@ -10001,9 +10003,14 @@ fn serve_loop_with_runtime(
                     }
                 } else {
                     let mut response = http_server::Response::default();
-                    if let Err(error) =
-                        serve_request(&mut response, request, &mut ws, &mut session, runtime)
-                    {
+                    if let Err(error) = serve_request(
+                        &mut response,
+                        request,
+                        &mut ws,
+                        &mut session,
+                        #[cfg(test)]
+                        runtime,
+                    ) {
                         response = http_server::Response::default();
                         json_reply(&mut response, "400 Bad Request", json!({"error":error}));
                     }

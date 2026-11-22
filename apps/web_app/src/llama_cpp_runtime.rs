@@ -360,6 +360,31 @@ fn owner_resources() -> Result<(), String> {
     check_memory(system.available_memory(), system.total_memory())
 }
 
+pub(crate) enum RunFailure {
+    Unavailable(String),
+    Cleanup(String),
+}
+
+impl RunFailure {
+    fn message(self) -> String {
+        match self {
+            Self::Unavailable(message) | Self::Cleanup(message) => message,
+        }
+    }
+}
+
+impl From<String> for RunFailure {
+    fn from(message: String) -> Self {
+        Self::Unavailable(message)
+    }
+}
+
+impl From<&str> for RunFailure {
+    fn from(message: &str) -> Self {
+        Self::Unavailable(message.to_owned())
+    }
+}
+
 fn with_server<T>(
     bundle: &VerifiedRuntime,
     model: &Model,
@@ -368,7 +393,7 @@ fn with_server<T>(
     check: &RequestGuard,
     completion: CompletionLimits,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
-) -> Result<(T, String), String> {
+) -> Result<(T, String), RunFailure> {
     let script = profile.join("listener-inspection.py");
     fs::write(&script, include_bytes!("local_model_worker.py"))
         .map_err(|_| "Cannot stage native listener inspection")?;
@@ -555,9 +580,11 @@ fn with_server<T>(
     let cleanup = cleanup.and(key_cleanup);
     match (result, cleanup) {
         (Ok(value), Ok(())) => Ok((value, device)),
-        (Err(error), Ok(())) => Err(error),
-        (Ok(_), Err(error)) => Err(error),
-        (Err(error), Err(cleanup)) => Err(format!("{error}. Native runtime cleanup: {cleanup}")),
+        (Err(error), Ok(())) => Err(RunFailure::Unavailable(error)),
+        (Ok(_), Err(error)) => Err(RunFailure::Cleanup(error)),
+        (Err(error), Err(cleanup)) => Err(RunFailure::Cleanup(format!(
+            "{error}. Native runtime cleanup: {cleanup}"
+        ))),
     }
 }
 
@@ -576,6 +603,16 @@ pub(crate) fn run_guarded<T>(
     task_check: RequestGuard,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
 ) -> Result<(T, Value), String> {
+    run_with_cleanup_status(choice, task_check, operation).map_err(RunFailure::message)
+}
+
+/// A caller may use a manual fallback after ordinary refusal or failure.
+/// Unverified cleanup must stop the workflow and surface its own error.
+pub(crate) fn run_with_cleanup_status<T>(
+    choice: Option<Choice>,
+    task_check: RequestGuard,
+    operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
+) -> Result<(T, Value), RunFailure> {
     run_with_budget(choice, task_check, STANDARD_COMPLETION, operation)
 }
 
@@ -585,7 +622,7 @@ pub(crate) fn run_document<T>(
     task_check: RequestGuard,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
 ) -> Result<(T, Value), String> {
-    run_with_budget(choice, task_check, DOCUMENT_COMPLETION, operation)
+    run_with_budget(choice, task_check, DOCUMENT_COMPLETION, operation).map_err(RunFailure::message)
 }
 
 fn run_with_budget<T>(
@@ -593,7 +630,7 @@ fn run_with_budget<T>(
     task_check: RequestGuard,
     completion: CompletionLimits,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
-) -> Result<(T, Value), String> {
+) -> Result<(T, Value), RunFailure> {
     let check: RequestGuard = Arc::new(move || {
         crate::runtime_start::check_shutting_down()?;
         task_check()
@@ -627,17 +664,23 @@ fn run_with_budget<T>(
             let configured_effort = client.reasoning_effort();
             check()?;
             let effort = configured_effort.map_err(|e| e.to_string())?.to_owned();
-            Ok((operation(client)?, effort))
+            let value = operation(client)?;
+            Ok((value, effort, client.verified_completions()))
         },
     );
     let cleanup = profile
         .close()
         .map_err(|_| "The runtime's temporary folder could not be removed");
-    let ((value, effort), device) = match (result, cleanup) {
+    let ((value, effort, verified_completions), device) = match (result, cleanup) {
         (Ok(result), Ok(())) => result,
-        (Ok(_), Err(error)) => return Err(error.into()),
+        (Ok(_), Err(error)) => return Err(RunFailure::Cleanup(error.into())),
         (Err(error), Ok(())) => return Err(error),
-        (Err(error), Err(cleanup)) => return Err(format!("{error}. {cleanup}")),
+        (Err(error), Err(cleanup)) => {
+            return Err(RunFailure::Cleanup(format!(
+                "{}. {cleanup}",
+                error.message()
+            )))
+        }
     };
     let mut receipt = json!({"engine":"llama.cpp","version":bundle.version,"commit":bundle.commit,"device":device,
         "model":DEFAULT_MODEL,"weights_sha256":model.catalogue.weights.sha256,"projector_sha256":model.catalogue.projector.sha256,
@@ -650,6 +693,7 @@ fn run_with_budget<T>(
         "reviewed_existing_files"
     });
     receipt["stopped"] = json!(true);
+    receipt["verified_completions"] = json!(verified_completions);
     Ok((value, receipt))
 }
 

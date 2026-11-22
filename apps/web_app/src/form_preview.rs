@@ -1061,6 +1061,15 @@ pub fn suggest_without_model(
     build_preview(live, None, profile, reason, None).map(|(preview, _)| preview)
 }
 
+pub(crate) fn mapping_blocked(live: &waypoint_applications::driver::LiveForm) -> bool {
+    live.schema.fields.is_empty()
+        || live.walls.iter().any(|wall| {
+            wall != "captcha present"
+                && wall != "ambiguous form controls need manual review"
+                && !is_custom_review(wall)
+        })
+}
+
 fn build_preview(
     live: waypoint_applications::driver::LiveForm,
     inference: Option<&mut dyn Inference>,
@@ -1075,12 +1084,7 @@ fn build_preview(
         .walls
         .iter()
         .any(|wall| wall == "ambiguous form controls need manual review");
-    let blocked = live.schema.fields.is_empty()
-        || live.walls.iter().any(|wall| {
-            wall != "captcha present"
-                && wall != "ambiguous form controls need manual review"
-                && !is_custom_review(wall)
-        });
+    let blocked = mapping_blocked(&live);
     let mut manual_review = live.walls;
     if manual_review
         .iter()

@@ -1,13 +1,16 @@
 //! One background form inspection with a leased transfer to the server owner.
-use crate::{doc_suggest, form_preview};
+use crate::{doc_suggest, form_preview, model_preferences::Choice};
 use std::sync::{
     atomic::{AtomicBool, AtomicU8, Ordering},
     Arc, Condvar, Mutex,
 };
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use waypoint_applications::driver::BrowserDriver;
+use waypoint_applications::driver::{BrowserDriver, LiveForm};
 use waypoint_domain::{JobIdentityId, Sha256Digest};
+#[cfg(any(windows, test))]
+use waypoint_inference::Inference;
+#[cfg(test)]
 use waypoint_inference::OllamaInference;
 use waypoint_workspace::form_experience::ExperienceMatch;
 
@@ -238,6 +241,7 @@ pub struct Finished {
     pub profile_digest: Sha256Digest,
     pub visible: bool,
     pub experience_revisions: Vec<(String, u64)>,
+    pub inference: Option<serde_json::Value>,
     pub result: Result<(waypoint_browser::CdpDriver, form_preview::FormPreview), String>,
 }
 
@@ -385,6 +389,7 @@ impl Task {
             profile_digest: self.profile_digest.clone(),
             visible: self.visible,
             experience_revisions: vec![],
+            inference: None,
             result: Err(error),
         }
     }
@@ -750,35 +755,33 @@ pub fn start_bound(
     )
 }
 
-pub fn start_resident_bound(
+pub fn start_selected(
     id: String,
     job_id: JobIdentityId,
     url: String,
     profile: serde_json::Value,
-    runtime: std::net::SocketAddr,
+    choice: Option<Choice>,
     visible: bool,
     review: (i64, Vec<ExperienceMatch>, Option<(String, String)>),
 ) -> Result<(), String> {
-    if runtime.ip() != std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST) || runtime.port() == 0 {
-        return Err("Form inspection requires a literal local runtime address".into());
-    }
     start_with_source(
         id,
         job_id,
         url,
         profile,
-        ModelSource::Resident(runtime),
+        ModelSource::Native(choice),
         visible,
         review,
     )
 }
 
 enum ModelSource {
-    Resident(std::net::SocketAddr),
+    Native(Option<Choice>),
     #[cfg(test)]
     Ready(Result<Option<String>, String>),
 }
 
+#[cfg(test)]
 struct SelectedModel {
     runtime: std::net::SocketAddr,
     identity: crate::resident_inference::ResidentIdentity,
@@ -793,6 +796,7 @@ fn check_cancel(cancelled: &AtomicBool) -> Result<(), String> {
     }
 }
 
+#[cfg(test)]
 fn guarded_model_status(
     runtime: std::net::SocketAddr,
     cancelled: &AtomicBool,
@@ -815,6 +819,7 @@ fn guarded_model_status(
     Ok(status)
 }
 
+#[cfg(test)]
 fn selected_model(
     status: &serde_json::Value,
     runtime: std::net::SocketAddr,
@@ -840,34 +845,150 @@ fn selected_model(
     }))
 }
 
-fn resolve_model(
-    source: ModelSource,
+#[cfg(test)]
+fn resolve_legacy_fixture(
+    model: Result<Option<String>, String>,
     cancelled: &AtomicBool,
 ) -> Result<Option<SelectedModel>, String> {
-    #[cfg(not(test))]
-    let ModelSource::Resident(runtime) = source;
-    #[cfg(test)]
-    let runtime = match source {
-        ModelSource::Resident(runtime) => runtime,
+    let Some(expected) = model? else {
+        return Ok(None);
+    };
+    let runtime = "127.0.0.1:11434".parse().expect("literal runtime address");
+    let selected = selected_model(&guarded_model_status(runtime, cancelled)?, runtime)?;
+    if selected
+        .as_ref()
+        .is_some_and(|model| model.identity.name == expected)
+    {
+        Ok(selected)
+    } else {
+        Err("The selected resident model changed".into())
+    }
+}
+
+struct PreparedMapping {
+    preview: form_preview::FormPreview,
+    lesson_revisions: Vec<(String, u64)>,
+    inference: Option<serde_json::Value>,
+}
+
+#[cfg(any(windows, test))]
+fn suggest_with_lessons(
+    model: &mut dyn Inference,
+    live: LiveForm,
+    profile: &serde_json::Value,
+    lessons: &[ExperienceMatch],
+) -> Result<PreparedMapping, String> {
+    let mut informed = crate::experience_inference::ExperienceInference::new(model, lessons);
+    let mut preview = form_preview::suggest_for_live_form(live, &mut informed, profile)?;
+    let attempted = informed.attempted_with_hints();
+    if attempted {
+        preview.manual_review.push("A model mapping request included reviewed lessons as fallible context; verify every suggestion against this form.".into());
+        if informed.conflicting_reports_attempted() {
+            preview.manual_review.push("Reviewed lessons report conflicting outcomes for a similar form issue; verify this form independently.".into());
+        }
+        let (included, omitted) = informed.note_attempts();
+        if included + omitted > 0 {
+            preview.manual_review.push(format!("Across attempted mapping requests, opted-in note inclusions prepared: {included}; omitted by the context budget: {omitted}. A note can be counted more than once. This does not prove model receipt or use."));
+        }
+    }
+    Ok(PreparedMapping {
+        preview,
+        lesson_revisions: used_experience_revisions(lessons, attempted),
+        inference: None,
+    })
+}
+
+fn prepare_mapping(
+    source: ModelSource,
+    live: LiveForm,
+    profile: &serde_json::Value,
+    lessons: &[ExperienceMatch],
+    flag: &Arc<AtomicBool>,
+) -> Result<PreparedMapping, String> {
+    let without_model = |reason: &str| {
+        Ok(PreparedMapping {
+            preview: form_preview::suggest_without_model(live.clone(), profile, reason)?,
+            lesson_revisions: Vec::new(),
+            inference: None,
+        })
+    };
+    check_cancel(flag)?;
+    if form_preview::mapping_blocked(&live) {
+        return without_model("");
+    }
+    let _lease = match doc_suggest::lease() {
+        Ok(lease) => lease,
+        Err(error) => return without_model(&error),
+    };
+    match source {
+        #[cfg(windows)]
+        ModelSource::Native(choice) => {
+            use crate::llama_cpp_runtime::RunFailure;
+            let stop = flag.clone();
+            let started = Instant::now();
+            let guard = Arc::new(move || {
+                check_cancel(&stop)?;
+                if started.elapsed() >= Duration::from_secs(15 * 60) {
+                    return Err("Form mapping reached its time limit".into());
+                }
+                Ok(())
+            });
+            let result = crate::llama_cpp_runtime::run_with_cleanup_status(choice, guard, |llm| {
+                suggest_with_lessons(llm, live.clone(), profile, lessons)
+            });
+            match result {
+                Ok((mut mapping, inference)) => {
+                    mapping.inference = Some(inference);
+                    Ok(mapping)
+                }
+                Err(RunFailure::Unavailable(error)) => {
+                    check_cancel(flag)?;
+                    without_model(&format!("Local model unavailable: {error}"))
+                }
+                Err(RunFailure::Cleanup(error)) => Err(error),
+            }
+        }
+        #[cfg(not(windows))]
+        ModelSource::Native(choice) => {
+            let _ = (choice, lessons);
+            without_model("The native form mapping model is available on Windows")
+        }
         #[cfg(test)]
         ModelSource::Ready(model) => {
-            let Some(expected) = model? else {
-                return Ok(None);
+            let admission = resolve_legacy_fixture(model, flag);
+            check_cancel(flag)?;
+            let model = match admission {
+                Ok(Some(model)) => model,
+                Ok(None) => return without_model("No eligible local model is loaded"),
+                Err(error) => return without_model(&format!("Local model unavailable: {error}")),
             };
-            let runtime = "127.0.0.1:11434"
-                .parse()
-                .map_err(|_| "Invalid local runtime")?;
-            let selected = selected_model(&guarded_model_status(runtime, cancelled)?, runtime)?;
-            if selected
-                .as_ref()
-                .is_some_and(|model| model.identity.name == expected)
-            {
-                return Ok(selected);
-            }
-            return Err("The selected resident model changed".into());
+            let expected = model.identity.clone();
+            let context = model.context;
+            let address = model.runtime;
+            let resident_cancel = flag.clone();
+            let llm = OllamaInference::new(&format!("http://{address}"), expected.name.clone())
+                .map_err(|e| e.to_string())?
+                .with_resident_context()
+                .with_cancel_flag(flag.clone());
+            let identity = expected.clone();
+            let resident = move || {
+                let status = guarded_model_status(address, &resident_cancel)?;
+                let observed =
+                    selected_model(&status, address)?.ok_or("The resident model changed")?;
+                if observed.identity != expected || observed.context != context {
+                    return Err("The resident model or context changed".into());
+                }
+                Ok(Some(observed.identity))
+            };
+            let mut llm = crate::resident_inference::ResidentInference::new(
+                llm,
+                identity.name.clone(),
+                resident,
+            )
+            .with_identity(identity)?;
+            suggest_with_lessons(&mut llm, live, profile, lessons)
         }
-    };
-    selected_model(&guarded_model_status(runtime, cancelled)?, runtime)
+    }
 }
 
 fn start_with_source(
@@ -906,19 +1027,8 @@ fn start_with_source(
     });
     let worker = std::thread::Builder::new().name("form-inspection".into()).spawn(move || {
         let mut used_revisions = Vec::new();
+        let mut inference = None;
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<_, String> {
-            check_cancel(&flag)?;
-            let admission = resolve_model(source, &flag);
-            check_cancel(&flag)?;
-            let (model, lease, no_model_reason) = match admission {
-                Ok(Some(model)) => match doc_suggest::lease() {
-                    Ok(lease) => (Some(model), Some(lease), String::new()),
-                    Err(error) => (None, None, error),
-                },
-                Ok(None) => (None, None, "No eligible local model is loaded".into()),
-                Err(error) => (None, None, format!("Local model unavailable: {error}")),
-            };
-            let _lease = lease;
             check_cancel(&flag)?;
             worker_phase.store(1, Ordering::Release);
             let mut driver = crate::runtime_setup::launch_browser(vec![], visible)
@@ -969,39 +1079,10 @@ fn start_with_source(
             let initial_walls = live.walls.clone();
             let relevant = relevant_experiences(&live.schema, &experiences);
             worker_phase.store(2, Ordering::Release);
-            let mut preview = if let Some(model) = model {
-                let expected = model.identity.clone();
-                let context = model.context;
-                let address = model.runtime;
-                let resident_cancel = flag.clone();
-                let llm = OllamaInference::new(&format!("http://{address}"), expected.name.clone())
-                    .map_err(|e| e.to_string())?
-                    .with_resident_context().with_cancel_flag(flag.clone());
-                let identity = expected.clone();
-                let resident = move || {
-                    let status = guarded_model_status(address, &resident_cancel)?;
-                    let observed = selected_model(&status,address)?.ok_or("The resident model changed")?;
-                    if observed.identity != expected || observed.context != context {return Err("The resident model or context changed".into());}
-                    Ok(Some(observed.identity))
-                };
-                let mut llm = crate::resident_inference::ResidentInference::new(llm, identity.name.clone(), resident).with_identity(identity)?;
-                let mut informed = crate::experience_inference::ExperienceInference::new(&mut llm, &relevant);
-                let mut preview = form_preview::suggest_for_live_form(live, &mut informed, &profile)?;
-                used_revisions = used_experience_revisions(&relevant, informed.attempted_with_hints());
-                if informed.attempted_with_hints() {
-                    preview.manual_review.push("A model mapping request included reviewed lessons as fallible context; verify every suggestion against this form.".into());
-                    if informed.conflicting_reports_attempted() {
-                        preview.manual_review.push("Reviewed lessons report conflicting outcomes for a similar form issue; verify this form independently.".into());
-                    }
-                    let (included, omitted) = informed.note_attempts();
-                    if included + omitted > 0 {
-                        preview.manual_review.push(format!("Across attempted mapping requests, opted-in note inclusions prepared: {included}; omitted by the context budget: {omitted}. A note can be counted more than once. This does not prove model receipt or use."));
-                    }
-                }
-                preview
-            } else {
-                form_preview::suggest_without_model(live, &profile, &no_model_reason)?
-            };
+            let prepared = prepare_mapping(source, live, &profile, &relevant, &flag)?;
+            let mut preview = prepared.preview;
+            used_revisions = prepared.lesson_revisions;
+            inference = prepared.inference;
             check_cancel(&flag)?;
             worker_phase.store(3, Ordering::Release);
             let fresh = driver.with_review_timeout(|browser| browser.inspect_current())
@@ -1043,6 +1124,7 @@ fn start_with_source(
             profile_digest,
             visible,
             experience_revisions: used_revisions,
+            inference,
             result,
         }, &flag, crate::SESSION_TTL);
     });
@@ -2501,6 +2583,118 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
 
     #[cfg(windows)]
     #[test]
+    #[ignore = "explicit fictional fixture, contained headless browser and owned native model"]
+    fn native_mapping_reviews_repeated_labels_without_entering_values() {
+        use std::path::PathBuf;
+        use waypoint_applications::form_mapping::{BrowserCommand, PacketValue};
+
+        let path = PathBuf::from(std::env::var_os("WAYPOINT_NATIVE_MAPPING_FIXTURE").unwrap())
+            .canonicalize()
+            .unwrap();
+        let target = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target")
+            .canonicalize()
+            .unwrap();
+        assert!(path.starts_with(&target) && path.metadata().unwrap().len() <= 128 * 1024);
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(
+            waypoint_domain::sha256_hex(&bytes),
+            std::env::var("WAYPOINT_NATIVE_MAPPING_FIXTURE_SHA256").unwrap()
+        );
+        let config: waypoint_browser::rehearsal::RehearsalConfig =
+            serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(config.schema, 1);
+        assert!(config.replay_manifest.is_none() && config.attachments.is_none());
+        assert!(config
+            .content_root
+            .canonicalize()
+            .unwrap()
+            .starts_with(&target));
+        let python = crate::pdf_extract::configured_python().unwrap();
+        let (mut driver, ready) = waypoint_browser::CdpDriver::launch_rehearsal(&python, config)
+            .expect("isolated browser");
+        assert!(
+            ready.appcontainer && ready.capabilities == 0 && ready.entry_url.starts_with("file:")
+        );
+        let opened = driver.open(&ready.entry_url).expect("fictional form");
+        assert!(opened.walls.is_empty(), "{:?}", opened.walls);
+        assert_eq!(opened.schema.fields.len(), 4);
+        let profile = serde_json::json!({"first_name":"Avery","email":"avery@example.invalid"});
+        let flag = Arc::new(AtomicBool::new(false));
+        let mut blocked = opened.clone();
+        blocked
+            .walls
+            .push("login required (page asks for a password)".into());
+        let blocked = prepare_mapping(ModelSource::Native(None), blocked, &profile, &[], &flag)
+            .expect("blocked form stays reviewable");
+        assert!(blocked.inference.is_none() && blocked.preview.suggestions.is_empty());
+        flag.store(true, Ordering::Release);
+        let stopped = prepare_mapping(
+            ModelSource::Native(None),
+            opened.clone(),
+            &profile,
+            &[],
+            &flag,
+        );
+        assert!(matches!(stopped, Err(error) if error == "Form inspection was stopped"));
+        flag.store(false, Ordering::Release);
+        let mapping = prepare_mapping(
+            ModelSource::Native(None),
+            opened.clone(),
+            &profile,
+            &[],
+            &flag,
+        )
+        .expect("native mapping outcome");
+        println!("Native mapping receipt {:?}", mapping.inference);
+        let evidence = mapping.inference.as_ref().expect("owned model receipt");
+        assert_eq!(evidence["engine"], "llama.cpp");
+        assert_eq!(evidence["context_tokens"], 65_536);
+        assert_eq!(evidence["reasoning_effort"], "xhigh");
+        assert_eq!(evidence["stopped"], true);
+        assert!(evidence["verified_completions"].as_u64().unwrap() > 0);
+        let inputs = &mapping.preview.schema.fields;
+        let expected = [
+            ("#applicant-name", PacketValue::Text("Avery".into())),
+            (
+                "#applicant-email",
+                PacketValue::Text("avery@example.invalid".into()),
+            ),
+        ];
+        for (selector, value) in &expected {
+            assert!(inputs.iter().any(|field| field.selector == *selector));
+            assert!(
+                mapping.preview.suggestions.iter().any(|suggestion| {
+                    suggestion.field_selector == *selector && suggestion.value == *value
+                }),
+                "missing {selector}: {:?}",
+                mapping.preview.manual_review
+            );
+        }
+        assert_eq!(mapping.preview.suggestions.len(), expected.len());
+        let fresh = driver.inspect_current().unwrap();
+        assert_eq!(
+            opened.schema.schema_hash_input(),
+            fresh.schema.schema_hash_input()
+        );
+        assert_eq!(opened.walls, fresh.walls);
+        for field in &fresh.schema.fields {
+            assert!(driver
+                .text_value_snapshot(&field.selector)
+                .unwrap()
+                .value
+                .is_empty());
+        }
+        assert!(driver.trace.iter().all(|event| {
+            !["typed", "selected", "clicked", "attached", "submitted"]
+                .iter()
+                .any(|operation| event.contains(operation))
+        }));
+        driver.execute(&BrowserCommand::Close).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
     #[ignore = "explicit private saved-page fixture and isolated browser; no model or external traffic"]
     fn inspection_handoff_expires_and_records_manual_review() {
         use std::path::PathBuf;
@@ -2596,6 +2790,7 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
                     profile_digest: profile_digest.clone(),
                     visible: false,
                     experience_revisions: vec![],
+                    inference: None,
                     result: Ok((driver, preview)),
                 };
                 std::thread::spawn(move || {
