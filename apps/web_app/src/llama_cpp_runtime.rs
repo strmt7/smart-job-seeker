@@ -222,26 +222,19 @@ impl Model {
             crate::model_install::validate_default(choice)?;
         }
         let catalogue = native_model_install::catalogue()?;
-        if choice.is_none_or(|choice| choice.directory.is_none()) {
-            if let Some(directory) = native_model_install::installed(&catalogue)? {
-                return Self::hold(
-                    &directory.join(&catalogue.weights.name),
-                    &directory.join(&catalogue.projector.name),
-                    catalogue,
-                    true,
-                );
-            }
+        if let Some(directory) = native_model_install::installed(&catalogue)? {
+            return Self::hold(
+                &directory.join(&catalogue.weights.name),
+                &directory.join(&catalogue.projector.name),
+                catalogue,
+                true,
+            );
         }
         // Import the previously installed model read-only. Its contents are
         // pinned independently of the legacy model store or a running service.
-        let store = choice
-            .and_then(|choice| choice.directory.clone())
-            .or_else(|| std::env::var_os("OLLAMA_MODELS").map(PathBuf::from))
-            .or_else(|| {
-                std::env::var_os("USERPROFILE")
-                    .map(|path| PathBuf::from(path).join(".ollama/models"))
-            })
-            .ok_or("Install the native Qwen model from Settings")?;
+        let store = native_model_install::existing_store(
+            choice.and_then(|choice| choice.directory.as_deref()),
+        )?;
         let blobs = store.join("blobs");
         Self::hold(
             &blobs.join(format!("sha256-{}", catalogue.weights.sha256)),

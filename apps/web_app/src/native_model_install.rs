@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use std::{
     fs,
     io::ErrorKind,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
@@ -51,6 +51,18 @@ fn root() -> Result<PathBuf, String> {
     Ok(crate::storage_settings::control_dir()?.join("native-models"))
 }
 
+pub(crate) fn existing_store(directory: Option<&Path>) -> Result<PathBuf, String> {
+    directory
+        .map(Path::to_path_buf)
+        .or_else(|| std::env::var_os("OLLAMA_MODELS").map(PathBuf::from))
+        .or_else(|| {
+            std::env::var_os("USERPROFILE").map(|path| PathBuf::from(path).join(".ollama/models"))
+        })
+        .ok_or_else(|| {
+            "The existing model store was not found. Install native Qwen from Settings".into()
+        })
+}
+
 pub(crate) fn installed(catalogue: &Catalogue) -> Result<Option<PathBuf>, String> {
     let root = root()?;
     let path = root.join(&catalogue.revision);
@@ -83,7 +95,7 @@ fn cancelled(stop: &AtomicBool) -> bool {
     stop.load(Ordering::Acquire) || crate::runtime_start::check_shutting_down().is_err()
 }
 
-pub(crate) fn run(id: &str, stop: &AtomicBool) -> Result<Value, String> {
+pub(crate) fn run(id: &str, stop: &AtomicBool, source: Option<PathBuf>) -> Result<Value, String> {
     crate::runtime_setup::check_setup_memory()?;
     let catalogue = catalogue()?;
     let root = root()?;
@@ -114,8 +126,9 @@ pub(crate) fn run(id: &str, stop: &AtomicBool) -> Result<Value, String> {
         fs::write(name, body).map_err(|_| "Cannot stage the model installer")?;
     }
     let total = catalogue.weights.size + catalogue.projector.size;
-    let input = serde_json::to_vec(&json!({"catalogue":catalogue,"directory":root}))
-        .map_err(|_| "Cannot prepare the model installer request")?;
+    let input =
+        serde_json::to_vec(&json!({"catalogue":catalogue,"directory":root,"source":source}))
+            .map_err(|_| "Cannot prepare the model installer request")?;
     let mut command = Command::new(python)
         .args(["-I", "-B"])
         .arg(&script)
@@ -168,6 +181,7 @@ pub(crate) fn run(id: &str, stop: &AtomicBool) -> Result<Value, String> {
                 }
                 let phase = match value["phase"].as_str() {
                     Some("downloading") => "Downloading native model files",
+                    Some("copying") => "Copying existing Qwen files",
                     Some("verifying") => "Verifying native model files",
                     _ => return Err("The model installer reported an invalid phase".into()),
                 };
@@ -211,7 +225,8 @@ pub(crate) fn run(id: &str, stop: &AtomicBool) -> Result<Value, String> {
         }
         Ok(
             json!({"engine":"llama.cpp","model":"Qwen3.8 27B","already_installed":existed,
-            "verified":true,"bytes":total,"revision":catalogue.revision}),
+            "verified":true,"bytes":total,"revision":catalogue.revision,
+            "source":if source.is_some() { "local_cache" } else { "download" }}),
         )
     });
     let cleanup = worker

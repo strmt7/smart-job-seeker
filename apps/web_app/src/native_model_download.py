@@ -66,7 +66,7 @@ def catalogue_parts(catalogue):
 
 def check_space(directory, remaining=0):
     if shutil.disk_usage(directory).free < remaining + DISK_RESERVE:
-        raise ValueError('The model folder needs enough free space for the remaining download and a 2 GiB reserve')
+        raise ValueError('The model folder needs enough free space for the remaining files and a 2 GiB reserve')
 
 
 def response_length(response, offset, full_size):
@@ -126,6 +126,32 @@ def stream_part(opener, url, stream, part, deadline, progress, directory):
             progress(offset)
 
 
+def copy_part(cache, stream, part, deadline, report, directory):
+    try:
+        path = FILES['under'](cache, 'blobs/sha256-' + part['sha256'])
+    except FileNotFoundError:
+        raise ValueError('The existing store is missing a reviewed Qwen file. Use the download option to install it') from None
+    offset = stream.seek(0, os.SEEK_END)
+    next_space_check = offset
+    report('copying', offset)
+    with FILES['reader'](path) as reader:
+        if os.fstat(reader.fileno()).st_size != part['size']:
+            raise ValueError('The existing Qwen file differs from its reviewed size')
+        reader.seek(offset)
+        while offset < part['size']:
+            if time.monotonic() >= deadline:
+                raise TimeoutError('The model copy exceeded its time limit')
+            remaining = part['size'] - offset
+            if offset >= next_space_check:
+                check_space(directory, remaining)
+                next_space_check = offset + PROGRESS_BYTES
+            data = reader.read(min(remaining, CHUNK))
+            if not data or stream.write(data) != len(data):
+                raise OSError('The existing Qwen file could not be copied completely')
+            offset += len(data)
+            report('copying', offset)
+
+
 def read_catalogue(directory, catalogue):
     path = FILES['under'](directory, RECORD)
     if json.loads(FILES['bounded'](path, 4096)) != catalogue:
@@ -182,7 +208,7 @@ def verify(path, part, deadline):
     return True
 
 
-def download_part(opener, catalogue, part, stage, deadline, report):
+def stage_part(opener, catalogue, part, stage, deadline, report, source):
     complete = stage / part['name']
     if os.path.lexists(complete):
         if not verify(complete, part, deadline):
@@ -195,32 +221,42 @@ def download_part(opener, catalogue, part, stage, deadline, report):
     url = f"https://huggingface.co/{catalogue['repository']}/resolve/{catalogue['revision']}/{part['name']}"
     with FILES['open_model_file'](partial, writable=True, create=not present) as stream:
         offset = stream.seek(0, os.SEEK_END)
-        interrupted = 0
-        while offset < part['size']:
-            report('downloading', offset)
-            try:
-                stream_part(opener, url, stream, part, deadline, lambda count: report('downloading', count), stage)
-            except TransferInterrupted:
-                os.fsync(stream.fileno())
-                interrupted += 1
-                if interrupted >= 3 or time.monotonic() >= deadline:
-                    raise ValueError('The download was interrupted. Start it again to resume') from None
-                time.sleep(interrupted)
-            offset = stream.seek(0, os.SEEK_END)
+        if os.fstat(stream.fileno()).st_nlink != 1 or offset > part['size']:
+            raise ValueError('The partial model changed during setup')
+        if source is not None:
+            if offset < part['size']:
+                copy_part(source, stream, part, deadline, report, stage)
+        else:
+            interrupted = 0
+            while offset < part['size']:
+                report('downloading', offset)
+                try:
+                    stream_part(opener, url, stream, part, deadline, lambda count: report('downloading', count), stage)
+                except TransferInterrupted:
+                    os.fsync(stream.fileno())
+                    interrupted += 1
+                    if interrupted >= 3 or time.monotonic() >= deadline:
+                        raise ValueError('The download was interrupted. Start it again to resume') from None
+                    time.sleep(interrupted)
+                offset = stream.seek(0, os.SEEK_END)
         os.fsync(stream.fileno())
     report('verifying', part['size'])
     if not verify(partial, part, deadline):
         # Release only the rejected bytes in this app-owned transaction.
         with FILES['open_model_file'](partial, writable=True) as stream:
+            if os.fstat(stream.fileno()).st_nlink != 1:
+                raise ValueError('The partial model changed during setup')
             stream.truncate(0)
             os.fsync(stream.fileno())
+        if source is not None:
+            raise ValueError('The local copy failed SHA-256 verification. Check the source files or use the download option')
         raise ValueError('The download failed SHA-256 verification. Start it again to download this file')
     if os.path.lexists(complete):
         raise ValueError('The staged destination changed during model verification')
     partial.rename(complete)
 
 
-def install(catalogue, directory, progress, opener=None):
+def install(catalogue, directory, progress, opener=None, *, source=None):
     parts = catalogue_parts(catalogue)
     root = FILES['root'](directory)
     deadline = time.monotonic() + TRANSFER_TIMEOUT
@@ -235,11 +271,17 @@ def install(catalogue, directory, progress, opener=None):
             if not all(verify(FILES['under'](final, part['name']), part, deadline) for part in parts):
                 raise ValueError('The installed model failed verification and was preserved')
             return True
+        if source is not None:
+            try:
+                source = FILES['root'](source)
+            except FileNotFoundError:
+                raise ValueError('The existing model store is unavailable. Use the download option to install Qwen') from None
+        else:
+            opener = opener or urllib.request.build_opener(urllib.request.ProxyHandler({}), ArtifactRedirect())
         stage = prepare_stage(root, catalogue)
         check_inventory(stage, parts, True)
         sizes = [staged_size(stage, part) for part in parts]
         check_space(root, total - sum(sizes))
-        opener = opener or urllib.request.build_opener(urllib.request.ProxyHandler({}), ArtifactRedirect())
         for index, part in enumerate(parts):
             verified_bytes = sum(candidate['size'] for candidate in parts[:index])
             ahead = sum(sizes[index + 1:])
@@ -253,7 +295,7 @@ def install(catalogue, directory, progress, opener=None):
                     progress(phase, count, total)
                     last_report, reported_phase = count, phase
 
-            download_part(opener, catalogue, part, stage, deadline, report)
+            stage_part(opener, catalogue, part, stage, deadline, report, source)
         progress('verifying', total, total)
         check_inventory(stage, parts, False)
         if os.path.lexists(final):
@@ -268,11 +310,12 @@ def main():
         if not raw or len(raw) > 16384:
             raise ValueError('The model installer request exceeds its bounds')
         request = json.loads(raw)
-        if not isinstance(request, dict) or set(request) != {'catalogue', 'directory'}:
+        if (not isinstance(request, dict) or set(request) != {'catalogue', 'directory', 'source'}
+                or request['source'] is not None and not isinstance(request['source'], str)):
             raise ValueError('The model installer request is invalid')
         def progress(phase, completed, total):
             print(json.dumps({'phase': phase, 'completed': completed, 'total': total}), flush=True)
-        existed = install(request['catalogue'], request['directory'], progress)
+        existed = install(request['catalogue'], request['directory'], progress, source=request['source'])
         print(json.dumps({'ok': True, 'already_installed': existed}), flush=True)
     except (ValueError, KeyError, TypeError) as error:
         print(json.dumps({'ok': False, 'error': str(error)[:400]}), flush=True)
@@ -281,7 +324,7 @@ def main():
         print(json.dumps({'ok': False, 'error': 'Model verification reached its time limit. Start it again to resume'}), flush=True)
         raise SystemExit(1)
     except OSError:
-        print(json.dumps({'ok': False, 'error': 'The private model cache could not be opened or written. Check the drive and try again'}), flush=True)
+        print(json.dumps({'ok': False, 'error': 'The model files could not be read or written. Check the drives and folder access'}), flush=True)
         raise SystemExit(1)
 
 

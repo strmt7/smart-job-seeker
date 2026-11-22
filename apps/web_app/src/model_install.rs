@@ -217,8 +217,14 @@ fn run(addr: SocketAddr, selected: Spec, id: &str) -> Result<Value, String> {
     }
 }
 
-pub fn start(id: String, name: &str) -> Result<(), String> {
-    let native = name == "native-qwen";
+pub(crate) const NATIVE_IMPORT: &str = "native-qwen-import";
+
+pub fn start(
+    id: String,
+    name: &str,
+    preferred_store: Option<std::path::PathBuf>,
+) -> Result<(), String> {
+    let native = matches!(name, "native-qwen" | NATIVE_IMPORT);
     let selected = spec(name);
     if !native && selected.is_none() {
         return Err("Choose a supported local model".into());
@@ -226,6 +232,12 @@ pub fn start(id: String, name: &str) -> Result<(), String> {
     if native && !cfg!(all(windows, target_arch = "x86_64")) {
         return Err("Native model installation is available on Windows x64".into());
     }
+    #[cfg(windows)]
+    let source = (name == NATIVE_IMPORT)
+        .then(|| crate::native_model_install::existing_store(preferred_store.as_deref()))
+        .transpose()?;
+    #[cfg(not(windows))]
+    let _ = preferred_store;
     let mut task = TASK.lock().map_err(|_| "Model installation unavailable")?;
     if task.is_some() {
         return Err("A model installation is running or awaiting its result".into());
@@ -246,7 +258,7 @@ pub fn start(id: String, name: &str) -> Result<(), String> {
         let result = std::panic::catch_unwind(|| {
             #[cfg(windows)]
             if let Some(stop) = &stop {
-                return crate::native_model_install::run(&id, stop);
+                return crate::native_model_install::run(&id, stop, source);
             }
             #[cfg(not(windows))]
             let _ = &stop;

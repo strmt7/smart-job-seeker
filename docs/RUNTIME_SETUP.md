@@ -27,17 +27,25 @@ records the actual tests and their limits.
 
 ## Native model installation
 
-In Settings, select **Qwen3.8 27B · llama.cpp** and choose
-**Install selected model**. The app downloads the model and vision projector
-into its private model cache. It checks the size and SHA-256 of both files
-before activating them together. Allow for the remaining download size plus
-2 GiB of free disk space. **Pause download** retains partial files. Choose
-**Install selected model** again to resume, including after restarting the app.
+In Settings, select **Qwen3.8 27B · llama.cpp** to download the model and
+vision projector. Select **Reuse existing Qwen files** to copy the reviewed
+files from a local model store without downloading the weights again. Choose
+**Install selected model** to begin. The copy uses the saved model storage
+folder, `OLLAMA_MODELS`, or the default `.ollama/models` folder under your
+Windows profile, in that order.
+
+Both options check the size and SHA-256 of both files before activating them
+together in the private app cache. Allow for the remaining bytes plus 2 GiB
+of free disk space. **Pause setup** retains partial files. Repeat setup to
+resume, including after restarting the app. The copy preserves the source
+files and the saved model selection.
 [Native model installation evidence](g1/LLAMA_CPP_GGUF_INSTALL_2026-11-22.md)
+[Local copy qualification](g1/LLAMA_CPP_CACHE_MIGRATION_2026-11-23.md)
 
 **Check llama.cpp at 64K** validates the installed pair and starts the pinned
-Vulkan server inside an app-owned Windows Job. Explicit legacy model-store
-overrides and the reviewed existing files remain usable during migration. The
+Vulkan server inside an app-owned Windows Job. Native Qwen uses the verified
+private copy when present, with read-only access to reviewed source files
+available during migration when the private copy is absent. The
 check verifies reasoning and effective context over the authenticated local
 connection and releases the process and listener when finished. This profile
 needs 26 GiB of available system RAM at startup for the 20 GiB Job ceiling and

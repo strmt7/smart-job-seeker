@@ -37,11 +37,14 @@ requires its own allocation and workflow evidence.
    The 64K check in Settings exercises artifact verification, native device
    selection, an authenticated loopback listener and shutdown under the app's
    Windows Job. It imports the existing reviewed Qwen files read-only.
-2. The default native weight and projector have direct, resumable provisioning
-   with verified atomic activation. Qualify a complete download on clean Windows,
-   add explicit selection of compatible GGUF and projector pairs, and qualify
-   resource admission for additional hardware profiles.
+2. The default native weights and projector support resumable download and
+   local copy with verified atomic activation. The native cache takes precedence
+   over the saved source directory for the reviewed default pair. Qualify a
+   complete download on clean Windows, add explicit selection of compatible
+   GGUF and projector pairs, and qualify resource admission for additional
+   hardware profiles.
    [Installation evidence](../g1/LLAMA_CPP_GGUF_INSTALL_2026-11-22.md)
+   · [Cache migration evidence](../g1/LLAMA_CPP_CACHE_MIGRATION_2026-11-23.md)
 3. The selected model and owned native session are wired into qualification
    review, search planning, job-fit assessment, duplicate review, listing
    extraction and contact advice, page assessment and link ranking, initial and

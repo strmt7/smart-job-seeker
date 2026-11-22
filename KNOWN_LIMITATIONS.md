@@ -413,9 +413,11 @@ prevent unrelated software from consuming it between observations.
 The mandatory llama.cpp migration has a 64K Vulkan profile, a compiled
 inference adapter, a Windows app check and a native answer-drafting pipeline.
 Saved-question drafting passed supported and unsupported fictional cases on
-the reviewed installed Qwen weights. Settings can download, verify and activate
-the pinned GGUF model and projector. A complete download from an empty cache on
-clean Windows and matched parity checks across workflows are open.
+the reviewed installed Qwen weights. Settings can download or copy the pinned
+GGUF model and projector from an existing cache, verify them and activate them
+in the app's native cache. A complete download from an empty cache on clean
+Windows, explicit selection of other compatible models, and matched parity
+checks across workflows are open.
 [Saved-question evidence](docs/g1/LLAMA_CPP_SAVED_QUESTION_2026-11-22.md)
 [Installation evidence](docs/g1/LLAMA_CPP_GGUF_INSTALL_2026-11-22.md)
 [Saved-form evidence](docs/g1/LLAMA_CPP_SAVED_REHEARSAL_2026-11-22.md)

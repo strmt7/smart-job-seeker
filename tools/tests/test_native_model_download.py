@@ -3,6 +3,7 @@ from email.message import Message
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import runpy
 import tempfile
@@ -62,6 +63,18 @@ class NativeDownloadTests(unittest.TestCase):
         return FixtureSource([Response(self.weights, len(self.weights), 200),
                               Response(self.projector, len(self.projector), 200)])
 
+    def create_cache(self):
+        cache = self.root / 'existing'
+        blobs = cache / 'blobs'
+        blobs.mkdir(parents=True)
+        for role, content in [('weights', self.weights), ('projector', self.projector)]:
+            (blobs / ('sha256-' + self.catalogue[role]['sha256'])).write_bytes(content)
+        return cache
+
+    def copy(self, cache):
+        with patch('urllib.request.build_opener', side_effect=AssertionError('Copy must use local files')):
+            return WORKER['install'](self.catalogue, self.root, lambda *parts: self.progress.append(parts), source=cache)
+
     def test_complete_pair_publishes_and_readback_uses_no_network(self):
         self.assertFalse(self.install(self.source()))
         self.assertEqual((self.active / 'weights.gguf').read_bytes(), self.weights)
@@ -69,6 +82,42 @@ class NativeDownloadTests(unittest.TestCase):
         self.assertEqual(json.loads((self.active / 'catalogue.json').read_bytes()), self.catalogue)
         self.assertEqual(self.progress[-1], ('verifying', len(self.weights + self.projector), len(self.weights + self.projector)))
         self.assertTrue(self.install(FixtureSource([])))
+
+    def test_local_copy_resumes_into_independent_files(self):
+        cache = self.create_cache()
+        (self.stage() / 'weights.gguf.partial').write_bytes(self.weights[:5])
+        self.assertFalse(self.copy(cache))
+        self.assertEqual(self.progress[0], ('copying', 5, len(self.weights + self.projector)))
+        for role, expected in [('weights', self.weights), ('projector', self.projector)]:
+            info = self.catalogue[role]
+            source = cache / 'blobs' / ('sha256-' + info['sha256'])
+            published = self.active / info['name']
+            self.assertFalse(source.samefile(published))
+            self.assertEqual(source.read_bytes(), expected)
+            self.assertEqual(published.read_bytes(), expected)
+        self.assertTrue(self.copy(self.root / 'unavailable'))
+
+    def test_corrupt_source_never_publishes_or_changes_the_cache(self):
+        cache = self.create_cache()
+        source = cache / 'blobs' / ('sha256-' + self.catalogue['projector']['sha256'])
+        bad = b'X' * len(self.projector)
+        source.write_bytes(bad)
+        with self.assertRaisesRegex(ValueError, 'local copy failed SHA-256'):
+            self.copy(cache)
+        self.assertFalse(self.active.exists())
+        self.assertEqual(source.read_bytes(), bad)
+        source.write_bytes(self.projector)
+        self.assertFalse(self.copy(cache))
+
+    def test_copy_refuses_a_partial_linked_to_an_external_file(self):
+        cache = self.create_cache()
+        external = cache / 'unrelated'
+        external.write_bytes(b'preserve')
+        os.link(external, self.stage() / 'weights.gguf.partial')
+        with self.assertRaisesRegex(ValueError, 'partial model changed'):
+            self.copy(cache)
+        self.assertFalse(self.active.exists())
+        self.assertEqual(external.read_bytes(), b'preserve')
 
     def test_interrupted_resume_uses_the_actual_saved_offset(self):
         expected = len(self.weights)

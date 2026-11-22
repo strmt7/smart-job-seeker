@@ -82,10 +82,16 @@ const context = {
   assert.match(info.textContent, /Qwen3.8 27B is verified/);
   assert.equal(store.size, 0);
   assert.equal(install.disabled, false);
+  choice.value = 'native-qwen-import';
+  await install.click();
+  assert.equal(calls.at(-2)[1].model, 'native-qwen-import');
+  assert.match(info.textContent, /Qwen3.8 27B is verified/);
+  assert.equal(pause.hidden, true);
   console.log('Model installation UI checks passed.');
 })().catch(error => {console.error(error); process.exitCode = 1;});
 
 const html = fs.readFileSync('apps/web_app/web/index.html', 'utf8');
 assert.match(html, /<select id="model-install-choice"><option value="native-qwen">/);
+assert.match(html, /<option value="native-qwen-import">Reuse existing Qwen files<\/option>/);
 assert.match(html, /value="smart-jobseeker\/qwen3\.8:27b-ud-q3_k_xl"/);
 assert.match(html, /value="ministral-3:14b"/);
