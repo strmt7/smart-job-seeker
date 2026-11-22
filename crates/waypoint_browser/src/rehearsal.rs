@@ -180,6 +180,15 @@ mod windows {
     use tokio::sync::mpsc as command_queue;
     use tokio_stream::StreamExt;
 
+    const SETUP_WRITE_TIMEOUT: Duration = Duration::from_secs(2);
+    const READINESS_TIMEOUT: Duration = Duration::from_secs(60);
+    // Startup can only report a rejected session after profile recovery.
+    const STARTUP_RESULT_TIMEOUT: Duration = Duration::from_secs(
+        SETUP_WRITE_TIMEOUT.as_secs()
+            + READINESS_TIMEOUT.as_secs()
+            + PROFILE_RECOVERY_TIMEOUT.as_secs()
+            + 3,
+    );
     const MAX_FRAME: usize = 16 * 1024 * 1024;
     // ProcessKit's fail-loud policy limits cumulative output, not its current
     // backlog. Keep a separate session ceiling and inspect it while streaming;
@@ -187,6 +196,10 @@ mod windows {
     const MAX_SESSION_LINES: usize = 100_000;
     const MAX_SESSION_BYTES: usize = 256 * 1024 * 1024;
     static ACTIVE: AtomicBool = AtomicBool::new(false);
+    #[cfg(test)]
+    std::thread_local! {
+        static STARTUP_RECOVERY_DELAY: std::cell::Cell<Duration> = const { std::cell::Cell::new(Duration::ZERO) };
+    }
 
     struct Admission;
     impl Drop for Admission {
@@ -445,6 +458,8 @@ mod windows {
             let worker_state = state.clone();
             let queued_bytes = Arc::new(AtomicUsize::new(0));
             let worker_bytes = queued_bytes.clone();
+            #[cfg(test)]
+            let recovery_delay = STARTUP_RECOVERY_DELAY.with(std::cell::Cell::take);
             let spawn = std::thread::Builder::new()
                 .name("smart-jobseeker-rehearsal-owner".into())
                 .spawn(move || {
@@ -478,13 +493,13 @@ mod windows {
                             process.take_stdin().ok_or("Rehearsal stdin unavailable")?;
                         let mut lines = process.stdout_lines().map_err(|e| e.to_string())?;
                         runtime.block_on(async {
-                            tokio::time::timeout(Duration::from_secs(2), input.write_line(&encoded))
+                            tokio::time::timeout(SETUP_WRITE_TIMEOUT, input.write_line(&encoded))
                                 .await
                                 .map_err(|_| "Rehearsal setup write timed out")?
                                 .map_err(|e| e.to_string())
                         })?;
                         let first = runtime.block_on(async {
-                            tokio::time::timeout(Duration::from_secs(60), lines.next())
+                            tokio::time::timeout(READINESS_TIMEOUT, lines.next())
                                 .await
                                 .map_err(|_| "Rehearsal startup timed out")?
                                 .ok_or("Rehearsal worker ended before readiness")
@@ -670,23 +685,23 @@ mod windows {
                             Ok(None)
                         }
                     };
-                    let completed = match work() {
-                        Ok(reply) => reply,
-                        Err(error) => {
+                    let (completed, rejected) = match work() {
+                        Ok(reply) => (reply, None),
+                        Err(mut error) => {
                             failure(&worker_state, error.clone());
-                            let _ = ready.try_send(Err(error));
+                            #[cfg(test)]
+                            std::thread::sleep(recovery_delay);
                             // The old process group has already dropped and closed
                             // its owned tree. A fresh bounded worker queries durable
                             // identities; it never kills by an old PID.
                             if let Err(recovery) = recover_after_failure(&python, &script) {
+                                error.push_str("; ");
+                                error.push_str(&recovery);
                                 if let Ok(mut slot) = worker_state.lock() {
-                                    if let Some(error) = slot.as_mut() {
-                                        error.push_str("; ");
-                                        error.push_str(&recovery);
-                                    }
+                                    *slot = Some(error.clone());
                                 }
                             }
-                            None
+                            (None, Some(error))
                         }
                     };
                     // Only this newly created controller directory is removed here.
@@ -694,10 +709,12 @@ mod windows {
                     let _ = std::fs::remove_file(owned_folder.join("rehearsal_worker.py"));
                     let _ = std::fs::remove_file(owned_folder.join("rehearsal_replay.py"));
                     let _ = std::fs::remove_dir(&owned_folder);
-                    // A successful Close must permit the next isolated session
-                    // immediately, after process and controller cleanup. Sending
-                    // the reply inside work() raced this admission release.
+                    // Both Close and a rejected startup must permit the caller
+                    // to retry after the owner releases its admission.
                     drop(admission);
+                    if let Some(error) = rejected {
+                        let _ = ready.try_send(Err(error));
+                    }
                     if let Some(reply) = completed {
                         let _ = reply.send(Ok(()));
                     }
@@ -713,9 +730,13 @@ mod windows {
                 failure: state.clone(),
                 replay_isolation: None,
             };
-            let evidence = match startup.recv_timeout(Duration::from_secs(65)) {
+            let evidence = match startup.recv_timeout(STARTUP_RESULT_TIMEOUT) {
                 Ok(Ok(evidence)) => evidence,
-                Ok(Err(error)) => return Err(CdpError(error)),
+                Ok(Err(error)) => {
+                    // The owner has already retired and reported its outcome.
+                    owner.commands = None;
+                    return Err(CdpError(error));
+                }
                 Err(_) => {
                     let _ = owner.shutdown();
                     return Err(CdpError("Rehearsal startup did not complete".into()));
@@ -818,6 +839,54 @@ mod windows {
     #[cfg(test)]
     mod qualification {
         use super::*;
+
+        #[test]
+        #[ignore = "explicit isolated engine and fictional snapshot; rejects before browser launch"]
+        fn startup_refusal_releases_admission_before_return() {
+            let (mut config, folder, python) =
+                crate::capture_session::qualification::qualification_config();
+            assert!(config.engine_files.remove("icudtl.dat").is_some());
+            // Recovery can take longer than the ordinary close reply window.
+            STARTUP_RECOVERY_DELAY.with(|delay| delay.set(Duration::from_secs(9)));
+
+            let refusal = RehearsalOwner::start(&python, config.clone())
+                .err()
+                .expect("The incomplete engine inventory must be refused");
+            let released = !ACTIVE.load(Ordering::Acquire);
+            let prefix = format!("smart-jobseeker-rehearsal-worker-{}-", std::process::id());
+            let pending_controllers = std::fs::read_dir(std::env::temp_dir())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .filter(|name| name.to_string_lossy().starts_with(&prefix))
+                .count();
+            crate::rehearsal_capture::write_new(
+                &folder,
+                "startup-refusal.private.json",
+                &serde_json::to_vec(&serde_json::json!({
+                    "failure": refusal.0, "admission_released": released,
+                    "pending_controllers": pending_controllers,
+                }))
+                .unwrap(),
+            )
+            .unwrap();
+
+            // Let an older controller release its job even if the observation
+            // above demonstrated that it returned to the caller too soon.
+            let deadline = Instant::now() + PROFILE_RECOVERY_TIMEOUT + Duration::from_secs(2);
+            while ACTIVE.load(Ordering::Acquire) && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            assert_eq!(
+                refusal.0,
+                "Rehearsal setup failed: source_inventory_mismatch"
+            );
+            assert!(released && pending_controllers == 0);
+            let retry = RehearsalOwner::start(&python, config)
+                .err()
+                .expect("The same engine inventory must still be refused");
+            assert_eq!(retry.0, refusal.0);
+            assert!(!ACTIVE.load(Ordering::Acquire));
+        }
 
         #[test]
         #[ignore = "explicit isolated engine and fictional snapshot; immediate session reuse"]

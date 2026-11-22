@@ -95,6 +95,7 @@
         "docs/g1/SAVED_FORM_LAUNCH_GATE_2026-11-22.md",
         "docs/g1/SAVED_FORM_INTERRUPTED_CLEANUP_2026-11-22.md",
         "docs/g1/SAVED_FORM_REPORT_READS_2026-11-22.md",
+        "docs/g1/REHEARSAL_FAILED_STARTUP_2026-11-22.md",
         "docs/g1/SELECTED_PAGE_EVIDENCE_2026-11-22.md",
         "docs/g1/LLAMA_CPP_TEMPLATE_TAILORING_2026-11-22.md",
         "docs/g1/LLAMA_CPP_QUALIFICATIONS_AND_SEARCH_2026-11-22.md",
@@ -210,7 +211,8 @@
         "docs/g1/SEPARATED_FORM_LABEL_PIXELS_2026-11-21.md",
         "docs/g1/STRUCTURED_HISTORY_ROLE_CHOICES_2026-11-21.md",
         "docs/g1/ARIA_GROUP_CAPTION_EVIDENCE_2026-11-21.md",
-        "docs/g1/LLAMA_CPP_FORM_PANEL_2026-11-22.md"
+        "docs/g1/LLAMA_CPP_FORM_PANEL_2026-11-22.md",
+        "docs/g1/LLAMA_CPP_REPEATED_HISTORY_2026-11-22.md"
       ],
       "execution_batch": "B",
       "steps": [
@@ -219,7 +221,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Run the paired repeated-history journey on the original checked candidate snapshot. Extend the frozen journey panel to embedded and clipped grouped controls, including a manual-review case where the visible caption cannot establish the section path. Bind the independent truth before inference and retain the historical short-deadline failures alongside normal-deadline results.",
+      "next_action": "Extend the frozen journey panel to embedded and clipped grouped controls, including a manual-review case where the visible caption cannot establish the section path. Bind the independent truth before inference. Keep the verified repeated-history pair and the historical short-deadline and role-selection failures available for comparison.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",

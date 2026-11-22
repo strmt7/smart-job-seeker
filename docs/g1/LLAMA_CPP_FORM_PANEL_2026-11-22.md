@@ -51,7 +51,9 @@ all 41 corpus-accounting tests passed.
 
 ## Remaining qualification
 
-Run the paired repeated-history journey with the original checked snapshot.
+The paired repeated-history journey verified all four answers with both
+runtimes. [Repeated-history evidence](LLAMA_CPP_REPEATED_HISTORY_2026-11-22.md)
+
 Expand the panel with frozen embedded and clipped grouped controls, including
 an expected manual stop where the visible caption cannot identify the field.
 Verify clean Windows provisioning and migrated settings before retiring the
