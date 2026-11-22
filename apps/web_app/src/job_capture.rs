@@ -24,6 +24,10 @@ mod capture_recovery;
 pub const WORKER_FLAG: &str = "--job-source-worker";
 const CANCELLED: &str = "Page capture was cancelled; partial files were retained";
 const CAPTURE_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
+#[cfg(any(windows, test))]
+const PROGRESS_PREFIX: &str = "capture-progress ";
+#[cfg(any(windows, test))]
+const PROGRESS_LINE_BYTES: usize = 512;
 const REPORT_RETRY_INTERVAL: Duration = Duration::from_millis(150);
 const REPORT_WAIT: &str = "The workspace is busy. The app will keep trying to save the report.";
 #[cfg(windows)]
@@ -183,6 +187,18 @@ impl RunControl {
         self.progress
             .lock()
             .map_err(|_| "Page-copy progress unavailable".into())
+    }
+
+    #[cfg(any(windows, test))]
+    fn observe_worker_progress(&self, line: &str, task_id: &str) {
+        let Some(phase) = read_progress_line(line, task_id) else {
+            return;
+        };
+        if let Ok(mut progress) = self.progress() {
+            if progress.phase != "publishing" {
+                progress.phase = phase;
+            }
+        }
     }
 
     fn publish(&self) -> Result<(bool, Option<&'static str>), String> {
@@ -450,7 +466,7 @@ fn prepare_run_and_publish(
     command: StartCommand,
     id: String,
     workspace: PathBuf,
-    control: &RunControl,
+    control: &Arc<RunControl>,
 ) -> Result<(), String> {
     let ws = access.open().map_err(|e| e.to_string())?;
     let drained = AtomicBool::new(true);
@@ -778,7 +794,7 @@ fn execute_prepared(
     request: Request,
     input: String,
     binding: &mut Option<Sha256Digest>,
-    control: &RunControl,
+    control: &Arc<RunControl>,
     drained: &AtomicBool,
 ) -> Result<Value, String> {
     control.check_running()?;
@@ -1091,28 +1107,33 @@ pub(crate) fn shutdown(ws: &Workspace) -> Result<(), String> {
 }
 
 #[cfg(any(windows, test))]
-fn progress(root: &Path, id: &str) -> &'static str {
-    use std::io::Read;
-    for phase in [
-        "saved",
-        "rehearsal",
-        "preview",
-        "resources",
-        "reading",
-        "tools",
-    ] {
-        if let Ok(file) = std::fs::File::open(root.join(format!("phase-{phase}.json"))) {
-            let mut bytes = Vec::new();
-            if file.take(4097).read_to_end(&mut bytes).is_ok() && bytes.len() <= 4096 {
-                if let Ok(value) = serde_json::from_slice::<Value>(&bytes) {
-                    if value["task_id"] == id && value["phase"] == phase {
-                        return phase;
-                    }
-                }
-            }
-        }
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorkerProgress<'a> {
+    phase: &'a str,
+    task_id: &'a str,
+}
+
+#[cfg(any(windows, test))]
+fn read_progress_line(line: &str, task_id: &str) -> Option<&'static str> {
+    if line.len() > PROGRESS_LINE_BYTES {
+        return None;
     }
-    "starting"
+    let notice: WorkerProgress<'_> =
+        serde_json::from_str(line.strip_prefix(PROGRESS_PREFIX)?).ok()?;
+    if notice.task_id != task_id {
+        return None;
+    }
+    [
+        "tools",
+        "reading",
+        "resources",
+        "preview",
+        "rehearsal",
+        "saved",
+    ]
+    .into_iter()
+    .find(|phase| *phase == notice.phase)
 }
 pub fn poll(ws: &Workspace, id: &str) -> Result<Value, String> {
     if !checked_id(id) {
@@ -1429,7 +1450,7 @@ fn memory_limit(free: u64, total: u64) -> Result<u64, String> {
 fn run_request(
     request: Request,
     input: String,
-    control: &RunControl,
+    control: &Arc<RunControl>,
     drained: &AtomicBool,
 ) -> Result<Value, String> {
     drained.store(true, Ordering::Release);
@@ -1471,6 +1492,8 @@ fn run_request(
                     .map_err(|_| "Cannot contain page capture")?;
             drained.store(false, Ordering::Release);
             let outcome = async {
+                let progress = Arc::clone(control);
+                let task_id = request.task_id.clone();
                 let command = Command::new(exe)
                     .args([WORKER_FLAG])
                     .create_no_window()
@@ -1482,6 +1505,7 @@ fn run_request(
                     )
                     .keep_stdin_open()
                     .timeout(worker_time)
+                    .on_stderr_line(move |line| progress.observe_worker_progress(line, &task_id))
                     .output_buffer(
                         OutputBufferPolicy::fail_loud(usize::MAX).with_max_bytes(16 * 1024),
                     );
@@ -1524,8 +1548,6 @@ fn run_request(
                     let reserve_error = if memory_checked.elapsed() >= Duration::from_millis(500) {
                         sys.refresh_memory();
                         memory_checked = Instant::now();
-                        let phase = progress(&request.destination, &request.task_id);
-                        control.progress()?.phase = phase;
                         host_reserve(sys.available_memory(), sys.total_memory()).err()
                     } else {
                         None
@@ -1632,7 +1654,7 @@ fn run_request(
 fn run_request(
     _: Request,
     _: String,
-    _: &RunControl,
+    _: &Arc<RunControl>,
     drained: &AtomicBool,
 ) -> Result<Value, String> {
     drained.store(true, Ordering::Release);
@@ -1641,11 +1663,19 @@ fn run_request(
 
 #[cfg(windows)]
 fn phase(request: &Request, name: &str) -> Result<(), String> {
-    let bytes = serde_json::to_vec(&json!({"task_id":request.task_id,"phase":name}))
-        .map_err(|_| "Cannot encode capture progress")?;
+    use std::io::Write;
+    let notice = serde_json::to_string(&WorkerProgress {
+        phase: name,
+        task_id: &request.task_id,
+    })
+    .map_err(|_| "Cannot encode capture progress")?;
+    // Notify the supervisor before writing filesystem evidence. The receiver
+    // leaves the terminal receipt on stdout and never reads these files.
+    writeln!(std::io::stderr().lock(), "{PROGRESS_PREFIX}{notice}")
+        .map_err(|_| "Cannot send capture progress")?;
     std::fs::write(
         request.destination.join(format!("phase-{name}.json")),
-        bytes,
+        notice,
     )
     .map_err(|_| "Cannot save capture progress".into())
 }
@@ -2028,19 +2058,29 @@ mod tests {
     }
     #[test]
     fn progress_is_bounded_and_bound_to_its_task() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("phase-reading.json"),
-            json!({"task_id":ID,"phase":"reading"}).to_string(),
-        )
-        .unwrap();
-        std::fs::write(
-            dir.path().join("phase-saved.json"),
-            json!({"task_id":"another-task","phase":"saved"}).to_string(),
-        )
-        .unwrap();
-        std::fs::write(dir.path().join("phase-resources.json"), vec![b'x'; 8192]).unwrap();
-        assert_eq!(progress(dir.path(), ID), "reading");
+        let control = RunControl::new();
+        let valid = format!(
+            "{PROGRESS_PREFIX}{}",
+            json!({"task_id":ID,"phase":"reading"})
+        );
+        for invalid in [
+            valid.replacen(ID, "another-task", 1),
+            valid.replacen("reading", "publishing", 1),
+            format!("{valid}{}", " ".repeat(PROGRESS_LINE_BYTES)),
+            format!(
+                "{PROGRESS_PREFIX}{}",
+                json!({"task_id":ID,"phase":"saved","extra":true})
+            ),
+            valid.trim_start_matches(PROGRESS_PREFIX).into(),
+        ] {
+            control.observe_worker_progress(&invalid, ID);
+            assert_eq!(control.progress().unwrap().phase, "preparing");
+        }
+        control.observe_worker_progress(&valid, ID);
+        assert_eq!(control.progress().unwrap().phase, "reading");
+        control.publish().unwrap();
+        control.observe_worker_progress(&valid.replacen("reading", "saved", 1), ID);
+        assert_eq!(control.progress().unwrap().phase, "publishing");
     }
     fn fixture() -> (tempfile::TempDir, Workspace, PreparedCapture) {
         let dir = tempfile::tempdir().unwrap();

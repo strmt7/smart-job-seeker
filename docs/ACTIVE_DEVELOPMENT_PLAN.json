@@ -80,9 +80,10 @@
         "docs/g1/RESPONSIVE_SOURCE_RUNS_2026-11-22.md",
         "docs/g1/OWNED_QWEN_STOP_2026-11-22.md",
         "docs/g1/SAVED_FORM_OWNER_LOSS_2026-11-22.md",
-        "docs/g1/SQLITE_SOURCE_RUN_CONTENTION_2026-11-22.md"
+        "docs/g1/SQLITE_SOURCE_RUN_CONTENTION_2026-11-22.md",
+        "docs/g1/SAVED_FORM_STALLED_PROGRESS_2026-11-22.md"
       ],
-      "next_action": "Keep native Stop independent of progress-file reads and reproduce a stalled filesystem operation on the saved-form path. Qualify interruption at native worker launch before job assignment and make cleanup recoverable after a partial deletion.",
+      "next_action": "Qualify owner loss while launching the native capture worker before Windows Job assignment. Close the launch gap and make scoped cleanup recoverable after an interrupted deletion. Extend stall evidence beyond progress files to startup, publication and recovery.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -101,7 +102,7 @@
         "2026-11-13: native cleanup errors preserve the already-recorded owner failure, retaining failure outcome/eight-second deadline. One earlier expanded run left Close unconfirmed; cause remains open. Later isolated repeat, final15-case matrix and4-context radio each close their browsers; scoped audit0matches. Not proof of sustained leak freedom or a fix for the earlier failure.",
         "2026-11-14: profile correction cancels the source-bound offline rehearsal while its owned model runtime is live; native model exit and pending=false are observed. This is not mid-native-call interruption-latency, idle-expiry or sustained-memory qualification."
       ],
-      "open_checkpoint": "Compiled headless checks verified saved-form Stop and report persistence under held immediate and exclusive SQLite locks. An app exit before commit preserved an interrupted run with the staged report. Earlier checks verified 56 MiB staging and owner-loss recovery with a loaded 65,536-token Qwen run. Stalled filesystem calls, whole-workspace saturation and the native launch window before job assignment remain open.",
+      "open_checkpoint": "Compiled headless checks verified saved-form Stop under held immediate and exclusive SQLite locks and a held Windows progress-file oplock. The app recorded cancellation in 931 ms with the file still blocked. Earlier checks verified 56 MiB staging and owner-loss recovery with a loaded 65,536-token Qwen run. Other filesystem stalls, whole-workspace saturation, interrupted deletion and the native launch window before job assignment remain open.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {
