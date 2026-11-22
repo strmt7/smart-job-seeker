@@ -1,10 +1,18 @@
 //! Advisory ranking of already-discovered page links. Never navigates or submits.
+use crate::model_preferences::ModelSelection;
 use serde_json::{json, Value};
-use std::sync::Mutex;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
 use waypoint_applications::driver::{BrowserDriver, PageLink};
 use waypoint_applications::form_mapping::FormSchema;
 use waypoint_domain::Sha256Digest;
-use waypoint_inference::{Inference, OllamaInference};
+use waypoint_inference::Inference;
+#[cfg(test)]
+use waypoint_inference::OllamaInference;
+
+const ENDED_SESSION: &str = "The review session ended or changed; inspect the page again";
 
 struct Task {
     id: String,
@@ -12,6 +20,7 @@ struct Task {
     result: Option<Result<RankReport, String>>,
     completed: Option<std::time::Instant>,
     snapshot_digest: String,
+    cancelled: Arc<AtomicBool>,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 static COMPLETED: Mutex<Option<(String, Value, std::time::Instant)>> = Mutex::new(None);
@@ -34,6 +43,7 @@ pub(crate) struct RankReport {
     pub(crate) global_ranking: &'static str,
     pub(crate) query_redacted: bool,
     pub(crate) details_limited: bool,
+    pub(crate) inference: Option<Value>,
 }
 
 #[derive(Clone)]
@@ -86,7 +96,7 @@ pub fn snapshot(
 pub fn start(
     id: String,
     session: String,
-    model: String,
+    model: ModelSelection,
     links: Vec<PageLink>,
     context: PageContext,
     snapshot_digest: String,
@@ -105,31 +115,40 @@ pub fn start(
     if task.is_some() {
         return Err("A link ranking is running or awaiting its result".into());
     }
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let stop = cancelled.clone();
     *task = Some(Task {
         id: id.clone(),
         session,
         result: None,
         completed: None,
         snapshot_digest,
+        cancelled,
     });
     drop(task);
     std::thread::spawn(move || {
-        let _lease = lease;
         let result = std::panic::catch_unwind(|| {
-            if crate::resident_model()?.as_deref() != Some(model.as_str()) {
-                return Err("Resident model changed; ranking was not started".into());
+            let started = std::time::Instant::now();
+            let requested = stop.clone();
+            let guard = Arc::new(move || {
+                if requested.load(Ordering::Acquire) {
+                    return Err(ENDED_SESSION.into());
+                }
+                if started.elapsed() >= std::time::Duration::from_secs(15 * 60) {
+                    return Err("Link ranking reached its time limit".into());
+                }
+                Ok(())
+            });
+            let (mut report, inference) =
+                model.run_advisory(guard, |llm| rank_batched(llm, &links, &context))?;
+            if stop.load(Ordering::Acquire) {
+                return Err(ENDED_SESSION.into());
             }
-            let llm = OllamaInference::new("http://127.0.0.1:11434", model.clone())
-                .map_err(|e| e.to_string())?
-                .with_resident_context();
-            let mut llm = crate::resident_inference::ResidentInference::new(
-                llm,
-                model,
-                crate::resident_model_identity,
-            );
-            rank_batched(&mut llm, &links, &context)
+            report.inference = inference;
+            Ok(report)
         })
         .unwrap_or_else(|_| Err("Link ranking stopped unexpectedly".into()));
+        drop(lease);
         if let Ok(mut task) = TASK.lock() {
             if let Some(task) = task.as_mut().filter(|task| task.id == id) {
                 task.result = Some(result);
@@ -157,10 +176,13 @@ pub fn poll(id: &str) -> Result<Value, String> {
         return Ok(json!({"status":"running","session_id":task.session}));
     };
     let session = task.session.clone();
+    if task.cancelled.load(Ordering::Acquire) {
+        return Ok(json!({"status":"failed","session_id":session,"error":ENDED_SESSION}));
+    }
     let snapshot_digest = task.snapshot_digest.clone();
     Ok(match result {
         Ok(report) => {
-            json!({"status":"complete","session_id":session,"links":report.links,"coverage":{"total":report.total,"examined":report.examined,"failed_batches":report.failed_batches,"nominated":report.nominated,"finalists":report.finalists,"global_ranking":report.global_ranking,"query_redacted":report.query_redacted,"details_limited":report.details_limited},"snapshot_digest":snapshot_digest})
+            json!({"status":"complete","session_id":session,"links":report.links,"coverage":{"total":report.total,"examined":report.examined,"failed_batches":report.failed_batches,"nominated":report.nominated,"finalists":report.finalists,"global_ranking":report.global_ranking,"query_redacted":report.query_redacted,"details_limited":report.details_limited},"snapshot_digest":snapshot_digest,"inference":report.inference})
         }
         Err(error) => json!({"status":"failed","session_id":session,"error":error}),
     })
@@ -187,18 +209,21 @@ pub fn complete(id: &str, result: Value) -> Result<(), String> {
     }
 }
 
-/// Release a finished task whose review session no longer exists. A running
-/// worker keeps its lease until completion and is collected on a later pass.
+/// Interrupt a worker whose review session ended and wait for verified
+/// teardown before releasing its task reservation.
 pub fn collect_orphaned(active_session: Option<&str>) -> Result<(), String> {
     let mut tasks = TASK.lock().map_err(|_| "Link ranking unavailable")?;
-    if let Some(task) = tasks
-        .as_ref()
-        .filter(|task| task.result.is_some() && Some(task.session.as_str()) != active_session)
-    {
+    if let Some(task) = tasks.as_ref().filter(|task| {
+        task.cancelled.load(Ordering::Acquire) || Some(task.session.as_str()) != active_session
+    }) {
+        task.cancelled.store(true, Ordering::Release);
+        if task.result.is_none() {
+            return Ok(());
+        }
         let mut completed = COMPLETED.lock().map_err(|_| "Link ranking unavailable")?;
         *completed = Some((
             task.id.clone(),
-            json!({"status":"failed","session_id":task.session,"error":"The review session ended or changed; inspect the page again"}),
+            json!({"status":"failed","session_id":task.session,"error":ENDED_SESSION}),
             std::time::Instant::now(),
         ));
         *tasks = None;
@@ -283,6 +308,7 @@ pub(crate) fn rank_batched(
         global_ranking,
         query_redacted,
         details_limited,
+        inference: None,
     })
 }
 
@@ -351,6 +377,7 @@ mod tests {
             global_ranking: "not_needed",
             query_redacted: false,
             details_limited: false,
+            inference: None,
         }
     }
 
@@ -530,6 +557,7 @@ mod tests {
             }]))),
             completed: Some(std::time::Instant::now()),
             snapshot_digest: "fixture-digest".into(),
+            cancelled: Arc::new(AtomicBool::new(false)),
         });
         let first = poll("fixture-ranking").unwrap();
         assert_eq!(poll("fixture-ranking").unwrap(), first);
@@ -550,18 +578,18 @@ mod tests {
             result: None,
             completed: None,
             snapshot_digest: "fixture".into(),
+            cancelled: Arc::new(AtomicBool::new(false)),
         });
         collect_orphaned(None).unwrap();
         assert_eq!(poll("orphaned-ranking").unwrap()["status"], "running");
         {
             let mut task = TASK.lock().unwrap();
             let task = task.as_mut().unwrap();
+            assert!(task.cancelled.load(Ordering::Acquire));
             task.result = Some(Ok(report(vec![])));
             task.completed = Some(std::time::Instant::now());
         }
         collect_orphaned(Some("closed-session")).unwrap();
-        assert_eq!(poll("orphaned-ranking").unwrap()["status"], "complete");
-        collect_orphaned(Some("different-session")).unwrap();
         assert!(TASK.lock().unwrap().is_none());
         assert_eq!(poll("orphaned-ranking").unwrap()["status"], "failed");
     }
@@ -577,6 +605,7 @@ mod tests {
             result: None,
             completed: None,
             snapshot_digest: "fixture".into(),
+            cancelled: Arc::new(AtomicBool::new(false)),
         });
         let mut workspace = waypoint_workspace::Workspace::in_memory().unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

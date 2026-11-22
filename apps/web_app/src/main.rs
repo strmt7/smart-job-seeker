@@ -3547,6 +3547,7 @@ fn serve_request(
                 url,
                 allow_external,
                 binding,
+                model_preferences::read(ws)?.1,
             )?;
             json_reply(stream, "200 OK", json!({"task_id":id}));
         }
@@ -3595,16 +3596,16 @@ fn serve_request(
                         ws.mark_manual_review(&job_id, &message, now())
                             .map_err(|e| e.to_string())?;
                     }
-                    let contacts = if current {
-                        application_check::contacts(id)?
+                    let (contacts, inference) = if current {
+                        application_check::evidence(id)?
                     } else {
-                        Vec::new()
+                        (Vec::new(), None)
                     };
                     application_check::acknowledge(id)?;
                     json_reply(
                         stream,
                         "200 OK",
-                        json!({"status":"complete","result":message,"checked_url":checked_url,"current":current,"contacts":contacts,"source_route":binding.is_some(),"listing_url":binding.as_ref().map(|(_, listing)| listing)}),
+                        json!({"status":"complete","result":message,"checked_url":checked_url,"current":current,"contacts":contacts,"source_route":binding.is_some(),"listing_url":binding.as_ref().map(|(_, listing)| listing),"inference":inference}),
                     );
                 }
                 None => json_reply(stream, "200 OK", json!({"status":"running"})),
@@ -7192,9 +7193,7 @@ fn serve_request(
                 .filter(|s| s.id == id && s.created.elapsed() <= s.ttl)
                 .ok_or("Form session expired")?;
             let (context, links, snapshot_digest) = link_rank::snapshot(&mut current.driver)?;
-            let model = resident_model()?.ok_or(
-                "No single Ollama model is available within the GPU and system-memory budgets",
-            )?;
+            let model = model_preferences::ModelSelection::configured(ws)?;
             let task_id = random_id()?;
             link_rank::start(
                 task_id.clone(),
