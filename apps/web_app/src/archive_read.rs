@@ -1,7 +1,9 @@
 //! Bound archive I/O without making held files delay workspace controls.
 use super::capture_child::{FileWorker, FILE_EXIT_UNCONFIRMED, FILE_TIMEOUT};
 use crate::attempt_history::{self, ReadRequest, ReadResult, ReviewRevision, Route};
+use crate::email_action::{self, EmailAction, PacketProof, RecordStatus, RehearsalRecord};
 use crate::http_server::{Request, Response, Server};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::VecDeque,
@@ -13,7 +15,7 @@ use std::{
     },
     thread::{self, JoinHandle},
 };
-use waypoint_domain::{JobIdentityId, Sha256Digest};
+use waypoint_domain::Sha256Digest;
 use waypoint_workspace::Workspace;
 
 pub(crate) const WORKER_FLAG: &str = "--application-archive-reader";
@@ -40,6 +42,26 @@ enum Finished {
         value: Value,
         revision: ReviewRevision,
     },
+    Packet(PacketProof),
+    Rehearsal {
+        id: String,
+        saved: bool,
+    },
+    Refused(String),
+}
+
+#[derive(Deserialize, Serialize)]
+enum Task {
+    Read(ReadRequest),
+    VerifyPacket(EmailAction),
+    SaveRehearsal(RehearsalRecord),
+}
+
+#[derive(Deserialize, Serialize)]
+enum Receipt {
+    Read(ReadResult),
+    Packet(PacketProof),
+    Rehearsal { id: String, saved: bool },
 }
 
 struct Outcome {
@@ -49,7 +71,7 @@ struct Outcome {
 
 struct Reading {
     connection: usize,
-    job: JobIdentityId,
+    task: Task,
     cancel: Arc<AtomicBool>,
     worker: JoinHandle<Outcome>,
 }
@@ -57,7 +79,7 @@ struct Reading {
 #[derive(Default)]
 pub(crate) struct Pending {
     reading: Option<Reading>,
-    waiting: VecDeque<(usize, ReadRequest)>,
+    waiting: VecDeque<(usize, Task)>,
     exit_unconfirmed: bool,
 }
 
@@ -69,9 +91,14 @@ impl Pending {
         connection: usize,
         request: &Request,
     ) -> bool {
-        let Some(route) = Route::select(&request.path).filter(|_| request.method == "POST") else {
+        if request.method != "POST" {
             return false;
-        };
+        }
+        let read = Route::select(&request.path);
+        let email = email_action::Route::select(&request.path);
+        if read.is_none() && email.is_none() {
+            return false;
+        }
         if self.exit_unconfirmed || self.waiting.len() >= WAITING {
             let reason = if self.exit_unconfirmed {
                 FILE_EXIT_UNCONFIRMED
@@ -86,7 +113,11 @@ impl Pending {
         } else {
             serde_json::from_slice(&request.body)
                 .map_err(|_| "invalid JSON".to_owned())
-                .and_then(|body| ReadRequest::prepare(ws, route, &body))
+                .and_then(|body| match read {
+                    Some(route) => ReadRequest::prepare(ws, route, &body).map(Task::Read),
+                    None => EmailAction::admit(ws, email.expect("email route selected"), &body)
+                        .map(Task::VerifyPacket),
+                })
         };
         match parsed {
             Ok(request) => self.waiting.push_back((connection, request)),
@@ -95,7 +126,7 @@ impl Pending {
         true
     }
 
-    pub(crate) fn poll(&mut self, ws: &Workspace, server: &mut Server) {
+    pub(crate) fn poll(&mut self, ws: &mut Workspace, server: &mut Server) {
         self.waiting
             .retain(|(connection, _)| server.is_handling(*connection));
         if let Some(reading) = &self.reading {
@@ -116,49 +147,68 @@ impl Pending {
                 eprintln!("{FILE_EXIT_UNCONFIRMED}");
             }
             if server.is_handling(reading.connection) {
-                let response = match outcome.result {
-                    Ok(Finished::Listing { listing, revision }) => {
-                        match attempt_history::finish_listing(ws, &reading.job, listing, revision) {
-                            Ok(value) => json_response("200 OK", value),
-                            Err(error) => unavailable(&error),
-                        }
-                    }
-                    Ok(Finished::Response {
-                        response,
-                        profile_revision,
-                    }) => match attempt_history::check_answer_profile(ws, profile_revision) {
-                        Ok(()) => response,
-                        Err(error) => unavailable(&error),
-                    },
-                    Ok(Finished::SavedReview { value, revision }) => {
-                        match attempt_history::finish_saved_review(
-                            ws,
-                            &reading.job,
-                            value,
-                            revision,
-                        ) {
-                            Ok(value) => json_response("200 OK", value),
-                            Err(error) => unavailable(&error),
-                        }
-                    }
-                    Err(error) => unavailable(&error),
-                };
-                respond(server, reading.connection, response);
+                self.complete(ws, server, reading.connection, reading.task, outcome.result);
             }
         }
-        while let Some((connection, request)) = self.waiting.pop_front() {
+        while let Some((connection, task)) = self.waiting.pop_front() {
             if self.exit_unconfirmed {
-                respond(server, connection, unavailable(FILE_EXIT_UNCONFIRMED));
+                respond(server, connection, task.start_failed(FILE_EXIT_UNCONFIRMED));
                 continue;
             }
-            match launch(ws, connection, request) {
+            match launch(ws, connection, task) {
                 Ok(reading) => {
                     self.reading = Some(reading);
                     break;
                 }
-                Err(error) => respond(server, connection, unavailable(&error)),
+                Err(response) => respond(server, connection, response),
             }
         }
+    }
+
+    fn complete(
+        &mut self,
+        ws: &mut Workspace,
+        server: &mut Server,
+        connection: usize,
+        task: Task,
+        result: Result<Finished, String>,
+    ) {
+        if let Task::SaveRehearsal(record) = task {
+            let status = match result {
+                Ok(Finished::Rehearsal { id, saved }) if id == record.id => {
+                    if saved {
+                        RecordStatus::Saved
+                    } else {
+                        RecordStatus::Failed
+                    }
+                }
+                _ => RecordStatus::Unconfirmed,
+            };
+            respond(
+                server,
+                connection,
+                json_response("200 OK", record.reply(status)),
+            );
+            return;
+        }
+        let response = match (task, result) {
+            (_, Err(error)) => unavailable(&error),
+            (_, Ok(Finished::Refused(error))) => bad_request(error),
+            (Task::Read(request), Ok(finished)) => finish_read(ws, &request, finished),
+            (Task::VerifyPacket(action), Ok(Finished::Packet(proof))) => {
+                match action.finish(ws, proof) {
+                    Ok(email_action::Completion::Approved(value)) => json_response("200 OK", value),
+                    Ok(email_action::Completion::Rehearsed(record)) => {
+                        self.waiting
+                            .push_front((connection, Task::SaveRehearsal(record)));
+                        return;
+                    }
+                    Err(error) => bad_request(error),
+                }
+            }
+            _ => unavailable(UNAVAILABLE),
+        };
+        respond(server, connection, response);
     }
 }
 
@@ -177,15 +227,68 @@ impl Drop for Pending {
     }
 }
 
-fn launch(ws: &Workspace, connection: usize, request: ReadRequest) -> Result<Reading, String> {
+impl Task {
+    fn start_failed(&self, reason: &str) -> Response {
+        match self {
+            Self::SaveRehearsal(record) => {
+                json_response("200 OK", record.reply(RecordStatus::Failed))
+            }
+            _ => unavailable(reason),
+        }
+    }
+
+    fn execute_from_disk(self, database: &std::path::Path) -> Result<Receipt, String> {
+        let root = database
+            .parent()
+            .ok_or("Application record directory is unavailable")?;
+        match self {
+            Self::Read(request) => request.execute_from_disk(database).map(Receipt::Read),
+            Self::VerifyPacket(action) => action.verify(root).map(Receipt::Packet),
+            Self::SaveRehearsal(record) => {
+                let saved = record.save(root).is_ok();
+                Ok(Receipt::Rehearsal {
+                    id: record.id,
+                    saved,
+                })
+            }
+        }
+    }
+}
+
+fn finish_read(ws: &Workspace, request: &ReadRequest, finished: Finished) -> Response {
+    let value = match finished {
+        Finished::Listing { listing, revision } => {
+            attempt_history::finish_listing(ws, &request.job, listing, revision)
+        }
+        Finished::SavedReview { value, revision } => {
+            attempt_history::finish_saved_review(ws, &request.job, value, revision)
+        }
+        Finished::Response {
+            response,
+            profile_revision,
+        } => {
+            return match attempt_history::check_answer_profile(ws, profile_revision) {
+                Ok(()) => response,
+                Err(error) => unavailable(&error),
+            };
+        }
+        _ => return unavailable(UNAVAILABLE),
+    };
+    match value {
+        Ok(value) => json_response("200 OK", value),
+        Err(error) => unavailable(&error),
+    }
+}
+
+fn launch(ws: &Workspace, connection: usize, task: Task) -> Result<Reading, Response> {
     let path = ws
         .db_path
         .clone()
-        .ok_or("Application record database is unavailable")?;
-    let bytes =
-        serde_json::to_vec(&request).map_err(|_| "Cannot encode application record request")?;
+        .ok_or_else(|| task.start_failed("Application record database is unavailable"))?;
+    let bytes = serde_json::to_vec(&task)
+        .map_err(|_| task.start_failed("Cannot encode application record request"))?;
     if bytes.len() > INPUT_BYTES {
-        return Err("Application record request exceeds its size limit".into());
+        return Err(task.start_failed("Application record request exceeds its size limit"));
     }
     let cancel = Arc::new(AtomicBool::new(false));
     let stop = cancel.clone();
@@ -206,34 +309,35 @@ fn launch(ws: &Workspace, connection: usize, request: ReadRequest) -> Result<Rea
                 exit_verified,
             }
         })
-        .map_err(|_| "Cannot start the application record reader")?;
+        .map_err(|_| task.start_failed("Cannot start the application record worker"))?;
     Ok(Reading {
         connection,
-        job: request.job,
+        task,
         cancel,
         worker,
     })
 }
 
 fn decode(bytes: &[u8]) -> Result<Finished, String> {
-    let receipt: Result<ReadResult, String> =
+    let receipt: Result<Receipt, String> =
         serde_json::from_slice(bytes).map_err(|_| UNAVAILABLE)?;
     Ok(match receipt {
-        Ok(ReadResult::Listing { listing, revision }) => Finished::Listing { listing, revision },
-        Ok(ReadResult::Attempt {
+        Ok(Receipt::Read(ReadResult::Listing { listing, revision })) => {
+            Finished::Listing { listing, revision }
+        }
+        Ok(Receipt::Read(ReadResult::Attempt {
             value,
             profile_revision,
-        }) => Finished::Response {
+        })) => Finished::Response {
             response: json_response("200 OK", value),
             profile_revision,
         },
-        Ok(ReadResult::SavedReview { value, revision }) => {
+        Ok(Receipt::Read(ReadResult::SavedReview { value, revision })) => {
             Finished::SavedReview { value, revision }
         }
-        Err(error) => Finished::Response {
-            response: bad_request(error),
-            profile_revision: None,
-        },
+        Ok(Receipt::Packet(proof)) => Finished::Packet(proof),
+        Ok(Receipt::Rehearsal { id, saved }) => Finished::Rehearsal { id, saved },
+        Err(error) => Finished::Refused(error),
     })
 }
 
@@ -270,7 +374,7 @@ pub(crate) fn worker_main() -> i32 {
         return 1;
     }
     let result = (|| {
-        let request: ReadRequest = serde_json::from_slice(&bytes).ok()?;
+        let request: Task = serde_json::from_slice(&bytes).ok()?;
         let path = PathBuf::from(std::env::var_os(DATABASE)?);
         if !path.is_absolute() {
             return None;

@@ -1,6 +1,7 @@
 //! Approval-bound orchestration for future application email delivery.
 //! There is no network client here and no automatic retry.
 use crate::Workspace;
+use serde::{Deserialize, Serialize};
 use waypoint_domain::{sha256_hex, JobIdentityId, Sha256Digest};
 use waypoint_store::email_handoff::{
     EmailHandoffApproval, EmailHandoffOutcome, EmailHandoffReservation,
@@ -15,28 +16,53 @@ pub struct ReviewedEmail<'a> {
 pub struct EmailReviewSnapshot {
     pub digest: Sha256Digest,
     pub duplicate_coverage: (u64, u64, u64, u64),
+    coverage_revision: i64,
 }
 
-struct Digests {
+/// Digests calculated from the exact verified packet. Serialized values are
+/// for the owned archive worker's private response, not for HTTP requests.
+#[derive(Deserialize, Serialize)]
+pub struct ReviewedEmailDigest {
     message: Sha256Digest,
     sender: Sha256Digest,
     recipient: Sha256Digest,
 }
-fn digests(email: &ReviewedEmail<'_>) -> Result<Digests, String> {
-    if email.sender.is_empty()
-        || email.sender.len() > 254
-        || email.recipient.is_empty()
-        || email.recipient.len() > 254
-        || email.mime.is_empty()
-        || email.mime.len() > 15 * 1024 * 1024
-    {
-        return Err("Email packet is outside permitted limits".into());
+
+impl ReviewedEmailDigest {
+    pub fn message_hash(&self) -> &Sha256Digest {
+        &self.message
     }
-    Ok(Digests {
-        message: Sha256Digest::new(sha256_hex(email.mime)).map_err(|e| e.to_string())?,
-        sender: Sha256Digest::of(email.sender),
-        recipient: Sha256Digest::of(email.recipient),
-    })
+
+    pub fn matches_sender(&self, sender: &str) -> bool {
+        self.sender == Sha256Digest::of(sender)
+    }
+}
+
+impl ReviewedEmail<'_> {
+    pub fn digest(&self) -> Result<ReviewedEmailDigest, String> {
+        if self.sender.is_empty()
+            || self.sender.len() > 254
+            || self.recipient.is_empty()
+            || self.recipient.len() > 254
+            || self.mime.is_empty()
+            || self.mime.len() > 15 * 1024 * 1024
+        {
+            return Err("Email packet is outside permitted limits".into());
+        }
+        Ok(ReviewedEmailDigest {
+            message: Sha256Digest::new(sha256_hex(self.mime)).map_err(|e| e.to_string())?,
+            sender: Sha256Digest::of(self.sender),
+            recipient: Sha256Digest::of(self.recipient),
+        })
+    }
+}
+
+pub struct EmailReviewConsent<'a> {
+    pub approval_id: &'a str,
+    pub expected_context: &'a Sha256Digest,
+    pub now: i64,
+    pub explicit_user_gesture: bool,
+    pub acknowledge_incomplete_coverage: bool,
 }
 
 impl Workspace {
@@ -62,16 +88,13 @@ impl Workspace {
         let facts: Vec<_> = facts.into_iter().map(|fact| serde_json::json!({"id":fact.id,"revision":fact.profile_revision,"text":fact.text,"status":format!("{:?}",fact.status),"source":format!("{:?}",fact.source_kind),"requires_review":fact.requires_review})).collect();
         let coverage = self
             .store
-            .duplicate_coverage_counts()
+            .duplicate_coverage_snapshot()
             .map_err(|e| e.to_string())?;
-        let revision = self
-            .store
-            .duplicate_coverage_revision()
-            .map_err(|e| e.to_string())?;
-        let digest = Sha256Digest::of(&serde_json::json!({"job":job_data,"description":description,"profile":profile,"facts":facts,"duplicate_coverage":coverage,"duplicate_coverage_revision":revision}).to_string());
+        let digest = Sha256Digest::of(&serde_json::json!({"job":job_data,"description":description,"profile":profile,"facts":facts,"duplicate_coverage":coverage.counts,"duplicate_coverage_revision":coverage.revision}).to_string());
         Ok(EmailReviewSnapshot {
             digest,
-            duplicate_coverage: coverage,
+            duplicate_coverage: coverage.counts,
+            coverage_revision: coverage.revision,
         })
     }
     /// The caller must present the exact email and receive a user gesture.
@@ -84,19 +107,58 @@ impl Workspace {
         explicit_user_gesture: bool,
         acknowledge_incomplete_coverage: bool,
     ) -> Result<(), String> {
-        let digest = digests(email)?;
-        let context = self.email_review_context(job)?;
-        self.store.approve_email_handoff(&EmailHandoffApproval {
-            id: approval_id,
-            job_id: job,
-            message_hash: &digest.message,
-            sender_hash: &digest.sender,
-            recipient_hash: &digest.recipient,
-            context_hash: &context,
-            created_at: now,
-            explicit_user_gesture,
-            acknowledge_incomplete_coverage,
-        })
+        let digest = email.digest()?;
+        let context = self.email_review_snapshot(job)?;
+        self.save_email_consent(
+            job,
+            &digest,
+            EmailReviewConsent {
+                approval_id,
+                expected_context: &context.digest,
+                now,
+                explicit_user_gesture,
+                acknowledge_incomplete_coverage,
+            },
+            context.coverage_revision,
+        )
+    }
+
+    /// Accept only a packet digest from the app's owned verifier and a gesture
+    /// bound to the context the user reviewed.
+    pub fn approve_verified_email(
+        &mut self,
+        job: &JobIdentityId,
+        digest: &ReviewedEmailDigest,
+        consent: EmailReviewConsent<'_>,
+    ) -> Result<(), String> {
+        let context = self.email_review_snapshot(job)?;
+        if &context.digest != consent.expected_context {
+            return Err("The packet or supporting information changed; review again".into());
+        }
+        self.save_email_consent(job, digest, consent, context.coverage_revision)
+    }
+
+    fn save_email_consent(
+        &mut self,
+        job: &JobIdentityId,
+        digest: &ReviewedEmailDigest,
+        consent: EmailReviewConsent<'_>,
+        coverage_revision: i64,
+    ) -> Result<(), String> {
+        self.store.approve_email_handoff_at_revision(
+            &EmailHandoffApproval {
+                id: consent.approval_id,
+                job_id: job,
+                message_hash: &digest.message,
+                sender_hash: &digest.sender,
+                recipient_hash: &digest.recipient,
+                context_hash: consent.expected_context,
+                created_at: consent.now,
+                explicit_user_gesture: consent.explicit_user_gesture,
+                acknowledge_incomplete_coverage: consent.acknowledge_incomplete_coverage,
+            },
+            Some(coverage_revision),
+        )
     }
 
     /// Persist and spend approval before starting a transport worker.
@@ -108,7 +170,7 @@ impl Workspace {
         email: &ReviewedEmail<'_>,
         now: i64,
     ) -> Result<(), String> {
-        let digest = digests(email)?;
+        let digest = email.digest()?;
         let context = self.email_review_context(job)?;
         self.store.reserve_email_handoff(&EmailHandoffReservation {
             id: handoff_id,
@@ -131,18 +193,32 @@ impl Workspace {
         email: &ReviewedEmail<'_>,
         now: i64,
     ) -> Result<(), String> {
-        let digest = digests(email)?;
+        self.rehearse_verified_email(job, approval_id, rehearsal_id, &email.digest()?, now)
+            .map(|_| ())
+    }
+
+    /// Check a verified packet with the same rolled-back reservation used for rehearsal.
+    pub fn rehearse_verified_email(
+        &mut self,
+        job: &JobIdentityId,
+        approval_id: &str,
+        rehearsal_id: &str,
+        digest: &ReviewedEmailDigest,
+        now: i64,
+    ) -> Result<Sha256Digest, String> {
         let context = self.email_review_context(job)?;
-        self.store.rehearse_email_handoff(&EmailHandoffReservation {
-            id: rehearsal_id,
-            job_id: job,
-            approval_id,
-            message_hash: &digest.message,
-            sender_hash: &digest.sender,
-            recipient_hash: &digest.recipient,
-            context_hash: &context,
-            created_at: now,
-        })
+        self.store
+            .rehearse_email_handoff(&EmailHandoffReservation {
+                id: rehearsal_id,
+                job_id: job,
+                approval_id,
+                message_hash: &digest.message,
+                sender_hash: &digest.sender,
+                recipient_hash: &digest.recipient,
+                context_hash: &context,
+                created_at: now,
+            })?;
+        Ok(context)
     }
 
     /// Persist the one observed outcome. Failure leaves the durable reservation

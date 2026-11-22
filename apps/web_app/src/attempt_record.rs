@@ -73,28 +73,18 @@ pub fn record_email_reconciliation(
     )
 }
 
-pub fn record_email_rehearsal(
+fn record_email_file(
     ws: &Workspace,
     job: &JobIdentityId,
     attempt: &str,
-    rehearsal: &str,
-    timestamp: i64,
-    bytes: usize,
+    filename: &str,
+    value: &Value,
 ) -> Result<(), String> {
-    if rehearsal.len() != 32 || !rehearsal.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("Invalid rehearsal identity".into());
-    }
-    record_email_file(
-        ws,
-        job,
-        attempt,
-        &format!("email-rehearsal-{rehearsal}.json"),
-        &json!({"rehearsal_id":rehearsal,"recorded_at":timestamp,"simulated":true,"email_sent":false,"smtp_bytes_simulated":bytes,"note":"No network connection was opened; a later send must recheck all conditions."}),
-    )
+    record_email_file_at(archive_root(ws)?, job, attempt, filename, value)
 }
 
-fn record_email_file(
-    ws: &Workspace,
+pub(crate) fn record_email_file_at(
+    root: &Path,
     job: &JobIdentityId,
     attempt: &str,
     filename: &str,
@@ -103,32 +93,16 @@ fn record_email_file(
     if attempt.len() != 32 || !attempt.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("Invalid application record".into());
     }
-    let root = ws
-        .db_path
-        .as_ref()
-        .and_then(|p| p.parent())
-        .ok_or("Application records require a disk workspace")?;
-    let hash = Sha256Digest::of(job.as_str());
-    let dir = root
-        .join("application-records")
-        .join(format!("{}-{attempt}", &hash.as_str()[..16]));
-    let meta = fs::symlink_metadata(&dir).map_err(|_| "Application record not found")?;
-    if !meta.is_dir() || meta.file_type().is_symlink() {
-        return Err("Invalid application record".into());
-    }
-    let info_path = dir.join("attempt.json");
-    let info_meta =
-        fs::symlink_metadata(&info_path).map_err(|_| "Application record metadata not found")?;
-    if !info_meta.is_file() || info_meta.file_type().is_symlink() || info_meta.len() > 65536 {
-        return Err("Invalid application record metadata".into());
-    }
-    let info: Value =
-        serde_json::from_slice(&fs::read(info_path).map_err(|_| "Cannot read application record")?)
-            .map_err(|_| "Invalid application record metadata")?;
-    if info["job_id"].as_str() != Some(job.as_str()) || info["attempt_id"].as_str() != Some(attempt)
+    let name = Path::new(filename);
+    if name.components().count() != 1
+        || !matches!(
+            name.components().next(),
+            Some(std::path::Component::Normal(_))
+        )
     {
-        return Err("Application record does not match the handoff".into());
+        return Err("Invalid email record filename".into());
     }
+    let dir = attempt_directory_at(root, job, attempt)?;
     let mut file =
         tempfile::NamedTempFile::new_in(&dir).map_err(|_| "Cannot write email record")?;
     serde_json::to_writer_pretty(&mut file, value).map_err(|_| "Cannot write email record")?;
@@ -233,14 +207,23 @@ pub fn load_gmail_review(
     ),
     String,
 > {
+    load_gmail_review_at(archive_root(ws)?, job, attempt)
+}
+
+pub(crate) fn load_gmail_review_at(
+    root: &Path,
+    job: &JobIdentityId,
+    attempt: &str,
+) -> Result<
+    (
+        GmailReview,
+        crate::application_email::PreparedApplicationEmail,
+    ),
+    String,
+> {
     if attempt.len() != 32 || !attempt.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("Invalid application record".into());
     }
-    let root = ws
-        .db_path
-        .as_ref()
-        .and_then(|p| p.parent())
-        .ok_or("Application records require a disk workspace")?;
     let hash = Sha256Digest::of(job.as_str());
     let dir = root
         .join("application-records")

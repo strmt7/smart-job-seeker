@@ -101,6 +101,7 @@
         "docs/g1/APPLICATION_ARCHIVE_READS_2026-11-22.md",
         "docs/g1/EMAIL_DRAFT_PREPARATION_2026-11-22.md",
         "docs/g1/SAVED_REVIEW_READS_2026-11-22.md",
+        "docs/g1/GMAIL_APPROVAL_REHEARSAL_2026-11-23.md",
         "docs/g1/SELECTED_PAGE_EVIDENCE_2026-11-22.md",
         "docs/g1/LLAMA_CPP_TEMPLATE_TAILORING_2026-11-22.md",
         "docs/g1/LLAMA_CPP_QUALIFICATIONS_AND_SEARCH_2026-11-22.md",
@@ -114,7 +115,7 @@
         "docs/g1/LLAMA_CPP_NAVIGATION_MAPPING_2026-11-22.md",
         "docs/g1/LLAMA_CPP_SAVED_REHEARSAL_2026-11-22.md"
       ],
-      "next_action": "Defer the packet reads used by Gmail approval and offline rehearsal. Keep the explicit user gesture, exact reviewed bytes, account binding and current approval context on the workspace owner. Qualify held packet reads and rehearsal evidence writes, graceful workspace exit and bounded startup and teardown for remaining native launchers.",
+      "next_action": "Qualify graceful workspace exit while multiple owned archive, report and draft operations are blocked. Exercise cancellation and restart through the same shutdown path as the tray, using a contained headless run. Then verify bounded startup and teardown for remaining native launchers and check mixed controls while the workspace database is under write contention.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",

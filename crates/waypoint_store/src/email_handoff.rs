@@ -173,6 +173,14 @@ impl Store {
         &mut self,
         approval: &EmailHandoffApproval<'_>,
     ) -> Result<(), String> {
+        self.approve_email_handoff_at_revision(approval, None)
+    }
+
+    pub fn approve_email_handoff_at_revision(
+        &mut self,
+        approval: &EmailHandoffApproval<'_>,
+        expected_coverage: Option<i64>,
+    ) -> Result<(), String> {
         if !approval.explicit_user_gesture
             || approval.id.is_empty()
             || approval.id.len() > 128
@@ -217,6 +225,9 @@ impl Store {
                 |row| row.get(0),
             )
             .map_err(|e| e.to_string())?;
+        if expected_coverage.is_some_and(|expected| expected != revision) {
+            return Err("Duplicate coverage changed. Review the email again.".into());
+        }
         tx.execute("INSERT INTO email_handoff_approvals(id,job_id,message_hash,sender_hash,recipient_hash,created_at,context_hash,coverage_revision,coverage_ack) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)", params![approval.id, approval.job_id.as_str(), approval.message_hash.as_str(), approval.sender_hash.as_str(), approval.recipient_hash.as_str(), approval.created_at, approval.context_hash.as_str(),revision,approval.acknowledge_incomplete_coverage]).map_err(|e| format!("Cannot save email approval: {e}"))?;
         tx.commit().map_err(|e| e.to_string())
     }
@@ -432,7 +443,17 @@ mod tests {
             mark_indexed(&store, &job, "bounded");
             assert!(store.approve_email_handoff(&approval).is_err()); // Acknowledgement required.
             approval.acknowledge_incomplete_coverage = true;
-            store.approve_email_handoff(&approval).unwrap();
+            let coverage = store.duplicate_coverage_snapshot().unwrap();
+            let stale = store
+                .approve_email_handoff_at_revision(
+                    &approval,
+                    Some(coverage.revision.saturating_sub(1)),
+                )
+                .unwrap_err();
+            assert!(stale.contains("Duplicate coverage changed"));
+            store
+                .approve_email_handoff_at_revision(&approval, Some(coverage.revision))
+                .unwrap();
             store
                 .conn
                 .execute(

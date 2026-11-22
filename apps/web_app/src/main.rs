@@ -39,6 +39,7 @@ mod draft_identity;
 mod draft_task;
 mod duplicate_compare;
 mod duplicate_search;
+mod email_action;
 mod email_draft;
 mod email_prepare;
 pub mod email_worker;
@@ -2160,64 +2161,6 @@ fn validate_template_edit_bindings(
         .collect()
 }
 
-fn rehearse_saved_gmail(ws: &mut Workspace, body: &Value) -> Result<Value, String> {
-    let id = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
-        .map_err(|e| e.to_string())?;
-    let attempt = body["attempt_id"].as_str().ok_or("missing attempt id")?;
-    let approval = body["approval_id"].as_str().ok_or("missing approval")?;
-    let (review, packet) = attempt_record::load_gmail_review(ws, &id, attempt)?;
-    if application_email::connected_sender(ws)? != review.sender {
-        return Err("The connected Gmail account changed; prepare a new packet".into());
-    }
-    let rehearsal = random_id()?;
-    let timestamp = now();
-    packet.rehearse(ws, &id, approval, &rehearsal, timestamp)?;
-    let bytes = application_email::rehearse_smtp(&packet)?;
-    let recorded =
-        attempt_record::record_email_rehearsal(ws, &id, attempt, &rehearsal, timestamp, bytes)
-            .is_ok();
-    Ok(
-        json!({"simulated":true,"sent":false,"approval_consumed":false,"smtp_bytes_simulated":bytes,"record_saved":recorded}),
-    )
-}
-
-fn approve_saved_gmail(ws: &mut Workspace, body: &Value) -> Result<Value, String> {
-    if body["reviewed"].as_bool() != Some(true) {
-        return Err("Explicit review is required".into());
-    }
-    let id = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
-        .map_err(|e| e.to_string())?;
-    let attempt = body["attempt_id"].as_str().ok_or("missing attempt id")?;
-    let expected_message = body["mime_sha256"]
-        .as_str()
-        .ok_or("missing reviewed message hash")?;
-    let expected_context = body["context_sha256"]
-        .as_str()
-        .ok_or("missing reviewed context hash")?;
-    let (review, packet) = attempt_record::load_gmail_review(ws, &id, attempt)?;
-    if review.mime_sha256 != expected_message
-        || ws.email_review_context(&id)?.as_str() != expected_context
-    {
-        return Err("The packet or supporting information changed; review again".into());
-    }
-    if application_email::connected_sender(ws)? != review.sender {
-        return Err("The connected Gmail account changed; prepare a new packet".into());
-    }
-    if ws.has_duplicate_hold(&id).map_err(|e| e.to_string())? {
-        return Err("Review possible duplicate jobs before approving".into());
-    }
-    let approval = random_id()?;
-    packet.approve(
-        ws,
-        &id,
-        &approval,
-        now(),
-        true,
-        body["acknowledge_incomplete_duplicates"].as_bool() == Some(true),
-    )?;
-    Ok(json!({"approval_id":approval,"expires_in_seconds":600,"sent":false}))
-}
-
 fn check_answer_page(session: &mut ReviewSession) -> Result<(), String> {
     let live = session
         .driver
@@ -3064,6 +3007,15 @@ fn serve_request(
         return Ok(());
     }
     let body: Value = serde_json::from_slice(&body_bytes).map_err(|_| "invalid JSON")?;
+    #[cfg(any(test, not(windows)))]
+    if let Some(route) = email_action::Route::select(&path) {
+        json_reply(
+            stream,
+            "200 OK",
+            email_action::execute_local(ws, route, &body)?,
+        );
+        return Ok(());
+    }
     #[cfg(any(test, not(windows)))]
     if let Some(route) = attempt_history::Route::select(&path) {
         let request = attempt_history::ReadRequest::prepare(ws, route, &body)?;
@@ -4768,12 +4720,6 @@ fn serve_request(
             let draft = preparation.save(ws)?;
             preparation.acknowledge(ws, &draft.receipt)?;
             email_document_reply(stream, &draft.mime, draft.receipt.evidence_status());
-        }
-        "/api/gmail/approve-application" => {
-            json_reply(stream, "200 OK", approve_saved_gmail(ws, &body)?);
-        }
-        "/api/gmail/rehearse-application" => {
-            json_reply(stream, "200 OK", rehearse_saved_gmail(ws, &body)?);
         }
         "/api/email-answer/start" => {
             let id = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
@@ -9747,7 +9693,7 @@ fn serve_open_workspace(
         #[cfg(windows)]
         {
             report_reads.poll(&ws, &mut transport);
-            archive_reads.poll(&ws, &mut transport);
+            archive_reads.poll(&mut ws, &mut transport);
             email_preparations.poll(&ws, &mut transport);
         }
         if let Some((waiters, result)) = inventory_reads
@@ -12825,23 +12771,47 @@ mod tests {
         let request = json!({"id":"fictional-email","attempt_id":attempt_id,"mime_sha256":review["mime_sha256"],"context_sha256":review["context_sha256"],"reviewed":true});
         let mut without_gesture = request.clone();
         without_gesture["reviewed"] = json!(false);
-        assert!(approve_saved_gmail(&mut ws, &without_gesture).is_err());
+        assert!(email_action::execute_local(
+            &mut ws,
+            email_action::Route::Approve,
+            &without_gesture
+        )
+        .is_err());
         ws.save_candidate_profile("{\"city\":\"Changed\"}").unwrap();
-        assert!(approve_saved_gmail(&mut ws, &request).is_err());
+        assert!(
+            email_action::execute_local(&mut ws, email_action::Route::Approve, &request).is_err()
+        );
         ws.add_fact("Fictional new qualification", FactOrigin::UserAttested)
             .unwrap();
         let fresh = attempt_record::gmail_review(&ws, &job, attempt_id).unwrap();
         assert_eq!(fresh["attachments"][0]["visual_review_status"], "stale");
         let fresh_request = json!({"id":"fictional-email","attempt_id":attempt_id,"mime_sha256":fresh["mime_sha256"],"context_sha256":fresh["context_sha256"],"reviewed":true});
-        let approval = approve_saved_gmail(&mut ws, &fresh_request).unwrap();
+        let approval =
+            email_action::execute_local(&mut ws, email_action::Route::Approve, &fresh_request)
+                .unwrap();
         assert_eq!(approval["sent"], false);
         let rehearsal_request = json!({"id":"fictional-email","attempt_id":attempt_id,"approval_id":approval["approval_id"]});
         for _ in 0..2 {
-            let rehearsal = rehearse_saved_gmail(&mut ws, &rehearsal_request).unwrap();
+            let rehearsal = email_action::execute_local(
+                &mut ws,
+                email_action::Route::Rehearse,
+                &rehearsal_request,
+            )
+            .unwrap();
             assert_eq!(rehearsal["simulated"], true);
             assert_eq!(rehearsal["sent"], false);
             assert_eq!(rehearsal["approval_consumed"], false);
             assert_eq!(rehearsal["record_saved"], true);
+            assert_eq!(rehearsal["record_status"], "saved");
+            let name = format!(
+                "email-rehearsal-{}.json",
+                rehearsal["rehearsal_id"].as_str().unwrap()
+            );
+            let artifact: Value =
+                serde_json::from_slice(&std::fs::read(attempt.join(name)).unwrap()).unwrap();
+            assert_eq!(artifact["mime_sha256"], fresh["mime_sha256"]);
+            assert_eq!(artifact["context_sha256"], fresh["context_sha256"]);
+            assert_eq!(artifact["email_sent"], false);
         }
         assert!(ws.email_handoff_history(&job).unwrap().0.is_empty());
         attempt_record::record_email_outcome(

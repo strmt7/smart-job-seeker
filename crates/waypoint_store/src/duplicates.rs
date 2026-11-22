@@ -859,7 +859,17 @@ impl Store {
     /// Counts are about bounded comparison work, not proof that every duplicate
     /// was identified. Missing rows represent pending indexing.
     pub fn duplicate_coverage_counts(&self) -> rusqlite::Result<(u64, u64, u64, u64)> {
-        self.conn.query_row("SELECT COUNT(*), SUM(CASE WHEN c.job_id IS NULL OR i.job_id IS NULL THEN 1 ELSE 0 END), SUM(CASE WHEN c.status='bounded' AND i.job_id IS NOT NULL THEN 1 ELSE 0 END), SUM(CASE WHEN c.status='missing_employer' AND i.job_id IS NOT NULL THEN 1 ELSE 0 END) FROM jobs j LEFT JOIN job_duplicate_coverage c ON c.job_id=j.id LEFT JOIN job_employer_indexed i ON i.job_id=j.id", [], |row| Ok((row.get(0)?, row.get::<_, Option<u64>>(1)?.unwrap_or(0), row.get::<_, Option<u64>>(2)?.unwrap_or(0), row.get::<_, Option<u64>>(3)?.unwrap_or(0))))
+        self.conn.query_row(DUPLICATE_COVERAGE, [], coverage_counts)
+    }
+
+    /// Read the displayed counts and the revision they describe in one statement.
+    pub fn duplicate_coverage_snapshot(&self) -> rusqlite::Result<DuplicateCoverageSnapshot> {
+        self.conn.query_row(DUPLICATE_COVERAGE, [], |row| {
+            Ok(DuplicateCoverageSnapshot {
+                counts: coverage_counts(row)?,
+                revision: row.get(4)?,
+            })
+        })
     }
     pub fn duplicate_coverage_revision(&self) -> rusqlite::Result<i64> {
         self.conn.query_row(
@@ -1165,6 +1175,28 @@ impl Store {
             ],
         )? == 1)
     }
+}
+
+const DUPLICATE_COVERAGE: &str = "SELECT COUNT(*),
+    SUM(CASE WHEN c.job_id IS NULL OR i.job_id IS NULL THEN 1 ELSE 0 END),
+    SUM(CASE WHEN c.status='bounded' AND i.job_id IS NOT NULL THEN 1 ELSE 0 END),
+    SUM(CASE WHEN c.status='missing_employer' AND i.job_id IS NOT NULL THEN 1 ELSE 0 END),
+    (SELECT CAST(value AS INTEGER) FROM meta WHERE key='duplicate_coverage_revision')
+    FROM jobs j LEFT JOIN job_duplicate_coverage c ON c.job_id=j.id
+    LEFT JOIN job_employer_indexed i ON i.job_id=j.id";
+
+pub struct DuplicateCoverageSnapshot {
+    pub counts: (u64, u64, u64, u64),
+    pub revision: i64,
+}
+
+fn coverage_counts(row: &rusqlite::Row<'_>) -> rusqlite::Result<(u64, u64, u64, u64)> {
+    Ok((
+        row.get(0)?,
+        row.get::<_, Option<u64>>(1)?.unwrap_or(0),
+        row.get::<_, Option<u64>>(2)?.unwrap_or(0),
+        row.get::<_, Option<u64>>(3)?.unwrap_or(0),
+    ))
 }
 
 #[cfg(test)]
