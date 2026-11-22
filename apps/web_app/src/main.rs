@@ -108,6 +108,7 @@ mod recorded_target_image;
 mod rehearsal_candidate;
 mod rehearsal_facts;
 mod resident_inference;
+mod review_inference;
 mod runtime_setup;
 mod runtime_start;
 mod search_planner;
@@ -6017,9 +6018,7 @@ fn serve_request(
             if custom_radio_snapshot(&mut current.driver)?.1 != digest {
                 return Err("The page changed during capture; inspect radio groups again".into());
             }
-            let model = resident_model()?.ok_or(
-                "No single Ollama model is available within the GPU and system-memory budgets",
-            )?;
+            let model = model_preferences::read(ws)?.1;
             let task_id = random_id()?;
             let capture_saved = current.record.as_mut().is_some_and(|record| record.screenshot_with_name(&image).and_then(|name| record.event(json!({"type":"custom_radio_visual_capture","time":now(),"task_id":task_id,"screenshot":format!("screenshots/{name}"),"note":"Advisory radio option crop; no control was clicked."}))).is_ok());
             let revision = control_vision::begin_pending(ws, &current.job_id, &task_id, now())?;
@@ -6100,9 +6099,7 @@ fn serve_request(
                 );
                 return Ok(());
             }
-            let model = resident_model()?.ok_or(
-                "No single Ollama model is available within the GPU and system-memory budgets",
-            )?;
+            let model = model_preferences::ModelSelection::configured(ws)?;
             let task_id = random_id()?;
             choice_advice::start(choice_advice::Request {
                 id: task_id.clone(),
@@ -6171,9 +6168,7 @@ fn serve_request(
                 );
                 return Ok(());
             }
-            let model = resident_model()?.ok_or(
-                "No single Ollama model is available within the GPU and system-memory budgets",
-            )?;
+            let model = model_preferences::ModelSelection::configured(ws)?;
             let task_id = random_id()?;
             choice_advice::start(choice_advice::Request {
                 id: task_id.clone(),
@@ -6331,9 +6326,7 @@ fn serve_request(
             if custom_choice_snapshot(&mut current.driver)?.1 != digest {
                 return Err("The page changed during capture; inspect choices again".into());
             }
-            let model = resident_model()?.ok_or(
-                "No single Ollama model is available within the GPU and system-memory budgets",
-            )?;
+            let model = model_preferences::read(ws)?.1;
             let task_id = random_id()?;
             let capture_saved = current.record.as_mut().is_some_and(|record| record.screenshot_with_name(&image).and_then(|name| record.event(json!({"type":"custom_choice_visual_capture","time":now(),"task_id":task_id,"screenshot":format!("screenshots/{name}"),"note":"Advisory choice crop; no control was clicked."}))).is_ok());
             let revision = control_vision::begin_pending(ws, &current.job_id, &task_id, now())?;
@@ -6670,9 +6663,7 @@ fn serve_request(
                 .ok_or("Form session expired")?;
             let (controls, digest, context) =
                 control_rank::snapshot_with_context(&mut current.driver)?;
-            let model = resident_model()?.ok_or(
-                "No single Ollama model is available within the GPU and system-memory budgets",
-            )?;
+            let model = model_preferences::ModelSelection::configured(ws)?;
             let task_id = random_id()?;
             control_rank::start(
                 task_id.clone(),
@@ -6948,9 +6939,7 @@ fn serve_request(
             {
                 return Err("The page changed during capture; inspect it again".into());
             }
-            let model = resident_model()?.ok_or(
-                "No single Ollama model is available within the GPU and system-memory budgets",
-            )?;
+            let model = model_preferences::read(ws)?.1;
             let task_id = random_id()?;
             let capture_saved = current.record.as_mut().is_some_and(|record| record.screenshot_with_name(&image).and_then(|name| record.event(json!({"type":"control_visual_capture","time":now(),"task_id":task_id,"screenshot":format!("screenshots/{name}"),"note":"Advisory crop; no control was clicked."}))).is_ok());
             let pending_revision =
@@ -7065,7 +7054,7 @@ fn serve_request(
                             }
                         }
                         if result["result_saved"].is_null() {
-                            let saved = current.record.as_mut().is_some_and(|record| record.event(json!({"type":"control_visual_result","time":now(),"task_id":id,"label":result["label"],"buttons":result["buttons"],"comparison":result["comparison"],"note":"Model transcription is advisory and does not prove a control's effect."})).is_ok());
+                            let saved = current.record.as_mut().is_some_and(|record| record.event(json!({"type":"control_visual_result","time":now(),"task_id":id,"label":result["label"],"buttons":result["buttons"],"comparison":result["comparison"],"inference":result["inference"],"image_sha256":result["image_hash"],"note":"Model transcription is advisory and does not prove a control's effect."})).is_ok());
                             result["result_saved"] = json!(saved);
                         } else if !same && !previously_stale {
                             let saved = current.record.as_mut().is_some_and(|record| record.event(json!({"type":"control_visual_stale","time":now(),"task_id":id})).is_ok());

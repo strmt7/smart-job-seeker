@@ -971,13 +971,7 @@ impl CdpDriver {
         walk_with_visibility(&root, false, false, &mut |node, _, hidden| {
             let attrs = attributes(node);
             let tag = node.get("nodeName").and_then(Value::as_str).unwrap_or("");
-            if !hidden
-                && (tag.eq_ignore_ascii_case("iframe")
-                    || node
-                        .get("shadowRoots")
-                        .and_then(Value::as_array)
-                        .is_some_and(|r| !r.is_empty()))
-            {
+            if !hidden && has_uninspected_custom_control_scope(tag, node) {
                 incomplete = true;
             }
             if !hidden
@@ -1307,13 +1301,7 @@ impl CdpDriver {
         walk_with_visibility(&root, false, false, &mut |node, _, hidden| {
             let tag = node.get("nodeName").and_then(Value::as_str).unwrap_or("");
             let attrs = attributes(node);
-            if !hidden
-                && (tag.eq_ignore_ascii_case("iframe")
-                    || node
-                        .get("shadowRoots")
-                        .and_then(Value::as_array)
-                        .is_some_and(|roots| !roots.is_empty()))
-            {
+            if !hidden && has_uninspected_custom_control_scope(tag, node) {
                 incomplete = true;
             }
             if !hidden
@@ -7740,6 +7728,38 @@ fn supported_editing_host(tag: &str, attrs: &HashMap<String, String>) -> bool {
                 .get(*name)
                 .is_some_and(|value| !value.trim().is_empty())
         })
+}
+
+fn has_uninspected_custom_control_scope(tag: &str, node: &Value) -> bool {
+    // Native inputs expose browser-owned rendering roots. Those roots cannot
+    // contain a custom form section authored by the site.
+    tag.eq_ignore_ascii_case("iframe")
+        || node["shadowRoots"].as_array().is_some_and(|roots| {
+            roots
+                .iter()
+                .any(|root| root["shadowRootType"].as_str() != Some("user-agent"))
+        })
+}
+
+#[test]
+fn custom_control_scope_distinguishes_engine_and_author_roots() {
+    assert!(!has_uninspected_custom_control_scope(
+        "INPUT",
+        &json!({
+            "shadowRoots":[{"shadowRootType":"user-agent"}]
+        })
+    ));
+    for root in [
+        json!({"shadowRootType":"open"}),
+        json!({"shadowRootType":"closed"}),
+        json!({}),
+    ] {
+        assert!(has_uninspected_custom_control_scope(
+            "DIV",
+            &json!({"shadowRoots":[root]})
+        ));
+    }
+    assert!(has_uninspected_custom_control_scope("IFRAME", &json!({})));
 }
 
 fn attributes(node: &Value) -> HashMap<String, String> {

@@ -2281,6 +2281,7 @@ impl VisionIdentityGuard {
         self.checked_with(crate::resident_model_identity, operation)
     }
 
+    #[cfg(test)]
     pub(crate) fn generate(
         &mut self,
         addr: std::net::SocketAddr,
@@ -2311,6 +2312,7 @@ impl VisionIdentityGuard {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn generate_vision(
     addr: std::net::SocketAddr,
     model: &str,
@@ -2410,6 +2412,7 @@ pub(crate) fn compare_saved_observations(
     Ok(compare(&validate(observed)?, expected))
 }
 
+#[cfg(test)]
 fn generate_vision_with_context(
     addr: std::net::SocketAddr,
     model: &str,
@@ -2419,6 +2422,7 @@ fn generate_vision_with_context(
 ) -> Result<Value, String> {
     generate_vision_with_format(addr, model, image, prompt, context, None)
 }
+#[cfg(test)]
 fn generate_vision_with_format(
     addr: std::net::SocketAddr,
     model: &str,

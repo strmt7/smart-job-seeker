@@ -1,10 +1,8 @@
 //! Advisory ranking of already-discovered page links. Never navigates or submits.
 use crate::model_preferences::ModelSelection;
+use crate::review_inference::{Lifetime, ENDED};
 use serde_json::{json, Value};
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc, Mutex,
-};
+use std::sync::Mutex;
 use waypoint_applications::driver::{BrowserDriver, PageLink};
 use waypoint_applications::form_mapping::FormSchema;
 use waypoint_domain::Sha256Digest;
@@ -12,15 +10,13 @@ use waypoint_inference::Inference;
 #[cfg(test)]
 use waypoint_inference::OllamaInference;
 
-const ENDED_SESSION: &str = "The review session ended or changed; inspect the page again";
-
 struct Task {
     id: String,
     session: String,
     result: Option<Result<RankReport, String>>,
     completed: Option<std::time::Instant>,
     snapshot_digest: String,
-    cancelled: Arc<AtomicBool>,
+    lifetime: Lifetime,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 static COMPLETED: Mutex<Option<(String, Value, std::time::Instant)>> = Mutex::new(None);
@@ -115,35 +111,22 @@ pub fn start(
     if task.is_some() {
         return Err("A link ranking is running or awaiting its result".into());
     }
-    let cancelled = Arc::new(AtomicBool::new(false));
-    let stop = cancelled.clone();
+    let lifetime = Lifetime::default();
     *task = Some(Task {
         id: id.clone(),
         session,
         result: None,
         completed: None,
         snapshot_digest,
-        cancelled,
+        lifetime: lifetime.clone(),
     });
     drop(task);
     std::thread::spawn(move || {
         let result = std::panic::catch_unwind(|| {
-            let started = std::time::Instant::now();
-            let requested = stop.clone();
-            let guard = Arc::new(move || {
-                if requested.load(Ordering::Acquire) {
-                    return Err(ENDED_SESSION.into());
-                }
-                if started.elapsed() >= std::time::Duration::from_secs(15 * 60) {
-                    return Err("Link ranking reached its time limit".into());
-                }
-                Ok(())
-            });
+            let guard = lifetime.request_guard();
             let (mut report, inference) =
                 model.run_advisory(guard, |llm| rank_batched(llm, &links, &context))?;
-            if stop.load(Ordering::Acquire) {
-                return Err(ENDED_SESSION.into());
-            }
+            lifetime.check()?;
             report.inference = inference;
             Ok(report)
         })
@@ -176,8 +159,8 @@ pub fn poll(id: &str) -> Result<Value, String> {
         return Ok(json!({"status":"running","session_id":task.session}));
     };
     let session = task.session.clone();
-    if task.cancelled.load(Ordering::Acquire) {
-        return Ok(json!({"status":"failed","session_id":session,"error":ENDED_SESSION}));
+    if task.lifetime.ended() {
+        return Ok(json!({"status":"failed","session_id":session,"error":ENDED}));
     }
     let snapshot_digest = task.snapshot_digest.clone();
     Ok(match result {
@@ -213,17 +196,17 @@ pub fn complete(id: &str, result: Value) -> Result<(), String> {
 /// teardown before releasing its task reservation.
 pub fn collect_orphaned(active_session: Option<&str>) -> Result<(), String> {
     let mut tasks = TASK.lock().map_err(|_| "Link ranking unavailable")?;
-    if let Some(task) = tasks.as_ref().filter(|task| {
-        task.cancelled.load(Ordering::Acquire) || Some(task.session.as_str()) != active_session
-    }) {
-        task.cancelled.store(true, Ordering::Release);
+    if let Some(task) = tasks
+        .as_ref()
+        .filter(|task| task.lifetime.end_if_orphaned(&task.session, active_session))
+    {
         if task.result.is_none() {
             return Ok(());
         }
         let mut completed = COMPLETED.lock().map_err(|_| "Link ranking unavailable")?;
         *completed = Some((
             task.id.clone(),
-            json!({"status":"failed","session_id":task.session,"error":ENDED_SESSION}),
+            json!({"status":"failed","session_id":task.session,"error":ENDED}),
             std::time::Instant::now(),
         ));
         *tasks = None;
@@ -557,7 +540,7 @@ mod tests {
             }]))),
             completed: Some(std::time::Instant::now()),
             snapshot_digest: "fixture-digest".into(),
-            cancelled: Arc::new(AtomicBool::new(false)),
+            lifetime: Lifetime::default(),
         });
         let first = poll("fixture-ranking").unwrap();
         assert_eq!(poll("fixture-ranking").unwrap(), first);
@@ -578,14 +561,14 @@ mod tests {
             result: None,
             completed: None,
             snapshot_digest: "fixture".into(),
-            cancelled: Arc::new(AtomicBool::new(false)),
+            lifetime: Lifetime::default(),
         });
         collect_orphaned(None).unwrap();
         assert_eq!(poll("orphaned-ranking").unwrap()["status"], "running");
         {
             let mut task = TASK.lock().unwrap();
             let task = task.as_mut().unwrap();
-            assert!(task.cancelled.load(Ordering::Acquire));
+            assert!(task.lifetime.ended());
             task.result = Some(Ok(report(vec![])));
             task.completed = Some(std::time::Instant::now());
         }
@@ -605,7 +588,7 @@ mod tests {
             result: None,
             completed: None,
             snapshot_digest: "fixture".into(),
-            cancelled: Arc::new(AtomicBool::new(false)),
+            lifetime: Lifetime::default(),
         });
         let mut workspace = waypoint_workspace::Workspace::in_memory().unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

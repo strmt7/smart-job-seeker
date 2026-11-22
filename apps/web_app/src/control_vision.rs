@@ -1,6 +1,13 @@
 //! Advisory local vision transcription for a captured control area.
+use crate::model_preferences::Choice;
+use crate::review_inference::{Lifetime, ENDED};
 use serde_json::{json, Value};
 use std::sync::Mutex;
+
+struct Transcription {
+    items: Vec<String>,
+    inference: Option<Value>,
+}
 
 struct Task {
     id: String,
@@ -17,8 +24,9 @@ struct Task {
     ambiguous: bool,
     capture_saved: bool,
     choice: bool,
-    result: Option<Result<Vec<String>, String>>,
+    result: Option<Result<Transcription, String>>,
     finished: Option<std::time::Instant>,
+    lifetime: Lifetime,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 static COMPLETED: Mutex<Option<(String, Value, std::time::Instant)>> = Mutex::new(None);
@@ -48,8 +56,12 @@ pub(crate) fn set_choice_fixture(
         ambiguous: false,
         capture_saved,
         choice: true,
-        result: Some(Ok(vec![label.into()])),
+        result: Some(Ok(Transcription {
+            items: vec![label.into()],
+            inference: None,
+        })),
         finished: Some(std::time::Instant::now()),
+        lifetime: Lifetime::default(),
     });
 }
 
@@ -113,6 +125,7 @@ fn visual_prompt(choice: bool, option: bool, selected: bool) -> &'static str {
     }
 }
 
+#[cfg(any(windows, test))]
 fn validate(value: &Value) -> Result<Vec<String>, String> {
     let items = value["buttons"]
         .as_array()
@@ -220,7 +233,7 @@ pub struct Request {
     pub control_index: usize,
     pub job_id: String,
     pub pending_revision: i64,
-    pub model: String,
+    pub model: Option<Choice>,
     pub selector: String,
     pub digest: String,
     pub image: String,
@@ -229,6 +242,37 @@ pub struct Request {
     pub capture_saved: bool,
     pub choice: bool,
 }
+
+fn transcribe(
+    model: Option<Choice>,
+    lifetime: &Lifetime,
+    image: &str,
+    prompt: &str,
+) -> Result<Transcription, String> {
+    #[cfg(windows)]
+    {
+        let schema = json!({"type":"object","properties":{"buttons":{"type":"array","maxItems":8,
+            "items":{"type":"string","minLength":1,"maxLength":512}}},"required":["buttons"],"additionalProperties":false});
+        let (observed, receipt) =
+            crate::llama_cpp_runtime::run_guarded(model, lifetime.request_guard(), |client| {
+                let (value, _) = client
+                    .generate_png_structured(prompt, image, &schema, 768)
+                    .map_err(|error| error.to_string())?;
+                validate(&value)
+            })?;
+        lifetime.check()?;
+        Ok(Transcription {
+            items: observed,
+            inference: Some(receipt),
+        })
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (model, lifetime, image, prompt);
+        Err("Native control vision is available on Windows".into())
+    }
+}
+
 pub fn start(request: Request) -> Result<(), String> {
     if request.image.is_empty() || request.image.len() > 4 * 1024 * 1024 {
         return Err("Control image exceeds the vision limit".into());
@@ -263,6 +307,7 @@ pub fn start(request: Request) -> Result<(), String> {
     } = request;
     let option = rank_task == "custom-choice-option" || rank_task == "custom-radio-option";
     let selected = rank_task == "custom-choice-selected";
+    let lifetime = Lifetime::default();
     *task = Some(Task {
         id: id.clone(),
         session,
@@ -280,26 +325,20 @@ pub fn start(request: Request) -> Result<(), String> {
         choice,
         result: None,
         finished: None,
+        lifetime: lifetime.clone(),
     });
     drop(task);
     std::thread::spawn(move || {
-        let _lease = lease;
         let result = std::panic::catch_unwind(|| {
-            if crate::resident_model()?.as_deref() != Some(model.as_str()) {
-                return Err("Resident model changed; inspect manually".into());
-            }
-            let address = "127.0.0.1:11434"
-                .parse()
-                .map_err(|_| "Invalid local model address")?;
-            let result = crate::visual_review::generate_vision(
-                address,
-                &model,
+            transcribe(
+                model,
+                &lifetime,
                 &image,
                 visual_prompt(choice, option, selected),
-            )?;
-            validate(&result)
+            )
         })
         .unwrap_or_else(|_| Err("Control visual review stopped unexpectedly".into()));
+        drop(lease);
         if let Ok(mut task) = TASK.lock() {
             if let Some(task) = task.as_mut().filter(|t| t.id == id) {
                 task.result = Some(result);
@@ -331,11 +370,15 @@ pub fn poll(id: &str) -> Result<Value, String> {
     };
     Ok(match &task.result {
         None => json!({"status":"running","session_id":task.session}),
+        Some(_) if task.lifetime.ended() => {
+            json!({"status":"failed","session_id":task.session,"job_id":task.job_id,"pending_revision":task.pending_revision,"error":ENDED})
+        }
         Some(Err(error)) => {
             json!({"status":"failed","session_id":task.session,"job_id":task.job_id,"pending_revision":task.pending_revision,"error":error})
         }
-        Some(Ok(items)) => {
-            json!({"status":"complete","session_id":task.session,"rank_task_id":task.rank_task,"control_index":task.control_index,"job_id":task.job_id,"pending_revision":task.pending_revision,"selector":task.selector,"snapshot_digest":task.digest,"image_hash":task.image_hash,"screenshot":task.image,"capture_saved":task.capture_saved,"label":task.label,"ambiguous":task.ambiguous,"buttons":items,"comparison":if task.rank_task == "custom-choice" || task.rank_task == "custom-radio-group" { choice_label_comparison(&task.label,task.ambiguous,items) } else { comparison(&task.label,task.ambiguous,items) },"choice":task.choice})
+        Some(Ok(observation)) => {
+            let items = &observation.items;
+            json!({"status":"complete","session_id":task.session,"rank_task_id":task.rank_task,"control_index":task.control_index,"job_id":task.job_id,"pending_revision":task.pending_revision,"selector":task.selector,"snapshot_digest":task.digest,"image_hash":task.image_hash,"screenshot":task.image,"capture_saved":task.capture_saved,"label":task.label,"ambiguous":task.ambiguous,"buttons":items,"comparison":if task.rank_task == "custom-choice" || task.rank_task == "custom-radio-group" { choice_label_comparison(&task.label,task.ambiguous,items) } else { comparison(&task.label,task.ambiguous,items) },"choice":task.choice,"inference":observation.inference})
         }
     })
 }
@@ -386,11 +429,14 @@ pub fn collect_orphaned(active: Option<&str>) -> Result<(), String> {
     let mut task = TASK.lock().map_err(|_| "Control vision unavailable")?;
     if let Some(orphan) = task
         .as_ref()
-        .filter(|t| t.result.is_some() && Some(t.session.as_str()) != active)
+        .filter(|t| t.lifetime.end_if_orphaned(&t.session, active))
     {
+        if orphan.result.is_none() {
+            return Ok(());
+        }
         *COMPLETED.lock().map_err(|_| "Control vision unavailable")? = Some((
             orphan.id.clone(),
-            json!({"status":"failed","session_id":orphan.session,"job_id":orphan.job_id,"pending_revision":orphan.pending_revision,"error":"The review session ended; inspect the page again"}),
+            json!({"status":"failed","session_id":orphan.session,"job_id":orphan.job_id,"pending_revision":orphan.pending_revision,"error":ENDED}),
             std::time::Instant::now(),
         ));
         *task = None;
@@ -908,17 +954,31 @@ mod tests {
             ambiguous: false,
             capture_saved: false,
             choice: false,
-            result: Some(Err("model stopped".into())),
-            finished: Some(std::time::Instant::now()),
+            result: None,
+            finished: None,
+            lifetime: Lifetime::default(),
         });
         let active = pending().unwrap();
         assert_eq!(active["rank_task_id"], "rank-task");
         assert_eq!(active["control_index"], 2);
         collect_orphaned(None).unwrap();
+        assert_eq!(poll("orphan-task").unwrap()["status"], "running");
+        {
+            let mut task = TASK.lock().unwrap();
+            let task = task.as_mut().unwrap();
+            assert!(task.lifetime.ended());
+            task.result = Some(Ok(Transcription {
+                items: vec!["Next".into()],
+                inference: None,
+            }));
+            task.finished = Some(std::time::Instant::now());
+        }
+        collect_orphaned(Some("old-session")).unwrap();
         let result = poll("orphan-task").unwrap();
         assert_eq!(result["status"], "failed");
         assert_eq!(result["job_id"], "fixture-job");
         assert_eq!(result["pending_revision"], 42);
+        assert!(result["buttons"].is_null());
         *COMPLETED.lock().unwrap() = None;
     }
 }
