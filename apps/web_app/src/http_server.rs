@@ -522,6 +522,9 @@ impl Server {
     }
 
     pub fn respond(&mut self, id: usize, response: Response) -> io::Result<()> {
+        // A deferred handler may finish after other responses used the space
+        // available when its request was taken.
+        let remaining = BUFFERS.saturating_sub(self.memory());
         let connection = self
             .connections
             .get_mut(&id)
@@ -531,8 +534,20 @@ impl Server {
                 "Response connection is not awaiting a handler",
             ));
         }
+        let mut bytes = response.finish();
+        if bytes.capacity() > remaining {
+            bytes = Response::error(
+                "503 Service Unavailable",
+                "The local response budget is busy. Try again shortly.",
+            )
+            .finish();
+            if bytes.capacity() > remaining {
+                self.close(id);
+                return Err(io::Error::other("Local response budget is exhausted"));
+            }
+        }
         connection.state = State::Writing {
-            bytes: response.finish(),
+            bytes,
             offset: 0,
             since: Instant::now(),
         };
@@ -911,6 +926,34 @@ mod tests {
         assert!(server
             .respond(id, Response::error("200 OK", "late"))
             .is_err());
+    }
+
+    #[test]
+    fn deferred_response_rechecks_the_aggregate_buffer_budget() {
+        let (mut server, port) = server();
+        let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        client.write_all(&request(port)).unwrap();
+        server.poll().unwrap();
+        let (id, _) = server.next_request().unwrap();
+        let _other = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        server.poll().unwrap();
+        let pressure = server
+            .connections
+            .iter_mut()
+            .find_map(|(candidate, connection)| (*candidate != id).then_some(connection))
+            .unwrap();
+        pressure.state = State::Reading {
+            bytes: Vec::with_capacity(BUFFERS - 1024),
+            frame: None,
+        };
+        server
+            .respond(id, Response::error("200 OK", &"x".repeat(4096)))
+            .unwrap();
+        let State::Writing { bytes, .. } = &server.connections[&id].state else {
+            panic!("Expected a bounded response");
+        };
+        assert!(bytes.starts_with(b"HTTP/1.1 503"));
+        assert!(server.memory() <= BUFFERS);
     }
 
     #[test]

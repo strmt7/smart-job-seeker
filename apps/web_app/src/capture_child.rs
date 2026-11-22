@@ -1,12 +1,15 @@
 //! Windows capture child launch and its bounded private pipes.
 use super::{RunControl, CAPTURE_DRAIN_TIMEOUT};
+use processkit::ProcessGroup;
 use std::{
+    io,
     path::Path,
     process::{ExitStatus, Stdio},
 };
 use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, BufReader},
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     process::{Child, ChildStderr, ChildStdout, Command},
+    time::{sleep, timeout_at, Instant},
 };
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -23,6 +26,66 @@ pub(super) fn gated_command(exe: &Path) -> Command {
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     command
+}
+
+pub(super) async fn send(child: &mut Child, bytes: &[u8]) -> io::Result<()> {
+    let mut stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| io::Error::other("Worker input pipe is unavailable"))?;
+    stdin.write_all(bytes).await?;
+    stdin.shutdown().await
+}
+
+pub(super) fn verify_member(group: &ProcessGroup, pid: u32) -> Result<(), String> {
+    if group
+        .members()
+        .map_err(|_| "Worker process containment is unavailable")?
+        .contains(&pid)
+    {
+        Ok(())
+    } else {
+        Err("Worker process is outside its owned group".into())
+    }
+}
+
+pub(super) async fn drain(
+    group: &ProcessGroup,
+    child: &mut Child,
+    contained: bool,
+) -> Result<(), String> {
+    drop(child.stdin.take());
+    let stopped = group
+        .kill_all()
+        .map_err(|_| "Worker process tree could not be stopped".to_owned());
+    let deadline = Instant::now() + CAPTURE_DRAIN_TIMEOUT;
+    let exited = async {
+        if !contained
+            && child
+                .try_wait()
+                .map_err(|_| "Cannot inspect worker process exit")?
+                .is_none()
+        {
+            child
+                .start_kill()
+                .map_err(|_| "Could not stop the unassigned worker")?;
+        }
+        timeout_at(deadline, child.wait())
+            .await
+            .map_err(|_| "Worker process exit was not confirmed")?
+            .map_err(|_| "Worker process wait failed")?;
+        Ok::<_, String>(())
+    }
+    .await;
+    let empty = loop {
+        match group.members() {
+            Ok(members) if members.is_empty() => break Ok(()),
+            Ok(_) if Instant::now() < deadline => sleep(std::time::Duration::from_millis(20)).await,
+            Ok(_) => break Err("Worker process tree did not drain".to_owned()),
+            Err(_) => break Err("Worker process tree teardown could not be verified".to_owned()),
+        }
+    };
+    stopped.and(exited).and(empty)
 }
 
 pub(super) async fn output(

@@ -1,9 +1,10 @@
 //! Durable ownership and terminal evidence for source-copy and replay tasks.
 use crate::{Store, StoreError};
 use rusqlite::{params, OptionalExtension, Row};
+use serde::{Deserialize, Serialize};
 use waypoint_domain::{JobIdentityId, Sha256Digest};
 
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+#[derive(Copy, Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum SourceRunKind {
     Copy,
     Preview,
@@ -20,7 +21,7 @@ impl SourceRunKind {
     }
 }
 
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+#[derive(Copy, Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum SourceRunState {
     Reserved,
     Running,
@@ -51,13 +52,15 @@ impl SourceRunState {
 
 pub const SOURCE_SUMMARY_BYTES: usize = 8 * 1024 * 1024 + 16 * 1024;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct SourceRunReceipt {
     pub sha256: Sha256Digest,
     pub bytes: usize,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct SourceRun {
     pub task_id: String,
     pub job_id: JobIdentityId,

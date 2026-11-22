@@ -3467,14 +3467,20 @@ fn serve_request(
                 json!({"task_id":id,"job_id":command.job.as_str()}),
             );
         }
+        #[cfg(not(windows))]
         "/api/job-source/pending" => {
-            json_reply(stream, "200 OK", job_capture::pending(ws)?);
+            json_reply(stream, "200 OK", job_capture::status_from_disk(ws, None)?);
         }
+        #[cfg(not(windows))]
         "/api/job-source/status" => {
             let id = body["task_id"]
                 .as_str()
                 .ok_or("Missing page-copy identity")?;
-            json_reply(stream, "200 OK", job_capture::poll(ws, id)?);
+            json_reply(
+                stream,
+                "200 OK",
+                job_capture::status_from_disk(ws, Some(id))?,
+            );
         }
         "/api/job-source/cancel" => {
             let id = body["task_id"]
@@ -9624,11 +9630,14 @@ fn serve_request(
 }
 
 fn main() {
-    if std::env::args_os()
-        .nth(1)
-        .is_some_and(|arg| arg == job_capture::WORKER_FLAG)
-    {
-        std::process::exit(job_capture::worker_main());
+    if let Some(command) = std::env::args_os().nth(1) {
+        if command == job_capture::WORKER_FLAG {
+            std::process::exit(job_capture::worker_main());
+        }
+        #[cfg(windows)]
+        if command == job_capture::report_read::WORKER_FLAG {
+            std::process::exit(job_capture::report_read::worker_main());
+        }
     }
     let result = run();
     if let Err(error) = runtime_start::shutdown() {
@@ -9803,6 +9812,8 @@ fn serve_loop_with_runtime(
             return;
         }
     };
+    #[cfg(windows)]
+    let mut report_reads = job_capture::report_read::Pending::default();
     let mut index_worker = match ws.duplicate_indexer() {
         Ok(indexer) => {
             let index_stop = stop.clone();
@@ -9935,6 +9946,8 @@ fn serve_loop_with_runtime(
             break;
         }
         inventory_reads.retain(|id| transport.is_handling(id));
+        #[cfg(windows)]
+        report_reads.poll(&ws, &mut transport);
         if let Some((waiters, result)) = inventory_reads
             .collect()
             .filter(|(waiters, _)| !waiters.is_empty())
@@ -9957,28 +9970,34 @@ fn serve_loop_with_runtime(
             }
         }
         if let Some((id, request)) = transport.next_request() {
-            if inventory_read::handles(&request.method, &request.path) {
-                if let Err(error) = inventory_reads.request(id) {
-                    let mut response = http_server::Response::default();
-                    json_reply(
-                        &mut response,
-                        "503 Service Unavailable",
-                        json!({"error":error}),
-                    );
-                    if let Err(error) = transport.respond(id, response) {
-                        eprintln!("Local inventory response failed: {error}");
+            #[cfg(windows)]
+            let handled = report_reads.handle(&ws, &mut transport, id, &request);
+            #[cfg(not(windows))]
+            let handled = false;
+            if !handled {
+                if inventory_read::handles(&request.method, &request.path) {
+                    if let Err(error) = inventory_reads.request(id) {
+                        let mut response = http_server::Response::default();
+                        json_reply(
+                            &mut response,
+                            "503 Service Unavailable",
+                            json!({"error":error}),
+                        );
+                        if let Err(error) = transport.respond(id, response) {
+                            eprintln!("Local inventory response failed: {error}");
+                        }
                     }
-                }
-            } else {
-                let mut response = http_server::Response::default();
-                if let Err(error) =
-                    serve_request(&mut response, request, &mut ws, &mut session, runtime)
-                {
-                    response = http_server::Response::default();
-                    json_reply(&mut response, "400 Bad Request", json!({"error":error}));
-                }
-                if let Err(error) = transport.respond(id, response) {
-                    eprintln!("Local response transport failed: {error}");
+                } else {
+                    let mut response = http_server::Response::default();
+                    if let Err(error) =
+                        serve_request(&mut response, request, &mut ws, &mut session, runtime)
+                    {
+                        response = http_server::Response::default();
+                        json_reply(&mut response, "400 Bad Request", json!({"error":error}));
+                    }
+                    if let Err(error) = transport.respond(id, response) {
+                        eprintln!("Local response transport failed: {error}");
+                    }
                 }
             }
         }
@@ -9999,6 +10018,8 @@ fn serve_loop_with_runtime(
     }
     drop(transport);
     drop(inventory_reads);
+    #[cfg(windows)]
+    drop(report_reads);
     if let Err(error) = job_capture::shutdown(&ws) {
         eprintln!("Page-copy shutdown needs review: {error}");
     }

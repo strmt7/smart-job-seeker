@@ -23,6 +23,9 @@ mod capture_child;
 #[cfg(windows)]
 #[path = "capture_recovery.rs"]
 mod capture_recovery;
+#[cfg(windows)]
+#[path = "source_report_read.rs"]
+pub(crate) mod report_read;
 
 pub const WORKER_FLAG: &str = "--job-source-worker";
 const CANCELLED: &str = "Page capture was cancelled; partial files were retained";
@@ -944,14 +947,54 @@ fn refresh_prepared_inputs(ws: &Workspace, task: &mut PreparedCapture) {
     }
 }
 
-pub fn pending(ws: &Workspace) -> Result<Value, String> {
-    if let Some(status) = active_status(ws, None)? {
-        return Ok(status);
+enum Status {
+    Immediate(Value),
+    Report(SelectedReport),
+}
+
+struct SelectedReport {
+    run: SourceRun,
+    pending: bool,
+}
+
+fn status(ws: &Workspace, id: Option<&str>) -> Result<Status, String> {
+    if id.is_some_and(|id| !checked_id(id)) {
+        return Err("Page copy not found".into());
     }
-    let Some(run) = ws.latest_source_run().map_err(|e| e.to_string())? else {
-        return Ok(json!({"active":false}));
+    if let Some(value) = active_status(ws, id)? {
+        return Ok(Status::Immediate(value));
+    }
+    let (run, pending) = match id {
+        Some(id) => (
+            ws.source_run(id)
+                .map_err(|error| error.to_string())?
+                .ok_or("Page copy not found")?,
+            false,
+        ),
+        None => {
+            let Some(run) = ws.latest_source_run().map_err(|error| error.to_string())? else {
+                return Ok(Status::Immediate(json!({"active":false})));
+            };
+            (run, true)
+        }
     };
-    let mut value = json!({"active":false,"last":saved_status(ws, &run)?});
+    if run.receipt.is_some() && !run.state.active() {
+        return Ok(Status::Report(SelectedReport { run, pending }));
+    }
+    let value = saved_status(ws, &run)?;
+    status_envelope(ws, &run, pending, value).map(Status::Immediate)
+}
+
+fn status_envelope(
+    ws: &Workspace,
+    run: &SourceRun,
+    pending: bool,
+    value: Value,
+) -> Result<Value, String> {
+    if !pending {
+        return Ok(value);
+    }
+    let mut value = json!({"active":false,"last":value});
     if run.cleanup_pending {
         let active = TASK.lock().map_err(|_| "Page capture unavailable")?;
         value["cleanup"] = match active
@@ -965,6 +1008,27 @@ pub fn pending(ws: &Workspace) -> Result<Value, String> {
         };
     }
     Ok(value)
+}
+
+impl SelectedReport {
+    fn finish(self, ws: &Workspace, result: Result<Value, String>) -> Result<Value, String> {
+        if self.pending {
+            if let Some(value) = active_status(ws, None)? {
+                return Ok(value);
+            }
+        }
+        let value = match result {
+            Ok(value) => with_current_source(ws, value),
+            Err(error) => terminal_value(&self.run, Some(&error)),
+        };
+        status_envelope(ws, &self.run, self.pending, value)
+    }
+}
+
+fn read_verified_report(root: &Path, run: &SourceRun) -> Result<Value, String> {
+    crate::recorded_preview::directory(&root.join("application-records"))?;
+    let directory = crate::attempt_record::attempt_directory_at(root, &run.job_id, &run.task_id)?;
+    verified_report(run, &directory, SOURCE_SUMMARY_BYTES)
 }
 
 /// Hold new native work while the prior generation's resources are reconciled.
@@ -1138,18 +1202,20 @@ fn read_progress_line(line: &str, task_id: &str) -> Option<&'static str> {
     .into_iter()
     .find(|phase| *phase == notice.phase)
 }
-pub fn poll(ws: &Workspace, id: &str) -> Result<Value, String> {
-    if !checked_id(id) {
-        return Err("Page copy not found".into());
+#[cfg(any(not(windows), test))]
+pub(crate) fn status_from_disk(ws: &Workspace, id: Option<&str>) -> Result<Value, String> {
+    match status(ws, id)? {
+        Status::Immediate(value) => Ok(value),
+        Status::Report(report) => {
+            let result = ws
+                .db_path
+                .as_deref()
+                .and_then(Path::parent)
+                .ok_or("Page copy directory is unavailable".to_owned())
+                .and_then(|root| read_verified_report(root, &report.run));
+            report.finish(ws, result)
+        }
     }
-    if let Some(status) = active_status(ws, Some(id))? {
-        return Ok(status);
-    }
-    let run = ws
-        .source_run(id)
-        .map_err(|e| e.to_string())?
-        .ok_or("Page copy not found")?;
-    saved_status(ws, &run)
 }
 
 /// A live worker's status stays available while SQL or report I/O is blocked.
@@ -1174,7 +1240,7 @@ fn active_status(ws: &Workspace, id: Option<&str>) -> Result<Option<Value>, Stri
 
 fn saved_status(ws: &Workspace, run: &SourceRun) -> Result<Value, String> {
     if !run.state.active() {
-        return Ok(terminal_value(ws, run));
+        return Ok(terminal_value(run, None));
     }
     let active = TASK.lock().map_err(|_| "Page capture unavailable")?;
     let error = match active
@@ -1239,14 +1305,9 @@ pub(crate) fn verified_report(
     Ok(value)
 }
 
-fn terminal_value(ws: &Workspace, run: &SourceRun) -> Value {
-    let (state, error) = if run.receipt.is_some() {
-        let result = crate::attempt_record::attempt_directory(ws, &run.job_id, &run.task_id)
-            .and_then(|directory| verified_report(run, &directory, SOURCE_SUMMARY_BYTES));
-        if let Ok(value) = result {
-            return with_current_source(ws, value);
-        }
-        ("evidence_unavailable", "The saved page report could not be verified. Available files remain in the application record.")
+fn terminal_value(run: &SourceRun, read_error: Option<&str>) -> Value {
+    let (state, error) = if let Some(error) = read_error {
+        ("evidence_unavailable", error)
     } else if run.state == SourceRunState::Interrupted {
         ("interrupted", "The previous session ended before the page copy finished. Available files remain in the application record.")
     } else {
@@ -1460,7 +1521,6 @@ fn run_request(
     control.check_running()?;
     control.progress()?.phase = "starting";
     use processkit::{ProcessGroup, ProcessGroupOptions};
-    use tokio::io::AsyncWriteExt;
     let mut sys = sysinfo::System::new().map_err(|_| "Cannot sample memory for page capture")?;
     sys.refresh_memory();
     let memory = if request.model_choice.is_some() {
@@ -1516,13 +1576,7 @@ fn run_request(
                     .adopt(&process)
                     .map_err(|_| "Cannot assign page capture to its owned group")?;
                 contained = true;
-                if !group
-                    .members()
-                    .map_err(|_| "Capture process containment is unavailable")?
-                    .contains(&pid)
-                {
-                    return Err("Capture process is outside its owned group".into());
-                }
+                capture_child::verify_member(&group, pid)?;
                 capture_recovery::record_launch(
                     attempt,
                     &scratch,
@@ -1531,18 +1585,13 @@ fn run_request(
                     pid,
                 )?;
                 control.check_running()?;
-                let mut stdin = process
-                    .stdin
-                    .take()
-                    .ok_or("Capture input pipe is unavailable")?;
-                tokio::time::timeout(CAPTURE_DRAIN_TIMEOUT, async {
-                    stdin.write_all(input.as_bytes()).await?;
-                    stdin.shutdown().await
-                })
+                tokio::time::timeout(
+                    CAPTURE_DRAIN_TIMEOUT,
+                    capture_child::send(&mut process, input.as_bytes()),
+                )
                 .await
                 .map_err(|_| "Capture input pipe timed out")?
                 .map_err(|_| "Cannot send page capture request")?;
-                drop(stdin);
                 let future = capture_child::output(&mut process, control, &request.task_id);
                 tokio::pin!(future);
                 let mut memory_checked = Instant::now();
@@ -1579,42 +1628,7 @@ fn run_request(
                     .map_err(|_| "Invalid page capture result receipt".to_owned())
             }
             .await;
-            drop(process.stdin.take());
-            let stopped = group
-                .kill_all()
-                .map_err(|_| "Capture process tree could not be stopped".to_owned());
-            let deadline = Instant::now() + CAPTURE_DRAIN_TIMEOUT;
-            let root_exit = async {
-                if !contained
-                    && process
-                        .try_wait()
-                        .map_err(|_| "Cannot inspect capture process exit")?
-                        .is_none()
-                {
-                    process
-                        .start_kill()
-                        .map_err(|_| "Could not stop the unassigned capture worker")?;
-                }
-                tokio::time::timeout_at(deadline.into(), process.wait())
-                    .await
-                    .map_err(|_| "Capture shutdown is unconfirmed; partial files were retained")?
-                    .map_err(|_| "Capture shutdown failed")?;
-                Ok::<_, String>(())
-            }
-            .await;
-            let empty = loop {
-                match group.members() {
-                    Ok(members) if members.is_empty() => break Ok(()),
-                    Ok(_) if Instant::now() < deadline => {
-                        tokio::time::sleep(Duration::from_millis(20)).await
-                    }
-                    Ok(_) => break Err("Capture process tree did not drain".to_owned()),
-                    Err(_) => {
-                        break Err("Capture process tree teardown could not be verified".to_owned())
-                    }
-                }
-            };
-            let cleanup = stopped.and(root_exit).and(empty);
+            let cleanup = capture_child::drain(&group, &mut process, contained).await;
             if cleanup.is_ok() {
                 drained.store(true, Ordering::Release);
             }
@@ -2437,7 +2451,10 @@ mod tests {
         let reopened = Workspace::open(dir.path()).unwrap();
         assert_eq!(reopened.interrupt_source_runs(3).unwrap(), 1);
         assert_eq!(reopened.interrupt_source_runs(4).unwrap(), 0);
-        assert_eq!(poll(&reopened, ID).unwrap()["status"], "interrupted");
+        assert_eq!(
+            status_from_disk(&reopened, Some(ID)).unwrap()["status"],
+            "interrupted"
+        );
         assert!(report.is_file());
         assert!(crate::attempt_record::source_page_report(&reopened, &job, ID).is_err());
         let attempts = crate::attempt_record::list(&reopened, &job).unwrap();
@@ -2484,10 +2501,20 @@ mod tests {
             .finish_source_run(ID, Some(&task.request_sha256), &outcome, 4)
             .unwrap());
         assert!(!ws.stop_source_run(ID).unwrap());
-        assert_eq!(poll(&ws, ID).unwrap()["status"], "complete");
+        assert_eq!(
+            status_from_disk(&ws, Some(ID)).unwrap()["status"],
+            "complete"
+        );
         assert!(crate::attempt_record::source_page_report(&ws, &task.job, ID).is_ok());
         std::fs::write(task.root.join("archive/replay.json"), b"changed").unwrap();
-        assert_eq!(poll(&ws, ID).unwrap()["status"], "evidence_unavailable");
+        assert_eq!(
+            status_from_disk(&ws, Some(ID)).unwrap()["status"],
+            "evidence_unavailable"
+        );
+        assert_eq!(
+            status_from_disk(&ws, None).unwrap()["last"]["status"],
+            "evidence_unavailable"
+        );
         assert!(crate::attempt_record::source_page_report(&ws, &task.job, ID).is_err());
     }
 

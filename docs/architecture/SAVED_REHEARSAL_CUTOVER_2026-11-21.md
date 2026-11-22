@@ -4,11 +4,11 @@ The first R01 migration makes the workspace owner finish a saved-form operation 
 
 The first implementation checkpoint verified the shared owner and report lifecycle on a compiled Windows preview. Preparation and publication now run on the worker. The second checkpoint measured a 56 MiB staging pair and checked the isolated native lifecycle and report path failures. [Saved-form run recovery](../g1/SAVED_FORM_RUN_RECOVERY_2026-11-22.md) · [Responsiveness evidence](../g1/RESPONSIVE_SOURCE_RUNS_2026-11-22.md)
 
-## Current behavior
+## Baseline before the cutover
 
 On `c51531e8debf5affb5a21d95b446bab0c1b3f203`, start stages an attempt and launches a bounded worker. The child writes a file and returns a size and hash receipt on stdout. The parent checks the receipt after process-tree teardown. A request to the status route then collects the result, updates the attempt, and places the latest response in an in-memory slot that expires after ten minutes. The owner loop does not collect this work on its own. Cancel sets a signal while the current shutdown path leaves the capture thread outside its explicit drain sequence. [Routes](../../apps/web_app/src/main.rs#L3444) · [Worker and result handling](../../apps/web_app/src/job_capture.rs) · [Owner loop](../../apps/web_app/src/main.rs#L9841)
 
-`source-page-summary.json` is written with create-only semantics. The history, selected details and replay entry points also read it directly. Today the live status response has no durable link to that file. Changing the worker without updating these readers would leave two ways of deciding whether an outcome is complete. [Attempt summary and details](../../apps/web_app/src/attempt_record.rs#L1027) · [Replay source and archive checks](../../apps/web_app/src/recorded_preview.rs#L58)
+At that revision, `source-page-summary.json` used create-only writes. History, selected details and replay read it directly. The current ledger binds report bytes and request identity across these read paths for current-format reports. [Attempt summary and details](../../apps/web_app/src/attempt_record.rs#L1027) · [Replay source and archive checks](../../apps/web_app/src/recorded_preview.rs#L58)
 
 ## Ownership and durable state
 
@@ -50,6 +50,34 @@ sequenceDiagram
 - **Commit.** After exit is verified, check the worker receipt against the run and request, and validate the report and required artifact receipts using their native byte lengths and hashes. Publish the parent-verified report atomically and read it back under the existing size budget. Commit its identity and terminal state together. Record failure when a required publication step fails. A retry of the same finalization uses its existing known artifact identity and cannot duplicate terminal events. Build on the existing screenshot, PDF and replay integrity checks at their read boundaries.
 - **Recovery.** The exclusive workspace owner records a prior active run as `interrupted` and preserves its partial artifacts. A worker checks the capture and private model creation identities and reconciles the exact run's browser profile and runtime folders. The private model namespace is created with a complete, staged ownership record. Cleanup keeps that record until the runtime payload is gone. A later owner can remove an empty markerless directory with a nonrecursive call. It retains nonempty markerless directories for review. The encrypted ledger holds the reservation until the worker confirms cleanup for the same request digest. A mismatched receipt or incomplete cleanup leaves the workspace available for review and holds new capture work. Prior schema versions retain historical reports and the existing read path. [Interrupted cleanup qualification](../g1/SAVED_FORM_INTERRUPTED_CLEANUP_2026-11-22.md)
 - **Freshness.** Recheck source identity and the selected candidate inputs on completion and read. Distinguish input changes from corrupted evidence and from execution failures. Before a recorded preview or rehearse operation consumes a new-format copy, require the matching committed capture receipt and verify the archived inventory. Keep the existing bounded read for older copies. An operation's `complete` status confirms its report was committed. Field checks, manual stops, and end-to-end workflow completion keep their independent evidence.
+
+### Reading Windows status
+
+Live and reportless statuses stay on the workspace thread. A committed report selected by pending or status requests is read in one headless process with a bounded private pipe. Up to three requests for the same report share that check. The workspace owner applies current source and candidate revisions after verification and serves other controls while the reader is busy. [Report reader](../../apps/web_app/src/source_report_read.rs)
+
+```mermaid
+sequenceDiagram
+    participant Tab as Local workspace tab
+    participant Owner as Workspace owner
+    participant Ledger as Encrypted run ledger
+    participant Reader as Contained report reader
+    participant Files as Application record
+    Tab->>Owner: Request pending or selected status
+    Owner->>Ledger: Select the run and committed receipt
+    Owner->>Reader: Assign Job and send the bound request
+    Reader->>Files: Check identity, bytes, digest and archive inventory
+    Note over Owner: Serve other authenticated controls
+    alt Verification finishes within deadline
+        Reader-->>Owner: Return verified report
+        Owner->>Ledger: Recheck current source and candidate revisions
+        Owner-->>Tab: Return the selected status and report
+    else File access times out
+        Owner->>Reader: Terminate and verify process exit and Job drainage
+        Owner-->>Tab: Report temporarily unavailable evidence
+    end
+```
+
+### Run states
 
 ```mermaid
 stateDiagram-v2

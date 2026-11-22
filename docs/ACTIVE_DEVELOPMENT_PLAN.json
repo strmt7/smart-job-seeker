@@ -40,6 +40,7 @@
         "apps/web_app/src/job_capture.rs",
         "apps/web_app/src/capture_child.rs",
         "apps/web_app/src/capture_recovery.rs",
+        "apps/web_app/src/source_report_read.rs",
         "apps/web_app/src/private_inference.rs",
         "apps/web_app/src/recorded_preview.rs",
         "apps/web_app/src/attempt_record.rs",
@@ -84,9 +85,10 @@
         "docs/g1/SQLITE_SOURCE_RUN_CONTENTION_2026-11-22.md",
         "docs/g1/SAVED_FORM_STALLED_PROGRESS_2026-11-22.md",
         "docs/g1/SAVED_FORM_LAUNCH_GATE_2026-11-22.md",
-        "docs/g1/SAVED_FORM_INTERRUPTED_CLEANUP_2026-11-22.md"
+        "docs/g1/SAVED_FORM_INTERRUPTED_CLEANUP_2026-11-22.md",
+        "docs/g1/SAVED_FORM_REPORT_READS_2026-11-22.md"
       ],
-      "next_action": "Test filesystem stalls during startup, report publication and recovery while observing owner controls and durable status. Review the remaining native launcher boundaries for a suspend-then-assign gap outside the gated capture path. Measure control responsiveness under sustained whole-workspace load.",
+      "next_action": "Move blocking selected-attempt and saved-question reads off the workspace owner while preserving their report and revision checks. Qualify initial database opening and control responsiveness under sustained mixed workspace load. Review native launch boundaries beyond the gated capture and report paths.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -105,7 +107,7 @@
         "2026-11-13: native cleanup errors preserve the already-recorded owner failure, retaining failure outcome/eight-second deadline. One earlier expanded run left Close unconfirmed; cause remains open. Later isolated repeat, final15-case matrix and4-context radio each close their browsers; scoped audit0matches. Not proof of sustained leak freedom or a fix for the earlier failure.",
         "2026-11-14: profile correction cancels the source-bound offline rehearsal while its owned model runtime is live; native model exit and pending=false are observed. This is not mid-native-call interruption-latency, idle-expiry or sustained-memory qualification."
       ],
-      "open_checkpoint": "The saved-form capture worker exits on pipe EOF if its launcher dies before Job admission. Private model cleanup resumes after a held runtime file or empty namespace directory is released. Compiled headless checks preserved the interrupted attempt and admitted a fresh preview after reopening. A loaded 65,536-token Qwen owner-loss run also recovered. A nonempty namespace with missing ownership evidence still requires review. Whole-workspace saturation, remaining native launchers and filesystem stalls outside the tested paths remain open.",
+      "open_checkpoint": "Windows status and pending requests verify committed reports in a bounded reader. Held files during terminal report reads, report publication and startup reconciliation were exercised on the compiled app. Private model cleanup resumes after a held runtime file or directory is released, and a loaded 65,536-token Qwen owner-loss run recovered. Initial database opening, selected attempt and question reads, sustained whole-workspace load and remaining native launchers need qualification. A nonempty namespace with missing ownership evidence still requires review.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {

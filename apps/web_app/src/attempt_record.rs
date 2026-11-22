@@ -1160,7 +1160,7 @@ fn read_attempt_metadata(directory: &Path) -> Result<Value, String> {
     let path = directory.join("attempt.json");
     let metadata =
         fs::symlink_metadata(&path).map_err(|_| "Application record metadata not found")?;
-    if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > LIMIT {
+    if !metadata.is_file() || crate::recorded_preview::linked(&metadata) || metadata.len() > LIMIT {
         return Err("Invalid application record metadata".into());
     }
     let file = fs::File::open(path).map_err(|_| "Cannot read application record")?;
@@ -1355,20 +1355,28 @@ pub(crate) fn attempt_directory(
     job: &JobIdentityId,
     attempt: &str,
 ) -> Result<PathBuf, String> {
-    if !valid_attempt_id(attempt) {
-        return Err("Invalid attempt identity".into());
-    }
     let root = ws
         .db_path
         .as_ref()
         .and_then(|p| p.parent())
         .ok_or("Attempt records require a disk-backed workspace")?;
+    attempt_directory_at(root, job, attempt)
+}
+
+pub(crate) fn attempt_directory_at(
+    root: &Path,
+    job: &JobIdentityId,
+    attempt: &str,
+) -> Result<PathBuf, String> {
+    if !valid_attempt_id(attempt) {
+        return Err("Invalid attempt identity".into());
+    }
     let hash = Sha256Digest::of(job.as_str());
     let dir = root
         .join("application-records")
         .join(format!("{}-{attempt}", &hash.as_str()[..16]));
     let metadata = fs::symlink_metadata(&dir).map_err(|_| "Application record not found")?;
-    if !metadata.is_dir() || metadata.file_type().is_symlink() {
+    if !metadata.is_dir() || crate::recorded_preview::linked(&metadata) {
         return Err("Invalid application record".into());
     }
     let info = read_attempt_metadata(&dir)?;
