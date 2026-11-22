@@ -1,5 +1,7 @@
 //! Shared task schemas for local inference runtimes.
 
+const CONTACT_PURPOSE: &str = include_str!("contact_purpose.schema.json");
+
 /// Registered local JSON schemas include handoff and task-specific schemas.
 /// Passing any other name falls back to generic JSON mode.
 pub const KNOWN_SCHEMAS: &[(&str, &str)] = &[
@@ -15,6 +17,16 @@ pub const KNOWN_SCHEMAS: &[(&str, &str)] = &[
         "template_edit_plan",
         include_str!("template_edit_plan.schema.json"),
     ),
+    (
+        "duplicate_search",
+        include_str!("duplicate_search.schema.json"),
+    ),
+    (
+        "duplicate_comparison",
+        include_str!("duplicate_comparison.schema.json"),
+    ),
+    ("contact_purpose", CONTACT_PURPOSE),
+    ("contact_purpose_check", CONTACT_PURPOSE),
     (
         "document_content_check",
         r#"{"type":"object","properties":{"items":{"type":"array","minItems":1,"maxItems":7,"items":{"type":"object","properties":{"id":{"type":"integer","minimum":1,"maximum":16},"verdict":{"type":"string","enum":["confirmed","not_issue","suggestion","unknown","unsupported_change"]},"reason":{"type":"string","minLength":1,"maxLength":250}},"required":["id","verdict","reason"],"additionalProperties":false}}},"required":["items"],"additionalProperties":false}"#,

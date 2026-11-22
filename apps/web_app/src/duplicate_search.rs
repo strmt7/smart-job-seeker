@@ -1,4 +1,5 @@
 //! Bounded local-model duplicate candidate search. Results require user review.
+use crate::model_preferences::ModelSelection;
 use serde_json::{json, Value};
 use std::{
     collections::HashSet,
@@ -7,7 +8,9 @@ use std::{
         Arc, Mutex,
     },
 };
-use waypoint_inference::{Inference, OllamaInference};
+use waypoint_inference::Inference;
+#[cfg(test)]
+use waypoint_inference::OllamaInference;
 
 pub struct Inputs {
     pub job_id: String,
@@ -26,6 +29,7 @@ struct Task {
     result: Option<Result<SearchResult, String>>,
     cancel: Arc<AtomicBool>,
 }
+#[derive(Default)]
 struct SearchResult {
     matches: Vec<Value>,
     examined: usize,
@@ -35,10 +39,13 @@ struct SearchResult {
     candidate_texts_shortened: usize,
     retried_candidates: usize,
     cancelled: bool,
+    stopped: Option<String>,
+    inference: Option<Value>,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
 pub(crate) const OMITTED: &str = "\n[... omitted ...]\n";
+const STOPPED: &str = "Duplicate search stopped";
 
 pub(crate) fn candidate_reason(comparison: &str, item: &Value) -> String {
     format!(
@@ -103,7 +110,7 @@ pub fn pending() -> Result<Value, String> {
         None => json!({"active":false}),
     })
 }
-pub fn start(id: String, model: String, input: Inputs) -> Result<(), String> {
+pub fn start(id: String, model: ModelSelection, input: Inputs) -> Result<(), String> {
     let lease = crate::doc_suggest::lease()?;
     let mut task = TASK.lock().map_err(|_| "Duplicate search unavailable")?;
     if task.is_some() {
@@ -122,19 +129,39 @@ pub fn start(id: String, model: String, input: Inputs) -> Result<(), String> {
     });
     drop(task);
     std::thread::spawn(move || {
-        let _lease = lease;
         let result = std::panic::catch_unwind(|| {
-            let llm = OllamaInference::new("http://127.0.0.1:11434", model.clone())
-                .map_err(|e| e.to_string())?
-                .with_resident_context();
-            let mut llm = crate::resident_inference::ResidentInference::new(
-                llm,
-                model,
-                crate::resident_model_identity,
+            if candidates.is_empty() {
+                return Ok(SearchResult::default());
+            }
+            let flag = worker_cancel.clone();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15 * 60);
+            let result = model.run_advisory(
+                Arc::new(move || {
+                    if flag.load(Ordering::Acquire) {
+                        return Err(STOPPED.into());
+                    }
+                    if std::time::Instant::now() >= deadline {
+                        return Err("Duplicate search reached its time limit".into());
+                    }
+                    Ok(())
+                }),
+                |llm| search_with_cancel(llm, &target, &candidates, &worker_cancel),
             );
-            search_with_cancel(&mut llm, &target, &candidates, &worker_cancel)
+            match result {
+                Ok((mut result, inference)) => {
+                    result.inference = inference;
+                    Ok(result)
+                }
+                Err(error) if error == STOPPED => Ok(SearchResult {
+                    cancelled: true,
+                    unexamined: candidates.len(),
+                    ..SearchResult::default()
+                }),
+                Err(error) => Err(error),
+            }
         })
         .unwrap_or_else(|_| Err("Duplicate search stopped unexpectedly".into()));
+        drop(lease);
         if let Ok(mut task) = TASK.lock() {
             if let Some(t) = task
                 .as_mut()
@@ -180,7 +207,7 @@ pub fn poll(id: &str) -> Result<Value, String> {
     );
     Ok(match result {
         Ok(result) => {
-            json!({"status":"complete","job_id":job,"digest":digest,"all_jobs":task.input.all_jobs,"page_after":task.input.page_after,"next_cursor":task.input.next_cursor,"total_candidates":count,"examined":result.examined,"failed_batches":result.failed_batches,"unexamined":result.unexamined,"cancelled":result.cancelled,"truncated":truncated,"source_texts_shortened":task.input.source_texts_shortened,"target_text_shortened":result.target_text_shortened,"candidate_texts_shortened":result.candidate_texts_shortened,"retried_candidates":result.retried_candidates,"matches":result.matches})
+            json!({"status":"complete","job_id":job,"digest":digest,"all_jobs":task.input.all_jobs,"page_after":task.input.page_after,"next_cursor":task.input.next_cursor,"total_candidates":count,"examined":result.examined,"failed_batches":result.failed_batches,"unexamined":result.unexamined,"cancelled":result.cancelled,"truncated":truncated,"source_texts_shortened":task.input.source_texts_shortened,"target_text_shortened":result.target_text_shortened,"candidate_texts_shortened":result.candidate_texts_shortened,"retried_candidates":result.retried_candidates,"matches":result.matches,"stopped":result.stopped,"inference":result.inference})
         }
         Err(error) => json!({"status":"failed","error":error}),
     })
@@ -221,6 +248,7 @@ fn search_with_cancel(
     let (mut examined, mut failed_batches, mut attempted) = (0, 0, 0);
     let (mut target_text_shortened, mut candidate_texts_shortened) = (false, 0);
     let mut retried_candidates = 0;
+    let mut stopped = None;
     'batches: for batch in candidates.chunks(3) {
         if cancel.load(Ordering::Acquire) {
             break;
@@ -257,23 +285,28 @@ fn search_with_cancel(
                             Err(waypoint_inference::InferenceError::StructuredOutputFailed(_)) => {
                                 failed_batches += 1
                             }
-                            Err(_) => {
+                            Err(error) => {
                                 failed_batches += 1;
+                                stopped = Some(error.to_string());
                                 break 'batches;
                             }
                         }
                     }
                 }
             }
-            Err(_) => {
+            Err(error) => {
                 failed_batches += 1;
+                stopped = Some(error.to_string());
                 break;
             }
         }
     }
     let cancelled = cancel.load(Ordering::Acquire) && examined < candidates.len();
     if !candidates.is_empty() && examined == 0 && !cancelled {
-        return Err(format!("No duplicate candidates could be assessed; {failed_batches} batch(es) failed and {} candidates were not attempted", candidates.len() - attempted));
+        let detail = stopped
+            .map(|error| format!(". {error}"))
+            .unwrap_or_default();
+        return Err(format!("No duplicate candidates could be assessed. {failed_batches} batch(es) failed and {} candidates were not attempted{detail}", candidates.len() - attempted));
     }
     Ok(SearchResult {
         matches,
@@ -284,6 +317,8 @@ fn search_with_cancel(
         candidate_texts_shortened,
         retried_candidates,
         cancelled,
+        stopped,
+        inference: None,
     })
 }
 
@@ -697,12 +732,7 @@ mod tests {
                     json!({"id":second.as_str(),"reason":"Fixture","target_excerpt":"Nurse","candidate_excerpt":"Research scientist"}),
                 ],
                 examined: 1,
-                failed_batches: 0,
-                unexamined: 0,
-                target_text_shortened: false,
-                candidate_texts_shortened: 0,
-                retried_candidates: 0,
-                cancelled: false,
+                ..SearchResult::default()
             })),
         });
         let finished = TASK.lock().unwrap().as_mut().unwrap().result.take();
@@ -784,12 +814,7 @@ mod tests {
                     json!({"id":second["id"],"reason":"Possible duplicate","target_excerpt":"Engineer","candidate_excerpt":"Developer"}),
                 ],
                 examined: 1,
-                failed_batches: 0,
-                unexamined: 0,
-                target_text_shortened: false,
-                candidate_texts_shortened: 0,
-                retried_candidates: 0,
-                cancelled: false,
+                ..SearchResult::default()
             })),
         });
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

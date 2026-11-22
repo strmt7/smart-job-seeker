@@ -1852,7 +1852,11 @@ fn duplicate_search_inputs_scope(
         let shortened = short != full;
         Ok((
             short,
-            waypoint_domain::sha256_hex(full.as_bytes()),
+            Sha256Digest::of(
+                &json!({"text":full,"url":job.canonical_url,"remote":job.remote}).to_string(),
+            )
+            .as_str()
+            .to_owned(),
             shortened,
         ))
     };
@@ -3229,9 +3233,7 @@ fn serve_request(
                 }
                 .into());
             }
-            let model = resident_model()?.ok_or(
-                "No single Ollama model is available within the GPU and system-memory budgets",
-            )?;
+            let model = model_preferences::ModelSelection::configured(ws)?;
             let task_id = random_id()?;
             duplicate_search::start(task_id.clone(), model, input)?;
             json_reply(stream, "200 OK", json!({"task_id":task_id}));
@@ -3292,9 +3294,7 @@ fn serve_request(
             let b = JobIdentityId::new(body["second"].as_str().ok_or("missing second job")?)
                 .map_err(|e| e.to_string())?;
             let input = duplicate_inputs(ws, &a, &b)?;
-            let model = resident_model()?.ok_or(
-                "No single Ollama model is available within the GPU and system-memory budgets",
-            )?;
+            let model = model_preferences::ModelSelection::configured(ws)?;
             let task_id = random_id()?;
             duplicate_compare::start(task_id.clone(), model, input)?;
             json_reply(stream, "200 OK", json!({"task_id":task_id}));
@@ -3900,9 +3900,7 @@ fn serve_request(
             let job = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
                 .map_err(|e| e.to_string())?;
             let (contacts, digest) = contact_advice::inputs(ws, &job)?;
-            let model = resident_model()?.ok_or(
-                "No single Ollama model is available within the GPU and system-memory budgets",
-            )?;
+            let model = model_preferences::ModelSelection::configured(ws)?;
             let task = random_id()?;
             contact_advice::start(task.clone(), job.as_str().into(), digest, model, contacts)?;
             json_reply(stream, "200 OK", json!({"task_id":task}));
@@ -4413,8 +4411,7 @@ fn serve_request(
             if facts.is_empty() && instructions.trim().is_empty() {
                 return Err("Add qualifications or search instructions first".into());
             }
-            let (_, choice) = model_preferences::read(ws)?;
-            let model = model_preferences::ModelSelection::Native(choice);
+            let model = model_preferences::ModelSelection::configured(ws)?;
             let id = random_id()?;
             search_planner::start(id.clone(), model, facts, instructions, digest, protected)?;
             json_reply(stream, "200 OK", json!({"task_id":id}));

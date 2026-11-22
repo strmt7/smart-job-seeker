@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "properties": {
+    "verdict": {"type": "string", "enum": ["possibly_same", "possibly_different", "uncertain"]},
+    "reason": {"type": "string", "minLength": 1, "maxLength": 1000},
+    "first_excerpt": {"type": "string", "maxLength": 500},
+    "second_excerpt": {"type": "string", "maxLength": 500}
+  },
+  "required": ["verdict", "reason", "first_excerpt", "second_excerpt"],
+  "additionalProperties": false
+}

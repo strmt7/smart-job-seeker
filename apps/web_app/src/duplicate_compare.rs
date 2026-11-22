@@ -1,7 +1,10 @@
 //! Advisory local-model comparison; never changes the duplicate decision.
+use crate::model_preferences::ModelSelection;
 use serde_json::{json, Value};
-use std::sync::Mutex;
-use waypoint_inference::{Inference, OllamaInference};
+use std::sync::{Arc, Mutex};
+use waypoint_inference::Inference;
+#[cfg(test)]
+use waypoint_inference::OllamaInference;
 
 pub struct Inputs {
     pub first_id: String,
@@ -31,7 +34,7 @@ fn terminal_result(task: &Task) -> Option<Value> {
     })
 }
 
-pub fn start(id: String, model: String, inputs: Inputs) -> Result<(), String> {
+pub fn start(id: String, model: ModelSelection, inputs: Inputs) -> Result<(), String> {
     let lease = crate::doc_suggest::lease()?;
     let mut task = TASK
         .lock()
@@ -54,19 +57,15 @@ pub fn start(id: String, model: String, inputs: Inputs) -> Result<(), String> {
     });
     drop(task);
     std::thread::spawn(move || {
-        let _lease = lease;
         let result = std::panic::catch_unwind(|| {
-            let llm = OllamaInference::new("http://127.0.0.1:11434", model.clone())
-                .map_err(|e| e.to_string())?
-                .with_resident_context();
-            let mut model = crate::resident_inference::ResidentInference::new(
-                llm,
-                model,
-                crate::resident_model_identity,
-            );
-            compare(&mut model, &inputs.first, &inputs.second)
+            let (mut assessment, inference) = model.run_advisory(Arc::new(|| Ok(())), |llm| {
+                compare(llm, &inputs.first, &inputs.second)
+            })?;
+            assessment["inference"] = json!(inference);
+            Ok(assessment)
         })
         .unwrap_or_else(|_| Err("Duplicate comparison stopped unexpectedly".into()));
+        drop(lease);
         if let Ok(mut task) = TASK.lock() {
             if let Some(task) = task.as_mut().filter(|t| t.id == id) {
                 task.result = Some(result);

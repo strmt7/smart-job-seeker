@@ -43,12 +43,13 @@ requires its own allocation and workflow evidence.
    resource admission for additional hardware profiles.
    [Installation evidence](../g1/LLAMA_CPP_GGUF_INSTALL_2026-11-22.md)
 3. The selected model and owned native session are wired into qualification
-   review, search planning, job-fit assessment, answer drafting, CV and
-   cover-letter drafting, PDF transcription and visual review, and template
-   recommendations. Migrate the remaining discovery, deduplication and
-   application consumers to the same runtime. Preserve the earlier
-   implementation for paired qualification.
-   [Qualification and search evidence](../g1/LLAMA_CPP_QUALIFICATIONS_AND_SEARCH_2026-11-22.md) · [Job-fit evidence](../g1/LLAMA_CPP_JOB_FIT_2026-11-22.md) · [Document evidence](../g1/LLAMA_CPP_DOCUMENTS_2026-11-22.md)
+   review, search planning, job-fit assessment, duplicate review, listing
+   contact advice, answer drafting, CV and cover-letter drafting, PDF
+   transcription and visual review, and template recommendations. Migrate
+   the remaining production consumers, including live form inspection and
+   saved-form rehearsals. Preserve the earlier source and behavior for
+   paired qualification.
+   [Qualification and search evidence](../g1/LLAMA_CPP_QUALIFICATIONS_AND_SEARCH_2026-11-22.md) · [Job-fit evidence](../g1/LLAMA_CPP_JOB_FIT_2026-11-22.md) · [Job review evidence](../g1/LLAMA_CPP_JOB_REVIEW_2026-11-22.md) · [Document evidence](../g1/LLAMA_CPP_DOCUMENTS_2026-11-22.md)
 4. Admit each profile using native context, rendering, typed reasoning,
    structured output, vision and tool checks. Test cold starts, long inputs,
    interrupted requests and restart behavior. Separate disk admission from
@@ -64,6 +65,10 @@ requires its own allocation and workflow evidence.
 Keep the legacy implementation available for comparisons until the native
 workflows have transferred the behavior that users rely on. Build each migration
 checkpoint on `main` and bind the baseline to its source, artifacts and settings.
+For each remaining legacy entry point, record the replacement and the checks
+that cover its behavior. Before removing code or packaging, preserve an
+independently rerunnable baseline and verify migration of saved settings,
+reviewed model artifacts and in-progress records.
 
 | Coverage | Evidence required before removal |
 | --- | --- |

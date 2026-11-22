@@ -20,6 +20,47 @@ pub(crate) enum ModelSelection {
 }
 
 impl ModelSelection {
+    pub(crate) fn configured(ws: &Workspace) -> Result<Self, String> {
+        let (_, choice) = read(ws)?;
+        Ok(Self::Native(choice))
+    }
+
+    pub(crate) fn run_advisory<T>(
+        self,
+        check: crate::visual_review::RequestGuard,
+        operation: impl FnOnce(&mut dyn waypoint_inference::Inference) -> Result<T, String>,
+    ) -> Result<(T, Option<Value>), String> {
+        match self {
+            #[cfg(windows)]
+            Self::Native(choice) => {
+                let (result, receipt) =
+                    crate::llama_cpp_runtime::run_guarded(choice, check, |model| operation(model))?;
+                Ok((result, Some(receipt)))
+            }
+            #[cfg(not(windows))]
+            Self::Native(_) => {
+                let _ = (check, operation);
+                Err("Native model tasks are available on Windows".into())
+            }
+            #[cfg(test)]
+            Self::LegacyFixture(name) => {
+                use waypoint_inference::Inference;
+
+                check()?;
+                let llm = waypoint_inference::OllamaInference::new("http://127.0.0.1:11434", &name)
+                    .map_err(|error| error.to_string())?
+                    .with_resident_context();
+                let mut llm = crate::resident_inference::ResidentInference::new(
+                    llm,
+                    name,
+                    crate::resident_model_identity,
+                );
+                llm.set_request_guard(check);
+                Ok((operation(&mut llm)?, None))
+            }
+        }
+    }
+
     pub(crate) fn name(&self) -> &str {
         match self {
             Self::Native(choice) => choice.as_ref().map_or(
@@ -41,8 +82,7 @@ pub(crate) fn for_documents(ws: &Workspace) -> Result<ModelSelection, String> {
             .map(ModelSelection::LegacyFixture)
             .ok_or_else(|| "No eligible legacy fixture model is available".into());
     }
-    let (_, choice) = read(ws)?;
-    Ok(ModelSelection::Native(choice))
+    ModelSelection::configured(ws)
 }
 
 impl Choice {
