@@ -671,6 +671,32 @@ impl Store {
         Self::migrate(Connection::open_in_memory()?)
     }
 
+    /// Attach to the current schema under an existing workspace owner.
+    /// This connection never creates or migrates the database.
+    pub fn open_existing(
+        path: &std::path::Path,
+        sealer: Option<Arc<dyn Sealer>>,
+    ) -> Result<Self, StoreError> {
+        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        Self::existing_connection(conn, sealer)
+    }
+
+    fn existing_connection(
+        conn: Connection,
+        sealer: Option<Arc<dyn Sealer>>,
+    ) -> Result<Self, StoreError> {
+        let version: String = conn.query_row(
+            "SELECT value FROM meta WHERE key='schema_version'",
+            [],
+            |row| row.get(0),
+        )?;
+        if version.parse::<usize>().ok() != Some(MIGRATIONS.len()) {
+            return Err(StoreError::InvalidQuery);
+        }
+        conn.execute_batch("PRAGMA foreign_keys=ON;")?;
+        Ok(Self { conn, sealer })
+    }
+
     /// Attach a sealing backend for the candidate's own material. Call
     /// [`Store::seal_existing_rows`] once after attaching, to migrate any
     /// rows that were written before sealing was enabled.
@@ -1402,6 +1428,73 @@ mod tests {
         assert_eq!(old.state, SourceRunState::Cancelled);
         assert_eq!(old.receipt, result.receipt);
         assert_eq!(old.task_id, "one");
+    }
+
+    #[test]
+    fn source_run_control_yields_to_writer_contention_and_retries() {
+        use source_runs::{SourceRunKind, SourceRunOutcome, SourceRunState};
+        use std::time::{Duration, Instant};
+        use waypoint_domain::Sha256Digest;
+
+        let path = std::env::temp_dir().join(format!(
+            "wp-source-contention-{}.sqlite",
+            std::process::id()
+        ));
+        {
+            let mut writer = Store::open(&path).unwrap();
+            let listing = job("fictional-contested-source-run");
+            writer.upsert_job(&listing).unwrap();
+            let hash = Sha256Digest::of("fixture");
+            assert!(writer
+                .reserve_source_run(
+                    "capture",
+                    "intent",
+                    &listing.id,
+                    SourceRunKind::Copy,
+                    &hash,
+                    1
+                )
+                .unwrap());
+            writer.conn.execute_batch("BEGIN IMMEDIATE").unwrap();
+            let control = Store::open_existing(&path, None).unwrap();
+            let timeout: u64 = control
+                .conn
+                .pragma_query_value(None, "busy_timeout", |row| row.get(0))
+                .unwrap();
+            let start = Instant::now();
+            assert!(Store::duplicate_index_is_busy(
+                &control.stop_source_run("capture").unwrap_err()
+            ));
+            assert!(start.elapsed() < Duration::from_secs(2));
+            let after: u64 = control
+                .conn
+                .pragma_query_value(None, "busy_timeout", |row| row.get(0))
+                .unwrap();
+            assert_eq!(timeout, after);
+            assert_eq!(
+                control.source_run("capture").unwrap().unwrap().state,
+                SourceRunState::Reserved
+            );
+            writer.conn.execute_batch("ROLLBACK").unwrap();
+            assert!(control.stop_source_run("capture").unwrap());
+            assert!(control
+                .finish_source_run(
+                    "capture",
+                    None,
+                    &SourceRunOutcome {
+                        state: SourceRunState::Cancelled,
+                        receipt: None,
+                        error: None,
+                    },
+                    2
+                )
+                .unwrap());
+            assert_eq!(
+                control.source_run("capture").unwrap().unwrap().state,
+                SourceRunState::Cancelled
+            );
+        }
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

@@ -3,7 +3,7 @@
   const views = new Map();
   const state = { task: null, job: null, preview: false, active: false, phase: 'starting', cancelling: false, result: null, error: null };
   let client, monitor = null, recovering = null, finished;
-  const phases = { starting: 'Starting page copy…', tools: 'Setting up background tools…', reading: 'Reading the original page…', resources: 'Collecting page resources…', preview: 'Rendering the saved page…', rehearsal: 'Checking autofill in the saved copy…', saved: 'Finishing saved records…' };
+  const phases = { preparing: 'Preparing the page and selected inputs…', starting: 'Starting page copy…', tools: 'Setting up background tools…', reading: 'Reading the original page…', resources: 'Collecting page resources…', preview: 'Rendering the saved page…', rehearsal: 'Checking autofill in the saved copy…', saved: 'Finishing saved records…', publishing: 'Saving the checked report…' };
   function publish() {
     for (const [node, render] of views) {
       if (node.isConnected) render(); else views.delete(node);
@@ -685,7 +685,10 @@
             state.active = false; publish();
             break;
           }
-          state.phase = result.phase; state.cancelling = result.cancelling === true; publish();
+          state.phase = result.phase;
+          state.cancelling = result.cancelling === true;
+          state.error = result.progress_warning || null;
+          publish();
           await new Promise(resolve => setTimeout(resolve, 1000));
         }
       } catch (error) {
@@ -717,9 +720,9 @@
     function render() {
       const own = state.job === job.id;
       save.disabled = state.active;
-      stop.hidden = !state.active; stop.disabled = state.cancelling || !state.task;
+      stop.hidden = !state.active; stop.disabled = state.cancelling || !state.task || state.phase === 'publishing';
       progress.hidden = !state.active || !own;
-      progress.value=({starting:0,tools:0,reading:1,resources:2,preview:2,rehearsal:2,saved:3})[state.phase]??0;
+      progress.value=({preparing:0,starting:0,tools:0,reading:1,resources:2,preview:2,rehearsal:2,saved:3,publishing:3})[state.phase]??0;
       save.textContent = own && state.result && state.result.kind !== 'recorded_preview' ? 'Save another copy' : 'Save page copy';
       status.className = 'source-copy-status';
       const showResult = own && !state.active && state.result?.status === 'complete';

@@ -4473,7 +4473,7 @@ fn serve_request(
             let id = ws
                 .add_fact(text, FactOrigin::UserAttested)
                 .map_err(|e| e.to_string())?;
-            job_capture::invalidate_candidate_profile(ws)?;
+            job_capture::invalidate_candidate_inputs(ws, job_capture::CandidateChange::Facts)?;
             json_reply(stream, "200 OK", json!({"id": id}));
         }
         "/api/facts/correct" => {
@@ -4492,7 +4492,7 @@ fn serve_request(
             let report = ws
                 .correct_fact_if_unchanged(id, expected, text, now())
                 .map_err(|e| e.to_string())?;
-            job_capture::invalidate_candidate_profile(ws)?;
+            job_capture::invalidate_candidate_inputs(ws, job_capture::CandidateChange::Facts)?;
             interrupt_session(ws, session, "Qualification changed")?;
             json_reply(
                 stream,
@@ -4586,12 +4586,18 @@ fn serve_request(
             {
                 return Err("Personal details changed in another session. Copy your edits, reload the page, and review the current details before saving.".into());
             }
-            job_capture::invalidate_candidate_profile(ws)?;
+            let revision = waypoint_domain::sha256_hex(content.as_bytes());
+            if revision != expected {
+                job_capture::invalidate_candidate_inputs(
+                    ws,
+                    job_capture::CandidateChange::Profile,
+                )?;
+            }
             interrupt_session(ws, session, "Profile changed")?;
             json_reply(
                 stream,
                 "200 OK",
-                json!({"ok":true,"profile_revision":waypoint_domain::sha256_hex(content.as_bytes())}),
+                json!({"ok":true,"profile_revision":revision}),
             );
         }
         "/api/documents/download" => {

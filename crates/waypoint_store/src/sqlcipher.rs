@@ -1,8 +1,9 @@
 //! Explicit SQLCipher operations for an encrypted workspace and non-destructive export.
 //! Existing plaintext workspaces are retained during a separate encrypted export.
 use crate::Store;
-use rusqlite::{params, Connection};
-use std::{io::Read, path::Path};
+use rusqlite::{params, Connection, OpenFlags};
+use std::{io::Read, path::Path, sync::Arc};
+use waypoint_seal::Sealer;
 use zeroize::Zeroizing;
 
 fn key_text(key: &[u8; 32]) -> Zeroizing<String> {
@@ -12,13 +13,28 @@ fn key_text(key: &[u8; 32]) -> Zeroizing<String> {
 impl Store {
     pub fn open_encrypted(path: &Path, key: &[u8; 32]) -> rusqlite::Result<Self> {
         let conn = Connection::open(path)?;
+        Self::apply_encryption_key(&conn, key)?;
+        Self::migrate(conn)
+    }
+
+    pub fn open_existing_encrypted(
+        path: &Path,
+        key: &[u8; 32],
+        sealer: Arc<dyn Sealer>,
+    ) -> rusqlite::Result<Self> {
+        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        Self::apply_encryption_key(&conn, key)?;
+        Self::existing_connection(conn, Some(sealer))
+    }
+
+    fn apply_encryption_key(conn: &Connection, key: &[u8; 32]) -> rusqlite::Result<()> {
         let key = key_text(key);
         // `key` is a 64-character hexadecimal string generated above, never arbitrary SQL.
         let statement = Zeroizing::new(format!("PRAGMA key = '{}';", key.as_str()));
         conn.execute_batch(&statement)?;
         let _: String = conn.query_row("PRAGMA cipher_version", [], |r| r.get(0))?;
         let _: i64 = conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get(0))?;
-        Self::migrate(conn)
+        Ok(())
     }
 
     /// Export a plaintext database into a newly created, separate encrypted file.

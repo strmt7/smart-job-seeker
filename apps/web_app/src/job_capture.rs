@@ -15,7 +15,7 @@ pub(crate) use waypoint_store::source_runs::SOURCE_SUMMARY_BYTES;
 use waypoint_store::source_runs::{
     SourceRun, SourceRunKind, SourceRunOutcome, SourceRunReceipt, SourceRunState,
 };
-use waypoint_workspace::Workspace;
+use waypoint_workspace::{SourceRunAccess, Workspace};
 
 pub const WORKER_FLAG: &str = "--job-source-worker";
 const CANCELLED: &str = "Page capture was cancelled; partial files were retained";
@@ -115,7 +115,7 @@ struct Request {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     model_choice: Option<crate::private_inference::Selection>,
 }
-struct Task {
+struct PreparedCapture {
     id: String,
     job: JobIdentityId,
     workspace: PathBuf,
@@ -123,16 +123,60 @@ struct Task {
     replay: bool,
     record: crate::attempt_record::AttemptRecord,
     root: PathBuf,
-    cancel: Arc<AtomicBool>,
-    worker: Option<JoinHandle<WorkerOutcome>>,
     request_sha256: Sha256Digest,
     candidate_revision: Option<String>,
     facts_revision: Option<String>,
     invalidated: Option<&'static str>,
 }
-struct WorkerOutcome {
-    result: Result<Value, String>,
-    drained: bool,
+
+struct Task {
+    id: String,
+    workspace: PathBuf,
+    inputs: crate::rehearsal_candidate::InputSelection,
+    control: Arc<RunControl>,
+    worker: JoinHandle<PendingCommit>,
+}
+
+struct RunControl {
+    cancel: AtomicBool,
+    progress: Mutex<RunProgress>,
+}
+
+struct RunProgress {
+    phase: &'static str,
+    invalidated: Option<&'static str>,
+}
+
+impl RunControl {
+    fn new() -> Self {
+        Self {
+            cancel: AtomicBool::new(false),
+            progress: Mutex::new(RunProgress {
+                phase: "preparing",
+                invalidated: None,
+            }),
+        }
+    }
+
+    fn check_running(&self) -> Result<(), String> {
+        if self.cancel.load(Ordering::Acquire) {
+            Err(CANCELLED.into())
+        } else {
+            Ok(())
+        }
+    }
+
+    fn progress(&self) -> Result<std::sync::MutexGuard<'_, RunProgress>, String> {
+        self.progress
+            .lock()
+            .map_err(|_| "Page-copy progress unavailable".into())
+    }
+
+    fn publish(&self) -> Result<(bool, Option<&'static str>), String> {
+        let mut progress = self.progress()?;
+        progress.phase = "publishing";
+        Ok((self.cancel.load(Ordering::Acquire), progress.invalidated))
+    }
 }
 
 struct PendingCommit {
@@ -141,10 +185,11 @@ struct PendingCommit {
     request_sha256: Option<Sha256Digest>,
     outcome: SourceRunOutcome,
     drained: bool,
+    commit_blocked: bool,
 }
 
 enum Work {
-    Running(Box<Task>),
+    Running(Task),
     Finalizing(PendingCommit),
     TeardownUnverified(PathBuf),
 }
@@ -220,7 +265,7 @@ fn public_url(raw: &str, profile: &Value) -> Result<(String, String), String> {
         .map_err(|e| e.to_string())?;
     Ok((url.to_string(), source))
 }
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct StartCommand {
     #[serde(rename = "id")]
@@ -287,6 +332,14 @@ impl StartCommand {
         Ok(Sha256Digest::of(&json))
     }
 
+    fn inputs(&self) -> crate::rehearsal_candidate::InputSelection {
+        crate::rehearsal_candidate::InputSelection {
+            contacts: self.use_saved_contacts,
+            history: self.use_saved_history,
+            facts: self.use_reviewed_facts,
+        }
+    }
+
     pub(crate) fn existing(&self, ws: &Workspace) -> Result<Option<String>, String> {
         let Some(key) = self.operation_key.as_deref() else {
             return Ok(None);
@@ -316,6 +369,7 @@ pub(crate) fn start(ws: &Workspace, command: &StartCommand) -> Result<String, St
     if ws.job(&command.job).map_err(|e| e.to_string())?.is_none() {
         return Err("Job not found".into());
     }
+    let access = ws.source_run_access().map_err(|e| e.to_string())?;
     let id = crate::random_id()?;
     let key = command.operation_key.as_deref().unwrap_or(&id);
     if !ws
@@ -331,45 +385,123 @@ pub(crate) fn start(ws: &Workspace, command: &StartCommand) -> Result<String, St
     {
         return Err("Another page copy is already reserved".into());
     }
-    let mut binding = None;
-    *active = Some(
-        match start_task(ws, command, &id, workspace.clone(), &mut binding) {
-            Ok(task) => Work::Running(Box::new(task)),
-            Err(error) => Work::Finalizing(PendingCommit {
-                id: id.clone(),
-                workspace,
-                request_sha256: binding,
-                drained: true,
-                outcome: failed(error),
-            }),
-        },
-    );
-    drop(active);
-    // Return the reserved identity even when preparation failed. The owner can
-    // retry persisting that outcome if another store writer is momentarily busy.
-    if let Err(error) = collect_background(ws) {
-        eprintln!("Could not record page-copy start outcome: {error}");
-    }
+    let control = Arc::new(RunControl::new());
+    let worker_control = control.clone();
+    let worker_command = command.clone();
+    let worker_id = id.clone();
+    let worker_workspace = workspace.clone();
+    let worker = std::thread::Builder::new()
+        .name("job-page-copy".into())
+        .spawn(move || {
+            prepare_run_and_publish(
+                access,
+                worker_command,
+                worker_id,
+                worker_workspace,
+                &worker_control,
+            )
+        });
+    *active = Some(match worker {
+        Ok(worker) => Work::Running(Task {
+            id: id.clone(),
+            workspace,
+            inputs: command.inputs(),
+            control,
+            worker,
+        }),
+        Err(_) => Work::Finalizing(PendingCommit {
+            id: id.clone(),
+            workspace,
+            request_sha256: None,
+            drained: true,
+            commit_blocked: false,
+            outcome: failed("Cannot start page capture".into()),
+        }),
+    });
     Ok(id)
 }
 
-fn start_task(
+fn prepare_run_and_publish(
+    access: SourceRunAccess,
+    command: StartCommand,
+    id: String,
+    workspace: PathBuf,
+    control: &RunControl,
+) -> PendingCommit {
+    let drained = AtomicBool::new(true);
+    let mut binding = None;
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        control.check_running()?;
+        let ws = access.open().map_err(|e| e.to_string())?;
+        let (mut prepared, request, input) =
+            prepare_capture(&ws, &command, &id, workspace.clone(), control)?;
+        let result = execute_prepared(
+            &ws,
+            &mut prepared,
+            request,
+            input,
+            &mut binding,
+            control,
+            &drained,
+        );
+        refresh_prepared_inputs(&ws, &mut prepared);
+        let (stop, invalidated) = control.publish()?;
+        prepared.invalidated = invalidated.or(prepared.invalidated);
+        let stopped = stop || prepared.invalidated.is_some();
+        let (value, receipt) = finalize(
+            &ws,
+            &mut prepared,
+            result,
+            stopped,
+            drained.load(Ordering::Acquire),
+            binding.as_ref(),
+        );
+        let state = match value["status"].as_str() {
+            Some("complete") => SourceRunState::Complete,
+            Some("cancelled") => SourceRunState::Cancelled,
+            _ => SourceRunState::Failed,
+        };
+        Ok::<_, String>(SourceRunOutcome {
+            state,
+            receipt,
+            error: value["error"].as_str().map(bounded_error),
+        })
+    }))
+    .unwrap_or_else(|_| Err("Page capture worker stopped unexpectedly".into()));
+    let drained = drained.load(Ordering::Acquire);
+    let _ = control.publish();
+    let outcome = match result {
+        Ok(outcome) => outcome,
+        Err(error) if error == CANCELLED && drained => SourceRunOutcome {
+            state: SourceRunState::Cancelled,
+            receipt: None,
+            error: Some(error),
+        },
+        Err(error) => failed(error),
+    };
+    PendingCommit {
+        id,
+        workspace,
+        request_sha256: binding,
+        outcome,
+        drained,
+        commit_blocked: false,
+    }
+}
+
+fn prepare_capture(
     ws: &Workspace,
     command: &StartCommand,
     id: &str,
     workspace: PathBuf,
-    binding: &mut Option<Sha256Digest>,
-) -> Result<Task, String> {
+    control: &RunControl,
+) -> Result<(PreparedCapture, Request, String), String> {
     let job = &command.job;
     let documents = &command.selected_documents;
     let use_saved_contacts = command.use_saved_contacts;
     let use_saved_history = command.use_saved_history;
     let use_reviewed_facts = command.use_reviewed_facts;
-    let inputs = crate::rehearsal_candidate::InputSelection {
-        contacts: use_saved_contacts,
-        history: use_saved_history,
-        facts: use_reviewed_facts,
-    };
+    let inputs = command.inputs();
     let mut replay = command
         .attempt_id
         .as_deref()
@@ -402,6 +534,7 @@ fn start_task(
             })
         })
         .transpose()?;
+    control.check_running()?;
     let selected = ws
         .job(job)
         .map_err(|e| e.to_string())?
@@ -492,11 +625,7 @@ fn start_task(
     } else {
         None
     };
-    let model_lease = replay
-        .as_ref()
-        .filter(|source| source.rehearse)
-        .map(|_| crate::doc_suggest::lease())
-        .transpose()?;
+    control.check_running()?;
     let preview = replay.is_some();
     let include_materials = !replay.as_ref().is_some_and(|source| source.rehearse);
     let mut record = crate::attempt_record::AttemptRecord::start_with_materials(
@@ -527,29 +656,24 @@ fn start_task(
             .parent()
             .ok_or("Candidate record is unavailable")?
             .join("screenshots");
-        source.candidate_snapshot_sha256 = Some(if use_saved_history || use_reviewed_facts {
-            crate::rehearsal_candidate::stage_inputs(
-                ws,
-                &snapshots,
-                job.as_str(),
-                raw,
-                inputs,
-                documents,
-            )?
-        } else if documents.is_empty() {
-            crate::rehearsal_candidate::stage(
-                &snapshots,
-                raw.ok_or("Saved contacts were not selected")?,
-            )?
-        } else {
-            crate::rehearsal_candidate::stage_selected(
-                ws,
-                &snapshots,
-                job.as_str(),
-                raw,
-                documents,
-            )?
-        });
+        source.candidate_snapshot_sha256 = Some(
+            if use_saved_history || use_reviewed_facts || !documents.is_empty() {
+                crate::rehearsal_candidate::stage_inputs(
+                    ws,
+                    &snapshots,
+                    job.as_str(),
+                    raw,
+                    inputs,
+                    documents,
+                    || control.check_running(),
+                )?
+            } else {
+                crate::rehearsal_candidate::stage(
+                    &snapshots,
+                    raw.ok_or("Saved contacts were not selected")?,
+                )?
+            },
+        );
     }
     let scope = match &replay {
         Some(source) if source.rehearse => "recorded_autofill_rehearsal",
@@ -559,14 +683,6 @@ fn start_task(
     record.event(
         json!({"type":"source_capture_started","time":crate::now(),"task_id":id,"scope":scope}),
     )?;
-    let model_namespace = model_choice.is_some();
-    let model_attempt = root
-        .parent()
-        .ok_or("Model record folder is unavailable")?
-        .to_owned();
-    let model_task = id.to_owned();
-    let cleanup_attempt = model_attempt.clone();
-    let cleanup_task = model_task.clone();
     let request = Request {
         task_id: id.to_owned(),
         url: url.clone(),
@@ -582,56 +698,7 @@ fn start_task(
     if input.len() > 65536 {
         return Err("Page capture request exceeds its input budget".into());
     }
-    let request_sha256 = Sha256Digest::of(&input);
-    if !ws
-        .bind_source_run(id, &request_sha256)
-        .map_err(|e| e.to_string())?
-    {
-        return Err("Page capture reservation changed before launch".into());
-    }
-    *binding = Some(request_sha256.clone());
-    if model_namespace {
-        crate::private_inference::create_namespace(&model_attempt, id)?;
-    }
-    let cancel = Arc::new(AtomicBool::new(false));
-    let child_cancel = cancel.clone();
-    let spawned = std::thread::Builder::new()
-        .name("job-page-copy".into())
-        .spawn(move || {
-            let _model_lease = model_lease;
-            let drained = AtomicBool::new(false);
-            let mut result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                run_request(request, input, child_cancel, &drained)
-            }))
-            .unwrap_or_else(|_| Err("Page capture stopped unexpectedly".into()));
-            if model_namespace {
-                let cleanup = if drained.load(Ordering::Acquire) {
-                    crate::private_inference::cleanup_namespace(&model_attempt, &model_task)
-                } else {
-                    Err("Model worker teardown is unverified; private files were retained".into())
-                };
-                if let Err(error) = cleanup {
-                    result = Err(match result {
-                        Ok(_) => error,
-                        Err(original) => format!("{original}; {error}"),
-                    });
-                }
-            }
-            WorkerOutcome {
-                result,
-                drained: drained.load(Ordering::Acquire),
-            }
-        });
-    let spawned = match spawned {
-        Ok(worker) => worker,
-        Err(_) => {
-            if model_namespace {
-                crate::private_inference::cleanup_namespace(&cleanup_attempt, &cleanup_task)?;
-            }
-            return Err("Cannot start page capture".into());
-        }
-    };
-    Ok(Task {
+    let prepared = PreparedCapture {
         id: id.to_owned(),
         job: job.clone(),
         workspace,
@@ -639,56 +706,163 @@ fn start_task(
         replay: preview,
         record,
         root,
-        cancel,
-        worker: Some(spawned),
-        request_sha256,
+        request_sha256: Sha256Digest::of(&input),
         candidate_revision,
         facts_revision,
         invalidated: None,
-    })
+    };
+    Ok((prepared, request, input))
 }
-/// Revoke a running saved-candidate input after a correction. The owned worker
-/// remains tracked until native teardown is observed; no retry is scheduled.
-pub(crate) fn invalidate_candidate_profile(ws: &Workspace) -> Result<(), String> {
-    let mut active = TASK.lock().map_err(|_| "Page capture unavailable")?;
-    if let Some(Work::Running(task)) = active.as_mut() {
-        invalidate_task_profile(ws, task);
-    }
 
-    Ok(())
-}
-fn invalidate_task_profile(ws: &Workspace, task: &mut Task) {
-    if ws.db_path.as_ref() == Some(&task.workspace) {
-        if let Some(expected) = &task.facts_revision {
-            let current = ws.active_facts_digest().ok();
-            if current.as_ref() != Some(expected) {
-                task.invalidated = Some(if current.is_some() {
-                    "candidate_facts_changed"
-                } else {
-                    "candidate_facts_unavailable"
-                });
-                task.cancel.store(true, Ordering::Release);
-                return;
-            }
+fn execute_prepared(
+    ws: &Workspace,
+    prepared: &mut PreparedCapture,
+    request: Request,
+    input: String,
+    binding: &mut Option<Sha256Digest>,
+    control: &RunControl,
+    drained: &AtomicBool,
+) -> Result<Value, String> {
+    control.check_running()?;
+    refresh_prepared_inputs(ws, prepared);
+    if prepared.invalidated.is_some() {
+        return Err(CANCELLED.into());
+    }
+    let selected = ws
+        .job(&prepared.job)
+        .map_err(|e| e.to_string())?
+        .ok_or("Job not found")?;
+    let source_digest = waypoint_domain::sha256_hex(prepared.source_url.as_bytes());
+    if capture_url(ws, &selected, Some(&source_digest))?.is_none() {
+        return Err("The job link changed during preparation. Start a fresh page copy.".into());
+    }
+    if request.replay.is_none() {
+        let profile = ws
+            .candidate_profile()
+            .map_err(|e| e.to_string())?
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(|_| "Stored profile is invalid")?
+            .unwrap_or_else(|| json!({}));
+        public_url(&request.url, &profile)?;
+    }
+    let _model_lease = request
+        .model_choice
+        .is_some()
+        .then(crate::doc_suggest::lease)
+        .transpose()?;
+    if !ws
+        .bind_source_run(&prepared.id, &prepared.request_sha256)
+        .map_err(|e| e.to_string())?
+    {
+        if ws
+            .source_run(&prepared.id)
+            .map_err(|e| e.to_string())?
+            .is_some_and(|run| run.state == SourceRunState::Stopping)
+        {
+            return Err(CANCELLED.into());
+        }
+        return Err("Page capture reservation changed before launch".into());
+    }
+    *binding = Some(prepared.request_sha256.clone());
+    control.check_running()?;
+    let namespace = if request.model_choice.is_some() {
+        let attempt = prepared
+            .root
+            .parent()
+            .ok_or("Model record folder is unavailable")?;
+        crate::private_inference::create_namespace(attempt, &prepared.id)?;
+        Some(attempt)
+    } else {
+        None
+    };
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run_request(request, input, control, drained)
+    }))
+    .unwrap_or_else(|_| Err("Page capture stopped unexpectedly".into()));
+    if let Some(attempt) = namespace {
+        let cleanup = if drained.load(Ordering::Acquire) {
+            crate::private_inference::cleanup_namespace(attempt, &prepared.id)
+        } else {
+            Err("Model worker teardown is unverified; private files were retained".into())
+        };
+        if let Err(error) = cleanup {
+            return Err(match result {
+                Ok(_) => error,
+                Err(original) => format!("{original}; {error}"),
+            });
         }
     }
-    if ws.db_path.as_ref() != Some(&task.workspace) || task.candidate_revision.is_none() {
+    result
+}
+
+pub(crate) enum CandidateChange {
+    Profile,
+    Facts,
+}
+
+/// Only rehearsals that selected the changed material need to stop. The
+/// worker also rechecks the exact prepared revisions before launch and review.
+pub(crate) fn invalidate_candidate_inputs(
+    ws: &Workspace,
+    change: CandidateChange,
+) -> Result<(), String> {
+    let active = TASK.lock().map_err(|_| "Page capture unavailable")?;
+    let Some(Work::Running(task)) = active
+        .as_ref()
+        .filter(|work| ws.db_path.as_deref() == Some(work.workspace()))
+    else {
+        return Ok(());
+    };
+    let reason = match change {
+        CandidateChange::Profile
+            if task.inputs.contacts || task.inputs.history || task.inputs.facts =>
+        {
+            "candidate_profile_changed"
+        }
+        CandidateChange::Facts if task.inputs.facts => "candidate_facts_changed",
+        _ => return Ok(()),
+    };
+    let mut progress = task.control.progress()?;
+    if progress.phase != "publishing" {
+        progress.invalidated = Some(reason);
+        task.control.cancel.store(true, Ordering::Release);
+    }
+    Ok(())
+}
+
+fn refresh_prepared_inputs(ws: &Workspace, task: &mut PreparedCapture) {
+    if ws.db_path.as_ref() != Some(&task.workspace) || task.invalidated.is_some() {
         return;
     }
-    let current = ws
-        .candidate_profile()
-        .ok()
-        .flatten()
-        .map(|raw| waypoint_domain::sha256_hex(raw.as_bytes()));
-    if current.as_ref() != task.candidate_revision.as_ref() {
-        task.invalidated = Some(if current.is_some() {
-            "candidate_profile_changed"
-        } else {
-            "candidate_profile_unavailable"
-        });
-        task.cancel.store(true, Ordering::Release);
+    if let Some(expected) = &task.facts_revision {
+        let current = ws.active_facts_digest().ok();
+        if current.as_ref() != Some(expected) {
+            task.invalidated = Some(if current.is_some() {
+                "candidate_facts_changed"
+            } else {
+                "candidate_facts_unavailable"
+            });
+            return;
+        }
+    }
+    if let Some(expected) = &task.candidate_revision {
+        let current = ws
+            .candidate_profile()
+            .ok()
+            .flatten()
+            .map(|raw| waypoint_domain::sha256_hex(raw.as_bytes()));
+        if current.as_ref() != Some(expected) {
+            task.invalidated = Some(if current.is_some() {
+                "candidate_profile_changed"
+            } else {
+                "candidate_profile_unavailable"
+            });
+        }
     }
 }
+
 pub fn pending(ws: &Workspace) -> Result<Value, String> {
     let Some(run) = ws.latest_source_run().map_err(|e| e.to_string())? else {
         return Ok(json!({"active":false}));
@@ -711,10 +885,17 @@ pub fn cancel(ws: &Workspace, id: &str) -> Result<Value, String> {
         }
         _ => return Err("This page copy has finished or is saving its report".into()),
     };
-    if !ws.stop_source_run(id).map_err(|e| e.to_string())? {
+    let progress = task.control.progress()?;
+    if progress.phase == "publishing" {
+        return Err("This page copy is saving its report".into());
+    }
+    task.control.cancel.store(true, Ordering::Release);
+    if !ws
+        .stop_source_run(id)
+        .map_err(|_| "The worker received Stop. The workspace could not record it yet.")?
+    {
         return Err("The page copy has already finished".into());
     }
-    task.cancel.store(true, Ordering::Release);
     Ok(json!({"ok":true}))
 }
 
@@ -726,49 +907,41 @@ pub(crate) fn collect_background(ws: &Workspace) -> Result<(), String> {
     {
         return Ok(());
     }
-    if let Some(Work::Running(task)) = active.as_mut() {
-        if !task.worker.as_ref().is_some_and(JoinHandle::is_finished) {
-            return Ok(());
-        }
-        invalidate_task_profile(ws, task);
-        let stop = task.cancel.load(Ordering::Acquire);
-        if stop && !ws.stop_source_run(&task.id).map_err(|e| e.to_string())? {
-            return Err("Page-copy stop state changed before collection".into());
-        }
-        let worker = task.worker.take().expect("finished page-copy worker");
-        let WorkerOutcome { result, drained } = worker.join().unwrap_or_else(|_| WorkerOutcome {
-            result: Err("Page capture worker stopped unexpectedly".into()),
-            drained: false,
-        });
-        let (value, receipt) = finalize(ws, task, result, stop, drained);
-        let state = match value["status"].as_str() {
-            Some("complete") => SourceRunState::Complete,
-            Some("cancelled") => SourceRunState::Cancelled,
-            _ => SourceRunState::Failed,
+    if matches!(active.as_ref(), Some(Work::Running(task)) if task.worker.is_finished()) {
+        let Some(Work::Running(task)) = active.take() else {
+            unreachable!()
         };
-        *active = Some(Work::Finalizing(PendingCommit {
-            id: task.id.clone(),
-            workspace: task.workspace.clone(),
-            request_sha256: Some(task.request_sha256.clone()),
-            drained,
-            outcome: SourceRunOutcome {
-                state,
-                receipt,
-                error: value["error"].as_str().map(bounded_error),
-            },
-        }));
+        match task.worker.join() {
+            Ok(commit) => *active = Some(Work::Finalizing(commit)),
+            Err(_) => {
+                *active = Some(Work::TeardownUnverified(task.workspace));
+                return Err("Page-copy worker exited without a verified teardown or report".into());
+            }
+        }
     }
-    if let Some(Work::Finalizing(commit)) = active.as_ref() {
-        if !ws
-            .finish_source_run(
-                &commit.id,
-                commit.request_sha256.as_ref(),
-                &commit.outcome,
-                crate::now(),
-            )
-            .map_err(|e| e.to_string())?
-        {
-            return Err("Page-copy result no longer matches its reservation".into());
+    if let Some(Work::Finalizing(commit)) = active.as_mut() {
+        let stored = (|| {
+            if commit.outcome.state == SourceRunState::Cancelled
+                && !ws.stop_source_run(&commit.id).map_err(|e| e.to_string())?
+            {
+                return Err("Page-copy stop state changed before collection".into());
+            }
+            if !ws
+                .finish_source_run(
+                    &commit.id,
+                    commit.request_sha256.as_ref(),
+                    &commit.outcome,
+                    crate::now(),
+                )
+                .map_err(|e| e.to_string())?
+            {
+                return Err("Page-copy result no longer matches its reservation".into());
+            }
+            Ok::<_, String>(())
+        })();
+        if let Err(error) = stored {
+            commit.commit_blocked = true;
+            return Err(error);
         }
         *active = if commit.drained {
             None
@@ -788,7 +961,7 @@ pub(crate) fn shutdown(ws: &Workspace) -> Result<(), String> {
                 .as_ref()
                 .filter(|work| ws.db_path.as_deref() == Some(work.workspace()))
             {
-                Some(Work::Running(task)) => task.cancel.store(true, Ordering::Release),
+                Some(Work::Running(task)) => task.control.cancel.store(true, Ordering::Release),
                 Some(Work::TeardownUnverified(_)) => {
                     return Err("Owned page-copy teardown is unverified".into())
                 }
@@ -808,7 +981,8 @@ pub(crate) fn shutdown(ws: &Workspace) -> Result<(), String> {
     }
 }
 
-fn progress(root: &Path, id: &str) -> Value {
+#[cfg(any(windows, test))]
+fn progress(root: &Path, id: &str) -> &'static str {
     use std::io::Read;
     for phase in [
         "saved",
@@ -823,13 +997,13 @@ fn progress(root: &Path, id: &str) -> Value {
             if file.take(4097).read_to_end(&mut bytes).is_ok() && bytes.len() <= 4096 {
                 if let Ok(value) = serde_json::from_slice::<Value>(&bytes) {
                     if value["task_id"] == id && value["phase"] == phase {
-                        return json!(phase);
+                        return phase;
                     }
                 }
             }
         }
     }
-    json!("starting")
+    "starting"
 }
 pub fn poll(ws: &Workspace, id: &str) -> Result<Value, String> {
     if !checked_id(id) {
@@ -843,25 +1017,26 @@ pub fn poll(ws: &Workspace, id: &str) -> Result<Value, String> {
         return Ok(terminal_value(ws, &run));
     }
     let active = TASK.lock().map_err(|_| "Page capture unavailable")?;
-    let (phase, cancelling) = match active.as_ref() {
+    let (phase, cancelling, warning) = match active.as_ref() {
         Some(Work::Running(task))
             if task.id == id && ws.db_path.as_ref() == Some(&task.workspace) =>
         {
             (
-                progress(&task.root, id),
-                task.cancel.load(Ordering::Acquire),
+                task.control.progress()?.phase,
+                task.control.cancel.load(Ordering::Acquire),
+                None,
             )
         }
         Some(Work::Finalizing(commit))
             if commit.id == id && ws.db_path.as_ref() == Some(&commit.workspace) =>
         {
-            (json!("saved"), false)
+            ("publishing", run.state == SourceRunState::Stopping, commit.commit_blocked.then_some("The workspace could not save the report yet. It will retry while this app stays open."))
         }
-        _ => (json!("starting"), false),
+        _ => ("preparing", false, None),
     };
     Ok(
         json!({"status":"running","task_id":id,"job_id":run.job_id.as_str(),"phase":phase,
-        "preview":run.kind != SourceRunKind::Copy,"cancelling":cancelling || run.state == SourceRunState::Stopping}),
+        "preview":run.kind != SourceRunKind::Copy,"cancelling":cancelling || run.state == SourceRunState::Stopping,"progress_warning":warning}),
     )
 }
 
@@ -1007,10 +1182,11 @@ fn failed(error: String) -> SourceRunOutcome {
 
 fn finalize(
     ws: &Workspace,
-    task: &mut Task,
+    task: &mut PreparedCapture,
     result: Result<Value, String>,
     stop: bool,
     drained: bool,
+    binding: Option<&Sha256Digest>,
 ) -> (Value, Option<SourceRunReceipt>) {
     let result = result.and_then(|result| {
         if !drained {
@@ -1027,7 +1203,7 @@ fn finalize(
     let id = &task.id;
     let mut value = json!({
         "task_id":id,"job_id":task.job.as_str(),"attempt_id":id,
-        "request_sha256":task.request_sha256.as_str(),
+        "request_sha256":binding.map(Sha256Digest::as_str),
         "source_url_sha256":waypoint_domain::sha256_hex(task.source_url.as_bytes()),
     });
     if task.replay {
@@ -1122,13 +1298,12 @@ fn memory_limit(free: u64, total: u64) -> Result<u64, String> {
 fn run_request(
     request: Request,
     input: String,
-    cancel: Arc<AtomicBool>,
+    control: &RunControl,
     drained: &AtomicBool,
 ) -> Result<Value, String> {
     drained.store(true, Ordering::Release);
-    if cancel.load(Ordering::Acquire) {
-        return Err(CANCELLED.into());
-    }
+    control.check_running()?;
+    control.progress()?.phase = "starting";
     use processkit::{Command, OutputBufferPolicy, ProcessGroup, ProcessGroupOptions, Stdin};
     let mut sys = sysinfo::System::new().map_err(|_| "Cannot sample memory for page capture")?;
     sys.refresh_memory();
@@ -1172,11 +1347,13 @@ fn run_request(
                 let reserve_error = if memory_checked.elapsed() >= Duration::from_millis(500) {
                     sys.refresh_memory();
                     memory_checked = Instant::now();
+                    let phase = progress(&request.destination, &request.task_id);
+                    control.progress()?.phase = phase;
                     host_reserve(sys.available_memory(), sys.total_memory()).err()
                 } else {
                     None
                 };
-                let stop_reason = if cancel.load(Ordering::Acquire) {
+                let stop_reason = if control.cancel.load(Ordering::Acquire) {
                     Some(CANCELLED.to_owned())
                 } else {
                     reserve_error
@@ -1247,7 +1424,7 @@ fn run_request(
         match (outcome, cleanup) {
             (Err(error), Err(cleanup)) => Err(format!("{error}; {cleanup}")),
             (Err(error), _) => Err(error),
-            (Ok(_), Ok(())) if cancel.load(Ordering::Acquire) => Err(CANCELLED.to_owned()),
+            (Ok(_), Ok(())) if control.cancel.load(Ordering::Acquire) => Err(CANCELLED.to_owned()),
             (Ok(receipt), Ok(())) => load_worker_result(
                 &request.destination,
                 &request.task_id,
@@ -1262,7 +1439,7 @@ fn run_request(
 fn run_request(
     _: Request,
     _: String,
-    _: Arc<AtomicBool>,
+    _: &RunControl,
     drained: &AtomicBool,
 ) -> Result<Value, String> {
     drained.store(true, Ordering::Release);
@@ -1670,9 +1847,9 @@ mod tests {
         )
         .unwrap();
         std::fs::write(dir.path().join("phase-resources.json"), vec![b'x'; 8192]).unwrap();
-        assert_eq!(progress(dir.path(), ID), json!("reading"));
+        assert_eq!(progress(dir.path(), ID), "reading");
     }
-    fn fixture() -> (tempfile::TempDir, Workspace, Task) {
+    fn fixture() -> (tempfile::TempDir, Workspace, PreparedCapture) {
         let dir = tempfile::tempdir().unwrap();
         let mut ws = Workspace::open(dir.path()).unwrap();
         let added=crate::manual_job::add(&mut ws,&json!({"url":"https://example.org/fictional","title":"Fictional role","employer":"Fictional organization","description":"Fictional source description for capture."}),1).unwrap();
@@ -1686,7 +1863,7 @@ mod tests {
         std::fs::create_dir(&archive).unwrap();
         std::fs::write(archive.join("replay.json"), TEST_MANIFEST).unwrap();
         std::fs::write(root.join("inventory.json"), test_inventory()).unwrap();
-        let task = Task {
+        let task = PreparedCapture {
             id: ID.into(),
             job,
             workspace: ws.db_path.clone().unwrap(),
@@ -1694,8 +1871,6 @@ mod tests {
             replay: false,
             record,
             root,
-            cancel: Arc::new(AtomicBool::new(false)),
-            worker: None,
             request_sha256: Sha256Digest::of("fictional request"),
             candidate_revision: None,
             facts_revision: None,
@@ -1714,9 +1889,14 @@ mod tests {
         json!({"task_id":ID,"archive_written":true,"archive_inventory_sha256":Sha256Digest::of(&test_inventory()).as_str(),"needs_review":false,"report":{"recorded_resources":1,"requests":2}})
     }
 
-    fn finalize_fixture(ws: &Workspace, task: &mut Task, result: Result<Value, String>) -> Value {
-        let stopping = task.cancel.load(Ordering::Acquire);
-        finalize(ws, task, result, stopping, true).0
+    fn finalize_fixture(
+        ws: &Workspace,
+        task: &mut PreparedCapture,
+        result: Result<Value, String>,
+    ) -> Value {
+        let stopping = task.invalidated.is_some();
+        let binding = task.request_sha256.clone();
+        finalize(ws, task, result, stopping, true, Some(&binding)).0
     }
     #[test]
     fn completion_saves_summary_and_original_job_without_applying() {
@@ -1849,8 +2029,8 @@ mod tests {
             .unwrap();
         let digest = ws.active_facts_digest().unwrap();
         task.facts_revision = Some(digest.clone());
-        invalidate_task_profile(&ws, &mut task);
-        assert!(!task.cancel.load(Ordering::Acquire));
+        refresh_prepared_inputs(&ws, &mut task);
+        assert!(task.invalidated.is_none());
         let source = json!({"scope":"saved_candidate_materials","facts_selected":true,"source_profile_sha256":waypoint_domain::sha256_hex(b"{}"),"source_facts_sha256":digest});
         let value = json!({"result":{"preview":{"rehearsal":{"candidate_source":source}}}});
         assert_eq!(
@@ -1859,9 +2039,9 @@ mod tests {
         );
         ws.correct_fact_if_unchanged(&claim, "Fictional old skill", "Fictional new skill", 1)
             .unwrap();
-        invalidate_task_profile(&ws, &mut task);
+        refresh_prepared_inputs(&ws, &mut task);
         assert_eq!(task.invalidated, Some("candidate_facts_changed"));
-        assert!(task.cancel.load(Ordering::Acquire));
+        assert!(task.invalidated.is_some());
         assert_eq!(
             with_current_candidate(&ws, value)["current_candidate_facts"],
             false
@@ -1877,16 +2057,16 @@ mod tests {
         let raw = r#"{"first_name":"Avery"}"#;
         ws.save_candidate_profile(raw).unwrap();
         task.candidate_revision = Some(waypoint_domain::sha256_hex(raw.as_bytes()));
-        invalidate_task_profile(&ws, &mut task);
-        assert!(!task.cancel.load(Ordering::Acquire));
+        refresh_prepared_inputs(&ws, &mut task);
+        assert!(task.invalidated.is_none());
         let (_other_dir, other, _) = fixture();
         other.save_candidate_profile("{}").unwrap();
-        invalidate_task_profile(&other, &mut task);
-        assert!(!task.cancel.load(Ordering::Acquire));
+        refresh_prepared_inputs(&other, &mut task);
+        assert!(task.invalidated.is_none());
         ws.save_candidate_profile(r#"{"first_name":"Morgan"}"#)
             .unwrap();
-        invalidate_task_profile(&ws, &mut task);
-        assert!(task.cancel.load(Ordering::Acquire));
+        refresh_prepared_inputs(&ws, &mut task);
+        assert!(task.invalidated.is_some());
         assert_eq!(task.invalidated, Some("candidate_profile_changed"));
         let value = finalize_fixture(&ws, &mut task, Ok(completed()));
         assert_eq!(value["status"], "cancelled");
@@ -1895,8 +2075,8 @@ mod tests {
         let (_dir, ws, mut document_only) = fixture();
         document_only.candidate_revision = None;
         ws.save_candidate_profile("{}").unwrap();
-        invalidate_task_profile(&ws, &mut document_only);
-        assert!(!document_only.cancel.load(Ordering::Acquire));
+        refresh_prepared_inputs(&ws, &mut document_only);
+        assert!(document_only.invalidated.is_none());
     }
     #[test]
     fn candidate_invalidation_never_hides_a_failed_native_shutdown() {
@@ -1939,7 +2119,6 @@ mod tests {
             ("Capture shutdown is unconfirmed", "failed"),
         ] {
             let (_dir, ws, mut task) = fixture();
-            task.cancel.store(true, Ordering::Release);
             let value = finalize_fixture(&ws, &mut task, Err(error.into()));
             assert_eq!(value["status"], status);
             assert!(!ws.manual_review_reasons(&task.job).unwrap().is_empty());
@@ -1963,7 +2142,7 @@ mod tests {
         assert!(!ws.manual_review_reasons(&task.job).unwrap().is_empty());
     }
 
-    fn reserve_fixture(ws: &Workspace, task: &Task) {
+    fn reserve_fixture(ws: &Workspace, task: &PreparedCapture) {
         let cmd =
             StartCommand::parse(json!({"id":task.job.as_str(),"operation_key":ID}), false).unwrap();
         assert!(ws
@@ -1986,12 +2165,31 @@ mod tests {
         assert!(changed.existing(ws).is_err());
     }
 
+    #[cfg(all(windows, feature = "sqlcipher"))]
+    #[test]
+    fn staging_connection_retains_encrypted_workspace_protection_and_owner_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let owner = Workspace::open_encrypted(dir.path()).unwrap();
+        let attached = owner.source_run_access().unwrap().open().unwrap();
+        let profile = r#"{"first_name":"Fictional"}"#;
+        owner.save_candidate_profile(profile).unwrap();
+        assert_eq!(
+            attached.candidate_profile().unwrap().as_deref(),
+            Some(profile)
+        );
+        drop(owner);
+        assert!(Workspace::open_encrypted(dir.path()).is_err());
+        drop(attached);
+        assert!(Workspace::open_encrypted(dir.path()).is_ok());
+    }
+
     #[test]
     fn staged_report_without_a_commit_stays_interrupted_after_workspace_reopen() {
         let (dir, ws, mut task) = fixture();
         reserve_fixture(&ws, &task);
         assert!(ws.stop_source_run(ID).unwrap());
-        let (_, receipt) = finalize(&ws, &mut task, Ok(completed()), true, true);
+        let binding = task.request_sha256.clone();
+        let (_, receipt) = finalize(&ws, &mut task, Ok(completed()), true, true, Some(&binding));
         assert!(receipt.is_some());
         let report = task
             .record
@@ -2029,7 +2227,8 @@ mod tests {
     fn committed_report_and_archive_must_match_for_status_and_attempt_reads() {
         let (_dir, ws, mut task) = fixture();
         reserve_fixture(&ws, &task);
-        let (_, receipt) = finalize(&ws, &mut task, Ok(completed()), false, true);
+        let binding = task.request_sha256.clone();
+        let (_, receipt) = finalize(&ws, &mut task, Ok(completed()), false, true, Some(&binding));
         let outcome = SourceRunOutcome {
             state: SourceRunState::Complete,
             receipt,

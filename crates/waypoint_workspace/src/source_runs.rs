@@ -1,8 +1,80 @@
-use super::{Workspace, WorkspaceError};
+use super::{default_registry, CoverageReport, ResourceBudgets, Store, Workspace, WorkspaceError};
+use std::{fs::File, path::PathBuf};
 use waypoint_domain::{JobIdentityId, Sha256Digest};
+use waypoint_seal::SealerKind;
 use waypoint_store::source_runs::{SourceRun, SourceRunKind, SourceRunOutcome};
 
+/// A worker attachment holds the owner's existing workspace lock across its
+/// work. Opening the database and unsealing its key can run on the worker.
+pub struct SourceRunAccess {
+    pub(super) path: PathBuf,
+    lock: File,
+    encrypted: bool,
+    sealing: Option<SealerKind>,
+}
+
+impl SourceRunAccess {
+    pub fn open(self) -> Result<Workspace, WorkspaceError> {
+        let sealer = self
+            .sealing
+            .map(|kind| {
+                waypoint_seal::platform_sealer()
+                    .filter(|backend| backend.kind() == kind)
+                    .ok_or_else(|| {
+                        WorkspaceError::Export("Capture workspace protection is unavailable".into())
+                    })
+            })
+            .transpose()?;
+        let store = if self.encrypted {
+            #[cfg(feature = "sqlcipher")]
+            {
+                let sealer = sealer.ok_or_else(|| {
+                    WorkspaceError::Export(
+                        "Capture workspace encryption requires its platform protection".into(),
+                    )
+                })?;
+                self.open_encrypted_store(sealer)?
+            }
+            #[cfg(not(feature = "sqlcipher"))]
+            return Err(WorkspaceError::Export(
+                "Capture worker cannot open an encrypted workspace with this build".into(),
+            ));
+        } else {
+            Store::open_existing(&self.path, sealer)?
+        };
+        Ok(Workspace {
+            store,
+            registry: default_registry(),
+            budgets: ResourceBudgets::default(),
+            coverage: CoverageReport::default(),
+            last_outcome: None,
+            db_path: Some(self.path),
+            sealed_now: 0,
+            database_encrypted: self.encrypted,
+            legacy_plaintext: false,
+            _workspace_lock: Some(self.lock),
+        })
+    }
+}
+
 impl Workspace {
+    pub fn source_run_access(&self) -> Result<SourceRunAccess, WorkspaceError> {
+        let path = self.db_path.clone().ok_or_else(|| {
+            WorkspaceError::Export("Page copies require a saved workspace".into())
+        })?;
+        let lock = self
+            ._workspace_lock
+            .as_ref()
+            .ok_or_else(|| WorkspaceError::Export("Capture workspace lock is unavailable".into()))?
+            .try_clone()?;
+        Ok(SourceRunAccess {
+            path,
+            lock,
+            encrypted: self.database_encrypted,
+            sealing: self.store.sealing_kind(),
+        })
+    }
+
     pub fn reserve_source_run(
         &self,
         id: &str,

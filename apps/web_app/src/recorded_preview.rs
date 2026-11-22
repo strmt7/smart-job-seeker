@@ -3890,6 +3890,7 @@ mod tests {
                         ..Default::default()
                     },
                     &[],
+                    || Ok(()),
                 )
                 .unwrap(),
             );

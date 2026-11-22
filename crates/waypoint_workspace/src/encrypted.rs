@@ -1,6 +1,6 @@
 //! Feature-gated Windows workspace encryption and non-destructive cutover.
 use super::*;
-use std::io::Write;
+use std::{io::Write, sync::Arc};
 use waypoint_seal::{Sealer, SealerKind};
 use zeroize::Zeroizing;
 
@@ -103,6 +103,20 @@ impl Workspace {
             legacy_plaintext: plain.exists(),
             _workspace_lock: Some(workspace_lock),
         })
+    }
+}
+
+impl SourceRunAccess {
+    pub(super) fn open_encrypted_store(
+        &self,
+        sealer: Arc<dyn Sealer>,
+    ) -> Result<Store, WorkspaceError> {
+        let dir = self
+            .path
+            .parent()
+            .ok_or_else(|| error("database has no parent directory"))?;
+        let key = read_key(&dir.join("workspace-key.dpapi"), sealer.as_ref())?;
+        Store::open_existing_encrypted(&self.path, &key, sealer).map_err(error)
     }
 }
 

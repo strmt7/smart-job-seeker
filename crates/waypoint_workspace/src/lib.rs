@@ -291,6 +291,7 @@ impl From<std::io::Error> for WorkspaceError {
 pub const STALE_AFTER_SECONDS: i64 = 72 * 3600;
 
 mod source_runs;
+pub use source_runs::SourceRunAccess;
 
 pub struct Workspace {
     store: Store,

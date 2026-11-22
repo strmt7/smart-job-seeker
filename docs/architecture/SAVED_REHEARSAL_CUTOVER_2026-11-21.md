@@ -2,7 +2,7 @@
 
 The first R01 migration makes the workspace owner finish a saved-form operation independently of the browser tab. Start with the shared lifecycle for a public page copy, its recorded preview, and an isolated autofill rehearsal. Keep their existing browser and network permissions. The full implementation sequence and product acceptance criteria remain in the [architecture execution plan](IMPLEMENTATION_2026-11-21.md) and [active queue](../ACTIVE_DEVELOPMENT_PLAN.json).
 
-The first implementation checkpoint verified the shared owner and report lifecycle on a compiled Windows preview. The next work covers storage contention, larger input staging and broader native failure cases. [Saved-form run recovery evidence](../g1/SAVED_FORM_RUN_RECOVERY_2026-11-22.md)
+The first implementation checkpoint verified the shared owner and report lifecycle on a compiled Windows preview. Preparation and publication now run on the worker. The second checkpoint measured a 56 MiB staging pair and checked the isolated native lifecycle and report path failures. [Saved-form run recovery](../g1/SAVED_FORM_RUN_RECOVERY_2026-11-22.md) · [Responsiveness evidence](../g1/RESPONSIVE_SOURCE_RUNS_2026-11-22.md)
 
 ## Current behavior
 
@@ -17,16 +17,20 @@ sequenceDiagram
     participant Tab as Local workspace tab
     participant Owner as Workspace owner
     participant DB as Encrypted run ledger
-    participant Worker as Owned headless worker
+    participant Worker as Capture worker
+    participant Browser as Contained headless child
     participant Files as Application record
     Tab->>Owner: Start with an operation key
     Owner->>DB: Reserve run and bind selection intent
+    Owner->>Worker: Assign run with a copy of the workspace lock handle
     Owner-->>Tab: Return run identity
-    Owner->>DB: Bind prepared input digests
-    Owner->>Worker: Start the bound worker generation
+    Worker->>DB: Attach to the current protected workspace
     Worker->>Files: Write staged evidence
-    Worker-->>Owner: Return result receipt and teardown evidence
-    Owner->>Files: Verify and publish the selected report
+    Worker->>DB: Verify inputs and bind prepared request digest
+    Worker->>Browser: Launch the bound request
+    Browser-->>Worker: Return result receipt
+    Worker->>Files: Verify teardown and publish the report
+    Worker-->>Owner: Return report identity and teardown evidence
     Owner->>DB: Commit terminal outcome and report identity
     Tab->>Owner: Read status after reconnecting
     Owner->>DB: Read the run projection

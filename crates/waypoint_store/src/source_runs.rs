@@ -196,7 +196,9 @@ impl Store {
     }
 
     pub fn bind_source_run(&self, id: &str, request: &Sha256Digest) -> Result<bool, StoreError> {
-        Ok(self.write_source_run(
+        // Binding runs on the worker connection and can wait for the usual
+        // SQLite write timeout without delaying workspace controls.
+        Ok(self.conn.execute(
             "UPDATE source_runs SET state='running',request_sha256=?2
              WHERE task_id=?1 AND state='reserved'",
             params![id, request.as_str()],

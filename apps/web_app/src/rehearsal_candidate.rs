@@ -135,6 +135,7 @@ fn document_root(directory: &Path) -> Result<std::path::PathBuf, String> {
     ordinary(&materials, true)?;
     Ok(materials.join("rehearsal-documents"))
 }
+#[cfg(test)]
 pub(crate) fn stage_selected(
     ws: &waypoint_workspace::Workspace,
     directory: &Path,
@@ -152,6 +153,7 @@ pub(crate) fn stage_selected(
             ..Default::default()
         },
         selections,
+        || Ok(()),
     )
 }
 
@@ -169,7 +171,9 @@ pub(crate) fn stage_inputs(
     raw_profile: Option<&str>,
     selection: InputSelection,
     selections: &[DocumentSelection],
+    check_active: impl Fn() -> Result<(), String>,
 ) -> Result<String, String> {
+    check_active()?;
     let InputSelection {
         contacts: use_contacts,
         history: use_history,
@@ -215,6 +219,7 @@ pub(crate) fn stage_inputs(
     let mut total = 0usize;
     let mut infos = Vec::new();
     for selection in selections {
+        check_active()?;
         let info = ws
             .document_info(&selection.document_id)
             .map_err(|_| "Cannot read selected document metadata")?
@@ -240,6 +245,7 @@ pub(crate) fn stage_inputs(
     }
     let mut documents = Vec::new();
     for (index, (selection, info)) in selections.iter().zip(infos).enumerate() {
+        check_active()?;
         let bytes = ws
             .document_content(&selection.document_id)
             .map_err(|_| "Cannot read selected PDF")?
@@ -247,6 +253,7 @@ pub(crate) fn stage_inputs(
         if bytes.len() != info.size || !bytes.starts_with(b"%PDF-") {
             return Err("Selected PDF bytes do not match their metadata or format".into());
         }
+        check_active()?;
         let filename = filename(selection.role, index);
         write_new(&root.join(&filename), &bytes)?;
         documents.push(SnapshotDocument {
@@ -257,6 +264,7 @@ pub(crate) fn stage_inputs(
             size: bytes.len(),
         });
     }
+    check_active()?;
     retain(
         directory,
         &Snapshot {
@@ -498,6 +506,7 @@ mod tests {
                 ..Default::default()
             },
             &[],
+            || Ok(()),
         )
         .unwrap();
         let loaded = load(&directory, &binding).unwrap();
@@ -577,6 +586,35 @@ mod tests {
             ws.document_content("cv").unwrap().unwrap(),
             include_bytes!("rehearsal-sample.pdf")
         );
+    }
+
+    #[test]
+    fn stopping_during_pdf_staging_keeps_partial_files_without_a_snapshot() {
+        let ws = workspace();
+        let (_folder, snapshots) = folders();
+        let root = document_root(&snapshots).unwrap();
+        let result = stage_inputs(
+            &ws,
+            &snapshots,
+            "job",
+            None,
+            InputSelection::default(),
+            &[
+                selected("cv", Role::Cv),
+                selected("letter", Role::CoverLetter),
+            ],
+            || {
+                if root.join("resume.pdf").exists() {
+                    Err("fixture stopped after the first PDF".into())
+                } else {
+                    Ok(())
+                }
+            },
+        );
+        assert_eq!(result.unwrap_err(), "fixture stopped after the first PDF");
+        assert!(root.join("resume.pdf").is_file());
+        assert!(!root.join("cover-letter.pdf").exists());
+        assert!(!snapshots.join(NAME).exists());
     }
     #[test]
     fn selected_contact_source_and_document_purposes_remain_explicit() {
@@ -696,6 +734,7 @@ mod tests {
                 ..Default::default()
             },
             &[],
+            || Ok(()),
         )
         .unwrap();
         let snapshot = load(&snapshots, &binding).unwrap();
@@ -737,7 +776,8 @@ mod tests {
                     history: true,
                     ..Default::default()
                 },
-                &[]
+                &[],
+                || Ok(())
             )
             .is_err());
             assert!(!snapshots.join(NAME).exists());
@@ -754,6 +794,7 @@ mod tests {
                 ..Default::default()
             },
             &[],
+            || Ok(()),
         )
         .unwrap();
         let mut snapshot = load(&snapshots, &binding).unwrap();
