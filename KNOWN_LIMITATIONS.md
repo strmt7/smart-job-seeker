@@ -411,10 +411,11 @@ Continuous RAM checks stop owned work on low memory; they cannot reserve RAM or
 prevent unrelated software from consuming it between observations.
 
 The mandatory llama.cpp migration has a 64K Vulkan profile, a compiled
-inference adapter and a Windows app check in Settings. The check uses the
-reviewed installed Qwen weights. Direct GGUF provisioning, workflow routing
-and held-out application and document quality remain open.
-[Native server evidence](docs/g1/LLAMA_CPP_SERVER_64K_2026-11-22.md)
+inference adapter, a Windows app check and a native answer-drafting pipeline.
+Saved-question drafting passed supported and unsupported fictional cases on
+the reviewed installed Qwen weights. Direct GGUF provisioning, remaining
+workflow routing and matched parity checks remain open.
+[Native saved-question evidence](docs/g1/LLAMA_CPP_SAVED_QUESTION_2026-11-22.md)
 
 ## Historical numbered register - consult current evidence above
 

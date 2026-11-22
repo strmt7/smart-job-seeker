@@ -229,14 +229,14 @@ pub(crate) fn project_context(input: &crate::answer_task::Inputs, history: Draft
 }
 
 pub(crate) fn start(
+    ws: &Workspace,
     input: crate::answer_task::Inputs,
     reviewed_digest: Option<&str>,
 ) -> Result<Value, String> {
     if reviewed_digest != Some(input.digest.as_str()) {
         return Err("Question or supporting information changed; review the question again".into());
     }
-    let model = crate::resident_model()?
-        .ok_or("No local model is available within current resource budgets")?;
+    let (_, model) = crate::model_preferences::read(ws)?;
     let task = crate::random_id()?;
     crate::answer_task::start(task.clone(), model, input)?;
     Ok(json!({"task_id":task}))

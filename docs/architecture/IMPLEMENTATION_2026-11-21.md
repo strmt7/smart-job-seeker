@@ -48,11 +48,25 @@ requires its own allocation and workflow evidence.
    structured output, vision and tool checks. Test cold starts, long inputs,
    interrupted requests and restart behavior. Separate disk admission from
    the actual RAM and GPU budget when selecting higher-precision weights.
-4. Bind the measured profile to representative and held-out application
+5. Bind the measured profile to representative and held-out application
    journeys. Cover installation and all app inference entry points before
    claiming the runtime migration complete.
 
 [Native runtime research](../g1/LLAMA_CPP_RUNTIME_REVIEW_2026-11-22.md)
+
+### Ollama retirement gate
+
+Keep the legacy implementation available for comparisons until the native
+workflows have transferred the behavior that users rely on. Build each migration
+checkpoint on `main` and bind the baseline to its source, artifacts and settings.
+
+| Coverage | Evidence required before removal |
+| --- | --- |
+| Setup and model selection | A clean Windows installation can provision, verify, repair and start the native runtime and selected model. Existing model selections, custom paths and cached artifacts have verified migration behavior. |
+| Inference and resource ownership | The native engine provides the required structured, advisory, vision and validated tool-proposal paths. Capabilities describe the actual model. Test context limits, host headroom, cancellation, owner loss, restart and process and socket cleanup. |
+| Production workflows | Check search planning and scoring, duplicate resolution, document preparation and visual review, answer drafting, form perception and saved-application rehearsals through their normal entry points. Record correct results, abstentions, manual walls, erroneous output and failures for both runtimes. |
+| Paired outcomes | Use the same frozen documents, ads, form states and separate answer oracles. Repeat model-sensitive conditions, retain unsuccessful trials and verify the held-out workflows. Require no unresolved regressions in correctness, completion, data preservation or authorization. Compare host load and latency under matched conditions. |
+| Retirement | Review the active dependency, installer, Settings, policy, test, tool and documentation inventory. Remove legacy product code and artifacts in a dedicated checkpoint and repeat affected install and workflow checks. Keep historical receipts and user data available. |
 
 ## 1. Review contracts and freeze the baseline
 

@@ -1,7 +1,9 @@
 //! Draft a single application answer using reviewed qualifications, without filling the page.
 use serde_json::{json, Value};
 use std::sync::Mutex;
-use waypoint_inference::{Inference, InferenceError, OllamaInference};
+#[cfg(test)]
+use waypoint_inference::OllamaInference;
+use waypoint_inference::{Inference, InferenceError};
 
 /// Stable refusal classification for callers that preserve an earlier safe
 /// proposal while reporting a rejected factual revision separately.
@@ -53,7 +55,11 @@ pub(crate) fn set_completed_fixture(id: &str, input: Inputs, answer: Value) {
     });
 }
 
-pub fn start(id: String, model: String, input: Inputs) -> Result<(), String> {
+pub(crate) fn start(
+    id: String,
+    model: Option<crate::model_preferences::Choice>,
+    input: Inputs,
+) -> Result<(), String> {
     let lease = crate::doc_suggest::lease()?;
     let mut task = TASK.lock().map_err(|_| "Answer drafting unavailable")?;
     {
@@ -87,16 +93,20 @@ pub fn start(id: String, model: String, input: Inputs) -> Result<(), String> {
     drop(task);
     std::thread::spawn(move || {
         let _lease = lease;
-        let result = std::panic::catch_unwind(|| {
-            let llm = OllamaInference::new("http://127.0.0.1:11434", model.clone())
-                .map_err(|e| e.to_string())?
-                .with_resident_context();
-            let mut llm = crate::resident_inference::ResidentInference::new(
-                llm,
-                model,
-                crate::resident_model_identity,
-            );
-            generate_with_selection(&mut llm, input)
+        let result = std::panic::catch_unwind(|| -> Result<Value, String> {
+            #[cfg(windows)]
+            {
+                let (mut answer, inference) = crate::llama_cpp_runtime::run(model, |client| {
+                    generate_with_selection(client, input)
+                })?;
+                answer["inference"] = inference;
+                Ok(answer)
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = (model, input);
+                Err("Native answer drafting is available on Windows".into())
+            }
         })
         .unwrap_or_else(|_| Err("Answer drafting stopped unexpectedly".into()));
         if let Ok(mut task) = TASK.lock() {
@@ -169,8 +179,8 @@ fn generate_with_required_selection(
         &input.question,
         &input.listing,
     );
-    // Bound the actual JSON sent to the resident 4K-context model, including
-    // escaping. Never truncate a fact and present the fragment as a full fact.
+    // Bound the serialized evidence shared with the drafting and review passes.
+    // Only complete facts can appear as citations.
     let listing = json_prefix(&input.listing, 2000);
     let listing_truncated = listing.len() < input.listing.len();
     input.listing = listing.to_owned();

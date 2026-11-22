@@ -507,7 +507,13 @@ fn with_server<T>(
     }
 }
 
-pub(crate) fn check(choice: Option<Choice>) -> Result<Value, String> {
+/// Run one workflow under an app-owned model lease. Return a receipt only
+/// after the session's listener, process, key and profile have been released.
+/// The caller holds the app's model lease throughout the session.
+pub(crate) fn run<T>(
+    choice: Option<Choice>,
+    operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
+) -> Result<(T, Value), String> {
     owner_resources()?;
     let model = Model::installed(choice.as_ref())?;
     let bundle = verified_runtime().or_else(|_| {
@@ -523,22 +529,34 @@ pub(crate) fn check(choice: Option<Choice>) -> Result<Value, String> {
         .tempdir()
         .map_err(|_| "Cannot create the native runtime profile")?;
     let result = with_server(&bundle, &model, &python, profile.path(), |client| {
-        client.probe().map_err(|e| e.to_string())
+        let effort = client
+            .reasoning_effort()
+            .map_err(|e| e.to_string())?
+            .to_owned();
+        Ok((operation(client)?, effort))
     });
     let cleanup = profile
         .close()
         .map_err(|_| "The runtime's temporary folder could not be removed");
-    let (capabilities, device) = match (result, cleanup) {
+    let ((value, effort), device) = match (result, cleanup) {
         (Ok(result), Ok(())) => result,
         (Ok(_), Err(error)) => return Err(error.into()),
         (Err(error), Ok(())) => return Err(error),
         (Err(error), Err(cleanup)) => return Err(format!("{error}. {cleanup}")),
     };
-    Ok(
+    Ok((
+        value,
         json!({"engine":"llama.cpp","version":bundle.version,"commit":bundle.commit,"device":device,
         "model":DEFAULT_MODEL,"weights_sha256":WEIGHTS,"projector_sha256":PROJECTOR,
-        "context_tokens":capabilities.context_window_tokens,"stopped":true}),
-    )
+        "context_tokens":CONTEXT_TOKENS,"reasoning_effort":effort,"stopped":true}),
+    ))
+}
+
+pub(crate) fn check(choice: Option<Choice>) -> Result<Value, String> {
+    let (_, receipt) = run(choice, |client| {
+        client.probe().map_err(|error| error.to_string())
+    })?;
+    Ok(receipt)
 }
 
 #[cfg(test)]

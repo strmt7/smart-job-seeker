@@ -1,10 +1,14 @@
 # Preparing answers from saved questions
 
-Checkpoint: 2026-11-10. Open **Application records → Page controls → Prepare
+Updated 2026-11-22. Open **Application records → Page controls → Prepare
 answer** on a shortlisted job, or use the controls in a just-completed page copy.
 Review the saved question, then choose **Draft answer**. This starts the existing
 local-model answer pipeline with reviewed qualifications and writing preferences.
 Opening a question preview does not start inference.
+
+On Windows, drafting starts the owned llama.cpp runtime with the reviewed Qwen
+profile. The answer includes its model and runtime binding after the process and
+listener have exited. [Compiled saved-question qualification](g1/LLAMA_CPP_SAVED_QUESTION_2026-11-22.md)
 
 ## Behavior
 

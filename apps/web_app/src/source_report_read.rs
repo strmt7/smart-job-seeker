@@ -281,7 +281,7 @@ impl AnswerAction {
                         source_answer::project_context(&input, drafts)
                     }
                     Self::Start { expected_digest } => {
-                        source_answer::start(input, Some(&expected_digest))?
+                        source_answer::start(ws, input, Some(&expected_digest))?
                     }
                     _ => unreachable!(),
                 };

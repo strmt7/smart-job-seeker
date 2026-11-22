@@ -145,6 +145,11 @@ impl LlamaCppInference {
         }
     }
 
+    /// Verify the configured model, native context and highest rendered effort.
+    pub fn reasoning_effort(&mut self) -> Result<&str, InferenceError> {
+        Ok(&self.capabilities()?.effort)
+    }
+
     fn capabilities(&mut self) -> Result<&Capabilities, InferenceError> {
         if self.capabilities.is_none() {
             let properties = self.request("/props", None, PROBE_TIMEOUT_MS)?;

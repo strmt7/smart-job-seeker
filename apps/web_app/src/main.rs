@@ -3436,7 +3436,7 @@ fn serve_request(
                 if path == "/api/job-source/question" {
                     source_answer::context(ws, &job, attempt, number, &input)?
                 } else {
-                    source_answer::start(input, body["digest"].as_str())?
+                    source_answer::start(ws, input, body["digest"].as_str())?
                 }
             };
             json_reply(stream, "200 OK", value);
@@ -4849,9 +4849,7 @@ fn serve_request(
             let id = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
                 .map_err(|error| error.to_string())?;
             let input = email_answer_inputs(ws, &id)?;
-            let model = resident_model()?.ok_or(
-                "No single Ollama model is available within the GPU and system-memory budgets",
-            )?;
+            let (_, model) = model_preferences::read(ws)?;
             let task_id = random_id()?;
             answer_task::start(task_id.clone(), model, input)?;
             json_reply(stream, "200 OK", json!({"task_id":task_id}));
@@ -8043,9 +8041,7 @@ fn serve_request(
                 .ok_or("Form session expired")?;
             check_answer_page(current)?;
             let input = answer_inputs(ws, current, selector)?;
-            let model = resident_model()?.ok_or(
-                "No single Ollama model is available within the GPU and system-memory budgets",
-            )?;
+            let (_, model) = model_preferences::read(ws)?;
             let task_id = random_id()?;
             answer_task::start(task_id.clone(), model, input)?;
             json_reply(stream, "200 OK", json!({"task_id":task_id}));

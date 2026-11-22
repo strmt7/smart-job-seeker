@@ -29,6 +29,10 @@ repo up cold. Read this first, then `README.md`, then the references below.
   and tradeoffs. Track existing Ollama call sites as migration work. Keep
   historical comparisons reproducible and require native llama.cpp coverage of
   every app inference path before declaring the migration complete.
+- Retain the Ollama implementation and its qualification inputs until all
+  useful mechanisms have transferred and matched workflow checks show native
+  parity or improvement. Review removal as a separate checkpoint. Preserve
+  user-owned model files, settings, application records and historical evidence.
 - Keep requested context capacity separate from effective native context and
   measured task quality. Larger windows/cache quantization need actual allocation,
   host-headroom and long-input outcome evidence. Keep cache, context, effort,
