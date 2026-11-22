@@ -9,9 +9,10 @@ Smart Jobseeker is a Windows-first job-search and application-assistance
 prototype. Its Rust backend serves a local web workspace and runs Qwen 3.8 27B
 through an owned llama.cpp process for qualification review, search planning,
 job-fit assessment, duplicate review, listing extraction and contact advice,
-application page assessment and link ranking, read-only form mapping, targeted
-control review, choice advice, whole-form visual review, saved-history field
-advice, answer and document drafting, template tailoring and PDF review.
+application page assessment and link ranking, initial and post-navigation form
+mapping, targeted control review, choice advice, whole-form visual review,
+saved-history field advice, answer and document drafting, template tailoring
+and PDF review.
 Some features, including saved-form rehearsals, still use Ollama while the
 runtime migration is in progress.
 The [application workflow checkpoint](docs/g1/UNMARKED_ARCHIVED_DROPDOWN_2026-11-20.md)

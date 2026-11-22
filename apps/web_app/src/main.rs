@@ -218,6 +218,33 @@ fn collect_pending_inspection_failure(ws: &Workspace) -> Result<(), String> {
     Ok(())
 }
 
+fn record_navigation_failure(
+    ws: &Workspace,
+    id: &str,
+    failure: &form_links::NavigationFailure,
+) -> Result<(), String> {
+    if failure.review_saved {
+        return Ok(());
+    }
+    ws.mark_manual_review(
+        &failure.job_id,
+        "Application navigation stopped; review the application manually",
+        now(),
+    )
+    .map_err(|error| {
+        format!("Navigation failed and its review flag could not be saved: {error}")
+    })?;
+    form_links::finish_pending(ws, &failure.job_id, id, failure.pending_revision)?;
+    form_links::acknowledge_failure(id)
+}
+
+fn collect_pending_navigation_failure(ws: &Workspace) -> Result<(), String> {
+    if let Some((id, failure)) = form_links::pending_failure()? {
+        record_navigation_failure(ws, &id, &failure)?;
+    }
+    Ok(())
+}
+
 struct PriorSection {
     preview: form_preview::FormPreview,
     completed: Vec<String>,
@@ -450,14 +477,15 @@ fn protect_navigation_experience_snapshot(
     preview: &mut form_preview::FormPreview,
     revisions: &[(String, u64)],
     current: Option<&[waypoint_workspace::form_experience::ExperienceMatch]>,
-) {
-    if !revisions.is_empty()
-        && !current
-            .is_some_and(|items| experience_selection_current(revisions, &preview.schema, items))
-    {
+) -> bool {
+    let unchanged = revisions.is_empty()
+        || current
+            .is_some_and(|items| experience_selection_current(revisions, &preview.schema, items));
+    if !unchanged {
         preview.suggestions.clear();
         preview.manual_review.push("The selected lessons changed or could not be checked during inspection; suggestions were discarded. Inspect again.".into());
     }
+    unchanged
 }
 
 /// Read the bounded reviewed inventory before navigation. The page's observed
@@ -2364,6 +2392,7 @@ fn resident_model() -> Result<Option<String>, String> {
     Ok(resident_model_identity()?.map(|identity| identity.name))
 }
 
+#[cfg(test)]
 fn form_model_from_status(status: &Value) -> Result<Option<String>, String> {
     match status["state"].as_str() {
         Some("ready") => status["model"]
@@ -2384,13 +2413,7 @@ fn form_model_from_status(status: &Value) -> Result<Option<String>, String> {
     }
 }
 
-// Also used inside the background application-link worker.
-fn form_resident_model() -> Result<Option<String>, String> {
-    #[cfg(windows)]
-    check_inference_memory()?;
-    form_model_from_status(&resident_model_status()?)
-}
-
+#[cfg(test)]
 fn resident_model_status() -> Result<Value, String> {
     let addr = "127.0.0.1:11434"
         .parse()
@@ -7279,6 +7302,7 @@ fn serve_request(
                 None
             };
             let experiences = navigation_experiences(ws, &current.job_id)?;
+            let (_, model) = model_preferences::read(ws)?;
             let task_id = random_id()?;
             let pending_revision = form_links::begin_pending(ws, &current.job_id, &task_id, now())?;
             let current = session.take().ok_or("Form session expired")?;
@@ -7289,7 +7313,11 @@ fn serve_request(
                 allow_other,
                 reviewed_label,
                 profile,
-                (pending_revision, experiences),
+                (
+                    pending_revision,
+                    experiences,
+                    form_task::ModelSource::Native(model),
+                ),
             ) {
                 let cleanup =
                     form_links::finish_pending(ws, &current.job_id, &task_id, pending_revision);
@@ -7304,33 +7332,28 @@ fn serve_request(
             match form_links::poll(id)? {
                 None => json_reply(stream, "200 OK", json!({"status":"running"})),
                 Some(Err(error)) => {
-                    if !error.review_saved {
-                        ws.mark_manual_review(
-                            &error.job_id,
-                            "Application navigation stopped; review the application manually",
-                            now(),
-                        )
-                        .map_err(|e| {
-                            format!("Navigation failed and its review flag could not be saved: {e}")
-                        })?;
-                    }
-                    form_links::finish_pending(ws, &error.job_id, id, error.pending_revision)?;
-                    form_links::acknowledge_failure(id)?;
+                    record_navigation_failure(ws, id, &error)?;
                     json_reply(
                         stream,
                         "200 OK",
                         json!({"status":"failed","error":error.reason}),
                     )
                 }
-                Some(Ok((mut current, pending_revision, experience_revisions))) => {
-                    current.experience_revisions = experience_revisions.clone();
-                    if !experience_revisions.is_empty() {
+                Some(Ok(mut completed)) => {
+                    let page_unchanged = completed.page_is_current();
+                    let mut current = completed.session;
+                    let pending_revision = completed.pending_revision;
+                    current.experience_revisions = completed.experience_revisions;
+                    let mut inference = completed.inference;
+                    if !current.experience_revisions.is_empty() {
                         let lessons = ws.form_experiences();
-                        protect_navigation_experience_snapshot(
+                        if !protect_navigation_experience_snapshot(
                             &mut current.preview,
-                            &experience_revisions,
+                            &current.experience_revisions,
                             lessons.as_deref().ok(),
-                        );
+                        ) {
+                            inference = None;
+                        }
                     }
                     let job = ws.job(&current.job_id).map_err(|e| e.to_string())?;
                     let job_unchanged = if let Some(job) = job.as_ref() {
@@ -7354,10 +7377,19 @@ fn serve_request(
                         Sha256Digest::of(&profile.to_string()) == current.profile_digest
                     });
                     if !job_unchanged || !profile_unchanged {
+                        inference = None;
                         current.preview.suggestions.clear();
                         current.preview.manual_review.push(
                             "The job or profile changed during inspection; inspect again".into(),
                         );
+                    }
+                    if !page_unchanged {
+                        inference = None;
+                        current.preview.suggestions.clear();
+                        current
+                            .preview
+                            .manual_review
+                            .push(form_preview::CHANGED_INFORMATIONAL_PREVIEW.into());
                     }
                     let (links, other_links, other_links_available) = form_links::links_for_review(
                         &mut current.driver,
@@ -7385,6 +7417,11 @@ fn serve_request(
                                 .manual_review
                                 .push(format!("Inspection evidence incomplete: {error}"));
                         }
+                        if let Some(receipt) = &inference {
+                            if let Err(error) = record.event(json!({"type":"navigation_mapping","time":now(),"task_id":id,"inference":receipt})) {
+                                current.preview.manual_review.push(format!("Mapping evidence could not be saved: {error}"));
+                            }
+                        }
                     }
                     if !current.preview.manual_review.is_empty() {
                         ws.mark_manual_review(
@@ -7398,7 +7435,7 @@ fn serve_request(
                     json_reply(
                         stream,
                         "200 OK",
-                        json!({"status":"complete","fields":current.preview.fields_for_review(),"model_review_selectors":current.preview.model_review_selectors,"repeated_label_selectors":current.preview.repeated_label_selectors(),"suggestions":current.preview.suggestions,"manual_review":current.preview.manual_review,"session_id":current.id,"origin":current.preview.schema.origin,"expires_in_seconds":remaining_session_seconds(current.ttl,current.created.elapsed()),"visible":current.visible,"source_route":current.route_binding.is_some(),"fill_attempted":current.fill_attempted,"screenshot":screenshot,"links":links,"other_links":other_links,"other_links_available":other_links_available}),
+                        json!({"status":"complete","fields":current.preview.fields_for_review(),"model_review_selectors":current.preview.model_review_selectors,"repeated_label_selectors":current.preview.repeated_label_selectors(),"suggestions":current.preview.suggestions,"manual_review":current.preview.manual_review,"session_id":current.id,"origin":current.preview.schema.origin,"expires_in_seconds":remaining_session_seconds(current.ttl,current.created.elapsed()),"visible":current.visible,"source_route":current.route_binding.is_some(),"fill_attempted":current.fill_attempted,"screenshot":screenshot,"links":links,"other_links":other_links,"other_links_available":other_links_available,"inference":inference}),
                     );
                     *session = Some(current);
                 }
@@ -7419,6 +7456,7 @@ fn serve_request(
                 None => json!({}),
             };
             let experiences = navigation_experiences(ws, &current.job_id)?;
+            let (_, model) = model_preferences::read(ws)?;
             let task_id = random_id()?;
             let pending_revision = form_links::begin_pending(ws, &current.job_id, &task_id, now())?;
             let current = session.take().ok_or("Form session expired")?;
@@ -7429,7 +7467,11 @@ fn serve_request(
                 false,
                 None,
                 profile,
-                (pending_revision, experiences),
+                (
+                    pending_revision,
+                    experiences,
+                    form_task::ModelSource::Native(model),
+                ),
             ) {
                 let cleanup =
                     form_links::finish_pending(ws, &current.job_id, &task_id, pending_revision);
@@ -9857,6 +9899,9 @@ fn serve_loop_with_runtime(
             if let Err(error) = collect_pending_inspection_failure(&ws) {
                 eprintln!("Could not save an unfinished form inspection: {error}");
             }
+            if let Err(error) = collect_pending_navigation_failure(&ws) {
+                eprintln!("Could not save an unfinished application navigation: {error}");
+            }
             match form_capture_task::pending() {
                 Ok(pending) if pending["active"] == true => {
                     if let Some(id) = pending["task_id"].as_str() {
@@ -10022,6 +10067,12 @@ fn serve_loop_with_runtime(
     }
     if let Err(error) = form_task::shutdown() {
         eprintln!("Form inspection shutdown needs review: {error}");
+    }
+    if let Err(error) = form_links::shutdown() {
+        eprintln!("Application navigation shutdown needs review: {error}");
+    }
+    if let Err(error) = collect_pending_navigation_failure(&ws) {
+        eprintln!("Could not save application navigation on shutdown: {error}");
     }
     if let Err(error) = fit_task::shutdown() {
         eprintln!("Assessment shutdown needs review: {error}");

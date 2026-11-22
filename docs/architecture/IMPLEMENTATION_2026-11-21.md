@@ -44,11 +44,11 @@ requires its own allocation and workflow evidence.
    [Installation evidence](../g1/LLAMA_CPP_GGUF_INSTALL_2026-11-22.md)
 3. The selected model and owned native session are wired into qualification
    review, search planning, job-fit assessment, duplicate review, listing
-   extraction and contact advice, page assessment and link ranking, read-only
-   form mapping, targeted control review, choice advice, whole-form visual readback,
-   saved-history field advice, answer drafting, CV and cover-letter drafting,
-   PDF transcription and visual review, and template recommendations. Migrate
-   navigation mapping and saved-form rehearsals. Reuse one bounded native session for
+   extraction and contact advice, page assessment and link ranking, initial and
+   post-navigation form mapping, targeted control review, choice advice,
+   whole-form visual readback, saved-history field advice, answer drafting, CV
+   and cover-letter drafting, PDF transcription and visual review, and template
+   recommendations. Migrate saved-form rehearsals. Reuse one bounded native session for
    the active rehearsal and preserve its image, action and final-state checks.
    Preserve the earlier source and behavior for paired qualification.
    [Qualification and search evidence](../g1/LLAMA_CPP_QUALIFICATIONS_AND_SEARCH_2026-11-22.md) · [Job-fit evidence](../g1/LLAMA_CPP_JOB_FIT_2026-11-22.md) · [Job review evidence](../g1/LLAMA_CPP_JOB_REVIEW_2026-11-22.md) · [Document evidence](../g1/LLAMA_CPP_DOCUMENTS_2026-11-22.md)
@@ -58,6 +58,7 @@ requires its own allocation and workflow evidence.
    · [Form readback evidence](../g1/LLAMA_CPP_WHOLE_FORM_READBACK_2026-11-22.md)
    · [Saved-history advice evidence](../g1/LLAMA_CPP_HISTORY_ADVICE_2026-11-22.md)
    · [Listing extraction evidence](../g1/LLAMA_CPP_LISTING_EXTRACTION_2026-11-22.md)
+   · [Post-navigation mapping evidence](../g1/LLAMA_CPP_NAVIGATION_MAPPING_2026-11-22.md)
 4. Admit each profile using native context, rendering, typed reasoning,
    structured output, vision and tool checks. Test cold starts, long inputs,
    interrupted requests and restart behavior. Separate disk admission from

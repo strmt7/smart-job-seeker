@@ -1,20 +1,53 @@
 //! User-selected navigation to an application link in the current page.
-use crate::{form_preview, manual_job, ReviewSession};
-use std::sync::{mpsc, Mutex};
+use crate::{
+    form_preview,
+    form_task::{self, Delivery, ModelSource},
+    manual_job, ReviewSession,
+};
+use std::sync::{atomic::AtomicBool, Arc, Mutex};
+use std::thread::JoinHandle;
 use waypoint_applications::driver::BrowserDriver;
+use waypoint_applications::form_mapping::BrowserCommand;
 use waypoint_domain::Sha256Digest;
-use waypoint_inference::OllamaInference;
 use waypoint_policy::Operation;
 
-type NavigationResult = Result<(ReviewSession, Vec<(String, u64)>), NavigationFailure>;
+const NAVIGATION_STOPPED: &str = "Application navigation was stopped";
+const NAVIGATION_INTERRUPTED: &str = "Navigation stopped unexpectedly";
 
 struct Task {
     id: String,
     job_id: waypoint_domain::JobIdentityId,
     inspection_task_id: String,
     pending_revision: i64,
-    rx: mpsc::Receiver<NavigationResult>,
+    delivery: Arc<Delivery<CompletedNavigation>>,
+    cancelled: Arc<AtomicBool>,
+    worker: Option<JoinHandle<()>>,
     failure: Option<NavigationFailure>,
+}
+
+pub struct CompletedNavigation {
+    pub session: ReviewSession,
+    pub pending_revision: i64,
+    pub experience_revisions: Vec<(String, u64)>,
+    pub inference: Option<serde_json::Value>,
+    observed_url: Option<String>,
+}
+
+impl CompletedNavigation {
+    pub(crate) fn page_is_current(&mut self) -> bool {
+        self.observed_url.as_ref().is_none_or(|expected| {
+            let preview = &self.session.preview;
+            self.session.driver.with_review_timeout(|driver| {
+                driver.current_url().ok().as_ref() == Some(expected)
+                    && driver.inspect_current().is_ok_and(|live| {
+                        live.schema == preview.schema
+                            && live.origin == preview.schema.origin
+                            && form_preview::same_reviewable_walls(preview, &live.walls)
+                    })
+                    && driver.current_url().ok().as_ref() == Some(expected)
+            })
+        })
+    }
 }
 #[derive(Clone)]
 pub struct NavigationFailure {
@@ -25,14 +58,6 @@ pub struct NavigationFailure {
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 static COMPLETED_FAILURE: Mutex<Option<(String, NavigationFailure)>> = Mutex::new(None);
-
-fn model_unavailable_reason(status: Result<Option<String>, String>) -> String {
-    match status {
-        Err(error) => format!("Local model unavailable: {error}"),
-        Ok(None) => "No eligible local model is loaded".into(),
-        Ok(Some(_)) => unreachable!("a resident model is not an unavailable status"),
-    }
-}
 
 pub fn pending_reason(task_id: &str) -> String {
     format!("Application navigation pending: {task_id}")
@@ -590,6 +615,7 @@ pub fn start(
     review: (
         i64,
         Vec<waypoint_workspace::form_experience::ExperienceMatch>,
+        ModelSource,
     ),
 ) -> Result<(), (Box<ReviewSession>, String)> {
     start_with_destination_check(
@@ -668,10 +694,75 @@ fn capture_then_recheck(
     Ok(())
 }
 
+fn observe_navigation(
+    session: &mut ReviewSession,
+    target: Option<&str>,
+    allow_other: bool,
+    reviewed_label: Option<&str>,
+    destination_check: fn(&str, Operation) -> Result<(), String>,
+    navigation_capture_warning: &mut Option<String>,
+) -> Result<waypoint_applications::driver::LiveForm, String> {
+    if target.is_some() {
+        verify_navigation_state(session)?;
+    }
+    let fresh = session
+        .driver
+        .inspect_current()
+        .map_err(|error| error.to_string())?;
+    let Some(target) = target else {
+        destination_check(&fresh.origin, Operation::Read)?;
+        return Ok(fresh);
+    };
+    if !fresh.walls.is_empty() {
+        return Err("The current page requires manual review".into());
+    }
+    if !reviewed_target_present(session, target, allow_other, reviewed_label)? {
+        return Err("The selected link changed; inspect again".into());
+    }
+    let parsed = waypoint_net::parse_url(target).map_err(|error| error.to_string())?;
+    waypoint_net::resolve_public(&parsed).map_err(|error| error.to_string())?;
+    capture_then_recheck(
+        session,
+        target,
+        allow_other,
+        reviewed_label,
+        navigation_capture_warning,
+        |current| {
+            match current.record.as_mut() {
+            Some(record) => crate::attempt_record::capture_before_navigation(&mut current.driver, record, crate::now())
+                .err().map(|error| format!("The previous section could not be fully captured before navigation: {error}")),
+            None => Some("The previous section could not be captured because the application record is unavailable".into()),
+        }
+        },
+    )?;
+    let live = session
+        .driver
+        .open(target)
+        .map_err(|error| error.to_string())?;
+    let actual = session
+        .driver
+        .current_url()
+        .map_err(|error| error.to_string())?;
+    let actual = url::Url::parse(&actual).map_err(|_| "Invalid final destination")?;
+    let selected = url::Url::parse(target).map_err(|_| "Invalid selected destination")?;
+    if actual.origin() != selected.origin() {
+        return Err("The application redirected to another site; review it manually".into());
+    }
+    permitted(&actual, Operation::Read)?;
+    Ok(live)
+}
+
+fn close_navigation(mut session: ReviewSession) -> Result<(), String> {
+    session
+        .driver
+        .execute(&BrowserCommand::Close)
+        .map_err(|error| error.to_string())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn start_with_destination_check(
     id: String,
-    mut session: ReviewSession,
+    session: ReviewSession,
     target: Option<String>,
     allow_other: bool,
     reviewed_label: Option<String>,
@@ -679,10 +770,11 @@ fn start_with_destination_check(
     review: (
         i64,
         Vec<waypoint_workspace::form_experience::ExperienceMatch>,
+        ModelSource,
     ),
     destination_check: fn(&str, Operation) -> Result<(), String>,
 ) -> Result<(), (Box<ReviewSession>, String)> {
-    let (pending_revision, experiences) = review;
+    let (pending_revision, experiences, source) = review;
     let mut tasks = match TASK.lock() {
         Ok(tasks) => tasks,
         Err(_) => return Err((Box::new(session), "Navigation unavailable".into())),
@@ -693,174 +785,154 @@ fn start_with_destination_check(
             "Application navigation is already running".into(),
         ));
     }
-    let (tx, rx) = mpsc::channel();
     let job_id = session.job_id.clone();
+    let inspection_task_id = session.inspection_task_id.clone();
+    let ttl = session.ttl;
+    // Keep ownership recoverable until the thread is admitted.
+    let input = Arc::new(Mutex::new(Some(session)));
+    let start_input = input.clone();
+    let delivery = Arc::new(Delivery::default());
+    let worker_delivery = delivery.clone();
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let stop = cancelled.clone();
+    let worker = std::thread::Builder::new().name("application-navigation".into()).spawn(move || {
+        let mut session = start_input.lock().unwrap_or_else(|error| error.into_inner()).take().expect("reserved navigation session");
+        let navigation = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            form_task::check_cancel(&stop)?;
+            let mut capture_warning = None;
+            let mut observed_url = None;
+            let mut inference = None;
+            let mut experience_revisions = Vec::new();
+            let mut preview = match observe_navigation(&mut session, target.as_deref(), allow_other, reviewed_label.as_deref(), destination_check, &mut capture_warning) {
+                Ok(live) => {
+                    let url = session.driver.current_url().map_err(|error| error.to_string())?;
+                    let initial_walls = live.walls.clone();
+                    let relevant = form_task::relevant_experiences(&live.schema, &experiences);
+                    let mut mapped = form_task::prepare_mapping(source, live, &profile, &relevant, &stop)?;
+                    form_task::check_cancel(&stop)?;
+                    if !recheck_navigation_preview(&mut session.driver, &mut mapped.preview, &profile, &url, &initial_walls)? {
+                        inference = mapped.inference;
+                        experience_revisions = mapped.lesson_revisions;
+                    }
+                    observed_url = Some(url);
+                    mapped.preview
+                }
+                Err(error) => form_preview::FormPreview {
+                    model_review_selectors: Default::default(),
+                    schema: waypoint_applications::form_mapping::FormSchema {
+                        origin: String::new(), fields: vec![], multi_step: false, steps: 1,
+                    },
+                    suggestions: vec![],
+                    manual_review: vec![error],
+                },
+            };
+            if form_preview::has_phone_mapping(&preview) {
+                let before = session.driver.current_url().ok();
+                let controls = session.driver.page_controls();
+                if before.is_none() || session.driver.current_url().ok() != before {
+                    preview.suggestions.clear();
+                    preview.manual_review.push(form_preview::CHANGED_INFORMATIONAL_PREVIEW.into());
+                    inference = None;
+                    experience_revisions.clear();
+                } else {
+                    form_preview::guard_phone_country_picker(&mut preview, controls);
+                }
+            }
+            if let Some(warning) = capture_warning {
+                preview.manual_review.push(warning);
+            }
+            remember_prior_section(&mut session);
+            review_prior_section(&mut session, &mut preview, &profile);
+            let new_id = crate::random_id()?;
+            if session.pending_choice_visual.is_some()
+                && !preview.manual_review.iter().any(|reason| reason == form_preview::POST_CHOICE_VISUAL_REQUIRED)
+            {
+                preview.manual_review.push(form_preview::POST_CHOICE_VISUAL_REQUIRED.into());
+            }
+            mark_prior_fills_for_review(&mut preview, &session.completed_selectors, &session.preview.manual_review);
+            mark_prior_capture_for_review(&mut preview, &session.preview.manual_review);
+            // Choices from the previous inspection cannot identify a control here.
+            mark_prior_choices_for_review(&mut preview, &mut session.selected_choices, &session.preview.manual_review);
+            if !session.attachments.is_empty() {
+                preview.manual_review.push("Attachments from earlier inspections require review; a matching-layout check is only advisory. Check them in the application before submitting".into());
+            }
+            session.id = new_id;
+            session.answer_drafts.clear();
+            session.profile_digest = Sha256Digest::of(&profile.to_string());
+            session.preview = preview;
+            session.filled = false;
+            session.completed_selectors.clear();
+            session.created = std::time::Instant::now();
+            form_task::check_cancel(&stop)?;
+            Ok::<_, String>((experience_revisions, inference, observed_url))
+        })).unwrap_or_else(|_| Err(NAVIGATION_INTERRUPTED.into()));
+        let result = match navigation {
+            Ok((experience_revisions, inference, observed_url)) => Ok(CompletedNavigation {
+                session, pending_revision, experience_revisions, inference, observed_url,
+            }),
+            Err(mut reason) => {
+                if let Err(error) = close_navigation(session) {
+                    reason.push_str(&format!(". Browser cleanup was not confirmed: {error}"));
+                }
+                Err(reason)
+            }
+        };
+        worker_delivery.publish(result, &stop, ttl, (
+            NAVIGATION_STOPPED,
+            "The navigation result expired before it was collected. Inspect the application again.",
+        ), |finished| close_navigation(finished.session));
+    });
+    let worker = match worker {
+        Ok(worker) => worker,
+        Err(_) => {
+            let session = input
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .take()
+                .expect("unstarted navigation session");
+            return Err((
+                Box::new(session),
+                "Could not start the navigation worker".into(),
+            ));
+        }
+    };
     *tasks = Some(Task {
         id,
         job_id,
-        inspection_task_id: session.inspection_task_id.clone(),
+        inspection_task_id,
         pending_revision,
-        rx,
+        delivery,
+        cancelled,
+        worker: Some(worker),
         failure: None,
-    });
-    drop(tasks);
-    std::thread::spawn(move || {
-        let navigating = target.is_some();
-        let mut navigation_capture_warning = None;
-        let mut used_revisions = Vec::new();
-        let navigation = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-            || -> Result<form_preview::FormPreview, String> {
-                if navigating {
-                    verify_navigation_state(&mut session)?;
-                }
-                let fresh = session
-                    .driver
-                    .inspect_current()
-                    .map_err(|e| e.to_string())?;
-                let live = if let Some(target) = target {
-                    if !fresh.walls.is_empty() {
-                        return Err("The current page requires manual review".into());
-                    }
-                    let found = reviewed_target_present(&mut session, &target, allow_other, reviewed_label.as_deref())?;
-                    if !found {
-                        return Err("The selected link changed; inspect again".into());
-                    }
-                    let parsed = waypoint_net::parse_url(&target).map_err(|e| e.to_string())?;
-                    waypoint_net::resolve_public(&parsed).map_err(|e| e.to_string())?;
-                    capture_then_recheck(&mut session, &target, allow_other, reviewed_label.as_deref(), &mut navigation_capture_warning, |session| {
-                        match session.record.as_mut() {
-                            Some(record) => crate::attempt_record::capture_before_navigation(&mut session.driver, record, crate::now()).err().map(|error| format!("The previous section could not be fully captured before navigation: {error}")),
-                            None => Some("The previous section could not be captured because the application record is unavailable".into()),
-                        }
-                    })?;
-                    let live = session.driver.open(&target).map_err(|e| e.to_string())?;
-                    let actual = session.driver.current_url().map_err(|e| e.to_string())?;
-                    let actual =
-                        url::Url::parse(&actual).map_err(|_| "Invalid final destination")?;
-                    let target_url =
-                        url::Url::parse(&target).map_err(|_| "Invalid selected destination")?;
-                    if actual.origin() != target_url.origin() {
-                        return Err(
-                            "The application redirected to another site; review it manually".into(),
-                        );
-                    }
-                    permitted(&actual, Operation::Read)?;
-                    live
-                } else {
-                    destination_check(&fresh.origin, Operation::Read)?;
-                    fresh
-                };
-                let observed_url = session.driver.current_url().map_err(|e| e.to_string())?;
-                let initial_walls = live.walls.clone();
-                let model = crate::form_resident_model();
-                let mut preview = if let Ok(Some(model)) = model {
-                    match crate::doc_suggest::lease() {
-                        Ok(_lease) => {
-                            let llm = OllamaInference::new("http://127.0.0.1:11434", model.clone())
-                                .map_err(|e| e.to_string())?
-                                .with_resident_context();
-                            let mut llm = crate::resident_inference::ResidentInference::new(
-                                llm,
-                                model,
-                                crate::resident_model_identity,
-                            );
-                            let relevant = crate::form_task::relevant_experiences(&live.schema, &experiences);
-                            let mut informed = crate::experience_inference::ExperienceInference::new(&mut llm, &relevant);
-                            let mut preview = form_preview::suggest_for_live_form(live, &mut informed, &profile)?;
-                            used_revisions = crate::form_task::used_experience_revisions(&relevant, informed.attempted_with_hints());
-                            if informed.attempted_with_hints() {
-                                preview.manual_review.push("A model mapping request included reviewed lessons as fallible context; verify every suggestion against this form.".into());
-                                if informed.conflicting_reports_attempted() {
-                        preview.manual_review.push("Reviewed lessons report conflicting outcomes for a similar form issue; verify this form independently.".into());
-                    }
-                    let (included, omitted) = informed.note_attempts();
-                                if included + omitted > 0 {
-                                    preview.manual_review.push(format!("Across attempted mapping requests, opted-in note inclusions prepared: {included}; omitted by the context budget: {omitted}. A note can be counted more than once. This does not prove model receipt or use."));
-                                }
-                            }
-                            Ok(preview)
-                        }
-                        Err(error) => form_preview::suggest_without_model(live, &profile, &error),
-                    }
-                } else {
-                    let reason = model_unavailable_reason(model);
-                    form_preview::suggest_without_model(live, &profile, &reason)
-                }?;
-                if recheck_navigation_preview(&mut session.driver, &mut preview, &profile, &observed_url, &initial_walls)? {
-                    used_revisions.clear();
-                }
-                Ok(preview)
-            },
-        ))
-        .unwrap_or_else(|_| Err("Application navigation stopped unexpectedly".into()));
-        let mut preview = match navigation {
-            Ok(preview) => preview,
-            Err(error) => form_preview::FormPreview {
-                model_review_selectors: Default::default(),
-                schema: waypoint_applications::form_mapping::FormSchema {
-                    origin: String::new(),
-                    fields: vec![],
-                    multi_step: false,
-                    steps: 1,
-                },
-                suggestions: vec![],
-                manual_review: vec![error],
-            },
-        };
-        if form_preview::has_phone_mapping(&preview) {
-            let before = session.driver.current_url().ok();
-            let controls = session.driver.page_controls();
-            if before.is_none() || session.driver.current_url().ok() != before {
-                preview.suggestions.clear();
-                preview
-                    .manual_review
-                    .push(form_preview::CHANGED_INFORMATIONAL_PREVIEW.into());
-            } else {
-                form_preview::guard_phone_country_picker(&mut preview, controls);
-            }
-        }
-        if let Some(warning) = navigation_capture_warning {
-            preview.manual_review.push(warning);
-        }
-        remember_prior_section(&mut session);
-        review_prior_section(&mut session, &mut preview, &profile);
-        let result = crate::random_id()
-            .map_err(|reason| NavigationFailure {
-                job_id: session.job_id.clone(),
-                reason,
-                review_saved: false,
-                pending_revision,
-            })
-            .map(|new_id| {
-                if session.pending_choice_visual.is_some()
-                    && !preview.manual_review.iter().any(|reason| reason == form_preview::POST_CHOICE_VISUAL_REQUIRED)
-                {
-                    preview.manual_review.push(form_preview::POST_CHOICE_VISUAL_REQUIRED.into());
-                }
-                mark_prior_fills_for_review(&mut preview, &session.completed_selectors, &session.preview.manual_review);
-                mark_prior_capture_for_review(&mut preview, &session.preview.manual_review);
-                // A rescan can follow manual navigation too. Selectors and
-                // their verified choices belong to the old inspection even
-                // when the page happens to reuse the same selector.
-                mark_prior_choices_for_review(&mut preview, &mut session.selected_choices, &session.preview.manual_review);
-                if !session.attachments.is_empty() {
-                    preview.manual_review.push("Attachments from earlier inspections require review; a matching-layout check is only advisory. Check them in the application before submitting".into());
-                }
-                session.id = new_id;
-                session.answer_drafts.clear();
-                session.profile_digest = Sha256Digest::of(&profile.to_string());
-                session.preview = preview;
-                session.filled = false;
-                session.completed_selectors.clear();
-                session.created = std::time::Instant::now();
-                (session, used_revisions)
-            });
-        let _ = tx.send(result);
     });
     Ok(())
 }
 
-pub type NavigationOutcome = Result<(ReviewSession, i64, Vec<(String, u64)>), NavigationFailure>;
+impl Task {
+    fn record_failure(&mut self, reason: String) -> NavigationFailure {
+        let failure = NavigationFailure {
+            job_id: self.job_id.clone(),
+            reason,
+            review_saved: false,
+            pending_revision: self.pending_revision,
+        };
+        self.failure = Some(failure.clone());
+        failure
+    }
+
+    fn settled_failure(&mut self) -> Result<Option<NavigationFailure>, String> {
+        if let Some(failure) = &self.failure {
+            return Ok(Some(failure.clone()));
+        }
+        Ok(self
+            .delivery
+            .settled_failure(&mut self.worker, NAVIGATION_INTERRUPTED)?
+            .map(|reason| self.record_failure(reason)))
+    }
+}
+
+pub type NavigationOutcome = Result<CompletedNavigation, NavigationFailure>;
 
 pub fn poll(id: &str) -> Result<Option<NavigationOutcome>, String> {
     let mut tasks = TASK.lock().map_err(|_| "Navigation unavailable")?;
@@ -874,31 +946,46 @@ pub fn poll(id: &str) -> Result<Option<NavigationOutcome>, String> {
             .map(|(_, failure)| Some(Err(failure.clone())))
             .ok_or_else(|| "Navigation task not found".into());
     };
-    if let Some(failure) = &task.failure {
-        return Ok(Some(Err(failure.clone())));
+    if let Some(finished) = task.delivery.collect(&task.cancelled)? {
+        if task
+            .worker
+            .take()
+            .is_some_and(|worker| worker.join().is_err())
+        {
+            return Ok(Some(
+                Err(task.record_failure(NAVIGATION_INTERRUPTED.into())),
+            ));
+        }
+        *tasks = None;
+        return Ok(Some(Ok(*finished)));
     }
-    match task.rx.try_recv() {
-        Ok(Ok((result, experience_revisions))) => {
-            let revision = task.pending_revision;
-            *tasks = None;
-            Ok(Some(Ok((result, revision, experience_revisions))))
-        }
-        Ok(Err(failure)) => {
-            task.failure = Some(failure.clone());
-            Ok(Some(Err(failure)))
-        }
-        Err(mpsc::TryRecvError::Empty) => Ok(None),
-        Err(mpsc::TryRecvError::Disconnected) => {
-            let failure = NavigationFailure {
-                job_id: task.job_id.clone(),
-                reason: "Navigation stopped unexpectedly".into(),
-                review_saved: false,
-                pending_revision: task.pending_revision,
-            };
-            task.failure = Some(failure.clone());
-            Ok(Some(Err(failure)))
+    Ok(task.settled_failure()?.map(Err))
+}
+
+pub fn pending_failure() -> Result<Option<(String, NavigationFailure)>, String> {
+    let mut tasks = TASK.lock().map_err(|_| "Navigation unavailable")?;
+    let Some(task) = tasks.as_mut() else {
+        return Ok(None);
+    };
+    Ok(task
+        .settled_failure()?
+        .map(|failure| (task.id.clone(), failure)))
+}
+
+pub fn shutdown() -> Result<(), String> {
+    let mut tasks = TASK.lock().map_err(|_| "Navigation unavailable")?;
+    if let Some(task) = tasks.as_mut() {
+        task.delivery.request_stop(&task.cancelled);
+        if task
+            .worker
+            .take()
+            .is_some_and(|worker| worker.join().is_err())
+        {
+            task.record_failure(NAVIGATION_INTERRUPTED.into());
+            return Err(NAVIGATION_INTERRUPTED.into());
         }
     }
+    Ok(())
 }
 
 /// Release a failed task only after its manual-review flag has been saved.
@@ -923,6 +1010,10 @@ pub fn acknowledge_failure(id: &str) -> Result<(), String> {
     *tasks = None;
     Ok(())
 }
+
+#[cfg(all(windows, test))]
+#[path = "navigation_native_qualification.rs"]
+mod native_qualification;
 
 #[cfg(test)]
 mod tests {
@@ -1053,7 +1144,7 @@ mod tests {
             false,
             None,
             profile.clone(),
-            (0, vec![]),
+            (0, vec![], ModelSource::Ready(Ok(None))),
             fixture_check
         )
         .is_ok());
@@ -1061,7 +1152,7 @@ mod tests {
         let mut returned = loop {
             if let Some(result) = super::poll("preflight-task").unwrap() {
                 break match result {
-                    Ok((session, _, _)) => session,
+                    Ok(completed) => completed.session,
                     Err(failure) => panic!("navigation failed: {}", failure.reason),
                 };
             }
@@ -1092,14 +1183,14 @@ mod tests {
             false,
             None,
             profile.clone(),
-            (0, vec![]),
+            (0, vec![], ModelSource::Ready(Ok(None))),
             fixture_check
         )
         .is_ok());
         let mut returned = loop {
             if let Some(result) = super::poll("attachment-preflight").unwrap() {
                 break match result {
-                    Ok((session, _, _)) => session,
+                    Ok(completed) => completed.session,
                     Err(failure) => panic!("navigation failed: {}", failure.reason),
                 };
             }
@@ -1138,14 +1229,14 @@ mod tests {
             false,
             None,
             profile,
-            (0, vec![]),
+            (0, vec![], ModelSource::Ready(Ok(None))),
             fixture_check
         )
         .is_ok());
         let mut returned = loop {
             if let Some(result) = super::poll("cleared-attachment").unwrap() {
                 break match result {
-                    Ok((session, _, _)) => session,
+                    Ok(completed) => completed.session,
                     Err(failure) => panic!("navigation failed: {}", failure.reason),
                 };
             }
@@ -1164,15 +1255,28 @@ mod tests {
     use waypoint_applications::form_mapping::BrowserCommand;
 
     #[test]
-    fn unavailable_model_status_preserves_error_details() {
-        assert_eq!(
-            model_unavailable_reason(Ok(None)),
-            "No eligible local model is loaded"
+    fn expired_delivery_reports_unconfirmed_browser_cleanup() {
+        let delivery = Delivery::<()>::default();
+        let cancelled = AtomicBool::new(false);
+        let mut attempted = false;
+        delivery.publish(
+            Ok(()),
+            &cancelled,
+            std::time::Duration::ZERO,
+            (NAVIGATION_STOPPED, "The navigation result expired"),
+            |_| {
+                attempted = true;
+                Err("fictional cleanup acknowledgement unavailable".into())
+            },
         );
-        assert_eq!(
-            model_unavailable_reason(Err("memory guard paused inference".into())),
-            "Local model unavailable: memory guard paused inference"
-        );
+        assert!(attempted);
+        assert!(delivery.collect(&cancelled).unwrap().is_none());
+        let reason = delivery
+            .settled_failure(&mut None, NAVIGATION_INTERRUPTED)
+            .unwrap()
+            .unwrap();
+        assert!(reason.contains("expired"));
+        assert!(reason.contains("fictional cleanup acknowledgement unavailable"));
     }
 
     #[test]
@@ -1435,7 +1539,7 @@ mod tests {
             false,
             None,
             profile.clone(),
-            (0, vec![]),
+            (0, vec![], ModelSource::Ready(Ok(None))),
             local_fixture_only
         )
         .is_ok());
@@ -1443,7 +1547,7 @@ mod tests {
         let mut returned = loop {
             if let Some(outcome) = super::poll("wizard-task").unwrap() {
                 break match outcome {
-                    Ok((session, _, _)) => session,
+                    Ok(completed) => completed.session,
                     Err(failure) => panic!("navigation failed: {}", failure.reason),
                 };
             }
@@ -1507,14 +1611,14 @@ mod tests {
             false,
             None,
             profile.clone(),
-            (0, vec![]),
+            (0, vec![], ModelSource::Ready(Ok(None))),
             local_fixture_only
         )
         .is_ok());
         let mut returned = loop {
             if let Some(outcome) = super::poll("wizard-return").unwrap() {
                 break match outcome {
-                    Ok((session, _, _)) => session,
+                    Ok(completed) => completed.session,
                     Err(failure) => panic!("navigation failed: {}", failure.reason),
                 };
             }
@@ -1575,14 +1679,14 @@ mod tests {
             false,
             None,
             profile,
-            (0, vec![]),
+            (0, vec![], ModelSource::Ready(Ok(None))),
             local_fixture_only
         )
         .is_ok());
         let mut returned = loop {
             if let Some(outcome) = super::poll("wizard-changed").unwrap() {
                 break match outcome {
-                    Ok((session, _, _)) => session,
+                    Ok(completed) => completed.session,
                     Err(failure) => panic!("navigation failed: {}", failure.reason),
                 };
             }
@@ -1774,14 +1878,14 @@ mod tests {
         .unwrap();
         let job_id = waypoint_domain::JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
         let revision = begin_pending(&ws, &job_id, "fictional-navigation", 1).unwrap();
-        let (sender, rx) = mpsc::channel();
-        drop(sender);
         *TASK.lock().unwrap() = Some(Task {
             id: "fictional-navigation".into(),
             job_id: job_id.clone(),
             inspection_task_id: "fictional-inspection".into(),
             pending_revision: revision,
-            rx,
+            delivery: Arc::new(Delivery::default()),
+            cancelled: Arc::new(AtomicBool::new(false)),
+            worker: None,
             failure: None,
         });
         assert_eq!(

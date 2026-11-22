@@ -1,4 +1,5 @@
 //! Recheck the shared local-model budget before each guarded inference request.
+#[cfg(test)]
 use waypoint_inference::{CapabilityReport, Inference, InferenceError, UsageReport};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -7,12 +8,14 @@ pub struct ResidentIdentity {
     pub digest: String,
 }
 
+#[cfg(test)]
 pub struct ResidentInference<I, F> {
     inner: I,
     model: String,
     resident: F,
     bound_identity: Option<ResidentIdentity>,
 }
+#[cfg(test)]
 impl<I, F> ResidentInference<I, F>
 where
     I: Inference,
@@ -30,7 +33,6 @@ where
             bound_identity: None,
         }
     }
-    #[cfg(test)]
     pub fn with_identity(mut self, identity: ResidentIdentity) -> Result<Self, String> {
         if identity.name != self.model {
             return Err("The selected resident model changed".into());
@@ -60,6 +62,7 @@ where
         }
     }
 }
+#[cfg(test)]
 impl<I, F> Inference for ResidentInference<I, F>
 where
     I: Inference,

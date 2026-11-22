@@ -246,33 +246,46 @@ pub struct Finished {
 }
 
 #[derive(Default)]
-enum DeliveryState {
+enum DeliveryState<T> {
     #[default]
     Pending,
-    Ready(Box<Finished>, Instant),
+    Ready(Box<T>, Instant),
     Collected,
     Closing,
     Failed(String),
 }
 
-#[derive(Default)]
-struct Delivery {
-    state: Mutex<DeliveryState>,
+pub(crate) struct Delivery<T = Finished> {
+    state: Mutex<DeliveryState<T>>,
     changed: Condvar,
 }
 
-impl Delivery {
-    fn finish(&self, finished: Finished, cancelled: &AtomicBool, ttl: Duration) {
-        let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
-        if let Err(error) = &finished.result {
-            let reason = if cancelled.load(Ordering::Acquire) {
-                "Form inspection was stopped".into()
-            } else {
-                error.clone()
-            };
-            *state = DeliveryState::Failed(reason);
-            return;
+impl<T> Default for Delivery<T> {
+    fn default() -> Self {
+        Self {
+            state: Mutex::new(DeliveryState::Pending),
+            changed: Condvar::new(),
         }
+    }
+}
+
+impl<T> Delivery<T> {
+    pub(crate) fn publish(
+        &self,
+        result: Result<T, String>,
+        cancelled: &AtomicBool,
+        ttl: Duration,
+        reasons: (&str, &str),
+        close: impl FnOnce(T) -> Result<(), String>,
+    ) {
+        let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        let finished = match result {
+            Ok(finished) => finished,
+            Err(error) => {
+                *state = DeliveryState::Failed(error);
+                return;
+            }
+        };
         *state = DeliveryState::Ready(Box::new(finished), Instant::now() + ttl);
         let (mut state, _) = self
             .changed
@@ -292,20 +305,91 @@ impl Delivery {
         drop(state);
 
         let mut reason = if cancelled.load(Ordering::Acquire) {
-            "Form inspection was stopped".to_owned()
+            reasons.0.to_owned()
         } else {
-            "The inspection expired before it was collected. Inspect the application again."
-                .to_owned()
+            reasons.1.to_owned()
         };
-        if let Ok((mut driver, _)) = finished.result {
-            if let Err(error) =
-                driver.execute(&waypoint_applications::form_mapping::BrowserCommand::Close)
-            {
-                reason.push_str(&format!(" Browser cleanup was not confirmed: {error}"));
-            }
+        if let Err(error) = close(*finished) {
+            reason.push_str(&format!(" Browser cleanup was not confirmed: {error}"));
         }
         *self.state.lock().unwrap_or_else(|error| error.into_inner()) =
             DeliveryState::Failed(reason);
+    }
+
+    pub(crate) fn request_stop(&self, cancelled: &AtomicBool) {
+        let _state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        cancelled.store(true, Ordering::Release);
+        self.changed.notify_one();
+    }
+
+    pub(crate) fn collect(&self, cancelled: &AtomicBool) -> Result<Option<Box<T>>, String> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| "Review delivery unavailable")?;
+        if cancelled.load(Ordering::Acquire)
+            || !matches!(*state, DeliveryState::Ready(_, deadline) if Instant::now() < deadline)
+        {
+            return Ok(None);
+        }
+        let DeliveryState::Ready(finished, _) =
+            std::mem::replace(&mut *state, DeliveryState::Collected)
+        else {
+            unreachable!("matched the ready inspection under its delivery lock")
+        };
+        self.changed.notify_one();
+        Ok(Some(finished))
+    }
+
+    pub(crate) fn settled_failure(
+        &self,
+        worker: &mut Option<JoinHandle<()>>,
+        unexpected: &str,
+    ) -> Result<Option<String>, String> {
+        if worker.as_ref().is_some_and(|worker| !worker.is_finished()) {
+            return Ok(None);
+        }
+        let panicked = worker.take().is_some_and(|worker| worker.join().is_err());
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| "Review delivery unavailable")?;
+        if panicked || matches!(*state, DeliveryState::Pending) {
+            *state = DeliveryState::Failed(unexpected.into());
+        }
+        match &*state {
+            DeliveryState::Failed(error) => Ok(Some(error.clone())),
+            _ => Ok(None),
+        }
+    }
+}
+
+impl Delivery<Finished> {
+    fn finish(&self, finished: Finished, cancelled: &AtomicBool, ttl: Duration) {
+        let result = match &finished.result {
+            Ok(_) => Ok(finished),
+            Err(_) if cancelled.load(Ordering::Acquire) => {
+                Err("Form inspection was stopped".into())
+            }
+            Err(error) => Err(error.clone()),
+        };
+        self.publish(
+            result,
+            cancelled,
+            ttl,
+            (
+                "Form inspection was stopped",
+                "The inspection expired before it was collected. Inspect the application again.",
+            ),
+            |finished| {
+                if let Ok((mut driver, _)) = finished.result {
+                    driver
+                        .execute(&waypoint_applications::form_mapping::BrowserCommand::Close)
+                        .map_err(|error| error.to_string())?;
+                }
+                Ok(())
+            },
+        );
     }
 }
 
@@ -325,59 +409,16 @@ struct Task {
 
 impl Task {
     fn request_stop(&self) {
-        let _state = self
-            .delivery
-            .state
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        self.cancelled.store(true, Ordering::Release);
-        self.delivery.changed.notify_one();
+        self.delivery.request_stop(&self.cancelled);
     }
 
     fn collect(&self) -> Result<Option<Box<Finished>>, String> {
-        let mut state = self
-            .delivery
-            .state
-            .lock()
-            .map_err(|_| "Form inspection unavailable")?;
-        if self.cancelled.load(Ordering::Acquire)
-            || !matches!(*state, DeliveryState::Ready(_, deadline) if Instant::now() < deadline)
-        {
-            return Ok(None);
-        }
-        let DeliveryState::Ready(finished, _) =
-            std::mem::replace(&mut *state, DeliveryState::Collected)
-        else {
-            unreachable!("matched the ready inspection under its delivery lock")
-        };
-        self.delivery.changed.notify_one();
-        Ok(Some(finished))
+        self.delivery.collect(&self.cancelled)
     }
 
     fn settled_failure(&mut self) -> Result<Option<String>, String> {
-        if self
-            .worker
-            .as_ref()
-            .is_some_and(|worker| !worker.is_finished())
-        {
-            return Ok(None);
-        }
-        let panicked = self
-            .worker
-            .take()
-            .is_some_and(|worker| worker.join().is_err());
-        let mut state = self
-            .delivery
-            .state
-            .lock()
-            .map_err(|_| "Form inspection unavailable")?;
-        if panicked || matches!(*state, DeliveryState::Pending) {
-            *state = DeliveryState::Failed("Form inspection stopped unexpectedly".into());
-        }
-        match &*state {
-            DeliveryState::Failed(error) => Ok(Some(error.clone())),
-            _ => Ok(None),
-        }
+        self.delivery
+            .settled_failure(&mut self.worker, "Form inspection stopped unexpectedly")
     }
 
     fn failure(&self, error: String) -> Finished {
@@ -775,7 +816,7 @@ pub fn start_selected(
     )
 }
 
-enum ModelSource {
+pub(crate) enum ModelSource {
     Native(Option<Choice>),
     #[cfg(test)]
     Ready(Result<Option<String>, String>),
@@ -788,7 +829,7 @@ struct SelectedModel {
     context: u64,
 }
 
-fn check_cancel(cancelled: &AtomicBool) -> Result<(), String> {
+pub(crate) fn check_cancel(cancelled: &AtomicBool) -> Result<(), String> {
     if cancelled.load(Ordering::Acquire) {
         Err("Form inspection was stopped".into())
     } else {
@@ -865,10 +906,10 @@ fn resolve_legacy_fixture(
     }
 }
 
-struct PreparedMapping {
-    preview: form_preview::FormPreview,
-    lesson_revisions: Vec<(String, u64)>,
-    inference: Option<serde_json::Value>,
+pub(crate) struct PreparedMapping {
+    pub(crate) preview: form_preview::FormPreview,
+    pub(crate) lesson_revisions: Vec<(String, u64)>,
+    pub(crate) inference: Option<serde_json::Value>,
 }
 
 #[cfg(any(windows, test))]
@@ -898,7 +939,7 @@ fn suggest_with_lessons(
     })
 }
 
-fn prepare_mapping(
+pub(crate) fn prepare_mapping(
     source: ModelSource,
     live: LiveForm,
     profile: &serde_json::Value,
@@ -4024,13 +4065,15 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
             false,
             None,
             profile,
-            (0, vec![]),
+            (0, vec![], ModelSource::Ready(crate::resident_model())),
         )
         .unwrap_or_else(|(_, error)| panic!("rescan start: {error}"));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        let (session, _, _) = loop {
+        let session = loop {
             if let Some(result) = crate::form_links::poll("live-visible-rescan").unwrap() {
-                break result.unwrap_or_else(|error| panic!("rescan: {}", error.reason));
+                break result
+                    .unwrap_or_else(|error| panic!("rescan: {}", error.reason))
+                    .session;
             }
             assert!(std::time::Instant::now() < deadline, "rescan timed out");
             std::thread::sleep(std::time::Duration::from_millis(100));
