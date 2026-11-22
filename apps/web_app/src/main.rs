@@ -135,6 +135,7 @@ mod tray;
 mod visual_review;
 mod web_search;
 mod web_search_batch;
+mod workspace_start;
 #[cfg(test)]
 use std::io::Read;
 use std::io::Write;
@@ -2780,12 +2781,26 @@ fn public_asset(path: &str) -> Option<(&'static str, &'static str)> {
             "text/javascript; charset=utf-8",
             include_str!("../web/layout.js"),
         )),
+        "/workspace-opening.js" => Some((
+            "text/javascript; charset=utf-8",
+            include_str!("../web/workspace-opening.js"),
+        )),
         "/workspace-theme.css" => Some((
             "text/css; charset=utf-8",
             include_str!("../web/workspace-theme.css"),
         )),
         _ => None,
     }
+}
+
+fn reply_to_asset(stream: &mut impl Write, method: &str, path: &str) -> bool {
+    if method == "GET" {
+        if let Some((content_type, body)) = public_asset(path) {
+            reply(stream, "200 OK", content_type, body);
+            return true;
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -2832,11 +2847,10 @@ fn serve_request(
         body: body_bytes,
     } = request;
     let length = body_bytes.len();
-    if method == "GET" {
-        if let Some((content_type, body)) = public_asset(&path) {
-            reply(stream, "200 OK", content_type, body);
-            return Ok(());
-        }
+    if reply_to_asset(stream, &method, &path)
+        || workspace_start::reply_if_ready(stream, &method, &path)
+    {
+        return Ok(());
     }
     if method == "GET" && path == "/api/state" {
         let facts = ws.facts().map_err(|e| e.to_string())?;
@@ -9703,13 +9717,17 @@ fn present_startup_error(
     }
 }
 
-fn startup_error_message(error: &str) -> String {
+fn startup_error_detail(error: &str) -> String {
     let detail: String = error
         .chars()
         .take(1000)
         .map(|ch| if ch.is_control() { ' ' } else { ch })
         .collect();
-    let detail = detail.trim();
+    detail.trim().to_owned()
+}
+
+fn startup_error_message(error: &str) -> String {
+    let detail = startup_error_detail(error);
     if detail.is_empty() {
         "Smart Jobseeker could not start. Check the workspace and try again.".into()
     } else {
@@ -9744,28 +9762,31 @@ fn show_startup_error(message: &str) {
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let workspace_override = storage_settings::process_override()?;
-    let data = storage_settings::load_with_override(
-        &storage_settings::control_dir()?,
-        &storage_settings::default_workspace()?,
-        workspace_override.as_deref(),
-    )?;
-    #[cfg(all(feature = "sqlcipher", windows))]
-    let ws = Workspace::open_encrypted(&data)?;
-    #[cfg(not(all(feature = "sqlcipher", windows)))]
-    let ws = Workspace::open(&data)?;
-    job_capture::recover_on_open(&ws)?;
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let port = listener.local_addr()?.port();
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(|e| format!("token generation failed: {e}"))?;
     let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
     let url = format!("http://127.0.0.1:{port}/#{token}");
-    println!("Smart Jobseeker: {url}");
-    listener.set_nonblocking(true)?;
+    let access = http_server::Access::new(port, token, |path| public_asset(path).is_some());
+    let server = http_server::Server::new(listener, access)?;
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let worker_stop = stop.clone();
-    let worker = std::thread::spawn(move || serve_loop(ws, listener, token, port, worker_stop));
+    let server_url = url.clone();
+    let worker = std::thread::Builder::new()
+        .name("workspace-server".into())
+        .spawn(move || {
+            println!("Smart Jobseeker opening: {server_url}");
+            if let Some((opened, server)) = workspace_start::wait(server, &worker_stop) {
+                println!("Smart Jobseeker: {server_url}");
+                serve_open_workspace(
+                    opened,
+                    server,
+                    worker_stop,
+                    std::net::SocketAddr::from(([127, 0, 0, 1], 11434)),
+                );
+            }
+        })?;
     if std::env::var_os("WAYPOINT_NO_BROWSER").is_none() {
         let _ = webbrowser::open(&url);
     }
@@ -9803,6 +9824,7 @@ fn duplicate_index_delay(compared: bool, more_pending: bool) -> Duration {
     }
 }
 
+#[cfg(test)]
 fn serve_loop(
     ws: Workspace,
     listener: TcpListener,
@@ -9820,8 +9842,9 @@ fn serve_loop(
     );
 }
 
+#[cfg(test)]
 fn serve_loop_with_runtime(
-    mut ws: Workspace,
+    ws: Workspace,
     listener: TcpListener,
     token: String,
     port: u16,
@@ -9829,13 +9852,19 @@ fn serve_loop_with_runtime(
     runtime: std::net::SocketAddr,
 ) {
     let access = http_server::Access::new(port, token, |path| public_asset(path).is_some());
-    let mut transport = match http_server::Server::new(listener, access) {
-        Ok(server) => server,
-        Err(error) => {
-            eprintln!("Local server unavailable: {error}");
-            return;
-        }
-    };
+    let server = http_server::Server::new(listener, access).expect("test transport must bind");
+    serve_open_workspace(workspace_start::prepare_indexer(ws), server, stop, runtime);
+}
+
+fn serve_open_workspace(
+    workspace_start::Opened {
+        workspace: mut ws,
+        indexer,
+    }: workspace_start::Opened,
+    mut transport: http_server::Server,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    runtime: std::net::SocketAddr,
+) {
     let mut inventory_reads = match inventory_read::Pending::new(runtime) {
         Ok(reads) => reads,
         Err(error) => {
@@ -9846,39 +9875,33 @@ fn serve_loop_with_runtime(
     };
     #[cfg(windows)]
     let mut report_reads = job_capture::report_read::Pending::default();
-    let mut index_worker = match ws.duplicate_indexer() {
-        Ok(indexer) => {
-            let index_stop = stop.clone();
-            Some(std::thread::spawn(move || {
-                let mut cursor = String::new();
-                let mut next = Instant::now();
-                while !index_stop.load(std::sync::atomic::Ordering::Acquire) {
-                    if Instant::now() >= next {
-                        let delay = match indexer.index_next_step(&cursor) {
-                            Ok(step) => {
-                                cursor = step.cursor.unwrap_or_default();
-                                duplicate_index_delay(step.compared, step.more_pending)
-                            }
-                            Err(waypoint_workspace::WorkspaceError::DuplicateIndexBusy) => {
-                                Duration::from_secs(2)
-                            }
-                            Err(error) => {
-                                eprintln!("Duplicate indexing paused: {error}");
-                                cursor.clear();
-                                Duration::from_secs(30)
-                            }
-                        };
-                        next = Instant::now() + delay;
-                    }
-                    std::thread::sleep(Duration::from_millis(200));
+    let mut index_worker = indexer.map(|indexer| {
+        let index_stop = stop.clone();
+        std::thread::spawn(move || {
+            let mut cursor = String::new();
+            let mut next = Instant::now();
+            while !index_stop.load(std::sync::atomic::Ordering::Acquire) {
+                if Instant::now() >= next {
+                    let delay = match indexer.index_next_step(&cursor) {
+                        Ok(step) => {
+                            cursor = step.cursor.unwrap_or_default();
+                            duplicate_index_delay(step.compared, step.more_pending)
+                        }
+                        Err(waypoint_workspace::WorkspaceError::DuplicateIndexBusy) => {
+                            Duration::from_secs(2)
+                        }
+                        Err(error) => {
+                            eprintln!("Duplicate indexing paused: {error}");
+                            cursor.clear();
+                            Duration::from_secs(30)
+                        }
+                    };
+                    next = Instant::now() + delay;
                 }
-            }))
-        }
-        Err(error) => {
-            eprintln!("Background duplicate indexing unavailable: {error}; using idle indexing");
-            None
-        }
-    };
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        })
+    });
     let mut session: Option<ReviewSession> = None;
     let mut duplicate_cursor = String::new();
     let mut next_duplicate_index = Instant::now();
