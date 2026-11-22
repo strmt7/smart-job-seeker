@@ -12,9 +12,9 @@ job-fit assessment, duplicate review, listing extraction and contact advice,
 application page assessment and link ranking, initial and post-navigation form
 mapping, targeted control review, choice advice, whole-form visual review,
 saved-history field advice, answer and document drafting, template tailoring
-and PDF review.
-Some features, including saved-form rehearsals, still use Ollama while the
-runtime migration is in progress.
+and PDF review. Saved-form rehearsals share one owned llama.cpp session for
+planning, screenshot inspection and final review. The Ollama implementation
+and fixtures are retained for paired verification.
 The [application workflow checkpoint](docs/g1/UNMARKED_ARCHIVED_DROPDOWN_2026-11-20.md)
 records review outcomes and the scope of current verification.
 

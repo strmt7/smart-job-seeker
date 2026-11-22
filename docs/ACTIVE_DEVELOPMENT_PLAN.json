@@ -47,11 +47,13 @@
         "apps/web_app/src/source_report_read.rs",
         "apps/web_app/src/source_answer.rs",
         "apps/web_app/src/private_inference.rs",
+        "apps/web_app/src/llama_cpp_runtime.rs",
         "apps/web_app/src/recorded_preview.rs",
         "apps/web_app/src/attempt_record.rs",
         "crates/waypoint_store/src/source_runs.rs",
         "crates/waypoint_workspace/src/source_runs.rs",
         "crates/waypoint_inference/src/ollama.rs",
+        "crates/waypoint_inference/src/llama_cpp.rs",
         "apps/web_app/web/app.js",
         "apps/web_app/src/form_task.rs"
       ],
@@ -103,7 +105,8 @@
         "docs/g1/LLAMA_CPP_WHOLE_FORM_READBACK_2026-11-22.md",
         "docs/g1/LLAMA_CPP_HISTORY_ADVICE_2026-11-22.md",
         "docs/g1/LLAMA_CPP_LISTING_EXTRACTION_2026-11-22.md",
-        "docs/g1/LLAMA_CPP_NAVIGATION_MAPPING_2026-11-22.md"
+        "docs/g1/LLAMA_CPP_NAVIGATION_MAPPING_2026-11-22.md",
+        "docs/g1/LLAMA_CPP_SAVED_REHEARSAL_2026-11-22.md"
       ],
       "next_action": "Qualify initial database opening and control responsiveness under sustained mixed workspace load. Include selected evidence checks, history and screenshot readers, and active Stop responses. Review the remaining native launchers and verify bounded teardown.",
       "execution_batch": "A",

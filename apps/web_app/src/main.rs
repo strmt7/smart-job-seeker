@@ -107,6 +107,7 @@ mod recorded_summary;
 mod recorded_target_image;
 mod rehearsal_candidate;
 mod rehearsal_facts;
+#[cfg(test)]
 mod resident_inference;
 mod review_inference;
 mod runtime_setup;
@@ -2362,10 +2363,12 @@ fn check_inference_memory() -> Result<(), String> {
 /// Only use one already-resident model within the reported GPU and CPU budgets.
 /// This check is a snapshot,
 /// not a reservation; Ollama can change its state after it is read.
+#[cfg(test)]
 fn resident_model_identity() -> Result<Option<resident_inference::ResidentIdentity>, String> {
     resident_model_identity_at(std::net::SocketAddr::from(([127, 0, 0, 1], 11434)))
 }
 
+#[cfg(test)]
 fn resident_model_identity_at(
     addr: std::net::SocketAddr,
 ) -> Result<Option<resident_inference::ResidentIdentity>, String> {

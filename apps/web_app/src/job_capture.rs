@@ -1821,6 +1821,7 @@ fn worker(request: Request) -> Result<Value, String> {
             config,
             &screenshots,
             request.model_choice.as_ref(),
+            &request.task_id,
         )?;
         phase(&request, "saved")?;
         return Ok(json!({"task_id":request.task_id,"preview":preview}));

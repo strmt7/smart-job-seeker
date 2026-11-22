@@ -1,4 +1,4 @@
-"""Run the production private-model rehearsal against a hash-bound fictional copy.
+"""Run the retained Ollama rehearsal baseline against a hash-bound fictional copy.
 
 No shared model is loaded, unloaded or replaced. Native worker/job ownership
 contains the real local model, browser and test process; no live form is used.
@@ -231,7 +231,7 @@ def main():
     payload.update(url=url, selection={'choice': choice, 'cache_root': str(cache)})
     input_path = folder / 'fixture.private.json'
     input_path.write_text(json.dumps(payload), encoding='utf-8')
-    report = {'complete': False, 'started_at': datetime.now(timezone.utc).isoformat(), 'scope': 'Fictional saved archive with production automatic private-model admission',
+    report = {'complete': False, 'started_at': datetime.now(timezone.utc).isoformat(), 'scope': 'Fictional saved archive with retained Ollama private-model admission',
         'model': args.model, 'digest': args.digest, 'source_scope': 'working-tree-build-inputs-v1',
         'sources': source_snapshot(REPO), 'fixture_sha256': digest(input_path),
         'source_fixture_sha256': hashlib.sha256(fixture_bytes).hexdigest(), 'shared_before': shared_before,

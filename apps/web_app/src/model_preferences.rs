@@ -123,7 +123,7 @@ impl Choice {
         Ok(())
     }
 
-    #[cfg(any(windows, test))]
+    #[cfg(test)]
     pub(crate) fn matches(&self, identity: &crate::resident_inference::ResidentIdentity) -> bool {
         self.name == identity.name && self.digest.eq_ignore_ascii_case(&identity.digest)
     }

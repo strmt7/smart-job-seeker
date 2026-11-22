@@ -6,6 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
+mod advice_reuse;
+pub use advice_reuse::AdviceReuse;
 pub mod generation_profile;
 pub mod llama_cpp;
 /// Production inference adapter: Ollama over loopback-only HTTP, std-only.

@@ -48,9 +48,11 @@ requires its own allocation and workflow evidence.
    post-navigation form mapping, targeted control review, choice advice,
    whole-form visual readback, saved-history field advice, answer drafting, CV
    and cover-letter drafting, PDF transcription and visual review, and template
-   recommendations. Migrate saved-form rehearsals. Reuse one bounded native session for
-   the active rehearsal and preserve its image, action and final-state checks.
-   Preserve the earlier source and behavior for paired qualification.
+   recommendations. Saved-form rehearsals reuse one bounded native session for
+   text planning and screenshot checks. Its attempt owns the model's temporary
+   files, and the saved-form recovery path verifies its process identity before
+   cleaning up after interruption. Preserve the earlier source and behavior
+   for paired qualification.
    [Qualification and search evidence](../g1/LLAMA_CPP_QUALIFICATIONS_AND_SEARCH_2026-11-22.md) · [Job-fit evidence](../g1/LLAMA_CPP_JOB_FIT_2026-11-22.md) · [Job review evidence](../g1/LLAMA_CPP_JOB_REVIEW_2026-11-22.md) · [Document evidence](../g1/LLAMA_CPP_DOCUMENTS_2026-11-22.md)
    [Form mapping evidence](../g1/LLAMA_CPP_FORM_INSPECTION_2026-11-22.md)
    · [Page assessment evidence](../g1/LLAMA_CPP_APPLICATION_PAGE_ADVICE_2026-11-22.md)
@@ -59,6 +61,7 @@ requires its own allocation and workflow evidence.
    · [Saved-history advice evidence](../g1/LLAMA_CPP_HISTORY_ADVICE_2026-11-22.md)
    · [Listing extraction evidence](../g1/LLAMA_CPP_LISTING_EXTRACTION_2026-11-22.md)
    · [Post-navigation mapping evidence](../g1/LLAMA_CPP_NAVIGATION_MAPPING_2026-11-22.md)
+   · [Saved-form rehearsal evidence](../g1/LLAMA_CPP_SAVED_REHEARSAL_2026-11-22.md)
 4. Admit each profile using native context, rendering, typed reasoning,
    structured output, vision and tool checks. Test cold starts, long inputs,
    interrupted requests and restart behavior. Separate disk admission from

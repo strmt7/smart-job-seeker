@@ -173,30 +173,79 @@ pub(crate) fn render(
     config: waypoint_browser::rehearsal::RehearsalConfig,
     screenshots: &Path,
     selection: Option<&crate::private_inference::Selection>,
+    task: &str,
 ) -> Result<Value, String> {
-    render_at(
-        source,
-        url,
-        python,
-        config,
-        screenshots,
-        std::net::SocketAddr::from(([127, 0, 0, 1], 11434)),
-        selection,
-    )
+    use crate::llama_cpp_runtime::{run_rehearsal, RunFailure};
+
+    let archive = prepare_archive(source, url, config, screenshots)?;
+    let Some(selection) = selection.filter(|_| source.rehearse) else {
+        return render_archive(
+            source,
+            python,
+            screenshots,
+            archive,
+            RehearsalVision::manual,
+        );
+    };
+    let attempt = screenshots
+        .parent()
+        .ok_or("Model record folder is unavailable")?;
+    let namespace = crate::private_inference::checked_namespace(attempt, task)?;
+    let mut archive = Some(archive);
+    let runtime = run_rehearsal(selection.choice.clone(), &namespace, |native| {
+        let prepared = archive.take().ok_or("Saved replay is unavailable")?;
+        // Keep admission and browser outcomes separate. Once the actor starts,
+        // its result is final, even if it fails after retaining partial evidence.
+        Ok(render_archive(
+            source,
+            python,
+            screenshots,
+            prepared,
+            |deadline| RehearsalVision::native(native, deadline),
+        ))
+    });
+    match runtime {
+        Ok((result, mut receipt)) => {
+            let mut result = result?;
+            result["rehearsal"]["vision_model"] = json!({"engine":"llama.cpp","name":receipt["model"],
+                "digest":receipt["weights_sha256"],"profile_sha256":receipt["profile_sha256"]});
+            receipt["mode"] = json!("private");
+            receipt["session_closed"] = json!(true);
+            result["model_admission"] = receipt;
+            Ok(result)
+        }
+        Err(RunFailure::Unavailable(reason)) => {
+            let prepared = archive.ok_or_else(|| reason.clone())?;
+            let mut result = render_archive(
+                source,
+                python,
+                screenshots,
+                prepared,
+                RehearsalVision::manual,
+            )?;
+            result["model_admission"] =
+                json!({"mode":"unavailable","reason":bounded_text(&reason)});
+            Ok(result)
+        }
+        Err(RunFailure::Cleanup(reason)) => Err(reason),
+    }
 }
 
 #[cfg(windows)]
-fn render_at(
+struct PreparedArchive {
+    config: waypoint_browser::rehearsal::RehearsalConfig,
+    candidate: Option<(crate::rehearsal_candidate::Snapshot, String)>,
+    entry: String,
+    manifest_sha256: String,
+}
+
+#[cfg(windows)]
+fn prepare_archive(
     source: &Source,
     url: &str,
-    python: &Path,
     mut config: waypoint_browser::rehearsal::RehearsalConfig,
     screenshots: &Path,
-    vision_addr: std::net::SocketAddr,
-    selection: Option<&crate::private_inference::Selection>,
-) -> Result<Value, String> {
-    use waypoint_applications::{driver::BrowserDriver, form_mapping::BrowserCommand};
-    use waypoint_browser::CdpDriver;
+) -> Result<PreparedArchive, String> {
     source.validate(url)?;
     let capture = source.directory.join("source-page");
     let archive = capture.join("archive");
@@ -253,6 +302,25 @@ fn render_at(
     } else {
         None
     };
+    Ok(PreparedArchive {
+        config,
+        candidate,
+        entry: entry.to_owned(),
+        manifest_sha256,
+    })
+}
+
+#[cfg(all(windows, test))]
+fn render_at(
+    source: &Source,
+    url: &str,
+    python: &Path,
+    config: waypoint_browser::rehearsal::RehearsalConfig,
+    screenshots: &Path,
+    vision_addr: std::net::SocketAddr,
+    selection: Option<&crate::private_inference::Selection>,
+) -> Result<Value, String> {
+    let prepared = prepare_archive(source, url, config, screenshots)?;
     let model_session = if source.rehearse {
         selection
             .map(|selected| crate::private_inference::Session::admit(selected, python, screenshots))
@@ -274,6 +342,50 @@ fn render_at(
     let runtime = model_session
         .as_ref()
         .and_then(|session| session.runtime.clone());
+    let mut result = render_archive(source, python, screenshots, prepared, |deadline| {
+        RehearsalVision::new(
+            vision_addr,
+            selection.and_then(|value| value.choice.as_ref()),
+            runtime,
+            model_refusal.is_none(),
+            deadline,
+        )
+    });
+    if let (Ok(result), Some(reason)) = (&mut result, model_refusal) {
+        result["model_admission"] = json!({"mode":"unavailable","reason":reason});
+    }
+    if let Some(session) = model_session.as_mut() {
+        if let Err(cleanup) = session.stop() {
+            return Err(match result {
+                Ok(_) => cleanup,
+                Err(error) => format!("{error}; cleanup: {cleanup}"),
+            });
+        }
+        if let Ok(result) = &mut result {
+            result["model_admission"] = session.metadata.clone();
+            result["model_admission"]["session_closed"] = json!(true);
+        }
+    }
+    result
+}
+
+#[cfg(windows)]
+fn render_archive<'a>(
+    source: &Source,
+    python: &Path,
+    screenshots: &Path,
+    prepared: PreparedArchive,
+    create_vision: impl FnOnce(std::time::Instant) -> RehearsalVision<'a>,
+) -> Result<Value, String> {
+    use waypoint_applications::{driver::BrowserDriver, form_mapping::BrowserCommand};
+    use waypoint_browser::CdpDriver;
+
+    let PreparedArchive {
+        config,
+        candidate,
+        entry,
+        manifest_sha256,
+    } = prepared;
     let session_duration = std::time::Duration::from_secs(config.seconds);
     let deadline = std::time::Instant::now()
         .checked_add(session_duration)
@@ -281,14 +393,11 @@ fn render_at(
     let (mut driver, ready) =
         CdpDriver::launch_rehearsal(python, config).map_err(|error| error.to_string())?;
     let mut rehearsal = source.rehearse.then(|| {
-        Rehearsal::new(
-            vision_addr,
-            selection.and_then(|value| value.choice.as_ref()),
-            runtime,
-            model_refusal.is_none(),
+        Rehearsal::with_vision(
+            create_vision(deadline),
             source.public_research,
             candidate,
-            (deadline, session_duration),
+            session_duration,
         )
     });
     let mut evidence = ScreenshotArchive::new(screenshots);
@@ -302,7 +411,7 @@ fn render_at(
         {
             return Err("Saved page entry changed during setup".into());
         }
-        let parent = driver.open(entry).map_err(|error| error.to_string())?;
+        let parent = driver.open(&entry).map_err(|error| error.to_string())?;
         let mut views = Vec::new();
         record_scope(
             &mut driver,
@@ -375,35 +484,13 @@ fn render_at(
         .execute(&BrowserCommand::Close)
         .map_err(|error| error.to_string());
     let mut result = result;
-    if let (Ok(result), Some(reason)) = (&mut result, model_refusal) {
-        result["model_admission"] = json!({"mode":"unavailable","reason":reason});
-    }
     if let Some(rehearsal) = rehearsal {
         let record = rehearsal.finish(evidence.bytes);
         if let Ok(result) = &mut result {
             result["rehearsal"] = record;
         }
     }
-    let mut cleanup = Vec::new();
-    if let Err(error) = close {
-        cleanup.push(error);
-    }
-    if let Some(session) = model_session.as_mut() {
-        let stopped = session.stop();
-        if let Ok(result) = &mut result {
-            result["model_admission"] = session.metadata.clone();
-        }
-        match stopped {
-            Err(error) => cleanup.push(error),
-            Ok(()) => {
-                if let Ok(result) = &mut result {
-                    result["model_admission"]["session_closed"] = json!(true);
-                }
-            }
-        }
-    }
-    if !cleanup.is_empty() {
-        let cleanup = cleanup.join("; ");
+    if let Err(cleanup) = close {
         return Err(match result {
             Ok(_) => cleanup,
             Err(error) => format!("{error}; cleanup: {cleanup}"),
@@ -433,7 +520,7 @@ fn record_scope(
     label: &str,
     mut form: waypoint_applications::driver::LiveForm,
     embedded: bool,
-    mut rehearsal: Option<&mut Rehearsal>,
+    mut rehearsal: Option<&mut Rehearsal<'_>>,
 ) -> Result<(), String> {
     use waypoint_browser::{
         RecordedDocumentTransition, RecordedSectionOutcome, RecordedViewDocument,
@@ -746,10 +833,9 @@ fn stage_sample_attachments(
 }
 
 #[cfg(windows)]
-struct RehearsalVision {
-    addr: std::net::SocketAddr,
+struct RehearsalVision<'a> {
     memory: crate::InferenceMemoryPolicy,
-    model: Option<crate::visual_review::VisionIdentityGuard>,
+    model: Option<crate::visual_review::RecordedModel<'a>>,
     identity: Value,
     targets: Vec<Value>,
     deadline: std::time::Instant,
@@ -767,8 +853,8 @@ fn rehearsal_inference_timing(started: std::time::Instant, deadline: std::time::
 }
 
 #[cfg(windows)]
-struct RehearsalSectionReview<'a, 'b> {
-    vision: &'a mut RehearsalVision,
+struct RehearsalSectionReview<'a, 'b, 'runtime> {
+    vision: &'a mut RehearsalVision<'runtime>,
     evidence: &'a mut ScreenshotArchive<'b>,
     plans: &'a mut Vec<Value>,
     view: usize,
@@ -776,7 +862,7 @@ struct RehearsalSectionReview<'a, 'b> {
 }
 
 #[cfg(windows)]
-impl waypoint_browser::RecordedSectionReviewer for RehearsalSectionReview<'_, '_> {
+impl waypoint_browser::RecordedSectionReviewer for RehearsalSectionReview<'_, '_, '_> {
     fn choose(
         &mut self,
         form: &waypoint_applications::driver::LiveForm,
@@ -798,7 +884,6 @@ impl waypoint_browser::RecordedSectionReviewer for RehearsalSectionReview<'_, '_
                 .ok_or("The local model needs review")?;
             crate::visual_review::propose_recorded_section(
                 model,
-                self.vision.addr,
                 form,
                 options,
                 self.item_list_image,
@@ -833,14 +918,14 @@ impl waypoint_browser::RecordedSectionReviewer for RehearsalSectionReview<'_, '_
 }
 
 #[cfg(windows)]
-impl RehearsalVision {
+impl<'a> RehearsalVision<'a> {
     fn read_summary(
         &mut self,
         input: crate::recorded_summary::SummaryVisual<'_>,
     ) -> Result<Value, String> {
         self.memory.check()?;
         let model = self.model.as_mut().ok_or("The local model needs review")?;
-        crate::visual_review::inspect_recorded_summary_image(model, self.addr, input)
+        crate::visual_review::inspect_recorded_summary_image(model, input)
     }
 
     fn research_issue(
@@ -851,7 +936,7 @@ impl RehearsalVision {
     ) -> Result<Value, String> {
         self.memory.check()?;
         let model = self.model.as_mut().ok_or("The local model needs review")?;
-        crate::visual_review::research_recorded_issue(model, self.addr, directory, profile, context)
+        crate::visual_review::research_recorded_issue(model, directory, profile, context)
     }
     fn plan_history(
         &mut self,
@@ -863,7 +948,6 @@ impl RehearsalVision {
         let model = self.model.as_mut().ok_or("The local model needs review")?;
         crate::visual_review::propose_recorded_history(
             model,
-            self.addr,
             fields,
             records,
             previous,
@@ -879,7 +963,7 @@ impl RehearsalVision {
         self.memory.check()?;
         let model = self.model.as_mut().ok_or("The local model needs review")?;
         Ok(crate::visual_review::propose_recorded_facts(
-            model, self.addr, form, profile, scope,
+            model, form, profile, scope,
         ))
     }
 
@@ -890,7 +974,7 @@ impl RehearsalVision {
     ) -> Result<Value, String> {
         self.memory.check()?;
         let model = self.model.as_mut().ok_or("The local model needs review")?;
-        crate::visual_review::propose_recorded_qualifications(model, self.addr, fields, facts)
+        crate::visual_review::propose_recorded_qualifications(model, fields, facts)
     }
 
     fn plan_attachments(
@@ -900,9 +984,40 @@ impl RehearsalVision {
     ) -> Result<crate::attachment_mapping::Plan, String> {
         self.memory.check()?;
         let model = self.model.as_mut().ok_or("The local model needs review")?;
-        crate::visual_review::propose_recorded_attachments(model, self.addr, schema, documents)
+        crate::visual_review::propose_recorded_attachments(model, schema, documents)
     }
 
+    fn manual(deadline: std::time::Instant) -> Self {
+        Self {
+            memory: crate::InferenceMemoryPolicy::Shared,
+            model: None,
+            identity: Value::Null,
+            targets: Vec::new(),
+            deadline,
+        }
+    }
+
+    fn native(
+        client: &'a mut waypoint_inference::llama_cpp::LlamaCppInference,
+        deadline: std::time::Instant,
+    ) -> Self {
+        let memory = crate::InferenceMemoryPolicy::Owned;
+        let guard: crate::visual_review::RequestGuard = std::sync::Arc::new(move || {
+            if std::time::Instant::now() >= deadline {
+                return Err("The rehearsal time budget was reached".into());
+            }
+            memory.check()
+        });
+        Self {
+            memory,
+            model: Some(crate::visual_review::RecordedModel::native(client, guard)),
+            identity: json!({"engine":"llama.cpp"}),
+            targets: Vec::new(),
+            deadline,
+        }
+    }
+
+    #[cfg(test)]
     fn new(
         addr: std::net::SocketAddr,
         choice: Option<&crate::model_preferences::Choice>,
@@ -937,11 +1052,9 @@ impl RehearsalVision {
                 .map_or_else(|| memory.check(), |runtime| (runtime.guard)())
         });
         Self {
-            addr,
             memory,
             model: identity.map(|identity| {
-                crate::visual_review::VisionIdentityGuard::from_identity(identity)
-                    .with_rehearsal_runtime(request_guard, runner)
+                crate::visual_review::RecordedModel::legacy(addr, identity, request_guard, runner)
             }),
             identity: metadata.unwrap_or(Value::Null),
             targets: Vec::new(),
@@ -1004,17 +1117,12 @@ impl RehearsalVision {
             },
             self.memory.check(),
         ) {
-            crate::visual_review::review_recorded_target(
-                model,
-                self.addr,
-                target,
-                |image, label| {
-                    let (image, digest) = evidence.save(image)?;
-                    record["focused_image"] =
-                        json!({"image":image,"sha256":digest,"label_bounds":label});
-                    Ok(())
-                },
-            )
+            crate::visual_review::review_recorded_target(model, target, |image, label| {
+                let (image, digest) = evidence.save(image)?;
+                record["focused_image"] =
+                    json!({"image":image,"sha256":digest,"label_bounds":label});
+                Ok(())
+            })
         } else {
             (RecordedVisionOutcome::Stopped, None)
         };
@@ -1047,8 +1155,7 @@ impl RehearsalVision {
             .model
             .as_mut()
             .ok_or("Local vision model unavailable")?;
-        let (outcome, transcription) =
-            crate::visual_review::review_recorded_field(model, self.addr, capture)?;
+        let (outcome, transcription) = crate::visual_review::review_recorded_field(model, capture)?;
         Ok((recorded_vision_status(outcome), transcription))
     }
 
@@ -1335,8 +1442,8 @@ fn archive_candidate_answers(
 }
 
 #[cfg(windows)]
-struct Rehearsal {
-    vision: RehearsalVision,
+struct Rehearsal<'a> {
+    vision: RehearsalVision<'a>,
     fields: Vec<Value>,
     captures: Vec<(usize, waypoint_browser::RecordedFieldCapture, bool)>,
     halted: bool,
@@ -1367,7 +1474,8 @@ struct Rehearsal {
 }
 
 #[cfg(windows)]
-impl Rehearsal {
+impl<'a> Rehearsal<'a> {
+    #[cfg(test)]
     fn new(
         addr: std::net::SocketAddr,
         choice: Option<&crate::model_preferences::Choice>,
@@ -1379,6 +1487,15 @@ impl Rehearsal {
     ) -> Self {
         let (deadline, session_duration) = session;
         let vision = RehearsalVision::new(addr, choice, runtime, allow_inference, deadline);
+        Self::with_vision(vision, public_research, candidate, session_duration)
+    }
+
+    fn with_vision(
+        vision: RehearsalVision<'a>,
+        public_research: bool,
+        candidate: Option<(crate::rehearsal_candidate::Snapshot, String)>,
+        session_duration: std::time::Duration,
+    ) -> Self {
         let candidate_metadata = candidate.as_ref().map(|(snapshot,binding)|snapshot.metadata(binding)).unwrap_or_else(||json!({"scope":"bundled_fictional_contact_profile","profile_sha256":waypoint_domain::sha256_hex(include_bytes!("../data/rehearsal-profile.json")),"documents":"bundled_fictional_pdfs"}));
         let candidate_selected = candidate.is_some();
         let candidate_documents = candidate
@@ -2184,11 +2301,7 @@ impl Rehearsal {
                 .model
                 .as_mut()
                 .ok_or("The local model needs review")?;
-            let plan = crate::visual_review::propose_recorded_dialog(
-                model,
-                self.vision.addr,
-                &description,
-            )?;
+            let plan = crate::visual_review::propose_recorded_dialog(model, &description)?;
             record["proposal"] = json!(plan);
             let Some(choice) = plan.control else {
                 return Ok(None);
@@ -2221,11 +2334,8 @@ impl Rehearsal {
                         .model
                         .as_mut()
                         .ok_or("The local model needs review")?;
-                    let observed = crate::visual_review::inspect_recorded_dialog_image(
-                        model,
-                        self.vision.addr,
-                        &image,
-                    )?;
+                    let observed =
+                        crate::visual_review::inspect_recorded_dialog_image(model, &image)?;
                     let accepted = crate::dialog_planning::visual_closed(&observed);
                     record["post_visual"] = observed;
                     let fresh = driver.verify_recorded_dialog_closed(&capture).is_ok();
@@ -3920,12 +4030,13 @@ mod tests {
             simulated.insert(1);
         }
         TEST_FIELD_MEMORY_REFUSALS.with(|entries| *entries.borrow_mut() = simulated.clone());
-        let result = render(
+        let result = render_at(
             &fixture.source,
             &fixture.url,
             &fixture.python,
             fixture.config,
             &screenshots,
+            "127.0.0.1:11434".parse().unwrap(),
             Some(&fixture.selection),
         );
         let cleanup = crate::private_inference::cleanup_namespace(&attempt, "automatic-rehearsal");

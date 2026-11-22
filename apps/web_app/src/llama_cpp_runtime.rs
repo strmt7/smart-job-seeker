@@ -25,7 +25,9 @@ use crate::{
     model_preferences::Choice,
     native_model_install::{self, Catalogue},
     owned_runtime::OwnedRuntime,
-    private_inference::{idle_shared_runtime_guarded, model_worker, model_worker_guarded},
+    private_inference::{
+        idle_shared_runtime_guarded, model_worker, model_worker_guarded, persist_session,
+    },
     runtime_setup::{self, Tool},
     visual_review::RequestGuard,
 };
@@ -39,7 +41,7 @@ const STANDARD_COMPLETION: CompletionLimits = CompletionLimits {
     timeout_ms: 300_000,
 };
 // Give the larger reasoning allowance the same time per admitted token.
-const DOCUMENT_COMPLETION: CompletionLimits = CompletionLimits {
+const EXTENDED_COMPLETION: CompletionLimits = CompletionLimits {
     tokens: STANDARD_COMPLETION.tokens * 2,
     timeout_ms: STANDARD_COMPLETION.timeout_ms * 2,
 };
@@ -385,15 +387,21 @@ impl From<&str> for RunFailure {
     }
 }
 
+struct RuntimeScratch<'a> {
+    profile: &'a Path,
+    session_record: Option<&'a Path>,
+}
+
 fn with_server<T>(
     bundle: &VerifiedRuntime,
     model: &Model,
     python: &Path,
-    profile: &Path,
+    scratch: RuntimeScratch<'_>,
     check: &RequestGuard,
     completion: CompletionLimits,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
 ) -> Result<(T, String), RunFailure> {
+    let profile = scratch.profile;
     let script = profile.join("listener-inspection.py");
     fs::write(&script, include_bytes!("local_model_worker.py"))
         .map_err(|_| "Cannot stage native listener inspection")?;
@@ -502,6 +510,8 @@ fn with_server<T>(
         .identity()
         .start_time()
         .ok_or("Native runtime creation identity is unavailable")?;
+    let mut session = json!({"engine":"llama.cpp","mode":"private","session_state":"starting",
+        "pid":pid,"port":addr.port(),"creation_token":created,"parent_pid":owner.identity().ppid()});
     let weak = Arc::downgrade(&owner);
     let inspector = python.to_owned();
     let listener_script = script.clone();
@@ -531,7 +541,15 @@ fn with_server<T>(
         }
         Ok(())
     });
+    let mut session_recorded = false;
     let result = (|| {
+        if let Some(record) = scratch.session_record {
+            if owner.identity().ppid() != Some(std::process::id()) {
+                return Err("Native model ownership does not match the capture worker".into());
+            }
+            persist_session(record, &session)?;
+            session_recorded = true;
+        }
         let mut client =
             LlamaCppInference::new(addr, key, ALIAS.into(), CONTEXT_TOKENS, completion, guard)
                 .map_err(|e| e.to_string())?;
@@ -578,6 +596,20 @@ fn with_server<T>(
         .close()
         .map_err(|_| "The native runtime key could not be removed".into());
     let cleanup = cleanup.and(key_cleanup);
+    let evidence = if let Some(record) = scratch.session_record.filter(|_| session_recorded) {
+        session["session_state"] = json!(if cleanup.is_ok() {
+            "runtime_closed"
+        } else {
+            "cleanup_unverified"
+        });
+        persist_session(record, &session)
+    } else {
+        Ok(())
+    };
+    let cleanup = match (cleanup, evidence) {
+        (Err(error), Err(evidence)) => Err(format!("{error}; {evidence}")),
+        (cleanup, evidence) => cleanup.and(evidence),
+    };
     match (result, cleanup) {
         (Ok(value), Ok(())) => Ok((value, device)),
         (Err(error), Ok(())) => Err(RunFailure::Unavailable(error)),
@@ -613,22 +645,40 @@ pub(crate) fn run_with_cleanup_status<T>(
     task_check: RequestGuard,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
 ) -> Result<(T, Value), RunFailure> {
-    run_with_budget(choice, task_check, STANDARD_COMPLETION, operation)
+    run_with_budget(choice, task_check, STANDARD_COMPLETION, None, operation)
 }
 
-/// Document workflows share the larger completion limits.
+/// Document workflows use the larger completion limits.
 pub(crate) fn run_document<T>(
     choice: Option<Choice>,
     task_check: RequestGuard,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
 ) -> Result<(T, Value), String> {
-    run_with_budget(choice, task_check, DOCUMENT_COMPLETION, operation).map_err(RunFailure::message)
+    run_with_budget(choice, task_check, EXTENDED_COMPLETION, None, operation)
+        .map_err(RunFailure::message)
+}
+
+/// The source worker's parent owns this verified namespace after an abrupt
+/// stop. Keep the runtime's key and all scratch inside that ownership boundary.
+pub(crate) fn run_rehearsal<T>(
+    choice: Option<Choice>,
+    namespace: &Path,
+    operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
+) -> Result<(T, Value), RunFailure> {
+    run_with_budget(
+        choice,
+        Arc::new(|| Ok(())),
+        EXTENDED_COMPLETION,
+        Some(namespace),
+        operation,
+    )
 }
 
 fn run_with_budget<T>(
     choice: Option<Choice>,
     task_check: RequestGuard,
     completion: CompletionLimits,
+    profile_parent: Option<&Path>,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
 ) -> Result<(T, Value), RunFailure> {
     let check: RequestGuard = Arc::new(move || {
@@ -649,15 +699,24 @@ fn run_with_budget<T>(
         .map(Ok)
         .unwrap_or_else(runtime_setup::ensure_pdf_tools)?;
     check()?;
-    let profile = tempfile::Builder::new()
-        .prefix("smart-jobseeker-llama-cpp-")
-        .tempdir()
-        .map_err(|_| "Cannot create the native runtime profile")?;
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("smart-jobseeker-llama-cpp-");
+    let profile = match profile_parent {
+        Some(parent) => builder.tempdir_in(parent),
+        None => builder.tempdir(),
+    }
+    .map_err(|_| "Cannot create the native runtime profile")?;
+    let session_record = profile_parent
+        .and_then(Path::parent)
+        .map(|attempt| attempt.join("model-session.json"));
     let result = with_server(
         &bundle,
         &model,
         &python,
-        profile.path(),
+        RuntimeScratch {
+            profile: profile.path(),
+            session_record: session_record.as_deref(),
+        },
         &check,
         completion,
         |client| {

@@ -16,6 +16,7 @@ const PROBE_TIMEOUT_MS: u64 = 10_000;
 const MAX_COMPLETION_TIMEOUT_MS: u64 = 900_000;
 const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
 type Guard = Arc<dyn Fn() -> Result<(), String> + Send + Sync>;
+type ResponseObserver = Box<dyn FnMut(&str, &Value, &Value, u32) + Send>;
 
 struct Capabilities {
     quantization: String,
@@ -52,6 +53,8 @@ pub struct LlamaCppInference {
     capabilities: Option<Capabilities>,
     cancelled: bool,
     verified_completions: u64,
+    response_observer: Option<ResponseObserver>,
+    advice_reuse: Option<crate::AdviceReuse>,
 }
 
 impl LlamaCppInference {
@@ -87,7 +90,38 @@ impl LlamaCppInference {
             capabilities: None,
             cancelled: false,
             verified_completions: 0,
+            response_observer: None,
+            advice_reuse: None,
         })
+    }
+
+    /// Verify ownership and the current workflow deadline without a model request.
+    pub fn verify_session(&self) -> Result<(), InferenceError> {
+        if self.cancelled {
+            return Err(InferenceError::Cancelled);
+        }
+        (self.owner_guard)().map_err(runtime_error)?;
+        if let Some(guard) = &self.request_guard {
+            guard().map_err(runtime_error)?;
+        }
+        Ok(())
+    }
+
+    /// Scope diagnostics and optional reuse to one plan on an owned session.
+    /// Observers receive the native reply before validation and never participate
+    /// in accepting it. The caller bounds and protects retained evidence.
+    pub fn with_generation_tracking<T>(
+        &mut self,
+        observe: impl FnMut(&str, &Value, &Value, u32) + Send + 'static,
+        reuse: Option<crate::AdviceReuse>,
+        operation: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let previous_observer = self.response_observer.replace(Box::new(observe));
+        let previous_reuse = std::mem::replace(&mut self.advice_reuse, reuse);
+        let result = operation(self);
+        self.response_observer = previous_observer;
+        self.advice_reuse = previous_reuse;
+        result
     }
 
     fn request(
@@ -107,9 +141,11 @@ impl LlamaCppInference {
             return Err(InferenceError::BudgetExceeded);
         }
         let method = if bytes.is_some() { "POST" } else { "GET" };
+        let owner_guard = &self.owner_guard;
+        let request_guard = &self.request_guard;
         let guard = || {
-            (self.owner_guard)()?;
-            if let Some(check) = &self.request_guard {
+            owner_guard()?;
+            if let Some(check) = request_guard {
                 check()?;
             }
             Ok(())
@@ -205,9 +241,19 @@ impl LlamaCppInference {
 
     fn complete(
         &mut self,
-        mut body: Value,
+        task: &str,
+        body: Value,
         requested_output: u32,
     ) -> Result<NativeCompletion, InferenceError> {
+        let body = self.completion_request(body, requested_output)?;
+        self.send_completion(task, &body)
+    }
+
+    fn completion_request(
+        &mut self,
+        mut body: Value,
+        requested_output: u32,
+    ) -> Result<Value, InferenceError> {
         if requested_output == 0 || requested_output > self.completion.tokens {
             return Err(InferenceError::BudgetExceeded);
         }
@@ -218,12 +264,23 @@ impl LlamaCppInference {
         // admitted total so a small structured answer can still be reasoned out.
         body["max_tokens"] = json!(self.completion.tokens);
         add_reasoning(&mut body, &effort);
+        Ok(body)
+    }
+
+    fn send_completion(
+        &mut self,
+        task: &str,
+        body: &Value,
+    ) -> Result<NativeCompletion, InferenceError> {
         let start = Instant::now();
         let reply = self.request(
             "/v1/chat/completions",
-            Some(&body),
+            Some(body),
             self.completion.timeout_ms,
         )?;
+        if let Some(observe) = &mut self.response_observer {
+            observe(task, &reply, body, self.context);
+        }
         let completion = decode_completion(
             reply,
             &self.model,
@@ -249,6 +306,7 @@ impl LlamaCppInference {
 
     fn complete_json(
         &mut self,
+        task: &str,
         content: Value,
         schema: Option<&Value>,
         max_output_tokens: u32,
@@ -258,6 +316,7 @@ impl LlamaCppInference {
             |schema| json!({"type":"json_schema","json_schema":{"name":"result","strict":true,"schema":schema}}),
         );
         let reply = self.complete(
+            task,
             json!({"messages":[{"role":"user","content":content}],"response_format":response_format}),
             max_output_tokens,
         )?;
@@ -290,7 +349,12 @@ impl LlamaCppInference {
             {"type":"text","text":prompt},
             {"type":"image_url","image_url":{"url":format!("data:image/png;base64,{image_base64}")}}
         ]);
-        self.complete_json(content, Some(schema), max_output_tokens)
+        self.complete_json(
+            "visual_observation",
+            content,
+            Some(schema),
+            max_output_tokens,
+        )
     }
 
     pub fn propose_tools(
@@ -316,6 +380,7 @@ impl LlamaCppInference {
             ));
         }
         let reply = self.complete(
+            "tool_proposal",
             json!({"messages":[{"role":"user","content":prompt}],"tools":tools,"tool_choice":"auto"}),
             max_output_tokens,
         )?;
@@ -363,6 +428,7 @@ impl Inference for LlamaCppInference {
         let schema = json!({"type":"object","properties":{"ready":{"type":"boolean"}},
                             "required":["ready"],"additionalProperties":false});
         let (result, _) = self.complete_json(
+            "capability_probe",
             json!("Return the field ready with the boolean value true."),
             Some(&schema),
             self.completion.tokens,
@@ -396,30 +462,58 @@ impl Inference for LlamaCppInference {
             .map(|(_, raw)| serde_json::from_str(raw))
             .transpose()
             .map_err(|_| output_error("Invalid registered task schema"))?;
-        self.complete_json(json!(prompt), schema.as_ref(), max_output_tokens)
+        self.complete_json(
+            schema_name,
+            json!(prompt),
+            schema.as_ref(),
+            max_output_tokens,
+        )
     }
 
     fn generate_structured_with_schema(
         &mut self,
-        _schema_name: &str,
+        schema_name: &str,
         prompt: &str,
         max_output_tokens: u32,
         schema: &Value,
     ) -> Result<(Value, UsageReport), InferenceError> {
-        self.complete_json(json!(prompt), Some(schema), max_output_tokens)
+        self.complete_json(schema_name, json!(prompt), Some(schema), max_output_tokens)
     }
 
     fn generate_advice(
         &mut self,
-        _purpose: &str,
+        purpose: &str,
         prompt: &str,
         max_output_tokens: u32,
     ) -> Result<Option<(String, UsageReport)>, InferenceError> {
-        let reply = self.complete(
+        self.verify_session()?;
+        let body = self.completion_request(
             json!({"messages":[{"role":"user","content":prompt}]}),
             max_output_tokens,
         )?;
-        Ok(Some((reply.text()?.to_owned(), reply.usage)))
+        if let Some(text) = self
+            .advice_reuse
+            .as_ref()
+            .and_then(|reuse| reuse.get(self.address, purpose, &body))
+        {
+            self.verify_session()?;
+            return Ok(Some((
+                text,
+                UsageReport {
+                    prompt_tokens: 0,
+                    completion_tokens: 0,
+                    wall_time_ms: 0,
+                },
+            )));
+        }
+        let reply = self.send_completion(purpose, &body)?;
+        let text = reply.text()?.to_owned();
+        if text.len() <= 2048 {
+            if let Some(reuse) = &self.advice_reuse {
+                reuse.remember(self.address, purpose, body, &text);
+            }
+        }
+        Ok(Some((text, reply.usage)))
     }
 
     fn cancel(&mut self) -> Result<(), InferenceError> {

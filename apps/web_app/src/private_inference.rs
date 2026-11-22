@@ -134,11 +134,33 @@ fn verify_namespace_owner(marker: &std::path::Path, task: &str) -> Result<(), St
 }
 
 #[cfg(windows)]
-fn checked_namespace(attempt: &std::path::Path, task: &str) -> Result<PathBuf, String> {
+pub(crate) fn checked_namespace(attempt: &std::path::Path, task: &str) -> Result<PathBuf, String> {
     let path = namespace_directory(attempt, &namespace(attempt, task)?)?
         .ok_or("Private model namespace is unavailable")?;
     verify_namespace_owner(&path.join(NAMESPACE_OWNER), task)?;
     Ok(path)
+}
+
+#[cfg(windows)]
+pub(crate) fn persist_session(
+    path: &std::path::Path,
+    metadata: &serde_json::Value,
+) -> Result<(), String> {
+    use std::io::Write;
+    let parent = path
+        .parent()
+        .ok_or("Model evidence folder is unavailable")?;
+    let mut file = tempfile::NamedTempFile::new_in(parent)
+        .map_err(|_| "Cannot stage model session evidence")?;
+    let bytes =
+        serde_json::to_vec_pretty(metadata).map_err(|_| "Cannot encode model session evidence")?;
+    file.write_all(&bytes)
+        .and_then(|_| file.flush())
+        .and_then(|_| file.as_file().sync_all())
+        .map_err(|_| "Cannot write model session evidence")?;
+    file.persist(path)
+        .map_err(|_| "Cannot persist model session evidence")?;
+    Ok(())
 }
 
 /// Caller must first confirm that its worker process group has drained.
@@ -214,18 +236,24 @@ pub(crate) fn cleanup_namespace(attempt: &std::path::Path, task: &str) -> Result
 #[cfg(windows)]
 mod windows {
     use super::*;
+    #[cfg(test)]
     use crate::{owned_runtime::OwnedRuntime, visual_review::RequestGuard};
     use processkit::{Command, OutputBufferPolicy, ProcessGroup, ProcessGroupOptions, Stdin};
     use serde_json::{json, Value};
+    use std::{net::SocketAddr, path::Path, time::Duration};
+    #[cfg(test)]
     use std::{
-        net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
-        path::Path,
+        net::{Ipv4Addr, TcpListener, TcpStream},
         sync::{Arc, Mutex},
-        time::{Duration, Instant},
+        time::Instant,
     };
+    #[cfg(test)]
     use waypoint_inference::generation_profile::{GenerationProfile, OwnedRunnerOptions};
-    use waypoint_inference::ollama::{http_request, http_request_with_guard};
+    #[cfg(test)]
+    use waypoint_inference::ollama::http_request;
+    use waypoint_inference::ollama::http_request_with_guard;
 
+    #[cfg(test)]
     const DEFAULT: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::LOCALHOST), 11434);
 
     pub(crate) fn helper(
@@ -278,6 +306,7 @@ mod windows {
         Ok(value["result"].clone())
     }
 
+    #[cfg(test)]
     pub(crate) fn idle_shared_runtime_at(
         python: &Path,
         script: &Path,
@@ -324,6 +353,7 @@ mod windows {
         }
     }
 
+    #[cfg(test)]
     fn get(addr: SocketAddr, path: &str) -> Result<Value, String> {
         let (code, bytes) = http_request(addr, "GET", path, None, 3000)?;
         if code != 200 {
@@ -354,30 +384,35 @@ mod windows {
         idle_shared_runtime_at(python, &script, addr).unwrap();
     }
 
+    #[cfg(test)]
     #[derive(Clone)]
     pub(crate) struct RuntimeBinding {
         pub guard: RequestGuard,
         pub runner: waypoint_inference::generation_profile::OwnedRunnerOptions,
     }
 
+    #[cfg(test)]
     #[derive(Debug)]
     pub(crate) enum AdmissionError {
         Unavailable(String),
         CleanupFailed(String),
     }
 
+    #[cfg(test)]
     impl From<String> for AdmissionError {
         fn from(error: String) -> Self {
             Self::Unavailable(error)
         }
     }
 
+    #[cfg(test)]
     impl From<&str> for AdmissionError {
         fn from(error: &str) -> Self {
             Self::Unavailable(error.to_owned())
         }
     }
 
+    #[cfg(test)]
     pub(crate) struct Session {
         pub addr: SocketAddr,
         pub runtime: Option<RuntimeBinding>,
@@ -390,6 +425,7 @@ mod windows {
         cleanup_result: Option<Result<(), String>>,
     }
 
+    #[cfg(test)]
     impl Session {
         pub(crate) fn admit(
             selection: &Selection,
@@ -748,24 +784,10 @@ mod windows {
         }
 
         fn persist_metadata(&self) -> Result<(), String> {
-            use std::io::Write;
             let Some(path) = &self.artifact else {
                 return Ok(());
             };
-            let parent = path
-                .parent()
-                .ok_or("Model evidence folder is unavailable")?;
-            let mut file = tempfile::NamedTempFile::new_in(parent)
-                .map_err(|_| "Cannot stage model session evidence")?;
-            let bytes = serde_json::to_vec_pretty(&self.metadata)
-                .map_err(|_| "Cannot encode model session evidence")?;
-            file.write_all(&bytes)
-                .and_then(|_| file.flush())
-                .and_then(|_| file.as_file().sync_all())
-                .map_err(|_| "Cannot write model session evidence")?;
-            file.persist(path)
-                .map_err(|_| "Cannot persist model session evidence")?;
-            Ok(())
+            persist_session(path, &self.metadata)
         }
 
         pub(crate) fn stop(&mut self) -> Result<(), String> {
@@ -865,6 +887,7 @@ mod windows {
         }
     }
 
+    #[cfg(test)]
     impl Drop for Session {
         fn drop(&mut self) {
             if self.cleanup_result.is_none() {
@@ -880,7 +903,7 @@ mod windows {
 pub(crate) use windows::{
     helper as model_worker, helper_guarded as model_worker_guarded, idle_shared_runtime_guarded,
 };
-#[cfg(windows)]
+#[cfg(all(windows, test))]
 pub(crate) use windows::{AdmissionError, RuntimeBinding, Session};
 
 #[cfg(test)]

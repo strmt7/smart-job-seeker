@@ -14,25 +14,13 @@ struct State {
 #[derive(Clone, Default)]
 pub(crate) struct Capture(Arc<Mutex<State>>);
 impl Capture {
+    #[cfg(test)]
     pub(crate) fn observe(&self, schema: &str, native: &Value, request: &Value) {
-        let Ok(mut state) = self.0.lock() else { return };
-        if state.records.len() == RECORDS {
-            state.omitted = state.omitted.saturating_add(1);
-            return;
-        }
-        let response = native["response"].as_str();
-        let prefix = response.map(|s| {
-            let mut end = s.len().min(RESPONSE_BYTES);
-            while !s.is_char_boundary(end) {
-                end -= 1;
-            }
-            &s[..end]
-        });
-        let mut record = json!({"schema":schema.chars().take(96).collect::<String>(),"response":prefix,
-            "response_bytes":response.map(str::len),"response_sha256":response.map(|s|waypoint_domain::sha256_hex(s.as_bytes())),
-            "response_truncated":response.is_some_and(|s|s.len()>prefix.unwrap_or("").len()),
-            "done":native["done"].as_bool(),"done_reason":native["done_reason"].as_str().map(|s|s.chars().take(64).collect::<String>()),
-            "thinking_bytes":native["thinking"].as_str().map(str::len)});
+        let thinking = native["thinking"].as_str();
+        let mut record = json!({"done":native["done"].as_bool(),
+            "done_reason":native["done_reason"].as_str().map(|s|s.chars().take(64).collect::<String>()),
+            "thinking_bytes":thinking.map(str::len),
+            "thinking_observed":thinking.is_some_and(|s|!s.trim().is_empty())});
         let decoding: serde_json::Map<String, Value> = [
             "temperature",
             "top_p",
@@ -78,6 +66,52 @@ impl Capture {
         ] {
             record[key] = json!(native[key].as_u64());
         }
+        self.retain(schema, native["response"].as_str(), record);
+    }
+
+    #[cfg(any(windows, test))]
+    pub(crate) fn observe_llama_cpp(
+        &self,
+        schema: &str,
+        native: &Value,
+        request: &Value,
+        context: u32,
+    ) {
+        let choice = &native["choices"][0];
+        let stop = choice["finish_reason"].as_str();
+        let thinking = choice["message"]["reasoning_content"].as_str();
+        let record = json!({"engine":"llama.cpp","done":stop.is_some_and(|s|matches!(s,"stop"|"tool_calls")),
+            "done_reason":stop.map(|s|s.chars().take(64).collect::<String>()),
+            "thinking_bytes":thinking.map(str::len),"thinking_observed":thinking.is_some_and(|s|!s.trim().is_empty()),
+            "eval_count":native["usage"]["completion_tokens"].as_u64(),
+            "prompt_eval_count":native["usage"]["prompt_tokens"].as_u64(),
+            "request":{"sha256":serde_json::to_vec(request).ok().map(|bytes|waypoint_domain::sha256_hex(&bytes)),
+                "prompt_sha256":request["messages"][0]["content"].as_str().map(|s|waypoint_domain::sha256_hex(s.as_bytes())),
+                "requested_decoding":{"num_ctx":context,"num_predict":request["max_tokens"].as_u64()},
+                "requested_thinking":request["reasoning_effort"].as_str().map(|s|s.chars().take(24).collect::<String>())}});
+        self.retain(schema, choice["message"]["content"].as_str(), record);
+    }
+
+    fn retain(&self, schema: &str, response: Option<&str>, mut record: Value) {
+        let Ok(mut state) = self.0.lock() else { return };
+        if state.records.len() == RECORDS {
+            state.omitted = state.omitted.saturating_add(1);
+            return;
+        }
+        let prefix = response.map(|s| {
+            let mut end = s.len().min(RESPONSE_BYTES);
+            while !s.is_char_boundary(end) {
+                end -= 1;
+            }
+            &s[..end]
+        });
+        record["schema"] = json!(schema.chars().take(96).collect::<String>());
+        record["response"] = json!(prefix);
+        record["response_bytes"] = json!(response.map(str::len));
+        record["response_sha256"] =
+            json!(response.map(|s| waypoint_domain::sha256_hex(s.as_bytes())));
+        record["response_truncated"] =
+            json!(response.is_some_and(|s| s.len() > prefix.unwrap_or("").len()));
         let mut bytes = record.to_string().len();
         if bytes > SERIALIZED_BYTES - state.bytes {
             record["response"] = Value::Null;
@@ -91,6 +125,18 @@ impl Capture {
         }
         state.bytes += bytes;
         state.records.push(record);
+    }
+
+    #[cfg(any(windows, test))]
+    pub(crate) fn last_completion(&self) -> Option<Value> {
+        let state = self.0.lock().ok()?;
+        let row = state.records.last()?;
+        Some(
+            json!({"engine":row["engine"],"thinking_requested":row["request"]["requested_thinking"],
+            "thinking_observed":row["thinking_observed"], "context_tokens":row["request"]["requested_decoding"]["num_ctx"],
+            "output_budget":row["request"]["requested_decoding"]["num_predict"],
+            "done":row["done"],"done_reason":row["done_reason"],"output_tokens":row["eval_count"]}),
+        )
     }
     pub(crate) fn finish(&self) -> Value {
         match self.0.lock() {
@@ -143,6 +189,31 @@ mod tests {
         ] {
             assert!(!value["records"].to_string().contains(secret));
         }
+    }
+    #[test]
+    fn llama_cpp_diagnostics_keep_failed_native_stop_and_effort_without_reasoning_text() {
+        let capture = Capture::default();
+        let native = json!({"choices":[{"finish_reason":"length","message":{"content":"partial answer",
+            "reasoning_content":"private reasoning"}}],"usage":{"prompt_tokens":40,"completion_tokens":8192}});
+        let request = json!({"messages":[{"role":"user","content":"private prompt"}],
+            "reasoning_effort":"xhigh","max_tokens":8192});
+        capture.observe_llama_cpp("recorded_section_intent", &native, &request, 65536);
+        let result = capture.finish();
+        let row = &result["records"][0];
+        assert_eq!(row["response"], "partial answer");
+        assert_eq!(row["prompt_eval_count"], 40);
+        assert_eq!(
+            row["request"]["sha256"],
+            waypoint_domain::sha256_hex(&serde_json::to_vec(&request).unwrap())
+        );
+        assert_eq!(
+            capture.last_completion().unwrap(),
+            json!({"engine":"llama.cpp","thinking_requested":"xhigh",
+            "thinking_observed":true,"context_tokens":65536,"output_budget":8192,"done":false,
+            "done_reason":"length","output_tokens":8192})
+        );
+        let saved = result.to_string();
+        assert!(!saved.contains("private reasoning") && !saved.contains("private prompt"));
     }
     #[test]
     fn diagnostic_bytes_records_and_utf8_are_bounded_without_changing_native_input() {

@@ -415,9 +415,10 @@ inference adapter, a Windows app check and a native answer-drafting pipeline.
 Saved-question drafting passed supported and unsupported fictional cases on
 the reviewed installed Qwen weights. Settings can download, verify and activate
 the pinned GGUF model and projector. A complete download from an empty cache on
-clean Windows, remaining workflow routing and matched parity checks are open.
+clean Windows and matched parity checks across workflows are open.
 [Saved-question evidence](docs/g1/LLAMA_CPP_SAVED_QUESTION_2026-11-22.md)
 [Installation evidence](docs/g1/LLAMA_CPP_GGUF_INSTALL_2026-11-22.md)
+[Saved-form evidence](docs/g1/LLAMA_CPP_SAVED_REHEARSAL_2026-11-22.md)
 
 ## Historical numbered register - consult current evidence above
 
@@ -448,7 +449,7 @@ These are distinct scopes, not universal model or resource guarantees.
      rather than implying protection it lacks.
    - The sealing FFI is the workspace's only `unsafe` code (one module in
      `waypoint_seal`, everything else denies unsafe); it has had one author.
-2. **Native local inference is partially integrated.** Qualification review, search planning, job-fit assessment, duplicate review, listing extraction and contact advice, application page assessment and link ranking, initial and post-navigation form mapping, targeted control review, choice advice, whole-form visual readback, saved-history field advice, saved-question, form-answer and email drafting, CV and cover-letter drafting, PDF transcription and visual review, and template recommendations use the owned llama.cpp runtime. Saved-form rehearsals still use Ollama. The product needs paired workflow results before retiring the legacy runtime.
+2. **Native local inference still needs broader qualification.** Qualification review, search planning, job-fit assessment, duplicate review, listing extraction and contact advice, application page assessment and link ranking, initial and post-navigation form mapping, targeted control review, choice advice, whole-form visual readback, saved-history field advice, saved-question, form-answer and email drafting, CV and cover-letter drafting, PDF transcription and visual review, template recommendations, and saved-form rehearsals use the owned llama.cpp runtime. The product needs paired workflow results before retiring Ollama.
 3. **Accessibility observation incomplete (T006).** Keyboard navigation is implemented; Narrator/NVDA announcement quality, IME composition, 125–200% DPI and multi-monitor behavior have NOT been observed and recorded. Gate G1 stays partially open for this reason.
 4. **No code signing / installer.** The release binary builds; signing certificates and MSIX/NSIS packaging are not produced. Until signed, users must verify hashes manually.
 5. **No update channel.** Update metadata/signing blocked on T044 signing; store-level migration rollback is implemented and tested.

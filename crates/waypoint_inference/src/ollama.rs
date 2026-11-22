@@ -14,7 +14,7 @@
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use serde_json::Value;
 
@@ -24,6 +24,7 @@ use crate::{CapabilityReport, Inference, InferenceError, UsageReport};
 use crate::runtime_http::http_request_guarded;
 pub use crate::runtime_http::{http_request, http_request_with_guard};
 pub use crate::schemas::KNOWN_SCHEMAS;
+pub use crate::AdviceReuse;
 
 const PROBE_TIMEOUT_MS: u64 = 20_000;
 const GENERATION_PROBE_TIMEOUT_MS: u64 = 90_000;
@@ -37,40 +38,6 @@ enum Context {
     Explicit(u32),
     Resident,
     Owned(OwnedRunnerOptions),
-}
-
-/// One completed advisory response retained by its owned workflow.
-#[derive(Clone, Default)]
-pub struct AdviceReuse(Arc<Mutex<AdviceReuseState>>);
-
-#[derive(Default)]
-struct AdviceReuseState {
-    entry: Option<CompletedAdvice>,
-    hits: u64,
-}
-
-struct CompletedAdvice {
-    addr: SocketAddr,
-    purpose: String,
-    request: Value,
-    text: String,
-}
-
-impl AdviceReuse {
-    pub fn hit_count(&self) -> u64 {
-        self.0.lock().map(|state| state.hits).unwrap_or(0)
-    }
-
-    fn get(&self, addr: SocketAddr, purpose: &str, request: &Value) -> Option<String> {
-        let mut state = self.0.lock().ok()?;
-        let entry = state.entry.as_ref()?;
-        if entry.addr != addr || entry.purpose != purpose || &entry.request != request {
-            return None;
-        }
-        let text = entry.text.clone();
-        state.hits = state.hits.saturating_add(1);
-        Some(text)
-    }
 }
 
 pub struct OllamaInference {
@@ -523,14 +490,7 @@ impl Inference for OllamaInference {
             return Err(InferenceError::BudgetExceeded);
         }
         if let Some(reuse) = &self.advice_reuse {
-            if let Ok(mut state) = reuse.0.lock() {
-                state.entry = Some(CompletedAdvice {
-                    addr: self.addr,
-                    purpose: purpose.to_owned(),
-                    request: body,
-                    text: text.to_owned(),
-                });
-            }
+            reuse.remember(self.addr, purpose, body, text);
         }
         Ok(Some((
             text.to_owned(),
