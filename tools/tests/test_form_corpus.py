@@ -470,6 +470,40 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.assertIn('Final attachment contents did not match the independent expected digest', result['journey']['issues'])
         self.assertFalse(result['journey']['false_ready'])
 
+    def test_llama_cpp_panel_rechecks_the_admitted_artifacts_and_lifecycle(self):
+        self.assertNotIn('model_engine', self.score())
+        admission = {'engine': 'llama.cpp', 'version': 'v1', 'commit': 'f' * 40,
+                     'model': 'runtime-alias', 'weights_sha256': 'd' * 64, 'projector_sha256': 'e' * 64,
+                     'profile_sha256': 'f' * 64, 'context_tokens': 65536, 'reasoning_effort': 'xhigh',
+                     'verified_completions': 7, 'mode': 'private', 'stopped': True, 'session_closed': True}
+        self.preview['model_admission'] = admission
+        grade = self.score()
+        self.assertTrue(corpus.case_passed(grade))
+        self.assertEqual(grade['model_engine'], 'llama.cpp')
+        self.assertEqual(grade['context_length'], 65536)
+        for field, invalid in [('projector_sha256', None), ('reasoning_effort', 'off'),
+                               ('stopped', False), ('session_closed', 1), ('verified_completions', True)]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                corpus.model_evidence({**admission, field: invalid})
+        images = self.root / 'automatic-rehearsal/screenshots'
+        images.mkdir(parents=True)
+        for view in self.views:
+            (images / view['image']).write_bytes((self.root / view['image']).read_bytes())
+        native = self.write('automatic-rehearsal.private.json', json.dumps(self.preview))
+        receipt = {'source_scope': 'working-tree-build-inputs-v1', 'sources': {'source.rs': 'a' * 64},
+                   'engine': 'llama.cpp', 'model': 'stored-model.gguf', 'digest': admission['weights_sha256'],
+                   'reported_model': admission['model'], 'verified_model': corpus.model_evidence(admission),
+                   'complete': True, 'native_result_sha256': corpus.sha(native), 'evaluation': grade,
+                   'run': {'exit_code': 0, 'tests': {'executed_tests': 1, 'ignored_tests': 0}}}
+        path = self.write('result.private.json', json.dumps(receipt))
+        summary = panel.summarize(self.root / 'corpus.json', [path], 'held_out', self.root)
+        self.assertEqual(summary['counts']['verified_final_reviews'], 1)
+        self.assertEqual(summary['runtime']['profile_sha256'], admission['profile_sha256'])
+        receipt['verified_model']['projector_digest'] = 'a' * 64
+        self.write(path.name, json.dumps(receipt))
+        with self.assertRaisesRegex(ValueError, 'profile differs'):
+            panel.summarize(self.root / 'corpus.json', [path], 'held_out', self.root)
+
     def test_bypassed_section_and_mutated_terminal_image_fail(self):
         self.preview['rehearsal']['sections'][0]['to'] = 1
         self.assertFalse(corpus.case_passed(self.score()))

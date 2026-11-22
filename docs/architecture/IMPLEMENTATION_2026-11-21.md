@@ -62,6 +62,7 @@ requires its own allocation and workflow evidence.
    · [Listing extraction evidence](../g1/LLAMA_CPP_LISTING_EXTRACTION_2026-11-22.md)
    · [Post-navigation mapping evidence](../g1/LLAMA_CPP_NAVIGATION_MAPPING_2026-11-22.md)
    · [Saved-form rehearsal evidence](../g1/LLAMA_CPP_SAVED_REHEARSAL_2026-11-22.md)
+   · [Paired form-panel evidence](../g1/LLAMA_CPP_FORM_PANEL_2026-11-22.md)
 4. Admit each profile using native context, rendering, typed reasoning,
    structured output, vision and tool checks. Test cold starts, long inputs,
    interrupted requests and restart behavior. Separate disk admission from

@@ -161,11 +161,24 @@ the observed report even when the expected outcome fails. The report's
 with no entries can pass independently of the field acceptance gate.
 Verification ends in isolated rehearsal and records no delivery.
 
-New families should be inventoried and assigned to a partition before tuning.
-For a first native run, supply the normal fixture, model digest, store and
-resource settings to `tools/qualify_private_rehearsal.py` and add
-`--corpus <frozen-file-under-target> --case-id <id>`. The input fixture uses
-the bundled fictional profile and leaves legacy journey expectations out.
+Inventory new families and assign their partition before tuning. The production
+llama.cpp lane uses one private `APPDATA` directory under `target` with the
+verified managed runtime and pinned GGUF and projector already installed.
+Pass the normal isolated-browser fixture and bind the independent truth in the
+parent. The fixture leaves legacy journey expectations out.
+
+```powershell
+py -3.13 -B tools/qualify_private_rehearsal.py `
+  --engine llama.cpp --native-appdata target/evaluation/appdata `
+  --fixture target/evaluation/form.private.json `
+  --corpus target/evaluation/corpus.private.json --case-id <id>
+```
+
+Use `--engine ollama` with `--model`, `--digest` and `--model-store` for a
+retained baseline. Both engines follow the same saved-form grading rules.
+The launcher keeps the raw result when an assertion or outcome fails. If a
+fixture's browser bundle has moved, pass `--browser-bundle` with its current
+directory. The isolated worker still verifies the fixture's original inventory.
 
 ## Score a frozen partition
 
@@ -183,9 +196,10 @@ py -3.13 -B tools/summarize_form_panel.py `
 
 The summary regrades complete receipts against their retained native report
 and screenshot evidence. It requires one source snapshot, model digest and
-effective runtime configuration across the received results. Duplicate case
-receipts and mixed candidates are refused. Keep repeat experiments in separate
-panels with the same frozen corpus.
+effective runtime configuration across the received results. For llama.cpp this
+includes the projector and runtime profile digests. Duplicate case receipts
+and mixed candidates are refused. Use separate panels with the same frozen
+corpus when comparing engines or repeating experiments.
 
 The panel records planned, received and scored cases, expected and verified
 manual outcomes, verified final reviews, unqualified journeys, harness

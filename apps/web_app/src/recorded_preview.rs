@@ -3914,6 +3914,15 @@ mod tests {
     #[test]
     #[ignore = "loads one selected local vision model into an owned private runtime; fictional archive only"]
     fn automatic_private_model_rehearsal() {
+        #[derive(Clone, Copy, Default, serde::Deserialize)]
+        enum Engine {
+            #[default]
+            #[serde(rename = "ollama")]
+            Ollama,
+            #[serde(rename = "llama.cpp")]
+            LlamaCpp,
+        }
+        const TASK: &str = "automatic-rehearsal";
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Fixture {
@@ -3922,7 +3931,9 @@ mod tests {
             config: waypoint_browser::rehearsal::RehearsalConfig,
             manifest_sha256: String,
             url: String,
-            selection: crate::private_inference::Selection,
+            #[serde(default)]
+            engine: Engine,
+            selection: Option<crate::private_inference::Selection>,
             #[serde(default)]
             simulate_initial_review_pressure: bool,
             #[serde(default)]
@@ -3973,7 +3984,7 @@ mod tests {
             fixture.collect_only && fixture.checked_history.is_some()
         );
         let folder = path.parent().unwrap();
-        let attempt = folder.join("automatic-rehearsal");
+        let attempt = folder.join(TASK);
         fs::create_dir(&attempt).unwrap();
         let screenshots = attempt.join("screenshots");
         fs::create_dir(&screenshots).unwrap();
@@ -4013,7 +4024,19 @@ mod tests {
             );
         }
         let lease = crate::doc_suggest::lease().unwrap();
-        crate::private_inference::create_namespace(&attempt, "automatic-rehearsal").unwrap();
+        if matches!(fixture.engine, Engine::LlamaCpp) {
+            assert!(fixture.selection.is_none());
+            assert!(
+                crate::llama_cpp_runtime::verified_runtime().is_ok(),
+                "Stage the verified native runtime before qualification"
+            );
+        } else {
+            assert!(fixture
+                .selection
+                .as_ref()
+                .is_some_and(|selection| selection.choice.is_some()));
+        }
+        crate::private_inference::create_namespace(&attempt, TASK).unwrap();
         let existing = crate::resident_model_status().unwrap();
         assert_eq!(existing["state"], "no_model");
         let mut simulated: std::collections::BTreeSet<_> = fixture
@@ -4030,16 +4053,30 @@ mod tests {
             simulated.insert(1);
         }
         TEST_FIELD_MEMORY_REFUSALS.with(|entries| *entries.borrow_mut() = simulated.clone());
-        let result = render_at(
-            &fixture.source,
-            &fixture.url,
-            &fixture.python,
-            fixture.config,
-            &screenshots,
-            "127.0.0.1:11434".parse().unwrap(),
-            Some(&fixture.selection),
-        );
-        let cleanup = crate::private_inference::cleanup_namespace(&attempt, "automatic-rehearsal");
+        let result = match fixture.engine {
+            Engine::Ollama => render_at(
+                &fixture.source,
+                &fixture.url,
+                &fixture.python,
+                fixture.config,
+                &screenshots,
+                "127.0.0.1:11434".parse().unwrap(),
+                fixture.selection.as_ref(),
+            ),
+            Engine::LlamaCpp => render(
+                &fixture.source,
+                &fixture.url,
+                &fixture.python,
+                fixture.config,
+                &screenshots,
+                Some(&crate::private_inference::Selection {
+                    choice: None,
+                    cache_root: folder.join("model-cache"),
+                }),
+                TASK,
+            ),
+        };
+        let cleanup = crate::private_inference::cleanup_namespace(&attempt, TASK);
         if let Ok(value) = &result {
             fs::write(
                 folder.join("automatic-rehearsal.private.json"),
@@ -4052,21 +4089,41 @@ mod tests {
         let admission = &result["model_admission"];
         assert_eq!(admission["mode"], "private");
         assert_eq!(admission["session_closed"], true);
-        assert_eq!(
-            admission["model"],
-            fixture.selection.choice.as_ref().unwrap().name
-        );
-        assert_eq!(
-            admission["digest"],
-            fixture.selection.choice.as_ref().unwrap().digest
-        );
-        let pid = admission["pid"].as_u64().unwrap() as u32;
-        let legacy_presence =
-            processkit::process_is_alive(pid, admission["creation_token"].as_u64()).unwrap();
-        fs::write(folder.join("process-state.private.json"),serde_json::to_vec_pretty(&json!({"identity_metadata_visible":legacy_presence,"native_exit":admission["process_exit"]})).unwrap()).unwrap();
-        assert_eq!(admission["process_exit"]["exited"], true);
-        assert_eq!(admission["endpoint_after_stop"]["owners"], json!([]));
-        assert_eq!(admission["connect_after_stop"]["connected"], false);
+        let process_state = match fixture.engine {
+            Engine::Ollama => {
+                let selected = fixture.selection.as_ref().unwrap().choice.as_ref().unwrap();
+                assert_eq!(admission["model"], selected.name);
+                assert_eq!(admission["digest"], selected.digest);
+                let pid = admission["pid"].as_u64().unwrap() as u32;
+                let identity_visible =
+                    processkit::process_is_alive(pid, admission["creation_token"].as_u64())
+                        .unwrap();
+                assert_eq!(admission["process_exit"]["exited"], true);
+                assert_eq!(admission["endpoint_after_stop"]["owners"], json!([]));
+                assert_eq!(admission["connect_after_stop"]["connected"], false);
+                json!({"identity_metadata_visible":identity_visible,"native_exit":admission["process_exit"]})
+            }
+            Engine::LlamaCpp => {
+                let record: Value = serde_json::from_slice(
+                    &read(&attempt.join("model-session.json"), 4096).unwrap(),
+                )
+                .unwrap();
+                assert_eq!(admission["engine"], "llama.cpp");
+                assert_eq!(admission["stopped"], true);
+                assert_eq!(record["engine"], "llama.cpp");
+                assert_eq!(record["session_state"], "runtime_closed");
+                assert_eq!(record["parent_pid"], std::process::id());
+                let pid = u32::try_from(record["pid"].as_u64().unwrap()).unwrap();
+                let creation = record["creation_token"].as_u64().unwrap();
+                assert!(!processkit::process_is_alive(pid, Some(creation)).unwrap());
+                record
+            }
+        };
+        fs::write(
+            folder.join("process-state.private.json"),
+            serde_json::to_vec_pretty(&process_state).unwrap(),
+        )
+        .unwrap();
         assert_eq!(result["manifest_sha256"], fixture.manifest_sha256);
         assert_eq!(
             result["replay"]["external_delivery"],

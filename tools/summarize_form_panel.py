@@ -6,7 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from form_corpus import ID, MAX_BYTES, SHA, evaluate_saved_preview, exact_count, validate_journey
+from form_corpus import ID, MAX_BYTES, SHA, evaluate_saved_preview, exact_count, model_evidence, validate_journey
 
 REPO = Path(__file__).resolve().parents[1]
 RECEIPT_BYTES = 32 * 1024**2
@@ -108,15 +108,19 @@ def summarize(corpus_path, receipt_paths, partition, root):
         if case is None or binding != expected or rows[identity]['outcome'] != 'missing_receipt':
             raise ValueError('Receipt binding is outside the frozen partition or repeats a case')
         sources = receipt['sources']
+        engine = receipt.get('engine', 'ollama')
         if (receipt.get('source_scope') != 'working-tree-build-inputs-v1' or not isinstance(sources, dict)
                 or not sources or any(not isinstance(digest, str) or not SHA.fullmatch(digest)
                                       for digest in sources.values())
+                or engine not in ('ollama', 'llama.cpp') or not isinstance(receipt['digest'], str)
                 or not SHA.fullmatch(receipt['digest']) or not receipt['model']
                 or type(receipt['complete']) is not bool
                 or grade.get('status') not in ('pending', 'accounted', 'interrupted')):
             raise ValueError('Receipt lacks qualification source or model identity')
         source_digest = hashlib.sha256(json.dumps(sources, sort_keys=True).encode()).hexdigest()
         this_candidate = {'source_sha256': source_digest, 'model': receipt['model'], 'digest': receipt['digest']}
+        if engine == 'llama.cpp':
+            this_candidate['engine'] = engine
         if candidate is not None and candidate != this_candidate:
             raise ValueError('Panel receipts use different source or model identities')
         candidate = this_candidate
@@ -143,12 +147,22 @@ def summarize(corpus_path, receipt_paths, partition, root):
             raise ValueError('Complete receipt lacks its unique passing native test')
         _, native, native_digest = private_object(path.with_name('automatic-rehearsal.private.json'), root)
         admission = native['model_admission']
-        if (native_digest != receipt['native_result_sha256'] or admission['model'] != receipt['model']
-                or admission['digest'] != receipt['digest'] or admission['mode'] != 'private'
+        observed = model_evidence(admission)
+        if (native_digest != receipt['native_result_sha256'] or observed.get('model_engine', 'ollama') != engine
+                or observed['model_digest'] != receipt['digest'] or admission['mode'] != 'private'
                 or admission['session_closed'] is not True):
             raise ValueError('Native receipt or private model lifecycle does not match')
-        this_runtime = {key: admission[key] for key in
-                        ('runtime_version', 'context_length', 'reasoning_control', 'requested_runner_options')}
+        if engine == 'llama.cpp':
+            if receipt.get('verified_model') != observed or receipt.get('reported_model') != admission['model']:
+                raise ValueError('The collected llama.cpp profile differs from its native evidence')
+            this_runtime = {key: admission[key] for key in
+                            ('engine', 'version', 'commit', 'context_tokens', 'reasoning_effort',
+                             'profile_sha256', 'projector_sha256')}
+        else:
+            if admission['model'] != receipt['model']:
+                raise ValueError('The retained model name differs from its native evidence')
+            this_runtime = {key: admission[key] for key in
+                            ('runtime_version', 'context_length', 'reasoning_control', 'requested_runner_options')}
         if runtime is not None and runtime != this_runtime:
             raise ValueError('Panel receipts use different effective runtime settings')
         runtime = this_runtime

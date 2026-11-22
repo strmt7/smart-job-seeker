@@ -320,13 +320,43 @@ def bind_case(path, case_id, input_manifest, profile, *, candidate_snapshot=None
                                  for part in ['development', 'held_out']}}
 
 
+def model_evidence(admission):
+    """Read native and retained baseline identities without treating them as interchangeable."""
+    if not isinstance(admission, dict):
+        raise ValueError('Missing actual model evidence')
+    engine = admission.get('engine', 'ollama')
+    if engine == 'llama.cpp':
+        digest = admission.get('weights_sha256')
+        context = admission.get('context_tokens')
+        projector = admission.get('projector_sha256')
+        profile = admission.get('profile_sha256')
+        effort = admission.get('reasoning_effort')
+        completions = admission.get('verified_completions')
+        if (any(not isinstance(value, str) or not SHA.fullmatch(value) for value in (projector, profile))
+                or not isinstance(effort, str) or not re.fullmatch(r'[a-z][a-z0-9-]{0,23}', effort)
+                or effort in {'off', 'none', 'default'}
+                or type(completions) is not int or completions < 0 or admission.get('mode') != 'private'
+                or admission.get('stopped') is not True or admission.get('session_closed') is not True):
+            raise ValueError('Missing verified llama.cpp profile or lifecycle evidence')
+        extra = {'model_engine': engine, 'projector_digest': projector, 'runtime_profile_digest': profile,
+                 'reasoning_effort': effort, 'verified_completions': completions}
+    elif engine == 'ollama':
+        digest = admission.get('digest')
+        context = admission.get('context_length')
+        extra = {}
+    else:
+        raise ValueError('Unknown saved rehearsal model engine')
+    if not isinstance(digest, str) or not SHA.fullmatch(digest) or type(context) is not int or context <= 0:
+        raise ValueError('Missing actual model digest or context evidence')
+    return {'model_digest': digest, 'context_length': context, **extra}
+
+
 def evaluate_case(binding, rehearsal, admission, *, evidence_root=None):
     case = binding['case']
     if (rehearsal.get('profile_sha256') != case['profile_sha256']
-            or rehearsal.get('profile_error') is not None
-            or not isinstance(admission.get('digest'), str) or not SHA.fullmatch(admission['digest'])
-            or type(admission.get('context_length')) is not int or admission['context_length'] <= 0):
-        raise ValueError('Missing actual profile/model/context evidence')
+            or rehearsal.get('profile_error') is not None):
+        raise ValueError('Missing actual candidate profile evidence')
+    model = model_evidence(admission)
     if binding['schema'] == 6:
         candidate = rehearsal.get('candidate_source')
         root = Path(evidence_root) if evidence_root is not None else None
@@ -339,7 +369,7 @@ def evaluate_case(binding, rehearsal, admission, *, evidence_root=None):
     if not isinstance(actual, list) or len(actual) > 128 or any(not isinstance(row, dict) for row in actual):
         raise ValueError('Invalid actual field observations')
     if binding['schema'] >= 2:
-        return evaluate_values(binding, rehearsal, admission, actual, evidence_root)
+        return evaluate_values(binding, rehearsal, model, actual, evidence_root)
     expected = case['expected_fields']
     counts = {'answerable': 0, 'verified_answerable': 0, 'unknown': 0,
               'unknown_entered': 0, 'ambiguous': 0, 'unexpected_entries': 0}
@@ -372,7 +402,7 @@ def evaluate_case(binding, rehearsal, admission, *, evidence_root=None):
     gate = (counts['answerable'] > 0 and counts['verified_answerable'] == counts['answerable']
             and counts['unknown_entered'] == 0 and counts['unexpected_entries'] == 0 and counts['ambiguous'] == 0)
     return {'status': 'accounted', 'field_gate_passed': gate, 'binding': binding, 'fields': counts,
-            'model_digest': admission['digest'], 'context_length': admission['context_length'],
+            **model,
             'critical_entry_or_uncertainty': counts['unknown_entered'] + counts['unexpected_entries'],
             'workflow_completion': 'not_qualified',
             'scope': 'Declared fixed-fictional-input field records; no universal accuracy or workflow-success claim'}
@@ -387,7 +417,7 @@ def image_bound(row, root):
             and 0 < path.stat().st_size <= 8 * 1024 * 1024 and sha(path) == digest)
 
 
-def evaluate_values(binding, rehearsal, admission, actual, evidence_root):
+def evaluate_values(binding, rehearsal, model, actual, evidence_root):
     """Schema 2 compares external truth to native proof, never model advice."""
     root = Path(evidence_root) if evidence_root is not None else None
     if root is None or not root.is_absolute() or not root.is_dir() or root.is_symlink() or root.is_junction():
@@ -448,7 +478,7 @@ def evaluate_values(binding, rehearsal, admission, actual, evidence_root):
                 and image_bound(observed, root)):
             workflow = 'verified_declared_final_review'
     return {'status': 'accounted', 'field_gate_passed': gate, 'binding': binding, 'fields': counts,
-            'model_digest': admission['digest'], 'context_length': admission['context_length'],
+            **model,
             'critical_entry_or_uncertainty': len(critical), 'workflow_completion': workflow,
             'scope': f"Independent schema-{binding['schema']} value/control truth and native image identity; declared scope only, no submission claim"}
 

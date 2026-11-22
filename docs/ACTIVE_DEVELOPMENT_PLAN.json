@@ -209,7 +209,8 @@
         "docs/g1/VERIFIED_HISTORY_ACROSS_APPLICATION_PAGES_2026-11-21.md",
         "docs/g1/SEPARATED_FORM_LABEL_PIXELS_2026-11-21.md",
         "docs/g1/STRUCTURED_HISTORY_ROLE_CHOICES_2026-11-21.md",
-        "docs/g1/ARIA_GROUP_CAPTION_EVIDENCE_2026-11-21.md"
+        "docs/g1/ARIA_GROUP_CAPTION_EVIDENCE_2026-11-21.md",
+        "docs/g1/LLAMA_CPP_FORM_PANEL_2026-11-22.md"
       ],
       "execution_batch": "B",
       "steps": [
@@ -218,7 +219,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Extend the frozen journey panel to embedded and clipped grouped controls. Pair complete visual states with a manual-review case where the visible caption cannot establish the section path. Bind the independent answer and final-review truth before inference. Retain the earlier short-deadline failures and the successful normal-deadline runs when comparing local-model behavior.",
+      "next_action": "Run the paired repeated-history journey on the original checked candidate snapshot. Extend the frozen journey panel to embedded and clipped grouped controls, including a manual-review case where the visible caption cannot establish the section path. Bind the independent truth before inference and retain the historical short-deadline failures alongside normal-deadline results.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
