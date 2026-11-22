@@ -3453,7 +3453,6 @@ fn serve_request(
                         || form_links::busy()
                         || custom_choice_action::busy()
                         || form_capture_task::busy()
-                        || job_capture::busy()
                     {
                         return Err(
                             "Finish the current form review before saving a page copy".into()
@@ -9714,7 +9713,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let ws = Workspace::open_encrypted(&data)?;
     #[cfg(not(all(feature = "sqlcipher", windows)))]
     let ws = Workspace::open(&data)?;
-    ws.interrupt_source_runs(now())?;
+    job_capture::recover_on_open(&ws)?;
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let port = listener.local_addr()?.port();
     let mut bytes = [0u8; 32];

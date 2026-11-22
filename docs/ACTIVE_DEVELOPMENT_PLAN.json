@@ -38,6 +38,8 @@
         "apps/web_app/src/fit_task.rs",
         "apps/web_app/src/main.rs",
         "apps/web_app/src/job_capture.rs",
+        "apps/web_app/src/capture_recovery.rs",
+        "apps/web_app/src/private_inference.rs",
         "apps/web_app/src/recorded_preview.rs",
         "apps/web_app/src/attempt_record.rs",
         "crates/waypoint_store/src/source_runs.rs",
@@ -76,9 +78,10 @@
         "docs/g1/WINDOWS_BROWSER_SHUTDOWN_2026-11-21.md",
         "docs/g1/SAVED_FORM_RUN_RECOVERY_2026-11-22.md",
         "docs/g1/RESPONSIVE_SOURCE_RUNS_2026-11-22.md",
-        "docs/g1/OWNED_QWEN_STOP_2026-11-22.md"
+        "docs/g1/OWNED_QWEN_STOP_2026-11-22.md",
+        "docs/g1/SAVED_FORM_OWNER_LOSS_2026-11-22.md"
       ],
-      "next_action": "Exercise the responsive saved-form controls and durable report ledger under sustained storage contention and a stalled filesystem operation. Qualify owner loss with a loaded model, including scoped profile recovery, retained evidence and resource admission after reopen.",
+      "next_action": "Exercise saved-form controls and durable report writes under sustained SQLite contention and a stalled filesystem operation. Qualify interruption at native worker launch before job assignment and make cleanup recoverable after a partial deletion.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -97,7 +100,7 @@
         "2026-11-13: native cleanup errors preserve the already-recorded owner failure, retaining failure outcome/eight-second deadline. One earlier expanded run left Close unconfirmed; cause remains open. Later isolated repeat, final15-case matrix and4-context radio each close their browsers; scoped audit0matches. Not proof of sustained leak freedom or a fix for the earlier failure.",
         "2026-11-14: profile correction cancels the source-bound offline rehearsal while its owned model runtime is live; native model exit and pending=false are observed. This is not mid-native-call interruption-latency, idle-expiry or sustained-memory qualification."
       ],
-      "open_checkpoint": "Compiled headless checks verified the durable preview lifecycle, 56 MiB staging and stopping an owned 65,536-token Qwen run. The loaded-model stop committed in 1.312 seconds with verified profile, port, process and namespace cleanup. Sustained storage contention, blocked filesystem calls and owner loss with a loaded model remain unqualified.",
+      "open_checkpoint": "Compiled headless checks verified the durable preview lifecycle, 56 MiB staging, explicit Stop and owner loss with an owned 65,536-token Qwen run. Reopening cleared the prior runtime in 648 ms, preserved interrupted evidence and admitted a fresh preview. A mismatched ownership receipt kept admission held. Sustained storage contention, blocked filesystem calls and the native launch window before job assignment remain unqualified.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {

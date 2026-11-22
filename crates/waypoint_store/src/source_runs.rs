@@ -67,6 +67,7 @@ pub struct SourceRun {
     pub state: SourceRunState,
     pub receipt: Option<SourceRunReceipt>,
     pub error: Option<String>,
+    pub cleanup_pending: bool,
 }
 
 #[derive(Debug)]
@@ -74,10 +75,11 @@ pub struct SourceRunOutcome {
     pub state: SourceRunState,
     pub receipt: Option<SourceRunReceipt>,
     pub error: Option<String>,
+    pub runtime_drained: bool,
 }
 
 const COLUMNS: &str =
-    "task_id,job_id,kind,command_sha256,request_sha256,state,summary_sha256,summary_bytes,error";
+    "task_id,job_id,kind,command_sha256,request_sha256,state,summary_sha256,summary_bytes,error,cleanup_pending";
 
 fn digest(row: &Row<'_>, column: usize) -> Result<Option<Sha256Digest>, StoreError> {
     row.get::<_, Option<String>>(column)?
@@ -120,6 +122,7 @@ fn read_run(row: &Row<'_>) -> Result<SourceRun, StoreError> {
         state,
         receipt,
         error: row.get(8)?,
+        cleanup_pending: row.get(9)?,
     })
 }
 
@@ -199,7 +202,7 @@ impl Store {
         // Binding runs on the worker connection and can wait for the usual
         // SQLite write timeout without delaying workspace controls.
         Ok(self.conn.execute(
-            "UPDATE source_runs SET state='running',request_sha256=?2
+            "UPDATE source_runs SET state='running',request_sha256=?2,cleanup_pending=1
              WHERE task_id=?1 AND state='reserved'",
             params![id, request.as_str()],
         )? == 1)
@@ -223,17 +226,20 @@ impl Store {
         if !matches!(
             outcome.state,
             SourceRunState::Complete | SourceRunState::Cancelled | SourceRunState::Failed
-        ) {
+        ) || (!outcome.runtime_drained && outcome.state != SourceRunState::Failed)
+        {
             return Err(rusqlite::Error::InvalidQuery);
         }
         let receipt = outcome.receipt.as_ref();
         Ok(self.write_source_run(
-            "UPDATE source_runs SET state=?3,finished_at=?4,summary_sha256=?5,summary_bytes=?6,error=?7
+            "UPDATE source_runs SET state=?3,finished_at=?4,summary_sha256=?5,summary_bytes=?6,error=?7,
+               cleanup_pending=CASE WHEN ?8 THEN 0 ELSE cleanup_pending END
              WHERE task_id=?1 AND request_sha256 IS ?2 AND finished_at IS NULL AND (
                ?3='failed' OR (?3='complete' AND state='running') OR (?3='cancelled' AND state='stopping')
              )",
             params![id, request.map(Sha256Digest::as_str), outcome.state.name(), at,
-                receipt.map(|value| value.sha256.as_str()), receipt.map(|value| value.bytes), outcome.error],
+                receipt.map(|value| value.sha256.as_str()), receipt.map(|value| value.bytes), outcome.error,
+                outcome.runtime_drained],
         )? == 1)
     }
 
@@ -243,5 +249,29 @@ impl Store {
             "UPDATE source_runs SET state='interrupted',finished_at=?1 WHERE finished_at IS NULL",
             [at],
         )
+    }
+
+    pub fn source_run_needing_cleanup(&self) -> Result<Option<SourceRun>, StoreError> {
+        self.conn
+            .query_row(
+                &format!("SELECT {COLUMNS} FROM source_runs WHERE cleanup_pending=1"),
+                [],
+                read_run,
+            )
+            .optional()
+    }
+
+    pub fn confirm_source_run_cleanup(
+        &self,
+        id: &str,
+        request: &Sha256Digest,
+    ) -> Result<bool, StoreError> {
+        // The recovery worker owns its connection and can wait for the normal
+        // SQLite writer timeout without holding the workspace control loop.
+        Ok(self.conn.execute(
+            "UPDATE source_runs SET cleanup_pending=0
+             WHERE task_id=?1 AND request_sha256=?2 AND finished_at IS NOT NULL AND cleanup_pending=1",
+            params![id, request.as_str()],
+        )? == 1)
     }
 }

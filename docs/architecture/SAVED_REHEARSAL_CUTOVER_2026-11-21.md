@@ -26,8 +26,9 @@ sequenceDiagram
     Owner-->>Tab: Return run identity
     Worker->>DB: Attach to the current protected workspace
     Worker->>Files: Write staged evidence
-    Worker->>DB: Verify inputs and bind prepared request digest
-    Worker->>Browser: Launch the bound request
+    Worker->>DB: Bind the request digest and hold the cleanup reservation
+    Worker->>Files: Record the contained process identity
+    Worker->>Browser: Release the bound request to the contained process
     Browser-->>Worker: Return result receipt
     Worker->>Files: Verify teardown and publish the report
     Worker-->>Owner: Return report identity and teardown evidence
@@ -44,8 +45,26 @@ sequenceDiagram
 - **Cancellation.** A Stop response acknowledges a recorded request. Preserve the identity and ownership of the worker until teardown is proved. Once an accepted Stop wins the state transition, verified residual artifacts belong to that stopped run. A terminal state already committed wins over a later Stop. Surface uncertain teardown as a failure with ownership still tracked. Follow the same ownership and drainage contract on deliberate app exit. Release resources belonging to that run and preserve borrowed runtime state.
 - **Native cleanup.** The contained capture process uses an attempt-owned scratch folder. Its browser ownership records carry the capture ID. After the process tree drains, the supervisor reconciles records for that ID and verifies profile removal before deleting its scratch folder and releasing the model namespace. Browser recovery can still recognize earlier unscoped records. [Loaded-model Stop evidence](../g1/OWNED_QWEN_STOP_2026-11-22.md)
 - **Commit.** After exit is verified, check the worker receipt against the run and request, and validate the report and required artifact receipts using their native byte lengths and hashes. Publish the parent-verified report atomically and read it back under the existing size budget. Commit its identity and terminal state together. Record failure when a required publication step fails. A retry of the same finalization uses its existing known artifact identity and cannot duplicate terminal events. Build on the existing screenshot, PDF and replay integrity checks at their read boundaries.
-- **Recovery.** Obtain the exclusive workspace lock before reconciling abandoned runs. Report `interrupted` for a prior active generation with no committed result, including a stop request or a staged report left by a fault. Preserve those files as partial evidence. Verify prior-owner containment before admitting more work that could collide with the interrupted process. Treat missing or changed evidence behind a committed receipt as unavailable or damaged. Recover the status of historical task IDs as well as the latest run. Retain the current compatibility path for older attempt folders and verify it with a pre-migration workspace.
+- **Recovery.** The exclusive workspace owner records a prior active run as `interrupted` and preserves its partial artifacts. A worker checks the capture and private model creation identities and reconciles the exact run's browser profile and runtime folders. The encrypted ledger holds the reservation until the worker confirms cleanup for the same request digest. A mismatched receipt or incomplete cleanup leaves the workspace available for review and holds new capture work. Prior schema versions retain historical reports and the existing read path.
 - **Freshness.** Recheck source identity and the selected candidate inputs on completion and read. Distinguish input changes from corrupted evidence and from execution failures. Before a recorded preview or rehearse operation consumes a new-format copy, require the matching committed capture receipt and verify the archived inventory. Keep the existing bounded read for older copies. An operation's `complete` status confirms its report was committed. Field checks, manual stops, and end-to-end workflow completion keep their independent evidence.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Reserved
+    Reserved --> Running: request digest holds cleanup reservation
+    Reserved --> Interrupted: owner lost before native handoff
+    Running --> Terminal: verified exit and durable report
+    Running --> Interrupted: prior owner lost
+    Running --> RecoveryHeld: terminal failure with teardown unverified
+    Interrupted --> Recovering: reopen with a bound native reservation
+    Interrupted --> Terminal: no native reservation to clear
+    RecoveryHeld --> Recovering: reopen with the exclusive workspace lock
+    Recovering --> RecoveryHeld: ownership or cleanup cannot be verified
+    Recovering --> Terminal: scoped cleanup proven and reservation released
+    Terminal --> [*]
+```
+
+The recovery state describes resource admission. The old run keeps its `interrupted` or `failed` outcome after cleanup. [Run ledger](../../crates/waypoint_store/src/source_runs.rs) · [Windows recovery](../../apps/web_app/src/capture_recovery.rs)
 
 SQLite remains the local authority for operation admission and outcome. The database transaction and filesystem writes have independent failure points. Account for each crash window and exercise the actual database journal and filesystem behavior before making a durability claim. Preserve native process ownership independently of the ledger. The linked research informed this design and its failure cases. [SQLite, activity retries and runtime references](SOURCE_AUDIT_2026-11-21.md#primary-research-and-decisions)
 

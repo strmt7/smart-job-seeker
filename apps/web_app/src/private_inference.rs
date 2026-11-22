@@ -87,6 +87,7 @@ pub(crate) fn create_namespace(attempt: &std::path::Path, task: &str) -> Result<
         let bytes = serde_json::to_vec(&serde_json::json!({"schema":1,"task_id":task}))
             .map_err(|_| "Cannot encode model ownership")?;
         file.write_all(&bytes)
+            .and_then(|_| file.sync_all())
             .map_err(|_| "Cannot persist model namespace ownership".into())
     })();
     if result.is_err() {
@@ -114,7 +115,6 @@ pub(crate) fn create_namespace(attempt: &std::path::Path, task: &str) -> Result<
 }
 
 fn checked_namespace(attempt: &std::path::Path, task: &str) -> Result<PathBuf, String> {
-    use std::io::Read;
     let path = namespace(attempt, task)?;
     let metadata =
         std::fs::symlink_metadata(&path).map_err(|_| "Private model namespace is unavailable")?;
@@ -140,15 +140,9 @@ fn checked_namespace(attempt: &std::path::Path, task: &str) -> Result<PathBuf, S
     {
         return Err("Private model namespace path changed".into());
     }
-    let mut bytes = Vec::new();
-    std::fs::File::open(path.join("owner.json"))
-        .map_err(|_| "Private model owner marker is unavailable")?
-        .take(1025)
-        .read_to_end(&mut bytes)
-        .map_err(|_| "Cannot read model ownership")?;
-    if bytes.len() > 1024
-        || serde_json::from_slice::<serde_json::Value>(&bytes).ok()
-            != Some(serde_json::json!({"schema":1,"task_id":task}))
+    let bytes = crate::recorded_preview::read(&path.join("owner.json"), 1024)?;
+    if serde_json::from_slice::<serde_json::Value>(&bytes).ok()
+        != Some(serde_json::json!({"schema":1,"task_id":task}))
     {
         return Err("Private model ownership changed; files were retained".into());
     }
@@ -529,17 +523,19 @@ mod windows {
             }
             let owner = Arc::new(OwnedRuntime::spawn(command, memory)?);
             let pid = owner.identity().pid();
-            self.inspector = Some((
-                python.to_owned(),
-                script.clone(),
-                pid,
-                owner
-                    .identity()
-                    .start_time()
-                    .ok_or("Private creation identity is unavailable")?,
-            ));
+            let creation_token = owner
+                .identity()
+                .start_time()
+                .ok_or("Private creation identity is unavailable")?;
+            self.inspector = Some((python.to_owned(), script.clone(), pid, creation_token));
+            self.metadata = json!({
+                "mode":"private","session_state":"starting","pid":pid,
+                "port":self.addr.port(),"creation_token":creation_token,
+                "parent_pid":owner.identity().ppid()
+            });
             let weak = Arc::downgrade(&owner);
             self.owner = Some(owner);
+            self.persist_metadata()?;
             let deadline = Instant::now() + Duration::from_secs(25);
             let version = loop {
                 if !self
@@ -689,6 +685,7 @@ mod windows {
                 .map_err(|_| "Cannot encode model session evidence")?;
             file.write_all(&bytes)
                 .and_then(|_| file.flush())
+                .and_then(|_| file.as_file().sync_all())
                 .map_err(|_| "Cannot write model session evidence")?;
             file.persist(path)
                 .map_err(|_| "Cannot persist model session evidence")?;

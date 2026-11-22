@@ -17,6 +17,10 @@ use waypoint_store::source_runs::{
 };
 use waypoint_workspace::{SourceRunAccess, Workspace};
 
+#[cfg(windows)]
+#[path = "capture_recovery.rs"]
+mod capture_recovery;
+
 pub const WORKER_FLAG: &str = "--job-source-worker";
 const CANCELLED: &str = "Page capture was cancelled; partial files were retained";
 const CAPTURE_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
@@ -185,14 +189,19 @@ struct PendingCommit {
     workspace: PathBuf,
     request_sha256: Option<Sha256Digest>,
     outcome: SourceRunOutcome,
-    drained: bool,
     commit_blocked: bool,
+}
+
+struct Recovery {
+    workspace: PathBuf,
+    worker: JoinHandle<Result<(), String>>,
 }
 
 enum Work {
     Running(Task),
     Finalizing(PendingCommit),
-    TeardownUnverified(PathBuf),
+    Recovering(Recovery),
+    TeardownUnverified { workspace: PathBuf, error: String },
 }
 
 impl Work {
@@ -200,7 +209,8 @@ impl Work {
         match self {
             Self::Running(task) => &task.workspace,
             Self::Finalizing(commit) => &commit.workspace,
-            Self::TeardownUnverified(path) => path,
+            Self::Recovering(recovery) => &recovery.workspace,
+            Self::TeardownUnverified { workspace, .. } => workspace,
         }
     }
 }
@@ -360,8 +370,15 @@ pub(crate) fn start(ws: &Workspace, command: &StartCommand) -> Result<String, St
     if let Some(id) = command.existing(ws)? {
         return Ok(id);
     }
-    if active.is_some() {
-        return Err("Another page copy is running or awaiting teardown verification".into());
+    match active.as_ref() {
+        Some(Work::Recovering(_)) => {
+            return Err(
+                "Checking cleanup from the previous page copy. Try again in a moment.".into(),
+            );
+        }
+        Some(Work::TeardownUnverified { error, .. }) => return Err(error.clone()),
+        Some(_) => return Err("Another page copy is already running".into()),
+        None => {}
     }
     let workspace = ws
         .db_path
@@ -414,9 +431,8 @@ pub(crate) fn start(ws: &Workspace, command: &StartCommand) -> Result<String, St
             id: id.clone(),
             workspace,
             request_sha256: None,
-            drained: true,
             commit_blocked: false,
-            outcome: failed("Cannot start page capture".into()),
+            outcome: failed("Cannot start page capture".into(), true),
         }),
     });
     Ok(id)
@@ -466,6 +482,7 @@ fn prepare_run_and_publish(
             state,
             receipt,
             error: value["error"].as_str().map(bounded_error),
+            runtime_drained: drained.load(Ordering::Acquire),
         })
     }))
     .unwrap_or_else(|_| Err("Page capture worker stopped unexpectedly".into()));
@@ -477,15 +494,15 @@ fn prepare_run_and_publish(
             state: SourceRunState::Cancelled,
             receipt: None,
             error: Some(error),
+            runtime_drained: true,
         },
-        Err(error) => failed(error),
+        Err(error) => failed(error, drained),
     };
     PendingCommit {
         id,
         workspace,
         request_sha256: binding,
         outcome,
-        drained,
         commit_blocked: false,
     }
 }
@@ -773,7 +790,10 @@ fn execute_prepared(
             .root
             .parent()
             .ok_or("Model record folder is unavailable")?;
-        crate::private_inference::create_namespace(attempt, &prepared.id)?;
+        if let Err(error) = crate::private_inference::create_namespace(attempt, &prepared.id) {
+            drained.store(false, Ordering::Release);
+            return Err(error);
+        }
         Some(attempt)
     } else {
         None
@@ -789,6 +809,7 @@ fn execute_prepared(
             Err("Model worker teardown is unverified; private files were retained".into())
         };
         if let Err(error) = cleanup {
+            drained.store(false, Ordering::Release);
             return Err(match result {
                 Ok(_) => error,
                 Err(original) => format!("{original}; {error}"),
@@ -873,7 +894,74 @@ pub fn pending(ws: &Workspace) -> Result<Value, String> {
             json!({"active":true,"task_id":run.task_id,"job_id":run.job_id.as_str(),"preview":run.kind != SourceRunKind::Copy}),
         );
     }
-    Ok(json!({"active":false,"last":terminal_value(ws, &run)}))
+    let mut value = json!({"active":false,"last":terminal_value(ws, &run)});
+    if run.cleanup_pending {
+        let active = TASK.lock().map_err(|_| "Page capture unavailable")?;
+        value["cleanup"] = match active
+            .as_ref()
+            .filter(|work| ws.db_path.as_deref() == Some(work.workspace()))
+        {
+            Some(Work::TeardownUnverified { error, .. }) => {
+                json!({"status":"unverified","error":error})
+            }
+            _ => json!({"status":"recovering"}),
+        };
+    }
+    Ok(value)
+}
+
+/// Hold new native work while the prior generation's resources are reconciled.
+/// Keep the workspace lock across cleanup and its durable acknowledgement.
+pub(crate) fn recover_on_open(ws: &Workspace) -> Result<(), String> {
+    ws.interrupt_source_runs(crate::now())
+        .map_err(|error| error.to_string())?;
+    let Some(run) = ws
+        .source_run_needing_cleanup()
+        .map_err(|error| error.to_string())?
+    else {
+        return Ok(());
+    };
+    let mut active = TASK.lock().map_err(|_| "Page capture unavailable")?;
+    if active.is_some() {
+        return Err("Previous page-copy cleanup cannot replace active work".into());
+    }
+    let access = ws.source_run_access().map_err(|error| error.to_string())?;
+    let workspace = ws
+        .db_path
+        .clone()
+        .ok_or("Page-copy recovery requires a saved workspace")?;
+    let worker = std::thread::Builder::new()
+        .name("job-page-recovery".into())
+        .spawn(move || reconcile_runtime(access, run));
+    *active = Some(match worker {
+        Ok(worker) => Work::Recovering(Recovery { workspace, worker }),
+        Err(_) => Work::TeardownUnverified {
+            workspace,
+            error: "Cannot start previous page-copy cleanup".into(),
+        },
+    });
+    Ok(())
+}
+
+fn reconcile_runtime(access: SourceRunAccess, run: SourceRun) -> Result<(), String> {
+    let ws = access.open().map_err(|error| error.to_string())?;
+    #[cfg(windows)]
+    capture_recovery::reconcile(&ws, &run)?;
+    #[cfg(not(windows))]
+    if run.cleanup_pending {
+        return Err("Previous page-copy cleanup requires Windows".into());
+    }
+    let request = run
+        .request_sha256
+        .as_ref()
+        .ok_or("Previous page-copy cleanup has no request binding")?;
+    if !ws
+        .confirm_source_run_cleanup(&run.task_id, request)
+        .map_err(|error| error.to_string())?
+    {
+        return Err("Previous page-copy cleanup no longer matches its record".into());
+    }
+    Ok(())
 }
 
 pub fn cancel(ws: &Workspace, id: &str) -> Result<Value, String> {
@@ -908,6 +996,23 @@ pub(crate) fn collect_background(ws: &Workspace) -> Result<(), String> {
     {
         return Ok(());
     }
+    if matches!(active.as_ref(), Some(Work::Recovering(recovery)) if recovery.worker.is_finished())
+    {
+        let Some(Work::Recovering(recovery)) = active.take() else {
+            unreachable!()
+        };
+        let result = recovery
+            .worker
+            .join()
+            .unwrap_or_else(|_| Err("Previous page-copy cleanup stopped unexpectedly".into()));
+        if let Err(error) = result {
+            *active = Some(Work::TeardownUnverified {
+                workspace: recovery.workspace,
+                error: bounded_error(&error),
+            });
+            return Err(error);
+        }
+    }
     if matches!(active.as_ref(), Some(Work::Running(task)) if task.worker.is_finished()) {
         let Some(Work::Running(task)) = active.take() else {
             unreachable!()
@@ -915,8 +1020,12 @@ pub(crate) fn collect_background(ws: &Workspace) -> Result<(), String> {
         match task.worker.join() {
             Ok(commit) => *active = Some(Work::Finalizing(commit)),
             Err(_) => {
-                *active = Some(Work::TeardownUnverified(task.workspace));
-                return Err("Page-copy worker exited without a verified teardown or report".into());
+                let error = "Page-copy worker exited without a verified teardown or report";
+                *active = Some(Work::TeardownUnverified {
+                    workspace: task.workspace,
+                    error: error.into(),
+                });
+                return Err(error.into());
             }
         }
     }
@@ -944,10 +1053,14 @@ pub(crate) fn collect_background(ws: &Workspace) -> Result<(), String> {
             commit.commit_blocked = true;
             return Err(error);
         }
-        *active = if commit.drained {
+        *active = if commit.outcome.runtime_drained {
             None
         } else {
-            Some(Work::TeardownUnverified(commit.workspace.clone()))
+            Some(Work::TeardownUnverified {
+                workspace: commit.workspace.clone(),
+                error: "Page-copy cleanup could not be verified. Reopen the app to check it again."
+                    .into(),
+            })
         };
     }
     Ok(())
@@ -968,10 +1081,8 @@ pub(crate) fn shutdown(ws: &Workspace) -> Result<(), String> {
                 .filter(|work| ws.db_path.as_deref() == Some(work.workspace()))
             {
                 Some(Work::Running(task)) => task.control.cancel.store(true, Ordering::Release),
-                Some(Work::TeardownUnverified(_)) => {
-                    return Err("Owned page-copy teardown is unverified".into())
-                }
-                Some(Work::Finalizing(_)) => {}
+                Some(Work::TeardownUnverified { error, .. }) => return Err(error.clone()),
+                Some(Work::Finalizing(_) | Work::Recovering(_)) => {}
                 None => return Ok(()),
             }
         }
@@ -1178,11 +1289,12 @@ fn bounded_error(error: &str) -> String {
         .collect()
 }
 
-fn failed(error: String) -> SourceRunOutcome {
+fn failed(error: String, runtime_drained: bool) -> SourceRunOutcome {
     SourceRunOutcome {
         state: SourceRunState::Failed,
         receipt: None,
         error: Some(bounded_error(&error)),
+        runtime_drained,
     }
 }
 
@@ -1310,7 +1422,7 @@ fn run_request(
     drained.store(true, Ordering::Release);
     control.check_running()?;
     control.progress()?.phase = "starting";
-    use processkit::{Command, OutputBufferPolicy, ProcessGroup, ProcessGroupOptions, Stdin};
+    use processkit::{Command, OutputBufferPolicy, ProcessGroup, ProcessGroupOptions};
     let mut sys = sysinfo::System::new().map_err(|_| "Cannot sample memory for page capture")?;
     sys.refresh_memory();
     let memory = if request.model_choice.is_some() {
@@ -1336,10 +1448,9 @@ fn run_request(
         .parent()
         .ok_or("Capture record folder is unavailable")?;
     crate::recorded_preview::directory(attempt)?;
-    let scratch = tempfile::Builder::new()
-        .prefix("capture-scratch-")
-        .tempdir_in(attempt)
-        .map_err(|_| "Cannot create capture scratch folder")?;
+    let scratch = attempt.join(capture_recovery::SCRATCH);
+    drained.store(false, Ordering::Release);
+    std::fs::create_dir(&scratch).map_err(|_| "Cannot create capture scratch folder")?;
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         runtime.block_on(async {
             let group =
@@ -1350,21 +1461,49 @@ fn run_request(
                 let command = Command::new(exe)
                     .args([WORKER_FLAG])
                     .create_no_window()
-                    .env("TEMP", scratch.path())
-                    .env("TMP", scratch.path())
+                    .env("TEMP", &scratch)
+                    .env("TMP", &scratch)
                     .env(
                         waypoint_browser::rehearsal::CAPTURE_RECOVERY_ID_ENV,
                         &request.task_id,
                     )
-                    .stdin(Stdin::from_bytes(input.into_bytes()))
+                    .keep_stdin_open()
                     .timeout(worker_time)
                     .output_buffer(
                         OutputBufferPolicy::fail_loud(usize::MAX).with_max_bytes(16 * 1024),
                     );
-                let process = group
+                let mut process = group
                     .start(&command)
                     .await
                     .map_err(|_| "Cannot start page capture worker")?;
+                let pid = process
+                    .pid()
+                    .ok_or("Capture process identity is unavailable")?;
+                if !group
+                    .members()
+                    .map_err(|_| "Capture process containment is unavailable")?
+                    .contains(&pid)
+                {
+                    return Err("Capture process is outside its owned group".into());
+                }
+                capture_recovery::record_launch(
+                    attempt,
+                    &scratch,
+                    &request.task_id,
+                    &request_sha256,
+                    pid,
+                )?;
+                control.check_running()?;
+                let mut stdin = process
+                    .take_stdin()
+                    .ok_or("Capture input pipe is unavailable")?;
+                tokio::time::timeout(CAPTURE_DRAIN_TIMEOUT, async {
+                    stdin.write(input.as_bytes()).await?;
+                    stdin.finish().await
+                })
+                .await
+                .map_err(|_| "Capture input pipe timed out")?
+                .map_err(|_| "Cannot send page capture request")?;
                 let future = process.output_bytes();
                 tokio::pin!(future);
                 let mut memory_checked = Instant::now();
@@ -1464,34 +1603,10 @@ fn run_request(
     }))
     .unwrap_or_else(|_| Err("Page capture stopped unexpectedly".into()));
     if !drained.load(Ordering::Acquire) {
-        // Keep the scratch files while any owned process might still use them.
-        let _ = scratch.keep();
         return outcome;
     }
     drained.store(false, Ordering::Release);
-    let cleanup = (|| {
-        crate::recorded_preview::directory(scratch.path())?;
-        waypoint_browser::rehearsal::recover_capture_profiles(
-            &request.task_id,
-            scratch.path(),
-            || {
-                crate::storage_settings::control_dir()
-                    .ok()
-                    .and_then(|path| crate::pdf_setup::managed_python(&path))
-            },
-        )?;
-        Ok::<_, String>(())
-    })();
-    let cleanup = match cleanup {
-        Ok(()) => scratch
-            .close()
-            .map_err(|_| "Capture scratch cleanup could not be verified".to_owned()),
-        Err(error) => {
-            let _ = scratch.keep();
-            Err(error)
-        }
-    };
-    if let Err(error) = cleanup {
+    if let Err(error) = capture_recovery::clear_scratch(attempt, &request.task_id) {
         return Err(match outcome {
             Ok(_) => error,
             Err(original) => format!("{original}; {error}"),
@@ -2281,7 +2396,8 @@ mod tests {
                 &SourceRunOutcome {
                     state: SourceRunState::Cancelled,
                     receipt,
-                    error: None
+                    error: None,
+                    runtime_drained: true,
                 },
                 5
             )
@@ -2298,6 +2414,7 @@ mod tests {
             state: SourceRunState::Complete,
             receipt,
             error: None,
+            runtime_drained: true,
         };
         assert!(!ws
             .finish_source_run(

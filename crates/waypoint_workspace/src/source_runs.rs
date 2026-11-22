@@ -132,4 +132,16 @@ impl Workspace {
         }
         Ok(self.store.interrupt_source_runs(at)?)
     }
+
+    pub fn source_run_needing_cleanup(&self) -> Result<Option<SourceRun>, WorkspaceError> {
+        Ok(self.store.source_run_needing_cleanup()?)
+    }
+
+    pub fn confirm_source_run_cleanup(
+        &self,
+        id: &str,
+        request: &Sha256Digest,
+    ) -> Result<bool, WorkspaceError> {
+        Ok(self.store.confirm_source_run_cleanup(id, request)?)
+    }
 }

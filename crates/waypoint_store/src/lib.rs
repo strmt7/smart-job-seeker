@@ -463,6 +463,13 @@ const MIGRATIONS: &[&str] = &[
      );
      CREATE UNIQUE INDEX one_active_source_run ON source_runs((1)) WHERE finished_at IS NULL;
      UPDATE meta SET value='52' WHERE key='schema_version';",
+    // v53 — a bound native run keeps its admission slot until cleanup is verified.
+    "ALTER TABLE source_runs ADD COLUMN cleanup_pending INTEGER NOT NULL DEFAULT 0
+       CHECK(cleanup_pending IN (0,1) AND (cleanup_pending=0 OR request_sha256 IS NOT NULL));
+     DROP INDEX one_active_source_run;
+     CREATE UNIQUE INDEX one_owned_source_run ON source_runs((1))
+       WHERE finished_at IS NULL OR cleanup_pending=1;
+     UPDATE meta SET value='53' WHERE key='schema_version';",
 ];
 
 pub mod documents;
@@ -1388,6 +1395,7 @@ mod tests {
                 sha256: Sha256Digest::of("report"),
             }),
             error: None,
+            runtime_drained: true,
         };
         assert!(!store
             .finish_source_run("one", Some(&request), &result, 3)
@@ -1419,11 +1427,48 @@ mod tests {
                 7
             )
             .unwrap());
+        assert!(store.bind_source_run("two", &request).unwrap());
+        assert!(!store.confirm_source_run_cleanup("two", &request).unwrap());
         assert_eq!(store.interrupt_source_runs(8).unwrap(), 1);
         assert_eq!(
             store.latest_source_run().unwrap().unwrap().state,
             SourceRunState::Interrupted
         );
+        let owned = store.source_run_needing_cleanup().unwrap().unwrap();
+        assert_eq!(owned.task_id, "two");
+        assert!(owned.cleanup_pending);
+        assert!(!store.confirm_source_run_cleanup("two", &command).unwrap());
+        assert!(!store
+            .reserve_source_run(
+                "three",
+                "key-three",
+                &listing.id,
+                SourceRunKind::Preview,
+                &command,
+                9
+            )
+            .unwrap());
+        assert!(store.confirm_source_run_cleanup("two", &request).unwrap());
+        assert!(store.source_run_needing_cleanup().unwrap().is_none());
+        assert!(store
+            .reserve_source_run(
+                "three",
+                "key-three",
+                &listing.id,
+                SourceRunKind::Preview,
+                &command,
+                9
+            )
+            .unwrap());
+        assert!(store.bind_source_run("three", &request).unwrap());
+        result.runtime_drained = false;
+        result.state = SourceRunState::Failed;
+        assert!(store
+            .finish_source_run("three", Some(&request), &result, 10)
+            .unwrap());
+        let failed = store.source_run_needing_cleanup().unwrap().unwrap();
+        assert_eq!(failed.state, SourceRunState::Failed);
+        assert_eq!(failed.task_id, "three");
         let old = store.source_run_for_key("key-one").unwrap().unwrap();
         assert_eq!(old.state, SourceRunState::Cancelled);
         assert_eq!(old.receipt, result.receipt);
@@ -1485,6 +1530,7 @@ mod tests {
                         state: SourceRunState::Cancelled,
                         receipt: None,
                         error: None,
+                        runtime_drained: true,
                     },
                     2
                 )
