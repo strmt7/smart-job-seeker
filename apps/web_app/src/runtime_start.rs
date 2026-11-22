@@ -88,6 +88,14 @@ pub(crate) fn runtime_command(
 static OWNED: Mutex<Option<crate::owned_runtime::OwnedRuntime>> = Mutex::new(None);
 static SHUTTING_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+#[cfg(windows)]
+pub(crate) fn check_shutting_down() -> Result<(), String> {
+    if SHUTTING_DOWN.load(std::sync::atomic::Ordering::Acquire) {
+        return Err("Smart Jobseeker is closing".into());
+    }
+    Ok(())
+}
+
 pub(crate) fn shutdown() -> Result<(), String> {
     SHUTTING_DOWN.store(true, std::sync::atomic::Ordering::Release);
     #[cfg(windows)]
@@ -195,7 +203,29 @@ pub(crate) fn ensure_started() -> Result<(), String> {
     run().map(|_| ())
 }
 
-pub fn start(id: String) -> Result<(), String> {
+pub(crate) enum Action {
+    StartInstalled,
+    CheckNative(Option<crate::model_preferences::Choice>),
+}
+
+impl Action {
+    fn run(self) -> Result<Value, String> {
+        match self {
+            Action::StartInstalled => run(),
+            Action::CheckNative(choice) => {
+                #[cfg(windows)]
+                return crate::llama_cpp_runtime::check(choice);
+                #[cfg(not(windows))]
+                {
+                    let _ = choice;
+                    Err("The private llama.cpp runtime check is available on Windows".into())
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn start(id: String, action: Action) -> Result<(), String> {
     let mut task = TASK.lock().map_err(|_| "Runtime startup unavailable")?;
     if task.is_some() {
         return Err("Runtime startup is running or awaiting its result".into());
@@ -208,7 +238,7 @@ pub fn start(id: String) -> Result<(), String> {
     drop(task);
     std::thread::spawn(move || {
         let _lease = lease;
-        let result = std::panic::catch_unwind(run).unwrap_or_else(|_| {
+        let result = std::panic::catch_unwind(move || action.run()).unwrap_or_else(|_| {
             Err("Runtime startup stopped unexpectedly; check status before retrying".into())
         });
         if let Ok(mut tasks) = TASK.lock() {

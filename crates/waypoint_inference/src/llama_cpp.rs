@@ -136,6 +136,15 @@ impl LlamaCppInference {
             .ok_or(InferenceError::ReasoningUnavailable)
     }
 
+    /// Native readiness after the owner has verified the listener identity.
+    pub fn check_ready(&self) -> Result<(), InferenceError> {
+        if self.request("/health", None, 1000)?["status"] == "ok" {
+            Ok(())
+        } else {
+            Err(runtime_error("Native model has not finished loading"))
+        }
+    }
+
     fn capabilities(&mut self) -> Result<&Capabilities, InferenceError> {
         if self.capabilities.is_none() {
             let properties = self.request("/props", None, PROBE_TIMEOUT_MS)?;

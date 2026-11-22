@@ -1,2 +1,4 @@
 *.pdf binary
+docs/LLAMA_CPP_LICENSE.txt -text
+docs/SELECTORS_LICENSE.txt -text
 third_party/libsqlite3-sys/** -text

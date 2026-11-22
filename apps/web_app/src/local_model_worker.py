@@ -204,6 +204,28 @@ def transfer(source, descriptor, deadline, destination=None):
         raise ValueError('Model content does not match its manifest')
 
 
+def verify_model_files(request):
+    """Hash the two read-locked artifacts supplied by the native model owner."""
+    files = request['files']
+    if not isinstance(files, list) or len(files) != 2:
+        raise ValueError('Expected a native model and projector')
+    selected = []
+    for item in files:
+        if (not isinstance(item, dict) or set(item) != {'path', 'size', 'sha256'}
+                or not isinstance(item['path'], str)
+                or not isinstance(item['sha256'], str) or not re.fullmatch('[a-f0-9]{64}', item['sha256'])
+                or type(item['size']) is not int or not 0 < item['size'] <= 20 * GIB):
+            raise ValueError('Invalid native model artifact descriptor')
+        path = Path(item['path'])
+        selected.append((under(root(path.parent), path.name), item))
+    if sum(item['size'] for _, item in selected) > 20 * GIB:
+        raise ValueError('Native model artifacts exceed their verification budget')
+    deadline = time.monotonic() + 600
+    for path, item in selected:
+        transfer(path, item, deadline)
+    return {'verified': len(selected)}
+
+
 @contextlib.contextmanager
 def cache_lock(path):
     if os.path.lexists(path):
@@ -385,6 +407,8 @@ def main():
         return prepare(request)
     if action == 'resolve' and set(request) == {'action', 'model', 'directory'}:
         return resolve_choice(request)
+    if action == 'verify-model-files' and set(request) == {'action', 'files'}:
+        return verify_model_files(request)
     if action == 'listener' and set(request) == {'action', 'port', 'pid'}:
         return listener(request)
     if action == 'endpoint' and set(request) == {'action', 'port'}:

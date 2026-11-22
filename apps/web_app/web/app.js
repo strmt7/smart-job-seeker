@@ -1036,9 +1036,53 @@ void loadOfficeSetting();
 document.querySelector('#office-path-form').addEventListener('submit',async event=>{event.preventDefault();officePathRevision++;const form=event.currentTarget,button=form.querySelector('button'),info=document.querySelector('#office-path-info');button.disabled=true;try{const result=await api('/api/office-path',{path:form.elements.path.value.trim()});info.textContent=result.active?`Saved. Active LibreOffice candidate: ${result.active}. Run a conversion to verify it works.`:'Saved. No LibreOffice candidate was found.';}catch(error){info.textContent=error.message;}finally{button.disabled=false;}});
 document.querySelector('#tool-status').addEventListener('click',async()=>{try{const result=await api('/api/tool-status');document.querySelector('#tool-info').textContent=`Browser: ${result.browser || 'not found'} · LibreOffice: ${result.libreoffice || 'not found'} · PDF Python candidate: ${result.pdf_python || 'not found'} (automatic operations may use another PATH runtime if needed).`;}catch(e){notify(e.message);}});
 let runtimeStartFollowing=false;
-async function followRuntimeStart(task){if(runtimeStartFollowing)return;runtimeStartFollowing=true;const button=document.querySelector('#runtime-start'),info=document.querySelector('#runtime-start-info');button.disabled=true;try{let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/runtime-start/status',{task_id:task});}while(result.status==='running');sessionStorage.removeItem('waypoint-runtime-start');if(result.status!=='complete')throw new Error(result.error || 'Runtime startup failed');info.textContent=result.result.already_running?'Ollama is already available.':result.result.owned_by_app?'Ollama is available and will close with Smart Jobseeker. No model was loaded.':'Ollama is available. No model was loaded.';}catch(error){if(error.message==='Runtime startup not found')sessionStorage.removeItem('waypoint-runtime-start');info.textContent=`${error.message}. Check local model status before retrying.`;}finally{runtimeStartFollowing=false;button.disabled=false;}}
+function setRuntimeStartDisabled(disabled){
+  for(const button of document.querySelectorAll('[data-runtime-start]'))button.disabled=disabled;
+}
+async function followRuntimeStart(task){
+  if(runtimeStartFollowing)return;
+  runtimeStartFollowing=true;
+  const info=document.querySelector('#runtime-start-info');
+  setRuntimeStartDisabled(true);
+  try{
+    let result;
+    do{
+      await new Promise(resolve=>setTimeout(resolve,1000));
+      result=await api('/api/runtime-start/status',{task_id:task});
+    }while(result.status==='running');
+    sessionStorage.removeItem('waypoint-runtime-start');
+    if(result.status!=='complete')throw new Error(result.error || 'Runtime startup failed');
+    const runtime=result.result;
+    if(runtime.engine==='llama.cpp'){
+      if(runtime.stopped!==true || runtime.context_tokens!==65536)throw new Error('The native runtime check is incomplete');
+      info.textContent='llama.cpp completed the 64K check and shut down.';
+    }else{
+      info.textContent=runtime.already_running?'Ollama is already available.':runtime.owned_by_app?'Ollama is available and will close with Smart Jobseeker. No model was loaded.':'Ollama is available. No model was loaded.';
+    }
+  }catch(error){
+    if(error.message==='Runtime startup not found')sessionStorage.removeItem('waypoint-runtime-start');
+    info.textContent=error.message;
+  }finally{runtimeStartFollowing=false;setRuntimeStartDisabled(false);}
+}
 async function recoverRuntimeStart(){let task=sessionStorage.getItem('waypoint-runtime-start');if(!task){try{const active=await api('/api/runtime-start/active');task=active.task_id;if(task)sessionStorage.setItem('waypoint-runtime-start',task);}catch(_){return;}}if(task)await followRuntimeStart(task);}
-document.querySelector('#runtime-start').addEventListener('click',async()=>{const button=document.querySelector('#runtime-start'),info=document.querySelector('#runtime-start-info');if(runtimeStartFollowing)return;button.disabled=true;try{let task=sessionStorage.getItem('waypoint-runtime-start');if(!task){info.textContent='Checking the local runtime…';const started=await api('/api/runtime-start/start',{});task=started.task_id;sessionStorage.setItem('waypoint-runtime-start',task);}await followRuntimeStart(task);}catch(error){info.textContent=`${error.message}. Check local model status before retrying.`;}finally{button.disabled=false;}});
+async function startRuntime(event){
+  const info=document.querySelector('#runtime-start-info');
+  if(runtimeStartFollowing)return;
+  setRuntimeStartDisabled(true);
+  try{
+    let task=sessionStorage.getItem('waypoint-runtime-start');
+    if(!task){
+      const native=event.currentTarget.dataset.runtimeStart==='llama.cpp';
+      info.textContent=native?'Checking llama.cpp and the installed Qwen model…':'Checking the local runtime…';
+      const started=await api('/api/runtime-start/start',native?{engine:'llama.cpp'}:{});
+      task=started.task_id;
+      if(!task)throw new Error('Runtime startup did not return a task identity');
+      sessionStorage.setItem('waypoint-runtime-start',task);
+    }
+    await followRuntimeStart(task);
+  }catch(error){info.textContent=error.message;}finally{setRuntimeStartDisabled(false);}
+}
+for(const button of document.querySelectorAll('[data-runtime-start]'))button.addEventListener('click',startRuntime);
 void recoverRuntimeStart();
 let modelInstallFollowing=false;
 async function followModelInstall(task){if(modelInstallFollowing)return;modelInstallFollowing=true;const button=document.querySelector('#model-install'),info=document.querySelector('#model-install-info');button.disabled=true;try{let result;do{await new Promise(resolve=>setTimeout(resolve,1500));result=await api('/api/model-install/status',{task_id:task});if(result.status==='running'){const total=result.total,done=result.completed;const part=Number.isSafeInteger(total)&&total>0&&Number.isSafeInteger(done)&&done>=0?` · current part ${Math.min(100,Math.floor(done*100/total))}%`:'';info.textContent=`${result.phase || 'Installing model'}${part}`;}}while(result.status==='running');sessionStorage.removeItem('waypoint-model-install');if(result.status!=='complete')throw new Error(result.error || 'Model installation failed');const value=result.result;if(value.already_installed && !value.verified)info.textContent='An existing model has a different manifest. It was left unchanged; inspect it in Ollama.';else info.textContent=`${value.model} ${value.already_installed?'was already installed':'installed'}. Its reported manifest matches the reviewed version. List installed models to start it.`;}catch(error){if(error.message==='Model installation not found')sessionStorage.removeItem('waypoint-model-install');info.textContent=`${error.message}. Check installed models before retrying.`;}finally{modelInstallFollowing=false;button.disabled=false;}}

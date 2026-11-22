@@ -1,6 +1,6 @@
 # Windows runtime setup
 
-Updated 2026-11-11. These mechanisms are implemented in the prototype; a clean
+Updated 2026-11-22. These mechanisms are implemented in the prototype; a clean
 Windows virtual-machine installation is still an acceptance gate.
 
 ## Runtime lifetime
@@ -25,10 +25,20 @@ qualified resident vision model; isolated automatic model admission remains
 integration work. [Native lifecycle evidence](g1/RUNTIME_OWNERSHIP_2026-11-11.md)
 records the actual tests and their limits.
 
+## Native llama.cpp check
+
+In Settings, **Check llama.cpp at 64K** validates the reviewed Qwen3.8 27B model
+and projector in the configured model store, then starts the pinned Vulkan
+server inside an app-owned Windows Job. It checks reasoning and the effective
+context through the authenticated local connection and releases the process and
+listener when finished. This profile needs 26 GiB of available system RAM at
+startup for the 20 GiB Job ceiling and 6 GiB reserve. The application workflows
+are being migrated to the native launcher. [Windows qualification](g1/LLAMA_CPP_WINDOWS_SETUP_2026-11-22.md)
+
 ## Default installation
 
 The default Windows x64 package includes its own Python and PDF libraries,
-headless Chromium, LibreOffice, Ollama, OpenSSL and required Microsoft C++ runtime
+headless Chromium, LibreOffice, llama.cpp, Ollama, OpenSSL and Microsoft C++ runtime
 DLLs. Packaging automatically downloads missing pinned distributions, verifies
 them and bundles their notices. It does not depend on finding these applications
 on the build host. An explicit `--libreoffice-dir` or `--chromium-dir` can reuse
@@ -46,7 +56,7 @@ The package builder extracts LibreOffice using Windows Installer's administrativ
 extraction mode. Microsoft C++ DLLs are extracted from standard cabinets in the
 hash- and publisher-verified Microsoft redistributable, using Windows' cabinet
 utility and read-only MSI file tables. The redistributable installer is not run.
-Its DLLs sit beside Smart Jobseeker, LibreOffice and Ollama. The original
+Its DLLs sit beside Smart Jobseeker, LibreOffice and both model runtimes. The original
 Microsoft runtime license document is included. No system runtime is replaced.
 Redistribution remains subject to the included component licenses and Microsoft's
 [runtime terms](https://visualstudio.microsoft.com/license-terms/vs2026-ga-visualcpp-v14-redist-runtime/).
@@ -56,13 +66,14 @@ into RAM. Archive extraction has size, entry-count and Windows-path checks.
 Provisioning failures remain errors with diagnostic staging where appropriate;
 they never trigger a global repair or deletion of an existing installation.
 Network access, enough disk space and OS permission to execute the components
-are required. Offline packaging accepts the exact verified local archives.
+are required. Offline packaging accepts exact verified local archives, including
+`--llama-cpp-archive` for the pinned native engine.
 
 ## PDF setup and repair
 
 Settings > **Local tools and setup > Set up tools** now installs all missing
 core tools in the background. The selector can instead repair the private
-browser, document converter or Ollama distribution. PDF tools are bootstrapped
+browser, document converter, llama.cpp or Ollama distribution. PDF tools are bootstrapped
 first when needed, without using or changing a host Python installation.
 
 Missing default tools can also be provisioned when starting Ollama, opening a

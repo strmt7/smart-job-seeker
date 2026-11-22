@@ -54,6 +54,7 @@ fn qualify(tool: Tool) {
                 )?
             }
             Tool::Browser => return Err("Use the existing browser qualification".into()),
+            Tool::LlamaCpp => installed["details"].clone(),
         };
         Ok(json!({"installed":installed,"smoke":smoke}))
     })();
@@ -74,4 +75,9 @@ fn private_office_repair_downloads_activates_and_converts_docx() {
 #[ignore = "pinned Ollama/PDF runtime downloads and a private model-free local server"]
 fn private_ollama_repair_downloads_activates_and_serves_without_models() {
     qualify(Tool::Ollama);
+}
+#[test]
+#[ignore = "downloads the pinned Windows llama.cpp runtime and runs its headless version check"]
+fn private_llama_cpp_repair_verifies_and_activates_its_runtime() {
+    qualify(Tool::LlamaCpp);
 }

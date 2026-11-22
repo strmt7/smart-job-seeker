@@ -77,6 +77,17 @@ class LocalModelWorkerTests(unittest.TestCase):
             WORKER.prepare(self.request)
         self.assertFalse(list(self.cache.glob('model-stage-*')))
 
+    def test_native_verification_reads_both_files_and_refuses_same_size_corruption(self):
+        files = []
+        for path in (self.store / 'blobs').iterdir():
+            raw = path.read_bytes()
+            files.append({'path': str(path), 'size': len(raw), 'sha256': hashlib.sha256(raw).hexdigest()})
+        self.assertEqual(WORKER.verify_model_files({'files': files}), {'verified': 2})
+        Path(files[1]['path']).write_bytes(b'x' * files[1]['size'])
+        with self.assertRaisesRegex(ValueError, 'does not match'):
+            WORKER.verify_model_files({'files': files})
+        self.assertFalse(list(self.cache.iterdir()))
+
     def test_damaged_recognized_cache_is_preserved_and_replaced(self):
         original = WORKER.prepare(self.request)
         blob = next((Path(original['models']) / 'blobs').iterdir())

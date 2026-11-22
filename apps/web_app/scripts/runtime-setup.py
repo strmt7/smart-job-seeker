@@ -79,6 +79,9 @@ def probe(binary, tool, stage):
     if tool == 'ollama':
         # A version check must not contact the user's running Ollama service.
         environment['OLLAMA_HOST'] = '127.0.0.1:0'
+    if tool == 'llama-cpp':
+        environment = {key: value for key, value in environment.items()
+                       if key.upper() in {'SYSTEMROOT', 'WINDIR', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP'}}
     args = [str(binary), '--version']
     if tool == 'office':
         args = [str(binary), '-env:UserInstallation=' + (stage / 'office-profile').as_uri(),
@@ -93,9 +96,10 @@ def probe(binary, tool, stage):
 
 
 def install(package, tool, stage):
-    if tool not in {'browser', 'office', 'ollama'}:
+    required_sizes = {'browser': 2, 'office': 4, 'ollama': 12, 'llama-cpp': 1}
+    if tool not in required_sizes:
         raise ValueError('Unknown runtime component')
-    required = {'browser': 2, 'office': 4, 'ollama': 12}[tool] * 1024**3
+    required = required_sizes[tool] * 1024**3
     if shutil.disk_usage(stage).free < required:
         raise ValueError(f'At least {required // 1024**3} GiB free disk space is required')
     output = stage / 'output'
@@ -112,15 +116,22 @@ def install(package, tool, stage):
             office = package.provision_libreoffice(work)
             hashes = package.add_libreoffice(sink, office, replace_vcrt=True)
             relative = 'dependencies/libreoffice/program/soffice.com'
-        else:
+        elif tool == 'ollama':
             hashes = package.add_ollama_runtime(sink)
             relative = 'dependencies/ollama/ollama.exe'
+        else:
+            hashes = package.add_llama_cpp(sink, work)
+            relative = 'dependencies/llama-cpp/llama-server.exe'
         runtime = package.provision_vcrt(work)
         hashes.update(package.add_vcrt(sink, runtime, with_office=tool == 'office',
-                                      with_ollama=tool == 'ollama'))
+                                      with_ollama=tool == 'ollama', with_llama_cpp=tool == 'llama-cpp'))
         hashes['licenses/MSVC_RUNTIME_LICENSE.docx'] = package.RUNTIME_CATALOG['msvc']['license']['sha256']
     verify_inventory(output, hashes)
     version = probe(output / 'app' / relative, tool, stage)
+    if tool == 'llama-cpp':
+        spec = package.RUNTIME_CATALOG['llama_cpp']
+        if f"(build {spec['version'][1:]}, commit {spec['commit'][:9]})" not in version:
+            raise ValueError('The verified llama.cpp server reported an unexpected build')
     (output / 'inventory.json').write_text(json.dumps({'tool': tool, 'files': hashes,
                                                      'version': version}), encoding='utf-8')
     return {'tool': tool, 'relative': relative, 'version': version, 'files': len(hashes)}
@@ -128,7 +139,7 @@ def install(package, tool, stage):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('tool', choices=['browser', 'office', 'ollama'])
+    parser.add_argument('tool', choices=['browser', 'office', 'ollama', 'llama-cpp'])
     args = parser.parse_args()
     stage = Path(__file__).resolve().parents[3]
     report = stage / 'result.json'

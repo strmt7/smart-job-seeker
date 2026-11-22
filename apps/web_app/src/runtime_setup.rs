@@ -17,6 +17,7 @@ pub(crate) enum Tool {
     Browser,
     Office,
     Ollama,
+    LlamaCpp,
 }
 impl Tool {
     fn name(self) -> &'static str {
@@ -24,6 +25,7 @@ impl Tool {
             Self::Browser => "browser",
             Self::Office => "office",
             Self::Ollama => "ollama",
+            Self::LlamaCpp => "llama-cpp",
         }
     }
     fn relative(self) -> &'static str {
@@ -31,6 +33,7 @@ impl Tool {
             Self::Browser => "app/dependencies/chromium/chrome-headless-shell.exe",
             Self::Office => "app/dependencies/libreoffice/program/soffice.com",
             Self::Ollama => "app/dependencies/ollama/ollama.exe",
+            Self::LlamaCpp => "app/dependencies/llama-cpp/llama-server.exe",
         }
     }
     fn parse(value: &str) -> Result<Self, String> {
@@ -38,6 +41,7 @@ impl Tool {
             "browser" => Ok(Self::Browser),
             "office" => Ok(Self::Office),
             "ollama" => Ok(Self::Ollama),
+            "llama-cpp" => Ok(Self::LlamaCpp),
             _ => Err("Unknown runtime component".into()),
         }
     }
@@ -117,6 +121,14 @@ fn managed_at(control: &Path, tool: Tool) -> Option<PathBuf> {
 }
 pub(crate) fn managed(tool: Tool) -> Option<PathBuf> {
     managed_at(&crate::storage_settings::control_dir().ok()?, tool)
+}
+#[cfg(windows)]
+pub(crate) fn bundled_llama_cpp() -> Option<PathBuf> {
+    let app = std::env::current_exe().ok()?;
+    let binary = app
+        .parent()?
+        .join(Tool::LlamaCpp.relative().trim_start_matches("app/"));
+    binary.is_file().then_some(binary)
 }
 pub(crate) fn browser_path() -> Option<PathBuf> {
     if std::env::var_os("WAYPOINT_BROWSER").is_none() {
@@ -241,6 +253,10 @@ fn install(control: &Path, tool: Tool, python: &Path) -> Result<Value, String> {
                 "docs/OLLAMA_LICENSE.txt",
                 include_bytes!("../../../docs/OLLAMA_LICENSE.txt").as_slice(),
             ),
+            (
+                "docs/LLAMA_CPP_LICENSE.txt",
+                include_bytes!("../../../docs/LLAMA_CPP_LICENSE.txt").as_slice(),
+            ),
         ] {
             let dest = stage.join(relative);
             std::fs::create_dir_all(dest.parent().ok_or("Invalid private tool path")?)
@@ -300,7 +316,13 @@ fn install(control: &Path, tool: Tool, python: &Path) -> Result<Value, String> {
 
 #[cfg(windows)]
 pub(crate) fn ensure(tool: Tool) -> Result<PathBuf, String> {
-    if let Some(path) = managed(tool) {
+    let installed = match tool {
+        Tool::LlamaCpp => crate::llama_cpp_runtime::verified_runtime()
+            .ok()
+            .map(|runtime| runtime.binary),
+        _ => managed(tool),
+    };
+    if let Some(path) = installed {
         return Ok(path);
     }
     #[cfg(test)]
@@ -338,13 +360,14 @@ pub(crate) fn ensure_pdf_tools() -> Result<PathBuf, String> {
 
 #[cfg(windows)]
 fn available(tool: Tool) -> bool {
-    if managed(tool).is_some() {
-        return true;
-    }
     match tool {
-        Tool::Browser => !waypoint_browser::cdp::BrowserProcess::discover_binaries().is_empty(),
-        Tool::Office => crate::document_convert::office_path().is_some(),
-        Tool::Ollama => crate::runtime_start::available(),
+        Tool::Browser => {
+            managed(tool).is_some()
+                || !waypoint_browser::cdp::BrowserProcess::discover_binaries().is_empty()
+        }
+        Tool::Office => managed(tool).is_some() || crate::document_convert::office_path().is_some(),
+        Tool::Ollama => managed(tool).is_some() || crate::runtime_start::available(),
+        Tool::LlamaCpp => crate::llama_cpp_runtime::verified_runtime().is_ok(),
     }
 }
 pub fn active() -> Result<Option<String>, String> {
@@ -359,7 +382,7 @@ pub fn start(id: String, choice: &str) -> Result<(), String> {
         return Err("Invalid tool setup identity".into());
     }
     let tools = if choice == "missing" {
-        vec![Tool::Browser, Tool::Office, Tool::Ollama]
+        vec![Tool::Browser, Tool::Office, Tool::LlamaCpp, Tool::Ollama]
     } else {
         vec![Tool::parse(choice)?]
     };

@@ -33,14 +33,18 @@ the default target. Keep Qwen's verified reasoning controls and allow explicit
 artifact and profile selections for compatible models. An alternate context
 requires its own allocation and workflow evidence.
 
-1. Package and launch a pinned server under the app's Windows Job. Bind the
-   executable, DLLs, weights, projector, port and creation identity. Reserve
-   physical RAM independently of GPU placement and verify native shutdown.
-2. Make the selected model and runtime lease the shared inputs to application,
+1. Windows packaging and private setup use the same pinned server catalogue.
+   The 64K check in Settings exercises artifact verification, native device
+   selection, an authenticated loopback listener and shutdown under the app's
+   Windows Job. It imports the existing reviewed Qwen files read-only.
+2. Add direct GGUF and projector provisioning with resumable, verified downloads
+   and atomic selection. Keep the selected weight and projector independent of
+   the installer and qualify resource admission for additional hardware profiles.
+3. Make the selected model and runtime lease the shared inputs to application,
    search, scoring and document features. Replace direct Ollama generation in
    each Rust and Python caller. Keep the earlier runtime available for
    historical qualification and fixture comparisons.
-3. Admit each profile using native context, rendering, typed reasoning,
+4. Admit each profile using native context, rendering, typed reasoning,
    structured output, vision and tool checks. Test cold starts, long inputs,
    interrupted requests and restart behavior. Separate disk admission from
    the actual RAM and GPU budget when selecting higher-precision weights.

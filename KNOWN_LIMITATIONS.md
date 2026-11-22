@@ -410,10 +410,10 @@ steps, candidate-data provenance and clean-Windows qualification remain open.
 Continuous RAM checks stop owned work on low memory; they cannot reserve RAM or
 prevent unrelated software from consuming it between observations.
 
-The mandatory llama.cpp migration has a live-qualified 64K Vulkan profile and
-a compiled inference adapter. The app still uses its previous launcher and
-inference paths. Native package installation, ownership, workflow routing and
-held-out application and document quality remain open.
+The mandatory llama.cpp migration has a 64K Vulkan profile, a compiled
+inference adapter and a Windows app check in Settings. The check uses the
+reviewed installed Qwen weights. Direct GGUF provisioning, workflow routing
+and held-out application and document quality remain open.
 [Native server evidence](docs/g1/LLAMA_CPP_SERVER_64K_2026-11-22.md)
 
 ## Historical numbered register - consult current evidence above

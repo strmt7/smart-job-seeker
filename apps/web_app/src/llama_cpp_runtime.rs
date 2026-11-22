@@ -1,0 +1,554 @@
+//! Own the native default model from artifact admission through listener exit.
+use processkit::{
+    Command, OutputBufferPolicy, ProcessGroup, ProcessGroupOptions, Stdin, StdioMode,
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeMap,
+    fs::{self, File, OpenOptions},
+    io::{Read, Write},
+    net::{Ipv4Addr, SocketAddr, TcpListener},
+    os::windows::fs::OpenOptionsExt,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use waypoint_inference::{
+    generation_profile::DEFAULT_MODEL, llama_cpp::LlamaCppInference, Inference,
+};
+
+use crate::{
+    model_preferences::Choice,
+    owned_runtime::OwnedRuntime,
+    private_inference::{idle_shared_runtime_at, model_worker},
+    runtime_setup::{self, Tool},
+};
+
+const GIB: u64 = 1024 * 1024 * 1024;
+const RAM_RESERVE_BYTES: u64 = 6 * GIB;
+const JOB_LIMIT_BYTES: u64 = 20 * GIB;
+const CONTEXT_TOKENS: u32 = 65_536;
+const ALIAS: &str = "smart-jobseeker-qwen-native";
+const WEIGHTS: &str = "7b20f0679da6f5c6ec7971e241630f44fe1e123e5c99bfea90c433268b355723";
+const PROJECTOR: &str = "83ee4f4f205fa514161778c41df1ea14144faa0f713510893b63c2395f5c2d53";
+const WEIGHT_BYTES: u64 = 13_146_393_504;
+const PROJECTOR_BYTES: u64 = 931_146_432;
+
+#[derive(Deserialize)]
+struct Catalog {
+    llama_cpp: RuntimePackage,
+    msvc: RuntimeDlls,
+}
+
+#[derive(Deserialize)]
+struct RuntimePackage {
+    version: String,
+    commit: String,
+    license_sha256: String,
+    files: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+struct RuntimeDlls {
+    files: BTreeMap<String, String>,
+}
+
+pub(crate) struct VerifiedRuntime {
+    pub(crate) binary: PathBuf,
+    version: String,
+    commit: String,
+    _files: Vec<File>,
+}
+
+fn canonical_local_dir(path: &Path) -> Result<PathBuf, String> {
+    let folder = path
+        .canonicalize()
+        .map_err(|_| "Local runtime directory is unavailable")?;
+    if !matches!(folder.components().next(), Some(std::path::Component::Prefix(prefix))
+        if matches!(prefix.kind(), std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)))
+        || crate::recorded_preview::linked(&fs::symlink_metadata(path).map_err(|e| e.to_string())?)
+        || !folder.is_dir()
+    {
+        return Err("Runtime artifacts must be in a regular directory on a local drive".into());
+    }
+    Ok(folder)
+}
+
+fn hold_file(path: &Path, limit: u64, exact_size: bool) -> Result<File, String> {
+    // FILE_FLAG_OPEN_REPARSE_POINT and FILE_SHARE_READ keep the verified
+    // artifact bound while the server holds its own readers and mappings.
+    let file = OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .custom_flags(0x0820_0000)
+        .open(path)
+        .map_err(|_| "A pinned local inference file is missing or cannot be opened")?;
+    let info = file.metadata().map_err(|e| e.to_string())?;
+    if !info.is_file()
+        || crate::recorded_preview::linked(&info)
+        || info.len() == 0
+        || info.len() > limit
+        || exact_size && info.len() != limit
+    {
+        return Err("A pinned local inference file has an unexpected type or size".into());
+    }
+    Ok(file)
+}
+
+fn hold_verified(path: &Path, digest: &str) -> Result<File, String> {
+    let mut file = hold_file(path, 64 * 1024 * 1024, false)?;
+    let mut hash = Sha256::new();
+    let mut buffer = vec![0; 1024 * 1024];
+    loop {
+        crate::runtime_start::check_shutting_down()?;
+        let count = file.read(&mut buffer).map_err(|e| e.to_string())?;
+        if count == 0 {
+            break;
+        }
+        hash.update(&buffer[..count]);
+    }
+    let actual: String = hash
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    if actual != digest {
+        return Err("A local inference file failed verification. Repair it in Settings".into());
+    }
+    Ok(file)
+}
+
+fn verify_bundle(path: &Path) -> Result<VerifiedRuntime, String> {
+    let catalog: Catalog = serde_json::from_str(include_str!("../windows-runtime-artifacts.json"))
+        .map_err(|_| "Native runtime catalog is invalid")?;
+    let dir = canonical_local_dir(
+        path.parent()
+            .ok_or("Native server directory is unavailable")?,
+    )?;
+    let mut expected = catalog.llama_cpp.files;
+    expected.extend(catalog.msvc.files);
+    expected.insert("LICENSE".into(), catalog.llama_cpp.license_sha256);
+    let mut files = Vec::new();
+    for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let name = entry.file_name();
+        let digest = name
+            .to_str()
+            .and_then(|name| expected.remove(name))
+            .ok_or("llama.cpp contains an unexpected file. Repair the runtime in Settings")?;
+        files.push(hold_verified(&entry.path(), &digest)?);
+    }
+    if !expected.is_empty() {
+        return Err("llama.cpp is missing pinned files. Repair the runtime in Settings".into());
+    }
+    Ok(VerifiedRuntime {
+        binary: dir.join("llama-server.exe"),
+        version: catalog.llama_cpp.version,
+        commit: catalog.llama_cpp.commit,
+        _files: files,
+    })
+}
+
+pub(crate) fn verified_runtime() -> Result<VerifiedRuntime, String> {
+    for path in [
+        runtime_setup::managed(Tool::LlamaCpp),
+        runtime_setup::bundled_llama_cpp(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if let Ok(runtime) = verify_bundle(&path) {
+            return Ok(runtime);
+        }
+    }
+    Err("The verified llama.cpp runtime is unavailable".into())
+}
+
+struct Model {
+    weights: PathBuf,
+    projector: PathBuf,
+    _files: [File; 2],
+}
+
+impl Model {
+    fn hold(weights: &Path, projector: &Path) -> Result<Self, String> {
+        let path = |file: &Path| {
+            let dir = canonical_local_dir(file.parent().ok_or("Invalid model folder")?)?;
+            Ok::<_, String>(dir.join(file.file_name().ok_or("Invalid model file")?))
+        };
+        let weights = path(weights)?;
+        let projector = path(projector)?;
+        let files = [
+            hold_file(&weights, WEIGHT_BYTES, true)?,
+            hold_file(&projector, PROJECTOR_BYTES, true)?,
+        ];
+        Ok(Self {
+            weights,
+            projector,
+            _files: files,
+        })
+    }
+
+    fn installed(choice: Option<&Choice>) -> Result<Self, String> {
+        if let Some(choice) = choice {
+            choice.validate()?;
+            if choice.name != DEFAULT_MODEL {
+                return Err("The 64K runtime check requires the reviewed Qwen3.8 27B model".into());
+            }
+            crate::model_install::validate_default(choice)?;
+        }
+        // Import the previously installed model read-only. Its contents are
+        // pinned independently of the legacy model store or a running service.
+        let store = choice
+            .and_then(|choice| choice.directory.clone())
+            .or_else(|| std::env::var_os("OLLAMA_MODELS").map(PathBuf::from))
+            .or_else(|| {
+                std::env::var_os("USERPROFILE")
+                    .map(|path| PathBuf::from(path).join(".ollama/models"))
+            })
+            .ok_or("Model storage is unavailable")?;
+        let blobs = store.join("blobs");
+        Self::hold(
+            &blobs.join(format!("sha256-{WEIGHTS}")),
+            &blobs.join(format!("sha256-{PROJECTOR}")),
+        )
+    }
+
+    fn verify(&self, python: &Path, script: &Path) -> Result<(), String> {
+        // The same read locks remain held during native hashing and inference.
+        let response = model_worker(
+            python,
+            script,
+            &json!({"action":"verify-model-files","files":[
+                {"path":self.weights,"size":WEIGHT_BYTES,"sha256":WEIGHTS},
+                {"path":self.projector,"size":PROJECTOR_BYTES,"sha256":PROJECTOR}
+            ]}),
+            610,
+        )?;
+        if response["verified"] != 2 {
+            return Err("The native model artifacts could not be verified".into());
+        }
+        Ok(())
+    }
+}
+
+fn command(binary: &Path, profile: &Path) -> Result<Command, String> {
+    let mut cmd = Command::new(binary)
+        .current_dir(profile)
+        .env_clear()
+        .stdin(Stdin::empty())
+        .create_no_window();
+    for name in ["SystemRoot", "WINDIR"] {
+        if let Some(value) = std::env::var_os(name) {
+            cmd = cmd.env(name, value);
+        }
+    }
+    for (key, name) in [
+        ("USERPROFILE", "user"),
+        ("APPDATA", "roaming"),
+        ("LOCALAPPDATA", "local"),
+        ("TEMP", "temp"),
+        ("TMP", "temp"),
+    ] {
+        let dir = profile.join(name);
+        fs::create_dir_all(&dir).map_err(|_| "Cannot stage the native runtime profile")?;
+        cmd = cmd.env(key, dir);
+    }
+    Ok(cmd)
+}
+
+fn largest_vulkan_device(output: &str) -> Option<String> {
+    output
+        .lines()
+        .filter_map(|line| {
+            let (name, info) = line.trim().split_once(": ")?;
+            let index = name.strip_prefix("Vulkan")?.parse::<u16>().ok()?;
+            let (_, memory) = info.rsplit_once(" (")?;
+            let (total, free) = memory.strip_suffix(" MiB free)")?.split_once(" MiB, ")?;
+            let (total, free) = (total.parse::<u64>().ok()?, free.parse::<u64>().ok()?);
+            (total > 0 && free > 0 && free <= total)
+                .then_some(((free, total, std::cmp::Reverse(index)), name))
+        })
+        .max_by_key(|(capacity, _)| *capacity)
+        .map(|(_, name)| name.to_owned())
+}
+
+fn device_probe(binary: &Path, profile: &Path) -> Result<String, String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    let command = command(binary, profile)?
+        .arg("--list-devices")
+        .timeout(Duration::from_secs(15))
+        .output_buffer(OutputBufferPolicy::fail_loud(usize::MAX).with_max_bytes(32 * 1024));
+    runtime.block_on(async {
+        let group = ProcessGroup::with_options(ProcessGroupOptions::default().max_memory(GIB))
+            .map_err(|e| e.to_string())?;
+        let process = group.start(&command).await.map_err(|e| e.to_string())?;
+        let result = process.output_bytes().await.map_err(|e| e.to_string())?;
+        if !result.is_success() || result.timed_out() || result.truncated() {
+            return Err("The native Vulkan device probe failed. Check the GPU driver".into());
+        }
+        let output = format!(
+            "{}\n{}",
+            String::from_utf8_lossy(result.stdout()),
+            result.stderr()
+        );
+        largest_vulkan_device(&output)
+            .ok_or_else(|| "llama.cpp could not verify a Vulkan GPU with available memory".into())
+    })
+}
+
+fn check_memory(available: u64, total: u64) -> Result<(), String> {
+    // This exact profile peaked at 16.88 GiB Job commit. Keep the measured
+    // 20 GiB ceiling and leave the observed qualification reserve uncommitted.
+    if available > total || available < JOB_LIMIT_BYTES + RAM_RESERVE_BYTES {
+        return Err(format!("The qualified 64K profile needs 26 GiB of available system RAM. {:.1} GiB is available", available as f64 / GIB as f64));
+    }
+    Ok(())
+}
+
+fn owner_resources() -> Result<(), String> {
+    let mut system = sysinfo::System::new().map_err(|_| "Cannot sample model startup memory")?;
+    system.refresh_memory();
+    check_memory(system.available_memory(), system.total_memory())
+}
+
+fn with_server<T>(
+    bundle: &VerifiedRuntime,
+    model: &Model,
+    python: &Path,
+    profile: &Path,
+    operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
+) -> Result<(T, String), String> {
+    let script = profile.join("listener-inspection.py");
+    fs::write(&script, include_bytes!("local_model_worker.py"))
+        .map_err(|_| "Cannot stage native listener inspection")?;
+    model.verify(python, &script)?;
+    let shared = SocketAddr::from((Ipv4Addr::LOCALHOST, 11434));
+    idle_shared_runtime_at(python, &script, shared)?;
+    owner_resources()?;
+    let device = device_probe(&bundle.binary, profile)?;
+    owner_resources()?;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .map_err(|_| "Cannot reserve a native runtime port")?;
+    let addr = listener
+        .local_addr()
+        .map_err(|_| "Cannot inspect the native runtime port")?;
+    let key = crate::random_id()?;
+    let mut key_file =
+        tempfile::NamedTempFile::new_in(profile).map_err(|_| "Cannot create runtime key file")?;
+    writeln!(key_file, "{key}")
+        .and_then(|_| key_file.flush())
+        .map_err(|_| "Cannot prepare runtime key file")?;
+    // Close the writer before the native runtime opens the file. TempPath
+    // retains exclusive cleanup ownership up to and beyond process exit.
+    let key_file = key_file.into_temp_path();
+    let context = CONTEXT_TOKENS.to_string();
+    let port = addr.port().to_string();
+    let command = command(&bundle.binary, profile)?
+        .args([
+            "--alias",
+            ALIAS,
+            "--ctx-size",
+            &context,
+            "--device",
+            &device,
+            "--port",
+            &port,
+        ])
+        .arg("--model")
+        .arg(&model.weights)
+        .arg("--mmproj")
+        .arg(&model.projector)
+        .arg("--api-key-file")
+        .arg(key_file.as_os_str())
+        .args([
+            "--host",
+            "127.0.0.1",
+            "--no-ui",
+            "--no-ui-mcp-proxy",
+            "--slots",
+            "--jinja",
+            "--no-mmproj-offload",
+            "--cache-type-k",
+            "q8_0",
+            "--cache-type-v",
+            "q8_0",
+            "--flash-attn",
+            "on",
+            "--fit",
+            "on",
+            "--fit-target",
+            "768",
+            "--no-context-shift",
+            "--threads",
+            "2",
+            "--threads-batch",
+            "2",
+            "--batch-size",
+            "128",
+            "--ubatch-size",
+            "128",
+            "--parallel",
+            "1",
+            "--cache-ram",
+            "0",
+            "--reasoning",
+            "on",
+            "--reasoning-effort",
+            "xhigh",
+            "--reasoning-format",
+            "deepseek",
+            "--reasoning-budget",
+            "-1",
+            "--temp",
+            "1.0",
+            "--top-p",
+            "0.95",
+            "--top-k",
+            "20",
+            "--min-p",
+            "0",
+            "--repeat-penalty",
+            "1.0",
+            "--presence-penalty",
+            "0",
+        ])
+        .stdout(StdioMode::Null)
+        .stderr(StdioMode::Null);
+    crate::runtime_start::check_shutting_down()?;
+    drop(listener);
+    let mut owner = Arc::new(OwnedRuntime::spawn_with_reserve(
+        command,
+        JOB_LIMIT_BYTES,
+        RAM_RESERVE_BYTES,
+    )?);
+    let pid = owner.identity().pid();
+    let created = owner
+        .identity()
+        .start_time()
+        .ok_or("Native runtime creation identity is unavailable")?;
+    let weak = Arc::downgrade(&owner);
+    let inspector = python.to_owned();
+    let listener_script = script.clone();
+    let request = json!({"action":"listener","pid":pid,"port":addr.port()});
+    let checked = Mutex::new(None::<Instant>);
+    let guard = Arc::new(move || {
+        crate::runtime_start::check_shutting_down()?;
+        let owner = weak
+            .upgrade()
+            .ok_or("Native model owner has been released")?;
+        if !owner.running()? {
+            return Err("Native model process exited".into());
+        }
+        let mut checked = checked
+            .lock()
+            .map_err(|_| "Listener inspection is unavailable")?;
+        if checked.is_none_or(|time| time.elapsed() >= Duration::from_secs(1)) {
+            model_worker(&inspector, &listener_script, &request, 4)?;
+            *checked = Some(Instant::now());
+        }
+        Ok(())
+    });
+    let result = (|| {
+        let mut client =
+            LlamaCppInference::new(addr, key, ALIAS.into(), CONTEXT_TOKENS, 4096, guard)
+                .map_err(|e| e.to_string())?;
+        let deadline = Instant::now() + Duration::from_secs(90);
+        loop {
+            crate::runtime_start::check_shutting_down()?;
+            if !owner.running()? {
+                return Err("llama.cpp exited before 64K readiness was verified".into());
+            }
+            match client.check_ready() {
+                Ok(()) => break,
+                Err(error) if Instant::now() >= deadline => {
+                    return Err(format!("llama.cpp did not become ready: {error}"))
+                }
+                Err(_) => std::thread::sleep(Duration::from_millis(250)),
+            }
+        }
+        operation(&mut client)
+    })();
+    let cleanup = (|| {
+        Arc::get_mut(&mut owner)
+            .ok_or("Native runtime ownership did not drain")?
+            .stop()?;
+        let process = model_worker(
+            python,
+            &script,
+            &json!({"action":"process","pid":pid,"created":created}),
+            4,
+        )?;
+        let socket = model_worker(
+            python,
+            &script,
+            &json!({"action":"endpoint","port":addr.port()}),
+            4,
+        )?;
+        if process["exited"] != true || !socket["owners"].as_array().is_some_and(Vec::is_empty) {
+            return Err("Native model exit or port release could not be verified".into());
+        }
+        Ok::<(), String>(())
+    })();
+    let key_cleanup = key_file
+        .close()
+        .map_err(|_| "The native runtime key could not be removed".into());
+    let cleanup = cleanup.and(key_cleanup);
+    match (result, cleanup) {
+        (Ok(value), Ok(())) => Ok((value, device)),
+        (Err(error), Ok(())) => Err(error),
+        (Ok(_), Err(error)) => Err(error),
+        (Err(error), Err(cleanup)) => Err(format!("{error}. Native runtime cleanup: {cleanup}")),
+    }
+}
+
+pub(crate) fn check(choice: Option<Choice>) -> Result<Value, String> {
+    owner_resources()?;
+    let model = Model::installed(choice.as_ref())?;
+    let bundle = verified_runtime().or_else(|_| {
+        runtime_setup::ensure(Tool::LlamaCpp)?;
+        verified_runtime()
+    })?;
+    let python = crate::pdf_extract::python_path()
+        .filter(|path| path.is_absolute())
+        .map(Ok)
+        .unwrap_or_else(runtime_setup::ensure_pdf_tools)?;
+    let profile = tempfile::Builder::new()
+        .prefix("smart-jobseeker-llama-cpp-")
+        .tempdir()
+        .map_err(|_| "Cannot create the native runtime profile")?;
+    let result = with_server(&bundle, &model, &python, profile.path(), |client| {
+        client.probe().map_err(|e| e.to_string())
+    });
+    let cleanup = profile
+        .close()
+        .map_err(|_| "The runtime's temporary folder could not be removed");
+    let (capabilities, device) = match (result, cleanup) {
+        (Ok(result), Ok(())) => result,
+        (Ok(_), Err(error)) => return Err(error.into()),
+        (Err(error), Ok(())) => return Err(error),
+        (Err(error), Err(cleanup)) => return Err(format!("{error}. {cleanup}")),
+    };
+    Ok(
+        json!({"engine":"llama.cpp","version":bundle.version,"commit":bundle.commit,"device":device,
+        "model":DEFAULT_MODEL,"weights_sha256":WEIGHTS,"projector_sha256":PROJECTOR,
+        "context_tokens":capabilities.context_window_tokens,"stopped":true}),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selects_the_vulkan_device_with_the_most_advertised_free_memory() {
+        let listing = "Available devices:\n  Vulkan0: Small (8192 MiB, 8064 MiB free)\n  Vulkan1: Wide (16304 MiB, 15419 MiB free)\n  Vulkan2: Invalid (1024 MiB, 50000 MiB free)";
+        assert_eq!(largest_vulkan_device(listing).as_deref(), Some("Vulkan1"));
+        assert_eq!(largest_vulkan_device("Vulkan0: Unavailable"), None);
+    }
+}

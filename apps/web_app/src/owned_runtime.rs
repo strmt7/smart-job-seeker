@@ -7,20 +7,21 @@ use std::{
 };
 
 const GIB: u64 = 1024 * 1024 * 1024;
+const DEFAULT_RESERVE: u64 = 3 * GIB;
 
-fn host_headroom(free: u64, total: u64) -> Result<(), String> {
-    if total == 0 || free > total || free < 3 * GIB {
+fn host_headroom(free: u64, total: u64, reserve: u64) -> Result<(), String> {
+    if total == 0 || free > total || free < reserve {
         return Err("The owned runtime stopped to preserve host RAM".into());
     }
     Ok(())
 }
 
 pub(crate) fn memory_budget(free: u64, total: u64) -> Result<u64, String> {
-    host_headroom(free, total)?;
+    host_headroom(free, total, DEFAULT_RESERVE)?;
     if free < 5 * GIB {
         return Err("Runtime startup needs at least 5 GiB free RAM".into());
     }
-    Ok((free - 3 * GIB).min(20 * GIB))
+    Ok((free - DEFAULT_RESERVE).min(20 * GIB))
 }
 
 enum Request {
@@ -75,12 +76,27 @@ fn drain(
 
 impl OwnedRuntime {
     pub(crate) fn spawn(command: Command, memory_limit: u64) -> Result<Self, String> {
-        Self::spawn_with_deadline(command, memory_limit, Duration::from_secs(10), || {})
+        Self::spawn_with_reserve(command, memory_limit, DEFAULT_RESERVE)
+    }
+
+    pub(crate) fn spawn_with_reserve(
+        command: Command,
+        memory_limit: u64,
+        reserve: u64,
+    ) -> Result<Self, String> {
+        Self::spawn_with_deadline(
+            command,
+            memory_limit,
+            reserve,
+            Duration::from_secs(10),
+            || {},
+        )
     }
 
     fn spawn_with_deadline(
         command: Command,
         memory_limit: u64,
+        reserve: u64,
         ready_timeout: Duration,
         before_handoff: impl FnOnce() + Send + 'static,
     ) -> Result<Self, String> {
@@ -94,8 +110,10 @@ impl OwnedRuntime {
             .name("smart-jobseeker-runtime-owner".into())
             .spawn(move || {
                 let setup = || -> Result<_, String> {
-                    let system =
+                    let mut system =
                         sysinfo::System::new().map_err(|_| "Cannot monitor runtime memory")?;
+                    system.refresh_memory();
+                    host_headroom(system.available_memory(), system.total_memory(), reserve)?;
                     let runtime = tokio::runtime::Builder::new_current_thread()
                         .enable_all()
                         .build()
@@ -175,7 +193,8 @@ impl OwnedRuntime {
                     if sampled.elapsed() >= Duration::from_secs(1) {
                         system.refresh_memory();
                         sampled = Instant::now();
-                        if host_headroom(system.available_memory(), system.total_memory()).is_err()
+                        if host_headroom(system.available_memory(), system.total_memory(), reserve)
+                            .is_err()
                         {
                             break "The owned runtime stopped to preserve host RAM";
                         }
@@ -373,6 +392,7 @@ mod tests {
         let result = OwnedRuntime::spawn_with_deadline(
             command(folder.path(), "root"),
             GIB,
+            DEFAULT_RESERVE,
             Duration::from_millis(1),
             move || {
                 wait_file(&wait);

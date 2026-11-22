@@ -1,5 +1,6 @@
 """Create a new local Windows prototype bundle and collect third-party license files."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -190,7 +191,7 @@ def provision_vcrt(stage, local_installer=None):
     return content
 
 
-def add_vcrt(archive, root, *, with_office, with_ollama):
+def add_vcrt(archive, root, *, with_office, with_ollama, with_llama_cpp=False):
     """Place DLLs next to their consumers; never modify global DLL search paths."""
     spec = RUNTIME_CATALOG['msvc']
     license_path = REPO / 'docs/MSVC_RUNTIME_LICENSE.docx'
@@ -201,6 +202,8 @@ def add_vcrt(archive, root, *, with_office, with_ollama):
         prefixes.append('dependencies/libreoffice/program/')
     if with_ollama:
         prefixes.append('dependencies/ollama/')
+    if with_llama_cpp:
+        prefixes.append('dependencies/llama-cpp/')
     hashes = {}
     for prefix in prefixes:
         for name, expected in sorted(spec['files'].items()):
@@ -247,13 +250,9 @@ def add_chromium(archive, root):
     return hashes
 
 
-def provision_chromium(stage, local_archive=None, *, spec=None):
-    """Extract a pinned redistributable headless browser in private staging."""
-    spec = RUNTIME_CATALOG['browser'] if spec is None else spec
-    if shutil.disk_usage(stage).free < 1024**3:
-        raise ValueError('At least 1 GiB of free disk space is required for browser provisioning')
-    engine = stage / 'chromium'
-    engine.mkdir()
+@contextmanager
+def verified_runtime_zip(stage, spec, local_archive, label):
+    """Spool a bounded package and verify it before inspecting executable entries."""
     with tempfile.TemporaryFile(dir=stage) as temporary:
         source = open(local_archive, 'rb') if local_archive else urllib.request.urlopen(spec['url'], timeout=60)
         sha, size = hashlib.sha256(), 0
@@ -261,36 +260,83 @@ def provision_chromium(stage, local_archive=None, *, spec=None):
             while chunk := source.read(1024 * 1024):
                 size += len(chunk)
                 if size > spec['bytes']:
-                    raise ValueError('Browser archive exceeds its pinned size')
+                    raise ValueError(f'{label} archive exceeds its pinned size')
                 sha.update(chunk)
                 temporary.write(chunk)
         if size != spec['bytes'] or sha.hexdigest() != spec['sha256']:
-            raise ValueError('Browser archive does not match its pinned size and SHA-256')
+            raise ValueError(f'{label} archive does not match its pinned size and SHA-256')
         temporary.seek(0)
         with zipfile.ZipFile(temporary) as source_zip:
             entries = source_zip.infolist()
             if len(entries) > 4096 or sum(item.file_size for item in entries) > spec['max_unpacked_bytes']:
-                raise ValueError('Browser contents exceed package limits')
-            files, seen = [], set()
-            for item in entries:
-                if (item.flag_bits & 1 or ((item.external_attr >> 16) & 0o170000) == 0o120000
-                    or not item.filename.startswith(spec['archive_prefix'])):
-                    raise ValueError('Browser archive contains an unsupported entry')
-                relative = item.filename.removeprefix(spec['archive_prefix'])
-                if item.is_dir():
-                    if relative:
-                        check_windows_bundle_path(relative.rstrip('/'), set(), 'Chromium')
-                    continue
-                check_windows_bundle_path(relative, seen, 'Chromium')
-                files.append((item, relative))
-            if not {'chrome-headless-shell.exe', 'icudtl.dat', 'license.headless_shell'} <= seen:
-                raise ValueError('Browser archive is incomplete')
-            for item, relative in files:
-                destination = engine / relative
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                with source_zip.open(item) as source, destination.open('xb') as output:
-                    shutil.copyfileobj(source, output, length=1024 * 1024)
+                raise ValueError(f'{label} contents exceed package limits')
+            yield source_zip, entries
+
+
+def provision_chromium(stage, local_archive=None, *, spec=None):
+    """Extract a pinned redistributable headless browser in private staging."""
+    spec = RUNTIME_CATALOG['browser'] if spec is None else spec
+    if shutil.disk_usage(stage).free < 1024**3:
+        raise ValueError('At least 1 GiB of free disk space is required for browser provisioning')
+    engine = stage / 'chromium'
+    engine.mkdir()
+    with verified_runtime_zip(stage, spec, local_archive, 'Browser') as (source_zip, entries):
+        files, seen = [], set()
+        for item in entries:
+            if (item.flag_bits & 1 or ((item.external_attr >> 16) & 0o170000) == 0o120000
+                or not item.filename.startswith(spec['archive_prefix'])):
+                raise ValueError('Browser archive contains an unsupported entry')
+            relative = item.filename.removeprefix(spec['archive_prefix'])
+            if item.is_dir():
+                if relative:
+                    check_windows_bundle_path(relative.rstrip('/'), set(), 'Chromium')
+                continue
+            check_windows_bundle_path(relative, seen, 'Chromium')
+            files.append((item, relative))
+        if not {'chrome-headless-shell.exe', 'icudtl.dat', 'license.headless_shell'} <= seen:
+            raise ValueError('Browser archive is incomplete')
+        for item, relative in files:
+            destination = engine / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with source_zip.open(item) as source, destination.open('xb') as output:
+                shutil.copyfileobj(source, output, length=1024 * 1024)
     return engine
+
+
+def add_llama_cpp(archive, stage, local_archive=None):
+    """Bundle the pinned server, its loadable backends, and their notices."""
+    spec = RUNTIME_CATALOG['llama_cpp']
+    license_bytes = (REPO / 'docs/LLAMA_CPP_LICENSE.txt').read_bytes()
+    if hashlib.sha256(license_bytes).hexdigest() != spec['license_sha256']:
+        raise ValueError('llama.cpp license differs from the pinned source')
+    prefix = 'dependencies/llama-cpp/'
+    with verified_runtime_zip(stage, spec, local_archive, 'llama.cpp') as (source, entries):
+        files = spec['files']
+        seen, selected = set(), {}
+        for item in entries:
+            if item.is_dir() or item.flag_bits & 1 or ((item.external_attr >> 16) & 0o170000) not in (0, 0o100000):
+                raise ValueError('llama.cpp archive contains an unsupported entry')
+            if '/' in item.filename:
+                raise ValueError('The pinned llama.cpp archive must have a flat layout')
+            check_windows_bundle_path(item.filename, seen, 'llama.cpp')
+            if item.filename in files:
+                selected[item.filename] = item
+        if set(selected) != set(files):
+            raise ValueError('llama.cpp archive is missing pinned server files')
+        hashes = {}
+        for name, item in sorted(selected.items()):
+            relative = prefix + name
+            sha = hashlib.sha256()
+            with source.open(item) as reader, archive.open('app/' + relative, 'w') as output:
+                while chunk := reader.read(1024 * 1024):
+                    sha.update(chunk)
+                    output.write(chunk)
+            if sha.hexdigest() != files[name]:
+                raise ValueError(f'Bundled llama.cpp file differs from its inventory: {name}')
+            hashes[relative] = files[name]
+    archive.writestr('app/' + prefix + 'LICENSE', license_bytes)
+    hashes[prefix + 'LICENSE'] = spec['license_sha256']
+    return hashes
 
 def add_pdf_wheels(archive, wheel_dir=None):
     for name, url, expected_hash in PDF_WHEELS:
@@ -524,6 +570,9 @@ def main():
     ollama.add_argument('--no-ollama', action='store_true', help='Do not bundle the local model runtime')
     ollama.add_argument('--ollama-from-package', help='Reuse the local runtime from a previously verified package')
     parser.add_argument('--ollama-package-sha256', help='Required SHA-256 of the previous package')
+    llama = parser.add_mutually_exclusive_group()
+    llama.add_argument('--llama-cpp-archive', help='Use a local copy of the pinned llama.cpp ZIP')
+    llama.add_argument('--no-llama-cpp', action='store_true', help='Omit llama.cpp from a minimal development bundle')
     office = parser.add_mutually_exclusive_group()
     office.add_argument('--libreoffice-dir', help='Bundle this complete LibreOffice distribution for PDF conversion')
     office.add_argument('--libreoffice-msi', help='Use a local copy of the pinned LibreOffice MSI for offline provisioning')
@@ -604,6 +653,14 @@ def main():
             if hashlib.sha256(fallback.read_bytes().replace(b'\r\n', b'\n')).hexdigest() != 'd82bb4454c3439167bdb64d9dd598d391978133cac416d2f417e6ef9450ab398':
                 raise ValueError('The gpuviewer-core license does not match its upstream revision')
             files.add(fallback)
+        if (name, version) == ('selectors', '0.41.0') and not files:
+            revision = json.loads((root / '.cargo_vcs_info.json').read_bytes())
+            fallback = REPO / 'docs/SELECTORS_LICENSE.txt'
+            if (package.get('license') != 'MPL-2.0'
+                or revision.get('git', {}).get('sha1') != '34d25f741765a0bdb894f8271852e633299352d8'
+                or digest(fallback) != '3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04'):
+                raise ValueError('The published selectors package or its Mozilla license differs from the reviewed copy')
+            files.add(fallback)
         if not files: raise ValueError(f'No local license text for {name} {version}')
         packages[(name,version)] = (package.get('license'), sorted(files))
     output.parent.mkdir(parents=True,exist_ok=True)
@@ -635,9 +692,15 @@ def main():
             # Check native extraction before the large browser/model downloads.
             with tempfile.TemporaryDirectory(prefix='waypoint-vcrt-', dir=REPO / 'target') as vcrt_stage:
                 vcrt_root = provision_vcrt(Path(vcrt_stage), args.vcrt_installer)
-                vcrt_hashes = add_vcrt(archive, vcrt_root, with_office=office_root is not None, with_ollama=not args.no_ollama)
+                vcrt_hashes = add_vcrt(archive, vcrt_root, with_office=office_root is not None,
+                                       with_ollama=not args.no_ollama, with_llama_cpp=not args.no_llama_cpp)
             add_python_runtime(archive, args.python_package)
             add_pdf_wheels(archive, args.wheel_dir)
+            llama_hashes = {}
+            if not args.no_llama_cpp:
+                with tempfile.TemporaryDirectory(prefix='waypoint-llama-cpp-', dir=REPO / 'target') as llama_stage:
+                    llama_hashes = add_llama_cpp(archive, Path(llama_stage), args.llama_cpp_archive)
+                llama_hashes.update({name: value for name, value in vcrt_hashes.items() if name.startswith('dependencies/llama-cpp/')})
             office_hashes = add_libreoffice(archive, office_root, replace_vcrt=True) if office_root else {}
             if args.no_chromium:
                 chromium_hashes = {}
@@ -673,13 +736,18 @@ def main():
             inventory=[]
             for (name,version),(license_expr,files) in sorted(packages.items()):
                 for index,path in enumerate(files): add(path,f'app/licenses/crates/{name}-{version}/{index}-{path.name}')
-                inventory.append({'name':name,'version':version,'license':license_expr,'files':len(files)})
+                entry = {'name':name,'version':version,'license':license_expr,'files':len(files)}
+                if (name,version) == ('selectors','0.41.0'):
+                    entry['source_archive'] = 'https://static.crates.io/crates/selectors/selectors-0.41.0.crate'
+                    entry['source_revision'] = 'https://github.com/servo/stylo/tree/34d25f741765a0bdb894f8271852e633299352d8/selectors'
+                inventory.append(entry)
             archive.writestr('app/licenses/dependencies.json',json.dumps(inventory,indent=2))
-            archive.writestr('app/package-manifest.json',json.dumps({'profile':profile,'executable_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'openssl_dll':dlls[0].name,'openssl_sha256':hashlib.sha256(dlls[0].read_bytes()).hexdigest(),'static_crt_requested':receipt.get('static_crt_requested') is True,'python_files':runtime_hashes,'libreoffice_files':office_hashes,'ollama_files':ollama_hashes,'chromium_files':chromium_hashes,'vcrt_files':vcrt_hashes,'note':'Prototype bundle. Website interactions can transmit or submit data; do not interact with real forms when an application must not be sent.'},indent=2))
+            archive.writestr('app/package-manifest.json',json.dumps({'profile':profile,'executable_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'openssl_dll':dlls[0].name,'openssl_sha256':hashlib.sha256(dlls[0].read_bytes()).hexdigest(),'static_crt_requested':receipt.get('static_crt_requested') is True,'python_files':runtime_hashes,'libreoffice_files':office_hashes,'ollama_files':ollama_hashes,'llama_cpp_files':llama_hashes,'chromium_files':chromium_hashes,'vcrt_files':vcrt_hashes,'note':'Prototype bundle. Website interactions can transmit or submit data; do not interact with real forms when an application must not be sent.'},indent=2))
             office_note = 'LibreOffice is bundled.' if office_hashes else 'LibreOffice is not bundled and needs separate setup for document conversion.'
             ollama_note = 'Ollama is bundled; start it from Settings.' if ollama_hashes else 'Ollama is not bundled and needs separate setup.'
+            llama_note = 'The private llama.cpp server is bundled.' if llama_hashes else 'The private llama.cpp server is available from Settings.'
             browser_note = 'The application browser is bundled.' if chromium_hashes else 'Browser bundling was explicitly disabled; browser features need a compatible browser.'
-            archive.writestr('INSTALL.txt',f'Extract the entire archive. On Windows, run install.ps1 in PowerShell for a per-user copy, or launch app/SmartJobseeker.exe directly. Python and PDF libraries are included. {office_note} {ollama_note} {browser_note} Microsoft C++ runtime DLLs are included beside their consumers; no system-wide runtime installation is performed. See app/README.md.\n')
+            archive.writestr('INSTALL.txt',f'Extract the entire archive. On Windows, run install.ps1 in PowerShell for a per-user copy, or launch app/SmartJobseeker.exe directly. Python and PDF libraries are included. {office_note} {llama_note} {ollama_note} {browser_note} Microsoft C++ runtime DLLs are included beside their consumers. See app/README.md.\n')
     except BaseException:
         if created and output.is_file(): output.unlink()
         raise

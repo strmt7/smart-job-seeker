@@ -15,6 +15,7 @@ TESTS = {
     'browser': 'private_runtime_setup_downloads_activates_and_runs_a_browser',
     'office': 'private_office_repair_downloads_activates_and_converts_docx',
     'ollama': 'private_ollama_repair_downloads_activates_and_serves_without_models',
+    'llama-cpp': 'private_llama_cpp_repair_verifies_and_activates_its_runtime',
 }
 
 
@@ -33,7 +34,8 @@ def main():
         'apps/web_app/src/runtime_setup.rs', 'apps/web_app/src/runtime_setup_qualification.rs',
         'apps/web_app/src/runtime_setup_smoke.py', 'apps/web_app/src/document_convert.rs',
         'apps/web_app/src/pdf_extract.rs', 'apps/web_app/scripts/runtime-setup.py',
-        'apps/web_app/scripts/package-windows.py', 'apps/web_app/windows-runtime-artifacts.json']]]
+        'apps/web_app/scripts/package-windows.py', 'apps/web_app/windows-runtime-artifacts.json',
+        'docs/LLAMA_CPP_LICENSE.txt']]]
     def hashes():
         return {p.relative_to(REPO).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in sources}
     folder = Path(tempfile.mkdtemp(prefix='runtime-component-run-', dir=REPO / 'target'))

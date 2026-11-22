@@ -228,7 +228,12 @@ mod windows {
 
     const DEFAULT: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::LOCALHOST), 11434);
 
-    fn helper(python: &Path, script: &Path, body: &Value, seconds: u64) -> Result<Value, String> {
+    pub(crate) fn helper(
+        python: &Path,
+        script: &Path,
+        body: &Value,
+        seconds: u64,
+    ) -> Result<Value, String> {
         let bytes = serde_json::to_vec(body).map_err(|_| "Cannot prepare model worker input")?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -269,7 +274,7 @@ mod windows {
         Ok(value["result"].clone())
     }
 
-    fn idle_shared_runtime_at(
+    pub(crate) fn idle_shared_runtime_at(
         python: &Path,
         script: &Path,
         addr: SocketAddr,
@@ -855,6 +860,8 @@ mod windows {
     }
 }
 
+#[cfg(windows)]
+pub(crate) use windows::{helper as model_worker, idle_shared_runtime_at};
 #[cfg(windows)]
 pub(crate) use windows::{AdmissionError, RuntimeBinding, Session};
 

@@ -75,6 +75,8 @@ mod inventory_read;
 mod job_capture;
 mod letter_export;
 mod link_rank;
+#[cfg(windows)]
+mod llama_cpp_runtime;
 mod local_advice;
 mod manual_job;
 #[cfg(windows)]
@@ -3088,8 +3090,15 @@ fn serve_request(
             json_reply(stream, "200 OK", json!({"revision":revision}));
         }
         "/api/runtime-start/start" => {
+            let action = match body.get("engine") {
+                None => runtime_start::Action::StartInstalled,
+                Some(engine) if engine == "llama.cpp" => {
+                    runtime_start::Action::CheckNative(model_preferences::read(ws)?.1)
+                }
+                Some(_) => return Err("Unknown local runtime check".into()),
+            };
             let id = random_id()?;
-            runtime_start::start(id.clone())?;
+            runtime_start::start(id.clone(), action)?;
             json_reply(stream, "200 OK", json!({"task_id":id}));
         }
         "/api/tools-setup/start" => {

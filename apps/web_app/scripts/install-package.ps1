@@ -153,6 +153,39 @@ if ($null -ne $manifest.ollama_files) {
     $ollamaFiles = @($manifest.ollama_files.PSObject.Properties)
 }
 $ollamaRoot = Join-Path $source 'dependencies/ollama'
+$llamaFiles = @()
+if ($null -ne $manifest.llama_cpp_files) { $llamaFiles = @($manifest.llama_cpp_files.PSObject.Properties) }
+$llamaRoot = Join-Path $source 'dependencies/llama-cpp'
+if ($llamaFiles.Count -eq 0 -and (Test-Path -LiteralPath $llamaRoot)) {
+    throw 'The package contains an unlisted llama.cpp runtime.'
+}
+if ($llamaFiles.Count -gt 0) {
+    $requiredLlama = @('llama-server.exe', 'llama-server-impl.dll', 'ggml-vulkan.dll', 'mtmd.dll', 'LICENSE', 'LICENSE-LLVM-OpenMP')
+    if ($llamaFiles.Count -gt 64 -or @($requiredLlama | Where-Object { -not $manifest.llama_cpp_files."dependencies/llama-cpp/$_" }).Count -gt 0) {
+        throw 'Package manifest contains an incomplete llama.cpp runtime inventory.'
+    }
+    $rootItem = Get-Item -LiteralPath $llamaRoot -Force -ErrorAction Stop
+    if (-not $rootItem.PSIsContainer -or ($rootItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw 'The bundled llama.cpp runtime must be a regular directory.'
+    }
+    $expectedLlama = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($entry in $llamaFiles) {
+        if ($entry.Name -cnotmatch '^dependencies/llama-cpp/(?:LICENSE(?:-LLVM-OpenMP)?|[a-z0-9_-]+\.(?:exe|dll))$' -or $entry.Value -notmatch '^[a-fA-F0-9]{64}$') {
+            throw 'Package manifest contains an invalid llama.cpp runtime entry.'
+        }
+        if (-not $expectedLlama.Add($entry.Name)) { throw 'Package manifest contains duplicate llama.cpp runtime entries.' }
+    }
+    foreach ($item in @(Get-ChildItem -LiteralPath $llamaRoot -Force -ErrorAction Stop)) {
+        $name = 'dependencies/llama-cpp/' + $item.Name
+        if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or -not $expectedLlama.Remove($name)) {
+            throw 'The bundled llama.cpp runtime contains an unexpected file or link.'
+        }
+        if ([WaypointInstallerPathV2]::Sha256File($item.FullName) -ne $manifest.llama_cpp_files.$name) {
+            throw "Bundled llama.cpp file is damaged: $name. Extract the complete package and try again."
+        }
+    }
+    if ($expectedLlama.Count -ne 0) { throw 'The bundled llama.cpp inventory is missing files.' }
+}
 $chromiumFiles = @()
 if ($null -ne $manifest.chromium_files) { $chromiumFiles = @($manifest.chromium_files.PSObject.Properties) }
 $chromiumRoot = Join-Path $source 'dependencies/chromium'
@@ -269,7 +302,7 @@ try {
             throw "Installed package file is missing or damaged: $($entry.Name)."
         }
     }
-    foreach ($entry in (@($pythonFiles) + @($officeFiles) + @($ollamaFiles) + @($chromiumFiles) + @($vcrtFiles))) {
+    foreach ($entry in (@($pythonFiles) + @($officeFiles) + @($ollamaFiles) + @($llamaFiles) + @($chromiumFiles) + @($vcrtFiles))) {
         $file = Join-Path $InstallDirectory $entry.Name
         if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or [WaypointInstallerPathV2]::Sha256File($file) -ne $entry.Value) {
             throw "Installed dependency file is missing or damaged: $($entry.Name)."
