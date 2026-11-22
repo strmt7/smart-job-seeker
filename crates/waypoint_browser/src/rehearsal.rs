@@ -8,6 +8,16 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+pub const CAPTURE_RECOVERY_ID_ENV: &str = "WAYPOINT_REHEARSAL_CAPTURE_ID";
+#[cfg(windows)]
+const RECOVERY_EXECUTION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+#[cfg(windows)]
+const RECOVERY_DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+#[cfg(windows)]
+pub const PROFILE_RECOVERY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
+    RECOVERY_EXECUTION_TIMEOUT.as_secs() + RECOVERY_DRAIN_TIMEOUT.as_secs(),
+);
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RehearsalConfig {
@@ -240,6 +250,21 @@ mod windows {
         python: &std::path::Path,
         script: &std::path::Path,
     ) -> Result<(), String> {
+        let scope = std::env::var_os(CAPTURE_RECOVERY_ID_ENV)
+            .map(|value| {
+                value
+                    .into_string()
+                    .map_err(|_| "Invalid capture recovery identity")
+            })
+            .transpose()?;
+        recover_profiles(python, script, scope.as_deref())
+    }
+
+    fn recover_profiles(
+        python: &std::path::Path,
+        script: &std::path::Path,
+        scope: Option<&str>,
+    ) -> Result<(), String> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -248,26 +273,108 @@ mod windows {
             ProcessGroupOptions::default().max_memory(256 * 1024 * 1024),
         )
         .map_err(|e| e.to_string())?;
-        let command = Command::new(python)
+        let mut command = Command::new(python)
             .args(["-I", "-B", "-u"])
             .arg(script)
             .arg("--recover")
             .create_no_window()
             .stdin(Stdin::empty())
             .stderr(StdioMode::Null)
-            .timeout(Duration::from_secs(15))
+            .timeout(RECOVERY_EXECUTION_TIMEOUT)
             .output_buffer(OutputBufferPolicy::fail_loud(4).with_max_bytes(8192));
+        if let Some(scope) = scope {
+            command = command.arg(scope);
+        }
         let output = runtime.block_on(async {
-            let process = group.start(&command).await.map_err(|e| e.to_string())?;
-            process.output_string().await.map_err(|e| e.to_string())
+            let output = {
+                let process = group.start(&command).await.map_err(|e| e.to_string())?;
+                process.output_string().await.map_err(|e| e.to_string())
+            };
+            group
+                .kill_all()
+                .map_err(|_| "Profile recovery process tree could not be stopped")?;
+            let deadline = Instant::now() + RECOVERY_DRAIN_TIMEOUT;
+            loop {
+                match group.members() {
+                    Ok(members) if members.is_empty() => return output,
+                    Ok(_) if Instant::now() < deadline => {
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                    Ok(_) => return Err("Profile recovery worker did not exit".into()),
+                    Err(_) => return Err("Profile recovery exit could not be verified".into()),
+                }
+            }
         })?;
-        if output.code() != Some(0) {
+        if output.code() != Some(0) || output.timed_out() || output.truncated() {
             return Err("Automatic profile recovery failed".into());
         }
         let report: serde_json::Value = serde_json::from_str(output.stdout())
             .map_err(|_| "Invalid automatic recovery report")?;
-        if report["type"] != "recovery" || report["schema"] != 1 || report["retained"] != 0 {
+        if report["type"] != "recovery"
+            || report["schema"] != 1
+            || report["retained"] != 0
+            || report.get("capture_scope").map(serde_json::Value::as_str) != scope.map(Some)
+            || report["recovered"].as_u64().is_none_or(|count| count > 256)
+        {
             return Err("Automatic profile recovery has pending records".into());
+        }
+        Ok(())
+    }
+
+    /// Reconcile only receipts from a verified, drained capture process tree.
+    pub fn recover_capture_profiles(
+        scope: &str,
+        scratch: &std::path::Path,
+        python: impl FnOnce() -> Option<PathBuf>,
+    ) -> Result<(), String> {
+        use std::os::windows::fs::MetadataExt;
+        if scope.len() != 32
+            || !scope
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+        {
+            return Err("Invalid capture recovery identity".into());
+        }
+        let local = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .ok_or("Capture profile location is unavailable")?;
+        let parent = local.join("SmartJobseeker");
+        let root = parent.join("rehearsal-state-v1");
+        for directory in [&parent, &root] {
+            match std::fs::symlink_metadata(directory) {
+                Ok(meta) if meta.is_dir() && meta.file_attributes() & 0x400 == 0 => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+                _ => return Err("Capture profile records could not be verified".into()),
+            }
+        }
+        let prefix = format!("{scope}-");
+        for (index, entry) in std::fs::read_dir(root)
+            .map_err(|_| "Cannot inspect capture profile records")?
+            .enumerate()
+        {
+            if index >= 256 {
+                return Err("Capture profile inventory exceeds its budget".into());
+            }
+            let entry = entry.map_err(|_| "Cannot inspect a capture profile record")?;
+            if entry.file_name().to_string_lossy().starts_with(&prefix) {
+                let python = python()
+                    .filter(|path| path.is_absolute() && path.is_file())
+                    .ok_or(
+                        "The managed Python runtime for capture profile recovery is unavailable",
+                    )?;
+                let directory = tempfile::Builder::new()
+                    .prefix("capture-recovery-")
+                    .tempdir_in(scratch)
+                    .map_err(|_| "Cannot stage capture profile recovery")?;
+                let script = directory.path().join("rehearsal_worker.py");
+                std::fs::write(&script, include_bytes!("rehearsal_worker.py"))
+                    .map_err(|_| "Cannot stage capture profile recovery")?;
+                recover_profiles(&python, &script, Some(scope))?;
+                return directory
+                    .close()
+                    .map_err(|_| "Capture profile recovery files could not be removed".into());
+            }
         }
         Ok(())
     }
@@ -817,6 +924,8 @@ mod windows {
     }
 }
 
+#[cfg(windows)]
+pub use windows::recover_capture_profiles;
 #[cfg(windows)]
 pub(crate) use windows::{PipeTransport, RehearsalOwner};
 

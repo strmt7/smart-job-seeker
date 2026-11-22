@@ -19,6 +19,7 @@ use waypoint_workspace::{SourceRunAccess, Workspace};
 
 pub const WORKER_FLAG: &str = "--job-source-worker";
 const CANCELLED: &str = "Page capture was cancelled; partial files were retained";
+const CAPTURE_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 #[cfg(windows)]
 const CAPTURE_SETUP_SECONDS: u64 = 1500;
 // A single selected report is decoded in memory. Browser images and response
@@ -953,7 +954,12 @@ pub(crate) fn collect_background(ws: &Workspace) -> Result<(), String> {
 }
 
 pub(crate) fn shutdown(ws: &Workspace) -> Result<(), String> {
-    let deadline = Instant::now() + Duration::from_secs(15);
+    // Allow the owned process shutdown, bounded profile recovery and terminal write.
+    #[cfg(windows)]
+    let timeout = CAPTURE_DRAIN_TIMEOUT * 3 + waypoint_browser::rehearsal::PROFILE_RECOVERY_TIMEOUT;
+    #[cfg(not(windows))]
+    let timeout = CAPTURE_DRAIN_TIMEOUT * 3;
+    let deadline = Instant::now() + timeout;
     loop {
         {
             let active = TASK.lock().map_err(|_| "Page capture unavailable")?;
@@ -1325,115 +1331,174 @@ fn run_request(
         .enable_all()
         .build()
         .map_err(|_| "Cannot start page capture runtime")?;
-    runtime.block_on(async {
-        let group = ProcessGroup::with_options(ProcessGroupOptions::default().max_memory(memory))
-            .map_err(|_| "Cannot contain page capture")?;
-        drained.store(false, Ordering::Release);
-        let outcome = async {
-            let command = Command::new(exe)
-                .args([WORKER_FLAG])
-                .create_no_window()
-                .stdin(Stdin::from_bytes(input.into_bytes()))
-                .timeout(worker_time)
-                .output_buffer(OutputBufferPolicy::fail_loud(usize::MAX).with_max_bytes(16 * 1024));
-            let process = group
-                .start(&command)
-                .await
-                .map_err(|_| "Cannot start page capture worker")?;
-            let future = process.output_bytes();
-            tokio::pin!(future);
-            let mut memory_checked = Instant::now();
-            let output = loop {
-                let reserve_error = if memory_checked.elapsed() >= Duration::from_millis(500) {
-                    sys.refresh_memory();
-                    memory_checked = Instant::now();
-                    let phase = progress(&request.destination, &request.task_id);
-                    control.progress()?.phase = phase;
-                    host_reserve(sys.available_memory(), sys.total_memory()).err()
-                } else {
-                    None
+    let attempt = request
+        .destination
+        .parent()
+        .ok_or("Capture record folder is unavailable")?;
+    crate::recorded_preview::directory(attempt)?;
+    let scratch = tempfile::Builder::new()
+        .prefix("capture-scratch-")
+        .tempdir_in(attempt)
+        .map_err(|_| "Cannot create capture scratch folder")?;
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        runtime.block_on(async {
+            let group =
+                ProcessGroup::with_options(ProcessGroupOptions::default().max_memory(memory))
+                    .map_err(|_| "Cannot contain page capture")?;
+            drained.store(false, Ordering::Release);
+            let outcome = async {
+                let command = Command::new(exe)
+                    .args([WORKER_FLAG])
+                    .create_no_window()
+                    .env("TEMP", scratch.path())
+                    .env("TMP", scratch.path())
+                    .env(
+                        waypoint_browser::rehearsal::CAPTURE_RECOVERY_ID_ENV,
+                        &request.task_id,
+                    )
+                    .stdin(Stdin::from_bytes(input.into_bytes()))
+                    .timeout(worker_time)
+                    .output_buffer(
+                        OutputBufferPolicy::fail_loud(usize::MAX).with_max_bytes(16 * 1024),
+                    );
+                let process = group
+                    .start(&command)
+                    .await
+                    .map_err(|_| "Cannot start page capture worker")?;
+                let future = process.output_bytes();
+                tokio::pin!(future);
+                let mut memory_checked = Instant::now();
+                let output = loop {
+                    let reserve_error = if memory_checked.elapsed() >= Duration::from_millis(500) {
+                        sys.refresh_memory();
+                        memory_checked = Instant::now();
+                        let phase = progress(&request.destination, &request.task_id);
+                        control.progress()?.phase = phase;
+                        host_reserve(sys.available_memory(), sys.total_memory()).err()
+                    } else {
+                        None
+                    };
+                    let stop_reason = if control.cancel.load(Ordering::Acquire) {
+                        Some(CANCELLED.to_owned())
+                    } else {
+                        reserve_error
+                    };
+                    if let Some(reason) = stop_reason {
+                        group
+                            .kill_all()
+                            .map_err(|_| "Could not stop the owned capture process")?;
+                        let _stopped = tokio::time::timeout(CAPTURE_DRAIN_TIMEOUT, future.as_mut())
+                            .await
+                            .map_err(|_| {
+                                "Capture shutdown is unconfirmed; partial files were retained"
+                            })?
+                            .map_err(|_| "Capture shutdown failed")?;
+                        return Err(reason);
+                    }
+                    if let Ok(result) =
+                        tokio::time::timeout(Duration::from_millis(150), future.as_mut()).await
+                    {
+                        break result.map_err(|_| "Page capture worker failed")?;
+                    }
                 };
-                let stop_reason = if control.cancel.load(Ordering::Acquire) {
-                    Some(CANCELLED.to_owned())
-                } else {
-                    reserve_error
-                };
-                if let Some(reason) = stop_reason {
-                    group
-                        .kill_all()
-                        .map_err(|_| "Could not stop the owned capture process")?;
-                    let _stopped = tokio::time::timeout(Duration::from_secs(5), future.as_mut())
-                        .await
-                        .map_err(|_| {
-                            "Capture shutdown is unconfirmed; partial files were retained"
-                        })?
-                        .map_err(|_| "Capture shutdown failed")?;
-                    return Err(reason);
+                if output.timed_out() {
+                    return Err("Page capture timed out; partial files were retained".into());
                 }
-                if let Ok(result) =
-                    tokio::time::timeout(Duration::from_millis(150), future.as_mut()).await
-                {
-                    break result.map_err(|_| "Page capture worker failed")?;
+                if output.truncated() {
+                    return Err(
+                        "Page capture worker could not finish; partial files were retained".into(),
+                    );
+                }
+                let value: Value = serde_json::from_slice(output.stdout())
+                    .map_err(|_| "Invalid page capture result")?;
+                if value["task_id"] != request.task_id {
+                    return Err("Page capture result does not match the request".into());
+                }
+                if !output.is_success() {
+                    return Err(value["error"]
+                        .as_str()
+                        .unwrap_or("Page capture worker failed")
+                        .chars()
+                        .take(1000)
+                        .collect());
+                }
+                serde_json::from_value::<WorkerReceipt>(value)
+                    .map_err(|_| "Invalid page capture result receipt".to_owned())
+            }
+            .await;
+            let stopped = group
+                .kill_all()
+                .map_err(|_| "Capture process tree could not be stopped".to_owned());
+            let deadline = Instant::now() + CAPTURE_DRAIN_TIMEOUT;
+            let empty = loop {
+                match group.members() {
+                    Ok(members) if members.is_empty() => break Ok(()),
+                    Ok(_) if Instant::now() < deadline => {
+                        tokio::time::sleep(Duration::from_millis(20)).await
+                    }
+                    Ok(_) => break Err("Capture process tree did not drain".to_owned()),
+                    Err(_) => {
+                        break Err("Capture process tree teardown could not be verified".to_owned())
+                    }
                 }
             };
-            if output.timed_out() {
-                return Err("Page capture timed out; partial files were retained".into());
+            let cleanup = stopped.and(empty);
+            if cleanup.is_ok() {
+                drained.store(true, Ordering::Release);
             }
-            if output.truncated() {
-                return Err(
-                    "Page capture worker could not finish; partial files were retained".into(),
-                );
-            }
-            let value: Value = serde_json::from_slice(output.stdout())
-                .map_err(|_| "Invalid page capture result")?;
-            if value["task_id"] != request.task_id {
-                return Err("Page capture result does not match the request".into());
-            }
-            if !output.is_success() {
-                return Err(value["error"]
-                    .as_str()
-                    .unwrap_or("Page capture worker failed")
-                    .chars()
-                    .take(1000)
-                    .collect());
-            }
-            serde_json::from_value::<WorkerReceipt>(value)
-                .map_err(|_| "Invalid page capture result receipt".to_owned())
-        }
-        .await;
-        let stopped = group
-            .kill_all()
-            .map_err(|_| "Capture process tree could not be stopped".to_owned());
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let empty = loop {
-            match group.members() {
-                Ok(members) if members.is_empty() => break Ok(()),
-                Ok(_) if Instant::now() < deadline => {
-                    tokio::time::sleep(Duration::from_millis(20)).await
+            match (outcome, cleanup) {
+                (Err(error), Err(cleanup)) => Err(format!("{error}; {cleanup}")),
+                (Err(error), _) => Err(error),
+                (Ok(_), Ok(())) if control.cancel.load(Ordering::Acquire) => {
+                    Err(CANCELLED.to_owned())
                 }
-                Ok(_) => break Err("Capture process tree did not drain".to_owned()),
-                Err(_) => {
-                    break Err("Capture process tree teardown could not be verified".to_owned())
-                }
+                (Ok(receipt), Ok(())) => load_worker_result(
+                    &request.destination,
+                    &request.task_id,
+                    request_sha256.as_str(),
+                    receipt,
+                ),
+                (Ok(_), Err(error)) => Err(error),
             }
-        };
-        let cleanup = stopped.and(empty);
-        if cleanup.is_ok() {
-            drained.store(true, Ordering::Release);
+        })
+    }))
+    .unwrap_or_else(|_| Err("Page capture stopped unexpectedly".into()));
+    if !drained.load(Ordering::Acquire) {
+        // Keep the scratch files while any owned process might still use them.
+        let _ = scratch.keep();
+        return outcome;
+    }
+    drained.store(false, Ordering::Release);
+    let cleanup = (|| {
+        crate::recorded_preview::directory(scratch.path())?;
+        waypoint_browser::rehearsal::recover_capture_profiles(
+            &request.task_id,
+            scratch.path(),
+            || {
+                crate::storage_settings::control_dir()
+                    .ok()
+                    .and_then(|path| crate::pdf_setup::managed_python(&path))
+            },
+        )?;
+        Ok::<_, String>(())
+    })();
+    let cleanup = match cleanup {
+        Ok(()) => scratch
+            .close()
+            .map_err(|_| "Capture scratch cleanup could not be verified".to_owned()),
+        Err(error) => {
+            let _ = scratch.keep();
+            Err(error)
         }
-        match (outcome, cleanup) {
-            (Err(error), Err(cleanup)) => Err(format!("{error}; {cleanup}")),
-            (Err(error), _) => Err(error),
-            (Ok(_), Ok(())) if control.cancel.load(Ordering::Acquire) => Err(CANCELLED.to_owned()),
-            (Ok(receipt), Ok(())) => load_worker_result(
-                &request.destination,
-                &request.task_id,
-                request_sha256.as_str(),
-                receipt,
-            ),
-            (Ok(_), Err(error)) => Err(error),
-        }
-    })
+    };
+    if let Err(error) = cleanup {
+        return Err(match outcome {
+            Ok(_) => error,
+            Err(original) => format!("{original}; {error}"),
+        });
+    }
+    drained.store(true, Ordering::Release);
+    outcome
 }
 #[cfg(not(windows))]
 fn run_request(

@@ -14,6 +14,7 @@ import re
 import subprocess
 import threading
 import unittest
+import uuid
 
 WORKER = Path(__file__).resolve().parents[1] / 'src/rehearsal_worker.py'
 spec = importlib.util.spec_from_file_location('rehearsal_worker', WORKER)
@@ -110,9 +111,12 @@ finally: owner.close()
 '''
 
 
-def recover():
+def recover(scope=None):
+    args = [os.environ['WAYPOINT_REHEARSAL_PYTHON'], '-I', '-B', '-u', str(WORKER), '--recover']
+    if scope is not None:
+        args.append(scope)
     result = subprocess.run(
-        [os.environ['WAYPOINT_REHEARSAL_PYTHON'], '-I', '-B', '-u', str(WORKER), '--recover'],
+        args,
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         timeout=20, check=False, creationflags=subprocess.CREATE_NO_WINDOW)
     assert len(result.stdout) <= 8192
@@ -120,13 +124,16 @@ def recover():
 
 
 class Session:
-    def __init__(self, config, checkpoint=None):
+    def __init__(self, config, checkpoint=None, scope=None):
         args = [os.environ['WAYPOINT_REHEARSAL_PYTHON'], '-I', '-B', '-u']
         args += ['-c', BOOTSTRAP, str(WORKER), checkpoint] if checkpoint else [str(WORKER)]
+        environment = dict(os.environ)
+        if scope is not None:
+            environment['WAYPOINT_REHEARSAL_CAPTURE_ID'] = scope
         self.process = subprocess.Popen(
             args,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            creationflags=subprocess.CREATE_NO_WINDOW)
+            creationflags=subprocess.CREATE_NO_WINDOW, env=environment)
         self.messages = queue.Queue(16)
         self.profile = None
         self.root_handle = None
@@ -310,13 +317,17 @@ class RehearsalLifecycleTests(unittest.TestCase):
         self.assert_clean(session, 0)
 
     def test_interrupted_startup_intent_profile_and_atomic_process_are_recovered(self):
-        for checkpoint in ['before_profile', 'after_profile', 'after_atomic_create']:
-            with self.subTest(checkpoint=checkpoint):
-                session = Session(self.config, checkpoint)
+        checkpoints = [(name, None) for name in ['before_profile', 'after_profile', 'after_atomic_create']]
+        checkpoints.append(('after_atomic_create', uuid.uuid4().hex))
+        for checkpoint, scope in checkpoints:
+            with self.subTest(checkpoint=checkpoint, scoped=scope is not None):
+                session = Session(self.config, checkpoint, scope)
                 self.addCleanup(session.finish)
                 evidence = session.ready('checkpoint')
-                record = Path(os.environ['LOCALAPPDATA']) / 'SmartJobseeker/rehearsal-state-v1' / (worker.profile_id(session.profile) + '.json')
+                prefix = (scope + '-') if scope is not None else ''
+                record = Path(os.environ['LOCALAPPDATA']) / 'SmartJobseeker/rehearsal-state-v1' / (prefix + worker.profile_id(session.profile) + '.json')
                 receipt = worker.validate_receipt(json.loads(record.read_text(encoding='utf-8')), session.api.user_sid)
+                self.assertEqual(receipt.get('capture_scope'), scope)
                 self.assertEqual(receipt['worker']['pid'], session.process.pid)
                 self.assertIsNone(receipt['browser'], 'checkpoint must precede saving the browser stamp')
                 self.assertEqual(bool(evidence['pid']), checkpoint == 'after_atomic_create')
@@ -324,8 +335,16 @@ class RehearsalLifecycleTests(unittest.TestCase):
                 session.process.wait(timeout=5)
                 if session.root_handle:
                     self.assertEqual(session.api.WaitForSingleObject(session.root_handle, 5000), 0)
-                code, report = recover()
+                if scope is not None:
+                    wrong_scope = uuid.uuid4().hex
+                    code, report = recover(wrong_scope)
+                    self.assertEqual(code, 0)
+                    self.assertEqual(report.get('capture_scope'), wrong_scope)
+                    self.assertEqual(report.get('recovered'), 0)
+                    self.assertTrue(record.exists())
+                code, report = recover(scope)
                 self.assertEqual(code, 0)
+                self.assertEqual(report.get('capture_scope'), scope)
                 self.assertGreaterEqual(report.get('recovered', 0), 1)
                 self.assertFalse(record.exists())
                 self.assertFalse((Path(os.environ['LOCALAPPDATA']) / 'Packages' / session.profile / 'AC').exists())

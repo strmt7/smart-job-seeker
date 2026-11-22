@@ -425,12 +425,20 @@ def validate_identity(value):
     return value
 
 
+def capture_scope(value):
+    if value is not None and (not isinstance(value, str) or not re.fullmatch('[a-f0-9]{32}', value)):
+        raise WorkerError('invalid_capture_recovery_scope')
+    return value
+
+
 def validate_receipt(value, user_sid):
     keys = {'schema', 'mechanism', 'profile', 'user_sid', 'worker', 'browser', 'job'}
-    if (not isinstance(value, dict) or set(value) != keys or type(value['schema']) is not int or
+    if (not isinstance(value, dict) or set(value) not in (keys, keys | {'capture_scope'}) or type(value['schema']) is not int or
             value['schema'] != 1 or value['mechanism'] != 'windows-job-list-v1' or
             value['user_sid'] != user_sid):
         raise WorkerError('invalid_recovery_receipt')
+    if 'capture_scope' in value and capture_scope(value['capture_scope']) is None:
+        raise WorkerError('invalid_capture_recovery_scope')
     profile_id(value['profile'])
     validate_identity(value['worker'])
     if value['browser'] is not None:
@@ -523,17 +531,18 @@ class RecoveryState:
         finally:
             api.LocalFree(descriptor)
 
-    def path(self, name):
-        return self.root / (profile_id(name) + '.json')
+    def path(self, name, scope=None):
+        prefix = (capture_scope(scope) + '-') if scope is not None else ''
+        return self.root / (prefix + profile_id(name) + '.json')
 
     def save(self, value):
         validate_receipt(value, self.api.user_sid)
         if len(bounded_entries(self.root)) >= 256:
             raise WorkerError('recovery_inventory_budget_exceeded')
-        path = self.path(value['profile'])
+        path = self.path(value['profile'], value.get('capture_scope'))
         if path.exists():
             reject_reparse(path)
-        temporary = self.root / (profile_id(value['profile']) + '.' + uuid.uuid4().hex + '.tmp')
+        temporary = self.root / (path.stem + '.' + uuid.uuid4().hex + '.tmp')
         raw = json.dumps(value, separators=(',', ':')).encode('utf-8')
         if len(raw) > 4096:
             raise WorkerError('recovery_record_budget_exceeded')
@@ -543,8 +552,8 @@ class RecoveryState:
             os.fsync(stream.fileno())
         self.api.check(self.api.MoveFileExW(str(temporary), str(path), 1 | 8), 'recovery_record_commit_failed')
 
-    def forget(self, name):
-        path = self.path(name)
+    def forget(self, name, scope=None):
+        path = self.path(name, scope)
         if path.exists():
             reject_reparse(path)
             path.unlink()
@@ -580,25 +589,29 @@ class RecoveryState:
         if (package / 'AC').exists():
             raise WorkerError('recovery_profile_files_retained')
 
-    def recover(self):
+    def recover(self, scope=None):
+        prefix = (capture_scope(scope) + '-') if scope is not None else None
         entries = bounded_entries(self.root)
         recovered = retained = 0
         deadline = time.monotonic() + 10
         for path in sorted(entries):
+            if prefix is not None and not path.name.startswith(prefix):
+                continue
             if time.monotonic() >= deadline:
                 raise WorkerError('recovery_time_budget_exceeded')
             try:
                 reject_reparse(path)
-                if re.fullmatch('[a-f0-9]{32}\\.[a-f0-9]{32}\\.tmp', path.name) and path.is_file():
+                if re.fullmatch('(?:[a-f0-9]{32}-)?[a-f0-9]{32}\\.[a-f0-9]{32}\\.tmp', path.name) and path.is_file():
                     # Uncommitted staging files cannot precede profile creation.
                     # With the admission mutex held no other writer is active.
                     path.unlink()
                     continue
-                if not re.fullmatch('[a-f0-9]{32}\\.json', path.name) or not path.is_file():
+                if not re.fullmatch('(?:[a-f0-9]{32}-)?[a-f0-9]{32}\\.json', path.name) or not path.is_file():
                     raise WorkerError('unknown_recovery_entry')
                 with path.open('rb') as stream:
                     value = validate_receipt(parse_json(stream.read(4097), 4096), self.api.user_sid)
-                if path != self.path(value['profile']):
+                recorded_scope = value.get('capture_scope')
+                if path != self.path(value['profile'], recorded_scope) or (scope is not None and scope != recorded_scope):
                     raise WorkerError('recovery_record_name_mismatch')
                 if self.api.identity_alive(value['worker']):
                     raise RecoveryBusy('recovery_worker_still_active')
@@ -608,7 +621,7 @@ class RecoveryState:
                         raise RecoveryBusy('recovery_browser_still_active')
                     time.sleep(.02)
                 self.remove_profile(value['profile'])
-                self.forget(value['profile'])
+                self.forget(value['profile'], recorded_scope)
                 recovered += 1
             except RecoveryBusy:
                 raise
@@ -636,6 +649,7 @@ class Container:
 
     def prepare(self, config):
         api = self.api
+        scope = capture_scope(os.environ.get('WAYPOINT_REHEARSAL_CAPTURE_ID'))
         self.admission = api.acquire_admission()
         self.state = RecoveryState(api)
         self.recovery = self.state.recover()
@@ -644,9 +658,11 @@ class Container:
         self.receipt = {'schema': 1, 'mechanism': 'windows-job-list-v1', 'profile': self.name,
                         'user_sid': api.user_sid, 'worker': api.identity(api.GetCurrentProcess()),
                         'browser': None, 'job': job_name(api.user_sid, self.name)}
+        if scope is not None:
+            self.receipt['capture_scope'] = scope
         self.state.save(self.receipt)
         if api.CreateAppContainerProfile(self.name, 'Smart Jobseeker rehearsal', 'Private offline browser rehearsal', None, 0, ct.byref(self.sid)) < 0:
-            self.state.forget(self.name)
+            self.state.forget(self.name, scope)
             self.receipt = None
             raise WorkerError('profile_create_failed')
         self.created = True
@@ -867,7 +883,7 @@ class Container:
             if not errors:
                 try:
                     self.state.remove_profile(self.name)
-                    self.state.forget(self.name)
+                    self.state.forget(self.name, self.receipt.get('capture_scope'))
                     self.receipt = None
                     self.created = False
                 except (WorkerError, OSError):
@@ -1163,11 +1179,15 @@ def run():
 if __name__ == '__main__':
     sys.setrecursionlimit(4096)
     try:
-        if sys.argv[1:] == ['--recover']:
+        if len(sys.argv) in (2, 3) and sys.argv[1] == '--recover':
+            scope = capture_scope(sys.argv[2] if len(sys.argv) == 3 else None)
             api = Windows()
             admission = api.acquire_admission()
             try:
-                emit({'type': 'recovery', 'schema': 1, **RecoveryState(api).recover()})
+                report = {'type': 'recovery', 'schema': 1, **RecoveryState(api).recover(scope)}
+                if scope is not None:
+                    report['capture_scope'] = scope
+                emit(report)
             finally:
                 api.ReleaseMutex(admission)
                 api.CloseHandle(admission)
