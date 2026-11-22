@@ -6,8 +6,10 @@
 [![crawl4ai](https://img.shields.io/static/v1?label=&message=crawl4ai&color=555&logo=github&logoColor=white)](https://github.com/unclecode/crawl4ai)
 
 Smart Jobseeker is a Windows-first job-search and application-assistance
-prototype. Its Rust backend serves a local web workspace and can use Ollama for
-model-assisted work. The reviewed Qwen 3.8 27B default runs saved-form rehearsals.
+prototype. Its Rust backend serves a local web workspace and runs Qwen 3.8 27B
+through an owned llama.cpp process for job-fit assessment, answer and document
+drafting, template tailoring and PDF review. Some features, including saved-form
+rehearsals, still use Ollama while the runtime migration is in progress.
 The [application workflow checkpoint](docs/g1/UNMARKED_ARCHIVED_DROPDOWN_2026-11-20.md)
 records review outcomes and the scope of current verification.
 

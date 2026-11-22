@@ -1,8 +1,11 @@
 //! Local suggestion for a user-selected PDF or DOCX passage. No document is modified here.
+use crate::model_preferences::{Choice, DocumentModel};
 use crate::template_plan::{BoundJobExcerpt, JobExcerpt};
 use serde_json::{json, Value};
 use std::sync::Mutex;
-use waypoint_inference::{Inference, OllamaInference};
+use waypoint_inference::Inference;
+#[cfg(test)]
+use waypoint_inference::OllamaInference;
 pub struct Inputs {
     pub document_id: String,
     pub document_name: String,
@@ -50,7 +53,22 @@ fn remember_result(
     }
     completed.push((id.to_owned(), result, std::time::Instant::now()));
 }
-pub fn start(id: String, model: String, input: Inputs) -> Result<(), String> {
+#[cfg(windows)]
+fn run_native(choice: Option<Choice>, input: Inputs) -> Result<Value, String> {
+    let (mut result, inference) =
+        crate::llama_cpp_runtime::run_document(choice, std::sync::Arc::new(|| Ok(())), |model| {
+            suggest(model, input)
+        })?;
+    result["inference"] = inference;
+    Ok(result)
+}
+
+#[cfg(not(windows))]
+fn run_native(_choice: Option<Choice>, _input: Inputs) -> Result<Value, String> {
+    Err("Native template suggestions are available on Windows".into())
+}
+
+pub fn start(id: String, model: DocumentModel, input: Inputs) -> Result<(), String> {
     let lease = crate::doc_suggest::lease()?;
     let mut task = TASK
         .lock()
@@ -74,16 +92,20 @@ pub fn start(id: String, model: String, input: Inputs) -> Result<(), String> {
     drop(task);
     std::thread::spawn(move || {
         let _lease = lease;
-        let result = std::panic::catch_unwind(|| {
-            let llm = OllamaInference::new("http://127.0.0.1:11434", model.clone())
-                .map_err(|e| e.to_string())?
-                .with_resident_context();
-            let mut model = crate::resident_inference::ResidentInference::new(
-                llm,
-                model,
-                crate::resident_model_identity,
-            );
-            suggest(&mut model, input)
+        let result = std::panic::catch_unwind(|| match model {
+            DocumentModel::Native(choice) => run_native(choice, input),
+            #[cfg(test)]
+            DocumentModel::LegacyFixture(name) => {
+                let llm = OllamaInference::new("http://127.0.0.1:11434", name.clone())
+                    .map_err(|e| e.to_string())?
+                    .with_resident_context();
+                let mut model = crate::resident_inference::ResidentInference::new(
+                    llm,
+                    name,
+                    crate::resident_model_identity,
+                );
+                suggest(&mut model, input)
+            }
         })
         .unwrap_or_else(|_| Err("Template suggestion stopped unexpectedly".into()));
         if let Ok(mut task) = TASK.lock() {

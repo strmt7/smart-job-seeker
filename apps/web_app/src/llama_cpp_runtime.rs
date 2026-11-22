@@ -16,7 +16,9 @@ use std::{
     time::{Duration, Instant},
 };
 use waypoint_inference::{
-    generation_profile::DEFAULT_MODEL, llama_cpp::LlamaCppInference, Inference,
+    generation_profile::DEFAULT_MODEL,
+    llama_cpp::{CompletionLimits, LlamaCppInference},
+    Inference,
 };
 
 use crate::{
@@ -32,8 +34,15 @@ const GIB: u64 = 1024 * 1024 * 1024;
 const RAM_RESERVE_BYTES: u64 = 6 * GIB;
 const JOB_LIMIT_BYTES: u64 = 20 * GIB;
 const CONTEXT_TOKENS: u32 = 65_536;
-const COMPLETION_BUDGET_TOKENS: u32 = 4096;
-const DOCUMENT_COMPLETION_BUDGET_TOKENS: u32 = 8192;
+const STANDARD_COMPLETION: CompletionLimits = CompletionLimits {
+    tokens: 4096,
+    timeout_ms: 300_000,
+};
+// Give the larger reasoning allowance the same time per admitted token.
+const DOCUMENT_COMPLETION: CompletionLimits = CompletionLimits {
+    tokens: STANDARD_COMPLETION.tokens * 2,
+    timeout_ms: STANDARD_COMPLETION.timeout_ms * 2,
+};
 const ALIAS: &str = "smart-jobseeker-qwen-native";
 
 #[derive(Deserialize)]
@@ -357,7 +366,7 @@ fn with_server<T>(
     python: &Path,
     profile: &Path,
     check: &RequestGuard,
-    completion_budget: u32,
+    completion: CompletionLimits,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
 ) -> Result<(T, String), String> {
     let script = profile.join("listener-inspection.py");
@@ -498,15 +507,9 @@ fn with_server<T>(
         Ok(())
     });
     let result = (|| {
-        let mut client = LlamaCppInference::new(
-            addr,
-            key,
-            ALIAS.into(),
-            CONTEXT_TOKENS,
-            completion_budget,
-            guard,
-        )
-        .map_err(|e| e.to_string())?;
+        let mut client =
+            LlamaCppInference::new(addr, key, ALIAS.into(), CONTEXT_TOKENS, completion, guard)
+                .map_err(|e| e.to_string())?;
         let deadline = Instant::now() + Duration::from_secs(90);
         loop {
             check()?;
@@ -573,27 +576,22 @@ pub(crate) fn run_guarded<T>(
     task_check: RequestGuard,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
 ) -> Result<(T, Value), String> {
-    run_with_budget(choice, task_check, COMPLETION_BUDGET_TOKENS, operation)
+    run_with_budget(choice, task_check, STANDARD_COMPLETION, operation)
 }
 
-/// Document layout and transcription share the larger completion limit.
+/// Document workflows share the larger completion limits.
 pub(crate) fn run_document<T>(
     choice: Option<Choice>,
     task_check: RequestGuard,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
 ) -> Result<(T, Value), String> {
-    run_with_budget(
-        choice,
-        task_check,
-        DOCUMENT_COMPLETION_BUDGET_TOKENS,
-        operation,
-    )
+    run_with_budget(choice, task_check, DOCUMENT_COMPLETION, operation)
 }
 
 fn run_with_budget<T>(
     choice: Option<Choice>,
     task_check: RequestGuard,
-    completion_budget: u32,
+    completion: CompletionLimits,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
 ) -> Result<(T, Value), String> {
     let check: RequestGuard = Arc::new(move || {
@@ -624,7 +622,7 @@ fn run_with_budget<T>(
         &python,
         profile.path(),
         &check,
-        completion_budget,
+        completion,
         |client| {
             let configured_effort = client.reasoning_effort();
             check()?;
@@ -643,7 +641,8 @@ fn run_with_budget<T>(
     };
     let mut receipt = json!({"engine":"llama.cpp","version":bundle.version,"commit":bundle.commit,"device":device,
         "model":DEFAULT_MODEL,"weights_sha256":model.catalogue.weights.sha256,"projector_sha256":model.catalogue.projector.sha256,
-        "context_tokens":CONTEXT_TOKENS,"completion_budget_tokens":completion_budget,"reasoning_effort":effort});
+        "context_tokens":CONTEXT_TOKENS,"completion_budget_tokens":completion.tokens,
+        "completion_timeout_ms":completion.timeout_ms,"reasoning_effort":effort});
     receipt["profile_sha256"] = json!(waypoint_domain::sha256_hex(receipt.to_string().as_bytes()));
     receipt["model_source"] = json!(if model.managed {
         "managed_gguf"

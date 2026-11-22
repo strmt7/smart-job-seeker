@@ -1,9 +1,12 @@
 //! Apply one exact, reviewed text replacement within a DOCX body, header or footer paragraph.
-//! Text spanning Word runs is supported. Unchanged prefix and suffix runs are
-//! retained where possible; changed text uses the first changed run's style and
-//! pure insertions use an adjacent run's style.
+//! Text spanning Word runs is supported. Aligned text keeps its original style.
+//! Changed text uses the first affected run's style. Insertions use an adjacent run.
 use quick_xml::{events::Event, name::ResolveResult, NsReader};
-use std::io::{Cursor, Write};
+use std::{
+    collections::BTreeMap,
+    io::{Cursor, Write},
+    ops::Range,
+};
 
 struct Node {
     start: usize,
@@ -153,6 +156,140 @@ fn invalid_text_character(ch: char) -> bool {
     ch.is_control() || matches!(ch, '\u{fffe}' | '\u{ffff}')
 }
 
+struct TextChange<'a> {
+    source: Range<usize>,
+    replacement: &'a str,
+}
+
+fn word_ranges(text: &str) -> Vec<Range<usize>> {
+    let mut cursor = 0;
+    text.split_inclusive(char::is_whitespace)
+        .filter_map(|part| {
+            let start = cursor;
+            cursor += part.len();
+            let length = part.trim_end_matches(char::is_whitespace).len();
+            (length != 0).then_some(start..start + length)
+        })
+        .collect()
+}
+
+fn record_change<'a>(
+    changes: &mut Vec<TextChange<'a>>,
+    offset: usize,
+    before: &str,
+    after: &'a str,
+) {
+    if before == after {
+        return;
+    }
+    let prefix: usize = before
+        .chars()
+        .zip(after.chars())
+        .take_while(|(a, b)| a == b)
+        .map(|(ch, _)| ch.len_utf8())
+        .sum();
+    let suffix: usize = before[prefix..]
+        .chars()
+        .rev()
+        .zip(after[prefix..].chars().rev())
+        .take_while(|(a, b)| a == b)
+        .map(|(ch, _)| ch.len_utf8())
+        .sum();
+    changes.push(TextChange {
+        source: offset + prefix..offset + before.len() - suffix,
+        replacement: &after[prefix..after.len() - suffix],
+    });
+}
+
+fn paragraph_changes<'a>(offset: usize, before: &str, after: &'a str) -> Vec<TextChange<'a>> {
+    let original = word_ranges(before);
+    let revised = word_ranges(after);
+    let columns = revised.len() + 1;
+    // Align exact words in order so untouched text inside a rewrite keeps its
+    // original run. The replacement size limits bound this table to about 2 MiB.
+    let mut matches = vec![0u16; (original.len() + 1) * columns];
+    for (row, left) in original.iter().enumerate().rev() {
+        for (column, right) in revised.iter().enumerate().rev() {
+            let cell = row * columns + column;
+            matches[cell] = if before[left.clone()] == after[right.clone()] {
+                matches[cell + columns + 1] + 1
+            } else {
+                matches[cell + columns].max(matches[cell + 1])
+            };
+        }
+    }
+    let (mut left, mut right) = (0, 0);
+    let (mut original_end, mut revised_end) = (0, 0);
+    let mut changes = Vec::new();
+    while let (Some(a), Some(b)) = (original.get(left), revised.get(right)) {
+        if before[a.clone()] == after[b.clone()] {
+            record_change(
+                &mut changes,
+                offset + original_end,
+                &before[original_end..a.start],
+                &after[revised_end..b.start],
+            );
+            original_end = a.end;
+            revised_end = b.end;
+            left += 1;
+            right += 1;
+        } else if matches[(left + 1) * columns + right] >= matches[left * columns + right + 1] {
+            left += 1;
+        } else {
+            right += 1;
+        }
+    }
+    record_change(
+        &mut changes,
+        offset + original_end,
+        &before[original_end..],
+        &after[revised_end..],
+    );
+    changes
+}
+
+fn changes_by_run<'a>(
+    nodes: &[Node],
+    match_start: usize,
+    changes: Vec<TextChange<'a>>,
+) -> Result<BTreeMap<usize, Vec<TextChange<'a>>>, String> {
+    let ends: Vec<usize> = nodes
+        .iter()
+        .scan(0, |end, node| {
+            *end += node.text.len();
+            Some(*end)
+        })
+        .collect();
+    let mut runs = BTreeMap::<usize, Vec<TextChange<'a>>>::new();
+    for change in changes {
+        let start = change.source.start;
+        let end = change.source.end;
+        // At the start of the selected text an insertion inherits the next
+        // run. At an interior boundary it inherits the preceding run.
+        let use_previous = change.source.is_empty() && start != match_start;
+        let first = ends
+            .partition_point(|&boundary| boundary < start || (boundary == start && !use_previous));
+        if first == ends.len() {
+            return Err("Could not locate the DOCX edit position".into());
+        }
+        for (index, &node_end) in ends.iter().enumerate().skip(first) {
+            let node_start = node_end - nodes[index].text.len();
+            runs.entry(index).or_default().push(TextChange {
+                source: start.saturating_sub(node_start)..end.min(node_end) - node_start,
+                replacement: if index == first {
+                    change.replacement
+                } else {
+                    ""
+                },
+            });
+            if end <= node_end {
+                break;
+            }
+        }
+    }
+    Ok(runs)
+}
+
 pub fn replace(docx: &[u8], before: &str, after: &str) -> Result<Vec<u8>, String> {
     if docx.len() > 10 * 1024 * 1024 {
         return Err("DOCX exceeds 10 MiB".into());
@@ -199,77 +336,48 @@ pub fn replace(docx: &[u8], before: &str, after: &str) -> Result<Vec<u8>, String
     if before == after {
         return Ok(docx.to_vec());
     }
-    // Preserve unchanged run fragments at both ends. This is based on Unicode
-    // characters, not byte offsets, so the resulting slices remain valid UTF-8.
-    let prefix: usize = before
-        .chars()
-        .zip(after.chars())
-        .take_while(|(a, b)| a == b)
-        .map(|(ch, _)| ch.len_utf8())
-        .sum();
-    let suffix: usize = before[prefix..]
-        .chars()
-        .rev()
-        .zip(after[prefix..].chars().rev())
-        .take_while(|(a, b)| a == b)
-        .map(|(ch, _)| ch.len_utf8())
-        .sum();
-    let start = match_start + prefix;
-    let end = match_start + before.len() - suffix;
-    let inserted_text = &after[prefix..after.len() - suffix];
     let blocks = parse_blocks(&xml)?;
+    let nodes = &blocks[block_index];
+    let changes = paragraph_changes(match_start, before, after);
+    let run_changes = changes_by_run(nodes, match_start, changes)?;
     let mut patches: Vec<(usize, usize, Vec<u8>)> = Vec::new();
-    let mut position = 0;
-    let mut inserted = false;
-    for node in &blocks[block_index] {
-        let next = position + node.text.len();
-        // Insertions use the preceding run's style at an interior boundary;
-        // at the start of the match they use the following run's style.
-        let insertion_here = start == end
-            && !inserted
-            && if prefix == 0 {
-                position <= start && start < next
-            } else {
-                position < start && start <= next
-            };
-        if (start < next && end > position) || insertion_here {
-            let local_start = start.saturating_sub(position);
-            let local_end = if insertion_here {
-                local_start
-            } else {
-                (end - position).min(node.text.len())
-            };
-            let mut replacement = String::new();
-            replacement.push_str(&node.text[..local_start]);
-            if !inserted {
-                replacement.push_str(inserted_text);
-                inserted = true;
-            }
-            replacement.push_str(&node.text[local_end..]);
-            let tag = std::str::from_utf8(&xml[node.tag_start..node.tag_end])
-                .map_err(|_| "Invalid DOCX tag")?;
-            if (replacement.starts_with(' ') || replacement.ends_with(' '))
-                && !tag.contains("xml:space")
-            {
-                let mut updated = tag[..tag.len() - 1].to_owned();
-                updated.push_str(" xml:space=\"preserve\">");
-                patches.push((node.tag_start, node.tag_end, updated.into_bytes()));
-            } else if (replacement.starts_with(' ') || replacement.ends_with(' '))
-                && tag.contains("xml:space")
-                && !(tag.contains("xml:space=\"preserve\"") || tag.contains("xml:space='preserve'"))
-            {
-                return Err("DOCX whitespace policy needs manual editing".into());
-            }
-            patches.push((
-                node.start,
-                node.end,
-                quick_xml::escape::escape(&replacement).as_bytes().to_vec(),
-            ));
+    for (index, changes) in run_changes {
+        let node = &nodes[index];
+        let mut replacement = String::new();
+        let mut cursor = 0;
+        for change in changes {
+            let unchanged = node
+                .text
+                .get(cursor..change.source.start)
+                .ok_or("Overlapping or invalid DOCX edits")?;
+            replacement.push_str(unchanged);
+            replacement.push_str(change.replacement);
+            cursor = change.source.end;
         }
-        position = next;
-    }
-    if !inserted {
-        return Err("Could not locate the DOCX edit position".into());
+        replacement.push_str(
+            node.text
+                .get(cursor..)
+                .ok_or("Invalid DOCX edit boundary")?,
+        );
+        let tag = std::str::from_utf8(&xml[node.tag_start..node.tag_end])
+            .map_err(|_| "Invalid DOCX tag")?;
+        if (replacement.starts_with(' ') || replacement.ends_with(' '))
+            && !tag.contains("xml:space")
+        {
+            let mut updated = tag[..tag.len() - 1].to_owned();
+            updated.push_str(" xml:space=\"preserve\">");
+            patches.push((node.tag_start, node.tag_end, updated.into_bytes()));
+        } else if (replacement.starts_with(' ') || replacement.ends_with(' '))
+            && tag.contains("xml:space")
+            && !(tag.contains("xml:space=\"preserve\"") || tag.contains("xml:space='preserve'"))
+        {
+            return Err("DOCX whitespace policy needs manual editing".into());
+        }
+        patches.push((
+            node.start,
+            node.end,
+            quick_xml::escape::escape(&replacement).as_bytes().to_vec(),
+        ));
     }
     patches.sort_by_key(|p| p.0);
     let mut out = Vec::with_capacity(xml.len() + after.len());
@@ -431,6 +539,28 @@ mod tests {
                 .unwrap()
                 .contains(after));
         }
+    }
+
+    #[test]
+    fn unchanged_internal_words_keep_their_style_across_a_passage_rewrite() {
+        let original = crate::template_plan::fictional_docx();
+        let before = "I did work on the building of measurement tools in Rust and I also did the writing of operating guides.";
+        let after = "I worked on building measurement tools in Rust and writing operating guides.";
+        let edited = replace(&original, before, after).unwrap();
+        let text = crate::document_extract::extract("fictional.docx", &edited).unwrap();
+        assert!(text.contains(after));
+        assert!(!text.contains(before));
+
+        let mut archive = zip::ZipArchive::new(Cursor::new(edited)).unwrap();
+        let mut xml = String::new();
+        archive
+            .by_name("word/document.xml")
+            .unwrap()
+            .read_to_string(&mut xml)
+            .unwrap();
+        assert!(
+            xml.contains(r#"<w:r><w:rPr><w:b/></w:rPr><w:t>measurement tools in Rust</w:t></w:r>"#)
+        );
     }
 
     #[test]

@@ -1,14 +1,16 @@
 # Tailoring existing templates
 
-Checkpoint: 2026-11-10. In Documents, open **Review text**, choose a job and select
+In Documents, open **Review text**, choose a job and select
 **Suggest template changes**. The local model proposes useful original passages
 and drafts their replacements through the existing natural-language revision and
 evidence checks. Review each suggestion, add the changes you want, then save the
 edited document. DOCX edits produce both a working DOCX and a final PDF. The
 original remains unchanged.
 
-The planner compares complete, unique template passages against the stored job
-ad in batches sized to the resident model. It uses up to 80 passages per request
+The planner and replacement writer use the configured llama.cpp model on
+Windows. The planner compares complete, unique template passages against the
+stored job ad. It sizes batches to the verified context after reserving room
+for reasoning and output. It uses up to 80 passages per request
 and offers up to five changes. Counts show repeated text, unsupported passages,
 unverified job excerpts and unreviewed portions of the source. Original DOCX
 selections pass the paragraph and run checks before rewriting. PDF geometry and
@@ -21,6 +23,11 @@ digest, and includes it in both writing passes. The source, document, reviewed
 context and replacement are checked again when exporting. The job's preparation
 record stores the excerpt alongside the changed passage and exact PDF digest.
 The reviewed queue controls what gets saved.
+
+For a verified quote inside a short sentence, the planner retains the surrounding
+source sentence within the excerpt budget. This preserves qualifiers before and
+after the quote. The DOCX editor retains the original run styles of matching text
+inside the edited paragraph. [Native qualification and examples](g1/LLAMA_CPP_TEMPLATE_TAILORING_2026-11-22.md)
 
 The original template remains candidate-entered material. Job excerpts describe
 the role, and candidate claims require their own supporting sources. The source

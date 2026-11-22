@@ -273,30 +273,8 @@ fn transcribe_scanned_template(
     page: Option<usize>,
     model: &mut waypoint_inference::llama_cpp::LlamaCppInference,
 ) -> Result<(String, Option<Value>, Value), String> {
-    let schema = json!({
-        "type":"object",
-        "properties":{"text":{"type":"string"},"uncertain":{"type":"boolean"}},
-        "required":["text","uncertain"],
-        "additionalProperties":false
-    });
     scanned_template(bytes, page, |bytes, page| {
-        crate::pdf_transcribe::transcribe(
-            bytes,
-            page,
-            "full",
-            crate::pdf_extract::render_page,
-            |image| {
-                model
-                    .generate_png_structured(
-                        crate::pdf_transcribe::TRANSCRIBE_PROMPT,
-                        image,
-                        &schema,
-                        4096,
-                    )
-                    .map(|(value, _)| value)
-                    .map_err(|error| error.to_string())
-            },
-        )
+        crate::pdf_transcribe::transcribe_native(model, bytes, page, "full")
     })
 }
 

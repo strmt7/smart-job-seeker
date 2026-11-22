@@ -46,7 +46,7 @@ Up to 100 selected search links are sealed and restored from the workspace. Sele
 
 The executable and its OpenSSL DLL must be distributed together. Installation, portable dependency provisioning, backup and key recovery are not yet complete. See `docs/WEB_PROTOTYPE_CHECKPOINT.md` for current capabilities and limitations.
 
-The project uses free local tools and must not require paid APIs. Wider-web search uses a user-configured SearXNG-compatible provider; use a free or self-hosted instance. The app cannot determine an independent provider's pricing or guarantee its availability. Local-model features use Ollama rather than a paid inference API.
+The project uses free local tools and must not require paid APIs. Wider-web search uses a user-configured SearXNG-compatible provider; use a free or self-hosted instance. The app cannot determine an independent provider's pricing or guarantee its availability. Model-assisted features run on the PC. Job-fit assessment, answer and document drafting, template tailoring and PDF review use the app-owned llama.cpp runtime. Remaining Ollama workflows are covered by the [runtime migration plan](../../docs/architecture/IMPLEMENTATION_2026-11-21.md#ollama-retirement-gate).
 
 To create a local prototype ZIP after a build, use Python 3.11 or newer:
 

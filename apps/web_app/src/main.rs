@@ -5026,8 +5026,7 @@ fn serve_request(
             let job = JobIdentityId::new(body["job_id"].as_str().ok_or("Missing job")?)
                 .map_err(|e| e.to_string())?;
             let input = template_plan_inputs(ws, document, &job)?;
-            let model = resident_model()?
-                .ok_or("Load one local model within the GPU and system-memory budgets first")?;
+            let model = model_preferences::for_documents(ws)?;
             let task = random_id()?;
             template_plan::start(task.clone(), model, input)?;
             json_reply(stream, "200 OK", json!({"task_id":task}));
@@ -5061,11 +5060,13 @@ fn serve_request(
                 if !evidence.matches(&input.listing, &input.plan_digest, &input.before) {
                     return Err("The planned passage or job excerpt changed; plan again".into());
                 }
-                input.job_excerpt = Some(evidence.excerpt);
+                input.job_excerpt = Some(
+                    evidence
+                        .excerpt
+                        .with_surrounding_sentence(&input.listing, 0),
+                );
             }
-            let model = resident_model()?.ok_or(
-                "No single Ollama model is available within the GPU and system-memory budgets",
-            )?;
+            let model = model_preferences::for_documents(ws)?;
             let task_id = random_id()?;
             template_suggest::start(task_id.clone(), model, input)?;
             json_reply(stream, "200 OK", json!({"task_id":task_id}));
@@ -5177,7 +5178,7 @@ fn serve_request(
             let id = body["id"].as_str().ok_or("missing document id")?;
             let page = body["page"]
                 .as_u64()
-                .filter(|page| *page < 30)
+                .filter(|page| *page < pdf_extract::PDF_MAX_PAGES as u64)
                 .ok_or("invalid page number")? as usize;
             let region = pdf_transcribe::requested_region(body.get("region"))?;
             let info = ws
@@ -5193,8 +5194,7 @@ fn serve_request(
                 .document_content(id)
                 .map_err(|e| e.to_string())?
                 .ok_or("Document not found")?;
-            let model = resident_model()?
-                .ok_or("No single local vision model is available within the GPU and system-memory budgets")?;
+            let model = model_preferences::for_documents(ws)?;
             let task_id = random_id()?;
             pdf_transcribe::start(
                 task_id.clone(),

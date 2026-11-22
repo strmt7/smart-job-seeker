@@ -1,4 +1,5 @@
 //! Review original template passages in complete, context-sized batches.
+use crate::model_preferences::{Choice, DocumentModel};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -7,7 +8,9 @@ use std::{
     time::{Duration, Instant},
 };
 use waypoint_domain::sha256_hex;
-use waypoint_inference::{Inference, OllamaInference};
+use waypoint_inference::Inference;
+#[cfg(test)]
+use waypoint_inference::OllamaInference;
 
 const OUTPUT_TOKENS: u32 = 1536;
 const TEMPLATE_PLAN_TIME: Duration = Duration::from_secs(15 * 60);
@@ -41,11 +44,62 @@ impl JobExcerpt {
         if window[next..].contains(text) {
             return None;
         }
-        Some(Self {
-            text: text.to_owned(),
-            start_byte: offset + first,
-            listing_sha256: listing_sha256.to_owned(),
-        })
+        Some(
+            Self {
+                text: text.to_owned(),
+                start_byte: offset + first,
+                listing_sha256: listing_sha256.to_owned(),
+            }
+            .with_surrounding_sentence(window, offset),
+        )
+    }
+
+    /// Retain qualifiers around a literal quote when the surrounding source
+    /// sentence fits within the same evidence budget.
+    pub(crate) fn with_surrounding_sentence(mut self, source: &str, offset: usize) -> Self {
+        let Some(quote_start) = self.start_byte.checked_sub(offset) else {
+            return self;
+        };
+        let quote_end = quote_start.saturating_add(self.text.len());
+        if source.get(quote_start..quote_end) != Some(self.text.as_str())
+            || self.text.contains('\n')
+        {
+            return self;
+        }
+        let line_start = source[..quote_start].rfind('\n').map_or(0, |at| at + 1);
+        let line_end = source[quote_end..]
+            .find('\n')
+            .map_or(source.len(), |at| quote_end + at);
+        let mut start = line_start;
+        let mut end = line_end;
+        for (index, character) in source[line_start..line_end].char_indices() {
+            let boundary = line_start + index + character.len_utf8();
+            let sentence_end = match character {
+                '。' | '！' | '？' => true,
+                '.' | '!' | '?' => source[boundary..]
+                    .chars()
+                    .next()
+                    .is_none_or(char::is_whitespace),
+                _ => false,
+            };
+            if !sentence_end {
+                continue;
+            }
+            if boundary <= quote_start {
+                start = boundary;
+            } else if boundary >= quote_end {
+                end = boundary;
+                break;
+            }
+        }
+        let segment = &source[start..end];
+        let left_trimmed = segment.trim_start();
+        let text = left_trimmed.trim_end();
+        if Self::valid_text(text) {
+            self.start_byte = offset + start + segment.len() - left_trimmed.len();
+            self.text = text.to_owned();
+        }
+        self
     }
 
     pub(crate) fn matches_listing(&self, listing: &str) -> bool {
@@ -108,7 +162,32 @@ struct Task {
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 
-pub fn start(id: String, model: String, input: Inputs) -> Result<(), String> {
+#[cfg(windows)]
+fn run_native(choice: Option<Choice>, input: &Inputs) -> Result<Value, String> {
+    let deadline = Instant::now() + TEMPLATE_PLAN_TIME;
+    let (mut result, inference) = crate::llama_cpp_runtime::run_document(
+        choice,
+        std::sync::Arc::new(move || {
+            if Instant::now() >= deadline {
+                return Err("Template planning reached its time limit".into());
+            }
+            Ok(())
+        }),
+        |model| {
+            let context = model.context_window_tokens().map_err(|e| e.to_string())?;
+            plan_until(model, input, context, deadline)
+        },
+    )?;
+    result["inference"] = inference;
+    Ok(result)
+}
+
+#[cfg(not(windows))]
+fn run_native(_choice: Option<Choice>, _input: &Inputs) -> Result<Value, String> {
+    Err("Native template planning is available on Windows".into())
+}
+
+pub fn start(id: String, model: DocumentModel, input: Inputs) -> Result<(), String> {
     let lease = crate::doc_suggest::lease()?;
     let mut tasks = TASK.lock().map_err(|_| "Template planning unavailable")?;
     if tasks
@@ -125,20 +204,24 @@ pub fn start(id: String, model: String, input: Inputs) -> Result<(), String> {
     drop(tasks);
     std::thread::spawn(move || {
         let _lease = lease;
-        let outcome = std::panic::catch_unwind(|| {
-            let llm = OllamaInference::new("http://127.0.0.1:11434", model.clone())
-                .map_err(|e| e.to_string())?
-                .with_resident_context();
-            let context = waypoint_inference::ollama::resident_context(
-                "127.0.0.1:11434".parse().expect("literal loopback address"),
-                &model,
-            )?;
-            let mut inference = crate::resident_inference::ResidentInference::new(
-                llm,
-                model,
-                crate::resident_model_identity,
-            );
-            plan(&mut inference, &input, context)
+        let outcome = std::panic::catch_unwind(|| match model {
+            DocumentModel::Native(choice) => run_native(choice, &input),
+            #[cfg(test)]
+            DocumentModel::LegacyFixture(name) => {
+                let llm = OllamaInference::new("http://127.0.0.1:11434", name.clone())
+                    .map_err(|e| e.to_string())?
+                    .with_resident_context();
+                let context = waypoint_inference::ollama::resident_context(
+                    "127.0.0.1:11434".parse().expect("literal loopback address"),
+                    &name,
+                )?;
+                let mut inference = crate::resident_inference::ResidentInference::new(
+                    llm,
+                    name,
+                    crate::resident_model_identity,
+                );
+                plan(&mut inference, &input, context)
+            }
         })
         .unwrap_or_else(|_| Err("Template planning stopped unexpectedly".into()));
         let result = match outcome {
@@ -321,8 +404,22 @@ fn select(
     Ok(result)
 }
 
+#[cfg(test)]
 fn plan(model: &mut dyn Inference, input: &Inputs, context_window: u32) -> Result<Value, String> {
-    let deadline = Instant::now() + TEMPLATE_PLAN_TIME;
+    plan_until(
+        model,
+        input,
+        context_window,
+        Instant::now() + TEMPLATE_PLAN_TIME,
+    )
+}
+
+fn plan_until(
+    model: &mut dyn Inference,
+    input: &Inputs,
+    context_window: u32,
+    deadline: Instant,
+) -> Result<Value, String> {
     let (text, extraction) =
         crate::document_extract::extract_for_model(&input.name, &input.source)?;
     let (passages, mut coverage) = pool(&text);
@@ -331,9 +428,10 @@ fn plan(model: &mut dyn Inference, input: &Inputs, context_window: u32) -> Resul
             "No unique single-line passages are available; inspect the template manually".into(),
         );
     }
-    // Reserve output and framing ahead of the resident context. Counting
+    // Reserve the admitted completion and framing. Counting
     // serialized UTF-8 bytes conservatively also accounts for JSON escaping.
-    let budget = (context_window as usize).saturating_sub(OUTPUT_TOKENS as usize + 512);
+    let output = OUTPUT_TOKENS.max(model.advice_token_budget());
+    let budget = (context_window as usize).saturating_sub(output as usize + 512);
     let base = prompt_context("", &input.instructions);
     let largest = passages
         .iter()
@@ -343,7 +441,7 @@ fn plan(model: &mut dyn Inference, input: &Inputs, context_window: u32) -> Resul
     let room = budget
         .checked_sub(SELECTION_PROMPT.len() + base.to_string().len())
         .filter(|room| *room > largest + 2)
-        .ok_or("The resident context budget cannot fit the writing preferences and one passage")?;
+        .ok_or("The model context budget cannot fit the writing preferences and one passage")?;
     let entire_listing = crate::answer_task::json_prefix(&input.listing, room - largest + 2);
     let listings = if entire_listing == input.listing {
         vec![input.listing.as_str()]
@@ -370,9 +468,7 @@ fn plan(model: &mut dyn Inference, input: &Inputs, context_window: u32) -> Resul
                 budget,
             );
             if ids.is_empty() {
-                return Err(
-                    "The resident context budget cannot fit the next template passage".into(),
-                );
+                return Err("The model context budget cannot fit the next template passage".into());
             }
             for (rank, nomination) in select(
                 model,
@@ -647,6 +743,33 @@ mod tests {
             assert!(!changed);
         }
     }
+
+    #[test]
+    fn retained_job_evidence_includes_the_enclosing_source_qualifiers() {
+        let window = "Office summary.  Preferred: Faseroptik experience, in Germany only.\nTraining is available.";
+        let offset = "Role: Ingenieur\n".len();
+        let listing = format!("Role: Ingenieur\n{window}");
+        let sha = sha256_hex(listing.as_bytes());
+        let excerpt =
+            JobExcerpt::from_window(window, offset, &sha, "Faseroptik experience").unwrap();
+        assert_eq!(
+            excerpt.text,
+            "Preferred: Faseroptik experience, in Germany only."
+        );
+        assert_eq!(excerpt.start_byte, offset + "Office summary.  ".len());
+        assert!(excerpt.matches_listing(&listing));
+
+        let stored = JobExcerpt {
+            text: "Faseroptik experience".into(),
+            start_byte: listing.find("Faseroptik experience").unwrap(),
+            listing_sha256: sha,
+        };
+        assert_eq!(stored.with_surrounding_sentence(&listing, 0), excerpt);
+
+        let long = format!("{}: Faseroptik experience", "z".repeat(500));
+        let kept = JobExcerpt::from_window(&long, 0, "fixture", "Faseroptik experience").unwrap();
+        assert_eq!(kept.text, "Faseroptik experience");
+    }
     #[test]
     fn pool_reports_duplicates_and_unsupported_without_truncating_sources() {
         let long = "x".repeat(1001);
@@ -691,8 +814,13 @@ mod tests {
 
     #[test]
     fn last_listing_window_can_select_a_passage_beyond_the_first_request() {
+        const COMPLETION_BUDGET: u32 = 8192;
         struct ReadTail;
         impl Inference for ReadTail {
+            fn advice_token_budget(&self) -> u32 {
+                COMPLETION_BUDGET
+            }
+
             fn probe(
                 &mut self,
             ) -> Result<waypoint_inference::CapabilityReport, waypoint_inference::InferenceError>
@@ -728,7 +856,8 @@ mod tests {
             "{}\nRequired: photon calibration experience.",
             "Independent field research.\n".repeat(260)
         );
-        let result = plan(&mut ReadTail, &source, 8192).unwrap();
+        let context = 8192 - OUTPUT_TOKENS + COMPLETION_BUDGET;
+        let result = plan(&mut ReadTail, &source, context).unwrap();
         assert_eq!(result["coverage"]["presented"], 93);
         assert_eq!(result["coverage"]["omitted"], 0);
         assert!(result["coverage"]["listing_windows"].as_u64().unwrap() > 1);

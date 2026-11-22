@@ -13,7 +13,7 @@ use crate::{
 };
 
 const PROBE_TIMEOUT_MS: u64 = 10_000;
-const COMPLETION_TIMEOUT_MS: u64 = 300_000;
+const MAX_COMPLETION_TIMEOUT_MS: u64 = 900_000;
 const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
 type Guard = Arc<dyn Fn() -> Result<(), String> + Send + Sync>;
 
@@ -32,6 +32,13 @@ pub struct ToolProposal {
     pub arguments: Value,
 }
 
+/// A completion spends from both the native token and elapsed-time limits.
+#[derive(Clone, Copy)]
+pub struct CompletionLimits {
+    pub tokens: u32,
+    pub timeout_ms: u64,
+}
+
 /// Client for a single-model server. The owning supervisor supplies an
 /// ephemeral key and verifies the running process and its native listener.
 pub struct LlamaCppInference {
@@ -39,7 +46,7 @@ pub struct LlamaCppInference {
     key: String,
     model: String,
     context: u32,
-    completion_budget: u32,
+    completion: CompletionLimits,
     owner_guard: Guard,
     request_guard: Option<Guard>,
     capabilities: Option<Capabilities>,
@@ -52,13 +59,17 @@ impl LlamaCppInference {
         key: String,
         model: String,
         context: u32,
-        completion_budget: u32,
+        completion: CompletionLimits,
         guard: Guard,
     ) -> Result<Self, InferenceError> {
         if address.ip() != Ipv4Addr::LOCALHOST || address.port() == 0 {
             return Err(InferenceError::NonLocalRuntime);
         }
-        if context > MAX_CONTEXT_TOKENS || completion_budget == 0 || completion_budget >= context {
+        if context > MAX_CONTEXT_TOKENS
+            || completion.tokens == 0
+            || completion.tokens >= context
+            || !(1..=MAX_COMPLETION_TIMEOUT_MS).contains(&completion.timeout_ms)
+        {
             return Err(InferenceError::BudgetExceeded);
         }
         if model.trim().is_empty() || model.len() > 256 || model.chars().any(char::is_control) {
@@ -69,7 +80,7 @@ impl LlamaCppInference {
             key,
             model,
             context,
-            completion_budget,
+            completion,
             owner_guard: guard,
             request_guard: None,
             capabilities: None,
@@ -195,7 +206,7 @@ impl LlamaCppInference {
         mut body: Value,
         requested_output: u32,
     ) -> Result<NativeCompletion, InferenceError> {
-        if requested_output == 0 || requested_output > self.completion_budget {
+        if requested_output == 0 || requested_output > self.completion.tokens {
             return Err(InferenceError::BudgetExceeded);
         }
         let effort = self.capabilities()?.effort.clone();
@@ -203,17 +214,27 @@ impl LlamaCppInference {
         body["stream"] = json!(false);
         // The server counts reasoning and answer tokens together. Reserve the
         // admitted total so a small structured answer can still be reasoned out.
-        body["max_tokens"] = json!(self.completion_budget);
+        body["max_tokens"] = json!(self.completion.tokens);
         add_reasoning(&mut body, &effort);
         let start = Instant::now();
-        let reply = self.request("/v1/chat/completions", Some(&body), COMPLETION_TIMEOUT_MS)?;
+        let reply = self.request(
+            "/v1/chat/completions",
+            Some(&body),
+            self.completion.timeout_ms,
+        )?;
         decode_completion(
             reply,
             &self.model,
             self.context,
-            self.completion_budget,
+            self.completion.tokens,
             start,
         )
+    }
+
+    /// Context allocation verified against the owned server's properties.
+    pub fn context_window_tokens(&mut self) -> Result<u32, InferenceError> {
+        self.capabilities()?;
+        Ok(self.context)
     }
 
     fn complete_json(
@@ -320,7 +341,7 @@ impl LlamaCppInference {
 
 impl Inference for LlamaCppInference {
     fn advice_token_budget(&self) -> u32 {
-        self.completion_budget
+        self.completion.tokens
     }
 
     fn set_request_guard(&mut self, guard: Guard) {
@@ -334,7 +355,7 @@ impl Inference for LlamaCppInference {
         let (result, _) = self.complete_json(
             json!("Return the field ready with the boolean value true."),
             Some(&schema),
-            self.completion_budget,
+            self.completion.tokens,
         )?;
         if result != json!({"ready":true}) {
             return Err(output_error(
@@ -584,6 +605,32 @@ mod tests {
     }
 
     #[test]
+    fn native_completion_time_must_be_positive_and_bounded() {
+        let make_client = |timeout_ms| {
+            LlamaCppInference::new(
+                SocketAddr::from((Ipv4Addr::LOCALHOST, 8080)),
+                "fixture".into(),
+                "fixture".into(),
+                65_536,
+                CompletionLimits {
+                    tokens: 8192,
+                    timeout_ms,
+                },
+                Arc::new(|| Ok(())),
+            )
+        };
+        assert!(matches!(
+            make_client(0),
+            Err(InferenceError::BudgetExceeded)
+        ));
+        assert!(matches!(
+            make_client(MAX_COMPLETION_TIMEOUT_MS + 1),
+            Err(InferenceError::BudgetExceeded)
+        ));
+        assert_eq!(make_client(600_000).unwrap().completion.timeout_ms, 600_000);
+    }
+
+    #[test]
     #[ignore = "requires an explicitly provisioned, owned llama.cpp and fictional vision fixture"]
     fn native_llama_cpp_provider_contract() {
         let fixture_path = std::env::var_os("WAYPOINT_LLAMA_CPP_TEST_FIXTURE").unwrap();
@@ -598,7 +645,10 @@ mod tests {
                 .into(),
             fixture["model"].as_str().unwrap().into(),
             65_536,
-            2048,
+            CompletionLimits {
+                tokens: 2048,
+                timeout_ms: 300_000,
+            },
             Arc::new(|| Ok(())),
         )
         .unwrap();
