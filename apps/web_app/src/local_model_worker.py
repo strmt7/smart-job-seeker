@@ -58,33 +58,47 @@ def under(base: Path, relative: str):
     return path
 
 
-def reader(path):
-    """Open the final Windows file without following or sharing modifications."""
+def open_model_file(path, *, writable=False, create=False):
+    """Open a regular file without following the final path or sharing writes."""
+    if create and not writable:
+        raise ValueError('Only a private output file can be created')
+    access = os.O_RDWR if writable else os.O_RDONLY
+    mode = 'r+b' if writable else 'rb'
+    buffering = 0 if writable else -1
     if os.name != 'nt':
-        return os.fdopen(os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0)), 'rb')
-    import msvcrt
-    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
-    create = kernel.CreateFileW
-    create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
-    create.restype = wintypes.HANDLE
-    close = kernel.CloseHandle
-    close.argtypes = [wintypes.HANDLE]
-    close.restype = wintypes.BOOL
-    handle = create(str(path), 0x80000000, 1, None, 3, 0x08200000, None)
-    if handle == ctypes.c_void_p(-1).value:
-        raise OSError('Model file could not be opened safely')
-    try:
-        descriptor = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
-    except BaseException:
-        if not close(handle):
-            raise OSError('Model file handle could not be closed') from None
-        raise
-    file = os.fdopen(descriptor, 'rb')
+        flags = access | getattr(os, 'O_NOFOLLOW', 0)
+        if create:
+            flags |= os.O_CREAT | os.O_EXCL
+        descriptor = os.open(path, flags, 0o600)
+    else:
+        import msvcrt
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        create_file = kernel.CreateFileW
+        create_file.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+        create_file.restype = wintypes.HANDLE
+        close = kernel.CloseHandle
+        close.argtypes = [wintypes.HANDLE]
+        close.restype = wintypes.BOOL
+        desired = 0xC0000000 if writable else 0x80000000
+        handle = create_file(str(path), desired, 0 if writable else 1, None, 1 if create else 3, 0x08200000, None)
+        if handle == ctypes.c_void_p(-1).value:
+            raise OSError('Model file could not be opened safely')
+        try:
+            descriptor = msvcrt.open_osfhandle(handle, access | os.O_BINARY)
+        except BaseException:
+            if not close(handle):
+                raise OSError('Model file handle could not be closed') from None
+            raise
+    file = os.fdopen(descriptor, mode, buffering=buffering)
     info = os.fstat(file.fileno())
     if not stat.S_ISREG(info.st_mode) or getattr(info, 'st_file_attributes', 0) & 0x400:
         file.close()
         raise ValueError('Model file changed type while opening')
     return file
+
+
+def reader(path):
+    return open_model_file(path)
 
 
 def bounded(path, limit):
@@ -183,6 +197,10 @@ def resolve_choice(request):
     return {'name': name, 'digest': digest, 'size_bytes': size, 'directory': request['directory']}
 
 
+class ModelIntegrityError(ValueError):
+    """The artifact has the expected file type but fails its content binding."""
+
+
 def transfer(source, descriptor, deadline, destination=None):
     digest = hashlib.sha256()
     count = 0
@@ -201,7 +219,7 @@ def transfer(source, descriptor, deadline, destination=None):
                 target.flush()
                 os.fsync(target.fileno())
     if count != descriptor['size'] or digest.hexdigest() != descriptor['sha256']:
-        raise ValueError('Model content does not match its manifest')
+        raise ModelIntegrityError('Model content does not match its manifest')
 
 
 def verify_model_files(request):

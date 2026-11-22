@@ -1085,11 +1085,89 @@ async function startRuntime(event){
 for(const button of document.querySelectorAll('[data-runtime-start]'))button.addEventListener('click',startRuntime);
 void recoverRuntimeStart();
 let modelInstallFollowing=false;
-async function followModelInstall(task){if(modelInstallFollowing)return;modelInstallFollowing=true;const button=document.querySelector('#model-install'),info=document.querySelector('#model-install-info');button.disabled=true;try{let result;do{await new Promise(resolve=>setTimeout(resolve,1500));result=await api('/api/model-install/status',{task_id:task});if(result.status==='running'){const total=result.total,done=result.completed;const part=Number.isSafeInteger(total)&&total>0&&Number.isSafeInteger(done)&&done>=0?` · current part ${Math.min(100,Math.floor(done*100/total))}%`:'';info.textContent=`${result.phase || 'Installing model'}${part}`;}}while(result.status==='running');sessionStorage.removeItem('waypoint-model-install');if(result.status!=='complete')throw new Error(result.error || 'Model installation failed');const value=result.result;if(value.already_installed && !value.verified)info.textContent='An existing model has a different manifest. It was left unchanged; inspect it in Ollama.';else info.textContent=`${value.model} ${value.already_installed?'was already installed':'installed'}. Its reported manifest matches the reviewed version. List installed models to start it.`;}catch(error){if(error.message==='Model installation not found')sessionStorage.removeItem('waypoint-model-install');info.textContent=`${error.message}. Check installed models before retrying.`;}finally{modelInstallFollowing=false;button.disabled=false;}}
-async function recoverModelInstall(){let task=sessionStorage.getItem('waypoint-model-install');if(!task){try{const active=await api('/api/model-install/active');task=active.task_id;if(task)sessionStorage.setItem('waypoint-model-install',task);}catch(_){return;}}if(task)await followModelInstall(task);}
-document.querySelector('#model-install').addEventListener('click',async()=>{const button=document.querySelector('#model-install'),info=document.querySelector('#model-install-info');if(modelInstallFollowing)return;button.disabled=true;try{let task=sessionStorage.getItem('waypoint-model-install');if(!task){info.textContent='Checking the local runtime…';const started=await api('/api/model-install/start',{model:document.querySelector('#model-install-choice').value});task=started.task_id;sessionStorage.setItem('waypoint-model-install',task);}await followModelInstall(task);}catch(error){info.textContent=`${error.message}. Check installed models before retrying.`;}finally{button.disabled=false;}});
+let followedModelInstall=null;
+const modelInstallKey='waypoint-model-install';
+async function followModelInstall(task){
+  if(modelInstallFollowing)return;
+  modelInstallFollowing=true;
+  followedModelInstall=task;
+  const button=document.querySelector('#model-install'),pause=document.querySelector('#model-install-pause'),info=document.querySelector('#model-install-info');
+  button.disabled=true;
+  try{
+    let result;
+    do{
+      await new Promise(resolve=>setTimeout(resolve,1500));
+      result=await api('/api/model-install/status',{task_id:task});
+      if(result.status==='running'){
+        pause.hidden=result.can_pause!==true;
+        const total=result.total,done=result.completed;
+        const part=Number.isSafeInteger(total)&&total>0&&Number.isSafeInteger(done)&&done>=0?' · '+Math.min(100,Math.floor(done*100/total))+'%':'';
+        info.textContent=(result.phase || 'Installing model')+part;
+      }
+    }while(result.status==='running');
+    sessionStorage.removeItem(modelInstallKey);
+    if(result.status!=='complete')throw new Error(result.error || 'Model installation failed');
+    const value=result.result;
+    if(value.engine==='llama.cpp'){
+      info.textContent='Qwen3.8 27B is verified. Run Check llama.cpp at 64K to test it on this PC.';
+    }else if(value.already_installed && !value.verified){
+      info.textContent='An existing model has a different manifest. Inspect it in Ollama.';
+    }else{
+      const state=value.already_installed?'was already installed':'installed';
+      info.textContent=value.model+' '+state+'. Its manifest matches the reviewed version. Choose List Ollama models to start it.';
+    }
+  }catch(error){
+    if(error.message==='Model installation not found')sessionStorage.removeItem(modelInstallKey);
+    info.textContent=error.message;
+  }finally{
+    followedModelInstall=null;
+    modelInstallFollowing=false;
+    button.disabled=false;
+    pause.hidden=true;
+    pause.disabled=false;
+  }
+}
+async function recoverModelInstall(){
+  let task=sessionStorage.getItem(modelInstallKey);
+  if(!task){
+    try{
+      task=(await api('/api/model-install/active')).task_id;
+      if(task)sessionStorage.setItem(modelInstallKey,task);
+    }catch(_){return;}
+  }
+  if(task)await followModelInstall(task);
+}
+document.querySelector('#model-install').addEventListener('click',async()=>{
+  const button=document.querySelector('#model-install'),info=document.querySelector('#model-install-info');
+  if(modelInstallFollowing)return;
+  button.disabled=true;
+  try{
+    let task=sessionStorage.getItem(modelInstallKey);
+    if(!task){
+      info.textContent='Preparing model setup…';
+      task=(await api('/api/model-install/start',{model:document.querySelector('#model-install-choice').value})).task_id;
+      if(!task)throw new Error('Model setup did not return a task identity');
+      sessionStorage.setItem(modelInstallKey,task);
+    }
+    await followModelInstall(task);
+  }catch(error){info.textContent=error.message;}
+  finally{button.disabled=false;}
+});
+document.querySelector('#model-install-pause').addEventListener('click',async event=>{
+  const button=event.currentTarget,task=followedModelInstall;
+  if(!task || button.disabled || button.hidden)return;
+  button.disabled=true;
+  try{
+    await api('/api/model-install/cancel',{task_id:task});
+    if(followedModelInstall===task)button.hidden=true;
+  }catch(error){
+    if(followedModelInstall===task){
+      document.querySelector('#model-install-info').textContent=error.message;
+      button.disabled=false;
+    }
+  }
+});
 void recoverModelInstall();
-
 function modelCanStart(model){return typeof model?.name==='string' && model.format==='gguf' && !model.name.toLowerCase().includes('cloud') && Number.isSafeInteger(model.disk_bytes) && model.disk_bytes>=1073741824 && model.disk_bytes<=17179869184;}
 let modelStartFollowing=false;
 async function followModelStart(task){if(modelStartFollowing)return;modelStartFollowing=true;const info=document.querySelector('#model-info');try{let result;do{await new Promise(resolve=>setTimeout(resolve,1500));result=await api('/api/model-start/status',{task_id:task});}while(result.status==='running');sessionStorage.removeItem('waypoint-model-start');if(result.status!=='complete')throw new Error(result.error || 'Model startup failed');const gpu=result.model.reported_vram_bytes,cpu=result.model.reported_cpu_bytes;const allocation=Number.isSafeInteger(gpu)&&Number.isSafeInteger(cpu)?` ${ (gpu/1073741824).toFixed(2) } GiB reported on GPU, ${ (cpu/1073741824).toFixed(2) } GiB estimated model offload.`:'';info.textContent=`${result.model.already_running?'Model already running':'Model started'}: ${result.model.model}.${allocation} Checking local status gives a fresh snapshot.`;}catch(error){if(error.message==='Model startup not found')sessionStorage.removeItem('waypoint-model-start');info.textContent=`${error.message}. Check local model status before retrying.`;}finally{modelStartFollowing=false;}}

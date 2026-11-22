@@ -21,6 +21,7 @@ use waypoint_inference::{
 
 use crate::{
     model_preferences::Choice,
+    native_model_install::{self, Catalogue},
     owned_runtime::OwnedRuntime,
     private_inference::{idle_shared_runtime_at, model_worker},
     runtime_setup::{self, Tool},
@@ -31,10 +32,6 @@ const RAM_RESERVE_BYTES: u64 = 6 * GIB;
 const JOB_LIMIT_BYTES: u64 = 20 * GIB;
 const CONTEXT_TOKENS: u32 = 65_536;
 const ALIAS: &str = "smart-jobseeker-qwen-native";
-const WEIGHTS: &str = "7b20f0679da6f5c6ec7971e241630f44fe1e123e5c99bfea90c433268b355723";
-const PROJECTOR: &str = "83ee4f4f205fa514161778c41df1ea14144faa0f713510893b63c2395f5c2d53";
-const WEIGHT_BYTES: u64 = 13_146_393_504;
-const PROJECTOR_BYTES: u64 = 931_146_432;
 
 #[derive(Deserialize)]
 struct Catalog {
@@ -62,7 +59,7 @@ pub(crate) struct VerifiedRuntime {
     _files: Vec<File>,
 }
 
-fn canonical_local_dir(path: &Path) -> Result<PathBuf, String> {
+pub(crate) fn canonical_local_dir(path: &Path) -> Result<PathBuf, String> {
     let folder = path
         .canonicalize()
         .map_err(|_| "Local runtime directory is unavailable")?;
@@ -169,11 +166,18 @@ pub(crate) fn verified_runtime() -> Result<VerifiedRuntime, String> {
 struct Model {
     weights: PathBuf,
     projector: PathBuf,
+    catalogue: Catalogue,
+    managed: bool,
     _files: [File; 2],
 }
 
 impl Model {
-    fn hold(weights: &Path, projector: &Path) -> Result<Self, String> {
+    fn hold(
+        weights: &Path,
+        projector: &Path,
+        catalogue: Catalogue,
+        managed: bool,
+    ) -> Result<Self, String> {
         let path = |file: &Path| {
             let dir = canonical_local_dir(file.parent().ok_or("Invalid model folder")?)?;
             Ok::<_, String>(dir.join(file.file_name().ok_or("Invalid model file")?))
@@ -181,12 +185,14 @@ impl Model {
         let weights = path(weights)?;
         let projector = path(projector)?;
         let files = [
-            hold_file(&weights, WEIGHT_BYTES, true)?,
-            hold_file(&projector, PROJECTOR_BYTES, true)?,
+            hold_file(&weights, catalogue.weights.size, true)?,
+            hold_file(&projector, catalogue.projector.size, true)?,
         ];
         Ok(Self {
             weights,
             projector,
+            catalogue,
+            managed,
             _files: files,
         })
     }
@@ -195,9 +201,22 @@ impl Model {
         if let Some(choice) = choice {
             choice.validate()?;
             if choice.name != DEFAULT_MODEL {
-                return Err("The 64K runtime check requires the reviewed Qwen3.8 27B model".into());
+                return Err(
+                    "This native runtime profile requires the reviewed Qwen3.8 27B model".into(),
+                );
             }
             crate::model_install::validate_default(choice)?;
+        }
+        let catalogue = native_model_install::catalogue()?;
+        if choice.is_none_or(|choice| choice.directory.is_none()) {
+            if let Some(directory) = native_model_install::installed(&catalogue)? {
+                return Self::hold(
+                    &directory.join(&catalogue.weights.name),
+                    &directory.join(&catalogue.projector.name),
+                    catalogue,
+                    true,
+                );
+            }
         }
         // Import the previously installed model read-only. Its contents are
         // pinned independently of the legacy model store or a running service.
@@ -208,12 +227,15 @@ impl Model {
                 std::env::var_os("USERPROFILE")
                     .map(|path| PathBuf::from(path).join(".ollama/models"))
             })
-            .ok_or("Model storage is unavailable")?;
+            .ok_or("Install the native Qwen model from Settings")?;
         let blobs = store.join("blobs");
         Self::hold(
-            &blobs.join(format!("sha256-{WEIGHTS}")),
-            &blobs.join(format!("sha256-{PROJECTOR}")),
+            &blobs.join(format!("sha256-{}", catalogue.weights.sha256)),
+            &blobs.join(format!("sha256-{}", catalogue.projector.sha256)),
+            catalogue,
+            false,
         )
+        .map_err(|error| format!("{error}. Install the native Qwen model from Settings"))
     }
 
     fn verify(&self, python: &Path, script: &Path) -> Result<(), String> {
@@ -222,8 +244,8 @@ impl Model {
             python,
             script,
             &json!({"action":"verify-model-files","files":[
-                {"path":self.weights,"size":WEIGHT_BYTES,"sha256":WEIGHTS},
-                {"path":self.projector,"size":PROJECTOR_BYTES,"sha256":PROJECTOR}
+                {"path":self.weights,"size":self.catalogue.weights.size,"sha256":self.catalogue.weights.sha256},
+                {"path":self.projector,"size":self.catalogue.projector.size,"sha256":self.catalogue.projector.sha256}
             ]}),
             610,
         )?;
@@ -520,7 +542,7 @@ pub(crate) fn run<T>(
         runtime_setup::ensure(Tool::LlamaCpp)?;
         verified_runtime()
     })?;
-    let python = crate::pdf_extract::python_path()
+    let python = crate::pdf_extract::configured_python()
         .filter(|path| path.is_absolute())
         .map(Ok)
         .unwrap_or_else(runtime_setup::ensure_pdf_tools)?;
@@ -547,7 +569,8 @@ pub(crate) fn run<T>(
     Ok((
         value,
         json!({"engine":"llama.cpp","version":bundle.version,"commit":bundle.commit,"device":device,
-        "model":DEFAULT_MODEL,"weights_sha256":WEIGHTS,"projector_sha256":PROJECTOR,
+        "model":DEFAULT_MODEL,"weights_sha256":model.catalogue.weights.sha256,"projector_sha256":model.catalogue.projector.sha256,
+        "model_source":if model.managed {"managed_gguf"} else {"reviewed_existing_files"},
         "context_tokens":CONTEXT_TOKENS,"reasoning_effort":effort,"stopped":true}),
     ))
 }

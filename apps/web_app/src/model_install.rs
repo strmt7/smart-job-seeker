@@ -3,7 +3,10 @@ use serde_json::{json, Value};
 use std::{
     io::{BufRead, BufReader, Read},
     net::SocketAddr,
-    sync::Mutex,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
     time::Duration,
 };
 
@@ -49,6 +52,7 @@ struct Task {
     phase: String,
     completed: Option<u64>,
     total: Option<u64>,
+    stop: Option<Arc<AtomicBool>>,
     result: Option<Result<Value, String>>,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
@@ -79,6 +83,22 @@ fn inventory(addr: SocketAddr, spec: Spec) -> Result<Option<bool>, String> {
     Ok(matches
         .first()
         .map(|item| item["digest"].as_str() == Some(spec.digest)))
+}
+
+pub(crate) fn progress(id: &str, phase: &str, completed: Option<u64>, total: Option<u64>) {
+    if let Ok(mut tasks) = TASK.lock() {
+        if let Some(task) = tasks.as_mut().filter(|task| task.id == id) {
+            if task
+                .stop
+                .as_ref()
+                .is_none_or(|stop| !stop.load(Ordering::Acquire))
+            {
+                task.phase = phase.into();
+                task.completed = completed;
+                task.total = total;
+            }
+        }
+    }
 }
 
 fn run(addr: SocketAddr, selected: Spec, id: &str) -> Result<Value, String> {
@@ -177,13 +197,12 @@ fn run(addr: SocketAddr, selected: Spec, id: &str) -> Result<Value, String> {
         if phase == "success" {
             success = true;
         }
-        if let Ok(mut tasks) = TASK.lock() {
-            if let Some(task) = tasks.as_mut().filter(|task| task.id == id) {
-                task.phase = phase.into();
-                task.completed = progress["completed"].as_u64();
-                task.total = progress["total"].as_u64();
-            }
-        }
+        self::progress(
+            id,
+            phase,
+            progress["completed"].as_u64(),
+            progress["total"].as_u64(),
+        );
     }
     if !success {
         return Err(
@@ -199,23 +218,39 @@ fn run(addr: SocketAddr, selected: Spec, id: &str) -> Result<Value, String> {
 }
 
 pub fn start(id: String, name: &str) -> Result<(), String> {
-    let selected = spec(name).ok_or("Choose a supported local model")?;
+    let native = name == "native-qwen";
+    let selected = spec(name);
+    if !native && selected.is_none() {
+        return Err("Choose a supported local model".into());
+    }
+    if native && !cfg!(all(windows, target_arch = "x86_64")) {
+        return Err("Native model installation is available on Windows x64".into());
+    }
     let mut task = TASK.lock().map_err(|_| "Model installation unavailable")?;
     if task.is_some() {
         return Err("A model installation is running or awaiting its result".into());
     }
     let lease = crate::doc_suggest::lease()?;
+    let stop = native.then(|| Arc::new(AtomicBool::new(false)));
     *task = Some(Task {
         id: id.clone(),
         phase: "Preparing local runtime".into(),
         completed: None,
         total: None,
+        stop: stop.clone(),
         result: None,
     });
     drop(task);
     std::thread::spawn(move || {
         let _lease = lease;
         let result = std::panic::catch_unwind(|| {
+            #[cfg(windows)]
+            if let Some(stop) = &stop {
+                return crate::native_model_install::run(&id, stop);
+            }
+            #[cfg(not(windows))]
+            let _ = &stop;
+            let selected = selected.ok_or("Choose a supported local model")?;
             crate::runtime_start::ensure_started()?;
             run(
                 "127.0.0.1:11434".parse().expect("literal loopback"),
@@ -235,6 +270,21 @@ pub fn start(id: String, name: &str) -> Result<(), String> {
             }
         }
     });
+    Ok(())
+}
+
+pub(crate) fn cancel(id: &str) -> Result<(), String> {
+    let mut tasks = TASK.lock().map_err(|_| "Model installation unavailable")?;
+    let task = tasks
+        .as_mut()
+        .filter(|task| task.id == id && task.result.is_none())
+        .ok_or("The active model installation was not found")?;
+    let stop = task
+        .stop
+        .as_ref()
+        .ok_or("Pause is available for native model downloads")?;
+    stop.store(true, Ordering::Release);
+    task.phase = "Pausing the native model installation".into();
     Ok(())
 }
 pub fn active() -> Result<Option<String>, String> {
@@ -257,7 +307,7 @@ pub fn poll(id: &str) -> Result<Value, String> {
     };
     let Some(result) = task.result.take() else {
         return Ok(
-            json!({"status":"running","phase":task.phase,"completed":task.completed,"total":task.total}),
+            json!({"status":"running","phase":task.phase,"completed":task.completed,"total":task.total,"can_pause":task.stop.as_ref().is_some_and(|stop| !stop.load(Ordering::Acquire))}),
         );
     };
     let result = match result {

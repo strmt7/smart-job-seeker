@@ -84,6 +84,8 @@ mod mapping_diagnostics;
 mod model_install;
 mod model_preferences;
 mod model_start;
+#[cfg(windows)]
+mod native_model_install;
 mod native_month;
 #[cfg(windows)]
 mod owned_runtime;
@@ -3130,6 +3132,11 @@ fn serve_request(
         "/api/model-install/status" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;
             json_reply(stream, "200 OK", model_install::poll(id)?);
+        }
+        "/api/model-install/cancel" => {
+            let id = body["task_id"].as_str().ok_or("missing task id")?;
+            model_install::cancel(id)?;
+            json_reply(stream, "200 OK", json!({"cancel_requested":true}));
         }
         "/api/model-preferences" => {
             json_reply(stream, "200 OK", model_preferences::save(ws, &body)?);

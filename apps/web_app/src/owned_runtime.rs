@@ -46,6 +46,20 @@ pub(crate) struct OwnedRuntime {
     identity: MemberInfo,
 }
 
+pub(crate) fn wait_until_drained(group: &ProcessGroup) -> Result<(), String> {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        match group.members() {
+            Ok(members) if members.is_empty() => return Ok(()),
+            Ok(_) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Ok(_) => return Err("Runtime descendants did not exit".to_owned()),
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+}
+
 fn drain(
     runtime: &tokio::runtime::Runtime,
     group: ProcessGroup,
@@ -58,17 +72,7 @@ fn drain(
             .map_err(|_| "Runtime exit was not confirmed".to_owned())?
             .map_err(|e| e.to_string())
     });
-    let deadline = Instant::now() + Duration::from_secs(2);
-    let drained = loop {
-        match group.members() {
-            Ok(members) if members.is_empty() => break Ok(()),
-            Ok(_) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            Ok(_) => break Err("Runtime descendants did not exit".to_owned()),
-            Err(error) => break Err(error.to_string()),
-        }
-    };
+    let drained = wait_until_drained(&group);
     // Even a failed observation must close the kill-on-close job handle.
     drop(group);
     killed.and(waited.map(|_| ())).and(drained)

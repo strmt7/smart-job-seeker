@@ -1,14 +1,91 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const source = fs.readFileSync('apps/web_app/web/app.js','utf8');
-const start = source.indexOf('let modelInstallFollowing=false;');
-const end = source.indexOf('function modelCanStart(',start);
-assert.ok(start >= 0 && end > start);
-const store=new Map([['waypoint-model-install','fixture-task']]),calls=[],info={textContent:''};let handler;const button={disabled:false,addEventListener:(_event,fn)=>{handler=fn;}};
-const context={document:{querySelector:q=>q==='#model-install'?button:info},sessionStorage:{getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},setTimeout:fn=>fn(),api:async(path,body)=>{calls.push([path,body]);return {status:'complete',result:{model:'fixture-model',already_installed:true,verified:false}};}};
-(async()=>{const follow=vm.runInNewContext(`${source.slice(start,end).replace('void recoverModelInstall();','')}; followModelInstall`,context);await follow('fixture-task');assert.equal(calls[0][0],'/api/model-install/status');assert.equal(store.size,0);assert.equal(button.disabled,false);assert.match(info.textContent,/different manifest/);calls.length=0;context.document.querySelector=q=>q==='#model-install'?button:q==='#model-install-choice'?{value:'qwen3.5:9b'}:info;context.api=async(path,body)=>{calls.push([path,body]);return path.endsWith('/start')?{task_id:'new-task'}:{status:'complete',result:{model:'qwen3.5:9b',already_installed:false,verified:true}};};await handler();assert.equal(calls[0][0],'/api/model-install/start');assert.equal(calls[0][1].model,'qwen3.5:9b');assert.equal(store.size,0);assert.match(info.textContent,/installed/);console.log('Model installation UI checks passed.');})().catch(error=>{console.error(error);process.exitCode=1;});
 
-const html=fs.readFileSync("apps/web_app/web/index.html","utf8");
-assert.match(html,/value="ministral-3:14b"/);
-assert.match(html, /<select id="model-install-choice"><option value="smart-jobseeker\/qwen3\.8:27b-ud-q3_k_xl">/);
+const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
+const start = source.indexOf('let modelInstallFollowing=false;');
+const end = source.indexOf('function modelCanStart(', start);
+assert.ok(start >= 0 && end > start);
+
+function button(hidden) {
+  return {disabled: false, hidden, addEventListener(_event, handler) {
+    this.click = () => handler({currentTarget: this});
+  }};
+}
+
+const install = button(false);
+const pause = button(true);
+const choice = {value: 'native-qwen'};
+const info = {textContent: ''};
+const elements = new Map([
+  ['#model-install', install], ['#model-install-pause', pause],
+  ['#model-install-choice', choice], ['#model-install-info', info],
+]);
+const store = new Map([['waypoint-model-install', 'fixture-task']]);
+const calls = [];
+const context = {
+  document: {querySelector: selector => elements.get(selector)},
+  sessionStorage: {
+    getItem: key => store.get(key) || null,
+    setItem: (key, value) => store.set(key, value),
+    removeItem: key => store.delete(key),
+  },
+  setTimeout: handler => handler(),
+  api: async (path, body) => {
+    calls.push([path, body]);
+    return {status: 'complete', result: {model: 'fixture-model', already_installed: true, verified: false}};
+  },
+};
+
+(async () => {
+  const follow = vm.runInNewContext(source.slice(start, end).replace('void recoverModelInstall();', '')+'; followModelInstall', context);
+  await follow('fixture-task');
+  assert.equal(calls[0][0], '/api/model-install/status');
+  assert.equal(store.size, 0);
+  assert.equal(install.disabled, false);
+  assert.match(info.textContent, /different manifest/);
+
+  let terminal;
+  let pollCount = 0;
+  let waiting;
+  const atSecondPoll = new Promise(resolve => { waiting = resolve; });
+  context.api = async (path, body) => {
+    calls.push([path, body]);
+    if(path.endsWith('/start')) return {task_id: 'native-task'};
+    if(path.endsWith('/cancel')) {
+      terminal({status: 'failed', error: 'Native model installation paused. Start it again to resume.'});
+      return {cancel_requested: true};
+    }
+    if(++pollCount === 1) return {status: 'running', can_pause: true, phase: 'Downloading native model files', completed: 1, total: 4};
+    return new Promise(resolve => { terminal = resolve; waiting(); });
+  };
+  const active = install.click();
+  await atSecondPoll;
+  assert.equal(install.disabled, true);
+  assert.equal(pause.hidden, false);
+  assert.match(info.textContent, /25%/);
+  await pause.click();
+  await active;
+  assert.equal(calls.at(-1)[0], '/api/model-install/cancel');
+  assert.equal(calls.at(-1)[1].task_id, 'native-task');
+  assert.match(info.textContent, /resume/);
+  assert.equal(store.size, 0);
+  assert.equal(pause.hidden, true);
+
+  context.api = async (path, body) => {
+    calls.push([path, body]);
+    return path.endsWith('/start') ? {task_id: 'resumed'} :
+      {status: 'complete', result: {engine: 'llama.cpp', verified: true}};
+  };
+  await install.click();
+  assert.equal(calls.at(-2)[1].model, 'native-qwen');
+  assert.match(info.textContent, /Qwen3.8 27B is verified/);
+  assert.equal(store.size, 0);
+  assert.equal(install.disabled, false);
+  console.log('Model installation UI checks passed.');
+})().catch(error => {console.error(error); process.exitCode = 1;});
+
+const html = fs.readFileSync('apps/web_app/web/index.html', 'utf8');
+assert.match(html, /<select id="model-install-choice"><option value="native-qwen">/);
+assert.match(html, /value="smart-jobseeker\/qwen3\.8:27b-ud-q3_k_xl"/);
+assert.match(html, /value="ministral-3:14b"/);

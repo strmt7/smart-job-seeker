@@ -413,9 +413,11 @@ prevent unrelated software from consuming it between observations.
 The mandatory llama.cpp migration has a 64K Vulkan profile, a compiled
 inference adapter, a Windows app check and a native answer-drafting pipeline.
 Saved-question drafting passed supported and unsupported fictional cases on
-the reviewed installed Qwen weights. Direct GGUF provisioning, remaining
-workflow routing and matched parity checks remain open.
-[Native saved-question evidence](docs/g1/LLAMA_CPP_SAVED_QUESTION_2026-11-22.md)
+the reviewed installed Qwen weights. Settings can download, verify and activate
+the pinned GGUF model and projector. A complete download from an empty cache on
+clean Windows, remaining workflow routing and matched parity checks are open.
+[Saved-question evidence](docs/g1/LLAMA_CPP_SAVED_QUESTION_2026-11-22.md)
+[Installation evidence](docs/g1/LLAMA_CPP_GGUF_INSTALL_2026-11-22.md)
 
 ## Historical numbered register - consult current evidence above
 
@@ -446,7 +448,7 @@ These are distinct scopes, not universal model or resource guarantees.
      rather than implying protection it lacks.
    - The sealing FFI is the workspace's only `unsafe` code (one module in
      `waypoint_seal`, everything else denies unsafe); it has had one author.
-2. **Local-inference adapter exists and is live-qualified; flows are not all wired to it yet.** `waypoint_inference::OllamaInference` is a real adapter (loopback-only by construction, strict-JSON + reasoning probes, schema-constrained generation) and passes a live probe against the local runtime. What is still missing: drafting/materials/interview flows do not yet call it in the shipped app, and no model download-integrity check is implemented.
+2. **Native local inference is partially integrated.** Saved-question, form-answer and email drafting use the owned llama.cpp runtime. Other features still use Ollama during migration. The product needs paired workflow results before retiring the legacy runtime.
 3. **Accessibility observation incomplete (T006).** Keyboard navigation is implemented; Narrator/NVDA announcement quality, IME composition, 125–200% DPI and multi-monitor behavior have NOT been observed and recorded. Gate G1 stays partially open for this reason.
 4. **No code signing / installer.** The release binary builds; signing certificates and MSIX/NSIS packaging are not produced. Until signed, users must verify hashes manually.
 5. **No update channel.** Update metadata/signing blocked on T044 signing; store-level migration rollback is implemented and tested.

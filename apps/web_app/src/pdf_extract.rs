@@ -23,7 +23,7 @@ fn is_store_alias_directory(path: &std::path::Path, local_app_data: &std::path::
     ))
 }
 
-fn configured_python() -> Option<PathBuf> {
+pub(crate) fn configured_python() -> Option<PathBuf> {
     let mut paths = Vec::new();
     if let Some(p) = std::env::var_os("WAYPOINT_PDF_PYTHON") {
         paths.push(PathBuf::from(p));

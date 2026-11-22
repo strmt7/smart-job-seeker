@@ -179,7 +179,7 @@ fn activate(control: &Path, tool: Tool, id: &str) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn check_setup_memory() -> Result<(), String> {
+pub(crate) fn check_setup_memory() -> Result<(), String> {
     let mut system = sysinfo::System::new()
         .map_err(|_| "System memory could not be sampled; tool setup paused")?;
     system.refresh_memory();

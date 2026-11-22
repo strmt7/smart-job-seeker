@@ -25,15 +25,23 @@ qualified resident vision model; isolated automatic model admission remains
 integration work. [Native lifecycle evidence](g1/RUNTIME_OWNERSHIP_2026-11-11.md)
 records the actual tests and their limits.
 
-## Native llama.cpp check
+## Native model installation
 
-In Settings, **Check llama.cpp at 64K** validates the reviewed Qwen3.8 27B model
-and projector in the configured model store, then starts the pinned Vulkan
-server inside an app-owned Windows Job. It checks reasoning and the effective
-context through the authenticated local connection and releases the process and
-listener when finished. This profile needs 26 GiB of available system RAM at
-startup for the 20 GiB Job ceiling and 6 GiB reserve. The application workflows
-are being migrated to the native launcher. [Windows qualification](g1/LLAMA_CPP_WINDOWS_SETUP_2026-11-22.md)
+In Settings, select **Qwen3.8 27B · llama.cpp** and choose
+**Install selected model**. The app downloads the model and vision projector
+into its private model cache. It checks the size and SHA-256 of both files
+before activating them together. Allow for the remaining download size plus
+2 GiB of free disk space. **Pause download** retains partial files. Choose
+**Install selected model** again to resume, including after restarting the app.
+[Native model installation evidence](g1/LLAMA_CPP_GGUF_INSTALL_2026-11-22.md)
+
+**Check llama.cpp at 64K** validates the installed pair and starts the pinned
+Vulkan server inside an app-owned Windows Job. Explicit legacy model-store
+overrides and the reviewed existing files remain usable during migration. The
+check verifies reasoning and effective context over the authenticated local
+connection and releases the process and listener when finished. This profile
+needs 26 GiB of available system RAM at startup for the 20 GiB Job ceiling and
+6 GiB reserve. [Windows qualification](g1/LLAMA_CPP_WINDOWS_SETUP_2026-11-22.md)
 
 ## Default installation
 

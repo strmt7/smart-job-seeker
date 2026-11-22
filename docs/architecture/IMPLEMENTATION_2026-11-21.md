@@ -37,9 +37,11 @@ requires its own allocation and workflow evidence.
    The 64K check in Settings exercises artifact verification, native device
    selection, an authenticated loopback listener and shutdown under the app's
    Windows Job. It imports the existing reviewed Qwen files read-only.
-2. Add direct GGUF and projector provisioning with resumable, verified downloads
-   and atomic selection. Keep the selected weight and projector independent of
-   the installer and qualify resource admission for additional hardware profiles.
+2. The default native weight and projector have direct, resumable provisioning
+   with verified atomic activation. Qualify a complete download on clean Windows,
+   add explicit selection of compatible GGUF and projector pairs, and qualify
+   resource admission for additional hardware profiles.
+   [Installation evidence](../g1/LLAMA_CPP_GGUF_INSTALL_2026-11-22.md)
 3. Make the selected model and runtime lease the shared inputs to application,
    search, scoring and document features. Replace direct Ollama generation in
    each Rust and Python caller. Keep the earlier runtime available for

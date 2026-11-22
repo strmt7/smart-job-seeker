@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "repository": "unsloth/Qwen3.8-27B-GGUF",
+  "revision": "4af51b3542f775b0a8e4b310bfb3f17e01c306c9",
+  "license": "Apache-2.0",
+  "weights": {
+    "name": "Qwen3.8-27B-UD-Q3_K_XL.gguf",
+    "size": 13146393504,
+    "sha256": "7b20f0679da6f5c6ec7971e241630f44fe1e123e5c99bfea90c433268b355723"
+  },
+  "projector": {
+    "name": "mmproj-BF16.gguf",
+    "size": 931146432,
+    "sha256": "83ee4f4f205fa514161778c41df1ea14144faa0f713510893b63c2395f5c2d53"
+  }
+}
