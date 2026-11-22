@@ -1,6 +1,6 @@
 //! Bound archive I/O without making held files delay workspace controls.
 use super::capture_child::{FileWorker, FILE_EXIT_UNCONFIRMED, FILE_TIMEOUT};
-use crate::attempt_history::{self, ReadRequest, ReadResult, Route};
+use crate::attempt_history::{self, ReadRequest, ReadResult, ReviewRevision, Route};
 use crate::http_server::{Request, Response, Server};
 use serde_json::{json, Value};
 use std::{
@@ -35,6 +35,10 @@ enum Finished {
     Response {
         response: Response,
         profile_revision: Option<Sha256Digest>,
+    },
+    SavedReview {
+        value: Value,
+        revision: ReviewRevision,
     },
 }
 
@@ -126,6 +130,17 @@ impl Pending {
                         Ok(()) => response,
                         Err(error) => unavailable(&error),
                     },
+                    Ok(Finished::SavedReview { value, revision }) => {
+                        match attempt_history::finish_saved_review(
+                            ws,
+                            &reading.job,
+                            value,
+                            revision,
+                        ) {
+                            Ok(value) => json_response("200 OK", value),
+                            Err(error) => unavailable(&error),
+                        }
+                    }
                     Err(error) => unavailable(&error),
                 };
                 respond(server, reading.connection, response);
@@ -212,6 +227,9 @@ fn decode(bytes: &[u8]) -> Result<Finished, String> {
             response: json_response("200 OK", value),
             profile_revision,
         },
+        Ok(ReadResult::SavedReview { value, revision }) => {
+            Finished::SavedReview { value, revision }
+        }
         Err(error) => Finished::Response {
             response: bad_request(error),
             profile_revision: None,

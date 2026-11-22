@@ -1021,6 +1021,35 @@ fn document_visual_context_on_date(
 ) -> Result<DocumentVisualContext, String> {
     let (facts, preferences) = fit_candidate_context(ws)?;
     let (_, listing, _) = fit_listing_digest(ws, job, &facts, &preferences)?;
+    let inputs = document_visual_inputs(ws, job, &reference_date_utc)?;
+    let profile = &inputs["profile"];
+    let instructions = profile["document_instructions"].as_str().unwrap_or("");
+    let digest = Sha256Digest::of(&inputs.to_string()).as_str().to_owned();
+    let sources = draft_history::review_sources(&facts, profile, &listing)?;
+    let source_coverage = json!({"available":sources["available"],"supplied":sources["supplied"],"omitted":sources["omitted"],"checked_history_available":sources["checked_history_available"],"scope":sources["scope"]});
+    let posting_excerpt = answer_task::json_prefix(&listing, 2500);
+    let instruction_excerpt = answer_task::json_prefix(instructions, 750);
+    let prompt=format!("Authoritative reference date from the host clock (UTC): {}. Use this date for temporal comparisons, never a training-time date.\nPosting excerpt (shortened: {}): {}\nCandidate document sources: {}\nDocument instructions (shortened: {}): {}\nOmitted context is unassessed. Do not infer that a claim is false solely because its source is missing from this bounded context.",reference_date_utc,posting_excerpt.len()<listing.len(),posting_excerpt,sources,instruction_excerpt.len()<instructions.len(),instruction_excerpt);
+    Ok(DocumentVisualContext {
+        prompt,
+        digest,
+        reference_date_utc,
+        source_coverage,
+    })
+}
+
+fn document_visual_digest(ws: &Workspace, job: &JobIdentityId) -> Result<Sha256Digest, String> {
+    let date = history_record_choice::current_utc_date()
+        .ok_or("Host UTC date is unavailable for document review")?;
+    let inputs = document_visual_inputs(ws, job, &date)?;
+    Ok(Sha256Digest::of(&inputs.to_string()))
+}
+
+fn document_visual_inputs(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    reference_date_utc: &str,
+) -> Result<Value, String> {
     let posting = ws
         .job(job)
         .map_err(|e| e.to_string())?
@@ -1036,21 +1065,9 @@ fn document_visual_context_on_date(
         .unwrap_or_else(|| "{}".into());
     let profile_value: Value =
         serde_json::from_str(&profile).map_err(|_| "stored profile is invalid")?;
-    let instructions = profile_value["document_instructions"]
-        .as_str()
-        .unwrap_or("");
-    let digest=Sha256Digest::of(&json!({"version":"document-visual-context-v7","reference_date_utc":reference_date_utc,"title":posting.title,"employer":posting.employer,"location":posting.location,"description":description,"facts_digest":facts_digest,"profile":profile_value}).to_string()).as_str().to_owned();
-    let sources = draft_history::review_sources(&facts, &profile_value, &listing)?;
-    let source_coverage = json!({"available":sources["available"],"supplied":sources["supplied"],"omitted":sources["omitted"],"checked_history_available":sources["checked_history_available"],"scope":sources["scope"]});
-    let posting_excerpt = answer_task::json_prefix(&listing, 2500);
-    let instruction_excerpt = answer_task::json_prefix(instructions, 750);
-    let prompt=format!("Authoritative reference date from the host clock (UTC): {}. Use this date for temporal comparisons, never a training-time date.\nPosting excerpt (shortened: {}): {}\nCandidate document sources: {}\nDocument instructions (shortened: {}): {}\nOmitted context is unassessed. Do not infer that a claim is false solely because its source is missing from this bounded context.",reference_date_utc,posting_excerpt.len()<listing.len(),posting_excerpt,sources,instruction_excerpt.len()<instructions.len(),instruction_excerpt);
-    Ok(DocumentVisualContext {
-        prompt,
-        digest,
-        reference_date_utc,
-        source_coverage,
-    })
+    Ok(
+        json!({"version":"document-visual-context-v7","reference_date_utc":reference_date_utc,"title":posting.title,"employer":posting.employer,"location":posting.location,"description":description,"facts_digest":facts_digest,"profile":profile_value}),
+    )
 }
 
 fn verified_visual_review(
@@ -1060,9 +1077,9 @@ fn verified_visual_review(
     bytes: &[u8],
 ) -> Result<Value, String> {
     let review = attempt_record::document_visual_review(ws, job, attempt)?;
-    let context = document_visual_context(ws, job)?;
+    let context = document_visual_digest(ws, job)?;
     if review["document_sha256"].as_str() != Some(waypoint_domain::sha256_hex(bytes).as_str())
-        || review["context_sha256"].as_str() != Some(context.digest.as_str())
+        || review["context_sha256"].as_str() != Some(context.as_str())
         || review["status"] != "complete"
         || review["report"]["complete"] != true
     {
@@ -1076,13 +1093,28 @@ fn draft_context_digest(
     job_id: &JobIdentityId,
     kind: &str,
 ) -> Result<String, String> {
+    draft_context_with_revision(ws, job_id, kind).map(|(digest, _)| digest)
+}
+
+fn draft_context_with_revision(
+    ws: &Workspace,
+    job_id: &JobIdentityId,
+    kind: &str,
+) -> Result<(String, Sha256Digest), String> {
     let job = ws
         .job(job_id)
         .map_err(|e| e.to_string())?
         .ok_or("Job not found")?;
     let description = ws.job_description(job_id).map_err(|e| e.to_string())?;
     let facts_digest = ws.active_facts_digest().map_err(|e| e.to_string())?;
-    let profile: Value = match ws.candidate_profile().map_err(|e| e.to_string())? {
+    let stored_profile = ws.candidate_profile().map_err(|e| e.to_string())?;
+    let revision = candidate_revision(
+        &job,
+        description.as_deref(),
+        &facts_digest,
+        stored_profile.as_deref(),
+    );
+    let profile: Value = match stored_profile {
         Some(value) => serde_json::from_str(&value).map_err(|_| "stored profile is invalid")?,
         None => json!({}),
     };
@@ -1106,7 +1138,38 @@ fn draft_context_digest(
     if kind == "cover_letter" {
         context["letter_structure_version"] = json!(2);
     }
-    Ok(Sha256Digest::of(&context.to_string()).as_str().to_owned())
+    Ok((
+        Sha256Digest::of(&context.to_string()).as_str().to_owned(),
+        revision,
+    ))
+}
+
+fn job_candidate_revision(
+    ws: &Workspace,
+    job: &waypoint_store::StoredJob,
+) -> Result<Sha256Digest, String> {
+    let profile = ws.candidate_profile().map_err(|error| error.to_string())?;
+    let description = ws
+        .job_description(&job.id)
+        .map_err(|error| error.to_string())?;
+    let facts = ws
+        .active_facts_digest()
+        .map_err(|error| error.to_string())?;
+    Ok(candidate_revision(
+        job,
+        description.as_deref(),
+        &facts,
+        profile.as_deref(),
+    ))
+}
+
+fn candidate_revision(
+    job: &waypoint_store::StoredJob,
+    description: Option<&str>,
+    facts: &str,
+    profile: Option<&str>,
+) -> Sha256Digest {
+    Sha256Digest::of(&json!([job, description, facts, profile.map(Sha256Digest::of)]).to_string())
 }
 
 fn load_draft_result(ws: &Workspace, job: &JobIdentityId, id: &str) -> Result<Value, String> {
@@ -3015,6 +3078,9 @@ fn serve_request(
                 attempt_history::check_answer_profile(ws, profile_revision)?;
                 value
             }
+            attempt_history::ReadResult::SavedReview { value, revision } => {
+                attempt_history::finish_saved_review(ws, &request.job, value, revision)?
+            }
         };
         json_reply(stream, "200 OK", value);
         return Ok(());
@@ -4703,16 +4769,6 @@ fn serve_request(
             preparation.acknowledge(ws, &draft.receipt)?;
             email_document_reply(stream, &draft.mime, draft.receipt.evidence_status());
         }
-        "/api/gmail/review-application" => {
-            let id = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
-                .map_err(|e| e.to_string())?;
-            let attempt = body["attempt_id"].as_str().ok_or("missing attempt id")?;
-            json_reply(
-                stream,
-                "200 OK",
-                attempt_record::gmail_review(ws, &id, attempt)?,
-            );
-        }
         "/api/gmail/approve-application" => {
             json_reply(stream, "200 OK", approve_saved_gmail(ws, &body)?);
         }
@@ -5142,54 +5198,6 @@ fn serve_request(
                 stream,
                 "200 OK",
                 json!({"requested":document_visual::cancel(id)?}),
-            );
-        }
-        "/api/documents/job-check" => {
-            let job = JobIdentityId::new(body["job_id"].as_str().ok_or("missing job id")?)
-                .map_err(|e| e.to_string())?;
-            let document = body["document_id"].as_str().ok_or("missing document id")?;
-            json_reply(
-                stream,
-                "200 OK",
-                document_job_check::inspect(ws, &job, document)?,
-            );
-        }
-        "/api/documents/job-check-review" => {
-            let job = JobIdentityId::new(body["job_id"].as_str().ok_or("missing job id")?)
-                .map_err(|e| e.to_string())?;
-            let document = body["document_id"].as_str().ok_or("missing document id")?;
-            let attempt = body["attempt_id"].as_str().ok_or("missing attempt id")?;
-            json_reply(
-                stream,
-                "200 OK",
-                document_job_check::read_review(ws, &job, document, attempt)?,
-            );
-        }
-        "/api/documents/visual-review-candidates" => {
-            let job = JobIdentityId::new(body["job_id"].as_str().ok_or("missing job id")?)
-                .map_err(|e| e.to_string())?;
-            let id = body["document_id"].as_str().ok_or("missing document id")?;
-            let bytes = ws
-                .document_content(id)
-                .map_err(|e| e.to_string())?
-                .ok_or("Document not found")?;
-            let context = document_visual_context(ws, &job)?;
-            let candidates = attempt_record::matching_document_reviews(
-                ws,
-                &job,
-                &waypoint_domain::sha256_hex(&bytes),
-                &context.digest,
-            )?;
-            json_reply(stream, "200 OK", candidates);
-        }
-        "/api/documents/visual-review-read" => {
-            let job = JobIdentityId::new(body["job_id"].as_str().ok_or("missing job id")?)
-                .map_err(|e| e.to_string())?;
-            let attempt = body["attempt_id"].as_str().ok_or("missing attempt id")?;
-            json_reply(
-                stream,
-                "200 OK",
-                attempt_record::document_visual_review(ws, &job, attempt)?,
             );
         }
         "/api/documents/ats-check-start" => {

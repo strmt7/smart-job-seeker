@@ -12,6 +12,11 @@ pub struct ReviewedEmail<'a> {
     pub mime: &'a [u8],
 }
 
+pub struct EmailReviewSnapshot {
+    pub digest: Sha256Digest,
+    pub duplicate_coverage: (u64, u64, u64, u64),
+}
+
 struct Digests {
     message: Sha256Digest,
     sender: Sha256Digest,
@@ -38,6 +43,14 @@ impl Workspace {
     /// A conservative snapshot of the job and candidate data used for review.
     /// Any change requires the email to be reviewed and approved again.
     pub fn email_review_context(&self, job: &JobIdentityId) -> Result<Sha256Digest, String> {
+        self.email_review_snapshot(job)
+            .map(|snapshot| snapshot.digest)
+    }
+
+    pub fn email_review_snapshot(
+        &self,
+        job: &JobIdentityId,
+    ) -> Result<EmailReviewSnapshot, String> {
         let job_data = self
             .job(job)
             .map_err(|e| e.to_string())?
@@ -55,7 +68,11 @@ impl Workspace {
             .store
             .duplicate_coverage_revision()
             .map_err(|e| e.to_string())?;
-        Ok(Sha256Digest::of(&serde_json::json!({"job":job_data,"description":description,"profile":profile,"facts":facts,"duplicate_coverage":coverage,"duplicate_coverage_revision":revision}).to_string()))
+        let digest = Sha256Digest::of(&serde_json::json!({"job":job_data,"description":description,"profile":profile,"facts":facts,"duplicate_coverage":coverage,"duplicate_coverage_revision":revision}).to_string());
+        Ok(EmailReviewSnapshot {
+            digest,
+            duplicate_coverage: coverage,
+        })
     }
     /// The caller must present the exact email and receive a user gesture.
     pub fn approve_reviewed_email(

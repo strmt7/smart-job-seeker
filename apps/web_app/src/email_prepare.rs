@@ -3,7 +3,7 @@ use crate::attempt_record::{self, AttemptRecord, GmailReview, GmailReviewAttachm
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use waypoint_domain::{ApplicationState, JobIdentityId, Sha256Digest};
-use waypoint_store::{documents::DocumentInfo, StoredJob};
+use waypoint_store::documents::DocumentInfo;
 use waypoint_workspace::Workspace;
 
 const ATTACHMENT_BYTES: usize = 10 * 1024 * 1024;
@@ -170,7 +170,7 @@ impl DraftRequest {
         ) {
             return Err("Shortlist the job before creating an email draft".into());
         }
-        let context = candidate_context(ws, &job)?;
+        let context = crate::job_candidate_revision(ws, &job)?;
         let sender = self
             .gmail
             .then(|| crate::application_email::connected_sender(ws))
@@ -407,25 +407,6 @@ impl Preparation {
 
 fn field<'a>(body: &'a Value, key: &str, missing: &'static str) -> Result<&'a str, String> {
     body[key].as_str().ok_or_else(|| missing.to_owned())
-}
-
-fn candidate_context(ws: &Workspace, job: &StoredJob) -> Result<Sha256Digest, String> {
-    let profile = ws.candidate_profile().map_err(|error| error.to_string())?;
-    let description = ws
-        .job_description(&job.id)
-        .map_err(|error| error.to_string())?;
-    let facts = ws
-        .active_facts_digest()
-        .map_err(|error| error.to_string())?;
-    Ok(Sha256Digest::of(
-        &json!([
-            job,
-            description,
-            facts,
-            profile.as_deref().map(Sha256Digest::of)
-        ])
-        .to_string(),
-    ))
 }
 
 #[cfg(test)]

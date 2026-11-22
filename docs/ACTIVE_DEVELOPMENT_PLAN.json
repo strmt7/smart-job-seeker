@@ -100,6 +100,7 @@
         "docs/g1/WORKSPACE_STARTUP_2026-11-22.md",
         "docs/g1/APPLICATION_ARCHIVE_READS_2026-11-22.md",
         "docs/g1/EMAIL_DRAFT_PREPARATION_2026-11-22.md",
+        "docs/g1/SAVED_REVIEW_READS_2026-11-22.md",
         "docs/g1/SELECTED_PAGE_EVIDENCE_2026-11-22.md",
         "docs/g1/LLAMA_CPP_TEMPLATE_TAILORING_2026-11-22.md",
         "docs/g1/LLAMA_CPP_QUALIFICATIONS_AND_SEARCH_2026-11-22.md",
@@ -113,7 +114,7 @@
         "docs/g1/LLAMA_CPP_NAVIGATION_MAPPING_2026-11-22.md",
         "docs/g1/LLAMA_CPP_SAVED_REHEARSAL_2026-11-22.md"
       ],
-      "next_action": "Defer the saved Gmail review and selected document-review reads that still run on the workspace owner. Exercise held review artifacts alongside profile changes, storage status and Stop. Verify bounded startup and teardown for remaining native launchers and exercise workspace shutdown with multiple kinds of pending work.",
+      "next_action": "Defer the packet reads used by Gmail approval and offline rehearsal. Keep the explicit user gesture, exact reviewed bytes, account binding and current approval context on the workspace owner. Qualify held packet reads and rehearsal evidence writes, graceful workspace exit and bounded startup and teardown for remaining native launchers.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",

@@ -140,11 +140,22 @@ fn record_email_file(
 
 /// Rebuild the packet from its saved review details and materials before
 /// returning those details. This is a review aid, not submission approval.
+#[cfg(test)]
 pub fn gmail_review(ws: &Workspace, job: &JobIdentityId, attempt: &str) -> Result<Value, String> {
+    let visual = crate::document_visual_digest(ws, job)?;
+    let value = read_gmail_review(ws, job, attempt, &visual)?;
+    finish_gmail_review(ws, job, value)
+}
+
+pub(crate) fn read_gmail_review(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    attempt: &str,
+    visual_context: &Sha256Digest,
+) -> Result<Value, String> {
     let (review, _) = load_gmail_review(ws, job, attempt)?;
     let mut value =
         serde_json::to_value(&review).map_err(|_| "Cannot display saved Gmail review")?;
-    let visual_context = crate::document_visual_context(ws, job)?;
     let root = ws
         .db_path
         .as_ref()
@@ -167,30 +178,27 @@ pub fn gmail_review(ws: &Workspace, job: &JobIdentityId, attempt: &str) -> Resul
                 )
             {
                 let file = dir.join(path);
-                if fs::symlink_metadata(&file).is_ok_and(|m| {
-                    m.is_file() && !m.file_type().is_symlink() && m.len() <= 512 * 1024
-                }) {
-                    if let Some(saved) = fs::read(&file)
-                        .ok()
-                        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                if let Some(saved) = crate::recorded_preview::read(&file, 512 * 1024)
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                {
+                    let visual = &saved["review"];
+                    let material = dir.join("materials").join(&attachment.stored_name);
+                    if let Ok(bytes) = crate::recorded_preview::read(&material, crate::MAX_DOCUMENT)
                     {
-                        let visual = &saved["review"];
-                        let material = dir.join("materials").join(&attachment.stored_name);
-                        if let Ok(bytes) = fs::read(material) {
-                            if visual["document_sha256"].as_str()
-                                == Some(waypoint_domain::sha256_hex(&bytes).as_str())
-                                && visual["status"] == "complete"
-                                && visual["report"]["complete"] == true
+                        if visual["document_sha256"].as_str()
+                            == Some(waypoint_domain::sha256_hex(&bytes).as_str())
+                            && visual["status"] == "complete"
+                            && visual["report"]["complete"] == true
+                        {
+                            status = if visual["context_sha256"].as_str()
+                                == Some(visual_context.as_str())
                             {
-                                status = if visual["context_sha256"].as_str()
-                                    == Some(visual_context.digest.as_str())
-                                {
-                                    "current"
-                                } else {
-                                    "stale"
-                                };
-                                findings = visual["report"]["findings"].clone();
-                            }
+                                "current"
+                            } else {
+                                "stale"
+                            };
+                            findings = visual["report"]["findings"].clone();
                         }
                     }
                 }
@@ -199,9 +207,17 @@ pub fn gmail_review(ws: &Workspace, job: &JobIdentityId, attempt: &str) -> Resul
         value["attachments"][index]["visual_review_status"] = json!(status);
         value["attachments"][index]["visual_review_findings"] = findings;
     }
-    value["context_sha256"] = json!(ws.email_review_context(job)?.as_str());
-    let (total, pending, bounded, missing_employer) =
-        ws.duplicate_coverage_counts().map_err(|e| e.to_string())?;
+    Ok(value)
+}
+
+pub(crate) fn finish_gmail_review(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    mut value: Value,
+) -> Result<Value, String> {
+    let snapshot = ws.email_review_snapshot(job)?;
+    value["context_sha256"] = json!(snapshot.digest.as_str());
+    let (total, pending, bounded, missing_employer) = snapshot.duplicate_coverage;
     value["duplicate_coverage"] = json!({"total":total,"pending":pending,"bounded":bounded,"missing_employer":missing_employer});
     Ok(value)
 }
@@ -242,12 +258,9 @@ pub fn load_gmail_review(
     if attempt_info["status"] == "email_draft_incomplete" {
         return Err("Email draft preparation did not complete. Prepare a new draft.".into());
     }
-    let read_bounded = |path: &std::path::Path, limit: u64| -> Result<Vec<u8>, String> {
-        let meta = fs::symlink_metadata(path).map_err(|_| "Saved packet file is unavailable")?;
-        if !meta.is_file() || meta.file_type().is_symlink() || meta.len() > limit {
-            return Err("Saved packet file is invalid or too large".into());
-        }
-        fs::read(path).map_err(|_| "Cannot read saved packet file".into())
+    let read_bounded = |path: &Path, limit| {
+        crate::recorded_preview::read(path, limit)
+            .map_err(|_| "Saved packet file is invalid or unavailable".to_owned())
     };
     let review: GmailReview =
         serde_json::from_slice(&read_bounded(&dir.join("gmail-review.json"), 65536)?)
@@ -298,35 +311,22 @@ pub fn document_visual_review(
     job: &JobIdentityId,
     attempt: &str,
 ) -> Result<Value, String> {
+    document_visual_review_at(archive_root(ws)?, job, attempt)
+}
+
+pub(crate) fn document_visual_review_at(
+    root: &Path,
+    job: &JobIdentityId,
+    attempt: &str,
+) -> Result<Value, String> {
     if attempt.len() != 32 || !attempt.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("Invalid application record".into());
     }
-    let root = ws
-        .db_path
-        .as_ref()
-        .and_then(|p| p.parent())
-        .ok_or("Application records require a disk workspace")?;
-    let hash = Sha256Digest::of(job.as_str());
-    let dir = root
-        .join("application-records")
-        .join(format!("{}-{attempt}", &hash.as_str()[..16]));
-    let meta = fs::symlink_metadata(&dir).map_err(|_| "Application record not found")?;
-    if !meta.is_dir() || meta.file_type().is_symlink() {
-        return Err("Invalid application record".into());
-    }
-    let read = |path: &std::path::Path, limit: u64| -> Result<Vec<u8>, String> {
-        let meta = fs::symlink_metadata(path).map_err(|_| "Saved review file unavailable")?;
-        if !meta.is_file() || meta.file_type().is_symlink() || meta.len() > limit {
-            return Err("Invalid saved review file".into());
-        }
-        fs::read(path).map_err(|_| "Cannot read saved review file".into())
+    let dir = attempt_directory_at(root, job, attempt)?;
+    let read = |path: &Path, limit| {
+        crate::recorded_preview::read(path, limit)
+            .map_err(|_| "Saved review file is invalid or unavailable".to_owned())
     };
-    let info: Value = serde_json::from_slice(&read(&dir.join("attempt.json"), 65536)?)
-        .map_err(|_| "Invalid attempt metadata")?;
-    if info["job_id"].as_str() != Some(job.as_str()) || info["attempt_id"].as_str() != Some(attempt)
-    {
-        return Err("Saved review does not match the job".into());
-    }
     let report: Value =
         serde_json::from_slice(&read(&dir.join("document-visual-review.json"), 512 * 1024)?)
             .map_err(|_| "Invalid visual review")?;
@@ -378,7 +378,7 @@ pub fn matching_document_reviews(
                 continue;
             }
         }
-        let parsed: Value = match fs::read(&path)
+        let parsed: Value = match crate::recorded_preview::read(&path, 512 * 1024)
             .ok()
             .and_then(|v| serde_json::from_slice(&v).ok())
         {

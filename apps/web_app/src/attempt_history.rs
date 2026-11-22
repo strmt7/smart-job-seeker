@@ -13,6 +13,11 @@ pub(crate) enum Route {
     Screenshots,
     Image,
     VisualResult,
+    GmailReview,
+    DocumentCandidates,
+    DocumentVisual,
+    DocumentCheck,
+    DocumentCheckedReview,
 }
 
 impl Route {
@@ -24,6 +29,11 @@ impl Route {
             "/api/attempts/screenshots" => Self::Screenshots,
             "/api/attempts/screenshot" => Self::Image,
             "/api/attempts/visual-result" => Self::VisualResult,
+            "/api/gmail/review-application" => Self::GmailReview,
+            "/api/documents/visual-review-candidates" => Self::DocumentCandidates,
+            "/api/documents/visual-review-read" => Self::DocumentVisual,
+            "/api/documents/job-check" => Self::DocumentCheck,
+            "/api/documents/job-check-review" => Self::DocumentCheckedReview,
             _ => return None,
         })
     }
@@ -39,6 +49,7 @@ pub(crate) struct ReadRequest {
 enum Read {
     Listing { page: usize },
     Attempt { id: String, part: Part },
+    SavedReview(SavedReview),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -48,6 +59,22 @@ enum Part {
     Screenshots(u32),
     Image(String),
     VisualResult(String),
+    DocumentVisual,
+}
+
+#[derive(Serialize, Deserialize)]
+enum SavedReview {
+    Gmail { attempt: String },
+    DocumentCandidates { document: String },
+    DocumentCheck { document: String },
+    DocumentCheckedReview { document: String, attempt: String },
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct ReviewRevision {
+    visual: Option<Sha256Digest>,
+    draft: Option<Sha256Digest>,
+    gmail: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -60,11 +87,26 @@ pub(crate) enum ReadResult {
         value: Value,
         profile_revision: Option<Sha256Digest>,
     },
+    SavedReview {
+        value: Value,
+        revision: ReviewRevision,
+    },
 }
 
 impl ReadRequest {
     pub(crate) fn prepare(ws: &Workspace, route: Route, body: &Value) -> Result<Self, String> {
-        let job = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
+        let job_key = if matches!(
+            route,
+            Route::DocumentCandidates
+                | Route::DocumentVisual
+                | Route::DocumentCheck
+                | Route::DocumentCheckedReview
+        ) {
+            "job_id"
+        } else {
+            "id"
+        };
+        let job = JobIdentityId::new(body[job_key].as_str().ok_or("missing job id")?)
             .map_err(|error| error.to_string())?;
         ws.job(&job)
             .map_err(|error| error.to_string())?
@@ -80,6 +122,19 @@ impl ReadRequest {
                 };
                 Read::Listing { page }
             }
+            Route::GmailReview => Read::SavedReview(SavedReview::Gmail {
+                attempt: text(body, "attempt_id", "missing attempt id")?,
+            }),
+            Route::DocumentCandidates => Read::SavedReview(SavedReview::DocumentCandidates {
+                document: text(body, "document_id", "missing document id")?,
+            }),
+            Route::DocumentCheck => Read::SavedReview(SavedReview::DocumentCheck {
+                document: text(body, "document_id", "missing document id")?,
+            }),
+            Route::DocumentCheckedReview => Read::SavedReview(SavedReview::DocumentCheckedReview {
+                document: text(body, "document_id", "missing document id")?,
+                attempt: text(body, "attempt_id", "missing attempt id")?,
+            }),
             route => {
                 let id = body["attempt_id"].as_str().ok_or("missing attempt id")?;
                 let part = match route {
@@ -92,7 +147,8 @@ impl ReadRequest {
                     Route::VisualResult => {
                         Part::VisualResult(text(body, "task_id", "missing visual review id")?)
                     }
-                    Route::Listing => unreachable!("listing is a separate request"),
+                    Route::DocumentVisual => Part::DocumentVisual,
+                    _ => unreachable!("requested route has a separate reader"),
                 };
                 Read::Attempt {
                     id: id.to_owned(),
@@ -107,7 +163,7 @@ impl ReadRequest {
     pub(crate) fn execute(&self, ws: &Workspace) -> Result<ReadResult, String> {
         self.read_at(
             attempt_record::archive_root(ws)?,
-            |page| self.read_listing(ws, page),
+            || self.read_workspace(ws),
             || read_profile(ws),
         )
     }
@@ -123,27 +179,34 @@ impl ReadRequest {
         };
         self.read_at(
             root,
-            |page| self.read_listing(&open()?, page),
+            || self.read_workspace(&open()?),
             || read_profile(&open()?),
         )
     }
 
-    fn read_listing(&self, ws: &Workspace, page: usize) -> Result<ReadResult, String> {
-        let context = HistoryContext::load(ws, &self.job);
-        let revision = context.digest();
-        let listing = attempt_record::list_page_with_context(ws, &self.job, page, &context)?;
-        Ok(ReadResult::Listing { listing, revision })
+    fn read_workspace(&self, ws: &Workspace) -> Result<ReadResult, String> {
+        match &self.read {
+            Read::Listing { page } => {
+                let context = HistoryContext::load(ws, &self.job);
+                let revision = context.digest();
+                let listing =
+                    attempt_record::list_page_with_context(ws, &self.job, *page, &context)?;
+                Ok(ReadResult::Listing { listing, revision })
+            }
+            Read::SavedReview(review) => review.read(ws, &self.job),
+            Read::Attempt { .. } => unreachable!("attempt reads have dedicated readers"),
+        }
     }
 
     fn read_at(
         &self,
         root: &Path,
-        list: impl FnOnce(usize) -> Result<ReadResult, String>,
+        read_workspace: impl FnOnce() -> Result<ReadResult, String>,
         read_profile: impl Fn() -> Result<Option<String>, String>,
     ) -> Result<ReadResult, String> {
         let job = &self.job;
         match &self.read {
-            Read::Listing { page } => list(*page),
+            Read::Listing { .. } | Read::SavedReview(_) => read_workspace(),
             Read::Attempt { id, part } => {
                 let (value, profile_revision) = match part {
                     Part::Answers(after) => {
@@ -161,6 +224,10 @@ impl ReadRequest {
                         attempt_record::saved_visual_result(root, job, id, task)?,
                         None,
                     ),
+                    Part::DocumentVisual => (
+                        attempt_record::document_visual_review_at(root, job, id)?,
+                        None,
+                    ),
                 };
                 Ok(ReadResult::Attempt {
                     value,
@@ -168,6 +235,90 @@ impl ReadRequest {
                 })
             }
         }
+    }
+}
+
+impl SavedReview {
+    fn read(&self, ws: &Workspace, job: &JobIdentityId) -> Result<ReadResult, String> {
+        let context = crate::document_visual_digest(ws, job);
+        let mut draft = None;
+        let visual;
+        let value = match self {
+            Self::Gmail { attempt } => {
+                let digest = context?;
+                let value = attempt_record::read_gmail_review(ws, job, attempt, &digest)?;
+                visual = Some(digest);
+                value
+            }
+            Self::DocumentCandidates { document } => {
+                let digest = context?;
+                let bytes = ws
+                    .document_content(document)
+                    .map_err(|error| error.to_string())?
+                    .ok_or("Document not found")?;
+                let candidates = attempt_record::matching_document_reviews(
+                    ws,
+                    job,
+                    &waypoint_domain::sha256_hex(&bytes),
+                    digest.as_str(),
+                )?;
+                visual = Some(digest);
+                candidates
+            }
+            Self::DocumentCheck { document } => {
+                visual = context.ok();
+                let (value, observed) = crate::document_job_check::inspect_with_context(
+                    ws,
+                    job,
+                    document,
+                    visual.as_ref(),
+                )?;
+                draft = observed;
+                value
+            }
+            Self::DocumentCheckedReview { document, attempt } => {
+                visual = context.ok();
+                crate::document_job_check::read_review_with_context(
+                    ws,
+                    job,
+                    document,
+                    attempt,
+                    visual.as_ref(),
+                )?
+            }
+        };
+        Ok(ReadResult::SavedReview {
+            value,
+            revision: ReviewRevision {
+                visual,
+                draft,
+                gmail: matches!(self, Self::Gmail { .. }),
+            },
+        })
+    }
+}
+
+pub(crate) fn finish_saved_review(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    value: Value,
+    observed: ReviewRevision,
+) -> Result<Value, String> {
+    let current_job = ws
+        .job(job)
+        .map_err(|error| error.to_string())?
+        .ok_or("Job not found")?;
+    if crate::document_visual_digest(ws, job).ok() != observed.visual
+        || observed.draft.is_some_and(|digest| {
+            crate::job_candidate_revision(ws, &current_job).ok() != Some(digest)
+        })
+    {
+        return Err("The job or candidate information changed. Reload the saved review.".into());
+    }
+    if observed.gmail {
+        attempt_record::finish_gmail_review(ws, job, value)
+    } else {
+        Ok(value)
     }
 }
 
@@ -237,7 +388,7 @@ mod tests {
             ReadRequest::prepare(&ws, Route::Listing, &json!({"id":job.as_str()})).unwrap();
         let readiness = |ws: &Workspace| match request.execute(ws).unwrap() {
             ReadResult::Listing { listing, revision } => (listing, revision),
-            ReadResult::Attempt { .. } => panic!("expected a listing"),
+            _ => panic!("expected a listing"),
         };
         let (listing, revision) = readiness(&ws);
         ws.add_fact(
@@ -273,7 +424,7 @@ mod tests {
             ReadResult::Attempt {
                 profile_revision, ..
             } => profile_revision,
-            ReadResult::Listing { .. } => panic!("expected an answer snapshot"),
+            _ => panic!("expected an answer snapshot"),
         };
         assert!(revision().is_none());
         record.requested_answers(&json!({"type":"fields_requested","fields":[{"source_career_history":{},"value":{"text":"Fictional"}}]})).unwrap();
@@ -284,5 +435,32 @@ mod tests {
             .unwrap();
         assert!(check_answer_profile(&ws, observed).is_err());
         check_answer_profile(&ws, revision()).unwrap();
+    }
+
+    #[test]
+    fn a_deferred_document_review_keeps_its_original_context() {
+        let (_folder, ws, job, _) = crate::source_answer::tests::fixture();
+        ws.add_document("fixture-pdf", "resume.pdf", b"%PDF-fictional", 1)
+            .unwrap();
+        let request = ReadRequest::prepare(
+            &ws,
+            Route::DocumentCandidates,
+            &json!({"job_id":job.as_str(),"document_id":"fixture-pdf"}),
+        )
+        .unwrap();
+        let read = || match request.execute(&ws).unwrap() {
+            ReadResult::SavedReview { value, revision } => (value, revision),
+            _ => panic!("expected saved review evidence"),
+        };
+        let (value, revision) = read();
+        assert!(finish_saved_review(&ws, &job, value, revision).unwrap()["reviews"].is_array());
+        let (value, revision) = read();
+        ws.save_candidate_profile(
+            &json!({"document_instructions":"Corrected fictional detail"}).to_string(),
+        )
+        .unwrap();
+        assert!(finish_saved_review(&ws, &job, value, revision)
+            .unwrap_err()
+            .contains("changed"));
     }
 }

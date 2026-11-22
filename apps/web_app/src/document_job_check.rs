@@ -1,6 +1,6 @@
 //! Read-only snapshot of saved evidence for one exact document and job.
 use serde_json::{json, Value};
-use waypoint_domain::JobIdentityId;
+use waypoint_domain::{JobIdentityId, Sha256Digest};
 use waypoint_workspace::Workspace;
 
 fn visual_summary(candidates: &Value) -> Result<Value, String> {
@@ -31,28 +31,28 @@ fn visual_summary(candidates: &Value) -> Result<Value, String> {
 }
 
 /// Recheck the saved PDF and job before exposing one immutable review record.
+#[cfg(test)]
 pub fn read_review(
     ws: &Workspace,
     job: &JobIdentityId,
     document: &str,
     attempt: &str,
 ) -> Result<Value, String> {
+    let visual = crate::document_visual_digest(ws, job).ok();
+    read_review_with_context(ws, job, document, attempt, visual.as_ref())
+}
+
+pub(crate) fn read_review_with_context(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    document: &str,
+    attempt: &str,
+    context: Option<&Sha256Digest>,
+) -> Result<Value, String> {
     ws.job(job)
         .map_err(|e| e.to_string())?
         .ok_or("Job not found")?;
-    let metadata = ws
-        .documents()
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .find(|doc| doc.id == document)
-        .ok_or("Document not found")?;
-    let bytes = ws
-        .document_content(document)
-        .map_err(|e| e.to_string())?
-        .ok_or("Document not found")?;
-    if !metadata.name.to_ascii_lowercase().ends_with(".pdf") || !bytes.starts_with(b"%PDF-") {
-        return Err("Choose a saved PDF".into());
-    }
+    let bytes = load_pdf(ws, document, "Choose a saved PDF")?;
     let review = crate::attempt_record::document_visual_review(ws, job, attempt)?;
     let digest = waypoint_domain::sha256_hex(&bytes);
     if review["document_sha256"].as_str() != Some(digest.as_str()) {
@@ -60,56 +60,79 @@ pub fn read_review(
             "Saved review does not match these document bytes; check the document again".into(),
         );
     }
-    let current = crate::document_visual_context(ws, job)
-        .ok()
-        .map(|context| review["context_sha256"].as_str() == Some(context.digest.as_str()));
+    let current =
+        context.map(|context| review["context_sha256"].as_str() == Some(context.as_str()));
     Ok(
         json!({"document_id":document,"document_sha256":digest,"job_id":job.as_str(),"attempt_id":attempt,"context_current":current,"status":review["status"],"error":review["error"],"report":review["report"],"requires_user_review":true}),
     )
 }
 
+#[cfg(test)]
 pub fn inspect(ws: &Workspace, job: &JobIdentityId, document: &str) -> Result<Value, String> {
+    let visual = crate::document_visual_digest(ws, job).ok();
+    inspect_with_context(ws, job, document, visual.as_ref()).map(|(value, _)| value)
+}
+
+pub(crate) fn inspect_with_context(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    document: &str,
+    context: Option<&Sha256Digest>,
+) -> Result<(Value, Option<Sha256Digest>), String> {
     let posting = ws
         .job(job)
         .map_err(|e| e.to_string())?
         .ok_or("Job not found")?;
-    let metadata = ws
-        .documents()
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .find(|doc| doc.id == document)
-        .ok_or("Document not found")?;
-    let bytes = ws
-        .document_content(document)
-        .map_err(|e| e.to_string())?
-        .ok_or("Document not found")?;
-    if !metadata.name.to_ascii_lowercase().ends_with(".pdf") || !bytes.starts_with(b"%PDF-") {
-        return Err("Choose a saved PDF; conversion and PDF inspection are separate steps".into());
-    }
+    let bytes = load_pdf(
+        ws,
+        document,
+        "Choose a saved PDF; conversion and PDF inspection are separate steps",
+    )?;
     let digest = waypoint_domain::sha256_hex(&bytes);
+    let mut draft_revision = None;
     let provenance = match crate::attempt_record::matching_generated_evidence(
         ws, job, document, &bytes,
     ) {
         Ok(lookup) => match lookup.found {
             Some(evidence) => {
-                let current = crate::draft_context_digest(ws, job, &evidence.kind)
+                let current = crate::draft_context_with_revision(ws, job, &evidence.kind)
                     .ok()
-                    .map(|context| context == evidence.context_sha256);
+                    .map(|(context, revision)| {
+                        draft_revision = Some(revision);
+                        context == evidence.context_sha256
+                    });
                 json!({"status":"found","kind":evidence.kind,"source_attempt":evidence.attempt_id,"context_current":current,"incomplete":lookup.incomplete})
             }
             None => json!({"status":"not_found","incomplete":lookup.incomplete}),
         },
         Err(_) => json!({"status":"unavailable","incomplete":true}),
     };
-    let visual = crate::document_visual_context(ws, job)
+    let visual = context
         .and_then(|context| {
-            crate::attempt_record::matching_document_reviews(ws, job, &digest, &context.digest)
+            crate::attempt_record::matching_document_reviews(ws, job, &digest, context.as_str())
+                .ok()
         })
-        .and_then(|candidates| visual_summary(&candidates))
-        .unwrap_or_else(|_| json!({"status":"unavailable","incomplete":true}));
-    Ok(
+        .and_then(|candidates| visual_summary(&candidates).ok())
+        .unwrap_or_else(|| json!({"status":"unavailable","incomplete":true}));
+    Ok((
         json!({"document_id":document,"document_sha256":digest,"job_id":job.as_str(),"job_title":posting.title,"checked_at":crate::now(),"provenance":provenance,"visual":visual,"requires_user_review":true,"note":"Snapshot of bounded saved records for these document bytes and job context. Completed visual reviews can contain findings. Missing generation evidence is normal for imported PDFs. This check does not establish factual correctness, ATS acceptance, attachment or authorization to submit."}),
-    )
+        draft_revision,
+    ))
+}
+
+fn load_pdf(ws: &Workspace, document: &str, invalid: &'static str) -> Result<Vec<u8>, String> {
+    let metadata = ws
+        .document_info(document)
+        .map_err(|error| error.to_string())?
+        .ok_or("Document not found")?;
+    let bytes = ws
+        .document_content(document)
+        .map_err(|error| error.to_string())?
+        .ok_or("Document not found")?;
+    if !metadata.name.to_ascii_lowercase().ends_with(".pdf") || !bytes.starts_with(b"%PDF-") {
+        return Err(invalid.into());
+    }
+    Ok(bytes)
 }
 
 #[cfg(test)]
