@@ -2,7 +2,9 @@
 
 22 November 2026
 
-Develop an optional native llama.cpp provider and keep the measured 65,536-token Ollama profile as the comparison baseline. Start the native provider qualification with Vulkan and the exact existing model and projector. Run ROCm when the portable Windows bundle includes its loadable dependencies. Compare a higher-precision model after establishing a reliable backend with the same weights. [Current Ollama qualification](QWEN_64K_CONTEXT_2026-11-21.md) · [llama.cpp build b12631](https://github.com/ggml-org/llama.cpp/releases/tag/b12631) · [AMD llama.cpp guidance](https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/inference/llamacpp.html)
+Native llama.cpp is now required for all supported local models, with 65,536 tokens as the default context target. The measurements below precede that decision. The measured Ollama profile provides a comparison during migration. Start native qualification with Vulkan and the exact existing model and projector. Run ROCm when the portable Windows bundle includes its loadable dependencies. Compare a higher-precision model after qualifying a reliable backend with the same weights. [Ollama comparison](QWEN_64K_CONTEXT_2026-11-21.md) · [llama.cpp build b12631](https://github.com/ggml-org/llama.cpp/releases/tag/b12631) · [AMD llama.cpp guidance](https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/inference/llamacpp.html)
+
+The server follow-up qualified 64K with a CPU projector and the app's maximum Job ceiling. [Qualified Vulkan server and Rust client](LLAMA_CPP_SERVER_64K_2026-11-22.md)
 
 ## Model and memory
 

@@ -7,8 +7,11 @@
 use serde::{Deserialize, Serialize};
 
 pub mod generation_profile;
+pub mod llama_cpp;
 /// Production inference adapter: Ollama over loopback-only HTTP, std-only.
 pub mod ollama;
+mod runtime_http;
+mod schemas;
 pub use ollama::OllamaInference;
 
 /// What a backend reports about itself after a successful startup probe.

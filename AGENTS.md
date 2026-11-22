@@ -23,6 +23,12 @@ repo up cold. Read this first, then `README.md`, then the references below.
   selections and generic adapters for other and future models. Do not silently
   fall back to an older model. A default choice is not evidence of superiority;
   retain all comparative failures and qualify actual workflow outcomes.
+- Native llama.cpp is the required inference runtime for every local model.
+  Use 65,536 tokens as the default target and bind the actual native context.
+  Report an explicitly selected, qualified alternate context with its capacity
+  and tradeoffs. Track existing Ollama call sites as migration work. Keep
+  historical comparisons reproducible and require native llama.cpp coverage of
+  every app inference path before declaring the migration complete.
 - Keep requested context capacity separate from effective native context and
   measured task quality. Larger windows/cache quantization need actual allocation,
   host-headroom and long-input outcome evidence. Keep cache, context, effort,

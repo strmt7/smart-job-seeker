@@ -26,6 +26,30 @@ relevant exit evidence. Keep code work on `main`. Stop every development
 journey at review and leave external delivery disabled. The user controls any
 release decision.
 
+## Required local inference runtime
+
+Ship native llama.cpp for every supported local model, with 65,536 tokens as
+the default target. Keep Qwen's verified reasoning controls and allow explicit
+artifact and profile selections for compatible models. An alternate context
+requires its own allocation and workflow evidence.
+
+1. Package and launch a pinned server under the app's Windows Job. Bind the
+   executable, DLLs, weights, projector, port and creation identity. Reserve
+   physical RAM independently of GPU placement and verify native shutdown.
+2. Make the selected model and runtime lease the shared inputs to application,
+   search, scoring and document features. Replace direct Ollama generation in
+   each Rust and Python caller. Keep the earlier runtime available for
+   historical qualification and fixture comparisons.
+3. Admit each profile using native context, rendering, typed reasoning,
+   structured output, vision and tool checks. Test cold starts, long inputs,
+   interrupted requests and restart behavior. Separate disk admission from
+   the actual RAM and GPU budget when selecting higher-precision weights.
+4. Bind the measured profile to representative and held-out application
+   journeys. Cover installation and all app inference entry points before
+   claiming the runtime migration complete.
+
+[Native runtime research](../g1/LLAMA_CPP_RUNTIME_REVIEW_2026-11-22.md)
+
 ## 1. Review contracts and freeze the baseline
 
 1. Review every tracked first-party source and configuration file against the

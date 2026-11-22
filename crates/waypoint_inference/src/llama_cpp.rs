@@ -1,0 +1,632 @@
+//! Native, authenticated llama.cpp inference over an already owned loopback listener.
+use std::{
+    net::{Ipv4Addr, SocketAddr},
+    sync::Arc,
+    time::Instant,
+};
+
+use serde_json::{json, Value};
+
+use crate::{
+    generation_profile::MAX_CONTEXT_TOKENS, runtime_http::authenticated_request,
+    schemas::KNOWN_SCHEMAS, CapabilityReport, Inference, InferenceError, UsageReport,
+};
+
+const PROBE_TIMEOUT_MS: u64 = 10_000;
+const COMPLETION_TIMEOUT_MS: u64 = 300_000;
+const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
+type Guard = Arc<dyn Fn() -> Result<(), String> + Send + Sync>;
+
+struct Capabilities {
+    quantization: String,
+    effort: String,
+    vision: bool,
+    tools: bool,
+}
+
+/// A validated proposal has no execution authority. Callers still validate
+/// arguments against their task, permissions and current application evidence.
+#[derive(Debug, PartialEq)]
+pub struct ToolProposal {
+    pub name: String,
+    pub arguments: Value,
+}
+
+/// Client for a single-model server. The owning supervisor supplies an
+/// ephemeral key and verifies the running process and its native listener.
+pub struct LlamaCppInference {
+    address: SocketAddr,
+    key: String,
+    model: String,
+    context: u32,
+    completion_budget: u32,
+    owner_guard: Guard,
+    request_guard: Option<Guard>,
+    capabilities: Option<Capabilities>,
+    cancelled: bool,
+}
+
+impl LlamaCppInference {
+    pub fn new(
+        address: SocketAddr,
+        key: String,
+        model: String,
+        context: u32,
+        completion_budget: u32,
+        guard: Guard,
+    ) -> Result<Self, InferenceError> {
+        if address.ip() != Ipv4Addr::LOCALHOST || address.port() == 0 {
+            return Err(InferenceError::NonLocalRuntime);
+        }
+        if context > MAX_CONTEXT_TOKENS || completion_budget == 0 || completion_budget >= context {
+            return Err(InferenceError::BudgetExceeded);
+        }
+        if model.trim().is_empty() || model.len() > 256 || model.chars().any(char::is_control) {
+            return Err(runtime_error("Invalid local model alias"));
+        }
+        Ok(Self {
+            address,
+            key,
+            model,
+            context,
+            completion_budget,
+            owner_guard: guard,
+            request_guard: None,
+            capabilities: None,
+            cancelled: false,
+        })
+    }
+
+    fn request(
+        &self,
+        path: &str,
+        body: Option<&Value>,
+        timeout_ms: u64,
+    ) -> Result<Value, InferenceError> {
+        if self.cancelled {
+            return Err(InferenceError::Cancelled);
+        }
+        let bytes = body.map(|value| value.to_string().into_bytes());
+        if bytes
+            .as_ref()
+            .is_some_and(|body| body.len() > MAX_REQUEST_BYTES)
+        {
+            return Err(InferenceError::BudgetExceeded);
+        }
+        let method = if bytes.is_some() { "POST" } else { "GET" };
+        let guard = || {
+            (self.owner_guard)()?;
+            if let Some(check) = &self.request_guard {
+                check()?;
+            }
+            Ok(())
+        };
+        let (status, raw) = authenticated_request(
+            self.address,
+            method,
+            path,
+            bytes.as_deref(),
+            timeout_ms,
+            &self.key,
+            &guard,
+        )
+        .map_err(runtime_error)?;
+        if (400..500).contains(&status) {
+            if let Ok(reply) = serde_json::from_slice::<Value>(&raw) {
+                if reply["error"]["type"] == "exceed_context_size_error" {
+                    return Err(InferenceError::BudgetExceeded);
+                }
+            }
+        }
+        if status != 200 {
+            return Err(runtime_error(format!("llama.cpp returned HTTP {status}")));
+        }
+        serde_json::from_slice(&raw).map_err(|_| runtime_error("Invalid llama.cpp JSON response"))
+    }
+
+    fn render(&self, effort: &str) -> Result<String, InferenceError> {
+        let mut request =
+            json!({"messages":[{"role":"user","content":"Check reasoning configuration."}]});
+        add_reasoning(&mut request, effort);
+        let reply = self.request("/apply-template", Some(&request), PROBE_TIMEOUT_MS)?;
+        reply["prompt"]
+            .as_str()
+            .filter(|prompt| !prompt.is_empty())
+            .map(str::to_owned)
+            .ok_or(InferenceError::ReasoningUnavailable)
+    }
+
+    fn capabilities(&mut self) -> Result<&Capabilities, InferenceError> {
+        if self.capabilities.is_none() {
+            let properties = self.request("/props", None, PROBE_TIMEOUT_MS)?;
+            if properties["model_alias"] != self.model
+                || properties["total_slots"] != 1
+                || properties["ui"] != false
+                || properties["cors_proxy_enabled"] != false
+            {
+                return Err(runtime_error(
+                    "Native server does not match its owned profile",
+                ));
+            }
+            if properties["default_generation_settings"]["n_ctx"].as_u64()
+                != Some(u64::from(self.context))
+            {
+                return Err(InferenceError::BudgetExceeded);
+            }
+            let template = &properties["chat_template_caps"];
+            let efforts = reasoning_levels(template)?;
+            let highest = efforts.last().ok_or(InferenceError::ReasoningUnavailable)?;
+            let rendered = self.render(highest)?;
+            if let Some(lower) = efforts.iter().rev().nth(1) {
+                if self.render(lower)? == rendered {
+                    return Err(InferenceError::ReasoningUnavailable);
+                }
+            }
+            self.capabilities = Some(Capabilities {
+                quantization: properties["model_ftype"]
+                    .as_str()
+                    .unwrap_or("unknown")
+                    .to_owned(),
+                effort: (*highest).to_owned(),
+                vision: properties["modalities"]["vision"] == true,
+                tools: template["supports_tools"] == true
+                    && template["supports_tool_calls"] == true,
+            });
+        }
+        Ok(self.capabilities.as_ref().expect("validated capabilities"))
+    }
+
+    fn complete(
+        &mut self,
+        mut body: Value,
+        requested_output: u32,
+    ) -> Result<NativeCompletion, InferenceError> {
+        if requested_output == 0 || requested_output > self.completion_budget {
+            return Err(InferenceError::BudgetExceeded);
+        }
+        let effort = self.capabilities()?.effort.clone();
+        body["model"] = json!(self.model);
+        body["stream"] = json!(false);
+        // The server counts reasoning and answer tokens together. Reserve the
+        // admitted total so a small structured answer can still be reasoned out.
+        body["max_tokens"] = json!(self.completion_budget);
+        add_reasoning(&mut body, &effort);
+        let start = Instant::now();
+        let reply = self.request("/v1/chat/completions", Some(&body), COMPLETION_TIMEOUT_MS)?;
+        decode_completion(
+            reply,
+            &self.model,
+            self.context,
+            self.completion_budget,
+            start,
+        )
+    }
+
+    fn complete_json(
+        &mut self,
+        content: Value,
+        schema: Option<&Value>,
+        max_output_tokens: u32,
+    ) -> Result<(Value, UsageReport), InferenceError> {
+        let response_format = schema.map_or_else(
+            || json!({"type":"json_object"}),
+            |schema| json!({"type":"json_schema","json_schema":{"name":"result","strict":true,"schema":schema}}),
+        );
+        let reply = self.complete(
+            json!({"messages":[{"role":"user","content":content}],"response_format":response_format}),
+            max_output_tokens,
+        )?;
+        let output = serde_json::from_str(reply.text()?)
+            .map_err(|_| output_error("Native final answer is not valid JSON"))?;
+        Ok((output, reply.usage))
+    }
+
+    pub fn generate_png_structured(
+        &mut self,
+        prompt: &str,
+        image_base64: &str,
+        schema: &Value,
+        max_output_tokens: u32,
+    ) -> Result<(Value, UsageReport), InferenceError> {
+        if image_base64.len() > MAX_REQUEST_BYTES {
+            return Err(InferenceError::BudgetExceeded);
+        }
+        if !image_base64.starts_with("iVBORw0KGgo")
+            || !image_base64
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'='))
+        {
+            return Err(output_error("Vision requires a local base64 PNG"));
+        }
+        if !self.capabilities()?.vision {
+            return Err(output_error("The owned model does not expose vision"));
+        }
+        let content = json!([
+            {"type":"text","text":prompt},
+            {"type":"image_url","image_url":{"url":format!("data:image/png;base64,{image_base64}")}}
+        ]);
+        self.complete_json(content, Some(schema), max_output_tokens)
+    }
+
+    pub fn propose_tools(
+        &mut self,
+        prompt: &str,
+        tools: &[Value],
+        max_output_tokens: u32,
+    ) -> Result<(Vec<ToolProposal>, UsageReport), InferenceError> {
+        let offered = tools
+            .iter()
+            .map(|tool| {
+                (tool["type"] == "function" && tool["function"]["parameters"].is_object())
+                    .then(|| tool["function"]["name"].as_str())
+                    .flatten()
+                    .filter(|name| !name.is_empty() && name.len() <= 64)
+            })
+            .collect::<Option<std::collections::BTreeSet<_>>>()
+            .filter(|names| !names.is_empty() && names.len() == tools.len())
+            .ok_or_else(|| output_error("Invalid or duplicate local tool definitions"))?;
+        if !self.capabilities()?.tools {
+            return Err(output_error(
+                "The owned model does not expose tool proposals",
+            ));
+        }
+        let reply = self.complete(
+            json!({"messages":[{"role":"user","content":prompt}],"tools":tools,"tool_choice":"auto"}),
+            max_output_tokens,
+        )?;
+        if reply.finish_reason != "tool_calls" {
+            return Err(output_error("Native completion contained no tool proposal"));
+        }
+        let calls = reply.message["tool_calls"]
+            .as_array()
+            .filter(|calls| !calls.is_empty() && calls.len() <= offered.len())
+            .ok_or_else(|| output_error("Invalid native tool proposal count"))?;
+        let proposals = calls
+            .iter()
+            .map(|call| {
+                let function = &call["function"];
+                let name = function["name"]
+                    .as_str()
+                    .filter(|name| call["type"] == "function" && offered.contains(name))
+                    .ok_or_else(|| output_error("Native model proposed an unoffered tool"))?;
+                let arguments = function["arguments"]
+                    .as_str()
+                    .and_then(|text| serde_json::from_str::<Value>(text).ok())
+                    .filter(Value::is_object)
+                    .ok_or_else(|| output_error("Native tool arguments are not a JSON object"))?;
+                Ok(ToolProposal {
+                    name: name.to_owned(),
+                    arguments,
+                })
+            })
+            .collect::<Result<Vec<_>, InferenceError>>()?;
+        Ok((proposals, reply.usage))
+    }
+}
+
+impl Inference for LlamaCppInference {
+    fn advice_token_budget(&self) -> u32 {
+        self.completion_budget
+    }
+
+    fn set_request_guard(&mut self, guard: Guard) {
+        self.request_guard = Some(guard);
+    }
+
+    fn probe(&mut self) -> Result<CapabilityReport, InferenceError> {
+        let quantization = self.capabilities()?.quantization.clone();
+        let schema = json!({"type":"object","properties":{"ready":{"type":"boolean"}},
+                            "required":["ready"],"additionalProperties":false});
+        let (result, _) = self.complete_json(
+            json!("Return the field ready with the boolean value true."),
+            Some(&schema),
+            self.completion_budget,
+        )?;
+        if result != json!({"ready":true}) {
+            return Err(output_error(
+                "Native capability probe returned an unexpected answer",
+            ));
+        }
+        Ok(CapabilityReport {
+            backend: "llama.cpp".into(),
+            model_name: self.model.clone(),
+            quantization,
+            context_window_tokens: self.context,
+            supports_reasoning: true,
+            supports_structured_output: true,
+            cpu_offload_bytes: None,
+            gpu_reserved_bytes: None,
+        })
+    }
+
+    fn generate_structured(
+        &mut self,
+        schema_name: &str,
+        prompt: &str,
+        max_output_tokens: u32,
+    ) -> Result<(Value, UsageReport), InferenceError> {
+        let schema = KNOWN_SCHEMAS
+            .iter()
+            .find(|(name, _)| *name == schema_name)
+            .map(|(_, raw)| serde_json::from_str(raw))
+            .transpose()
+            .map_err(|_| output_error("Invalid registered task schema"))?;
+        self.complete_json(json!(prompt), schema.as_ref(), max_output_tokens)
+    }
+
+    fn generate_structured_with_schema(
+        &mut self,
+        _schema_name: &str,
+        prompt: &str,
+        max_output_tokens: u32,
+        schema: &Value,
+    ) -> Result<(Value, UsageReport), InferenceError> {
+        self.complete_json(json!(prompt), Some(schema), max_output_tokens)
+    }
+
+    fn generate_advice(
+        &mut self,
+        _purpose: &str,
+        prompt: &str,
+        max_output_tokens: u32,
+    ) -> Result<Option<(String, UsageReport)>, InferenceError> {
+        let reply = self.complete(
+            json!({"messages":[{"role":"user","content":prompt}]}),
+            max_output_tokens,
+        )?;
+        Ok(Some((reply.text()?.to_owned(), reply.usage)))
+    }
+
+    fn cancel(&mut self) -> Result<(), InferenceError> {
+        self.cancelled = true;
+        Ok(())
+    }
+}
+
+fn add_reasoning(request: &mut Value, effort: &str) {
+    request["reasoning_effort"] = json!(effort);
+    request["chat_template_kwargs"] = json!({"enable_thinking":true,"reasoning_effort":effort});
+}
+
+fn reasoning_levels(template: &Value) -> Result<Vec<&str>, InferenceError> {
+    let levels = template["reasoning_effort_levels"]
+        .as_array()
+        .filter(|levels| {
+            template["supports_reasoning_effort"] == true && (1..=16).contains(&levels.len())
+        })
+        .ok_or(InferenceError::ReasoningUnavailable)?;
+    let mut ordered = Vec::with_capacity(levels.len());
+    for level in levels {
+        let name = level
+            .as_str()
+            .filter(|name| {
+                !name.is_empty()
+                    && name.len() <= 24
+                    && !matches!(*name, "off" | "none" | "default")
+                    && name.bytes().all(|byte| {
+                        byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'
+                    })
+            })
+            .ok_or(InferenceError::ReasoningUnavailable)?;
+        if ordered.contains(&name) {
+            return Err(InferenceError::ReasoningUnavailable);
+        }
+        ordered.push(name);
+    }
+    Ok(ordered)
+}
+
+struct NativeCompletion {
+    message: Value,
+    finish_reason: String,
+    usage: UsageReport,
+}
+
+impl NativeCompletion {
+    fn text(&self) -> Result<&str, InferenceError> {
+        let tools = &self.message["tool_calls"];
+        if self.finish_reason != "stop"
+            || !(tools.is_null() || tools.as_array().is_some_and(Vec::is_empty))
+        {
+            return Err(output_error(
+                "Native completion did not finish its final answer",
+            ));
+        }
+        self.message["content"]
+            .as_str()
+            .filter(|text| !text.trim().is_empty())
+            .ok_or_else(|| output_error("Native completion had no final answer"))
+    }
+}
+
+fn decode_completion(
+    mut reply: Value,
+    model: &str,
+    context: u32,
+    completion_budget: u32,
+    start: Instant,
+) -> Result<NativeCompletion, InferenceError> {
+    if reply["model"] != model {
+        return Err(output_error("Native response selected an unexpected model"));
+    }
+    let usage = &reply["usage"];
+    let prompt = usage["prompt_tokens"]
+        .as_u64()
+        .filter(|value| *value > 0)
+        .ok_or_else(|| output_error("Native completion is missing prompt usage"))?;
+    let completion = usage["completion_tokens"]
+        .as_u64()
+        .filter(|value| *value > 0)
+        .ok_or_else(|| output_error("Native completion is missing output usage"))?;
+    if completion > u64::from(completion_budget)
+        || prompt.saturating_add(completion) > u64::from(context)
+        || usage["total_tokens"].as_u64() != prompt.checked_add(completion)
+    {
+        return Err(InferenceError::BudgetExceeded);
+    }
+    let choices = reply["choices"]
+        .as_array_mut()
+        .filter(|choices| choices.len() == 1)
+        .ok_or_else(|| output_error("Native response must contain one completion"))?;
+    let choice = &mut choices[0];
+    let finish_reason = match choice["finish_reason"].as_str() {
+        Some("stop") => "stop",
+        Some("tool_calls") => "tool_calls",
+        Some("length") => return Err(InferenceError::BudgetExceeded),
+        _ => {
+            return Err(output_error(
+                "Native completion did not report a verified stop",
+            ))
+        }
+    };
+    let mut message = choice["message"].take();
+    if message["role"] != "assistant" {
+        return Err(output_error(
+            "Native completion did not contain an assistant message",
+        ));
+    }
+    let reasoning = message["reasoning_content"].take();
+    if reasoning
+        .as_str()
+        .is_none_or(|reasoning| reasoning.trim().is_empty())
+    {
+        return Err(InferenceError::ReasoningUnavailable);
+    }
+    Ok(NativeCompletion {
+        message,
+        finish_reason: finish_reason.to_owned(),
+        usage: UsageReport {
+            prompt_tokens: prompt,
+            completion_tokens: completion,
+            wall_time_ms: start.elapsed().as_millis().try_into().unwrap_or(u64::MAX),
+        },
+    })
+}
+
+fn runtime_error(message: impl Into<String>) -> InferenceError {
+    InferenceError::RuntimeUnreachable(message.into())
+}
+
+fn output_error(message: &str) -> InferenceError {
+    InferenceError::StructuredOutputFailed(message.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn example_reply() -> Value {
+        json!({
+            "model":"fixture",
+            "choices":[{"finish_reason":"stop","message":{
+                "role":"assistant","content":"{\"ready\":true}","reasoning_content":"Separate deliberation."
+            }}],
+            "usage":{"prompt_tokens":10,"completion_tokens":20,"total_tokens":30},
+        })
+    }
+
+    #[test]
+    fn native_reply_requires_binding_usage_and_a_complete_final_answer() {
+        let decode = |value| decode_completion(value, "fixture", 100, 40, Instant::now());
+        let valid = decode(example_reply()).unwrap();
+        assert_eq!(valid.text().unwrap(), r#"{"ready":true}"#);
+        assert!(valid.message["reasoning_content"].is_null());
+
+        let mut unavailable = example_reply();
+        unavailable["choices"][0]["message"]["reasoning_content"] = json!("");
+        assert!(matches!(
+            decode(unavailable),
+            Err(InferenceError::ReasoningUnavailable)
+        ));
+        let mut truncated = example_reply();
+        truncated["choices"][0]["finish_reason"] = json!("length");
+        assert!(matches!(
+            decode(truncated),
+            Err(InferenceError::BudgetExceeded)
+        ));
+        let mut overflow = example_reply();
+        overflow["usage"]["prompt_tokens"] = json!(120);
+        overflow["usage"]["total_tokens"] = json!(140);
+        assert!(matches!(
+            decode(overflow),
+            Err(InferenceError::BudgetExceeded)
+        ));
+        let mut wrong_model = example_reply();
+        wrong_model["model"] = json!("wrong");
+        assert!(decode(wrong_model).is_err());
+    }
+
+    #[test]
+    fn native_effort_uses_the_published_template_order() {
+        let template = json!({"supports_reasoning_effort":true,
+                              "reasoning_effort_levels":["low","medium","xhigh"]});
+        assert_eq!(reasoning_levels(&template).unwrap().last(), Some(&"xhigh"));
+        assert!(reasoning_levels(&json!({"supports_reasoning_effort":true,
+                                      "reasoning_effort_levels":["high","high"]}))
+        .is_err());
+        assert!(reasoning_levels(&json!({"supports_reasoning_effort":false,
+                                      "reasoning_effort_levels":["xhigh"]}))
+        .is_err());
+    }
+
+    #[test]
+    #[ignore = "requires an explicitly provisioned, owned llama.cpp and fictional vision fixture"]
+    fn native_llama_cpp_provider_contract() {
+        let fixture_path = std::env::var_os("WAYPOINT_LLAMA_CPP_TEST_FIXTURE").unwrap();
+        let fixture: Value = serde_json::from_slice(&std::fs::read(fixture_path).unwrap()).unwrap();
+        let port = u16::try_from(fixture["port"].as_u64().unwrap()).unwrap();
+        let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        let mut client = LlamaCppInference::new(
+            address,
+            std::fs::read_to_string(fixture["key_file"].as_str().unwrap())
+                .unwrap()
+                .trim()
+                .into(),
+            fixture["model"].as_str().unwrap().into(),
+            65_536,
+            2048,
+            Arc::new(|| Ok(())),
+        )
+        .unwrap();
+        let capabilities = client.probe().unwrap();
+        assert_eq!(capabilities.backend, "llama.cpp");
+        assert_eq!(capabilities.context_window_tokens, 65_536);
+
+        let heading = json!({"type":"object","properties":{"heading":{"type":"string"}},
+                            "required":["heading"],"additionalProperties":false});
+        let (vision, usage) = client
+            .generate_png_structured(
+                "Read the first heading exactly. Return it in the heading key. Use only the image.",
+                fixture["image_base64"].as_str().unwrap(),
+                &heading,
+                256,
+            )
+            .unwrap();
+        assert_eq!(vision, json!({"heading":"Review your application"}));
+        assert!(usage.prompt_tokens > 1000);
+
+        let tools = [json!({
+            "type":"function",
+            "function":{"name":"lookup_qualification",
+                "description":"Retrieve a named entry from the fictional qualification catalogue.",
+                "parameters":{"type":"object","properties":{"key":{"type":"string"}},"required":["key"],"additionalProperties":false}}
+        })];
+        let (proposals, _) = client.propose_tools(
+            "Request lookup of the fictional qualification entry with key beech-32. Wait for its result before giving an answer.",
+            &tools,
+            256,
+        ).unwrap();
+        assert_eq!(
+            proposals,
+            vec![ToolProposal {
+                name: "lookup_qualification".into(),
+                arguments: json!({"key":"beech-32"}),
+            }]
+        );
+        client.cancel().unwrap();
+        assert!(matches!(
+            client.generate_advice("cancelled fixture", "This request must not run.", 256),
+            Err(InferenceError::Cancelled)
+        ));
+    }
+}
