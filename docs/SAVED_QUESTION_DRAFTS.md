@@ -24,6 +24,13 @@ Opening a question preview does not start inference.
   Preview/start and every successful status response revalidate the binding.
   Changed inputs fail the draft rather than borrowing the prior citations.
   Wrong-question polling cannot consume another form or email worker's result.
+- On Windows, the same bounded worker reads the selected report and saved draft
+  history. The workspace checks current qualifications after the read. When a
+  result is ready, the worker checks the source again, saves the draft without
+  overwriting existing bytes, and verifies the saved record. The workspace
+  checks the binding again before reporting completion. A correction during
+  publication leaves a saved draft in its original historical context.
+  [Windows evidence](g1/SELECTED_PAGE_EVIDENCE_2026-11-22.md)
 - Generation reuses the existing semantic fact selection, structured drafting,
   style revision and advisory evidence checks. Question text and writing
   instructions that would be shortened by the local context budget are refused

@@ -1110,49 +1110,112 @@ fn project_source_page_copy(
     json!({"status":value["status"],"archive_written":value["result"]["archive_written"],"needs_review":value["result"]["needs_review"],"resources":value["result"]["report"]["recorded_resources"],"requests":value["result"]["report"]["requests"],"form_outline":outline})
 }
 
-/// New runs require the authoritative receipt. Old attempts retain their bounded reader.
+/// The owner's selection binds a report to a committed run or a legacy attempt.
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SourcePage {
+    pub(crate) job: JobIdentityId,
+    pub(crate) attempt: String,
+    run: Option<waypoint_store::source_runs::SourceRun>,
+}
+
+impl SourcePage {
+    pub(crate) fn select(
+        ws: &Workspace,
+        job: &JobIdentityId,
+        attempt: &str,
+    ) -> Result<Self, String> {
+        if !valid_attempt_id(attempt) {
+            return Err("Invalid attempt identity".into());
+        }
+        let run = ws.source_run(attempt).map_err(|error| error.to_string())?;
+        if run.as_ref().is_some_and(|run| run.job_id != *job) {
+            return Err("Saved page result belongs to another job".into());
+        }
+        Ok(Self {
+            job: job.clone(),
+            attempt: attempt.to_owned(),
+            run,
+        })
+    }
+
+    pub(crate) fn committed(run: &waypoint_store::source_runs::SourceRun) -> Self {
+        Self {
+            job: run.job_id.clone(),
+            attempt: run.task_id.clone(),
+            run: Some(run.clone()),
+        }
+    }
+
+    pub(crate) fn read(&self, workspace: &Path) -> Result<(PathBuf, Value), String> {
+        crate::recorded_preview::directory(&workspace.join("application-records"))?;
+        let root = attempt_directory_at(workspace, &self.job, &self.attempt)?;
+        let value = if let Some(run) = &self.run {
+            if run.job_id != self.job || run.task_id != self.attempt {
+                return Err("Saved page result does not match its run".into());
+            }
+            crate::job_capture::verified_report(
+                run,
+                &root,
+                crate::job_capture::SOURCE_SUMMARY_BYTES,
+            )?
+        } else {
+            read_source_page_copy(
+                &root.join("source-page-summary.json"),
+                crate::job_capture::SOURCE_SUMMARY_BYTES,
+            )?
+        };
+        if value["job_id"] != self.job.as_str() || value["attempt_id"] != self.attempt {
+            return Err("Saved page result does not match this application record".into());
+        }
+        Ok((root, value))
+    }
+}
+
+#[cfg(any(test, not(windows)))]
 pub(crate) fn source_page_report(
     ws: &Workspace,
     job: &JobIdentityId,
     attempt: &str,
 ) -> Result<Value, String> {
-    let root = attempt_directory(ws, job, attempt)?;
-    crate::recorded_preview::directory(&root)?;
-    let value = if let Some(run) = ws.source_run(attempt).map_err(|e| e.to_string())? {
-        if run.job_id != *job {
-            return Err("Saved page result belongs to another job".into());
-        }
-        crate::job_capture::verified_report(&run, &root, crate::job_capture::SOURCE_SUMMARY_BYTES)?
-    } else {
-        read_source_page_copy(
-            &root.join("source-page-summary.json"),
-            crate::job_capture::SOURCE_SUMMARY_BYTES,
-        )?
-    };
-    if value["job_id"] != job.as_str() || value["attempt_id"] != attempt {
-        return Err("Saved page result does not match this application record".into());
-    }
-    Ok(value)
+    let workspace = ws
+        .db_path
+        .as_deref()
+        .and_then(Path::parent)
+        .ok_or("Attempt records require a disk-backed workspace")?;
+    SourcePage::select(ws, job, attempt)?
+        .read(workspace)
+        .map(|(_, value)| value)
 }
 
 /// Read one selected attempt's stored page result, with current fact revision checks.
+#[cfg(any(test, not(windows)))]
 pub fn source_page_details(
     ws: &Workspace,
     job: &JobIdentityId,
     attempt: &str,
 ) -> Result<Value, String> {
     let value = source_page_report(ws, job, attempt)?;
+    Ok(source_page_projection(ws, job, attempt, value))
+}
+
+pub(crate) fn source_page_projection(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    attempt: &str,
+    value: Value,
+) -> Value {
     let profile = ws
         .candidate_profile()
         .ok()
         .flatten()
         .map(|raw| waypoint_domain::sha256_hex(raw.as_bytes()));
     let facts = ws.active_facts_digest().ok();
-    Ok(json!({
+    json!({
         "job_id":job.as_str(),
         "attempt_id":attempt,
         "details": project_source_page_copy(value, profile.as_deref(), facts.as_deref()),
-    }))
+    })
 }
 
 fn read_attempt_metadata(directory: &Path) -> Result<Value, String> {

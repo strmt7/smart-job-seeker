@@ -51,31 +51,33 @@ sequenceDiagram
 - **Recovery.** The exclusive workspace owner records a prior active run as `interrupted` and preserves its partial artifacts. A worker checks the capture and private model creation identities and reconciles the exact run's browser profile and runtime folders. The private model namespace is created with a complete, staged ownership record. Cleanup keeps that record until the runtime payload is gone. A later owner can remove an empty markerless directory with a nonrecursive call. It retains nonempty markerless directories for review. The encrypted ledger holds the reservation until the worker confirms cleanup for the same request digest. A mismatched receipt or incomplete cleanup leaves the workspace available for review and holds new capture work. Prior schema versions retain historical reports and the existing read path. [Interrupted cleanup qualification](../g1/SAVED_FORM_INTERRUPTED_CLEANUP_2026-11-22.md)
 - **Freshness.** Recheck source identity and the selected candidate inputs on completion and read. Distinguish input changes from corrupted evidence and from execution failures. Before a recorded preview or rehearse operation consumes a new-format copy, require the matching committed capture receipt and verify the archived inventory. Keep the existing bounded read for older copies. An operation's `complete` status confirms its report was committed. Field checks, manual stops, and end-to-end workflow completion keep their independent evidence.
 
-### Reading Windows status
+### Reading saved page evidence on Windows
 
-Live and reportless statuses stay on the workspace thread. A committed report selected by pending or status requests is read in one headless process with a bounded private pipe. Up to three requests for the same report share that check. The workspace owner applies current source and candidate revisions after verification and serves other controls while the reader is busy. [Report reader](../../apps/web_app/src/source_report_read.rs)
+Live and reportless statuses stay on the workspace thread. Status reports, selected page details and saved questions use one headless process with a bounded private pipe. A committed report requires its ledger receipt. A legacy attempt keeps its bounded read and identity checks. Up to three requests for identical evidence share one check. The workspace owner applies current source and candidate revisions after verification and serves other controls while the worker is busy. [Report reader](../../apps/web_app/src/source_report_read.rs)
 
 ```mermaid
 sequenceDiagram
     participant Tab as Local workspace tab
     participant Owner as Workspace owner
     participant Ledger as Encrypted run ledger
-    participant Reader as Contained report reader
+    participant Reader as Contained evidence worker
     participant Files as Application record
-    Tab->>Owner: Request pending or selected status
-    Owner->>Ledger: Select the run and committed receipt
+    Tab->>Owner: Request status, page details or saved question
+    Owner->>Ledger: Bind selected record and available receipt
     Owner->>Reader: Assign Job and send the bound request
     Reader->>Files: Check identity, bytes, digest and archive inventory
     Note over Owner: Serve other authenticated controls
     alt Verification finishes within deadline
-        Reader-->>Owner: Return verified report
+        Reader-->>Owner: Return report and requested draft history
         Owner->>Ledger: Recheck current source and candidate revisions
-        Owner-->>Tab: Return the selected status and report
+        Owner-->>Tab: Return the selected view
     else File access times out
         Owner->>Reader: Terminate and verify process exit and Job drainage
         Owner-->>Tab: Report temporarily unavailable evidence
     end
 ```
+
+A completed answer first goes through the same report check. The owner compares its context digest with current facts, profile and job information and requests publication of the exact draft. The worker rechecks the report, writes the create-only sidecar and verifies the saved contents. The owner rechecks the answer binding before acknowledging completion. A correction during publication leaves any saved bytes attached to their original context as a historical draft. [Saved question workflow](../SAVED_QUESTION_DRAFTS.md) · [Archive and acknowledgement](../../apps/web_app/src/source_answer.rs)
 
 ### Run states
 

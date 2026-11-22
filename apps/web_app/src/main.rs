@@ -3401,6 +3401,7 @@ fn serve_request(
                 .map_err(|_| "Cannot clear Gmail credentials")?;
             json_reply(stream, "200 OK", json!({"ok":true}));
         }
+        #[cfg(any(test, not(windows)))]
         "/api/job-source/question"
         | "/api/job-source/answer-start"
         | "/api/job-source/answer-status" => {
@@ -3426,17 +3427,7 @@ fn serve_request(
                 if path == "/api/job-source/question" {
                     source_answer::context(ws, &job, attempt, number, &input)?
                 } else {
-                    if body["digest"].as_str() != Some(input.digest.as_str()) {
-                        return Err(
-                            "Question or supporting information changed; review the question again"
-                                .into(),
-                        );
-                    }
-                    let model = resident_model()?
-                        .ok_or("No local model is available within current resource budgets")?;
-                    let task = random_id()?;
-                    answer_task::start(task.clone(), model, input)?;
-                    json!({"task_id":task})
+                    source_answer::start(input, body["digest"].as_str())?
                 }
             };
             json_reply(stream, "200 OK", value);
@@ -5490,6 +5481,7 @@ fn serve_request(
                 attempt_record::review_summary(ws, &job, attempt)?,
             );
         }
+        #[cfg(any(test, not(windows)))]
         "/api/attempts/source-page-details" => {
             let job = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
                 .map_err(|e| e.to_string())?;

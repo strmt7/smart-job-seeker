@@ -1025,12 +1025,6 @@ impl SelectedReport {
     }
 }
 
-fn read_verified_report(root: &Path, run: &SourceRun) -> Result<Value, String> {
-    crate::recorded_preview::directory(&root.join("application-records"))?;
-    let directory = crate::attempt_record::attempt_directory_at(root, &run.job_id, &run.task_id)?;
-    verified_report(run, &directory, SOURCE_SUMMARY_BYTES)
-}
-
 /// Hold new native work while the prior generation's resources are reconciled.
 /// Keep the workspace lock across cleanup and its durable acknowledgement.
 pub(crate) fn recover_on_open(ws: &Workspace) -> Result<(), String> {
@@ -1212,7 +1206,10 @@ pub(crate) fn status_from_disk(ws: &Workspace, id: Option<&str>) -> Result<Value
                 .as_deref()
                 .and_then(Path::parent)
                 .ok_or("Page copy directory is unavailable".to_owned())
-                .and_then(|root| read_verified_report(root, &report.run));
+                .and_then(|root| {
+                    crate::attempt_record::SourcePage::committed(&report.run).read(root)
+                })
+                .map(|(_, value)| value);
             report.finish(ws, result)
         }
     }

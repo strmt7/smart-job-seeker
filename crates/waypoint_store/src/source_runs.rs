@@ -59,7 +59,7 @@ pub struct SourceRunReceipt {
     pub bytes: usize,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceRun {
     pub task_id: String,

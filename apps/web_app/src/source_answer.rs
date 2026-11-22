@@ -1,38 +1,38 @@
 //! Advisory drafts from saved public questions. No browser, fill plan or grant.
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{fs, io::Read, path::Path};
 use waypoint_browser::capture_discovery::PublicFormOutline;
 use waypoint_domain::{ApplicationState, JobIdentityId, Sha256Digest};
 use waypoint_workspace::Workspace;
 
+pub(crate) const DRAFT_BYTES: usize = 256 * 1024;
+const DRAFT_LIMIT: usize = 8;
+#[cfg(windows)]
+pub(crate) const DRAFT_HISTORY_BYTES: usize = DRAFT_LIMIT * (DRAFT_BYTES + 1024);
+
 fn read_record(path: &Path) -> Result<Value, String> {
     let metadata = fs::symlink_metadata(path).map_err(|_| "Saved question record not found")?;
-    #[cfg(windows)]
-    let linked = {
-        use std::os::windows::fs::MetadataExt;
-        metadata.file_attributes() & 0x400 != 0
-    };
-    #[cfg(not(windows))]
-    let linked = metadata.file_type().is_symlink();
-    if !metadata.is_file() || linked || metadata.len() > 256 * 1024 {
+    if !metadata.is_file()
+        || crate::recorded_preview::linked(&metadata)
+        || metadata.len() > DRAFT_BYTES as u64
+    {
         return Err("Invalid saved question record".into());
     }
     let mut bytes = Vec::new();
     fs::File::open(path)
-        .and_then(|file| file.take(256 * 1024 + 1).read_to_end(&mut bytes))
+        .and_then(|file| file.take(DRAFT_BYTES as u64 + 1).read_to_end(&mut bytes))
         .map_err(|_| "Cannot read saved question record")?;
-    if bytes.len() > 256 * 1024 {
+    if bytes.len() > DRAFT_BYTES {
         return Err("Saved question record exceeds its limit".into());
     }
     serde_json::from_slice(&bytes).map_err(|_| "Invalid saved question record".into())
 }
 
-pub fn inputs(
+pub(crate) fn shortlisted_job(
     ws: &Workspace,
     job: &JobIdentityId,
-    attempt: &str,
-    number: usize,
-) -> Result<crate::answer_task::Inputs, String> {
+) -> Result<waypoint_store::StoredJob, String> {
     let selected = ws
         .job(job)
         .map_err(|e| e.to_string())?
@@ -46,7 +46,28 @@ pub fn inputs(
     if ws.has_duplicate_hold(job).map_err(|e| e.to_string())? {
         return Err("Review possible duplicates before preparing answers".into());
     }
+    Ok(selected)
+}
+
+#[cfg(any(test, not(windows)))]
+pub fn inputs(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    attempt: &str,
+    number: usize,
+) -> Result<crate::answer_task::Inputs, String> {
     let record = crate::attempt_record::source_page_report(ws, job, attempt)?;
+    inputs_from_report(ws, job, attempt, number, &record)
+}
+
+pub(crate) fn inputs_from_report(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    attempt: &str,
+    number: usize,
+    record: &Value,
+) -> Result<crate::answer_task::Inputs, String> {
+    let selected = shortlisted_job(ws, job)?;
     let stale = "Save a new copy of the current job page before preparing answers";
     let digest = record["source_url_sha256"].as_str().ok_or(stale)?;
     if record["status"] != "complete"
@@ -138,6 +159,90 @@ pub fn inputs(
     })
 }
 
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DraftHistory {
+    drafts: Vec<DraftEntry>,
+    partial: bool,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct DraftEntry {
+    file: String,
+    context_digest: Value,
+    question: Value,
+    answer: Value,
+}
+
+pub(crate) fn read_drafts(
+    root: &Path,
+    attempt: &str,
+    number: usize,
+) -> Result<DraftHistory, String> {
+    let mut drafts = Vec::new();
+    let mut partial = false;
+    let mut files_read = 0;
+    for (index, entry) in fs::read_dir(root)
+        .map_err(|_| "Cannot inspect saved drafts")?
+        .enumerate()
+    {
+        if index >= 2000 || drafts.len() >= DRAFT_LIMIT {
+            partial = true;
+            break;
+        }
+        let entry = entry.map_err(|_| "Cannot inspect saved drafts")?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with("question-draft-") && name.ends_with(".json") {
+            if files_read >= DRAFT_LIMIT {
+                partial = true;
+                break;
+            }
+            files_read += 1;
+            let mut value = read_record(&entry.path())?;
+            if value["type"] == "saved_question_draft"
+                && value["control_number"] == number
+                && value["source_attempt"] == attempt
+            {
+                drafts.push(DraftEntry {
+                    file: name,
+                    context_digest: value["context_digest"].take(),
+                    question: value["question"].take(),
+                    answer: value["answer"].take(),
+                });
+            }
+        }
+    }
+    Ok(DraftHistory { drafts, partial })
+}
+
+pub(crate) fn project_context(input: &crate::answer_task::Inputs, history: DraftHistory) -> Value {
+    let drafts: Vec<_> = history
+        .drafts
+        .into_iter()
+        .map(|entry| {
+            json!({"file":entry.file,"current":entry.context_digest == input.digest,
+            "question":entry.question,"answer":entry.answer})
+        })
+        .collect();
+    json!({"question":input.question,"digest":input.digest,"drafts":drafts,"drafts_partial":history.partial,"notice":"This is a saved-page observation. Review the full question and current form before using any draft. Field limits and later steps were not assessed."})
+}
+
+pub(crate) fn start(
+    input: crate::answer_task::Inputs,
+    reviewed_digest: Option<&str>,
+) -> Result<Value, String> {
+    if reviewed_digest != Some(input.digest.as_str()) {
+        return Err("Question or supporting information changed; review the question again".into());
+    }
+    let model = crate::resident_model()?
+        .ok_or("No local model is available within current resource budgets")?;
+    let task = crate::random_id()?;
+    crate::answer_task::start(task.clone(), model, input)?;
+    Ok(json!({"task_id":task}))
+}
+
+#[cfg(any(test, not(windows)))]
 pub fn context(
     ws: &Workspace,
     job: &JobIdentityId,
@@ -146,41 +251,10 @@ pub fn context(
     input: &crate::answer_task::Inputs,
 ) -> Result<Value, String> {
     let root = crate::attempt_record::attempt_directory(ws, job, attempt)?;
-    let mut drafts = Vec::new();
-    let mut partial = false;
-    let mut files_read = 0;
-    for (index, entry) in fs::read_dir(root)
-        .map_err(|_| "Cannot inspect saved drafts")?
-        .enumerate()
-    {
-        if index >= 2000 || drafts.len() >= 8 {
-            partial = true;
-            break;
-        }
-        let entry = entry.map_err(|_| "Cannot inspect saved drafts")?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with("question-draft-") && name.ends_with(".json") {
-            if files_read >= 8 {
-                partial = true;
-                break;
-            }
-            files_read += 1;
-            let value = read_record(&entry.path())?;
-            if value["type"] == "saved_question_draft"
-                && value["control_number"] == number
-                && value["source_attempt"] == attempt
-            {
-                drafts.push(json!({"file":name,"current":value["context_digest"] == input.digest,"question":value["question"],"answer":value["answer"]}));
-            }
-        }
-    }
-    Ok(
-        json!({"question":input.question,"digest":input.digest,"drafts":drafts,"drafts_partial":partial,"notice":"This is a saved-page observation. Review the full question and current form before using any draft. Field limits and later steps were not assessed."}),
-    )
+    Ok(project_context(input, read_drafts(&root, attempt, number)?))
 }
 
-pub fn finish(
-    ws: &Workspace,
+pub(crate) fn poll(
     job: &JobIdentityId,
     attempt: &str,
     number: usize,
@@ -188,62 +262,153 @@ pub fn finish(
 ) -> Result<Value, String> {
     let session = format!("source:{}:{attempt}", job.as_str());
     let selector = format!("control:{number}");
-    let mut result = crate::answer_task::poll_bound(task, &session, &selector)?;
-    if result["status"] == "running" {
+    let result = crate::answer_task::poll_bound(task, &session, &selector)?;
+    if !matches!(result["status"].as_str(), Some("running" | "complete")) {
+        return crate::answer_task::complete(task, result);
+    }
+    Ok(result)
+}
+
+pub(crate) enum Completion {
+    Immediate(Value),
+    Prepared(PreparedAnswer),
+}
+
+pub(crate) struct PreparedAnswer {
+    pub(crate) draft: DraftFile,
+    result: Value,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DraftFile {
+    task: String,
+    value: Value,
+}
+
+pub(crate) fn prepare_result(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    attempt: &str,
+    number: usize,
+    task: &str,
+    report: Result<&Value, String>,
+) -> Result<Completion, String> {
+    let result = poll(job, attempt, number, task)?;
+    if result["status"] != "complete" {
+        return Ok(Completion::Immediate(result));
+    }
+    let input = report.and_then(|value| inputs_from_report(ws, job, attempt, number, value));
+    let Some(input) = input
+        .ok()
+        .filter(|input| result["digest"].as_str() == Some(input.digest.as_str()))
+    else {
+        return crate::answer_task::complete(task, json!({
+            "status":"failed",
+            "error":"The saved question, job or qualifications changed; prepare the answer again",
+            "session_id":result["session_id"],
+            "selector":result["selector"],
+        })).map(Completion::Immediate);
+    };
+    let draft = DraftFile {
+        task: task.to_owned(),
+        value: json!({"schema":1,"type":"saved_question_draft","question":input.question,"source_attempt":attempt,
+            "control_number":number,"context_digest":input.digest,"answer":result["answer"],"filled":false,"submitted":false}),
+    };
+    draft.filename()?;
+    Ok(Completion::Prepared(PreparedAnswer { draft, result }))
+}
+
+impl DraftFile {
+    fn filename(&self) -> Result<String, String> {
+        let task = &self.task;
+        if task.len() > 64
+            || task.is_empty()
+            || !task.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        {
+            return Err("Invalid answer draft identity".into());
+        }
+        Ok(format!("question-draft-{task}.json"))
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn digest(&self) -> Sha256Digest {
+        Sha256Digest::of(&self.value.to_string())
+    }
+
+    pub(crate) fn save(&self, root: &Path) -> Result<(), String> {
+        use std::io::{ErrorKind, Write};
+        let destination = root.join(self.filename()?);
+        // An interrupted response can replay its exact immutable sidecar.
+        match fs::symlink_metadata(&destination) {
+            Ok(_) => {
+                if read_record(&destination)? == self.value {
+                    return Ok(());
+                }
+                return Err("Saved answer record changed".into());
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(_) => return Err("Cannot inspect saved answer draft".into()),
+        }
+        let bytes =
+            serde_json::to_vec_pretty(&self.value).map_err(|_| "Cannot encode answer draft")?;
+        if bytes.len() > DRAFT_BYTES {
+            return Err("Answer draft exceeds the record limit".into());
+        }
+        let mut file =
+            tempfile::NamedTempFile::new_in(root).map_err(|_| "Cannot save answer draft")?;
+        file.write_all(&bytes)
+            .and_then(|_| file.as_file().sync_all())
+            .map_err(|_| "Cannot save answer draft")?;
+        file.persist_noclobber(&destination)
+            .map_err(|_| "Cannot preserve answer draft")?;
+        if read_record(&destination)? != self.value {
+            return Err("Saved answer record changed".into());
+        }
+        Ok(())
+    }
+}
+
+impl PreparedAnswer {
+    pub(crate) fn saved(mut self) -> Result<Value, String> {
+        self.result["saved_file"] = json!(self.draft.filename()?);
+        self.result["question"] = self.draft.value["question"].clone();
+        crate::answer_task::complete(&self.draft.task, self.result)
+    }
+}
+
+#[cfg(any(test, not(windows)))]
+pub fn finish(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    attempt: &str,
+    number: usize,
+    task: &str,
+) -> Result<Value, String> {
+    let result = poll(job, attempt, number, task)?;
+    if result["status"] != "complete" {
         return Ok(result);
     }
-    if result["status"] == "complete" {
-        let current = inputs(ws, job, attempt, number);
-        if current.as_ref().ok().map(|i| i.digest.as_str()) != result["digest"].as_str() {
-            result = json!({"status":"failed","error":"The saved question, job or qualifications changed; prepare the answer again"});
-        } else {
-            let input = current?;
+    let report = crate::attempt_record::source_page_report(ws, job, attempt);
+    match prepare_result(
+        ws,
+        job,
+        attempt,
+        number,
+        task,
+        report.as_ref().map_err(Clone::clone),
+    )? {
+        Completion::Immediate(result) => Ok(result),
+        Completion::Prepared(prepared) => {
             let root = crate::attempt_record::attempt_directory(ws, job, attempt)?;
-            if task.len() > 64
-                || task.is_empty()
-                || !task.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-            {
-                return Err("Invalid answer draft identity".into());
-            }
-            // Each task has an immutable sidecar. A lost response can retry;
-            // it cannot overwrite a different draft or authorize filling.
-            let filename = format!("question-draft-{task}.json");
-            let value = json!({"schema":1,"type":"saved_question_draft","question":input.question,"source_attempt":attempt,"control_number":number,"context_digest":input.digest,"answer":result["answer"],"filled":false,"submitted":false});
-            let destination = root.join(&filename);
-            if destination.exists() {
-                if read_record(&destination)? != value {
-                    return Err("Saved answer record changed".into());
-                }
-            } else {
-                use std::io::Write;
-                let mut file = tempfile::NamedTempFile::new_in(&root)
-                    .map_err(|_| "Cannot save answer draft")?;
-                serde_json::to_writer_pretty(&mut file, &value)
-                    .map_err(|_| "Cannot encode answer draft")?;
-                file.flush().map_err(|_| "Cannot save answer draft")?;
-                if file
-                    .as_file()
-                    .metadata()
-                    .map_err(|_| "Cannot inspect answer draft")?
-                    .len()
-                    > 256 * 1024
-                {
-                    return Err("Answer draft exceeds the record limit".into());
-                }
-                file.persist_noclobber(destination)
-                    .map_err(|_| "Cannot preserve answer draft")?;
-            }
-            result["saved_file"] = json!(filename);
-            result["question"] = json!(input.question);
+            prepared.draft.save(&root)?;
+            prepared.saved()
         }
     }
-    result["session_id"] = json!(session);
-    result["selector"] = json!(selector);
-    crate::answer_task::complete(task, result)
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     const ATTEMPT: &str = "source-question-fixture";
     fn post(ws: &mut Workspace, path: &str, body: &Value) -> Result<Value, String> {
@@ -264,7 +429,7 @@ mod tests {
         client.read_to_string(&mut response).unwrap();
         serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).map_err(|e| e.to_string())
     }
-    fn fixture() -> (tempfile::TempDir, Workspace, JobIdentityId, Value) {
+    pub(crate) fn fixture() -> (tempfile::TempDir, Workspace, JobIdentityId, Value) {
         fixture_with_shortlist(true)
     }
     fn fixture_with_shortlist(
