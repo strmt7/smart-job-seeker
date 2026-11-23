@@ -37,7 +37,10 @@ use crate::{
 
 const GIB: u64 = 1024 * 1024 * 1024;
 const RAM_RESERVE_BYTES: u64 = 6 * GIB;
-const JOB_LIMIT_BYTES: u64 = 20 * GIB;
+const MAX_JOB_LIMIT_BYTES: u64 = 20 * GIB;
+// The reviewed 64K Vulkan profile's measured peak was 16.88 GiB of Job commit.
+const REVIEWED_64K_CONTEXT_TOKENS: u32 = 65_536;
+const REVIEWED_64K_MIN_JOB_LIMIT_BYTES: u64 = 17 * GIB;
 const STANDARD_COMPLETION: CompletionLimits = CompletionLimits {
     tokens: 4096,
     timeout_ms: 300_000,
@@ -421,19 +424,37 @@ fn device_probe(
     })
 }
 
-fn check_memory(available: u64, total: u64) -> Result<(), String> {
-    // This exact profile peaked at 16.88 GiB Job commit. Keep the measured
-    // 20 GiB ceiling and leave the observed qualification reserve uncommitted.
-    if available > total || available < JOB_LIMIT_BYTES + RAM_RESERVE_BYTES {
-        return Err(format!("The qualified 64K profile needs 26 GiB of available system RAM. {:.1} GiB is available", available as f64 / GIB as f64));
+fn model_job_limit(available: u64, total: u64, reviewed_64k: bool) -> Result<u64, String> {
+    if total == 0 || available > total {
+        return Err("Available system RAM could not be verified".into());
     }
-    Ok(())
+    let minimum = if reviewed_64k {
+        REVIEWED_64K_MIN_JOB_LIMIT_BYTES
+    } else {
+        MAX_JOB_LIMIT_BYTES
+    };
+    let limit = available
+        .saturating_sub(RAM_RESERVE_BYTES)
+        .min(MAX_JOB_LIMIT_BYTES);
+    if limit < minimum {
+        return Err(format!(
+            "This model's startup budget requires {} GiB of free system RAM. {:.1} GiB is available",
+            (minimum + RAM_RESERVE_BYTES) / GIB,
+            available as f64 / GIB as f64
+        ));
+    }
+    Ok(limit)
 }
 
-fn owner_resources() -> Result<(), String> {
+fn preflight_memory(reviewed_64k: bool) -> Result<(), String> {
     let mut system = sysinfo::System::new().map_err(|_| "Cannot sample model startup memory")?;
     system.refresh_memory();
-    check_memory(system.available_memory(), system.total_memory())
+    model_job_limit(
+        system.available_memory(),
+        system.total_memory(),
+        reviewed_64k,
+    )
+    .map(|_| ())
 }
 
 pub(crate) enum RunFailure {
@@ -481,9 +502,7 @@ fn with_server<T>(
     let script = scratch.script;
     let shared = SocketAddr::from((Ipv4Addr::LOCALHOST, 11434));
     idle_shared_runtime_guarded(python, script, shared, check.as_ref())?;
-    owner_resources()?;
     let device = device_probe(&bundle.binary, profile, check.as_ref())?;
-    owner_resources()?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .map_err(|_| "Cannot reserve a native runtime port")?;
     let addr = listener
@@ -582,10 +601,12 @@ fn with_server<T>(
         .stderr(StdioMode::Null);
     check()?;
     drop(listener);
-    let mut owner = Arc::new(OwnedRuntime::spawn_with_reserve(
+    let reviewed_64k =
+        !model.custom() && model.choice.context_tokens == REVIEWED_64K_CONTEXT_TOKENS;
+    let mut owner = Arc::new(OwnedRuntime::spawn_with_admission(
         command,
-        JOB_LIMIT_BYTES,
         RAM_RESERVE_BYTES,
+        move |available, total| model_job_limit(available, total, reviewed_64k),
     )?);
     let pid = owner.identity().pid();
     let owned_since_ms = gpuviewer_core::model::now_ms();
@@ -791,7 +812,14 @@ fn run_requested<T>(
         task_check()
     });
     check()?;
-    owner_resources()?;
+    let reviewed_64k = DEFAULT_CONTEXT_TOKENS == REVIEWED_64K_CONTEXT_TOKENS
+        && match &request {
+            ModelRequest::Saved(selection) | ModelRequest::Check(selection) => {
+                !matches!(selection, Some(NativeSelection::Custom(_)))
+            }
+            ModelRequest::Candidate(_) => false,
+        };
+    preflight_memory(reviewed_64k)?;
     let bundle = verified_runtime().or_else(|_| {
         check()?;
         runtime_setup::ensure(Tool::LlamaCpp)?;
@@ -939,6 +967,22 @@ fn probe(client: &mut LlamaCppInference) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reviewed_profile_uses_the_current_budget_within_its_measured_floor_and_cap() {
+        let total = 64 * GIB;
+        assert!(model_job_limit(23 * GIB - 1, total, true).is_err());
+        assert_eq!(model_job_limit(23 * GIB, total, true).unwrap(), 17 * GIB);
+        assert_eq!(
+            model_job_limit(23 * GIB + GIB / 2, total, true).unwrap(),
+            17 * GIB + GIB / 2
+        );
+        assert_eq!(model_job_limit(30 * GIB, total, true).unwrap(), 20 * GIB);
+        assert!(model_job_limit(26 * GIB - 1, total, false).is_err());
+        assert_eq!(model_job_limit(26 * GIB, total, false).unwrap(), 20 * GIB);
+        assert!(model_job_limit(total + 1, total, true).is_err());
+        assert!(model_job_limit(0, 0, true).is_err());
+    }
 
     #[test]
     fn selects_the_vulkan_device_with_the_most_advertised_free_memory() {

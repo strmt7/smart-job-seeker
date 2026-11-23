@@ -158,9 +158,10 @@
         "docs/g1/PAIRED_JOB_FIT_SCORING_2026-11-23.md",
         "docs/g1/FIT_EVIDENCE_REVIEW_REPAIR_2026-11-23.md",
         "docs/g1/WINDOWS_INSTALL_REPAIR_RECOVERY_2026-11-23.md",
-        "docs/g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md"
+        "docs/g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md",
+        "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md"
       ],
-      "next_action": "Repeat standard-user install, first launch and interrupted repair with the complete package on a clean Windows image. Qualify cross-version upgrade and uninstall. Verify the new process GPU memory sample with the selected Qwen model. Resume the revised grouped fit comparison when the host has enough free RAM for the recorded Job envelope and reserve. Continue paired qualification on held-out document preparation, scoring and additional saved form layouts before retiring comparison code or assets. Continue the synchronous-handler audit and qualify ordinary-browser handoff on a dedicated runner.",
+      "next_action": "Repeat standard-user install, first launch and interrupted repair with the complete package on a clean Windows image. Qualify cross-version upgrade and uninstall. Resume the frozen grouped fit comparison when the host can support the measured Job envelope, 6 GiB host reserve and comparable Vulkan headroom. Record actual GPU allocation and test the adaptive cap with more GPU memory available. Continue paired qualification on held-out document preparation, scoring and additional saved form layouts before retiring comparison code or assets. Continue the synchronous-handler audit and qualify ordinary-browser handoff on a dedicated runner.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -829,7 +830,8 @@
       ],
       "evidence": [
         "docs/g1/WINDOWS_INSTALL_REPAIR_RECOVERY_2026-11-23.md",
-        "docs/g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md"
+        "docs/g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md",
+        "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md"
       ],
       "execution_batch": "F",
       "steps": [
@@ -838,7 +840,7 @@
         "Qualify SQLCipher/DPAPI migration, backup/restore, wrong-user/machine and deliberate export contracts.",
         "Measure model/context RAM/VRAM/cache footprint, low-memory admission, cancellation and owned exit; record unavailable clean-host gates honestly."
       ],
-      "next_action": "Qualify larger Q8 contexts through owned profile/cache/context/memory contracts and matched long-input workflows. Managed rehearsal now requests 65,536 tokens with Q8 caches. Repeat the standard-user install, repair and interrupted recovery checks with the complete bundle on a clean Windows image, then exercise cross-version upgrade and uninstall. Preserve host reserve, explicit custom choices and borrowed services.",
+      "next_action": "Qualify larger Q8 contexts through owned profile/cache/context/memory contracts and matched long-input workflows. The reviewed 65,536-token profile passed an installed Settings check under a smaller Job cap and GPU pressure. Measure actual allocation and repeat under representative GPU headroom. Repeat the standard-user install, repair and interrupted recovery checks with the complete bundle on a clean Windows image, then exercise cross-version upgrade and uninstall. Preserve host reserve, explicit custom choices and borrowed services.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {

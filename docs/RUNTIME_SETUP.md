@@ -50,9 +50,12 @@ check. The status query is read-only. [Settings qualification](g1/NATIVE_SETTING
 [Process GPU memory evidence](g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md)
 
 Native Qwen uses the verified private copy when present, with read-only access
-to reviewed source files available during migration. This profile needs 26 GiB
-of available system RAM at startup for the 20 GiB Job ceiling and 6 GiB
-reserve. [Windows runtime qualification](g1/LLAMA_CPP_WINDOWS_SETUP_2026-11-22.md)
+to reviewed source files available during migration. The reviewed 64K profile
+needs at least 23 GiB of free system RAM at startup. The runtime uses a fresh
+measurement to set a Windows Job commit limit between 17 and 20 GiB while
+keeping a 6 GiB host reserve. Custom model profiles use the existing 26 GiB
+startup requirement. Low GPU availability can increase system RAM use and
+extend the check. [Memory admission evidence](g1/NATIVE_RAM_ADMISSION_2026-11-23.md)
 
 ## Select a local GGUF pair
 

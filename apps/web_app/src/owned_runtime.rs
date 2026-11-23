@@ -131,18 +131,18 @@ fn drain(
 
 impl OwnedRuntime {
     pub(crate) fn spawn(command: Command, memory_limit: u64) -> Result<Self, String> {
-        Self::spawn_with_reserve(command, memory_limit, DEFAULT_RESERVE)
+        Self::spawn_with_admission(command, DEFAULT_RESERVE, move |_, _| Ok(memory_limit))
     }
 
-    pub(crate) fn spawn_with_reserve(
+    pub(crate) fn spawn_with_admission(
         command: Command,
-        memory_limit: u64,
         reserve: u64,
+        admit_job_limit: impl FnOnce(u64, u64) -> Result<u64, String> + Send + 'static,
     ) -> Result<Self, String> {
         Self::spawn_with_deadline(
             command,
-            memory_limit,
             reserve,
+            admit_job_limit,
             Duration::from_secs(10),
             || {},
         )
@@ -150,14 +150,14 @@ impl OwnedRuntime {
 
     fn spawn_with_deadline(
         command: Command,
-        memory_limit: u64,
         reserve: u64,
+        admit_job_limit: impl FnOnce(u64, u64) -> Result<u64, String> + Send + 'static,
         ready_timeout: Duration,
         before_handoff: impl FnOnce() + Send + 'static,
     ) -> Result<Self, String> {
         let expected = std::path::PathBuf::from(command.program());
-        if !expected.is_absolute() || !expected.is_file() || memory_limit == 0 {
-            return Err("Runtime executable or memory budget is invalid".into());
+        if !expected.is_absolute() || !expected.is_file() {
+            return Err("Runtime executable is invalid".into());
         }
         let (commands, receive) = mpsc::channel();
         let (ready, started) = mpsc::sync_channel(1);
@@ -168,7 +168,13 @@ impl OwnedRuntime {
                     let mut system =
                         sysinfo::System::new().map_err(|_| "Cannot monitor runtime memory")?;
                     system.refresh_memory();
-                    host_headroom(system.available_memory(), system.total_memory(), reserve)?;
+                    let available = system.available_memory();
+                    let total = system.total_memory();
+                    host_headroom(available, total, reserve)?;
+                    let memory_limit = admit_job_limit(available, total)?;
+                    if memory_limit == 0 {
+                        return Err("Runtime memory budget is invalid".into());
+                    }
                     let runtime = tokio::runtime::Builder::new_current_thread()
                         .enable_all()
                         .build()
@@ -183,9 +189,9 @@ impl OwnedRuntime {
                             .map_err(|_| "Runtime process creation timed out".to_owned())?
                             .map_err(|e| e.to_string())
                     })?;
-                    Ok((runtime, group, process, system))
+                    Ok((runtime, group, process, system, memory_limit))
                 };
-                let (runtime, group, process, mut system) = match setup() {
+                let (runtime, group, process, mut system, memory_limit) = match setup() {
                     Ok(owned) => owned,
                     Err(error) => {
                         let _ = ready.send(Err(error));
@@ -449,7 +455,15 @@ mod tests {
     #[test]
     fn explicit_stop_drains_descendants_and_is_idempotent() {
         let folder = folder();
-        let mut owner = OwnedRuntime::spawn(command(folder.path(), "root"), GIB).unwrap();
+        let mut owner = OwnedRuntime::spawn_with_admission(
+            command(folder.path(), "root"),
+            DEFAULT_RESERVE,
+            |available, total| {
+                assert!(available >= DEFAULT_RESERVE && available <= total);
+                Ok(GIB)
+            },
+        )
+        .unwrap();
         let members = wait_file(&folder.path().join("tree.json"));
         assert_eq!(members["root"]["pid"], owner.identity().pid());
         assert!(owner.running().unwrap());
@@ -464,14 +478,29 @@ mod tests {
     }
 
     #[test]
+    fn memory_admission_refusal_does_not_start_a_process() {
+        let folder = folder();
+        let result = OwnedRuntime::spawn_with_admission(
+            command(folder.path(), "root"),
+            DEFAULT_RESERVE,
+            |_, _| Err("Model startup memory unavailable".into()),
+        );
+        assert_eq!(
+            result.err().as_deref(),
+            Some("Model startup memory unavailable")
+        );
+        assert!(!folder.path().join("tree.json").exists());
+    }
+
+    #[test]
     fn abandoned_handoff_drains_the_started_tree() {
         let folder = folder();
         let observed = folder.path().join("tree.json");
         let wait = observed.clone();
         let result = OwnedRuntime::spawn_with_deadline(
             command(folder.path(), "root"),
-            GIB,
             DEFAULT_RESERVE,
+            |_, _| Ok(GIB),
             Duration::from_millis(1),
             move || {
                 wait_file(&wait);
