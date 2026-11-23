@@ -93,8 +93,10 @@ entry or replacement of another application's files. An existing destination
 is preserved; choose a new directory for a side-by-side installation. The optional
 Start Menu shortcut is also never overwritten.
 
-The package builder extracts LibreOffice using Windows Installer's administrative
-extraction mode. Microsoft C++ DLLs are extracted from standard cabinets in the
+The package builder and private repair read the pinned LibreOffice MSI as a
+database and extract its embedded cabinet into a private x64 distribution.
+They use the Windows data APIs without opening an installation session.
+Microsoft C++ DLLs are extracted from standard cabinets in the
 hash- and publisher-verified Microsoft redistributable, using Windows' cabinet
 utility and read-only MSI file tables. The redistributable installer is not run.
 Its DLLs sit beside Smart Jobseeker, LibreOffice and both model runtimes. The original
@@ -162,23 +164,23 @@ downloaded or loaded by this tool-setup action.
 
 Each setup worker is hidden and limited to 768 MiB of process-tree commit and
 20 minutes. Setup requires a reliable observation of at least three GiB of free
-host RAM and checks again before each component. This is a snapshot, not a
-reservation; unrelated workloads and Windows Installer service allocations are
-outside that worker limit. Disk admission requires two GiB for browser setup,
-four for the converter or twelve for Ollama. Downloads stream to disk, and
+host RAM and checks again before each component. This is a snapshot of free host
+RAM. The limit covers the setup worker and its children. Disk admission requires
+two GiB for browser setup, four for the converter or twelve for Ollama.
+Downloads stream to disk, and
 archives retain their pinned size/hash, path, count and expansion checks.
 Ollama's two compressed runtime archives total about 1.8 GB; weights are separate.
 
 There is one automatic runtime installer at a time. Page reload can recover the
-in-process task; terminal status can be polled repeatedly. Failed stages remain
-with diagnostics because a Windows Installer administrative-extraction service
-can outlive its client after timeout. No failed result activates the new runtime
-or deletes its predecessor. A later setup uses a separate directory. An app
-restart does not resume a partial download automatically. No machine-wide package
-installation, service registration, global PATH change or replacement of another
-application is requested. The previously described administrative MSI extraction
-and read-only cabinet extraction are reused, rather than running the normal
-LibreOffice or Microsoft runtime installers.
+in-process task. Terminal status can be polled repeatedly. Failed stages remain
+available for diagnostics, including cases where worker exit could not be
+verified. Setup publishes a complete runtime only after verifying its inventory
+and version. A later setup uses a separate directory and starts a fresh transfer
+after app restart. Provisioning uses private extraction for both LibreOffice and
+the Microsoft redistributable. It keeps the runtime local to Smart Jobseeker.
+New private LibreOffice repairs use a shorter executable path. Existing
+verified Office layouts remain readable.
+[Private extraction and recovery results](g1/OWNED_CONVERTER_SETUP_2026-11-23.md)
 
 ## Recovery qualification, 2026-11-09
 

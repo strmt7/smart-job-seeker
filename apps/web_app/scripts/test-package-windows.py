@@ -5,15 +5,42 @@ import io
 import os
 import sys
 from pathlib import Path
+from runpy import run_path
 import tempfile
 import types
 import zipfile
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 script = Path(__file__).with_name('package-windows.py')
 spec = importlib.util.spec_from_file_location('waypoint_packager', script)
 packager = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(packager)
+
+
+def office_rows(arm_condition, filename='msvcp140.dll'):
+    database = Mock()
+    database.rows.side_effect = [
+        [(1, 2, '#fixture.cab')],
+        [('TARGETDIR', '', 'SourceDir'), ('runtime', 'TARGETDIR', 'InstallDir:System64')],
+        [('x64', 'runtime', ''), ('arm64', 'runtime', arm_condition)],
+        [('x64.dll', 'x64', 'short.dll|msvcp140.dll', 20, 1, 16384),
+         ('arm64.dll', 'arm64', filename, 30, 2, 16384)],
+    ]
+    return database
+
+
+project_office = run_path(str(script.with_name('office_msi.py')))['projection']
+cabinet, files = project_office(office_rows('(ARM64CHECK.ABCD_1234 = "ARM64") AND (VC_REDIST=1)'),
+                                packager.check_windows_bundle_path)
+assert cabinet == 'fixture.cab'
+assert files == {'x64.dll': ('System64/msvcp140.dll', 20), 'arm64.dll': (None, 30)}
+for name in ['MSVCP140.DLL', '../outside.dll']:
+    try:
+        project_office(office_rows('', name), packager.check_windows_bundle_path)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError('An ambiguous or invalid native payload destination was accepted')
 
 # Check Windows extraction rules even when the host filesystem cannot create
 # reserved names or distinguish two files solely by case.
@@ -108,39 +135,36 @@ with tempfile.TemporaryDirectory(prefix='waypoint-package-fixture-', dir=target)
 
         stage = Path(temp) / 'successful-installer-stage'
         stage.mkdir()
-        calls = []
-        def fake_install(command, **kwargs):
-            calls.append((command, kwargs))
-            office = stage / 'office'
+        def fake_extract(pinned, office, check_path):
+            assert pinned.read_bytes() == b'fixture' and office == stage / 'office'
+            assert check_path is packager.check_windows_bundle_path
+            office.mkdir()
             (office / 'program').mkdir()
             (office / 'program' / 'soffice.com').write_bytes(b'fixture')
             (office / 'LICENSE.html').write_text('fixture', encoding='utf-8')
-            (office / 'waypoint-libreoffice.msi').write_bytes(b'transformed')
-            return types.SimpleNamespace(returncode=0)
 
         with patch.object(packager, 'copy_verified_office_msi', side_effect=copy_fixture), \
              patch.object(packager.shutil, 'disk_usage', return_value=types.SimpleNamespace(free=5 * 1024**3)), \
-             patch.object(packager.subprocess, 'run', side_effect=fake_install):
+             patch.object(packager, 'run_path', return_value={'extract': fake_extract}), \
+             patch.object(packager.subprocess, 'run') as launch:
             assert packager.provision_libreoffice(stage, msi) == stage / 'office'
-        command, kwargs = calls[0]
-        assert command[1:] == ['/a', str(stage / 'waypoint-libreoffice.msi'), '/qn', '/norestart', f'TARGETDIR={stage / "office"}']
-        assert kwargs['timeout'] == 300
-        assert not (stage / 'office' / 'waypoint-libreoffice.msi').exists()
+            launch.assert_not_called()
+        assert not (stage / 'waypoint-libreoffice.msi').exists()
         assert msi.read_bytes() == b'fixture'
 
-        stage = Path(temp) / 'timed-out-installer-stage'
+        stage = Path(temp) / 'incomplete-extraction-stage'
         stage.mkdir()
         with patch.object(packager, 'copy_verified_office_msi', side_effect=copy_fixture), \
              patch.object(packager.shutil, 'disk_usage', return_value=types.SimpleNamespace(free=5 * 1024**3)), \
-             patch.object(packager.subprocess, 'run', side_effect=packager.subprocess.TimeoutExpired('msiexec', 300)):
+             patch.object(packager, 'run_path', return_value={'extract': Mock(side_effect=ValueError('cabinet failed'))}):
             try:
                 packager.provision_libreoffice(stage, msi)
             except ValueError as error:
-                assert 'Windows Installer may still be active' in str(error)
+                assert 'cabinet failed' in str(error)
             else:
-                raise AssertionError('Timed-out extraction was accepted')
+                raise AssertionError('Incomplete extraction was accepted')
         assert (stage / 'waypoint-libreoffice.msi').read_bytes() == b'fixture'
-        assert (stage / 'office').is_dir()
+        assert not (stage / 'office').exists()
     configured = {'WAYPOINT_SOFFICE': str(root / 'program' / 'soffice.com'), **env}
     assert packager.discover_libreoffice(configured) == root
     path_env = {'PATH': os.pathsep.join([str(program_files / 'LibreOffice' / 'missing'), str(root / 'program')]), **env}

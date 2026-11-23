@@ -34,7 +34,8 @@ def main():
         'apps/web_app/src/runtime_setup.rs', 'apps/web_app/src/runtime_setup_qualification.rs',
         'apps/web_app/src/runtime_setup_smoke.py', 'apps/web_app/src/document_convert.rs',
         'apps/web_app/src/pdf_extract.rs', 'apps/web_app/scripts/runtime-setup.py',
-        'apps/web_app/scripts/package-windows.py', 'apps/web_app/windows-runtime-artifacts.json',
+        'apps/web_app/scripts/package-windows.py', 'apps/web_app/scripts/office_msi.py',
+        'apps/web_app/windows-runtime-artifacts.json',
         'docs/LLAMA_CPP_LICENSE.txt']]]
     def hashes():
         return {p.relative_to(REPO).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in sources}

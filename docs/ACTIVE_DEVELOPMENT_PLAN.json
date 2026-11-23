@@ -55,6 +55,9 @@
         "apps/web_app/src/owned_runtime.rs",
         "apps/web_app/src/runtime_start.rs",
         "apps/web_app/src/runtime_setup.rs",
+        "apps/web_app/scripts/package-windows.py",
+        "apps/web_app/scripts/runtime-setup.py",
+        "apps/web_app/scripts/office_msi.py",
         "apps/web_app/src/pdf_job.rs",
         "apps/web_app/src/pdf_runtime.rs",
         "apps/web_app/src/pdf_setup.rs",
@@ -112,6 +115,7 @@
         "docs/g1/GRACEFUL_WORKSPACE_EXIT_2026-11-23.md",
         "docs/g1/PROVISIONING_SHUTDOWN_2026-11-23.md",
         "docs/g1/WORKSPACE_WRITE_CONTENTION_2026-11-23.md",
+        "docs/g1/OWNED_CONVERTER_SETUP_2026-11-23.md",
         "docs/g1/APPLICATION_ARCHIVE_READS_2026-11-22.md",
         "docs/g1/EMAIL_DRAFT_PREPARATION_2026-11-22.md",
         "docs/g1/SAVED_REVIEW_READS_2026-11-22.md",
@@ -130,7 +134,7 @@
         "docs/g1/LLAMA_CPP_NAVIGATION_MAPPING_2026-11-22.md",
         "docs/g1/LLAMA_CPP_SAVED_REHEARSAL_2026-11-22.md"
       ],
-      "next_action": "Qualify deliberate portable PDF download stalls and the separate LibreOffice MSI service lifecycle independently. Verify owned exit and successful setup after reopening. Exercise other request-time database connections and sustained mixed workspace load, retaining evidence for busy responses and durable outcomes.",
+      "next_action": "Exercise web-search admission and the other request-time paths that open separate workspace connections during encrypted database contention. Verify whether live Stop and status remain responsive, preserve durable run and retry outcomes, and then exercise sustained mixed workspace load and transport saturation.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -149,7 +153,7 @@
         "2026-11-13: native cleanup errors preserve the already-recorded owner failure, retaining failure outcome/eight-second deadline. One earlier expanded run left Close unconfirmed; cause remains open. Later isolated repeat, final15-case matrix and4-context radio each close their browsers; scoped audit0matches. Not proof of sustained leak freedom or a fix for the earlier failure.",
         "2026-11-14: profile correction cancels the source-bound offline rehearsal while its owned model runtime is live; native model exit and pending=false are observed. This is not mid-native-call interruption-latency, idle-expiry or sustained-memory qualification."
       ],
-      "open_checkpoint": "Compiled headless checks verified held workspace opening, archive reads, native runtime startup and package and model provisioning shutdown. The workspace owner responded to seven mixed controls during immediate and exclusive encrypted database transactions. Contended mutations did not change saved data, explicit retries survived reopen, and the app exited during a separate held exclusive transaction. Other database connections, long queries, sustained load, deliberately stalled portable PDF downloads and LibreOffice MSI service behavior still need evidence. A nonempty runtime namespace with missing ownership evidence still requires review.",
+      "open_checkpoint": "Compiled headless checks verified held workspace opening, archive reads, native runtime startup, package and model provisioning, and held portable PDF and LibreOffice workers during closure. LibreOffice repair now extracts the pinned x64 payload inside its own worker. It verified the compact runtime after reopening and converted a fictional DOCX through the normal API. The workspace owner responded to mixed controls during immediate and exclusive encrypted database transactions and exited during a separate held writer. Other request-time database connections, long queries, sustained load and broader Windows profile compatibility still need evidence. A nonempty runtime namespace with missing ownership evidence still requires review.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {

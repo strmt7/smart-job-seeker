@@ -146,8 +146,9 @@ class RepairTests(unittest.TestCase):
                  patch.object(worker, 'probe', return_value='Fictional office 1'):
                 result = worker.install(package, 'office', root)
             self.assertEqual(result['tool'], 'office')
+            self.assertEqual(result['relative'], 'program/soffice.com')
             self.assertTrue((root / 'output/app/licenses/MSVC_RUNTIME_LICENSE.docx').is_file())
-            self.assertEqual((root / 'output/app/dependencies/libreoffice/program/vcruntime140.dll').read_bytes(), b'fictional dll')
+            self.assertEqual((root / 'output/app/program/vcruntime140.dll').read_bytes(), b'fictional dll')
 
 
 if __name__ == '__main__':

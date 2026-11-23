@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+from runpy import run_path
 import shutil
 import subprocess
 import sys
@@ -62,7 +63,7 @@ def select_libreoffice(no_libreoffice, configured_root, environment):
     return Path(configured_root) if configured_root else None
 
 def copy_verified_office_msi(source, destination, expected_hash=OFFICE_MSI_SHA256):
-    """Stream a bounded installer and refuse it before execution if it differs."""
+    """Verify the official MSI bytes before any extraction."""
     digest = hashlib.sha256()
     size = 0
     with destination.open('xb') as out:
@@ -76,7 +77,7 @@ def copy_verified_office_msi(source, destination, expected_hash=OFFICE_MSI_SHA25
         raise ValueError('LibreOffice installer does not match the pinned SHA-256')
 
 def provision_libreoffice(stage, local_msi=None):
-    """Extract a verified official MSI to a private build directory, not the host."""
+    """Extract the official payload without starting an installation session."""
     if sys.platform != 'win32':
         raise ValueError('Automatic LibreOffice provisioning requires Windows')
     if shutil.disk_usage(stage).free < 4 * 1024 * 1024 * 1024:
@@ -87,29 +88,15 @@ def provision_libreoffice(stage, local_msi=None):
         with source:
             copy_verified_office_msi(source, msi)
     except BaseException:
-        # The installer has not started yet, so only our partial download can
-        # exist here. Avoid retaining hundreds of MiB after a failed transfer.
+        # Before extraction the only staged artifact is the transfer itself.
         msi.unlink(missing_ok=True)
         raise
     office = stage / 'office'
-    office.mkdir()
-    try:
-        result = subprocess.run(
-            [str(Path(os.environ['SystemRoot']) / 'System32' / 'msiexec.exe'), '/a', str(msi), '/qn', '/norestart', f'TARGETDIR={office}'],
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            creationflags=subprocess.CREATE_NO_WINDOW, timeout=300, check=False,
-        )
-    except subprocess.TimeoutExpired as error:
-        # The Windows Installer service may still be active. Do not remove the
-        # stage after a timeout; the caller reports its location for inspection.
-        raise ValueError('LibreOffice extraction timed out; Windows Installer may still be active') from error
-    if result.returncode != 0:
-        raise ValueError(f'LibreOffice extraction failed with exit code {result.returncode}')
+    extract = run_path(str(Path(__file__).with_name('office_msi.py')))['extract']
+    extract(msi, office, check_windows_bundle_path)
     if not (office / 'program' / 'soffice.com').is_file() or not (office / 'LICENSE.html').is_file():
         raise ValueError('Extracted LibreOffice distribution is incomplete')
-    # Administrative extraction also produces a transformed MSI. It is not
-    # needed by the converter, and this is a file in our private stage only.
-    (office / msi.name).unlink(missing_ok=True)
+    msi.unlink()
     return office
 
 def check_windows_bundle_path(relative, seen, component):

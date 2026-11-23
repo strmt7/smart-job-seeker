@@ -33,7 +33,7 @@ impl Tool {
     fn relative(self) -> &'static str {
         match self {
             Self::Browser => "app/dependencies/chromium/chrome-headless-shell.exe",
-            Self::Office => "app/dependencies/libreoffice/program/soffice.com",
+            Self::Office => "app/program/soffice.com",
             Self::Ollama => "app/dependencies/ollama/ollama.exe",
             Self::LlamaCpp => "app/dependencies/llama-cpp/llama-server.exe",
         }
@@ -62,33 +62,39 @@ static INSTALL: Mutex<()> = Mutex::new(());
 fn checked_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
+fn checked_version(tool: Tool, id: &str) -> bool {
+    checked_id(id)
+        || (tool == Tool::Office && id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()))
+}
 fn pointer(control: &Path, tool: Tool) -> PathBuf {
     control.join(format!("tool-{}.json", tool.name()))
 }
-fn complete_inventory(root: &Path, tool: Tool) -> bool {
+fn validated_binary(root: &Path, tool: Tool) -> Option<PathBuf> {
     let mut bytes = Vec::new();
     let Ok(mut file) =
         std::fs::File::open(root.join("inventory.json")).map(|file| file.take(8 * 1024 * 1024 + 1))
     else {
-        return false;
+        return None;
     };
     if file.read_to_end(&mut bytes).is_err() || bytes.len() > 8 * 1024 * 1024 {
-        return false;
+        return None;
     }
-    let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
-        return false;
-    };
-    let Some(files) = value["files"].as_object() else {
-        return false;
-    };
-    if value["tool"] != tool.name()
-        || files.is_empty()
-        || files.len() > 50000
-        || !files.contains_key(tool.relative().trim_start_matches("app/"))
-    {
-        return false;
+    let value = serde_json::from_slice::<Value>(&bytes).ok()?;
+    let files = value["files"].as_object()?;
+    if value["tool"] != tool.name() || files.is_empty() || files.len() > 50000 {
+        return None;
     }
-    files.iter().all(|(relative, digest)| {
+    let preferred = tool.relative().trim_start_matches("app/");
+    let legacy_office = "dependencies/libreoffice/program/soffice.com";
+    let entry = if files.contains_key(preferred) {
+        preferred
+    } else if tool == Tool::Office && files.contains_key(legacy_office) {
+        legacy_office
+    } else {
+        return None;
+    };
+    let app = root.join("app");
+    let complete = files.iter().all(|(relative, digest)| {
         !relative.is_empty()
             && !relative
                 .chars()
@@ -99,8 +105,9 @@ fn complete_inventory(root: &Path, tool: Tool) -> bool {
             && digest
                 .as_str()
                 .is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-            && root.join("app").join(relative).is_file()
-    })
+            && app.join(relative).is_file()
+    });
+    complete.then(|| app.join(entry))
 }
 fn managed_at(control: &Path, tool: Tool) -> Option<PathBuf> {
     let mut bytes = Vec::new();
@@ -114,12 +121,11 @@ fn managed_at(control: &Path, tool: Tool) -> Option<PathBuf> {
     }
     let value: Value = serde_json::from_slice(&bytes).ok()?;
     let id = value["id"].as_str()?;
-    if !checked_id(id) {
+    if !checked_version(tool, id) {
         return None;
     }
     let root = control.join("runtime-tools").join(id);
-    let binary = root.join(tool.relative());
-    (binary.is_file() && complete_inventory(&root, tool)).then_some(binary)
+    validated_binary(&root, tool)
 }
 pub(crate) fn managed(tool: Tool) -> Option<PathBuf> {
     managed_at(&crate::storage_settings::control_dir().ok()?, tool)
@@ -161,13 +167,8 @@ pub(crate) fn launch_browser(
 }
 #[cfg(any(windows, test))]
 fn activate(control: &Path, tool: Tool, id: &str) -> Result<(), String> {
-    if !checked_id(id)
-        || !control
-            .join("runtime-tools")
-            .join(id)
-            .join(tool.relative())
-            .is_file()
-        || !complete_inventory(&control.join("runtime-tools").join(id), tool)
+    if !checked_version(tool, id)
+        || validated_binary(&control.join("runtime-tools").join(id), tool).is_none()
     {
         return Err("Cannot activate an incomplete runtime".into());
     }
@@ -224,8 +225,8 @@ fn install(control: &Path, tool: Tool, python: &Path) -> Result<Value, String> {
     check_setup_memory()?;
     let root = control.join("runtime-tools");
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
-    // Retain failed stages: an MSI administrative extraction can outlive its
-    // client after a service timeout. Never delete a directory it may still use.
+    // Retain failed stages for diagnosis, including when worker exit could not
+    // be verified. Each repair uses a fresh directory and publishes separately.
     let stage = tempfile::Builder::new()
         .prefix(".setup-")
         .tempdir_in(&root)
@@ -240,6 +241,10 @@ fn install(control: &Path, tool: Tool, python: &Path) -> Result<Value, String> {
             (
                 "apps/web_app/scripts/runtime-setup.py",
                 include_bytes!("../scripts/runtime-setup.py").as_slice(),
+            ),
+            (
+                "apps/web_app/scripts/office_msi.py",
+                include_bytes!("../scripts/office_msi.py").as_slice(),
             ),
             (
                 "apps/web_app/scripts/provision-vcrt.ps1",
@@ -295,7 +300,10 @@ fn install(control: &Path, tool: Tool, python: &Path) -> Result<Value, String> {
                 .to_string());
         }
         crate::runtime_start::check_shutting_down()?;
-        let id = crate::random_id()?;
+        let mut id = crate::random_id()?;
+        if tool == Tool::Office {
+            id.truncate(16);
+        }
         std::fs::rename(stage.join("output"), root.join(&id))
             .map_err(|e| format!("Cannot publish runtime: {e}"))?;
         activate(control, tool, &id)?;
@@ -507,17 +515,31 @@ mod tests {
     fn failed_activation_preserves_previous_pointer_and_other_components() {
         let dir = tempfile::tempdir().unwrap();
         let control = dir.path();
-        let id = "b".repeat(32);
-        let root = control.join("runtime-tools").join(&id);
-        let binary = root.join(Tool::Office.relative());
-        std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
-        std::fs::write(&binary, b"fictional").unwrap();
-        std::fs::write(root.join("inventory.json"), json!({"tool":"office","files":{"dependencies/libreoffice/program/soffice.com":"a".repeat(64)}}).to_string()).unwrap();
-        activate(control, Tool::Office, &id).unwrap();
-        assert!(activate(control, Tool::Office, &"c".repeat(32)).is_err());
-        assert_eq!(managed_at(control, Tool::Office), Some(binary));
-        std::fs::remove_file(root.join(Tool::Office.relative())).unwrap();
-        assert!(managed_at(control, Tool::Office).is_none());
+        for (id, relative) in [
+            (
+                "b".repeat(32),
+                "dependencies/libreoffice/program/soffice.com",
+            ),
+            ("d".repeat(16), "program/soffice.com"),
+        ] {
+            let root = control.join("runtime-tools").join(&id);
+            let binary = root.join("app").join(relative);
+            std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
+            std::fs::write(&binary, b"fictional").unwrap();
+            std::fs::write(
+                root.join("inventory.json"),
+                json!({"tool":"office","files":{(relative):"a".repeat(64)}}).to_string(),
+            )
+            .unwrap();
+            activate(control, Tool::Office, &id).unwrap();
+            assert!(activate(control, Tool::Office, &"c".repeat(32)).is_err());
+            assert_eq!(
+                managed_at(control, Tool::Office).as_deref(),
+                Some(binary.as_path())
+            );
+            std::fs::remove_file(binary).unwrap();
+            assert!(managed_at(control, Tool::Office).is_none());
+        }
         assert!(managed_at(control, Tool::Browser).is_none());
     }
     #[test]

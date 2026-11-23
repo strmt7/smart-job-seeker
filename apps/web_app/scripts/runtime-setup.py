@@ -16,9 +16,10 @@ import sys
 
 class DirectoryArchive:
     """Stream the packager's validated archive members directly into a fresh tree."""
-    def __init__(self, root, check_path):
+    def __init__(self, root, check_path, relative_prefix=''):
         self.root = root
         self.check_path = check_path
+        self.relative_prefix = relative_prefix
         self.NameToInfo = {}
         self.seen = set()
 
@@ -28,10 +29,11 @@ class DirectoryArchive:
     def destination(self, name):
         if not name.startswith('app/'):
             raise ValueError('Runtime output must stay inside its app directory')
-        self.check_path(name, self.seen, 'runtime')
+        path = 'app/' + name.removeprefix('app/').removeprefix(self.relative_prefix)
+        self.check_path(path, self.seen, 'runtime')
         if len(self.seen) > 50000:
             raise ValueError('Runtime inventory exceeds its entry limit')
-        destination = self.root / name
+        destination = self.root / path
         destination.parent.mkdir(parents=True, exist_ok=True)
         self.NameToInfo[name] = True
         return destination
@@ -90,7 +92,9 @@ def probe(binary, tool, stage):
                                stderr=subprocess.STDOUT, timeout=30,
                                env=environment,
                                creationflags=subprocess.CREATE_NO_WINDOW, check=False)
-    if completed.returncode or not completed.stdout or len(completed.stdout) > 16000:
+    if completed.returncode:
+        raise ValueError(f'The private {tool} runtime version check exited with 0x{completed.returncode & 0xffffffff:08x}')
+    if not completed.stdout or len(completed.stdout) > 16000:
         raise ValueError('The private runtime did not pass its version check')
     return completed.stdout.decode('utf-8', errors='replace').strip()[:1000]
 
@@ -104,7 +108,10 @@ def install(package, tool, stage):
         raise ValueError(f'At least {required // 1024**3} GiB free disk space is required')
     output = stage / 'output'
     output.mkdir()  # Never reuse or overwrite an existing installation.
-    sink = DirectoryArchive(output, package.check_windows_bundle_path)
+    # LibreOffice resolves other resources relative to its executable. Keep
+    # the private repair path short for both its probe and normal operation.
+    relative_prefix = 'dependencies/libreoffice/' if tool == 'office' else ''
+    sink = DirectoryArchive(output, package.check_windows_bundle_path, relative_prefix)
     work = stage / 'work'
     work.mkdir()
     if tool == 'browser':
@@ -115,7 +122,7 @@ def install(package, tool, stage):
         if tool == 'office':
             office = package.provision_libreoffice(work)
             hashes = package.add_libreoffice(sink, office, replace_vcrt=True)
-            relative = 'dependencies/libreoffice/program/soffice.com'
+            relative = 'program/soffice.com'
         elif tool == 'ollama':
             hashes = package.add_ollama_runtime(sink)
             relative = 'dependencies/ollama/ollama.exe'
@@ -126,6 +133,8 @@ def install(package, tool, stage):
         hashes.update(package.add_vcrt(sink, runtime, with_office=tool == 'office',
                                       with_ollama=tool == 'ollama', with_llama_cpp=tool == 'llama-cpp'))
         hashes['licenses/MSVC_RUNTIME_LICENSE.docx'] = package.RUNTIME_CATALOG['msvc']['license']['sha256']
+    if relative_prefix:
+        hashes = {name.removeprefix(relative_prefix): digest for name, digest in hashes.items()}
     verify_inventory(output, hashes)
     version = probe(output / 'app' / relative, tool, stage)
     if tool == 'llama-cpp':
