@@ -6,6 +6,8 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     sync::Mutex,
+    thread::{self, JoinHandle},
+    time::Instant,
 };
 
 #[cfg(all(test, windows))]
@@ -50,7 +52,7 @@ impl Tool {
 struct Task {
     id: String,
     phase: String,
-    result: Option<Result<Value, String>>,
+    worker: JoinHandle<Result<Value, String>>,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
@@ -194,6 +196,7 @@ fn setup_memory_gate(available: u64, total: u64) -> Result<(), String> {
 }
 #[cfg(windows)]
 fn private_python(control: &Path) -> Result<PathBuf, String> {
+    crate::runtime_start::check_shutting_down()?;
     check_setup_memory()?;
     let verify = |python: &Path| {
         let mut cmd = std::process::Command::new(python);
@@ -202,7 +205,7 @@ fn private_python(control: &Path) -> Result<PathBuf, String> {
             "-c",
             "import json,tomllib,ssl,zipfile,pypdf,pypdfium2,PIL.Image",
         ]);
-        let output = crate::pdf_job::run(&cmd, None, 256 * 1024 * 1024, 30, 0)?;
+        let output = crate::pdf_job::run_setup(&cmd, 256 * 1024 * 1024, 30, 0)?;
         output
             .success
             .then_some(())
@@ -217,6 +220,7 @@ fn private_python(control: &Path) -> Result<PathBuf, String> {
 
 #[cfg(windows)]
 fn install(control: &Path, tool: Tool, python: &Path) -> Result<Value, String> {
+    crate::runtime_start::check_shutting_down()?;
     check_setup_memory()?;
     let root = control.join("runtime-tools");
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
@@ -273,7 +277,7 @@ fn install(control: &Path, tool: Tool, python: &Path) -> Result<Value, String> {
         cmd.args(["-I"])
             .arg(stage.join("apps/web_app/scripts/runtime-setup.py"))
             .arg(tool.name());
-        let result = crate::pdf_job::run(&cmd, None, 768 * 1024 * 1024, 1200, 0)?;
+        let result = crate::pdf_job::run_setup(&cmd, 768 * 1024 * 1024, 1200, 0)?;
         let mut bytes = Vec::new();
         std::fs::File::open(stage.join("result.json"))
             .map_err(|e| format!("Runtime setup produced no report: {e}"))?
@@ -290,6 +294,7 @@ fn install(control: &Path, tool: Tool, python: &Path) -> Result<Value, String> {
                 .unwrap_or("Runtime setup failed")
                 .to_string());
         }
+        crate::runtime_start::check_shutting_down()?;
         let id = crate::random_id()?;
         std::fs::rename(stage.join("output"), root.join(&id))
             .map_err(|e| format!("Cannot publish runtime: {e}"))?;
@@ -378,6 +383,7 @@ pub fn active() -> Result<Option<String>, String> {
         .map(|task| task.id.clone()))
 }
 pub fn start(id: String, choice: &str) -> Result<(), String> {
+    crate::runtime_start::check_shutting_down()?;
     if !checked_id(&id) {
         return Err("Invalid tool setup identity".into());
     }
@@ -391,23 +397,26 @@ pub fn start(id: String, choice: &str) -> Result<(), String> {
     if task.is_some() {
         return Err("Tool setup is running or awaiting its result".into());
     }
+    let worker_id = id.clone();
+    let worker = thread::Builder::new()
+        .name("smart-jobseeker-tool-setup".into())
+        .spawn(move || setup(&worker_id, tools, missing_only))
+        .map_err(|e| format!("Could not start tool setup: {e}"))?;
     *task = Some(Task {
-        id: id.clone(),
+        id,
         phase: "Checking private runtimes".into(),
-        result: None,
-    });
-    drop(task);
-    std::thread::spawn(move || {
-        let result = std::panic::catch_unwind(|| setup(&id, tools, missing_only))
-            .unwrap_or_else(|_| Err("Tool setup stopped unexpectedly".into()));
-        if let Ok(mut task) = TASK.lock() {
-            if let Some(task) = task.as_mut().filter(|task| task.id == id) {
-                task.result = Some(result);
-            }
-        }
+        worker,
     });
     Ok(())
 }
+
+pub(crate) fn shutdown(deadline: Instant) -> Result<(), String> {
+    let task = TASK.lock().map_err(|_| "Tool setup unavailable")?.take();
+    task.map_or(Ok(()), |task| {
+        crate::runtime_start::join_worker(task.worker, deadline, "Tool setup")
+    })
+}
+
 #[cfg(windows)]
 fn setup(id: &str, tools: Vec<Tool>, missing_only: bool) -> Result<Value, String> {
     let _guard = INSTALL
@@ -419,6 +428,7 @@ fn setup(id: &str, tools: Vec<Tool>, missing_only: bool) -> Result<Value, String
     let python = private_python(&control)?;
     results.push(json!({"tool":"pdf","path":python.display().to_string()}));
     for tool in tools {
+        crate::runtime_start::check_shutting_down()?;
         if missing_only && available(tool) {
             results.push(json!({"tool":tool.name(),"already_available":true}));
             continue;
@@ -442,22 +452,27 @@ fn setup(_id: &str, _tools: Vec<Tool>, _missing_only: bool) -> Result<Value, Str
 pub fn poll(id: &str) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Tool setup unavailable")?;
     let mut completed = COMPLETED.lock().map_err(|_| "Tool setup unavailable")?;
-    let Some(task) = tasks.as_mut().filter(|task| task.id == id) else {
+    let Some(task) = tasks.as_ref().filter(|task| task.id == id) else {
         return completed
             .as_ref()
             .filter(|(key, _)| key == id)
             .map(|(_, value)| value.clone())
             .ok_or_else(|| "Tool setup not found".into());
     };
-    let Some(result) = task.result.take() else {
+    if !task.worker.is_finished() {
         return Ok(json!({"status":"running","phase":task.phase}));
-    };
+    }
+    let result = tasks
+        .take()
+        .ok_or("Tool setup not found")?
+        .worker
+        .join()
+        .unwrap_or_else(|_| Err("Tool setup stopped unexpectedly".into()));
     let value = match result {
         Ok(result) => json!({"status":"complete","result":result}),
         Err(error) => json!({"status":"failed","error":error}),
     };
     *completed = Some((id.to_string(), value.clone()));
-    *tasks = None;
     Ok(value)
 }
 
@@ -517,10 +532,18 @@ mod tests {
         *TASK.lock().unwrap() = Some(Task {
             id: id.clone(),
             phase: "Check".into(),
-            result: Some(Ok(json!({"components":[]}))),
+            worker: thread::spawn(|| Ok(json!({"components":[]}))),
         });
         assert!(poll(&"f".repeat(32)).is_err());
-        let value = poll(&id).unwrap();
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        let value = loop {
+            let value = poll(&id).unwrap();
+            if value["status"] != "running" {
+                break value;
+            }
+            assert!(Instant::now() < deadline);
+            thread::sleep(std::time::Duration::from_millis(5));
+        };
         assert_eq!(value["status"], "complete");
         assert_eq!(poll(&id).unwrap(), value);
         assert!(active().unwrap().is_none());

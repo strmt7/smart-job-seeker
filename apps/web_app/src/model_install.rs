@@ -1,14 +1,18 @@
-//! Bounded installation of reviewed local Ollama models.
+//! Bounded installation of the native default and retained comparison models.
 use serde_json::{json, Value};
 use std::{
-    io::{BufRead, BufReader, Read},
+    future::Future,
     net::SocketAddr,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
     },
-    time::Duration,
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
+use waypoint_inference::ollama::http_request_with_guard;
+
+use crate::runtime_start::check_shutting_down;
 
 #[derive(Clone, Copy)]
 struct Spec {
@@ -53,7 +57,7 @@ struct Task {
     completed: Option<u64>,
     total: Option<u64>,
     stop: Option<Arc<AtomicBool>>,
-    result: Option<Result<Value, String>>,
+    worker: JoinHandle<Result<Value, String>>,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
@@ -63,7 +67,7 @@ fn spec(name: &str) -> Option<Spec> {
 }
 fn inventory(addr: SocketAddr, spec: Spec) -> Result<Option<bool>, String> {
     let (status, bytes) =
-        waypoint_inference::ollama::http_request(addr, "GET", "/api/tags", None, 3000)?;
+        http_request_with_guard(addr, "GET", "/api/tags", None, 3000, &check_shutting_down)?;
     if status != 200 {
         return Err(format!("Local runtime inventory returned HTTP {status}"));
     }
@@ -117,12 +121,13 @@ fn run(addr: SocketAddr, selected: Spec, id: &str) -> Result<Value, String> {
             "renderer":"qwen3.8","parser":"qwen3.5","stream":false,
             "parameters":{"stop":[],"num_ctx":8192,"temperature":1.0,"top_p":0.95,"top_k":20,"min_p":0.0,"presence_penalty":0.0,"repeat_penalty":1.0}}))
             .map_err(|_| "Cannot prepare the native Qwen profile")?;
-        let (code, value) = waypoint_inference::ollama::http_request(
+        let (code, value) = http_request_with_guard(
             addr,
             "POST",
             "/api/create",
             Some(&body),
             60_000,
+            &check_shutting_down,
         )?;
         let value: Value = serde_json::from_slice(&value)
             .map_err(|_| "Invalid Qwen profile installation response")?;
@@ -131,12 +136,13 @@ fn run(addr: SocketAddr, selected: Spec, id: &str) -> Result<Value, String> {
         }
         let request = serde_json::to_vec(&json!({"model":selected.name}))
             .map_err(|_| "Cannot inspect installed Qwen profile")?;
-        let (code, details) = waypoint_inference::ollama::http_request(
+        let (code, details) = http_request_with_guard(
             addr,
             "POST",
             "/api/show",
             Some(&request),
             3000,
+            &check_shutting_down,
         )?;
         let details: Value =
             serde_json::from_slice(&details).map_err(|_| "Invalid installed Qwen capabilities")?;
@@ -147,17 +153,45 @@ fn run(addr: SocketAddr, selected: Spec, id: &str) -> Result<Value, String> {
             .validate_details(&details)?;
         return Ok(json!({"model":selected.name,"already_installed":false,"verified":true}));
     }
-    let client = reqwest::blocking::Client::builder()
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| "Could not start the download connection")?;
+    runtime.block_on(while_open(pull(addr, selected, id), check_shutting_down))?;
+    match inventory(addr, selected)? {
+        Some(true) => Ok(json!({"model":selected.name,"already_installed":false,"verified":true})),
+        Some(false) => Err("Downloaded model digest differs from the reviewed version; it was left in the local runtime for inspection".into()),
+        None => Err("The downloaded model was not found in the local inventory".into()),
+    }
+}
+
+async fn while_open<T>(
+    work: impl Future<Output = Result<T, String>>,
+    check: impl Fn() -> Result<(), String>,
+) -> Result<T, String> {
+    tokio::pin!(work);
+    loop {
+        check()?;
+        tokio::select! {
+            result = &mut work => return result,
+            _ = tokio::time::sleep(Duration::from_millis(100)) => (),
+        }
+    }
+}
+
+async fn pull(addr: SocketAddr, selected: Spec, id: &str) -> Result<(), String> {
+    let client = reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(3))
         .timeout(Duration::from_secs(3600))
         .build()
         .map_err(|_| "Could not configure local runtime connection")?;
-    let response = client
+    let mut response = client
         .post(format!("http://{addr}/api/pull"))
         .json(&json!({"model":selected.name,"stream":true,"insecure":false}))
         .send()
+        .await
         .map_err(|_| "Model download did not complete; check installed models before retrying")?;
     if !response.status().is_success() {
         return Err(format!(
@@ -165,56 +199,51 @@ fn run(addr: SocketAddr, selected: Spec, id: &str) -> Result<Value, String> {
             response.status().as_u16()
         ));
     }
-    let mut reader = BufReader::new(response);
+    let mut line = Vec::new();
     let mut success = false;
-    loop {
-        let mut line = Vec::new();
-        let count = reader
-            .by_ref()
-            .take(16_385)
-            .read_until(b'\n', &mut line)
-            .map_err(|_| {
-                "Model download stream was interrupted; check installed models before retrying"
-            })?;
-        if count == 0 {
-            break;
+    while let Some(chunk) = response.chunk().await.map_err(|_| {
+        "Model download stream was interrupted; check installed models before retrying"
+    })? {
+        for piece in chunk.split_inclusive(|byte| *byte == b'\n') {
+            if line.len() + piece.len() > 16_384 {
+                return Err("Model download returned an oversized progress message".into());
+            }
+            line.extend_from_slice(piece);
+            if piece.ends_with(b"\n") {
+                success |= read_progress(&line, id)?;
+                line.clear();
+            }
         }
-        if line.len() > 16_384 {
-            return Err("Model download returned an oversized progress message".into());
-        }
-        if line.iter().all(u8::is_ascii_whitespace) {
-            continue;
-        }
-        let progress: Value = serde_json::from_slice(&line)
-            .map_err(|_| "Model download returned invalid progress")?;
-        if progress.get("error").is_some() {
-            return Err("The local runtime reported a model download error; check installed models before retrying".into());
-        }
-        let phase = progress["status"]
-            .as_str()
-            .filter(|s| s.len() <= 200 && !s.chars().any(char::is_control))
-            .unwrap_or("Downloading");
-        if phase == "success" {
-            success = true;
-        }
-        self::progress(
-            id,
-            phase,
-            progress["completed"].as_u64(),
-            progress["total"].as_u64(),
-        );
     }
-    if !success {
+    if !read_progress(&line, id)? && !success {
         return Err(
             "The download ended without a success result; check installed models before retrying"
                 .into(),
         );
     }
-    match inventory(addr, selected)? {
-        Some(true) => Ok(json!({"model":selected.name,"already_installed":false,"verified":true})),
-        Some(false) => Err("Downloaded model digest differs from the reviewed version; it was left in the local runtime for inspection".into()),
-        None => Err("The downloaded model was not found in the local inventory".into()),
+    Ok(())
+}
+
+fn read_progress(line: &[u8], id: &str) -> Result<bool, String> {
+    if line.iter().all(u8::is_ascii_whitespace) {
+        return Ok(false);
     }
+    let value: Value =
+        serde_json::from_slice(line).map_err(|_| "Model download returned invalid progress")?;
+    if value.get("error").is_some() {
+        return Err("The local runtime reported a model download error; check installed models before retrying".into());
+    }
+    let phase = value["status"]
+        .as_str()
+        .filter(|s| s.len() <= 200 && !s.chars().any(char::is_control))
+        .unwrap_or("Downloading");
+    progress(
+        id,
+        phase,
+        value["completed"].as_u64(),
+        value["total"].as_u64(),
+    );
+    Ok(phase == "success")
 }
 
 pub(crate) const NATIVE_IMPORT: &str = "native-qwen-import";
@@ -224,6 +253,7 @@ pub fn start(
     name: &str,
     preferred_store: Option<std::path::PathBuf>,
 ) -> Result<(), String> {
+    check_shutting_down()?;
     let native = matches!(name, "native-qwen" | NATIVE_IMPORT);
     let selected = spec(name);
     if !native && selected.is_none() {
@@ -244,52 +274,54 @@ pub fn start(
     }
     let lease = crate::doc_suggest::lease()?;
     let stop = native.then(|| Arc::new(AtomicBool::new(false)));
-    *task = Some(Task {
-        id: id.clone(),
-        phase: "Preparing local runtime".into(),
-        completed: None,
-        total: None,
-        stop: stop.clone(),
-        result: None,
-    });
-    drop(task);
-    std::thread::spawn(move || {
-        let _lease = lease;
-        let result = std::panic::catch_unwind(|| {
+    let worker_id = id.clone();
+    let worker_stop = stop.clone();
+    let worker = thread::Builder::new()
+        .name("smart-jobseeker-model-install".into())
+        .spawn(move || {
+            let _lease = lease;
+            check_shutting_down()?;
             #[cfg(windows)]
-            if let Some(stop) = &stop {
-                return crate::native_model_install::run(&id, stop, source);
+            if let Some(stop) = &worker_stop {
+                return crate::native_model_install::run(&worker_id, stop, source);
             }
             #[cfg(not(windows))]
-            let _ = &stop;
+            let _ = worker_stop;
             let selected = selected.ok_or("Choose a supported local model")?;
             crate::runtime_start::ensure_started()?;
             run(
                 "127.0.0.1:11434".parse().expect("literal loopback"),
                 selected,
-                &id,
+                &worker_id,
             )
         })
-        .unwrap_or_else(|_| {
-            Err(
-                "Model installation stopped unexpectedly; check installed models before retrying"
-                    .into(),
-            )
-        });
-        if let Ok(mut tasks) = TASK.lock() {
-            if let Some(task) = tasks.as_mut().filter(|task| task.id == id) {
-                task.result = Some(result);
-            }
-        }
+        .map_err(|e| format!("Could not start model installation: {e}"))?;
+    *task = Some(Task {
+        id,
+        phase: "Preparing local runtime".into(),
+        completed: None,
+        total: None,
+        stop,
+        worker,
     });
     Ok(())
+}
+
+pub(crate) fn shutdown(deadline: Instant) -> Result<(), String> {
+    let task = TASK
+        .lock()
+        .map_err(|_| "Model installation unavailable")?
+        .take();
+    task.map_or(Ok(()), |task| {
+        crate::runtime_start::join_worker(task.worker, deadline, "Model installation")
+    })
 }
 
 pub(crate) fn cancel(id: &str) -> Result<(), String> {
     let mut tasks = TASK.lock().map_err(|_| "Model installation unavailable")?;
     let task = tasks
         .as_mut()
-        .filter(|task| task.id == id && task.result.is_none())
+        .filter(|task| task.id == id && !task.worker.is_finished())
         .ok_or("The active model installation was not found")?;
     let stop = task
         .stop
@@ -308,7 +340,7 @@ pub fn active() -> Result<Option<String>, String> {
 }
 pub fn poll(id: &str) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Model installation unavailable")?;
-    let Some(task) = tasks.as_mut().filter(|task| task.id == id) else {
+    let Some(task) = tasks.as_ref().filter(|task| task.id == id) else {
         return COMPLETED
             .lock()
             .map_err(|_| "Model installation unavailable")?
@@ -317,11 +349,22 @@ pub fn poll(id: &str) -> Result<Value, String> {
             .map(|(_, value)| value.clone())
             .ok_or_else(|| "Model installation not found".into());
     };
-    let Some(result) = task.result.take() else {
+    if !task.worker.is_finished() {
         return Ok(
             json!({"status":"running","phase":task.phase,"completed":task.completed,"total":task.total,"can_pause":task.stop.as_ref().is_some_and(|stop| !stop.load(Ordering::Acquire))}),
         );
-    };
+    }
+    let result = tasks
+        .take()
+        .ok_or("Model installation not found")?
+        .worker
+        .join()
+        .unwrap_or_else(|_| {
+            Err(
+                "Model installation stopped unexpectedly; check installed models before retrying"
+                    .into(),
+            )
+        });
     let result = match result {
         Ok(value) => json!({"status":"complete","result":value}),
         Err(error) => json!({"status":"failed","error":error}),
@@ -329,7 +372,6 @@ pub fn poll(id: &str) -> Result<Value, String> {
     *COMPLETED
         .lock()
         .map_err(|_| "Model installation unavailable")? = Some((id.into(), result.clone()));
-    *tasks = None;
     Ok(result)
 }
 
@@ -337,7 +379,39 @@ pub fn poll(id: &str) -> Result<Value, String> {
 mod tests {
     use super::*;
     use std::io::{Read, Write};
-    use std::net::TcpListener;
+    use std::net::{TcpListener, TcpStream};
+
+    fn read_request(stream: &mut TcpStream) -> String {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut bytes = Vec::new();
+        let mut buffer = [0; 1024];
+        loop {
+            let count = stream.read(&mut buffer).unwrap();
+            if count == 0 {
+                break;
+            }
+            bytes.extend_from_slice(&buffer[..count]);
+            if let Some(end) = bytes.windows(4).position(|part| part == b"\r\n\r\n") {
+                let header = String::from_utf8_lossy(&bytes[..end]);
+                let length = header
+                    .lines()
+                    .find_map(|line| {
+                        line.to_ascii_lowercase()
+                            .strip_prefix("content-length:")
+                            .and_then(|s| s.trim().parse::<usize>().ok())
+                    })
+                    .unwrap_or(0);
+                if bytes.len() >= end + 4 + length {
+                    break;
+                }
+            }
+            assert!(bytes.len() < 64 * 1024);
+        }
+        String::from_utf8(bytes).unwrap()
+    }
+
     fn serve(replies: Vec<(String, String)>) -> (SocketAddr, std::thread::JoinHandle<Vec<String>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -345,34 +419,7 @@ mod tests {
             let mut requests = Vec::new();
             for (expected_path, response) in replies {
                 let (mut stream, _) = listener.accept().unwrap();
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(5)))
-                    .unwrap();
-                let mut bytes = Vec::new();
-                let mut buffer = [0; 1024];
-                loop {
-                    let count = stream.read(&mut buffer).unwrap();
-                    if count == 0 {
-                        break;
-                    }
-                    bytes.extend_from_slice(&buffer[..count]);
-                    if let Some(end) = bytes.windows(4).position(|part| part == b"\r\n\r\n") {
-                        let header = String::from_utf8_lossy(&bytes[..end]);
-                        let length = header
-                            .lines()
-                            .find_map(|line| {
-                                line.to_ascii_lowercase()
-                                    .strip_prefix("content-length:")
-                                    .and_then(|s| s.trim().parse::<usize>().ok())
-                            })
-                            .unwrap_or(0);
-                        if bytes.len() >= end + 4 + length {
-                            break;
-                        }
-                    }
-                    assert!(bytes.len() < 64 * 1024);
-                }
-                let request = String::from_utf8(bytes).unwrap();
+                let request = read_request(&mut stream);
                 assert!(request.lines().next().unwrap().contains(&expected_path));
                 requests.push(request);
                 if expected_path == "/api/pull" {
@@ -390,6 +437,46 @@ mod tests {
             requests
         });
         (addr, handle)
+    }
+
+    #[test]
+    fn closing_drops_a_stalled_pull_connection_without_stopping_its_server() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (ready, received) = std::sync::mpsc::sync_channel(1);
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            assert!(read_request(&mut stream).starts_with("POST /api/pull "));
+            let line = "{\"status\":\"downloading\"}\n";
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{line}\r\n",
+                line.len()
+            )
+            .unwrap();
+            ready.send(()).unwrap();
+            assert_eq!(stream.read(&mut [0_u8; 1]).unwrap(), 0);
+            listener.local_addr().unwrap()
+        });
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let started = Instant::now();
+        let error = runtime
+            .block_on(while_open(pull(addr, SPECS[0], "fixture"), || {
+                if received.try_recv().is_ok() {
+                    Err("closing".into())
+                } else if started.elapsed() > Duration::from_secs(3) {
+                    Err("no pull response".into())
+                } else {
+                    Ok(())
+                }
+            }))
+            .unwrap_err();
+        drop(runtime);
+        assert_eq!(error, "closing");
+        assert_eq!(server.join().unwrap(), addr);
     }
     #[test]
     fn installation_does_not_replace_an_existing_model() {

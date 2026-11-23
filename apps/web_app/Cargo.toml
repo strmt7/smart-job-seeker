@@ -30,6 +30,7 @@ icu_calendar = { version = "=2.4.0", default-features = false }
 icu_datetime = { version = "=2.4.0", default-features = false, features = ["compiled_data"] }
 icu_locale_core = "=2.4.0"
 tempfile = "3"
+tokio = { version = "1", features = ["rt", "time", "process", "io-util", "macros"] }
 url = "2"
 waypoint_domain = { path = "../../crates/waypoint_domain" }
 waypoint_applications = { path = "../../crates/waypoint_applications" }
@@ -56,4 +57,3 @@ sysinfo = { version = "=0.40.1", default-features = false, features = ["system"]
 tray-icon = { version = "=0.26.1", default-features = false }
 winit = { version = "=0.30.13", default-features = false }
 processkit = { version = "=3.3.4", default-features = false, features = ["limits", "process-control"] }
-tokio = { version = "1", features = ["rt", "time", "process", "io-util", "macros"] }

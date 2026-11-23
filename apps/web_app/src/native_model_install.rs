@@ -96,6 +96,9 @@ fn cancelled(stop: &AtomicBool) -> bool {
 }
 
 pub(crate) fn run(id: &str, stop: &AtomicBool, source: Option<PathBuf>) -> Result<Value, String> {
+    if cancelled(stop) {
+        return Err(PAUSED.into());
+    }
     crate::runtime_setup::check_setup_memory()?;
     let catalogue = catalogue()?;
     let root = root()?;
@@ -150,6 +153,9 @@ pub(crate) fn run(id: &str, stop: &AtomicBool, source: Option<PathBuf>) -> Resul
         .build()
         .map_err(|error| error.to_string())?;
     let result = runtime.block_on(async {
+        if cancelled(stop) {
+            return Err(PAUSED.into());
+        }
         let group = ProcessGroup::with_options(
             ProcessGroupOptions::default().max_memory(512 * 1024 * 1024),
         )

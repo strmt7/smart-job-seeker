@@ -9387,13 +9387,30 @@ fn main() {
         if command == job_capture::email_prepare_worker::WORKER_FLAG {
             std::process::exit(job_capture::email_prepare_worker::worker_main());
         }
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        if command == pdf_runtime::WORKER_FLAG {
+            std::process::exit(pdf_runtime::worker_main());
+        }
     }
     let headless = command
         .as_deref()
         .is_some_and(|command| command == "--headless");
     let result = run(headless);
-    if let Err(error) = runtime_start::shutdown() {
-        eprintln!("Owned local runtime shutdown failed: {error}");
+    runtime_start::request_shutdown();
+    // Signal every worker before waiting. They share the allowance for native
+    // process exit, Job drain and final ownership checks.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let mut shutdown_failed = false;
+    for shutdown in [
+        model_install::shutdown,
+        runtime_setup::shutdown,
+        pdf_setup::shutdown,
+        runtime_start::shutdown,
+    ] {
+        if let Err(error) = shutdown(deadline) {
+            eprintln!("Provisioning shutdown needs review. {error}");
+            shutdown_failed = true;
+        }
     }
     if let Err(error) = result {
         let message = startup_error_message(&error.to_string());
@@ -9405,6 +9422,9 @@ fn main() {
             headless || std::env::var_os("WAYPOINT_NO_TRAY").is_some(),
             show_startup_error,
         );
+        std::process::exit(1);
+    }
+    if shutdown_failed {
         std::process::exit(1);
     }
 }

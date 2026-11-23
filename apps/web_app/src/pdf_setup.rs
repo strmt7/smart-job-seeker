@@ -5,16 +5,15 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
     sync::Mutex,
+    thread::{self, JoinHandle},
+    time::Instant,
 };
 #[cfg(not(windows))]
-use std::{
-    process::Stdio,
-    time::{Duration, Instant},
-};
+use std::{process::Stdio, time::Duration};
 
 struct Task {
     id: String,
-    outcome: Option<Result<String, String>>,
+    worker: JoinHandle<Result<String, String>>,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 // Retain the latest completed result so a lost HTTP response can be retried.
@@ -74,7 +73,7 @@ pub(crate) fn activate(control: &Path, id: &str, kind: &str) -> Result<(), Strin
 fn run(command: &mut Command, seconds: u64, label: &str) -> Result<(), String> {
     #[cfg(windows)]
     {
-        let result = crate::pdf_job::run(command, None, 768 * 1024 * 1024, seconds, 0)?;
+        let result = crate::pdf_job::run_setup(command, 768 * 1024 * 1024, seconds, 0)?;
         if result.success {
             Ok(())
         } else {
@@ -95,6 +94,13 @@ fn run(command: &mut Command, seconds: u64, label: &str) -> Result<(), String> {
             .map_err(|e| format!("Could not start {label}: {e}"))?;
         let deadline = Instant::now() + Duration::from_secs(seconds);
         loop {
+            if let Err(error) = crate::runtime_start::check_shutting_down() {
+                child
+                    .kill()
+                    .and_then(|_| child.wait())
+                    .map_err(|e| format!("{error}. Could not stop {label}: {e}"))?;
+                return Err(error);
+            }
             match child.try_wait() {
                 Ok(Some(status)) if status.success() => return Ok(()),
                 Ok(Some(status)) => {
@@ -116,6 +122,7 @@ fn run(command: &mut Command, seconds: u64, label: &str) -> Result<(), String> {
 }
 
 fn install(control: &Path, id: &str, python: &Path) -> Result<String, String> {
+    crate::runtime_start::check_shutting_down()?;
     let _lease = crate::pdf_extract::acquire()?;
     if id.len() != 32
         || !id.bytes().all(|b| b.is_ascii_hexdigit())
@@ -175,10 +182,12 @@ fn install(control: &Path, id: &str, python: &Path) -> Result<String, String> {
         30,
         "PDF dependency check",
     )?;
+    crate::runtime_start::check_shutting_down()?;
     activate(control, id, "venv")?;
     Ok(venv_python.display().to_string())
 }
 pub fn start(id: String, configured: String) -> Result<(), String> {
+    crate::runtime_start::check_shutting_down()?;
     if configured.len() > 32_000 || configured.chars().any(char::is_control) {
         return Err("Invalid Python executable path".into());
     }
@@ -193,50 +202,55 @@ pub fn start(id: String, configured: String) -> Result<(), String> {
     if task.is_some() {
         return Err("PDF setup is running or awaiting its result".into());
     }
-    *task = Some(Task {
-        id: id.clone(),
-        outcome: None,
-    });
-    drop(task);
-    std::thread::spawn(move || {
-        let outcome = std::panic::catch_unwind(|| {
+    let worker_id = id.clone();
+    let worker = thread::Builder::new()
+        .name("smart-jobseeker-pdf-setup".into())
+        .spawn(move || {
             if configured.trim().is_empty() {
                 let _lease = crate::pdf_extract::acquire()?;
-                crate::pdf_runtime::install(&control, &id, |python| {
+                crate::pdf_runtime::install(&control, &worker_id, |python| {
                     run(Command::new(python).args(["-I", "-c", "import pypdf,pypdfium2,PIL.Image; assert pypdf.__version__ == '7.0.0'; assert PIL.__version__ == '13.0.0'"]), 30, "PDF runtime verification")
                 })
             } else {
-                install(&control, &id, &PathBuf::from(configured.trim()))
+                install(&control, &worker_id, &PathBuf::from(configured.trim()))
             }
         })
-        .unwrap_or_else(|_| Err("PDF setup stopped unexpectedly".into()));
-        if let Ok(mut task) = TASK.lock() {
-            if let Some(t) = task.as_mut().filter(|t| t.id == id) {
-                t.outcome = Some(outcome);
-            }
-        }
-    });
+        .map_err(|e| format!("Could not start PDF setup: {e}"))?;
+    *task = Some(Task { id, worker });
     Ok(())
 }
+
+pub(crate) fn shutdown(deadline: Instant) -> Result<(), String> {
+    let task = TASK.lock().map_err(|_| "PDF setup unavailable")?.take();
+    task.map_or(Ok(()), |task| {
+        crate::runtime_start::join_worker(task.worker, deadline, "PDF setup")
+    })
+}
+
 pub fn poll(id: &str) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "PDF setup unavailable")?;
     let mut completed = COMPLETED.lock().map_err(|_| "PDF setup unavailable")?;
-    let Some(task) = tasks.as_mut().filter(|t| t.id == id) else {
+    let Some(task) = tasks.as_ref().filter(|t| t.id == id) else {
         return completed
             .as_ref()
             .filter(|(task_id, _)| task_id == id)
             .map(|(_, result)| result.clone())
             .ok_or_else(|| "PDF setup not found".into());
     };
-    let Some(outcome) = task.outcome.take() else {
+    if !task.worker.is_finished() {
         return Ok(json!({"status":"running"}));
-    };
+    }
+    let outcome = tasks
+        .take()
+        .ok_or("PDF setup not found")?
+        .worker
+        .join()
+        .unwrap_or_else(|_| Err("PDF setup stopped unexpectedly".into()));
     let result = match outcome {
         Ok(path) => json!({"status":"complete","path":path}),
         Err(error) => json!({"status":"failed","error":error}),
     };
     *completed = Some((id.to_owned(), result.clone()));
-    *tasks = None;
     Ok(result)
 }
 
@@ -274,10 +288,18 @@ mod tests {
     fn completed_setup_status_can_be_retried() {
         *TASK.lock().unwrap() = Some(Task {
             id: "fixture".into(),
-            outcome: Some(Err("fixture failure".into())),
+            worker: thread::spawn(|| Err("fixture failure".into())),
         });
         assert_eq!(pending().unwrap().as_deref(), Some("fixture"));
-        let first = poll("fixture").unwrap();
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        let first = loop {
+            let value = poll("fixture").unwrap();
+            if value["status"] != "running" {
+                break value;
+            }
+            assert!(Instant::now() < deadline);
+            thread::sleep(std::time::Duration::from_millis(5));
+        };
         assert_eq!(first["status"], "failed");
         assert_eq!(poll("fixture").unwrap(), first);
         assert!(poll("other").is_err());

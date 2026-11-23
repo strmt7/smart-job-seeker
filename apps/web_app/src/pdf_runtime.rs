@@ -4,6 +4,8 @@ use std::{collections::BTreeSet, io::Cursor, path::Path};
 use waypoint_domain::sha256_hex;
 
 const CATALOG: &str = include_str!("../windows-runtime-artifacts.json");
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(crate) const WORKER_FLAG: &str = "--pdf-runtime-download-worker";
 
 #[derive(Deserialize)]
 struct Catalog {
@@ -127,6 +129,86 @@ fn extract(
     Ok(())
 }
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+fn fetch(artifact: &Artifact) -> Result<Vec<u8>, String> {
+    if artifact.bytes > 32 * 1024 * 1024 {
+        return Err("PDF runtime download exceeds its memory budget".into());
+    }
+    // The cap includes headers and chunk framing. Extraction verifies the
+    // decoded body against the exact size and SHA-256 in the catalog.
+    let response = waypoint_net::get_capped(&artifact.url, 60_000, artifact.bytes + 1024 * 1024)
+        .map_err(|e| {
+            format!(
+                "Could not download {}: {e}. Retry setup when connectivity is restored.",
+                artifact.id
+            )
+        })?;
+    if response.status != 200 {
+        return Err(format!(
+            "{} download returned HTTP {}",
+            artifact.id, response.status
+        ));
+    }
+    Ok(response.body)
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(crate) fn worker_main() -> i32 {
+    use std::io::Write;
+    let result = (|| {
+        let id = std::env::args_os()
+            .nth(2)
+            .ok_or("Missing runtime artifact")?;
+        let catalog = catalog()?;
+        let artifact = catalog
+            .python
+            .iter()
+            .find(|artifact| id == artifact.id.as_str())
+            .ok_or("Unknown runtime artifact")?;
+        fetch(artifact)
+    })();
+    let mut output = std::io::stdout().lock();
+    match result {
+        Ok(bytes) if output.write_all(&bytes).is_ok() && output.flush().is_ok() => 0,
+        Ok(_) => 1,
+        Err(error) => {
+            let _ = writeln!(output, "{error}");
+            1
+        }
+    }
+}
+
+// The app's main dispatch runs each pinned download in a private process so
+// shutdown can interrupt native DNS or TLS waits without delaying the UI.
+#[cfg(all(windows, target_arch = "x86_64", not(test)))]
+fn download(artifact: &Artifact) -> Result<Vec<u8>, String> {
+    let exe = std::env::current_exe().map_err(|_| "Cannot locate the PDF runtime downloader")?;
+    let mut command = std::process::Command::new(exe);
+    command.args([WORKER_FLAG, &artifact.id]);
+    let output =
+        crate::pdf_job::run_setup(&command, 256 * 1024 * 1024, 70, artifact.bytes.max(4096))?;
+    if !output.success {
+        return Err(String::from_utf8(output.stdout)
+            .ok()
+            .filter(|message| !message.is_empty() && message.len() <= 4096)
+            .map_or_else(
+                || {
+                    format!(
+                        "The {} download worker failed ({:?})",
+                        artifact.id, output.code
+                    )
+                },
+                |message| message.trim().to_owned(),
+            ));
+    }
+    Ok(output.stdout)
+}
+
+// Opt-in component tests run inside the Cargo test harness, which does not
+// dispatch the app's worker flags. They verify the same fetch and archive logic.
+#[cfg(all(windows, target_arch = "x86_64", test))]
+use fetch as download;
+
 /// Stage, check and activate a complete runtime, preserving any earlier one on failure.
 pub fn install(
     control: &Path,
@@ -139,34 +221,7 @@ pub fn install(
         Err("Automatic PDF runtime installation supports Windows x64".into())
     }
     #[cfg(all(windows, target_arch = "x86_64"))]
-    install_with(
-        control,
-        id,
-        &catalog()?.python,
-        |artifact| {
-            if artifact.bytes > 32 * 1024 * 1024 {
-                return Err("PDF runtime download exceeds its memory budget".into());
-            }
-            // The net cap includes HTTP headers and chunk framing; the decoded
-            // body still has to equal the catalog size and digest exactly.
-            let response =
-                waypoint_net::get_capped(&artifact.url, 60_000, artifact.bytes + 1024 * 1024)
-                    .map_err(|e| {
-                        format!(
-                        "Could not download {}: {e}. Retry setup when connectivity is restored.",
-                        artifact.id
-                    )
-                    })?;
-            if response.status != 200 {
-                return Err(format!(
-                    "{} download returned HTTP {}",
-                    artifact.id, response.status
-                ));
-            }
-            Ok(response.body)
-        },
-        verify,
-    )
+    install_with(control, id, &catalog()?.python, download, verify)
 }
 
 fn install_with(
@@ -191,6 +246,7 @@ fn install_with(
         .map_err(|e| e.to_string())?;
     let mut seen = BTreeSet::new();
     for artifact in artifacts {
+        crate::runtime_start::check_shutting_down()?;
         let bytes = download(artifact)?;
         extract(stage.path(), artifact, &bytes, &mut seen)?;
     }
@@ -206,6 +262,7 @@ fn install_with(
         }
     }
     verify(&stage.path().join("python.exe"))?;
+    crate::runtime_start::check_shutting_down()?;
     // No running processes use the staging folder when it is moved.
     std::fs::rename(stage.path(), &target)
         .map_err(|e| format!("Cannot publish PDF runtime: {e}"))?;

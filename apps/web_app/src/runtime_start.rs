@@ -116,29 +116,35 @@ pub(crate) fn request_shutdown() {
     SHUTTING_DOWN.store(true, Ordering::Release);
 }
 
-pub(crate) fn shutdown() -> Result<(), String> {
-    request_shutdown();
+pub(crate) fn join_worker<T>(
+    worker: JoinHandle<Result<T, String>>,
+    deadline: Instant,
+    label: &str,
+) -> Result<(), String> {
+    while !worker.is_finished() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
+    }
+    if !worker.is_finished() {
+        return Err(format!("{label} worker exit was not confirmed"));
+    }
+    match worker.join() {
+        Ok(Ok(_)) => Ok(()),
+        Ok(Err(error)) => {
+            eprintln!("{label} ended during shutdown. {error}");
+            Ok(())
+        }
+        Err(_) => Err(format!("{label} worker stopped unexpectedly")),
+    }
+}
+
+pub(crate) fn shutdown(deadline: Instant) -> Result<(), String> {
     let task = TASK
         .lock()
         .map_err(|_| "Runtime startup unavailable")?
         .take();
-    let mut result = Ok(());
-    if let Some(task) = task {
-        // Allow native process exit, Job drain and the final ownership probes.
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while !task.worker.is_finished() && Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(20));
-        }
-        if task.worker.is_finished() {
-            match task.worker.join() {
-                Ok(Ok(_)) => {}
-                Ok(Err(error)) => eprintln!("Runtime check ended during shutdown: {error}"),
-                Err(_) => result = Err("Runtime startup worker stopped unexpectedly".into()),
-            }
-        } else {
-            result = Err("Runtime startup worker exit was not confirmed".into());
-        }
-    }
+    let result = task.map_or(Ok(()), |task| {
+        join_worker(task.worker, deadline, "Runtime startup")
+    });
     #[cfg(windows)]
     if let Some(mut owner) = OWNED
         .lock()

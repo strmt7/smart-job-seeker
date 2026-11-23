@@ -1,4 +1,4 @@
-//! Start PDF workers inside a bounded Windows job before they execute.
+//! Start document and setup workers inside a bounded Windows job.
 #[cfg(windows)]
 #[derive(Debug)]
 pub struct WorkerOutput {
@@ -15,6 +15,35 @@ pub fn run(
     seconds: u64,
     output_limit: usize,
 ) -> Result<WorkerOutput, String> {
+    run_with(command, input, memory, seconds, output_limit, None)
+}
+
+#[cfg(windows)]
+pub(crate) fn run_setup(
+    command: &std::process::Command,
+    memory: usize,
+    seconds: u64,
+    output_limit: usize,
+) -> Result<WorkerOutput, String> {
+    run_with(
+        command,
+        None,
+        memory,
+        seconds,
+        output_limit,
+        Some(crate::runtime_start::check_shutting_down),
+    )
+}
+
+#[cfg(windows)]
+fn run_with(
+    command: &std::process::Command,
+    input: Option<&[u8]>,
+    memory: usize,
+    seconds: u64,
+    output_limit: usize,
+    check: Option<fn() -> Result<(), String>>,
+) -> Result<WorkerOutput, String> {
     use processkit::{
         Command, OutputBufferPolicy, ProcessGroup, ProcessGroupOptions, Stdin, StdioMode,
     };
@@ -23,6 +52,9 @@ pub fn run(
         .build()
         .map_err(|e| format!("Cannot start document worker runtime: {e}"))?;
     runtime.block_on(async {
+        if let Some(check) = check {
+            check()?;
+        }
         let group =
             ProcessGroup::with_options(ProcessGroupOptions::default().max_memory(memory as u64))
                 .map_err(|e| format!("Cannot create document resource limit: {e}"))?;
@@ -54,10 +86,15 @@ pub fn run(
             .await
             .map_err(|e| format!("Could not start bounded document worker: {e}"))?;
         if output_limit == 0 {
-            let outcome = process
-                .wait()
-                .await
-                .map_err(|e| format!("Document worker failed: {e}"))?;
+            let outcome = match check {
+                Some(check) => {
+                    crate::owned_runtime::complete_guarded(&group, process.wait(), &check).await?
+                }
+                None => process
+                    .wait()
+                    .await
+                    .map_err(|e| format!("Document worker failed: {e}"))?,
+            };
             if outcome.timed_out() {
                 return Err("Document operation timed out".into());
             }
@@ -67,10 +104,16 @@ pub fn run(
                 stdout: Vec::new(),
             });
         }
-        let result = process
-            .output_bytes()
-            .await
-            .map_err(|e| format!("Document worker failed: {e}"))?;
+        let result = match check {
+            Some(check) => {
+                crate::owned_runtime::complete_guarded(&group, process.output_bytes(), &check)
+                    .await?
+            }
+            None => process
+                .output_bytes()
+                .await
+                .map_err(|e| format!("Document worker failed: {e}"))?,
+        };
         if result.timed_out() {
             return Err("Document operation timed out".into());
         }

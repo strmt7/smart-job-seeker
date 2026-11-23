@@ -72,15 +72,22 @@ pub(crate) async fn capture_guarded(
         .start(command)
         .await
         .map_err(|error| error.to_string())?;
-    let output = process.output_bytes();
-    tokio::pin!(output);
+    complete_guarded(group, process.output_bytes(), check).await
+}
+
+pub(crate) async fn complete_guarded<T>(
+    group: &ProcessGroup,
+    terminal: impl std::future::Future<Output = processkit::Result<T>>,
+    check: &dyn Fn() -> Result<(), String>,
+) -> Result<T, String> {
+    tokio::pin!(terminal);
     let result = loop {
         tokio::select! {
-            value = &mut output => break value.map_err(|error| error.to_string()),
+            value = &mut terminal => break value.map_err(|error| error.to_string()),
             _ = tokio::time::sleep(Duration::from_millis(100)) => {
                 if let Err(reason) = check() {
                     let killed = group.kill_all().map_err(|error| error.to_string());
-                    let exited = tokio::time::timeout(Duration::from_secs(5), &mut output)
+                    let exited = tokio::time::timeout(Duration::from_secs(5), &mut terminal)
                         .await
                         .map(|_| ())
                         .map_err(|_| "Worker exit was not confirmed".to_owned());
