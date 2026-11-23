@@ -3,6 +3,8 @@ use super::capture_child::{FileWorker, FILE_EXIT_UNCONFIRMED, FILE_TIMEOUT};
 use crate::attempt_history::{self, ReadRequest, ReadResult, ReviewRevision, Route};
 use crate::email_action::{self, EmailAction, PacketProof, RecordStatus, RehearsalRecord};
 use crate::http_server::{Request, Response, Server};
+use crate::request_error::RequestError;
+use crate::workspace_read;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -38,6 +40,7 @@ enum Finished {
         response: Response,
         profile_revision: Option<Sha256Digest>,
     },
+    WorkspaceResponse(Response),
     SavedReview {
         value: Value,
         revision: ReviewRevision,
@@ -53,6 +56,7 @@ enum Finished {
 #[derive(Deserialize, Serialize)]
 enum Task {
     Read(ReadRequest),
+    ReadWorkspace(workspace_read::Read),
     VerifyPacket(EmailAction),
     SaveRehearsal(RehearsalRecord),
 }
@@ -91,12 +95,13 @@ impl Pending {
         connection: usize,
         request: &Request,
     ) -> bool {
-        if request.method != "POST" {
+        let workspace = workspace_read::Route::select(request);
+        if workspace.is_none() && request.method != "POST" {
             return false;
         }
         let read = Route::select(&request.path);
         let email = email_action::Route::select(&request.path);
-        if read.is_none() && email.is_none() {
+        if workspace.is_none() && read.is_none() && email.is_none() {
             return false;
         }
         if self.exit_unconfirmed || self.waiting.len() >= WAITING {
@@ -108,7 +113,12 @@ impl Pending {
             respond(server, connection, unavailable(reason));
             return true;
         }
-        let parsed = if request.body.len() > INPUT_BYTES {
+        let parsed = if let Some(route) = workspace {
+            route
+                .bind(ws, request)
+                .map(Task::ReadWorkspace)
+                .map_err(|error| error.to_string())
+        } else if request.body.len() > INPUT_BYTES {
             Err("Application record request exceeds its size limit".into())
         } else {
             serde_json::from_slice(&request.body)
@@ -195,6 +205,7 @@ impl Pending {
             (_, Err(error)) => unavailable(&error),
             (_, Ok(Finished::Refused(error))) => bad_request(error),
             (Task::Read(request), Ok(finished)) => finish_read(ws, &request, finished),
+            (Task::ReadWorkspace(_), Ok(Finished::WorkspaceResponse(response))) => response,
             (Task::VerifyPacket(action), Ok(Finished::Packet(proof))) => {
                 match action.finish(ws, proof) {
                     Ok(email_action::Completion::Approved(value)) => json_response("200 OK", value),
@@ -251,6 +262,7 @@ impl Task {
             .ok_or("Application record directory is unavailable")?;
         match self {
             Self::Read(request) => request.execute_from_disk(database).map(Receipt::Read),
+            Self::ReadWorkspace(_) => Err(UNAVAILABLE.into()),
             Self::VerifyPacket(action) => action.verify(root).map(Receipt::Packet),
             Self::SaveRehearsal(record) => {
                 let saved = record.save(root).is_ok();
@@ -298,6 +310,7 @@ fn launch(ws: &Workspace, connection: usize, task: Task) -> Result<Reading, Resp
     if bytes.len() > INPUT_BYTES {
         return Err(task.start_failed("Application record request exceeds its size limit"));
     }
+    let workspace_reply = matches!(&task, Task::ReadWorkspace(_));
     let cancel = Arc::new(AtomicBool::new(false));
     let stop = cancel.clone();
     let worker = thread::Builder::new()
@@ -307,11 +320,23 @@ fn launch(ws: &Workspace, connection: usize, task: Task) -> Result<Reading, Resp
             let result = FileWorker {
                 flag: WORKER_FLAG,
                 path_env: DATABASE,
-                output_bytes: OUTPUT_BYTES,
+                output_bytes: if workspace_reply {
+                    Response::MAX_WORKER_REPLY_BYTES
+                } else {
+                    OUTPUT_BYTES
+                },
                 timeout: FILE_TIMEOUT,
             }
             .read(path, bytes, &stop, &mut exit_verified)
-            .and_then(|bytes| decode(&bytes));
+            .and_then(|bytes| {
+                if workspace_reply {
+                    Response::from_worker_reply(bytes)
+                        .map(Finished::WorkspaceResponse)
+                        .ok_or_else(|| UNAVAILABLE.to_owned())
+                } else {
+                    decode(&bytes)
+                }
+            });
             Outcome {
                 result,
                 exit_verified,
@@ -387,9 +412,24 @@ pub(crate) fn worker_main() -> i32 {
         if !path.is_absolute() {
             return None;
         }
-        let result = request.execute_from_disk(&path);
         let mut output = std::io::stdout().lock();
-        serde_json::to_writer(&mut output, &result).ok()?;
+        match request {
+            Task::ReadWorkspace(read) => {
+                let mut response = Response::default();
+                let result = Workspace::open_workspace_reader_nowait(&path)
+                    .map_err(RequestError::from)
+                    .and_then(|workspace| read.reply(&workspace, &mut response));
+                if let Err(error) = result {
+                    response = Response::default();
+                    error.reply(&mut response);
+                }
+                output.write_all(&response.finish()).ok()?;
+            }
+            archive => {
+                let result = archive.execute_from_disk(&path);
+                serde_json::to_writer(&mut output, &result).ok()?;
+            }
+        }
         output.flush().ok()
     })();
     i32::from(result.is_none())

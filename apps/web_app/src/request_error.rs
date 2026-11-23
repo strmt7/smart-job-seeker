@@ -31,6 +31,12 @@ impl From<WorkspaceError> for RequestError {
     }
 }
 
+impl From<waypoint_store::StoreError> for RequestError {
+    fn from(error: waypoint_store::StoreError) -> Self {
+        Self::from(WorkspaceError::from(error))
+    }
+}
+
 impl From<String> for RequestError {
     fn from(message: String) -> Self {
         Self::Message(message)

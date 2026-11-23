@@ -514,11 +514,26 @@ impl Workspace {
     /// Attach a read-only process to the exact database selected by a live owner.
     /// The owner must retain its workspace lock and contain the reader for its lifetime.
     pub fn open_archive_reader(path: &Path) -> Result<Self, WorkspaceError> {
+        Self::open_read_only(path, false)
+    }
+
+    /// Read an active workspace without waiting behind a competing SQLite writer.
+    /// Like an archive reader, this connection belongs to a live workspace owner.
+    pub fn open_workspace_reader_nowait(path: &Path) -> Result<Self, WorkspaceError> {
+        Self::open_read_only(path, true)
+    }
+
+    fn open_read_only(path: &Path, nowait: bool) -> Result<Self, WorkspaceError> {
         let sealer = waypoint_seal::platform_sealer();
         let (store, database_encrypted) = match path.file_name().and_then(|name| name.to_str()) {
+            Some("jobs.sqlite3") if nowait => {
+                (Store::open_existing_read_only_nowait(path, sealer)?, false)
+            }
             Some("jobs.sqlite3") => (Store::open_existing_read_only(path, sealer)?, false),
             #[cfg(feature = "sqlcipher")]
-            Some("jobs.encrypted.sqlite3") => (Self::read_archive_encrypted(path, sealer)?, true),
+            Some("jobs.encrypted.sqlite3") => {
+                (Self::read_archive_encrypted(path, sealer, nowait)?, true)
+            }
             _ => {
                 return Err(WorkspaceError::Export(
                     "Invalid archive database path".into(),
@@ -537,6 +552,13 @@ impl Workspace {
             legacy_plaintext: false,
             _workspace_lock: None,
         })
+    }
+
+    pub fn read_snapshot<T, E: From<StoreError>>(
+        &self,
+        project: impl FnOnce(&Self) -> Result<T, E>,
+    ) -> Result<T, E> {
+        self.store.read_snapshot(|| project(self))
     }
 
     /// How the candidate's own material is protected at rest, in words they can

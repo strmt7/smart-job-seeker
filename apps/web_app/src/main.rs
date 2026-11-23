@@ -139,6 +139,7 @@ mod tray;
 mod visual_review;
 mod web_search;
 mod web_search_batch;
+mod workspace_read;
 mod workspace_start;
 #[cfg(test)]
 use std::io::Read;
@@ -2851,6 +2852,10 @@ fn serve_request(
     session: &mut Option<ReviewSession>,
     #[cfg(test)] runtime: std::net::SocketAddr,
 ) -> Result<(), request_error::RequestError> {
+    #[cfg(any(test, not(windows)))]
+    if let Some(route) = workspace_read::Route::select(&request) {
+        return route.bind(ws, &request)?.reply(ws, stream);
+    }
     let http_server::Request {
         method,
         path,
@@ -2861,58 +2866,6 @@ fn serve_request(
     if reply_to_asset(stream, &method, &path)
         || workspace_start::reply_if_ready(stream, &method, &path)
     {
-        return Ok(());
-    }
-    if method == "GET" && path == "/api/state" {
-        let facts = ws.facts()?;
-        let skills: Vec<String> = facts
-            .iter()
-            .filter(|fact| !fact.requires_review && !fact.text.trim().is_empty())
-            .map(|fact| fact.text.clone())
-            .collect();
-        let stored_profile = ws.candidate_profile()?;
-        let profile_revision =
-            waypoint_domain::sha256_hex(stored_profile.as_deref().unwrap_or("").as_bytes());
-        let profile = match stored_profile {
-            Some(content) => {
-                serde_json::from_str::<Value>(&content).map_err(|_| "stored profile is invalid")?
-            }
-            None => json!({}),
-        };
-        let constraints = campaign_constraints(&profile)?;
-        let observed_now = now();
-        let ranked = ws.ranked(&constraints, &skills, observed_now)?;
-        let mut jobs: Vec<Value> = ranked.strict.iter().map(|row| {
-            let basis = if skills.is_empty() { "no_reviewed_qualifications" } else if !row.description_available { "no_description" } else { "text_overlap" };
-            json!({"job":row.job,"score":if basis == "text_overlap" { Some(row.score) } else { None },"matched":if basis == "text_overlap" { row.matched_skills.clone() } else { vec![] },"match_basis":basis,"remote_status":row.remote_status,"observation":listing_observation(&row.job, observed_now),"unknown_constraints":row.unknown_constraints})
-        }).collect();
-        jobs.extend(ranked.excluded.iter().map(|row| {
-            let basis = if skills.is_empty() { "no_reviewed_qualifications" } else if !row.description_available { "no_description" } else { "text_overlap" };
-            json!({"job":row.job,"score":if basis == "text_overlap" { Some(row.score) } else { None },"matched":if basis == "text_overlap" { row.matched_skills.clone() } else { vec![] },"match_basis":basis,"remote_status":row.remote_status,"observation":listing_observation(&row.job, observed_now),"unknown_constraints":row.unknown_constraints,"excluded_reasons":row.reasons})
-        }));
-        let routes = ws.job_application_routes()?;
-        for row in &mut jobs {
-            if let Some(route) = row["job"]["id"].as_str().and_then(|id| routes.get(id)) {
-                row["source_application_url"] = json!(route);
-            }
-        }
-        let facts: Vec<Value> = facts
-            .iter()
-            .map(|f| json!({"id":f.id,"text":f.text,"requires_review":f.requires_review}))
-            .collect();
-        let documents: Vec<Value> = ws.documents()?.iter().map(|doc| json!({"id":doc.id,"name":doc.name,"attachment_name":attempt_record::attachment_filename(&doc.name),"size":doc.size,"created_at":doc.created_at})).collect();
-        let reviews: Vec<Value> = ws
-            .manual_reviews()?
-            .iter()
-            .map(|review| json!({"job_id":review.job_id,"reason":review.reason,"revision":review.revision,"reason_count":review.reason_count}))
-            .collect();
-        let (duplicate_total, duplicate_pending, duplicate_bounded, duplicate_missing) =
-            ws.duplicate_coverage_counts()?;
-        json_reply(
-            stream,
-            "200 OK",
-            json!({"jobs": jobs, "facts": facts, "documents":documents, "reviews":reviews, "duplicates":ws.possible_duplicates()?, "duplicate_index_pending":ws.duplicate_index_pending()?, "duplicate_coverage":{"total":duplicate_total,"pending":duplicate_pending,"bounded":duplicate_bounded,"missing_employer":duplicate_missing}, "profile":profile, "profile_revision":profile_revision, "sealing": ws.sealing_status()}),
-        );
         return Ok(());
     }
     if method == "GET" && path == "/api/license-notices" {
@@ -4722,14 +4675,6 @@ fn serve_request(
                 "200 OK",
                 json!({"ok":true,"profile_revision":revision}),
             );
-        }
-        "/api/documents/download" => {
-            let id = body["id"].as_str().ok_or("missing document id")?;
-            let bytes = ws
-                .document_content(id)
-                .map_err(|e| e.to_string())?
-                .ok_or("document not found")?;
-            document_reply(stream, &bytes);
         }
         #[cfg(any(test, not(windows)))]
         "/api/email-draft" | "/api/gmail/prepare-application" => {

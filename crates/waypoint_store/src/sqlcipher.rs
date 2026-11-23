@@ -60,6 +60,20 @@ impl Store {
         )
     }
 
+    pub fn open_existing_encrypted_read_only_nowait(
+        path: &Path,
+        key: &[u8; 32],
+        sealer: Arc<dyn Sealer>,
+    ) -> rusqlite::Result<Self> {
+        Self::existing_encrypted_connection(
+            path,
+            key,
+            sealer,
+            OpenFlags::SQLITE_OPEN_READ_ONLY,
+            Some(std::time::Duration::ZERO),
+        )
+    }
+
     fn existing_encrypted_connection(
         path: &Path,
         key: &[u8; 32],

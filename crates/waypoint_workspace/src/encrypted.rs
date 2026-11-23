@@ -54,6 +54,7 @@ impl Workspace {
     pub(super) fn read_archive_encrypted(
         path: &Path,
         sealer: Option<Arc<dyn Sealer>>,
+        nowait: bool,
     ) -> Result<Store, WorkspaceError> {
         let dir = path
             .parent()
@@ -62,7 +63,13 @@ impl Workspace {
             .filter(|backend| backend.kind() == SealerKind::Dpapi)
             .ok_or_else(|| error("Windows DPAPI is required"))?;
         let key = read_key(&dir.join("workspace-key.dpapi"), sealer.as_ref())?;
-        Store::open_existing_encrypted_read_only(path, &key, sealer).map_err(error)
+        if nowait {
+            Ok(Store::open_existing_encrypted_read_only_nowait(
+                path, &key, sealer,
+            )?)
+        } else {
+            Store::open_existing_encrypted_read_only(path, &key, sealer).map_err(error)
+        }
     }
 
     pub(super) fn encrypted_background_store(

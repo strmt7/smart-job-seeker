@@ -716,8 +716,38 @@ impl Store {
         path: &std::path::Path,
         sealer: Option<Arc<dyn Sealer>>,
     ) -> Result<Self, StoreError> {
+        Self::existing_read_only_connection(path, sealer, None)
+    }
+
+    pub fn open_existing_read_only_nowait(
+        path: &std::path::Path,
+        sealer: Option<Arc<dyn Sealer>>,
+    ) -> Result<Self, StoreError> {
+        Self::existing_read_only_connection(path, sealer, Some(std::time::Duration::ZERO))
+    }
+
+    fn existing_read_only_connection(
+        path: &std::path::Path,
+        sealer: Option<Arc<dyn Sealer>>,
+        timeout: Option<std::time::Duration>,
+    ) -> Result<Self, StoreError> {
         let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        if let Some(timeout) = timeout {
+            conn.busy_timeout(timeout)?;
+        }
         Self::existing_connection(conn, sealer)
+    }
+
+    /// Keep a series of reads on one SQLite snapshot. The caller supplies the
+    /// projection and performs any subsequent formatting after the transaction.
+    pub fn read_snapshot<T, E: From<StoreError>>(
+        &self,
+        project: impl FnOnce() -> Result<T, E>,
+    ) -> Result<T, E> {
+        let transaction = self.conn.unchecked_transaction()?;
+        let output = project()?;
+        transaction.commit()?;
+        Ok(output)
     }
 
     fn existing_connection(
