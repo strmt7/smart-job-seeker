@@ -158,7 +158,6 @@ use waypoint_applications::driver::BrowserDriver;
 use waypoint_domain::{
     ApplicationState, ApprovalGrant, GrantId, GrantOperation, IntentId, JobIdentityId, Sha256Digest,
 };
-use waypoint_inference::ollama::http_request;
 use waypoint_search::CampaignConstraints;
 use waypoint_workspace::{DiscoveryTarget, FactOrigin, LiveFetcher, Workspace};
 
@@ -2441,19 +2440,17 @@ fn resident_model_status() -> Result<Value, String> {
     resident_model_status_at(addr)
 }
 
+#[cfg(test)]
 fn resident_model_status_at(addr: std::net::SocketAddr) -> Result<Value, String> {
-    resident_model_status_at_guarded(addr, None)
+    resident_model_status_at_guarded(addr, &|| Ok(()))
 }
 
 fn resident_model_status_at_guarded(
     addr: std::net::SocketAddr,
-    guard: Option<&(dyn Fn() -> Result<(), String> + Send + Sync)>,
+    guard: &(dyn Fn() -> Result<(), String> + Send + Sync),
 ) -> Result<Value, String> {
-    let get = |path| match guard {
-        Some(guard) => waypoint_inference::ollama::http_request_with_guard(
-            addr, "GET", path, None, 3000, guard,
-        ),
-        None => http_request(addr, "GET", path, None, 3000),
+    let get = |path| {
+        waypoint_inference::ollama::http_request_with_guard(addr, "GET", path, None, 3000, guard)
     };
     let (status, bytes) = get("/api/ps")?;
     if status != 200 {
@@ -2528,14 +2525,16 @@ fn model_inventory_memory_snapshot(
     }
 }
 
-fn finish_model_inventory(snapshot: inventory_read::Snapshot) -> Value {
+fn finish_model_inventory(
+    snapshot: inventory_read::Snapshot,
+    check: &dyn Fn() -> Result<(), String>,
+) -> Value {
     #[allow(unused_mut)]
     let mut inventory = snapshot.inventory;
     #[cfg(windows)]
     if let Ok(mut system) = sysinfo::System::new() {
         system.refresh_memory();
-        let gpu = std::panic::catch_unwind(gpu_resources::sample)
-            .unwrap_or_else(|_| json!({"state":"unavailable"}));
+        let gpu = gpu_resources::probe_status(check);
         model_inventory_memory_snapshot(
             &mut inventory,
             &snapshot.tags,
@@ -2544,7 +2543,7 @@ fn finish_model_inventory(snapshot: inventory_read::Snapshot) -> Value {
         );
     }
     #[cfg(not(windows))]
-    let _ = snapshot.tags;
+    let _ = (snapshot.tags, check);
     inventory
 }
 
@@ -2588,6 +2587,7 @@ fn vision_capability(data: &Value) -> Option<bool> {
     Some(items.iter().any(|item| item.as_str() == Some("vision")))
 }
 
+#[cfg(test)]
 fn model_status_with_capabilities() -> Result<Value, String> {
     let addr = "127.0.0.1:11434"
         .parse()
@@ -2595,19 +2595,37 @@ fn model_status_with_capabilities() -> Result<Value, String> {
     model_status_with_capabilities_at(addr)
 }
 
+#[cfg(test)]
 fn model_status_with_capabilities_at(addr: std::net::SocketAddr) -> Result<Value, String> {
-    let mut status = resident_model_status_at(addr)?;
+    model_status_with_capabilities_guarded(addr, &|| Ok(()))
+}
+
+fn model_status_with_capabilities_guarded(
+    addr: std::net::SocketAddr,
+    guard: &(dyn Fn() -> Result<(), String> + Send + Sync),
+) -> Result<Value, String> {
+    let mut status = resident_model_status_at_guarded(addr, guard)?;
+    guard()?;
     let Some(model) = status["model"].as_str().map(str::to_owned) else {
         return Ok(status);
     };
     let request = serde_json::to_vec(&json!({"model": model})).map_err(|e| e.to_string())?;
-    let vision = http_request(addr, "POST", "/api/show", Some(&request), 3000)
-        .ok()
-        .and_then(|(code, bytes)| (code == 200).then_some(bytes))
-        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-        .and_then(|data| vision_capability(&data));
+    let vision = waypoint_inference::ollama::http_request_with_guard(
+        addr,
+        "POST",
+        "/api/show",
+        Some(&request),
+        3000,
+        guard,
+    )
+    .ok()
+    .and_then(|(code, bytes)| (code == 200).then_some(bytes))
+    .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+    .and_then(|data| vision_capability(&data));
+    guard()?;
     // Discard capability claims if the resident model changed between calls.
-    let after = resident_model_status_at(addr).ok();
+    let after = resident_model_status_at_guarded(addr, guard).ok();
+    guard()?;
     if after.as_ref().is_some_and(|after| {
         status["model_digest"].is_string()
             && after["model_digest"] == status["model_digest"]
@@ -2831,12 +2849,13 @@ fn serve(
         http_server::Access::new(port, token.to_owned(), |path| public_asset(path).is_some());
     let request = http_server::read_test_request(stream, &access)?;
     let mut response = http_server::Response::default();
-    if inventory_read::handles(&request.method, &request.path) {
-        let snapshot = inventory_read::read(
+    if let Some(probe) = inventory_read::select(&request.method, &request.path) {
+        let result = inventory_read::read_probe(
+            probe,
             std::net::SocketAddr::from(([127, 0, 0, 1], 11434)),
             &std::sync::atomic::AtomicBool::new(false),
         )?;
-        json_reply(&mut response, "200 OK", finish_model_inventory(snapshot));
+        json_reply(&mut response, "200 OK", result);
     } else {
         serve_request(
             &mut response,
@@ -2896,18 +2915,6 @@ fn serve_request(
         json_reply(stream, "200 OK", status);
         return Ok(());
     }
-    if method == "GET" && path == "/api/model-comparison/status" {
-        let status = model_status_with_capabilities();
-        json_reply(
-            stream,
-            "200 OK",
-            match status {
-                Ok(status) => status,
-                Err(error) => json!({"model":null,"state":"unreachable","error":error}),
-            },
-        );
-        return Ok(());
-    }
     if method == "GET" && path == "/api/runtime-start/active" {
         json_reply(
             stream,
@@ -2934,12 +2941,6 @@ fn serve_request(
     }
     if method == "GET" && path == "/api/model-start/active" {
         json_reply(stream, "200 OK", json!({"task_id":model_start::active()?}));
-        return Ok(());
-    }
-    if method == "GET" && path == "/api/gpu-status" {
-        let result = std::panic::catch_unwind(gpu_resources::sample)
-            .unwrap_or_else(|_| json!({"state":"unavailable","reported_adapters":0,"adapters":[]}));
-        json_reply(stream, "200 OK", result);
         return Ok(());
     }
     if method == "GET" && path == "/api/tool-status" {
@@ -9342,6 +9343,10 @@ fn main() {
         if command == job_capture::email_prepare_worker::WORKER_FLAG {
             std::process::exit(job_capture::email_prepare_worker::worker_main());
         }
+        #[cfg(windows)]
+        if command == gpu_resources::WORKER_FLAG {
+            std::process::exit(gpu_resources::worker_main());
+        }
         #[cfg(all(windows, target_arch = "x86_64"))]
         if command == pdf_runtime::WORKER_FLAG {
             std::process::exit(pdf_runtime::worker_main());
@@ -9568,10 +9573,10 @@ fn serve_open_workspace(
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     runtime: std::net::SocketAddr,
 ) {
-    let mut inventory_reads = match inventory_read::Pending::new(runtime) {
+    let mut settings_reads = match inventory_read::Pending::new(runtime) {
         Ok(reads) => reads,
         Err(error) => {
-            eprintln!("Local inventory unavailable: {error}");
+            eprintln!("Local Settings checks unavailable: {error}");
             stop.store(true, std::sync::atomic::Ordering::Release);
             return;
         }
@@ -9715,31 +9720,27 @@ fn serve_open_workspace(
             stop.store(true, std::sync::atomic::Ordering::Release);
             break;
         }
-        inventory_reads.retain(|id| transport.is_handling(id));
+        settings_reads.retain(|id| transport.is_handling(id));
         #[cfg(windows)]
         {
             report_reads.poll(&ws, &mut transport);
             archive_reads.poll(&mut ws, &mut transport);
             email_preparations.poll(&ws, &mut transport);
         }
-        if let Some((waiters, result)) = inventory_reads
-            .collect()
-            .filter(|(waiters, _)| !waiters.is_empty())
-        {
-            let inventory = result.map(finish_model_inventory);
+        while let Some((waiters, result)) = settings_reads.collect() {
             for id in waiters {
                 if !transport.is_handling(id) {
                     continue;
                 }
                 let mut response = http_server::Response::default();
-                match &inventory {
+                match &result {
                     Ok(value) => json_reply(&mut response, "200 OK", value.clone()),
                     Err(error) => {
                         json_reply(&mut response, "400 Bad Request", json!({"error":error}))
                     }
                 }
                 if let Err(error) = transport.respond(id, response) {
-                    eprintln!("Local inventory response failed: {error}");
+                    eprintln!("Local Settings response failed: {error}");
                 }
             }
         }
@@ -9753,8 +9754,8 @@ fn serve_open_workspace(
             #[cfg(not(windows))]
             let handled = false;
             if !handled {
-                if inventory_read::handles(&request.method, &request.path) {
-                    if let Err(error) = inventory_reads.request(id) {
+                if let Some(probe) = inventory_read::select(&request.method, &request.path) {
+                    if let Err(error) = settings_reads.request(probe, id) {
                         let mut response = http_server::Response::default();
                         json_reply(
                             &mut response,
@@ -9762,7 +9763,7 @@ fn serve_open_workspace(
                             json!({"error":error}),
                         );
                         if let Err(error) = transport.respond(id, response) {
-                            eprintln!("Local inventory response failed: {error}");
+                            eprintln!("Local Settings response failed: {error}");
                         }
                     }
                 } else {
@@ -9800,7 +9801,7 @@ fn serve_open_workspace(
         }
     }
     // Signal every independent file lane before waiting for any one of them.
-    inventory_reads.retain(|_| false);
+    settings_reads.retain(|_| false);
     #[cfg(windows)]
     {
         report_reads.request_stop();
@@ -9808,7 +9809,7 @@ fn serve_open_workspace(
         email_preparations.request_stop();
     }
     drop(transport);
-    drop(inventory_reads);
+    drop(settings_reads);
     #[cfg(windows)]
     {
         drop(report_reads);

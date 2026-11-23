@@ -44,6 +44,7 @@
         "apps/web_app/src/manual_job.rs",
         "apps/web_app/src/model_preferences.rs",
         "apps/web_app/src/inventory_read.rs",
+        "apps/web_app/src/gpu_resources.rs",
         "apps/web_app/src/fit_task.rs",
         "apps/web_app/src/local_advice.rs",
         "apps/web_app/src/history_advice.rs",
@@ -93,6 +94,7 @@
         "docs/REPO_STATE_REVIEW_2026-11-11.md",
         "docs/g1/CONTROL_PLANE_IO_2026-11-11.md",
         "docs/g1/DEFERRED_INVENTORY_2026-11-11.md",
+        "docs/g1/DEFERRED_SETTINGS_CHECKS_2026-11-23.md",
         "docs/g1/DEFERRED_FIT_2026-11-11.md",
         "docs/g1/LLAMA_CPP_JOB_FIT_2026-11-22.md",
         "docs/g1/DEFERRED_FORM_INSPECTION_2026-11-11.md",
@@ -162,7 +164,7 @@
         "docs/g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md",
         "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md"
       ],
-      "next_action": "Repeat standard-user install, first launch and interrupted repair with the complete package on a clean Windows image. Qualify cross-version upgrade and uninstall. The source-quoted review passed its native probes. Follow R08 to qualify it through the full scorer and across both runtimes. The smaller Job under restored Vulkan headroom reached the physical RAM reserve and stopped. Measure physical headroom and process commit together in the next resource qualification. Continue paired document and saved form qualification before retiring comparison code or assets. Continue the synchronous-handler audit and qualify ordinary-browser handoff on a dedicated runner.",
+      "next_action": "Repeat standard-user install, first launch and interrupted repair with the complete package on a clean Windows image. Qualify cross-version upgrade, preservation of saved model choices and uninstall. Follow R08 to grade the complete scorer and compare both runtimes with sufficient RAM. Measure physical headroom and process commit together. Continue paired document and saved form qualification and freeze a reproducible comparison baseline before removing Ollama from the product. Continue the synchronous-handler audit beyond the three deferred model and GPU checks and qualify ordinary-browser handoff on a dedicated runner.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -181,7 +183,7 @@
         "2026-11-13: native cleanup errors preserve the already-recorded owner failure, retaining failure outcome/eight-second deadline. One earlier expanded run left Close unconfirmed; cause remains open. Later isolated repeat, final15-case matrix and4-context radio each close their browsers; scoped audit0matches. Not proof of sustained leak freedom or a fix for the earlier failure.",
         "2026-11-14: profile correction cancels the source-bound offline rehearsal while its owned model runtime is live; native model exit and pending=false are observed. This is not mid-native-call interruption-latency, idle-expiry or sustained-memory qualification."
       ],
-      "open_checkpoint": "A populated encrypted workspace sustained 10 mixed request waves during an owned 65,536-token llama.cpp rehearsal. Stop, forced exit and reopen preserved verified work and resumed only unfinished search. The embedded attachment replay verified both fields, the archived transition and final PDF digest. Both engines withheld readiness on the filename-only archive and stopped for ambiguous employment history. A fresh isolated Windows app profile verified native installation, download from empty cache with pause and resume after relocation, private repair and an exact-hash retry after a corrupt projector. Settings persists actual Job peak commit and sampled free RAM with the verified native check. The clean Windows image, GPU allocation diagnostics and broader paired qualification remain open. Ollama and its assets remain available. A nonempty runtime namespace with missing ownership evidence still requires review.",
+      "open_checkpoint": "A populated encrypted workspace sustained 10 mixed request waves during an owned 65,536-token llama.cpp rehearsal. Stop, forced exit and reopen preserved verified work and resumed only unfinished search. The embedded attachment replay verified both fields, the archived transition and final PDF digest. Both engines withheld readiness on the filename-only archive and stopped for ambiguous employment history. A fresh isolated Windows app profile verified native installation, download from empty cache with pause and resume after relocation, private repair and an exact-hash retry after a corrupt projector. Settings persists actual Job peak commit and sampled free RAM with the verified native check. Held comparison and inventory reads passed independent control checks, and the compiled headless app verified native GPU sampling and teardown. The clean Windows image, GPU allocation diagnostics and broader paired qualification remain open. Ollama and its assets remain available. A nonempty runtime namespace with missing ownership evidence still requires review.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {

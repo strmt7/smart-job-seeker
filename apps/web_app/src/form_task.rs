@@ -855,7 +855,7 @@ fn guarded_model_status(
     #[cfg(windows)]
     crate::check_inference_memory()?;
     guard()?;
-    let status = crate::resident_model_status_at_guarded(runtime, Some(&guard))?;
+    let status = crate::resident_model_status_at_guarded(runtime, &guard)?;
     guard()?;
     Ok(status)
 }

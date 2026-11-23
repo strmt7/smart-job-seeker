@@ -328,7 +328,7 @@ fn runtime_status(runtime: std::net::SocketAddr, cancelled: &AtomicBool) -> Resu
         }
         Ok(())
     };
-    crate::resident_model_status_at_guarded(runtime, Some(&guard))
+    crate::resident_model_status_at_guarded(runtime, &guard)
 }
 
 #[cfg(test)]

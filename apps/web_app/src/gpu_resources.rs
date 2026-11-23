@@ -1,6 +1,9 @@
 //! Read-only GPU memory observations. A sample does not reserve memory.
 use serde_json::{json, Value};
 
+#[cfg(windows)]
+pub(crate) const WORKER_FLAG: &str = "--gpu-status-worker";
+
 #[cfg(any(windows, test))]
 fn report(adapters: Vec<Value>, reported: usize) -> Value {
     let complete = reported == adapters.len()
@@ -40,8 +43,81 @@ pub fn sample() -> Value {
     report(adapters, reported)
 }
 
+#[cfg(windows)]
+pub(crate) fn worker_main() -> i32 {
+    use std::io::Write;
+
+    if std::env::args_os().len() != 2 {
+        return 2;
+    }
+    let result = std::panic::catch_unwind(sample).unwrap_or_else(|_| report(vec![], 0));
+    let mut output = std::io::stdout().lock();
+    i32::from(serde_json::to_writer(&mut output, &result).is_err() || output.flush().is_err())
+}
+
+#[cfg(all(windows, not(test)))]
+pub(crate) fn probe_status(check: &dyn Fn() -> Result<(), String>) -> Value {
+    use processkit::{Command, OutputBufferPolicy, ProcessGroup, ProcessGroupOptions, Stdin};
+    use std::time::{Duration, Instant};
+
+    const DEADLINE: Duration = Duration::from_secs(3);
+    const OUTPUT_BYTES: usize = 32 * 1024;
+    const WORKER_MEMORY: u64 = 256 * 1024 * 1024;
+
+    let started = Instant::now();
+    let guard = || {
+        check()?;
+        if started.elapsed() >= DEADLINE {
+            return Err("The GPU memory check timed out".to_owned());
+        }
+        Ok(())
+    };
+    let result = (|| -> Result<Value, String> {
+        guard()?;
+        let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+        let mut command = Command::new(executable)
+            .arg(WORKER_FLAG)
+            .create_no_window()
+            .stdin(Stdin::empty())
+            .env_clear()
+            .timeout(DEADLINE)
+            .output_buffer(OutputBufferPolicy::fail_loud(usize::MAX).with_max_bytes(OUTPUT_BYTES));
+        for name in ["SystemRoot", "WINDIR"] {
+            if let Some(value) = std::env::var_os(name) {
+                command = command.env(name, value);
+            }
+        }
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|error| error.to_string())?;
+        runtime.block_on(async {
+            let group = ProcessGroup::with_options(
+                ProcessGroupOptions::default().max_memory(WORKER_MEMORY),
+            )
+            .map_err(|error| error.to_string())?;
+            let reply = crate::owned_runtime::capture_guarded(&group, &command, &guard).await?;
+            if !reply.is_success() || reply.timed_out() || reply.truncated() {
+                return Err("The GPU memory worker did not finish successfully".into());
+            }
+            serde_json::from_slice(reply.stdout()).map_err(|_| "Invalid GPU memory reply".into())
+        })
+    })();
+    result.unwrap_or_else(|error| {
+        let mut unavailable = report(vec![], 0);
+        unavailable["error"] = json!(error);
+        unavailable
+    })
+}
+
+#[cfg(all(windows, test))]
+pub(crate) fn probe_status(_: &dyn Fn() -> Result<(), String>) -> Value {
+    // Test CLI binaries have no product worker entry point.
+    report(vec![], 0)
+}
+
 #[cfg(not(windows))]
-pub fn sample() -> Value {
+pub(crate) fn probe_status(_: &dyn Fn() -> Result<(), String>) -> Value {
     json!({"state":"unsupported","reported_adapters":0,"adapters":[]})
 }
 
