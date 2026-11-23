@@ -475,7 +475,7 @@ fn with_server<T>(
     check: &RequestGuard,
     completion: CompletionLimits,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
-) -> Result<(T, String), RunFailure> {
+) -> Result<(T, String, Option<crate::runtime_memory::RuntimeMemory>), RunFailure> {
     let profile = scratch.profile;
     let script = scratch.script;
     let shared = SocketAddr::from((Ipv4Addr::LOCALHOST, 11434));
@@ -659,9 +659,9 @@ fn with_server<T>(
         operation(&mut client)
     })();
     let cleanup = (|| {
-        Arc::get_mut(&mut owner)
+        let memory = Arc::get_mut(&mut owner)
             .ok_or("Native runtime ownership did not drain")?
-            .stop()?;
+            .stop_with_memory()?;
         let process = model_worker(
             python,
             script,
@@ -677,12 +677,12 @@ fn with_server<T>(
         if process["exited"] != true || !socket["owners"].as_array().is_some_and(Vec::is_empty) {
             return Err("Native model exit or port release could not be verified".into());
         }
-        Ok::<(), String>(())
+        Ok::<_, String>(memory)
     })();
     let key_cleanup = key_file
         .close()
         .map_err(|_| "The native runtime key could not be removed".into());
-    let cleanup = cleanup.and(key_cleanup);
+    let cleanup = cleanup.and_then(|memory| key_cleanup.map(|()| memory));
     let evidence = if let Some(record) = scratch.session_record.filter(|_| session_recorded) {
         session["session_state"] = json!(if cleanup.is_ok() {
             "runtime_closed"
@@ -695,11 +695,11 @@ fn with_server<T>(
     };
     let cleanup = match (cleanup, evidence) {
         (Err(error), Err(evidence)) => Err(format!("{error}; {evidence}")),
-        (cleanup, evidence) => cleanup.and(evidence),
+        (cleanup, evidence) => cleanup.and_then(|memory| evidence.map(|()| memory)),
     };
     match (result, cleanup) {
-        (Ok(value), Ok(())) => Ok((value, device)),
-        (Err(error), Ok(())) => Err(RunFailure::Unavailable(error)),
+        (Ok(value), Ok(memory)) => Ok((value, device, memory)),
+        (Err(error), Ok(_)) => Err(RunFailure::Unavailable(error)),
         (Ok(_), Err(error)) => Err(RunFailure::Cleanup(error)),
         (Err(error), Err(cleanup)) => Err(RunFailure::Cleanup(format!(
             "{error}. Native runtime cleanup: {cleanup}"
@@ -858,7 +858,7 @@ fn run_requested<T>(
     let cleanup = profile
         .close()
         .map_err(|_| "The runtime's temporary folder could not be removed");
-    let (model, ((value, effort, verified_completions), device)) = match (result, cleanup) {
+    let (model, ((value, effort, verified_completions), device, memory)) = match (result, cleanup) {
         (Ok(result), Ok(())) => result,
         (Ok(_), Err(error)) => return Err(RunFailure::Cleanup(error.into())),
         (Err(error), Ok(())) => return Err(error),
@@ -874,6 +874,9 @@ fn run_requested<T>(
         "context_tokens":model.choice.context_tokens,"completion_budget_tokens":completion.tokens,
         "completion_timeout_ms":completion.timeout_ms,"reasoning_effort":effort});
     receipt["profile_sha256"] = json!(waypoint_domain::sha256_hex(receipt.to_string().as_bytes()));
+    if let Some(memory) = memory {
+        receipt["memory"] = json!(memory);
+    }
     receipt["model_source"] = json!(match model.source {
         ModelSource::Managed => "managed_gguf",
         ModelSource::Reviewed => "reviewed_existing_files",

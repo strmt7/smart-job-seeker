@@ -114,6 +114,7 @@ mod request_error;
 #[cfg(test)]
 mod resident_inference;
 mod review_inference;
+mod runtime_memory;
 mod runtime_setup;
 mod runtime_start;
 mod search_planner;

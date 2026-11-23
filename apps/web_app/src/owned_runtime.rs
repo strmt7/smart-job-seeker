@@ -1,4 +1,5 @@
 //! Retain a bounded Windows process tree until explicit shutdown or owner exit.
+use crate::runtime_memory::RuntimeMemory;
 use processkit::{
     Command, MemberInfo, ProcessGroup, ProcessGroupOptions, ProcessResult, RunningProcess,
 };
@@ -44,7 +45,7 @@ fn root_running(group: &ProcessGroup, identity: &MemberInfo) -> Result<bool, Str
 
 pub(crate) struct OwnedRuntime {
     commands: Option<Sender<Request>>,
-    worker: Option<JoinHandle<Result<(), String>>>,
+    worker: Option<JoinHandle<Result<Option<RuntimeMemory>, String>>>,
     identity: MemberInfo,
 }
 
@@ -110,7 +111,7 @@ fn drain(
     runtime: &tokio::runtime::Runtime,
     group: ProcessGroup,
     process: RunningProcess,
-) -> Result<(), String> {
+) -> Result<Option<u64>, String> {
     let killed = group.kill_all().map_err(|e| e.to_string());
     let waited = runtime.block_on(async {
         tokio::time::timeout(Duration::from_secs(5), process.wait())
@@ -119,9 +120,13 @@ fn drain(
             .map_err(|e| e.to_string())
     });
     let drained = wait_until_drained(&group);
-    // Even a failed observation must close the kill-on-close job handle.
-    drop(group);
-    killed.and(waited.map(|_| ())).and(drained)
+    killed.and(waited.map(|_| ())).and(drained)?;
+    // The live Job handle retains the tree's peak committed bytes after exit.
+    Ok(group
+        .stats()
+        .ok()
+        .and_then(|stats| stats.peak_memory_bytes)
+        .filter(|peak| *peak > 0))
 }
 
 impl OwnedRuntime {
@@ -184,7 +189,7 @@ impl OwnedRuntime {
                     Ok(owned) => owned,
                     Err(error) => {
                         let _ = ready.send(Err(error));
-                        return Ok(());
+                        return Ok(None);
                     }
                 };
                 let identify = || -> Result<MemberInfo, String> {
@@ -212,52 +217,67 @@ impl OwnedRuntime {
                     Err(error) => {
                         let result = drain(&runtime, group, process);
                         let message = match &result {
-                            Ok(()) => error,
+                            Ok(_) => error,
                             Err(cleanup) => format!("{error}; cleanup failed: {cleanup}"),
                         };
                         let _ = ready.send(Err(message));
-                        return result;
+                        return result.map(|_| None);
                     }
                 };
                 before_handoff();
                 if ready.send(Ok(identity.clone())).is_err() {
-                    return drain(&runtime, group, process);
+                    return drain(&runtime, group, process).map(|_| None);
                 }
+                let mut memory = RuntimeMemory {
+                    job_commit_limit_bytes: memory_limit,
+                    peak_job_commit_bytes: None,
+                    minimum_sampled_host_free_bytes: system.available_memory(),
+                    host_reserve_bytes: reserve,
+                    host_sample_count: 1,
+                };
                 let mut sampled = Instant::now();
                 let reason = loop {
                     match receive.recv_timeout(Duration::from_secs(1)) {
-                        Ok(Request::Stop) => return drain(&runtime, group, process),
+                        Ok(Request::Stop) => break None,
                         Ok(Request::Check(reply)) => {
                             let state = root_running(&group, &identity);
                             let running = state.as_ref().is_ok_and(|alive| *alive);
                             let _ = reply.send(state);
                             if !running {
-                                break "Runtime root exited or its identity changed";
+                                break Some("Runtime root exited or its identity changed");
                             }
                         }
                         Err(mpsc::RecvTimeoutError::Disconnected) => {
-                            break "Runtime owner was released"
+                            break Some("Runtime owner was released")
                         }
                         Err(mpsc::RecvTimeoutError::Timeout) => {}
                     }
                     if sampled.elapsed() >= Duration::from_secs(1) {
                         system.refresh_memory();
                         sampled = Instant::now();
-                        if host_headroom(system.available_memory(), system.total_memory(), reserve)
-                            .is_err()
-                        {
-                            break "The owned runtime stopped to preserve host RAM";
+                        let free = system.available_memory();
+                        let total = system.total_memory();
+                        if total > 0 && free <= total {
+                            memory.minimum_sampled_host_free_bytes =
+                                memory.minimum_sampled_host_free_bytes.min(free);
+                            memory.host_sample_count = memory.host_sample_count.saturating_add(1);
+                        }
+                        if host_headroom(free, total, reserve).is_err() {
+                            break Some("The owned runtime stopped to preserve host RAM");
                         }
                     }
                     if !root_running(&group, &identity).unwrap_or(false) {
-                        break "Runtime root exited or its identity changed";
+                        break Some("Runtime root exited or its identity changed");
                     }
                 };
                 let result = drain(&runtime, group, process);
-                if let Err(error) = &result {
+                if let (Some(reason), Err(error)) = (reason, &result) {
                     eprintln!("{reason}; cleanup failed: {error}");
                 }
-                result
+                result.map(|peak| {
+                    memory.peak_job_commit_bytes = peak;
+                    Some(memory)
+                })
             })
             .map_err(|e| e.to_string())?;
         match started.recv_timeout(ready_timeout) {
@@ -296,6 +316,10 @@ impl OwnedRuntime {
     }
 
     pub(crate) fn stop(&mut self) -> Result<(), String> {
+        self.stop_with_memory().map(|_| ())
+    }
+
+    pub(crate) fn stop_with_memory(&mut self) -> Result<Option<RuntimeMemory>, String> {
         if let Some(commands) = self.commands.take() {
             // A disconnected receiver may mean the root already exited. The
             // joined worker result proves whether its tree actually drained.
@@ -303,11 +327,11 @@ impl OwnedRuntime {
             drop(commands);
         }
         if let Some(worker) = self.worker.take() {
-            worker
+            return worker
                 .join()
-                .map_err(|_| "Runtime ownership worker failed during teardown")??;
+                .map_err(|_| "Runtime ownership worker failed during teardown")?;
         }
-        Ok(())
+        Ok(None)
     }
 }
 
@@ -428,8 +452,12 @@ mod tests {
         let members = wait_file(&folder.path().join("tree.json"));
         assert_eq!(members["root"]["pid"], owner.identity().pid());
         assert!(owner.running().unwrap());
-        owner.stop().unwrap();
-        owner.stop().unwrap();
+        let memory = owner.stop_with_memory().unwrap().unwrap();
+        assert_eq!(memory.job_commit_limit_bytes, GIB);
+        assert_eq!(memory.host_reserve_bytes, DEFAULT_RESERVE);
+        assert!(memory.host_sample_count > 0);
+        assert!(memory.peak_job_commit_bytes.is_some_and(|peak| peak > 0));
+        assert!(owner.stop_with_memory().unwrap().is_none());
         gone(&members["root"]);
         gone(&members["child"]);
     }

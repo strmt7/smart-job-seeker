@@ -90,6 +90,8 @@ struct NativeCheck {
     verified_completions: u32,
     vision_verified: bool,
     stopped: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    memory: Option<crate::runtime_memory::RuntimeMemory>,
 }
 
 impl NativeCheck {
@@ -600,15 +602,22 @@ mod tests {
         assert!(runtime_status(&ws, true).unwrap()["last_check"].is_null());
         receipt["context_tokens"] = json!(65_536);
         record_check(&ws, &initial, &receipt, 2).unwrap();
+        let old = runtime_status(&ws, false).unwrap();
+        assert!(old["last_check"]["result"].get("memory").is_none());
+        let gib = 1024u64.pow(3);
+        receipt["memory"] = json!({"job_commit_limit_bytes":20*gib,"peak_job_commit_bytes":16*gib,
+            "minimum_sampled_host_free_bytes":11*gib,"host_reserve_bytes":6*gib,"host_sample_count":40});
+        record_check(&ws, &initial, &receipt, 3).unwrap();
         drop(ws);
 
         let ws = Workspace::open(dir.path()).unwrap();
         let status = runtime_status(&ws, false).unwrap();
-        assert_eq!(status["last_check"]["checked_at"], 2);
+        assert_eq!(status["last_check"]["checked_at"], 3);
         assert_eq!(status["last_check"]["result"]["reasoning_effort"], "xhigh");
+        assert_eq!(status["last_check"]["result"]["memory"], receipt["memory"]);
         save_native(&ws, 0, None).unwrap();
         assert!(runtime_status(&ws, false).unwrap()["last_check"].is_null());
-        assert!(record_check(&ws, &initial, &receipt, 3).is_err());
+        assert!(record_check(&ws, &initial, &receipt, 4).is_err());
     }
 
     #[test]

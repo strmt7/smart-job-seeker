@@ -1240,7 +1240,17 @@ function nativeRuntimeStatusText(status) {
   if (!status.last_check) return `${status.display_name} · ${requested} tokens requested. Run a check to verify text, vision and runtime setup.`;
   const {checked_at, result} = status.last_check;
   const date = new Date(checked_at * 1000).toLocaleString();
-  return `${status.display_name} · Last check ${date} · ${result.context_tokens.toLocaleString()} effective tokens · ${result.device} · ${result.reasoning_effort} · Text and vision verified · Runtime closed`;
+  let summary = `${status.display_name} · Last check ${date} · ${result.context_tokens.toLocaleString()} effective tokens · ${result.device} · ${result.reasoning_effort} · Text and vision verified · Runtime closed`;
+  const memory = result.memory;
+  if (Number.isSafeInteger(memory?.host_sample_count) && memory.host_sample_count > 0
+      && Number.isSafeInteger(memory.minimum_sampled_host_free_bytes) && memory.minimum_sampled_host_free_bytes >= 0) {
+    summary += ` · Lowest sampled free RAM ${(memory.minimum_sampled_host_free_bytes / 1073741824).toFixed(2)} GiB`;
+  }
+  if (Number.isSafeInteger(memory?.peak_job_commit_bytes) && memory.peak_job_commit_bytes > 0
+      && Number.isSafeInteger(memory.job_commit_limit_bytes) && memory.job_commit_limit_bytes > 0) {
+    summary += ` · Peak runtime commit ${(memory.peak_job_commit_bytes / 1073741824).toFixed(2)} GiB (${(memory.job_commit_limit_bytes / 1073741824).toFixed(2)} GiB limit)`;
+  }
+  return summary;
 }
 let nativeStatusRequest = 0;
 async function refreshNativeRuntimeStatus() {

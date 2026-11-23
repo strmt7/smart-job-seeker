@@ -151,9 +151,10 @@
         "docs/g1/LLAMA_CPP_LISTING_EXTRACTION_2026-11-22.md",
         "docs/g1/LLAMA_CPP_NAVIGATION_MAPPING_2026-11-22.md",
         "docs/g1/LLAMA_CPP_SAVED_REHEARSAL_2026-11-22.md",
-        "docs/g1/PAIRED_EMBEDDED_FORM_NAVIGATION_2026-11-23.md"
+        "docs/g1/PAIRED_EMBEDDED_FORM_NAVIGATION_2026-11-23.md",
+        "docs/g1/FRESH_NATIVE_SETUP_AND_MEMORY_2026-11-23.md"
       ],
-      "next_action": "Qualify native-only provisioning, repair and first launch with a fresh cache on clean Windows. Transfer resource diagnostics for the owned runtime, preserving the distinction between driver-reported GPU allocation, process-tree commit and free host RAM. Continue paired qualification on frozen document preparation, scoring and additional saved form layouts before retiring comparison code or assets. Continue the synchronous-handler audit and qualify ordinary-browser handoff on a dedicated runner.",
+      "next_action": "Qualify the complete package on a clean Windows image using standard-user install, first launch, interrupted repair and uninstall. Carry forward driver-reported GPU allocation diagnostics with explicit scope. The app now reports actual Windows Job peak commit and sampled free RAM separately. Continue paired qualification on frozen document preparation, scoring and additional saved form layouts before retiring comparison code or assets. Continue the synchronous-handler audit and qualify ordinary-browser handoff on a dedicated runner.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -172,7 +173,7 @@
         "2026-11-13: native cleanup errors preserve the already-recorded owner failure, retaining failure outcome/eight-second deadline. One earlier expanded run left Close unconfirmed; cause remains open. Later isolated repeat, final15-case matrix and4-context radio each close their browsers; scoped audit0matches. Not proof of sustained leak freedom or a fix for the earlier failure.",
         "2026-11-14: profile correction cancels the source-bound offline rehearsal while its owned model runtime is live; native model exit and pending=false are observed. This is not mid-native-call interruption-latency, idle-expiry or sustained-memory qualification."
       ],
-      "open_checkpoint": "A populated encrypted workspace sustained 10 mixed request waves during an owned 65,536-token llama.cpp rehearsal. Completion, Stop, forced owner exit and reopen preserved verified work, recovered runtime namespaces and resumed only unfinished search. Settings records completed native text and vision checks at 65,536 and 32,768 tokens. The embedded attachment replay verified both fields, the archived transition and the final PDF digest at 65,536 tokens and xhigh. Both engines withheld readiness on the filename-only archive and stopped for ambiguous employment history. Ollama and its assets remain available pending clean Windows setup, diagnostic transfer and broader paired qualification. A nonempty runtime namespace with missing ownership evidence still requires review.",
+      "open_checkpoint": "A populated encrypted workspace sustained 10 mixed request waves during an owned 65,536-token llama.cpp rehearsal. Stop, forced exit and reopen preserved verified work and resumed only unfinished search. The embedded attachment replay verified both fields, the archived transition and final PDF digest. Both engines withheld readiness on the filename-only archive and stopped for ambiguous employment history. A fresh isolated Windows app profile verified native installation, download from empty cache with pause and resume after relocation, private repair and an exact-hash retry after a corrupt projector. Settings persists actual Job peak commit and sampled free RAM with the verified native check. The clean Windows image, GPU allocation diagnostics and broader paired qualification remain open. Ollama and its assets remain available. A nonempty runtime namespace with missing ownership evidence still requires review.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {
