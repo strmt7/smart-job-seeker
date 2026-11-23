@@ -1,9 +1,6 @@
 //! Windows notification-area controller; no application window is created.
 use std::{
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    },
+    sync::atomic::AtomicBool,
     thread::JoinHandle,
     time::{Duration, Instant},
 };
@@ -16,7 +13,7 @@ use winit::{
     event_loop::{ControlFlow, EventLoop},
 };
 
-pub fn run(url: String, stop: Arc<AtomicBool>, worker: JoinHandle<()>) -> Result<(), String> {
+pub fn run(url: String, stop: &AtomicBool, worker: &JoinHandle<()>) -> Result<(), String> {
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
     let menu = Menu::new();
     let open = MenuItem::new("Open Smart Jobseeker", true, None);
@@ -54,7 +51,7 @@ pub fn run(url: String, stop: Arc<AtomicBool>, worker: JoinHandle<()>) -> Result
                         .ok();
                 }
                 if icon.is_none() {
-                    stop.store(true, Ordering::Release);
+                    crate::request_workspace_stop(stop);
                     shutting_down = true;
                 }
             }
@@ -63,7 +60,7 @@ pub fn run(url: String, stop: Arc<AtomicBool>, worker: JoinHandle<()>) -> Result
                     let _ = webbrowser::open(&url);
                 }
                 if event.id == *quit.id() {
-                    stop.store(true, Ordering::Release);
+                    crate::request_workspace_stop(stop);
                     shutting_down = true;
                     quit.set_text("Closing…");
                 }
@@ -82,9 +79,6 @@ pub fn run(url: String, stop: Arc<AtomicBool>, worker: JoinHandle<()>) -> Result
                 }
             }
             if worker.is_finished() {
-                event_loop.exit();
-            }
-            if shutting_down && worker.is_finished() {
                 event_loop.exit();
             }
         })

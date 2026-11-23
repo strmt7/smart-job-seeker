@@ -139,10 +139,18 @@ impl Pending {
     }
 }
 
+impl Pending {
+    pub(crate) fn request_stop(&self) {
+        if let Some(running) = &self.running {
+            running.stop.store(true, Ordering::Release);
+        }
+    }
+}
+
 impl Drop for Pending {
     fn drop(&mut self) {
+        self.request_stop();
         if let Some(running) = self.running.take() {
-            running.stop.store(true, Ordering::Release);
             if !running
                 .worker
                 .join()

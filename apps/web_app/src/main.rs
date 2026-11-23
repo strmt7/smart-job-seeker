@@ -9370,7 +9370,8 @@ fn serve_request(
 }
 
 fn main() {
-    if let Some(command) = std::env::args_os().nth(1) {
+    let command = std::env::args_os().nth(1);
+    if let Some(command) = command.as_deref() {
         if command == job_capture::WORKER_FLAG {
             std::process::exit(job_capture::worker_main());
         }
@@ -9387,7 +9388,10 @@ fn main() {
             std::process::exit(job_capture::email_prepare_worker::worker_main());
         }
     }
-    let result = run();
+    let headless = command
+        .as_deref()
+        .is_some_and(|command| command == "--headless");
+    let result = run(headless);
     if let Err(error) = runtime_start::shutdown() {
         eprintln!("Owned local runtime shutdown failed: {error}");
     }
@@ -9397,8 +9401,8 @@ fn main() {
         #[cfg(windows)]
         present_startup_error(
             &message,
-            std::env::var_os("WAYPOINT_NO_BROWSER").is_some(),
-            std::env::var_os("WAYPOINT_NO_TRAY").is_some(),
+            headless || std::env::var_os("WAYPOINT_NO_BROWSER").is_some(),
+            headless || std::env::var_os("WAYPOINT_NO_TRAY").is_some(),
             show_startup_error,
         );
         std::process::exit(1);
@@ -9463,7 +9467,12 @@ fn show_startup_error(message: &str) {
     }
 }
 
-fn run() -> Result<(), Box<dyn std::error::Error>> {
+fn request_workspace_stop(stop: &std::sync::atomic::AtomicBool) {
+    runtime_start::request_shutdown();
+    stop.store(true, std::sync::atomic::Ordering::Release);
+}
+
+fn run(headless: bool) -> Result<(), Box<dyn std::error::Error>> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let port = listener.local_addr()?.port();
     let mut bytes = [0u8; 32];
@@ -9473,6 +9482,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let access = http_server::Access::new(port, token, |path| public_asset(path).is_some());
     let server = http_server::Server::new(listener, access)?;
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    if headless {
+        let lifetime = stop.clone();
+        // The supervising process owns the writer. Its EOF is the lifetime
+        // signal. Stdin carries no command or workspace data.
+        std::thread::Builder::new()
+            .name("headless-lifetime".into())
+            .spawn(move || {
+                let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+                request_workspace_stop(&lifetime);
+            })?;
+    }
     let worker_stop = stop.clone();
     let server_url = url.clone();
     let worker = std::thread::Builder::new()
@@ -9489,16 +9509,22 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 );
             }
         })?;
-    if std::env::var_os("WAYPOINT_NO_BROWSER").is_none() {
+    if !headless && std::env::var_os("WAYPOINT_NO_BROWSER").is_none() {
         let _ = webbrowser::open(&url);
     }
     #[cfg(windows)]
-    {
-        if std::env::var_os("WAYPOINT_NO_TRAY").is_none() {
-            return tray::run(url, stop, worker).map_err(Into::into);
-        }
-    }
-    let _ = worker.join();
+    let tray_result = if !headless && std::env::var_os("WAYPOINT_NO_TRAY").is_none() {
+        let result = tray::run(url, &stop, &worker);
+        request_workspace_stop(&stop);
+        result
+    } else {
+        Ok(())
+    };
+    worker
+        .join()
+        .map_err(|_| "The workspace server stopped unexpectedly")?;
+    #[cfg(windows)]
+    tray_result?;
     Ok(())
 }
 
@@ -9795,6 +9821,14 @@ fn serve_open_workspace(
                 }
             }
         }
+    }
+    // Signal every independent file lane before waiting for any one of them.
+    inventory_reads.retain(|_| false);
+    #[cfg(windows)]
+    {
+        report_reads.request_stop();
+        archive_reads.request_stop();
+        email_preparations.request_stop();
     }
     drop(transport);
     drop(inventory_reads);

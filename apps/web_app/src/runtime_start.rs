@@ -1,9 +1,13 @@
 //! Control the app's native model checks and the retained comparison runtime.
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc, Mutex,
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
 use waypoint_workspace::Workspace;
 
@@ -16,7 +20,7 @@ struct Outcome {
 
 struct Task {
     id: String,
-    result: Option<Result<Outcome, String>>,
+    worker: JoinHandle<Result<Outcome, String>>,
     stop: Option<Arc<AtomicBool>>,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
@@ -99,27 +103,56 @@ pub(crate) fn runtime_command(
 
 #[cfg(windows)]
 static OWNED: Mutex<Option<crate::owned_runtime::OwnedRuntime>> = Mutex::new(None);
-static SHUTTING_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
 
-#[cfg(windows)]
 pub(crate) fn check_shutting_down() -> Result<(), String> {
-    if SHUTTING_DOWN.load(std::sync::atomic::Ordering::Acquire) {
+    if SHUTTING_DOWN.load(Ordering::Acquire) {
         return Err("Smart Jobseeker is closing".into());
     }
     Ok(())
 }
 
+pub(crate) fn request_shutdown() {
+    SHUTTING_DOWN.store(true, Ordering::Release);
+}
+
 pub(crate) fn shutdown() -> Result<(), String> {
-    SHUTTING_DOWN.store(true, std::sync::atomic::Ordering::Release);
+    request_shutdown();
+    let task = TASK
+        .lock()
+        .map_err(|_| "Runtime startup unavailable")?
+        .take();
+    let mut result = Ok(());
+    if let Some(task) = task {
+        // Allow native process exit, Job drain and the final ownership probes.
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !task.worker.is_finished() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(20));
+        }
+        if task.worker.is_finished() {
+            match task.worker.join() {
+                Ok(Ok(_)) => {}
+                Ok(Err(error)) => eprintln!("Runtime check ended during shutdown: {error}"),
+                Err(_) => result = Err("Runtime startup worker stopped unexpectedly".into()),
+            }
+        } else {
+            result = Err("Runtime startup worker exit was not confirmed".into());
+        }
+    }
     #[cfg(windows)]
     if let Some(mut owner) = OWNED
         .lock()
         .map_err(|_| "Runtime ownership is unavailable")?
         .take()
     {
-        owner.stop()?;
+        if let Err(error) = owner.stop() {
+            return Err(match result {
+                Ok(()) => error,
+                Err(prior) => format!("{prior}. {error}"),
+            });
+        }
     }
-    Ok(())
+    result
 }
 
 #[cfg(windows)]
@@ -127,9 +160,9 @@ fn wait_for_runtime(
     addr: std::net::SocketAddr,
     child: &crate::owned_runtime::OwnedRuntime,
 ) -> Result<(), String> {
-    use std::time::{Duration, Instant};
     let deadline = Instant::now() + Duration::from_secs(20);
     while Instant::now() < deadline {
+        check_shutting_down()?;
         if !child.running()? {
             return Err("The local runtime exited before it became available".into());
         }
@@ -299,6 +332,7 @@ impl Action {
 }
 
 pub(crate) fn start(id: String, action: Action) -> Result<(), String> {
+    check_shutting_down()?;
     let mut task = TASK.lock().map_err(|_| "Runtime startup unavailable")?;
     if task.is_some() {
         return Err("Runtime startup is running or awaiting its result".into());
@@ -306,23 +340,15 @@ pub(crate) fn start(id: String, action: Action) -> Result<(), String> {
     let lease = crate::doc_suggest::lease()?;
     let stop =
         matches!(action, Action::SelectNative { .. }).then(|| Arc::new(AtomicBool::new(false)));
-    *task = Some(Task {
-        id: id.clone(),
-        result: None,
-        stop: stop.clone(),
-    });
-    drop(task);
-    std::thread::spawn(move || {
-        let _lease = lease;
-        let result = std::panic::catch_unwind(move || action.run(stop)).unwrap_or_else(|_| {
-            Err("Runtime startup stopped unexpectedly; check status before retrying".into())
-        });
-        if let Ok(mut tasks) = TASK.lock() {
-            if let Some(task) = tasks.as_mut().filter(|task| task.id == id) {
-                task.result = Some(result);
-            }
-        }
-    });
+    let task_stop = stop.clone();
+    let worker = thread::Builder::new()
+        .name("runtime-startup".into())
+        .spawn(move || {
+            let _lease = lease;
+            action.run(task_stop)
+        })
+        .map_err(|_| "Cannot start the runtime startup worker")?;
+    *task = Some(Task { id, worker, stop });
     Ok(())
 }
 pub fn active() -> Result<Option<String>, String> {
@@ -345,7 +371,7 @@ pub fn cancel(id: &str) -> Result<(), String> {
 
 pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Runtime startup unavailable")?;
-    let Some(task) = tasks.as_mut().filter(|task| task.id == id) else {
+    let Some(task) = tasks.as_ref().filter(|task| task.id == id) else {
         return COMPLETED
             .lock()
             .map_err(|_| "Runtime startup unavailable")?
@@ -354,13 +380,17 @@ pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
             .map(|(_, value)| value.clone())
             .ok_or_else(|| "Runtime startup not found".into());
     };
-    let Some(result) = task.result.take() else {
+    if !task.worker.is_finished() {
         let can_cancel = task
             .stop
             .as_ref()
             .is_some_and(|stop| !stop.load(Ordering::Acquire));
         return Ok(json!({"status":"running","can_cancel":can_cancel}));
-    };
+    }
+    let task = tasks.take().expect("finished runtime startup task");
+    let result = task.worker.join().unwrap_or_else(|_| {
+        Err("Runtime startup stopped unexpectedly; check status before retrying".into())
+    });
     let result = result.and_then(|mut outcome| {
         if let Some((revision, choice)) = outcome.activation {
             if task
@@ -383,7 +413,6 @@ pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
     *COMPLETED
         .lock()
         .map_err(|_| "Runtime startup unavailable")? = Some((id.into(), result.clone()));
-    *tasks = None;
     Ok(result)
 }
 

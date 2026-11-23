@@ -1,9 +1,15 @@
 # Windows runtime setup
 
-Updated 2026-11-22. These mechanisms are implemented in the prototype; a clean
+Updated 2026-11-23. These mechanisms are implemented in the prototype; a clean
 Windows virtual-machine installation is still an acceptance gate.
 
 ## Runtime lifetime
+
+A supervisor can start the app with `--headless` and an inherited stdin pipe.
+Keep the writer open while the workspace runs. Closing it requests the same
+shutdown as tray **Exit**. The flag suppresses the browser, tray and startup
+dialogs. The opening and ready URLs are written to stdout.
+[Windows shutdown qualification](g1/GRACEFUL_WORKSPACE_EXIT_2026-11-23.md)
 
 When **Start local runtime** finds an existing Ollama service, it borrows that
 service. If Smart Jobseeker starts Ollama itself, it retains a Windows job owner

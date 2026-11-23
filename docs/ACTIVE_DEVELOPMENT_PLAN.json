@@ -98,6 +98,7 @@
         "docs/g1/SAVED_FORM_REPORT_READS_2026-11-22.md",
         "docs/g1/REHEARSAL_FAILED_STARTUP_2026-11-22.md",
         "docs/g1/WORKSPACE_STARTUP_2026-11-22.md",
+        "docs/g1/GRACEFUL_WORKSPACE_EXIT_2026-11-23.md",
         "docs/g1/APPLICATION_ARCHIVE_READS_2026-11-22.md",
         "docs/g1/EMAIL_DRAFT_PREPARATION_2026-11-22.md",
         "docs/g1/SAVED_REVIEW_READS_2026-11-22.md",
@@ -116,7 +117,7 @@
         "docs/g1/LLAMA_CPP_NAVIGATION_MAPPING_2026-11-22.md",
         "docs/g1/LLAMA_CPP_SAVED_REHEARSAL_2026-11-22.md"
       ],
-      "next_action": "Qualify graceful workspace exit while multiple owned archive, report and draft operations are blocked. Exercise cancellation and restart through the same shutdown path as the tray, using a contained headless run. Then verify bounded startup and teardown for remaining native launchers and check mixed controls while the workspace database is under write contention.",
+      "next_action": "Use the verified headless shutdown path to qualify bounded startup and teardown for the remaining native launchers, including package and model provisioning during a stall. Exercise mixed controls while the workspace database is under write contention. Verify process exit, persisted state and successful reopening in each affected workflow.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
