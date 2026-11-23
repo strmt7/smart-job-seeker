@@ -157,11 +157,12 @@
         "docs/g1/PAIRED_SCANNED_TEMPLATE_2026-11-23.md",
         "docs/g1/PAIRED_JOB_FIT_SCORING_2026-11-23.md",
         "docs/g1/FIT_EVIDENCE_REVIEW_REPAIR_2026-11-23.md",
+        "docs/g1/FIT_GROUNDED_QUALIFICATION_2026-11-23.md",
         "docs/g1/WINDOWS_INSTALL_REPAIR_RECOVERY_2026-11-23.md",
         "docs/g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md",
         "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md"
       ],
-      "next_action": "Repeat standard-user install, first launch and interrupted repair with the complete package on a clean Windows image. Qualify cross-version upgrade and uninstall. The frozen native fit comparison passed all four focused controls and reproduced a missed supported criterion in the complete case. Follow R08 to isolate the semantic disagreement. Test the adaptive cap with more GPU memory available. Continue paired qualification on held-out document preparation, scoring and additional saved form layouts before retiring comparison code or assets. Continue the synchronous-handler audit and qualify ordinary-browser handoff on a dedicated runner.",
+      "next_action": "Repeat standard-user install, first launch and interrupted repair with the complete package on a clean Windows image. Qualify cross-version upgrade and uninstall. The source-quoted review passed its native probes. Follow R08 to qualify it through the full scorer and across both runtimes. The smaller Job under restored Vulkan headroom reached the physical RAM reserve and stopped. Measure physical headroom and process commit together in the next resource qualification. Continue paired document and saved form qualification before retiring comparison code or assets. Continue the synchronous-handler audit and qualify ordinary-browser handoff on a dedicated runner.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -724,7 +725,8 @@
       "evidence": [
         "docs/g1/LLAMA_CPP_JOB_REVIEW_2026-11-22.md",
         "docs/g1/PAIRED_JOB_FIT_SCORING_2026-11-23.md",
-        "docs/g1/FIT_EVIDENCE_REVIEW_REPAIR_2026-11-23.md"
+        "docs/g1/FIT_EVIDENCE_REVIEW_REPAIR_2026-11-23.md",
+        "docs/g1/FIT_GROUNDED_QUALIFICATION_2026-11-23.md"
       ],
       "execution_batch": "D",
       "steps": [
@@ -733,7 +735,7 @@
         "Label near-duplicate and distinct requisition/repost pairs; compare aliases, employer, location, description and dates.",
         "Qualify reversible review and restart-safe exclusion of already attempted jobs across aliases; report false merges and misses."
       ],
-      "next_action": "Freeze the complete case's exact requirement, original context and cited fact for an independent review probe. Compare the same evidence with and without surrounding criteria and record the source-grounded reason for uncertainty. Keep the original oracle frozen and include true equivalence, missing scope and wrong relationship in held-out controls. Evaluate any repair on the complete case, then compare both runtimes across independently reviewed roles and changed facts while preserving hard constraints and explicit unknowns.",
+      "next_action": "With sufficient physical RAM, replay the exact production qualification stage and the unchanged complete assessment as separate owned runs. Verify each case receipt and the grouped review outcome. The source-quoted prompt supported the exact frozen fact and both negative probes stayed unknown, but the integrated run reached its deadline and the smaller retry reached the RAM reserve. Keep the original oracle, preserve both runtimes and compare the scorer across independently reviewed roles and changed facts before claiming repeatability or parity.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {

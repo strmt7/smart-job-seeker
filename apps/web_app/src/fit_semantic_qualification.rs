@@ -1,5 +1,8 @@
 //! Isolated native fit qualification for synthetic inputs with independent truth.
-use super::{assess_fit, check_qualification_judgments, review_grouped_support, validate};
+use super::{
+    assess_fit, check_qualification_judgments, check_qualification_judgments_with_source,
+    review_grouped_support, review_qualification_evidence, unique_requirement_context, validate,
+};
 use super::{FactPool, FitListing};
 use crate::{llama_cpp_runtime, mapping_diagnostics::Capture};
 use serde::Deserialize;
@@ -17,10 +20,31 @@ struct Case {
     source_listing: Option<String>,
     facts: Vec<String>,
     check_claim: Option<String>,
+    review_probe: Option<ReviewProbe>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+enum ReviewProbe {
+    Status {
+        proposal: Value,
+        #[serde(default)]
+        grouped: bool,
+    },
+    Evidence {
+        requirement: String,
+        fact_index: usize,
+    },
 }
 
 impl Case {
     fn review(&self, model: &mut dyn waypoint_inference::Inference) -> Result<Value, String> {
+        if let Some(probe) = &self.review_probe {
+            if self.check_claim.is_some() {
+                return Err("Select one qualification probe per case".into());
+            }
+            return self.probe(model, probe);
+        }
         if let Some(quote) = &self.check_claim {
             if self.facts.len() != 1 || !self.listing.contains(quote) {
                 return Err("A verifier control needs one fact and an exact requirement".into());
@@ -63,6 +87,92 @@ impl Case {
             )
         }
     }
+
+    fn probe(
+        &self,
+        model: &mut dyn waypoint_inference::Inference,
+        probe: &ReviewProbe,
+    ) -> Result<Value, String> {
+        let source = self.source_listing.as_deref().unwrap_or(&self.listing);
+        match probe {
+            ReviewProbe::Status { proposal, grouped } => {
+                let initial = validate(proposal.clone(), &self.facts, "", &self.listing)?;
+                let (raw, checked) = check_qualification_judgments_with_source(
+                    model,
+                    proposal.clone(),
+                    initial,
+                    &self.facts,
+                    "",
+                    &self.listing,
+                    Some(source),
+                );
+                if !grouped {
+                    return Ok(checked);
+                }
+                let (_, assessment) = review_grouped_support(
+                    model,
+                    raw,
+                    checked,
+                    &self.facts,
+                    "",
+                    &self.listing,
+                    Some(source),
+                );
+                Ok(assessment)
+            }
+            ReviewProbe::Evidence {
+                requirement,
+                fact_index,
+            } => {
+                let context = unique_requirement_context(source, requirement)
+                    .ok_or("The probe requirement must have a unique span in the source listing")?;
+                let fact = fact_index
+                    .checked_sub(1)
+                    .and_then(|index| self.facts.get(index))
+                    .ok_or("The probe fact index is outside the frozen facts")?;
+                review_qualification_evidence(model, requirement, context, fact)
+                    .map_err(|error| error.to_string())
+            }
+        }
+    }
+}
+
+fn checkpoint_case(
+    root: &Path,
+    fixture_digest: &str,
+    position: usize,
+    row: &Value,
+) -> Result<(), String> {
+    let path = root.join(format!("semantic-case-{position:02}.private.json"));
+    let mut staged = tempfile::NamedTempFile::new_in(root).map_err(|error| error.to_string())?;
+    serde_json::to_writer(
+        staged.as_file_mut(),
+        &json!({"fixture_sha256":fixture_digest,"runtime_cleanup_pending":true,"case":row}),
+    )
+    .map_err(|error| error.to_string())?;
+    staged
+        .as_file()
+        .sync_data()
+        .map_err(|error| error.to_string())?;
+    staged
+        .persist_noclobber(path)
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+#[test]
+fn fit_case_checkpoint_preserves_completed_case_bytes() {
+    let folder = tempfile::tempdir().unwrap();
+    let row = json!({"id":"completed","outcome":{"status":"complete"}});
+    checkpoint_case(folder.path(), "fixture", 1, &row).unwrap();
+    assert!(checkpoint_case(folder.path(), "different", 1, &json!({})).is_err());
+    let recorded: Value = serde_json::from_slice(
+        &std::fs::read(folder.path().join("semantic-case-01.private.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(recorded["fixture_sha256"], "fixture");
+    assert_eq!(recorded["runtime_cleanup_pending"], true);
+    assert_eq!(recorded["case"], row);
 }
 
 #[test]
@@ -138,9 +248,14 @@ fn trace_native_fit_and_evidence_controls() {
                 Ok(value) => json!({"status":"complete","assessment":value}),
                 Err(error) => json!({"status":"failed","error":error}),
             };
-            rows.push(
-                json!({"id":case.id,"elapsed_ms":started.elapsed().as_millis(),
-                "outcome":assessment, "diagnostics":capture.finish()}),
+            let row = json!({"id":case.id,"elapsed_ms":started.elapsed().as_millis(),
+                "outcome":assessment, "diagnostics":capture.finish()});
+            checkpoint_case(root, &digest, rows.len() + 1, &row)?;
+            rows.push(row);
+            eprintln!(
+                "Completed {} of {} frozen fit cases",
+                rows.len(),
+                cases.len()
             );
         }
         Ok(())
