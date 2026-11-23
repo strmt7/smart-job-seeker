@@ -22,8 +22,11 @@ use waypoint_inference::{
 };
 
 use crate::{
-    model_preferences::Choice,
-    native_model_install::{self, Catalogue},
+    model_preferences::{
+        ModelFile, NativeCandidate, NativeChoice, NativeSelection, DEFAULT_CONTEXT_TOKENS,
+        MAX_NATIVE_ARTIFACT_BYTES,
+    },
+    native_model_install,
     owned_runtime::OwnedRuntime,
     private_inference::{
         idle_shared_runtime_guarded, model_worker, model_worker_guarded, persist_session,
@@ -35,7 +38,6 @@ use crate::{
 const GIB: u64 = 1024 * 1024 * 1024;
 const RAM_RESERVE_BYTES: u64 = 6 * GIB;
 const JOB_LIMIT_BYTES: u64 = 20 * GIB;
-const CONTEXT_TOKENS: u32 = 65_536;
 const STANDARD_COMPLETION: CompletionLimits = CompletionLimits {
     tokens: 4096,
     timeout_ms: 300_000,
@@ -177,72 +179,150 @@ pub(crate) fn verified_runtime() -> Result<VerifiedRuntime, String> {
     Err("The verified llama.cpp runtime is unavailable".into())
 }
 
+#[derive(Clone, Copy)]
+enum ModelSource {
+    Managed,
+    Reviewed,
+    Custom,
+}
+
 struct Model {
-    weights: PathBuf,
-    projector: PathBuf,
-    catalogue: Catalogue,
-    managed: bool,
+    choice: NativeChoice,
+    source: ModelSource,
     _files: [File; 2],
 }
 
+fn locked_artifact(path: &Path, size: Option<u64>) -> Result<(PathBuf, u64, File), String> {
+    let dir = canonical_local_dir(path.parent().ok_or("Invalid model folder")?)?;
+    let path = dir.join(path.file_name().ok_or("Invalid model file")?);
+    let file = hold_file(
+        &path,
+        size.unwrap_or(MAX_NATIVE_ARTIFACT_BYTES),
+        size.is_some(),
+    )?;
+    let size = file
+        .metadata()
+        .map_err(|_| "Cannot inspect the locked model file")?
+        .len();
+    Ok((path, size, file))
+}
+
 impl Model {
-    fn hold(
-        weights: &Path,
-        projector: &Path,
-        catalogue: Catalogue,
-        managed: bool,
-    ) -> Result<Self, String> {
-        let path = |file: &Path| {
-            let dir = canonical_local_dir(file.parent().ok_or("Invalid model folder")?)?;
-            Ok::<_, String>(dir.join(file.file_name().ok_or("Invalid model file")?))
-        };
-        let weights = path(weights)?;
-        let projector = path(projector)?;
-        let files = [
-            hold_file(&weights, catalogue.weights.size, true)?,
-            hold_file(&projector, catalogue.projector.size, true)?,
-        ];
+    fn hold(mut choice: NativeChoice, source: ModelSource) -> Result<Self, String> {
+        choice.validate()?;
+        let (weights, _, weights_file) =
+            locked_artifact(&choice.weights.path, Some(choice.weights.size))?;
+        let (projector, _, projector_file) =
+            locked_artifact(&choice.projector.path, Some(choice.projector.size))?;
+        choice.weights.path = weights;
+        choice.projector.path = projector;
         Ok(Self {
-            weights,
-            projector,
-            catalogue,
-            managed,
-            _files: files,
+            choice,
+            source,
+            _files: [weights_file, projector_file],
         })
     }
 
-    fn installed(choice: Option<&Choice>) -> Result<Self, String> {
-        if let Some(choice) = choice {
-            choice.validate()?;
-            if choice.name != DEFAULT_MODEL {
-                return Err(
-                    "This native runtime profile requires the reviewed Qwen3.8 27B model".into(),
-                );
+    fn installed(selection: Option<NativeSelection>) -> Result<Self, String> {
+        let legacy = match selection {
+            Some(NativeSelection::Custom(choice)) => {
+                return Self::hold(choice, ModelSource::Custom)
             }
-            crate::model_install::validate_default(choice)?;
-        }
+            Some(NativeSelection::Reviewed(choice)) => {
+                choice.validate()?;
+                crate::model_install::validate_default(&choice).map_err(|_| {
+                    "Choose a native GGUF pair or the reviewed Qwen model in Settings"
+                })?;
+                Some(choice)
+            }
+            None => None,
+        };
         let catalogue = native_model_install::catalogue()?;
-        if let Some(directory) = native_model_install::installed(&catalogue)? {
-            return Self::hold(
-                &directory.join(&catalogue.weights.name),
-                &directory.join(&catalogue.projector.name),
-                catalogue,
-                true,
-            );
-        }
-        // Import the previously installed model read-only. Its contents are
-        // pinned independently of the legacy model store or a running service.
-        let store = native_model_install::existing_store(
-            choice.and_then(|choice| choice.directory.as_deref()),
+        let (weights, projector, source) =
+            if let Some(directory) = native_model_install::installed(&catalogue)? {
+                (
+                    directory.join(&catalogue.weights.name),
+                    directory.join(&catalogue.projector.name),
+                    ModelSource::Managed,
+                )
+            } else {
+                let store = native_model_install::existing_store(
+                    legacy
+                        .as_ref()
+                        .and_then(|choice| choice.directory.as_deref()),
+                )?;
+                let blobs = store.join("blobs");
+                (
+                    blobs.join(format!("sha256-{}", catalogue.weights.sha256)),
+                    blobs.join(format!("sha256-{}", catalogue.projector.sha256)),
+                    ModelSource::Reviewed,
+                )
+            };
+        let choice = NativeChoice {
+            name: DEFAULT_MODEL.into(),
+            weights: ModelFile {
+                path: weights,
+                size: catalogue.weights.size,
+                sha256: catalogue.weights.sha256,
+            },
+            projector: ModelFile {
+                path: projector,
+                size: catalogue.projector.size,
+                sha256: catalogue.projector.sha256,
+            },
+            context_tokens: DEFAULT_CONTEXT_TOKENS,
+        };
+        Self::hold(choice, source).map_err(|error| match source {
+            ModelSource::Reviewed => {
+                format!("{error}. Install the native Qwen model from Settings")
+            }
+            _ => error,
+        })
+    }
+
+    fn fingerprint(
+        candidate: NativeCandidate,
+        python: &Path,
+        script: &Path,
+        check: &RequestGuard,
+    ) -> Result<Self, String> {
+        candidate.validate()?;
+        let (weights, weights_size, weights_file) = locked_artifact(&candidate.weights, None)?;
+        let (projector, projector_size, projector_file) =
+            locked_artifact(&candidate.projector, None)?;
+        let response = model_worker_guarded(
+            python,
+            script,
+            &json!({"action":"fingerprint-model-files","files":[
+                {"path":weights,"size":weights_size},
+                {"path":projector,"size":projector_size}
+            ]}),
+            610,
+            check.as_ref(),
         )?;
-        let blobs = store.join("blobs");
-        Self::hold(
-            &blobs.join(format!("sha256-{}", catalogue.weights.sha256)),
-            &blobs.join(format!("sha256-{}", catalogue.projector.sha256)),
-            catalogue,
-            false,
-        )
-        .map_err(|error| format!("{error}. Install the native Qwen model from Settings"))
+        let [weights_sha, projector_sha]: [String; 2] =
+            serde_json::from_value(response["sha256"].clone())
+                .map_err(|_| "The model file fingerprints are incomplete")?;
+        let choice = NativeChoice {
+            name: candidate.name,
+            weights: ModelFile {
+                path: weights,
+                size: weights_size,
+                sha256: weights_sha,
+            },
+            projector: ModelFile {
+                path: projector,
+                size: projector_size,
+                sha256: projector_sha,
+            },
+            context_tokens: candidate.context_tokens,
+        };
+        choice.validate()?;
+        Ok(Self {
+            choice,
+            source: ModelSource::Custom,
+            _files: [weights_file, projector_file],
+        })
     }
 
     fn verify(
@@ -251,14 +331,11 @@ impl Model {
         script: &Path,
         check: &dyn Fn() -> Result<(), String>,
     ) -> Result<(), String> {
-        // The same read locks remain held during native hashing and inference.
+        // Keep the same read locks across hashing, startup and generation.
         let response = model_worker_guarded(
             python,
             script,
-            &json!({"action":"verify-model-files","files":[
-                {"path":self.weights,"size":self.catalogue.weights.size,"sha256":self.catalogue.weights.sha256},
-                {"path":self.projector,"size":self.catalogue.projector.size,"sha256":self.catalogue.projector.sha256}
-            ]}),
+            &json!({"action":"verify-model-files","files":[self.choice.weights, self.choice.projector]}),
             610,
             check,
         )?;
@@ -266,6 +343,10 @@ impl Model {
             return Err("The native model artifacts could not be verified".into());
         }
         Ok(())
+    }
+
+    fn custom(&self) -> bool {
+        matches!(self.source, ModelSource::Custom)
     }
 }
 
@@ -382,6 +463,7 @@ impl From<&str> for RunFailure {
 
 struct RuntimeScratch<'a> {
     profile: &'a Path,
+    script: &'a Path,
     session_record: Option<&'a Path>,
 }
 
@@ -395,12 +477,9 @@ fn with_server<T>(
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
 ) -> Result<(T, String), RunFailure> {
     let profile = scratch.profile;
-    let script = profile.join("listener-inspection.py");
-    fs::write(&script, include_bytes!("local_model_worker.py"))
-        .map_err(|_| "Cannot stage native listener inspection")?;
-    model.verify(python, &script, check.as_ref())?;
+    let script = scratch.script;
     let shared = SocketAddr::from((Ipv4Addr::LOCALHOST, 11434));
-    idle_shared_runtime_guarded(python, &script, shared, check.as_ref())?;
+    idle_shared_runtime_guarded(python, script, shared, check.as_ref())?;
     owner_resources()?;
     let device = device_probe(&bundle.binary, profile, check.as_ref())?;
     owner_resources()?;
@@ -418,12 +497,22 @@ fn with_server<T>(
     // Close the writer before the native runtime opens the file. TempPath
     // retains exclusive cleanup ownership up to and beyond process exit.
     let key_file = key_file.into_temp_path();
-    let context = CONTEXT_TOKENS.to_string();
+    let context = model.choice.context_tokens.to_string();
+    let alias = if model.custom() {
+        "smart-jobseeker-local"
+    } else {
+        ALIAS
+    };
+    let reasoning = if model.custom() {
+        &["--reasoning", "auto"][..]
+    } else {
+        &["--reasoning", "on", "--reasoning-effort", "xhigh"][..]
+    };
     let port = addr.port().to_string();
     let command = command(&bundle.binary, profile)?
         .args([
             "--alias",
-            ALIAS,
+            alias,
             "--ctx-size",
             &context,
             "--device",
@@ -432,9 +521,9 @@ fn with_server<T>(
             &port,
         ])
         .arg("--model")
-        .arg(&model.weights)
+        .arg(&model.choice.weights.path)
         .arg("--mmproj")
-        .arg(&model.projector)
+        .arg(&model.choice.projector.path)
         .arg("--api-key-file")
         .arg(key_file.as_os_str())
         .args([
@@ -468,10 +557,9 @@ fn with_server<T>(
             "1",
             "--cache-ram",
             "0",
-            "--reasoning",
-            "on",
-            "--reasoning-effort",
-            "xhigh",
+        ])
+        .args(reasoning)
+        .args([
             "--reasoning-format",
             "deepseek",
             "--reasoning-budget",
@@ -507,7 +595,7 @@ fn with_server<T>(
         "pid":pid,"port":addr.port(),"creation_token":created,"parent_pid":owner.identity().ppid()});
     let weak = Arc::downgrade(&owner);
     let inspector = python.to_owned();
-    let listener_script = script.clone();
+    let listener_script = script.to_owned();
     let request = json!({"action":"listener","pid":pid,"port":addr.port()});
     let checked = Mutex::new(None::<Instant>);
     let request_check = check.clone();
@@ -543,9 +631,15 @@ fn with_server<T>(
             persist_session(record, &session)?;
             session_recorded = true;
         }
-        let mut client =
-            LlamaCppInference::new(addr, key, ALIAS.into(), CONTEXT_TOKENS, completion, guard)
-                .map_err(|e| e.to_string())?;
+        let mut client = LlamaCppInference::new(
+            addr,
+            key,
+            alias.into(),
+            model.choice.context_tokens,
+            completion,
+            guard,
+        )
+        .map_err(|e| e.to_string())?;
         let deadline = Instant::now() + Duration::from_secs(90);
         loop {
             check()?;
@@ -570,13 +664,13 @@ fn with_server<T>(
             .stop()?;
         let process = model_worker(
             python,
-            &script,
+            script,
             &json!({"action":"process","pid":pid,"created":created}),
             4,
         )?;
         let socket = model_worker(
             python,
-            &script,
+            script,
             &json!({"action":"endpoint","port":addr.port()}),
             4,
         )?;
@@ -617,14 +711,14 @@ fn with_server<T>(
 /// after the session's listener, process, key and profile have been released.
 /// The caller holds the app's model lease throughout the session.
 pub(crate) fn run<T>(
-    choice: Option<Choice>,
+    choice: Option<NativeSelection>,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
 ) -> Result<(T, Value), String> {
     run_guarded(choice, Arc::new(|| Ok(())), operation)
 }
 
 pub(crate) fn run_guarded<T>(
-    choice: Option<Choice>,
+    choice: Option<NativeSelection>,
     task_check: RequestGuard,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
 ) -> Result<(T, Value), String> {
@@ -634,7 +728,7 @@ pub(crate) fn run_guarded<T>(
 /// A caller may use a manual fallback after ordinary refusal or failure.
 /// Unverified cleanup must stop the workflow and surface its own error.
 pub(crate) fn run_with_cleanup_status<T>(
-    choice: Option<Choice>,
+    choice: Option<NativeSelection>,
     task_check: RequestGuard,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
 ) -> Result<(T, Value), RunFailure> {
@@ -643,7 +737,7 @@ pub(crate) fn run_with_cleanup_status<T>(
 
 /// Document workflows use the larger completion limits.
 pub(crate) fn run_document<T>(
-    choice: Option<Choice>,
+    choice: Option<NativeSelection>,
     task_check: RequestGuard,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
 ) -> Result<(T, Value), String> {
@@ -654,7 +748,7 @@ pub(crate) fn run_document<T>(
 /// The source worker's parent owns this verified namespace after an abrupt
 /// stop. Keep the runtime's key and all scratch inside that ownership boundary.
 pub(crate) fn run_rehearsal<T>(
-    choice: Option<Choice>,
+    choice: Option<NativeSelection>,
     namespace: &Path,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
 ) -> Result<(T, Value), RunFailure> {
@@ -668,11 +762,32 @@ pub(crate) fn run_rehearsal<T>(
 }
 
 fn run_with_budget<T>(
-    choice: Option<Choice>,
+    choice: Option<NativeSelection>,
     task_check: RequestGuard,
     completion: CompletionLimits,
     profile_parent: Option<&Path>,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
+) -> Result<(T, Value), RunFailure> {
+    run_requested(
+        ModelRequest::Saved(choice),
+        task_check,
+        completion,
+        profile_parent,
+        |client, _| operation(client),
+    )
+}
+
+enum ModelRequest {
+    Saved(Option<NativeSelection>),
+    Candidate(NativeCandidate),
+}
+
+fn run_requested<T>(
+    request: ModelRequest,
+    task_check: RequestGuard,
+    completion: CompletionLimits,
+    profile_parent: Option<&Path>,
+    operation: impl FnOnce(&mut LlamaCppInference, &Model) -> Result<T, String>,
 ) -> Result<(T, Value), RunFailure> {
     let check: RequestGuard = Arc::new(move || {
         crate::runtime_start::check_shutting_down()?;
@@ -680,7 +795,6 @@ fn run_with_budget<T>(
     });
     check()?;
     owner_resources()?;
-    let model = Model::installed(choice.as_ref())?;
     let bundle = verified_runtime().or_else(|_| {
         check()?;
         runtime_setup::ensure(Tool::LlamaCpp)?;
@@ -702,28 +816,49 @@ fn run_with_budget<T>(
     let session_record = profile_parent
         .and_then(Path::parent)
         .map(|attempt| attempt.join("model-session.json"));
-    let result = with_server(
-        &bundle,
-        &model,
-        &python,
-        RuntimeScratch {
-            profile: profile.path(),
-            session_record: session_record.as_deref(),
-        },
-        &check,
-        completion,
-        |client| {
-            let configured_effort = client.required_reasoning_effort();
-            check()?;
-            let effort = configured_effort.map_err(|e| e.to_string())?.to_owned();
-            let value = operation(client)?;
-            Ok((value, effort, client.verified_completions()))
-        },
-    );
+    let result = (|| -> Result<_, RunFailure> {
+        let script = profile.path().join("listener-inspection.py");
+        fs::write(&script, include_bytes!("local_model_worker.py"))
+            .map_err(|_| "Cannot stage native listener inspection")?;
+        let model = match request {
+            ModelRequest::Saved(selection) => {
+                let model = Model::installed(selection)?;
+                model.verify(&python, &script, check.as_ref())?;
+                model
+            }
+            ModelRequest::Candidate(candidate) => {
+                Model::fingerprint(candidate, &python, &script, &check)?
+            }
+        };
+        let outcome = with_server(
+            &bundle,
+            &model,
+            &python,
+            RuntimeScratch {
+                profile: profile.path(),
+                script: &script,
+                session_record: session_record.as_deref(),
+            },
+            &check,
+            completion,
+            |client| {
+                let configured_effort = if model.custom() {
+                    client.reasoning_effort()
+                } else {
+                    client.required_reasoning_effort()
+                };
+                check()?;
+                let effort = configured_effort.map_err(|e| e.to_string())?.to_owned();
+                let value = operation(client, &model)?;
+                Ok((value, effort, client.verified_completions()))
+            },
+        )?;
+        Ok((model, outcome))
+    })();
     let cleanup = profile
         .close()
         .map_err(|_| "The runtime's temporary folder could not be removed");
-    let ((value, effort, verified_completions), device) = match (result, cleanup) {
+    let (model, ((value, effort, verified_completions), device)) = match (result, cleanup) {
         (Ok(result), Ok(())) => result,
         (Ok(_), Err(error)) => return Err(RunFailure::Cleanup(error.into())),
         (Err(error), Ok(())) => return Err(error),
@@ -735,25 +870,66 @@ fn run_with_budget<T>(
         }
     };
     let mut receipt = json!({"engine":"llama.cpp","version":bundle.version,"commit":bundle.commit,"device":device,
-        "model":DEFAULT_MODEL,"weights_sha256":model.catalogue.weights.sha256,"projector_sha256":model.catalogue.projector.sha256,
-        "context_tokens":CONTEXT_TOKENS,"completion_budget_tokens":completion.tokens,
+        "model":model.choice.name,"weights_sha256":model.choice.weights.sha256,"projector_sha256":model.choice.projector.sha256,
+        "context_tokens":model.choice.context_tokens,"completion_budget_tokens":completion.tokens,
         "completion_timeout_ms":completion.timeout_ms,"reasoning_effort":effort});
     receipt["profile_sha256"] = json!(waypoint_domain::sha256_hex(receipt.to_string().as_bytes()));
-    receipt["model_source"] = json!(if model.managed {
-        "managed_gguf"
-    } else {
-        "reviewed_existing_files"
+    receipt["model_source"] = json!(match model.source {
+        ModelSource::Managed => "managed_gguf",
+        ModelSource::Reviewed => "reviewed_existing_files",
+        ModelSource::Custom => "selected_gguf",
     });
     receipt["stopped"] = json!(true);
     receipt["verified_completions"] = json!(verified_completions);
     Ok((value, receipt))
 }
 
-pub(crate) fn check(choice: Option<Choice>) -> Result<Value, String> {
-    let (_, receipt) = run(choice, |client| {
-        client.probe().map_err(|error| error.to_string())
-    })?;
+pub(crate) fn check(choice: Option<NativeSelection>) -> Result<Value, String> {
+    let visual = matches!(choice, Some(NativeSelection::Custom(_)));
+    let (_, mut receipt) = run(choice, |client| probe(client, visual))?;
+    if visual {
+        receipt["vision_verified"] = json!(true);
+    }
     Ok(receipt)
+}
+
+pub(crate) fn qualify(
+    candidate: NativeCandidate,
+    check: RequestGuard,
+) -> Result<(NativeChoice, Value), String> {
+    let (selection, mut receipt) = run_requested(
+        ModelRequest::Candidate(candidate),
+        check,
+        STANDARD_COMPLETION,
+        None,
+        |client, model| {
+            probe(client, true)?;
+            Ok(model.choice.clone())
+        },
+    )
+    .map_err(RunFailure::message)?;
+    receipt["vision_verified"] = json!(true);
+    Ok((selection, receipt))
+}
+
+fn probe(client: &mut LlamaCppInference, visual: bool) -> Result<(), String> {
+    client.probe().map_err(|error| error.to_string())?;
+    if visual {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let image = STANDARD.encode(include_bytes!("../tests/fictional-form.png"));
+        let schema = json!({"type":"object","properties":{"location":{"type":"string"}},
+            "required":["location"],"additionalProperties":false});
+        let (result, _) = client.generate_png_structured(
+            "Read the value shown in the Location control. Return the exact displayed text under location.",
+            &image, &schema, 128,
+        ).map_err(|error| format!("The native vision check failed. {error}"))?;
+        if result != json!({"location":"Berlin"}) {
+            return Err(
+                "The native vision check did not read the fictional form value correctly".into(),
+            );
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

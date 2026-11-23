@@ -17,6 +17,7 @@ const buttons = ['ollama', 'llama.cpp'].map(runtime => ({
 }));
 let reply = {already_running: false};
 const context = {
+  window: {},
   document: {querySelector: () => info, querySelectorAll: () => buttons},
   sessionStorage: {
     getItem: key => store.get(key) || null,

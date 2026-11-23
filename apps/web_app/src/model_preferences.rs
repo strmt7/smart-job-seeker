@@ -1,7 +1,7 @@
 //! Persist the user's chosen local vision model independently of candidate facts.
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use waypoint_workspace::Workspace;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -13,16 +13,178 @@ pub(crate) struct Choice {
     pub directory: Option<PathBuf>,
 }
 
+pub(crate) const DEFAULT_CONTEXT_TOKENS: u32 = 65_536;
+pub(crate) const MAX_NATIVE_ARTIFACT_BYTES: u64 = 20 * 1024u64.pow(3);
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NativeCandidate {
+    pub name: String,
+    pub weights: PathBuf,
+    pub projector: PathBuf,
+    pub context_tokens: u32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ModelFile {
+    pub path: PathBuf,
+    pub size: u64,
+    pub sha256: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NativeChoice {
+    pub name: String,
+    pub weights: ModelFile,
+    pub projector: ModelFile,
+    pub context_tokens: u32,
+}
+
+#[derive(Clone)]
+pub(crate) enum NativeSelection {
+    Reviewed(Choice),
+    Custom(NativeChoice),
+}
+
+fn native_paths(
+    name: &str,
+    context_tokens: u32,
+    weights: &Path,
+    projector: &Path,
+) -> Result<(), String> {
+    if name.is_empty()
+        || name.trim() != name
+        || name.len() > 120
+        || name.chars().any(char::is_control)
+    {
+        return Err("Enter a model name of up to 120 bytes".into());
+    }
+    if !matches!(context_tokens, 32_768 | DEFAULT_CONTEXT_TOKENS) {
+        return Err("Choose the available 32K or 64K context profile".into());
+    }
+    if weights == projector {
+        return Err("Choose separate GGUF weights and vision projector files".into());
+    }
+    for path in [weights, projector] {
+        if !path.is_absolute()
+            || path.file_name().is_none()
+            || path.to_string_lossy().len() > 1024
+            || path.to_string_lossy().chars().any(char::is_control)
+        {
+            return Err("Enter absolute local paths for both GGUF files".into());
+        }
+        #[cfg(windows)]
+        if !matches!(path.components().next(), Some(std::path::Component::Prefix(prefix))
+            if matches!(prefix.kind(), std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)))
+        {
+            return Err("GGUF files must be on a local Windows drive".into());
+        }
+    }
+    Ok(())
+}
+
+impl NativeCandidate {
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        native_paths(
+            &self.name,
+            self.context_tokens,
+            &self.weights,
+            &self.projector,
+        )
+    }
+}
+
+impl NativeChoice {
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        native_paths(
+            &self.name,
+            self.context_tokens,
+            &self.weights.path,
+            &self.projector.path,
+        )?;
+        if self.weights.size.saturating_add(self.projector.size) > MAX_NATIVE_ARTIFACT_BYTES
+            || [&self.weights, &self.projector].iter().any(|file| {
+                file.size == 0
+                    || file.sha256.len() != 64
+                    || !file
+                        .sha256
+                        .bytes()
+                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+            })
+        {
+            return Err("The native model files do not have a valid size and fingerprint".into());
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn native_preferences(ws: &Workspace) -> Result<(u64, Option<NativeChoice>), String> {
+    let (revision, bytes) = ws
+        .native_model_preferences()
+        .map_err(|error| error.to_string())?;
+    let choice = bytes
+        .map(|bytes| {
+            let choice: NativeChoice = serde_json::from_slice(&bytes)
+                .map_err(|_| "Saved native model settings are invalid")?;
+            choice.validate()?;
+            Ok::<_, String>(choice)
+        })
+        .transpose()?;
+    Ok((revision, choice))
+}
+
+pub(crate) fn native_status(ws: &Workspace) -> Result<Value, String> {
+    let (revision, choice) = native_preferences(ws)?;
+    let needs_native_choice = revision == 0
+        && read(ws)?
+            .1
+            .is_some_and(|choice| crate::model_install::validate_default(&choice).is_err());
+    Ok(json!({"revision":revision,"choice":choice,"needs_native_choice":needs_native_choice}))
+}
+
+pub(crate) fn save_native(
+    ws: &Workspace,
+    revision: u64,
+    choice: Option<&NativeChoice>,
+) -> Result<u64, String> {
+    if let Some(choice) = choice {
+        choice.validate()?;
+    }
+    let bytes = choice
+        .map(serde_json::to_vec)
+        .transpose()
+        .map_err(|_| "Cannot prepare native model settings")?;
+    ws.save_native_model_preferences(revision, bytes.as_deref())
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| {
+            "Native model settings changed during the check. Refresh before trying again".into()
+        })
+}
+
+pub(crate) fn for_native(ws: &Workspace) -> Result<Option<NativeSelection>, String> {
+    let (revision, choice) = native_preferences(ws)?;
+    if let Some(choice) = choice {
+        return Ok(Some(NativeSelection::Custom(choice)));
+    }
+    let legacy = read(ws)?.1;
+    // Revision zero preserves the pre-migration behavior. An explicit default
+    // keeps a reviewed Qwen source override and leaves other saved choices for comparison.
+    Ok(legacy
+        .filter(|choice| revision == 0 || crate::model_install::validate_default(choice).is_ok())
+        .map(NativeSelection::Reviewed))
+}
+
 pub(crate) enum ModelSelection {
-    Native(Option<Choice>),
+    Native(Option<NativeSelection>),
     #[cfg(test)]
     LegacyFixture(String),
 }
 
 impl ModelSelection {
     pub(crate) fn configured(ws: &Workspace) -> Result<Self, String> {
-        let (_, choice) = read(ws)?;
-        Ok(Self::Native(choice))
+        Ok(Self::Native(for_native(ws)?))
     }
 
     pub(crate) fn run_advisory<T>(
@@ -65,7 +227,10 @@ impl ModelSelection {
         match self {
             Self::Native(choice) => choice.as_ref().map_or(
                 waypoint_inference::generation_profile::DEFAULT_MODEL,
-                |choice| choice.name.as_str(),
+                |choice| match choice {
+                    NativeSelection::Reviewed(choice) => &choice.name,
+                    NativeSelection::Custom(choice) => &choice.name,
+                },
             ),
             #[cfg(test)]
             Self::LegacyFixture(name) => name,

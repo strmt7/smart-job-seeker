@@ -57,7 +57,7 @@ pub(crate) fn set_completed_fixture(id: &str, input: Inputs, answer: Value) {
 
 pub(crate) fn start(
     id: String,
-    model: Option<crate::model_preferences::Choice>,
+    model: Option<crate::model_preferences::NativeSelection>,
     input: Inputs,
 ) -> Result<(), String> {
     let lease = crate::doc_suggest::lease()?;

@@ -475,6 +475,9 @@ const MIGRATIONS: &[&str] = &[
      CREATE UNIQUE INDEX one_owned_source_run ON source_runs((1))
        WHERE finished_at IS NULL OR cleanup_pending=1;
      UPDATE meta SET value='53' WHERE key='schema_version';",
+    // v54 — keep the activated GGUF choice and the retained comparison choice independent.
+    "CREATE TABLE native_model_preferences(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL CHECK(revision>0), sealed_content BLOB);
+     UPDATE meta SET value='54' WHERE key='schema_version';",
 ];
 
 pub mod documents;

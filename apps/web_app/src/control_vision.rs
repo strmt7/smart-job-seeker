@@ -1,5 +1,5 @@
 //! Advisory local vision transcription for a captured control area.
-use crate::model_preferences::Choice;
+use crate::model_preferences::NativeSelection;
 use crate::review_inference::{Lifetime, ENDED};
 use serde_json::{json, Value};
 use std::sync::Mutex;
@@ -233,7 +233,7 @@ pub struct Request {
     pub control_index: usize,
     pub job_id: String,
     pub pending_revision: i64,
-    pub model: Option<Choice>,
+    pub model: Option<NativeSelection>,
     pub selector: String,
     pub digest: String,
     pub image: String,
@@ -244,7 +244,7 @@ pub struct Request {
 }
 
 fn transcribe(
-    model: Option<Choice>,
+    model: Option<NativeSelection>,
     lifetime: &Lifetime,
     image: &str,
     prompt: &str,

@@ -37,7 +37,7 @@ pub struct FitListing {
 }
 
 pub(crate) enum Runtime {
-    Native(Option<crate::model_preferences::Choice>),
+    Native(Option<crate::model_preferences::NativeSelection>),
     #[cfg(test)]
     LegacyFixture(std::net::SocketAddr),
 }
@@ -378,7 +378,7 @@ fn record_model(id: &str, cancelled: &AtomicBool, model: FitModel) -> Result<(),
 #[cfg(windows)]
 fn run_native(
     id: &str,
-    choice: Option<crate::model_preferences::Choice>,
+    choice: Option<crate::model_preferences::NativeSelection>,
     cancelled: &Arc<AtomicBool>,
     pool: FactPool,
     instructions: String,
@@ -430,7 +430,7 @@ fn run_native(
 #[cfg(not(windows))]
 fn run_native(
     _id: &str,
-    _choice: Option<crate::model_preferences::Choice>,
+    _choice: Option<crate::model_preferences::NativeSelection>,
     _cancelled: &Arc<AtomicBool>,
     _pool: FactPool,
     _instructions: String,

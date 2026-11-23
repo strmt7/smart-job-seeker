@@ -1,5 +1,5 @@
 //! Review original template passages in complete, context-sized batches.
-use crate::model_preferences::{Choice, ModelSelection};
+use crate::model_preferences::{ModelSelection, NativeSelection};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -163,7 +163,7 @@ struct Task {
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 
 #[cfg(windows)]
-fn run_native(choice: Option<Choice>, input: &Inputs) -> Result<Value, String> {
+fn run_native(choice: Option<NativeSelection>, input: &Inputs) -> Result<Value, String> {
     let deadline = Instant::now() + TEMPLATE_PLAN_TIME;
     let (mut result, inference) = crate::llama_cpp_runtime::run_document(
         choice,
@@ -183,7 +183,7 @@ fn run_native(choice: Option<Choice>, input: &Inputs) -> Result<Value, String> {
 }
 
 #[cfg(not(windows))]
-fn run_native(_choice: Option<Choice>, _input: &Inputs) -> Result<Value, String> {
+fn run_native(_choice: Option<NativeSelection>, _input: &Inputs) -> Result<Value, String> {
     Err("Native template planning is available on Windows".into())
 }
 

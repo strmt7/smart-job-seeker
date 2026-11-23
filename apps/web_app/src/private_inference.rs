@@ -6,6 +6,8 @@ use std::{fs, io::ErrorKind, path::PathBuf};
 #[serde(deny_unknown_fields)]
 pub(crate) struct Selection {
     pub choice: Option<crate::model_preferences::Choice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_choice: Option<crate::model_preferences::NativeChoice>,
     pub cache_root: PathBuf,
 }
 
@@ -452,6 +454,7 @@ mod windows {
                 crate::model_install::validate_default(&choice)?;
                 resolved = Selection {
                     choice: Some(choice),
+                    native_choice: None,
                     cache_root: selection.cache_root.clone(),
                 };
                 &resolved

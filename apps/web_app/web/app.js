@@ -1071,9 +1071,12 @@ void loadOfficeSetting();
 document.querySelector('#office-path-form').addEventListener('submit',async event=>{event.preventDefault();officePathRevision++;const form=event.currentTarget,button=form.querySelector('button'),info=document.querySelector('#office-path-info');button.disabled=true;try{const result=await api('/api/office-path',{path:form.elements.path.value.trim()});info.textContent=result.active?`Saved. Active LibreOffice candidate: ${result.active}. Run a conversion to verify it works.`:'Saved. No LibreOffice candidate was found.';}catch(error){info.textContent=error.message;}finally{button.disabled=false;}});
 document.querySelector('#tool-status').addEventListener('click',async()=>{try{const result=await api('/api/tool-status');document.querySelector('#tool-info').textContent=`Browser: ${result.browser || 'not found'} · LibreOffice: ${result.libreoffice || 'not found'} · PDF Python candidate: ${result.pdf_python || 'not found'} (automatic operations may use another PATH runtime if needed).`;}catch(e){notify(e.message);}});
 let runtimeStartFollowing=false;
+let runtimeStartRequesting=false;
 function setRuntimeStartDisabled(disabled){
   for(const button of document.querySelectorAll('[data-runtime-start]'))button.disabled=disabled;
+  nativeSelectionPanel?.setBusy(disabled);
 }
+function runtimeStartMessage(message){document.querySelector('#runtime-start-info').textContent=message;}
 async function followRuntimeStart(task){
   if(runtimeStartFollowing)return;
   runtimeStartFollowing=true;
@@ -1084,40 +1087,62 @@ async function followRuntimeStart(task){
     do{
       await new Promise(resolve=>setTimeout(resolve,1000));
       result=await api('/api/runtime-start/status',{task_id:task});
+      nativeSelectionPanel?.setStop(result.status==='running' && result.can_cancel===true ? task : null);
     }while(result.status==='running');
     sessionStorage.removeItem('waypoint-runtime-start');
     if(result.status!=='complete')throw new Error(result.error || 'Runtime startup failed');
     const runtime=result.result;
     if(runtime.engine==='llama.cpp'){
-      if(runtime.stopped!==true || runtime.context_tokens!==65536)throw new Error('The native runtime check is incomplete');
-      info.textContent='llama.cpp completed the 64K check and shut down.';
+      if(runtime.stopped!==true || ![32768,65536].includes(runtime.context_tokens) ||
+        (runtime.model_source==='selected_gguf' && runtime.vision_verified!==true))throw new Error('The native runtime check is incomplete');
+      if(Number.isSafeInteger(runtime.native_choice_revision)){
+        info.textContent=`${runtime.model} passed the check and is selected.`;
+      }else{
+        info.textContent=`llama.cpp completed the ${runtime.context_tokens/1024}K check and shut down.`;
+      }
     }else{
       info.textContent=runtime.already_running?'Ollama is already available.':runtime.owned_by_app?'Ollama is available and will close with Smart Jobseeker. No model was loaded.':'Ollama is available. No model was loaded.';
     }
   }catch(error){
     if(error.message==='Runtime startup not found')sessionStorage.removeItem('waypoint-runtime-start');
     info.textContent=error.message;
-  }finally{runtimeStartFollowing=false;setRuntimeStartDisabled(false);}
+  }finally{
+    await nativeSelectionPanel?.refresh();
+    nativeSelectionPanel?.setStop(null);
+    runtimeStartFollowing=false;
+    setRuntimeStartDisabled(runtimeStartRequesting);
+  }
 }
 async function recoverRuntimeStart(){let task=sessionStorage.getItem('waypoint-runtime-start');if(!task){try{const active=await api('/api/runtime-start/active');task=active.task_id;if(task)sessionStorage.setItem('waypoint-runtime-start',task);}catch(_){return;}}if(task)await followRuntimeStart(task);}
-async function startRuntime(event){
+async function startRuntimeTask(request, working){
   const info=document.querySelector('#runtime-start-info');
-  if(runtimeStartFollowing)return;
+  if(runtimeStartFollowing || runtimeStartRequesting)return;
+  runtimeStartRequesting=true;
   setRuntimeStartDisabled(true);
   try{
     let task=sessionStorage.getItem('waypoint-runtime-start');
     if(!task){
-      const native=event.currentTarget.dataset.runtimeStart==='llama.cpp';
-      info.textContent=native?'Checking llama.cpp and the installed Qwen model…':'Checking the local runtime…';
-      const started=await api('/api/runtime-start/start',native?{engine:'llama.cpp'}:{});
+      info.textContent=working;
+      const started=await api('/api/runtime-start/start',request);
       task=started.task_id;
       if(!task)throw new Error('Runtime startup did not return a task identity');
       sessionStorage.setItem('waypoint-runtime-start',task);
     }
     await followRuntimeStart(task);
-  }catch(error){info.textContent=error.message;}finally{setRuntimeStartDisabled(false);}
+  }catch(error){
+    info.textContent=error.message;
+    if(request.selection)await nativeSelectionPanel?.refresh();
+  }
+  finally{runtimeStartRequesting=false;setRuntimeStartDisabled(runtimeStartFollowing);}
+}
+function startRuntime(event){
+  const native=event.currentTarget.dataset.runtimeStart==='llama.cpp';
+  return startRuntimeTask(native?{engine:'llama.cpp'}:{},native?'Checking the selected native model…':'Checking the local runtime…');
 }
 for(const button of document.querySelectorAll('[data-runtime-start]'))button.addEventListener('click',startRuntime);
+const nativeSelectionPanel=window.WaypointModelPreferences?.mountNative?.(document.querySelector('#native-model-form'),{
+  api,activate:startRuntimeTask,message:runtimeStartMessage,
+});
 void recoverRuntimeStart();
 let modelInstallFollowing=false;
 let followedModelInstall=null;
@@ -1144,7 +1169,7 @@ async function followModelInstall(task){
     if(result.status!=='complete')throw new Error(result.error || 'Model installation failed');
     const value=result.result;
     if(value.engine==='llama.cpp'){
-      info.textContent='Qwen3.8 27B is verified. Run Check llama.cpp at 64K to test it on this PC.';
+      info.textContent='Qwen3.8 27B is verified in the private model cache.';
     }else if(value.already_installed && !value.verified){
       info.textContent='An existing model has a different manifest. Inspect it in Ollama.';
     }else{

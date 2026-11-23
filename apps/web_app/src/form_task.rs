@@ -1,5 +1,5 @@
 //! One background form inspection with a leased transfer to the server owner.
-use crate::{doc_suggest, form_preview, model_preferences::Choice};
+use crate::{doc_suggest, form_preview, model_preferences::NativeSelection};
 use std::sync::{
     atomic::{AtomicBool, AtomicU8, Ordering},
     Arc, Condvar, Mutex,
@@ -801,7 +801,7 @@ pub fn start_selected(
     job_id: JobIdentityId,
     url: String,
     profile: serde_json::Value,
-    choice: Option<Choice>,
+    choice: Option<NativeSelection>,
     visible: bool,
     review: (i64, Vec<ExperienceMatch>, Option<(String, String)>),
 ) -> Result<(), String> {
@@ -817,7 +817,7 @@ pub fn start_selected(
 }
 
 pub(crate) enum ModelSource {
-    Native(Option<Choice>),
+    Native(Option<NativeSelection>),
     #[cfg(test)]
     Ready(Result<Option<String>, String>),
 }

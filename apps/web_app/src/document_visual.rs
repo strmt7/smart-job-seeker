@@ -1,5 +1,5 @@
 //! Sequential local visual inspection of a candidate PDF for one job.
-use crate::model_preferences::{Choice, ModelSelection};
+use crate::model_preferences::{ModelSelection, NativeSelection};
 use serde_json::{json, Value};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -279,7 +279,7 @@ fn inspect_recorded_pdf(
 #[cfg(windows)]
 fn review_native(
     id: &str,
-    choice: Option<Choice>,
+    choice: Option<NativeSelection>,
     bytes: &[u8],
     context: &str,
     cancelled: &Arc<AtomicBool>,
@@ -310,7 +310,7 @@ fn review_native(
 #[cfg(not(windows))]
 fn review_native(
     _id: &str,
-    _choice: Option<Choice>,
+    _choice: Option<NativeSelection>,
     _bytes: &[u8],
     _context: &str,
     _cancelled: &Arc<AtomicBool>,

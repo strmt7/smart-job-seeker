@@ -1,5 +1,5 @@
 //! One local-model document review job at a time. No claims are saved here.
-use crate::model_preferences::{Choice, ModelSelection};
+use crate::model_preferences::{ModelSelection, NativeSelection};
 use serde_json::{json, Value};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -81,7 +81,7 @@ pub fn lease() -> Result<ModelLease, String> {
 }
 #[cfg(windows)]
 fn run_native(
-    choice: Option<Choice>,
+    choice: Option<NativeSelection>,
     cancelled: &Arc<AtomicBool>,
     text: &str,
     progress: impl FnMut(&ReviewProgress),
@@ -119,7 +119,7 @@ fn run_native(
 
 #[cfg(not(windows))]
 fn run_native(
-    _choice: Option<Choice>,
+    _choice: Option<NativeSelection>,
     _cancelled: &Arc<AtomicBool>,
     _text: &str,
     _progress: impl FnMut(&ReviewProgress),

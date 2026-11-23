@@ -1,5 +1,5 @@
 //! Bounded, local-only advisory transcription of one form-page segment.
-use crate::model_preferences::Choice;
+use crate::model_preferences::NativeSelection;
 use crate::review_inference::{Lifetime, ENDED};
 use serde_json::{json, Value};
 use std::sync::Mutex;
@@ -980,7 +980,7 @@ pub fn start(
     id: String,
     session: String,
     capture: (String, usize, Option<usize>, String, i64),
-    model: Option<Choice>,
+    model: Option<NativeSelection>,
     image: String,
     review: (ExpectedFields, Option<(String, String)>),
     result_path: Option<std::path::PathBuf>,
@@ -1047,7 +1047,7 @@ pub fn start(
 }
 
 fn analyze_native(
-    model: Option<Choice>,
+    model: Option<NativeSelection>,
     lifetime: &Lifetime,
     image: &str,
     target_label: Option<&str>,

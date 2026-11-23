@@ -1,5 +1,5 @@
 //! Bounded, single-result background slot for local advisory inference.
-use crate::model_preferences::Choice;
+use crate::model_preferences::NativeSelection;
 use serde_json::{json, Value};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -181,7 +181,7 @@ impl Slot {
         &'static self,
         id: String,
         binding: Value,
-        model: Option<Choice>,
+        model: Option<NativeSelection>,
         action: impl FnOnce(&mut dyn Inference, &Control) -> Result<Value, String> + Send + 'static,
     ) -> Result<(), String> {
         let lease = crate::doc_suggest::lease()?;

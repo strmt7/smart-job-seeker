@@ -40,9 +40,11 @@ requires its own allocation and workflow evidence.
 2. The default native weights and projector support resumable download and
    local copy with verified atomic activation. The native cache takes precedence
    over the saved source directory for the reviewed default pair. Qualify a
-   complete download on clean Windows, add explicit selection of compatible
-   GGUF and projector pairs, and qualify resource admission for additional
-   hardware profiles.
+   complete download on clean Windows and qualify resource admission for
+   additional hardware profiles. Settings can activate a compatible local GGUF
+   pair after verifying its files, native context and text and vision output.
+   The activated pair and the retained comparison choice have independently
+   sealed workspace revisions.
    [Installation evidence](../g1/LLAMA_CPP_GGUF_INSTALL_2026-11-22.md)
    · [Cache migration evidence](../g1/LLAMA_CPP_CACHE_MIGRATION_2026-11-23.md)
 3. The selected model and owned native session are wired into qualification

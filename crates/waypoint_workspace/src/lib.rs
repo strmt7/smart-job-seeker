@@ -634,6 +634,20 @@ impl Workspace {
         Ok(self.store.save_model_preferences(expected, content)?)
     }
 
+    pub fn native_model_preferences(&self) -> Result<(u64, Option<Vec<u8>>), WorkspaceError> {
+        Ok(self.store.native_model_preferences()?)
+    }
+
+    pub fn save_native_model_preferences(
+        &self,
+        expected: u64,
+        content: Option<&[u8]>,
+    ) -> Result<Option<u64>, WorkspaceError> {
+        Ok(self
+            .store
+            .save_native_model_preferences(expected, content)?)
+    }
+
     pub fn save_candidate_profile(&self, content: &str) -> Result<(), WorkspaceError> {
         self.store.save_candidate_profile(content)?;
         Ok(())

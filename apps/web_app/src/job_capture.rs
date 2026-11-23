@@ -704,8 +704,15 @@ fn prepare_capture(
         .ok_or("Workspace model cache folder is unavailable")?
         .join("model-cache");
     let model_choice = if replay.as_ref().is_some_and(|source| source.rehearse) {
+        use crate::model_preferences::NativeSelection;
+        let (choice, native_choice) = match crate::model_preferences::for_native(ws)? {
+            Some(NativeSelection::Reviewed(choice)) => (Some(choice), None),
+            Some(NativeSelection::Custom(choice)) => (None, Some(choice)),
+            None => (None, None),
+        };
         Some(crate::private_inference::Selection {
-            choice: crate::model_preferences::read(ws)?.1,
+            choice,
+            native_choice,
             cache_root: cache_root.clone(),
         })
     } else {

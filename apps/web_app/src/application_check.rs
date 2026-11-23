@@ -1,6 +1,6 @@
 //! A single, read-only browser check. Finding controls is not proof that the
 //! page is an application or that an application can be completed.
-use crate::model_preferences::Choice;
+use crate::model_preferences::NativeSelection;
 use serde_json::Value;
 use std::sync::{mpsc, Mutex};
 use url::Url;
@@ -514,7 +514,7 @@ fn assess_viewport(
 /// its own post-inference observations, and cannot authorize a navigation.
 fn append_page_advice(
     browser: &mut waypoint_browser::CdpDriver,
-    choice: Option<Choice>,
+    choice: Option<NativeSelection>,
     include_links: bool,
     message: &mut String,
 ) -> Result<Option<Value>, String> {
@@ -853,7 +853,7 @@ pub fn start_bound(
     url: String,
     allow_external: bool,
     route_binding: Option<(String, String)>,
-    model: Option<Choice>,
+    model: Option<NativeSelection>,
 ) -> Result<(), String> {
     let mut task = TASK.lock().map_err(|_| "Application check unavailable")?;
     if task.is_some() {

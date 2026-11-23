@@ -2,7 +2,7 @@
 #[cfg(all(test, windows))]
 #[path = "draft_history_qualification.rs"]
 mod history_qualification;
-use crate::model_preferences::{Choice, ModelSelection};
+use crate::model_preferences::{ModelSelection, NativeSelection};
 use serde_json::{json, Value};
 use std::sync::Mutex;
 use waypoint_inference::Inference;
@@ -316,7 +316,7 @@ pub fn start(id: String, model: ModelSelection, input: Inputs) -> Result<(), Str
 }
 
 #[cfg(windows)]
-fn run_native(choice: Option<Choice>, input: &Inputs) -> Result<Value, String> {
+fn run_native(choice: Option<NativeSelection>, input: &Inputs) -> Result<Value, String> {
     let (mut draft, inference) =
         crate::llama_cpp_runtime::run_document(choice, std::sync::Arc::new(|| Ok(())), |model| {
             let template = prepare_template(input, |bytes, page| {
@@ -329,7 +329,7 @@ fn run_native(choice: Option<Choice>, input: &Inputs) -> Result<Value, String> {
 }
 
 #[cfg(not(windows))]
-fn run_native(_choice: Option<Choice>, _input: &Inputs) -> Result<Value, String> {
+fn run_native(_choice: Option<NativeSelection>, _input: &Inputs) -> Result<Value, String> {
     Err("Native document drafting is available on Windows".into())
 }
 

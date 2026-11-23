@@ -201,12 +201,16 @@ class ModelIntegrityError(ValueError):
     """The artifact has the expected file type but fails its content binding."""
 
 
-def transfer(source, descriptor, deadline, destination=None):
+def transfer(source, descriptor, deadline, destination=None, *, fingerprint=False):
     digest = hashlib.sha256()
     count = 0
     with reader(source) as stream:
         if os.fstat(stream.fileno()).st_size != descriptor['size']:
             raise ValueError('Model file size changed')
+        if fingerprint:
+            if stream.read(4) != b'GGUF':
+                raise ValueError('Both selected model files must be GGUF artifacts')
+            stream.seek(0)
         with destination.open('xb') if destination else contextlib.nullcontext() as target:
             while data := stream.read(1024**2):
                 count += len(data)
@@ -218,30 +222,44 @@ def transfer(source, descriptor, deadline, destination=None):
             if target:
                 target.flush()
                 os.fsync(target.fileno())
-    if count != descriptor['size'] or digest.hexdigest() != descriptor['sha256']:
+    sha256 = digest.hexdigest()
+    if count != descriptor['size'] or (not fingerprint and sha256 != descriptor['sha256']):
         raise ModelIntegrityError('Model content does not match its manifest')
+    return sha256
 
 
-def verify_model_files(request):
-    """Hash the two read-locked artifacts supplied by the native model owner."""
+def model_files(request, pinned):
     files = request['files']
     if not isinstance(files, list) or len(files) != 2:
         raise ValueError('Expected a native model and projector')
     selected = []
     for item in files:
-        if (not isinstance(item, dict) or set(item) != {'path', 'size', 'sha256'}
+        fields = {'path', 'size', 'sha256'} if pinned else {'path', 'size'}
+        if (not isinstance(item, dict) or set(item) != fields
                 or not isinstance(item['path'], str)
-                or not isinstance(item['sha256'], str) or not re.fullmatch('[a-f0-9]{64}', item['sha256'])
+                or (pinned and (not isinstance(item['sha256'], str) or not re.fullmatch('[a-f0-9]{64}', item['sha256'])))
                 or type(item['size']) is not int or not 0 < item['size'] <= 20 * GIB):
             raise ValueError('Invalid native model artifact descriptor')
         path = Path(item['path'])
         selected.append((under(root(path.parent), path.name), item))
     if sum(item['size'] for _, item in selected) > 20 * GIB:
         raise ValueError('Native model artifacts exceed their verification budget')
+    return selected
+
+
+def verify_model_files(request):
+    """Hash the two read-locked artifacts supplied by the native model owner."""
+    selected = model_files(request, pinned=True)
     deadline = time.monotonic() + 600
     for path, item in selected:
         transfer(path, item, deadline)
     return {'verified': len(selected)}
+
+
+def fingerprint_model_files(request):
+    selected = model_files(request, pinned=False)
+    deadline = time.monotonic() + 600
+    return {'sha256': [transfer(path, item, deadline, fingerprint=True) for path, item in selected]}
 
 
 @contextlib.contextmanager
@@ -427,6 +445,8 @@ def main():
         return resolve_choice(request)
     if action == 'verify-model-files' and set(request) == {'action', 'files'}:
         return verify_model_files(request)
+    if action == 'fingerprint-model-files' and set(request) == {'action', 'files'}:
+        return fingerprint_model_files(request)
     if action == 'listener' and set(request) == {'action', 'port', 'pid'}:
         return listener(request)
     if action == 'endpoint' and set(request) == {'action', 'port'}:

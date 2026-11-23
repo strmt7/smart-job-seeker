@@ -192,7 +192,13 @@ pub(crate) fn render(
         .ok_or("Model record folder is unavailable")?;
     let namespace = crate::private_inference::checked_namespace(attempt, task)?;
     let mut archive = Some(archive);
-    let runtime = run_rehearsal(selection.choice.clone(), &namespace, |native| {
+    use crate::model_preferences::NativeSelection;
+    let model = selection
+        .native_choice
+        .clone()
+        .map(NativeSelection::Custom)
+        .or_else(|| selection.choice.clone().map(NativeSelection::Reviewed));
+    let runtime = run_rehearsal(model, &namespace, |native| {
         let prepared = archive.take().ok_or("Saved replay is unavailable")?;
         // Keep admission and browser outcomes separate. Once the actor starts,
         // its result is final, even if it fails after retaining partial evidence.
@@ -3869,6 +3875,7 @@ mod tests {
                 size_bytes: 0,
                 directory: None,
             }),
+            native_choice: None,
             cache_root: folder.join("unused-model-cache"),
         };
         let result = render_at(
@@ -4071,6 +4078,7 @@ mod tests {
                 &screenshots,
                 Some(&crate::private_inference::Selection {
                     choice: None,
+                    native_choice: None,
                     cache_root: folder.join("model-cache"),
                 }),
                 TASK,

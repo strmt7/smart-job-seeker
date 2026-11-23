@@ -236,7 +236,7 @@ pub(crate) fn start(
     if reviewed_digest != Some(input.digest.as_str()) {
         return Err("Question or supporting information changed; review the question again".into());
     }
-    let (_, model) = crate::model_preferences::read(ws)?;
+    let model = crate::model_preferences::for_native(ws)?;
     let task = crate::random_id()?;
     crate::answer_task::start(task.clone(), model, input)?;
     Ok(json!({"task_id":task}))

@@ -1,5 +1,5 @@
 //! Local suggestion for a user-selected PDF or DOCX passage. No document is modified here.
-use crate::model_preferences::{Choice, ModelSelection};
+use crate::model_preferences::{ModelSelection, NativeSelection};
 use crate::template_plan::{BoundJobExcerpt, JobExcerpt};
 use serde_json::{json, Value};
 use std::sync::Mutex;
@@ -54,7 +54,7 @@ fn remember_result(
     completed.push((id.to_owned(), result, std::time::Instant::now()));
 }
 #[cfg(windows)]
-fn run_native(choice: Option<Choice>, input: Inputs) -> Result<Value, String> {
+fn run_native(choice: Option<NativeSelection>, input: Inputs) -> Result<Value, String> {
     let (mut result, inference) =
         crate::llama_cpp_runtime::run_document(choice, std::sync::Arc::new(|| Ok(())), |model| {
             suggest(model, input)
@@ -64,7 +64,7 @@ fn run_native(choice: Option<Choice>, input: Inputs) -> Result<Value, String> {
 }
 
 #[cfg(not(windows))]
-fn run_native(_choice: Option<Choice>, _input: Inputs) -> Result<Value, String> {
+fn run_native(_choice: Option<NativeSelection>, _input: Inputs) -> Result<Value, String> {
     Err("Native template suggestions are available on Windows".into())
 }
 

@@ -2959,6 +2959,10 @@ fn serve_request(
         json_reply(stream, "200 OK", model_preferences::status(ws)?);
         return Ok(());
     }
+    if method == "GET" && path == "/api/native-model-preferences" {
+        json_reply(stream, "200 OK", model_preferences::native_status(ws)?);
+        return Ok(());
+    }
     if method == "GET" && path == "/api/model-start/active" {
         json_reply(stream, "200 OK", json!({"task_id":model_start::active()?}));
         return Ok(());
@@ -3177,11 +3181,12 @@ fn serve_request(
         }
         "/api/runtime-start/start" => {
             let action = match body.get("engine") {
-                None => runtime_start::Action::StartInstalled,
-                Some(engine) if engine == "llama.cpp" => {
-                    runtime_start::Action::CheckNative(model_preferences::read(ws)?.1)
-                }
-                Some(_) => return Err("Unknown local runtime check".into()),
+                None if body.get("selection").is_none() => runtime_start::Action::StartInstalled,
+                Some(engine) if engine == "llama.cpp" => match body.get("selection") {
+                    Some(input) => runtime_start::Action::select(ws, input)?,
+                    None => runtime_start::Action::CheckNative(model_preferences::for_native(ws)?),
+                },
+                _ => return Err("Unknown local runtime check".into()),
             };
             let id = random_id()?;
             runtime_start::start(id.clone(), action)?;
@@ -3205,7 +3210,20 @@ fn serve_request(
         }
         "/api/runtime-start/status" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", runtime_start::poll(id)?);
+            json_reply(stream, "200 OK", runtime_start::poll(id, ws)?);
+        }
+        "/api/runtime-start/cancel" => {
+            let id = body["task_id"].as_str().ok_or("missing task id")?;
+            runtime_start::cancel(id)?;
+            json_reply(stream, "200 OK", json!({"cancel_requested":true}));
+        }
+        "/api/native-model-preferences" => {
+            let revision = body["revision"]
+                .as_u64()
+                .filter(|_| body.as_object().is_some_and(|body| body.len() == 1))
+                .ok_or("A native settings revision is required to use reviewed Qwen")?;
+            let revision = model_preferences::save_native(ws, revision, None)?;
+            json_reply(stream, "200 OK", json!({"revision":revision,"choice":null}));
         }
         "/api/model-install/start" => {
             let model = body["model"].as_str().ok_or("missing model")?;
@@ -3634,7 +3652,7 @@ fn serve_request(
                 url,
                 allow_external,
                 binding,
-                model_preferences::read(ws)?.1,
+                model_preferences::for_native(ws)?,
             )?;
             json_reply(stream, "200 OK", json!({"task_id":id}));
         }
@@ -4341,7 +4359,7 @@ fn serve_request(
                     job.title, job.employer, job.location, description
                 )
             });
-            let (_, choice) = model_preferences::read(ws)?;
+            let choice = model_preferences::for_native(ws)?;
             let fit_runtime = fit_task::Runtime::Native(choice);
             #[cfg(test)]
             let fit_runtime = if std::env::var("WAYPOINT_FIT_TEST_ISOLATED").as_deref() == Ok("1") {
@@ -4732,7 +4750,7 @@ fn serve_request(
             let id = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
                 .map_err(|error| error.to_string())?;
             let input = email_answer_inputs(ws, &id)?;
-            let (_, model) = model_preferences::read(ws)?;
+            let model = model_preferences::for_native(ws)?;
             let task_id = random_id()?;
             answer_task::start(task_id.clone(), model, input)?;
             json_reply(stream, "200 OK", json!({"task_id":task_id}));
@@ -5446,7 +5464,7 @@ fn serve_request(
                 }
                 None => json!({}),
             };
-            let model = model_preferences::read(ws)?.1;
+            let model = model_preferences::for_native(ws)?;
             interrupt_session(ws, session, "Another application was opened")?;
             let task_id = random_id()?;
             let pending_revision = form_task::begin_pending(ws, &id, &task_id, now())?;
@@ -5736,7 +5754,7 @@ fn serve_request(
             if custom_radio_snapshot(&mut current.driver)?.1 != digest {
                 return Err("The page changed during capture; inspect radio groups again".into());
             }
-            let model = model_preferences::read(ws)?.1;
+            let model = model_preferences::for_native(ws)?;
             let task_id = random_id()?;
             let capture_saved = current.record.as_mut().is_some_and(|record| record.screenshot_with_name(&image).and_then(|name| record.event(json!({"type":"custom_radio_visual_capture","time":now(),"task_id":task_id,"screenshot":format!("screenshots/{name}"),"note":"Advisory radio option crop; no control was clicked."}))).is_ok());
             let revision = control_vision::begin_pending(ws, &current.job_id, &task_id, now())?;
@@ -6044,7 +6062,7 @@ fn serve_request(
             if custom_choice_snapshot(&mut current.driver)?.1 != digest {
                 return Err("The page changed during capture; inspect choices again".into());
             }
-            let model = model_preferences::read(ws)?.1;
+            let model = model_preferences::for_native(ws)?;
             let task_id = random_id()?;
             let capture_saved = current.record.as_mut().is_some_and(|record| record.screenshot_with_name(&image).and_then(|name| record.event(json!({"type":"custom_choice_visual_capture","time":now(),"task_id":task_id,"screenshot":format!("screenshots/{name}"),"note":"Advisory choice crop; no control was clicked."}))).is_ok());
             let revision = control_vision::begin_pending(ws, &current.job_id, &task_id, now())?;
@@ -6657,7 +6675,7 @@ fn serve_request(
             {
                 return Err("The page changed during capture; inspect it again".into());
             }
-            let model = model_preferences::read(ws)?.1;
+            let model = model_preferences::for_native(ws)?;
             let task_id = random_id()?;
             let capture_saved = current.record.as_mut().is_some_and(|record| record.screenshot_with_name(&image).and_then(|name| record.event(json!({"type":"control_visual_capture","time":now(),"task_id":task_id,"screenshot":format!("screenshots/{name}"),"note":"Advisory crop; no control was clicked."}))).is_ok());
             let pending_revision =
@@ -6995,7 +7013,7 @@ fn serve_request(
                 None
             };
             let experiences = navigation_experiences(ws, &current.job_id)?;
-            let (_, model) = model_preferences::read(ws)?;
+            let model = model_preferences::for_native(ws)?;
             let task_id = random_id()?;
             let pending_revision = form_links::begin_pending(ws, &current.job_id, &task_id, now())?;
             let current = session.take().ok_or("Form session expired")?;
@@ -7149,7 +7167,7 @@ fn serve_request(
                 None => json!({}),
             };
             let experiences = navigation_experiences(ws, &current.job_id)?;
-            let (_, model) = model_preferences::read(ws)?;
+            let model = model_preferences::for_native(ws)?;
             let task_id = random_id()?;
             let pending_revision = form_links::begin_pending(ws, &current.job_id, &task_id, now())?;
             let current = session.take().ok_or("Form session expired")?;
@@ -7310,7 +7328,7 @@ fn serve_request(
                 .as_mut()
                 .filter(|s| s.id == id && s.created.elapsed() <= s.ttl)
                 .ok_or("Form session expired")?;
-            let (_, model) = model_preferences::read(ws)?;
+            let model = model_preferences::for_native(ws)?;
             let segment = body["segment"].as_u64().unwrap_or(0);
             if segment > 5 {
                 return Err("Visual segment is outside the capture limit".into());
@@ -7715,7 +7733,7 @@ fn serve_request(
                 .filter(|session| session.id == id)
                 .ok_or("Form session expired")?;
             let (input, digest) = history_inputs(ws, current, entry, &selectors)?;
-            let (_, model) = model_preferences::read(ws)?;
+            let model = model_preferences::for_native(ws)?;
             let task = random_id()?;
             let binding =
                 json!({"session_id":id,"entry_id":entry,"selectors":selectors,"digest":digest});
@@ -7767,7 +7785,7 @@ fn serve_request(
                 .ok_or("Form session expired")?;
             check_answer_page(current)?;
             let input = answer_inputs(ws, current, selector)?;
-            let (_, model) = model_preferences::read(ws)?;
+            let model = model_preferences::for_native(ws)?;
             let task_id = random_id()?;
             answer_task::start(task_id.clone(), model, input)?;
             json_reply(stream, "200 OK", json!({"task_id":task_id}));

@@ -42,7 +42,7 @@ files and the saved model selection.
 [Native model installation evidence](g1/LLAMA_CPP_GGUF_INSTALL_2026-11-22.md)
 [Local copy qualification](g1/LLAMA_CPP_CACHE_MIGRATION_2026-11-23.md)
 
-**Check llama.cpp at 64K** validates the installed pair and starts the pinned
+**Check native model** validates the selected pair and starts the pinned
 Vulkan server inside an app-owned Windows Job. Native Qwen uses the verified
 private copy when present, with read-only access to reviewed source files
 available during migration when the private copy is absent. The
@@ -50,6 +50,25 @@ check verifies reasoning and effective context over the authenticated local
 connection and releases the process and listener when finished. This profile
 needs 26 GiB of available system RAM at startup for the 20 GiB Job ceiling and
 6 GiB reserve. [Windows qualification](g1/LLAMA_CPP_WINDOWS_SETUP_2026-11-22.md)
+
+## Select a local GGUF pair
+
+In Settings, open **Use a local GGUF pair**. Enter a name, the full Windows
+paths to the local weights and matching vision projector, and the context
+size. The available profiles request 65,536 and 32,768 tokens.
+
+**Check and select** fingerprints both files and launches a private native
+session. The session must allocate the selected context, produce a valid
+structured answer and read a known value from a fictional form. The check uses
+the model's verified reasoning controls. After the process and listener close,
+collecting the result saves the choice for the same settings revision in the
+encrypted workspace. **Stop check** cancels the check and keeps the previous
+choice active.
+
+Keep the selected files available at their saved paths. Each launch verifies
+their size and fingerprints. **Use reviewed Qwen** restores the pinned default
+and preserves the comparison model selection.
+[Native model selection evidence](g1/LLAMA_CPP_NATIVE_SELECTION_2026-11-23.md)
 
 ## Default installation
 
