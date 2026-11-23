@@ -133,6 +133,7 @@
         "docs/g1/DUPLICATE_REVIEW_PAGES_2026-11-23.md",
         "docs/g1/WINDOWS_CONTAINER_PROFILE_2026-11-23.md",
         "docs/g1/MIXED_NATIVE_REHEARSAL_2026-11-23.md",
+        "docs/g1/NATIVE_SETTINGS_CHECK_2026-11-23.md",
         "docs/g1/APPLICATION_ARCHIVE_READS_2026-11-22.md",
         "docs/g1/EMAIL_DRAFT_PREPARATION_2026-11-22.md",
         "docs/g1/SAVED_REVIEW_READS_2026-11-22.md",
@@ -151,7 +152,7 @@
         "docs/g1/LLAMA_CPP_NAVIGATION_MAPPING_2026-11-22.md",
         "docs/g1/LLAMA_CPP_SAVED_REHEARSAL_2026-11-22.md"
       ],
-      "next_action": "Transfer the remaining Settings readiness, model status and startup checks to the owned llama.cpp runtime. Freeze and run wider paired workflows while retaining the comparison engine and settings. Continue the audit of synchronous handlers and qualify ordinary-browser handoff on a dedicated runner.",
+      "next_action": "Freeze and run wider paired workflows using the reviewed native and comparison configurations. Start with held-out conditional controls, repeated history and document attachments using independent truth. Test native-only provisioning on a clean Windows host and review useful comparative resource diagnostics before retirement. Continue the audit of synchronous handlers and qualify ordinary-browser handoff on a dedicated runner.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -170,7 +171,7 @@
         "2026-11-13: native cleanup errors preserve the already-recorded owner failure, retaining failure outcome/eight-second deadline. One earlier expanded run left Close unconfirmed; cause remains open. Later isolated repeat, final15-case matrix and4-context radio each close their browsers; scoped audit0matches. Not proof of sustained leak freedom or a fix for the earlier failure.",
         "2026-11-14: profile correction cancels the source-bound offline rehearsal while its owned model runtime is live; native model exit and pending=false are observed. This is not mid-native-call interruption-latency, idle-expiry or sustained-memory qualification."
       ],
-      "open_checkpoint": "A populated encrypted workspace sustained 10 waves of concurrent dashboard, duplicate-page and file requests during an owned 65,536-token llama.cpp rehearsal. The completed and cancelled runs reopened correctly, and search resumed only unfinished work. Forced exit with both model and browser active preserved their verified checkpoint, removed both runtime namespaces under redirected LOCALAPPDATA and admitted a new preview. Broader paired cases, remaining synchronous handlers and ordinary-browser handoff need qualification. A nonempty runtime namespace with missing ownership evidence still requires review.",
+      "open_checkpoint": "A populated encrypted workspace sustained 10 mixed request waves during an owned 65,536-token llama.cpp rehearsal. Completion, Stop, forced owner exit and reopen preserved verified work, recovered runtime namespaces and resumed only unfinished search. Settings now records completed native text and vision checks for the current selection, verified at 65,536 and 32,768 tokens. The comparison runtime remains available. Broader paired cases, clean installation, remaining synchronous handlers and ordinary-browser handoff need qualification. A nonempty runtime namespace with missing ownership evidence still requires review.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {

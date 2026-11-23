@@ -2888,6 +2888,12 @@ fn serve_request(
         return Ok(());
     }
     if method == "GET" && path == "/api/model-status" {
+        let checking = runtime_start::native_check_pending(ws)?;
+        let status = model_preferences::runtime_status(ws, checking)?;
+        json_reply(stream, "200 OK", status);
+        return Ok(());
+    }
+    if method == "GET" && path == "/api/model-comparison/status" {
         let status = model_status_with_capabilities();
         json_reply(
             stream,
@@ -3120,15 +3126,22 @@ fn serve_request(
         }
         "/api/runtime-start/start" => {
             let action = match body.get("engine") {
-                None if body.get("selection").is_none() => runtime_start::Action::StartInstalled,
+                None if body.get("selection").is_none() => {
+                    runtime_start::Action::CheckNative(model_preferences::current_native(ws)?)
+                }
+                Some(engine) if engine == "ollama" && body.get("selection").is_none() => {
+                    runtime_start::Action::StartComparison
+                }
                 Some(engine) if engine == "llama.cpp" => match body.get("selection") {
                     Some(input) => runtime_start::Action::select(ws, input)?,
-                    None => runtime_start::Action::CheckNative(model_preferences::for_native(ws)?),
+                    None => {
+                        runtime_start::Action::CheckNative(model_preferences::current_native(ws)?)
+                    }
                 },
                 _ => return Err("Unknown local runtime check".into()),
             };
             let id = random_id()?;
-            runtime_start::start(id.clone(), action)?;
+            runtime_start::start(id.clone(), ws, action)?;
             json_reply(stream, "200 OK", json!({"task_id":id}));
         }
         "/api/tools-setup/start" => {

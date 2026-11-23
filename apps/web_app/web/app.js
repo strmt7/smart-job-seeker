@@ -795,7 +795,7 @@ function planProfileRebase(baseline,draft,saved){if(!baseline||!draft||!saved||t
 async function offerProfileRebase(form){const prior=form.querySelector('[data-profile-rebase]');if(prior)prior.remove();const box=element('div','','wide review-label');box.setAttribute('data-profile-rebase','');box.setAttribute('role','status');box.append(element('p','Loading the latest saved personal details for comparison…'));form.append(box);try{const latest=await api('/api/state');if(typeof latest.profile_revision!=='string'||!/^[0-9a-f]{64}$/.test(latest.profile_revision)||!latest.profile||typeof latest.profile!=='object'||Array.isArray(latest.profile))throw new Error('Current details are unavailable');box.replaceChildren(element('p','Your unsaved edits are still here. Rebase to bring in fields you did not edit; conflicting fields keep your edits and must be reviewed before saving.'));const rebase=element('button','Compare and rebase edits');rebase.type='button';rebase.addEventListener('click',()=>{try{const draft=Object.fromEntries(new FormData(form)),plan=planProfileRebase(profileEditBaseline,draft,latest.profile);for(const [key,value] of Object.entries(plan.merged)){const field=form.elements[key];if(!field)throw new Error('A profile field is unavailable');if(field.tagName==='SELECT'&&![...field.options].some(option=>option.value===value))throw new Error('A saved selection is unavailable; copy your edits and reload');}for(const [key,value] of Object.entries(plan.merged))form.elements[key].value=value;if(form.elements.career_history)globalThis.CandidateHistory?.load(form.elements.career_history.value);profileEditRevision=latest.profile_revision;profileEditBaseline=Object.fromEntries(Object.keys(draft).map(key=>[key,latest.profile[key]??'']));const labels=plan.conflicts.map(key=>{const label=form.elements[key].labels?.[0]?.textContent?.trim();return label?Array.from(label).slice(0,100).join(''):(key==='career_history'?'Career history':key);});box.replaceChildren(element('p',labels.length?`Rebased. Review these conflicting fields before saving: ${labels.join(', ')}.`:'Rebased with no conflicting fields. Review the details before saving.'));}catch(error){box.replaceChildren(element('p',`${error.message}. Your edits were not saved.`));}});box.append(rebase);}catch(error){box.replaceChildren(element('p',`Could not compare saved details: ${error.message}. Your edits remain here; copy them before reloading.`));}}
 document.querySelector('#profile-form').addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget,button=form.querySelector('button[type=submit]');button.disabled=true;try{const values=Object.fromEntries(new FormData(form));if(typeof profileEditRevision!=='string'||!/^[0-9a-f]{64}$/.test(profileEditRevision))throw new Error('Personal details could not be versioned. Copy your edits and reload before saving.');const saved=await api('/api/profile',{...values,_expected_profile_revision:profileEditRevision});profileEditRevision=typeof saved.profile_revision==='string'&&/^[0-9a-f]{64}$/.test(saved.profile_revision)?saved.profile_revision:null;profileEditBaseline={...values};form.querySelector('[data-profile-rebase]')?.remove();state.profile=values;await refresh();autoFitPaused=false;autoFitAttempted.clear();renderProfileSummary(values);scheduleAutomaticFit();document.querySelector('#profile-editor').open=false;notify('Personal details saved locally');}catch(e){notify(e.message);if(e.message.startsWith('Personal details changed in another session.'))await offerProfileRebase(form);}finally{button.disabled=false;}});
 document.querySelector('#document-form').addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget,file=form.elements.file.files[0],button=form.querySelector('button');if(!file)return;if(file.size>10*1024*1024){notify('File exceeds the 10 MiB limit');return;}button.disabled=true;try{const response=await fetch('/api/documents/upload',{method:'POST',headers:{'X-Workspace-Token':token,'X-Document-Name':encodeURIComponent(file.name)},body:file});const result=await response.json();if(!response.ok)throw new Error(result.error || 'Upload failed');form.reset();await refresh();notify('Document saved locally');}catch(e){notify(e.message);}finally{button.disabled=false;}});
-window.WaypointModelPreferences.mount(document.querySelector('#model-preferences'),{api,element});
+window.WaypointModelPreferences.mount(document.querySelector('#model-preferences'),{api,element,refreshStatus:refreshNativeRuntimeStatus});
 refresh().catch(e=>notify(`Unable to open workspace: ${e.message}. Restart Smart Jobseeker.`));
 
 let draftBatch=null,draftBatchRunning=false;
@@ -1232,6 +1232,25 @@ function setRuntimeStartDisabled(disabled){
   nativeSelectionPanel?.setBusy(disabled);
 }
 function runtimeStartMessage(message){document.querySelector('#runtime-start-info').textContent=message;}
+function nativeRuntimeStatusText(status) {
+  if (status.checking) return 'A native model check is in progress.';
+  if (status.selection_required) return 'Choose a local GGUF pair or select reviewed Qwen to use native inference.';
+  if (typeof status.display_name !== 'string' || !Number.isSafeInteger(status.requested_context_tokens)) return 'Native model status is unavailable.';
+  const requested = status.requested_context_tokens.toLocaleString();
+  if (!status.last_check) return `${status.display_name} · ${requested} tokens requested. Run a check to verify text, vision and runtime setup.`;
+  const {checked_at, result} = status.last_check;
+  const date = new Date(checked_at * 1000).toLocaleString();
+  return `${status.display_name} · Last check ${date} · ${result.context_tokens.toLocaleString()} effective tokens · ${result.device} · ${result.reasoning_effort} · Text and vision verified · Runtime closed`;
+}
+let nativeStatusRequest = 0;
+async function refreshNativeRuntimeStatus() {
+  const info = document.querySelector('#native-runtime-info');
+  const request = ++nativeStatusRequest;
+  let message;
+  try { message = nativeRuntimeStatusText(await api('/api/model-status')); }
+  catch (error) { message = error.message; }
+  if (request === nativeStatusRequest) info.textContent = message;
+}
 async function followRuntimeStart(task){
   if(runtimeStartFollowing)return;
   runtimeStartFollowing=true;
@@ -1249,11 +1268,12 @@ async function followRuntimeStart(task){
     const runtime=result.result;
     if(runtime.engine==='llama.cpp'){
       if(runtime.stopped!==true || ![32768,65536].includes(runtime.context_tokens) ||
-        (runtime.model_source==='selected_gguf' && runtime.vision_verified!==true))throw new Error('The native runtime check is incomplete');
+        runtime.vision_verified!==true || !Number.isSafeInteger(runtime.verified_completions) ||
+        runtime.verified_completions<2)throw new Error('The native runtime check is incomplete');
       if(Number.isSafeInteger(runtime.native_choice_revision)){
         info.textContent=`${runtime.model} passed the check and is selected.`;
       }else{
-        info.textContent=`llama.cpp completed the ${runtime.context_tokens/1024}K check and shut down.`;
+        info.textContent='The model passed both checks and the runtime has closed.';
       }
     }else{
       info.textContent=runtime.already_running?'Ollama is already available.':runtime.owned_by_app?'Ollama is available and will close with Smart Jobseeker. No model was loaded.':'Ollama is available. No model was loaded.';
@@ -1263,6 +1283,7 @@ async function followRuntimeStart(task){
     info.textContent=error.message;
   }finally{
     await nativeSelectionPanel?.refresh();
+    await refreshNativeRuntimeStatus();
     nativeSelectionPanel?.setStop(null);
     runtimeStartFollowing=false;
     setRuntimeStartDisabled(runtimeStartRequesting);
@@ -1292,12 +1313,14 @@ async function startRuntimeTask(request, working){
 }
 function startRuntime(event){
   const native=event.currentTarget.dataset.runtimeStart==='llama.cpp';
-  return startRuntimeTask(native?{engine:'llama.cpp'}:{},native?'Checking the selected native model…':'Checking the local runtime…');
+  return startRuntimeTask({engine:native?'llama.cpp':'ollama'},native?'Checking the selected native model…':'Checking the comparison runtime…');
 }
 for(const button of document.querySelectorAll('[data-runtime-start]'))button.addEventListener('click',startRuntime);
 const nativeSelectionPanel=window.WaypointModelPreferences?.mountNative?.(document.querySelector('#native-model-form'),{
   api,activate:startRuntimeTask,message:runtimeStartMessage,
+  stop:document.querySelector('[data-native-model-stop]'), refreshStatus:refreshNativeRuntimeStatus,
 });
+void refreshNativeRuntimeStatus();
 void recoverRuntimeStart();
 let modelInstallFollowing=false;
 let followedModelInstall=null;
@@ -1393,7 +1416,7 @@ document.querySelector('#model-inventory').addEventListener('click',async()=>{co
 function gpuStatusText(result){if(result.state==='unsupported')return 'GPU memory sampling is unavailable on this operating system.';if(result.state==='unavailable'||!Array.isArray(result.adapters)||!result.adapters.length)return 'GPU memory could not be sampled. Model loading must remain manual.';const lines=result.adapters.map((adapter,index)=>{const name=typeof adapter.name==='string'&&adapter.name?adapter.name:`GPU ${index+1}`,gib=value=>Number.isSafeInteger(value)&&value>=0?`${(value/1073741824).toFixed(2)} GiB`:'unavailable';return `${name}: ${gib(adapter.used_bytes)} used / ${gib(adapter.total_bytes)} dedicated`;});return `${lines.join(' · ')}. ${result.state==='sampled'?'':'Some GPU data is incomplete. '}Snapshot only; usage can change and model loading may need additional memory.`;}
 document.querySelector('#gpu-status').addEventListener('click',async()=>{const button=document.querySelector('#gpu-status'),info=document.querySelector('#gpu-info');button.disabled=true;try{info.textContent=gpuStatusText(await api('/api/gpu-status'));}catch(e){info.textContent=`GPU memory could not be checked: ${e.message}`;}finally{button.disabled=false;}});
 function modelStatusText(result){const messages={no_model:'Ollama is reachable but reports no loaded model.',multiple_models:'Ollama reports multiple loaded models; use one model at a time.',not_fully_gpu:'The loaded model has no GPU allocation or exceeds the system-memory offload limit.',over_budget:'The reported GPU use exceeds the 16 GiB limit.',incomplete_report:'Ollama did not provide enough information to verify the model.',unreachable:'Ollama could not be reached on this PC.'};if(!result.model)return `${messages[result.state] || 'No eligible model is available.'} ${result.error || ''}`.trim();const context=Number.isSafeInteger(result.context_length)&&result.context_length>0?`${result.context_length} token context`:'context unavailable';const vision=result.vision===true?'Vision reported':result.vision===false?'Vision not reported; visual inspection needs a vision model':'Vision capability could not be confirmed';return `Ready: ${result.model} · ${((result.reported_vram_bytes || 0)/1073741824).toFixed(2)} GiB reported on GPU · ${((result.reported_cpu_bytes || 0)/1073741824).toFixed(2)} GiB estimated model offload · ${context}. ${vision}. Residency and capabilities are snapshots, not proof of accuracy or a memory reservation.`;}
-document.querySelector('#model-status').addEventListener('click',async()=>{try{document.querySelector('#model-info').textContent=modelStatusText(await api('/api/model-status'));}catch(e){notify(e.message);}});
+document.querySelector('#model-status').addEventListener('click',async()=>{try{document.querySelector('#model-info').textContent=modelStatusText(await api('/api/model-comparison/status'));}catch(e){notify(e.message);}});
 
 async function followTemplateEdit(task){let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/documents/edit-template-status',{task_id:task});}while(result.status==='running');sessionStorage.removeItem('waypoint-template-edit');if(result.status!=='complete'){const error=new Error(result.error || 'Template edit failed');error.terminal=true;throw error;}return result;}
 function templateTextCheck(result){if(!result.docx_name)return '';const status=result.text_check?.status,notice=result.text_check?.accepted_revision_view===true?' The PDF uses a temporary accepted view of removed revisions; the saved DOCX keeps its revision history.':'',coverage=pdfExtractionCoverageNotice(result.text_check?.pdf_coverage),setup=result.text_check?.reason_code==='missing_pdf_tools'?' Set up PDF tools in Settings > Local tools and setup, or check the configured Python override, then export again to check its text.':'';return (status==='matches'?'Selectable PDF text matches extracted DOCX text after whitespace normalization. This does not verify layout or all content.':status==='differs'?'Selectable PDF text differs from extracted DOCX text; inspect both documents carefully.':'Selectable PDF text could not be compared with the DOCX; inspect both documents carefully.')+(coverage?` ${coverage}`:'')+notice+setup;}

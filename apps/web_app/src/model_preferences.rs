@@ -49,6 +49,90 @@ pub(crate) enum NativeSelection {
     Custom(NativeChoice),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+struct NativeBinding {
+    revision: u64,
+    comparison_revision: Option<u64>,
+}
+
+pub(crate) struct NativeConfiguration {
+    binding: NativeBinding,
+    pub selection: Option<NativeSelection>,
+}
+
+impl NativeConfiguration {
+    fn needs_selection(&self) -> bool {
+        matches!(&self.selection, Some(NativeSelection::Reviewed(choice))
+            if crate::model_install::validate_default(choice).is_err())
+    }
+
+    fn name_and_context(&self) -> (&str, u32) {
+        match &self.selection {
+            Some(NativeSelection::Custom(choice)) => (&choice.name, choice.context_tokens),
+            _ => (
+                waypoint_inference::generation_profile::DEFAULT_MODEL,
+                DEFAULT_CONTEXT_TOKENS,
+            ),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct NativeCheck {
+    engine: String,
+    model: String,
+    version: String,
+    device: String,
+    weights_sha256: String,
+    projector_sha256: String,
+    context_tokens: u32,
+    reasoning_effort: String,
+    verified_completions: u32,
+    vision_verified: bool,
+    stopped: bool,
+}
+
+impl NativeCheck {
+    fn verifies(&self, configuration: &NativeConfiguration) -> Result<bool, String> {
+        let (name, context) = configuration.name_and_context();
+        if configuration.needs_selection()
+            || self.engine != "llama.cpp"
+            || !self.stopped
+            || !self.vision_verified
+            || self.verified_completions < 2
+            || self.model != name
+            || self.context_tokens != context
+        {
+            return Ok(false);
+        }
+        match &configuration.selection {
+            Some(NativeSelection::Custom(choice)) => Ok(self.weights_sha256
+                == choice.weights.sha256
+                && self.projector_sha256 == choice.projector.sha256),
+            _ => {
+                #[cfg(windows)]
+                {
+                    let catalogue = crate::native_model_install::catalogue()?;
+                    Ok(self.weights_sha256 == catalogue.weights.sha256
+                        && self.projector_sha256 == catalogue.projector.sha256)
+                }
+                #[cfg(not(windows))]
+                {
+                    Ok(false)
+                }
+            }
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VerifiedNativeCheck {
+    binding: NativeBinding,
+    checked_at: i64,
+    result: NativeCheck,
+}
+
 fn native_paths(
     name: &str,
     context_tokens: u32,
@@ -164,16 +248,125 @@ pub(crate) fn save_native(
 }
 
 pub(crate) fn for_native(ws: &Workspace) -> Result<Option<NativeSelection>, String> {
+    Ok(current_native(ws)?.selection)
+}
+
+pub(crate) fn current_native(ws: &Workspace) -> Result<NativeConfiguration, String> {
     let (revision, choice) = native_preferences(ws)?;
-    if let Some(choice) = choice {
-        return Ok(Some(NativeSelection::Custom(choice)));
+    let mut binding = NativeBinding {
+        revision,
+        comparison_revision: None,
+    };
+    let selection = if let Some(choice) = choice {
+        Some(NativeSelection::Custom(choice))
+    } else {
+        let (comparison_revision, legacy) = read(ws)?;
+        // An explicit default keeps a reviewed Qwen source override and leaves
+        // other saved choices available for comparison.
+        let reviewed = legacy.filter(|choice| {
+            revision == 0 || crate::model_install::validate_default(choice).is_ok()
+        });
+        binding.comparison_revision = reviewed.as_ref().map(|_| comparison_revision);
+        reviewed.map(NativeSelection::Reviewed)
+    };
+    Ok(NativeConfiguration { binding, selection })
+}
+
+pub(crate) fn runtime_status(ws: &Workspace, checking: bool) -> Result<Value, String> {
+    let configuration = current_native(ws)?;
+    let last_check = ws
+        .native_model_check()
+        .map_err(|error| error.to_string())?
+        .map(|bytes| serde_json::from_slice::<VerifiedNativeCheck>(&bytes))
+        .transpose()
+        .map_err(|_| "The saved native model check could not be read")?;
+    let latest = match last_check {
+        Some(check)
+            if check.checked_at > 0
+                && check.binding == configuration.binding
+                && check.result.verifies(&configuration)? =>
+        {
+            Some(check)
+        }
+        _ => None,
+    };
+    let (model, context) = configuration.name_and_context();
+    let needs_selection = configuration.needs_selection();
+    let display_name = match &configuration.selection {
+        Some(NativeSelection::Custom(choice)) => &choice.name,
+        _ => "Reviewed Qwen 3.8 27B",
+    };
+    Ok(
+        json!({"engine":"llama.cpp","model":(!needs_selection).then_some(model),
+        "display_name":(!needs_selection).then_some(display_name),
+        "requested_context_tokens":(!needs_selection).then_some(context),"checking":checking,
+        "selection_required":needs_selection,"last_check":latest.map(|check| json!({
+            "checked_at":check.checked_at,"result":check.result
+        }))}),
+    )
+}
+
+fn check_record(
+    configuration: &NativeConfiguration,
+    receipt: &Value,
+    checked_at: i64,
+) -> Result<Vec<u8>, String> {
+    let result: NativeCheck = serde_json::from_value(receipt.clone())
+        .map_err(|_| "The native model check is incomplete")?;
+    if checked_at <= 0 || !result.verifies(configuration)? {
+        return Err(
+            "The native model check did not verify the requested model and its shutdown".into(),
+        );
     }
-    let legacy = read(ws)?.1;
-    // Revision zero preserves the pre-migration behavior. An explicit default
-    // keeps a reviewed Qwen source override and leaves other saved choices for comparison.
-    Ok(legacy
-        .filter(|choice| revision == 0 || crate::model_install::validate_default(choice).is_ok())
-        .map(NativeSelection::Reviewed))
+    serde_json::to_vec(&VerifiedNativeCheck {
+        binding: configuration.binding,
+        checked_at,
+        result,
+    })
+    .map_err(|_| "Cannot encode the native model check".into())
+}
+
+pub(crate) fn record_check(
+    ws: &Workspace,
+    previous: &NativeConfiguration,
+    receipt: &Value,
+    checked_at: i64,
+) -> Result<(), String> {
+    let current = current_native(ws)?;
+    if current.binding != previous.binding {
+        return Err(
+            "The native model selection changed during the check. Run the check again".into(),
+        );
+    }
+    ws.save_native_model_check(&check_record(&current, receipt, checked_at)?)
+        .map_err(|error| error.to_string())
+}
+
+pub(crate) fn save_checked_native(
+    ws: &Workspace,
+    revision: u64,
+    choice: NativeChoice,
+    receipt: &Value,
+    checked_at: i64,
+) -> Result<u64, String> {
+    choice.validate()?;
+    let next_revision = revision
+        .checked_add(1)
+        .ok_or("Invalid native settings revision")?;
+    let bytes = serde_json::to_vec(&choice).map_err(|_| "Cannot prepare native model settings")?;
+    let config = NativeConfiguration {
+        binding: NativeBinding {
+            revision: next_revision,
+            comparison_revision: None,
+        },
+        selection: Some(NativeSelection::Custom(choice)),
+    };
+    let check = check_record(&config, receipt, checked_at)?;
+    ws.save_checked_native_model_preferences(revision, &bytes, &check)
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| {
+            "Native model settings changed during the check. Refresh before trying again".into()
+        })
 }
 
 pub(crate) enum ModelSelection {
@@ -387,6 +580,37 @@ pub(crate) fn save(ws: &Workspace, body: &Value) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn native_status_only_reports_closed_checks_for_the_current_selection() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = Workspace::open(dir.path()).unwrap();
+        let catalogue = crate::native_model_install::catalogue().unwrap();
+        let initial = current_native(&ws).unwrap();
+        let mut receipt = json!({"engine":"llama.cpp","model":waypoint_inference::generation_profile::DEFAULT_MODEL,
+            "version":"b12631","device":"Vulkan0","context_tokens":65536,
+            "reasoning_effort":"xhigh","weights_sha256":catalogue.weights.sha256,
+            "projector_sha256":catalogue.projector.sha256,"stopped":false,
+            "vision_verified":true,"verified_completions":2});
+        assert!(record_check(&ws, &initial, &receipt, 1).is_err());
+        receipt["stopped"] = json!(true);
+        receipt["context_tokens"] = json!(32_768);
+        assert!(record_check(&ws, &initial, &receipt, 1).is_err());
+        assert!(runtime_status(&ws, true).unwrap()["last_check"].is_null());
+        receipt["context_tokens"] = json!(65_536);
+        record_check(&ws, &initial, &receipt, 2).unwrap();
+        drop(ws);
+
+        let ws = Workspace::open(dir.path()).unwrap();
+        let status = runtime_status(&ws, false).unwrap();
+        assert_eq!(status["last_check"]["checked_at"], 2);
+        assert_eq!(status["last_check"]["result"]["reasoning_effort"], "xhigh");
+        save_native(&ws, 0, None).unwrap();
+        assert!(runtime_status(&ws, false).unwrap()["last_check"].is_null());
+        assert!(record_check(&ws, &initial, &receipt, 3).is_err());
+    }
+
     #[test]
     fn choice_rejects_unknown_or_unsafe_identity_and_remote_paths() {
         let good = Choice {

@@ -2,6 +2,7 @@
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
+    path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
@@ -11,15 +12,21 @@ use std::{
 };
 use waypoint_workspace::Workspace;
 
-use crate::model_preferences::{self, NativeCandidate, NativeChoice, NativeSelection};
+use crate::model_preferences::{self, NativeCandidate, NativeChoice, NativeConfiguration};
 
 struct Outcome {
     receipt: Value,
-    activation: Option<(u64, NativeChoice)>,
+    native: Option<(i64, CheckedModel)>,
+}
+
+enum CheckedModel {
+    Current(NativeConfiguration),
+    Candidate { revision: u64, choice: NativeChoice },
 }
 
 struct Task {
     id: String,
+    workspace: Option<PathBuf>,
     worker: JoinHandle<Result<Outcome, String>>,
     stop: Option<Arc<AtomicBool>>,
 }
@@ -249,15 +256,14 @@ fn run() -> Result<Value, String> {
     Err("Starting the local runtime is supported on Windows only".into())
 }
 
-/// Model installation is an explicit user action and reuses the same private
-/// dependency provisioning and app-owned runtime lifecycle as the Start button.
+/// Comparison model installation reuses the explicit comparison runtime lifecycle.
 pub(crate) fn ensure_started() -> Result<(), String> {
     run().map(|_| ())
 }
 
 pub(crate) enum Action {
-    StartInstalled,
-    CheckNative(Option<NativeSelection>),
+    StartComparison,
+    CheckNative(NativeConfiguration),
     SelectNative {
         revision: u64,
         candidate: NativeCandidate,
@@ -288,56 +294,61 @@ impl Action {
     }
 
     fn run(self, stop: Option<Arc<AtomicBool>>) -> Result<Outcome, String> {
-        let receipt = match self {
-            Action::StartInstalled => run()?,
-            Action::CheckNative(choice) => {
+        let (receipt, checked) = match self {
+            Action::StartComparison => (run()?, None),
+            Action::CheckNative(configuration) => {
                 #[cfg(windows)]
-                {
-                    crate::llama_cpp_runtime::check(choice)?
-                }
+                let result = crate::llama_cpp_runtime::check(
+                    configuration.selection.clone(),
+                    native_guard(stop)?,
+                );
                 #[cfg(not(windows))]
-                {
-                    let _ = choice;
-                    return Err(
+                let result = {
+                    let _ = stop;
+                    Err::<Value, String>(
                         "The private llama.cpp runtime check is available on Windows".into(),
-                    );
-                }
+                    )
+                };
+                (result?, Some(CheckedModel::Current(configuration)))
             }
             Action::SelectNative {
                 revision,
                 candidate,
             } => {
                 #[cfg(windows)]
-                {
-                    let stop = stop.ok_or("Native selection lost its task control")?;
-                    let check = Arc::new(move || {
-                        if stop.load(Ordering::Acquire) {
-                            Err("Native model check stopped".into())
-                        } else {
-                            Ok(())
-                        }
-                    });
-                    let (choice, receipt) = crate::llama_cpp_runtime::qualify(candidate, check)?;
-                    return Ok(Outcome {
-                        receipt,
-                        activation: Some((revision, choice)),
-                    });
-                }
+                let result = crate::llama_cpp_runtime::qualify(candidate, native_guard(stop)?);
                 #[cfg(not(windows))]
-                {
-                    let _ = (revision, candidate, stop);
-                    return Err("Native model selection is available on Windows x64".into());
-                }
+                let result = {
+                    let _ = (candidate, stop);
+                    Err::<(NativeChoice, Value), String>(
+                        "Native model selection is available on Windows x64".into(),
+                    )
+                };
+                let (choice, receipt) = result?;
+                (receipt, Some(CheckedModel::Candidate { revision, choice }))
             }
         };
         Ok(Outcome {
             receipt,
-            activation: None,
+            native: checked.map(|model| (crate::now(), model)),
         })
     }
 }
 
-pub(crate) fn start(id: String, action: Action) -> Result<(), String> {
+#[cfg(windows)]
+fn native_guard(
+    stop: Option<Arc<AtomicBool>>,
+) -> Result<crate::visual_review::RequestGuard, String> {
+    let stop = stop.ok_or("Native model check lost its task control")?;
+    Ok(Arc::new(move || {
+        if stop.load(Ordering::Acquire) {
+            return Err("Native model check stopped".into());
+        }
+        check_shutting_down()
+    }))
+}
+
+pub(crate) fn start(id: String, ws: &Workspace, action: Action) -> Result<(), String> {
     check_shutting_down()?;
     let mut task = TASK.lock().map_err(|_| "Runtime startup unavailable")?;
     if task.is_some() {
@@ -345,7 +356,7 @@ pub(crate) fn start(id: String, action: Action) -> Result<(), String> {
     }
     let lease = crate::doc_suggest::lease()?;
     let stop =
-        matches!(action, Action::SelectNative { .. }).then(|| Arc::new(AtomicBool::new(false)));
+        (!matches!(action, Action::StartComparison)).then(|| Arc::new(AtomicBool::new(false)));
     let task_stop = stop.clone();
     let worker = thread::Builder::new()
         .name("runtime-startup".into())
@@ -354,7 +365,12 @@ pub(crate) fn start(id: String, action: Action) -> Result<(), String> {
             action.run(task_stop)
         })
         .map_err(|_| "Cannot start the runtime startup worker")?;
-    *task = Some(Task { id, worker, stop });
+    *task = Some(Task {
+        id,
+        workspace: ws.db_path.clone(),
+        worker,
+        stop,
+    });
     Ok(())
 }
 pub fn active() -> Result<Option<String>, String> {
@@ -363,6 +379,14 @@ pub fn active() -> Result<Option<String>, String> {
         .map_err(|_| "Runtime startup unavailable")?
         .as_ref()
         .map(|task| task.id.clone()))
+}
+
+pub(crate) fn native_check_pending(ws: &Workspace) -> Result<bool, String> {
+    Ok(TASK
+        .lock()
+        .map_err(|_| "Runtime startup unavailable")?
+        .as_ref()
+        .is_some_and(|task| task.workspace == ws.db_path && task.stop.is_some()))
 }
 pub fn cancel(id: &str) -> Result<(), String> {
     let tasks = TASK.lock().map_err(|_| "Runtime startup unavailable")?;
@@ -377,7 +401,10 @@ pub fn cancel(id: &str) -> Result<(), String> {
 
 pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Runtime startup unavailable")?;
-    let Some(task) = tasks.as_ref().filter(|task| task.id == id) else {
+    let Some(task) = tasks
+        .as_ref()
+        .filter(|task| task.id == id && task.workspace == ws.db_path)
+    else {
         return COMPLETED
             .lock()
             .map_err(|_| "Runtime startup unavailable")?
@@ -398,7 +425,7 @@ pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
         Err("Runtime startup stopped unexpectedly; check status before retrying".into())
     });
     let result = result.and_then(|mut outcome| {
-        if let Some((revision, choice)) = outcome.activation {
+        if let Some((checked_at, checked)) = outcome.native {
             if task
                 .stop
                 .as_ref()
@@ -407,8 +434,27 @@ pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
                 return Err("Native model check stopped".into());
             }
             check_shutting_down()?;
-            let revision = model_preferences::save_native(ws, revision, Some(&choice))?;
-            outcome.receipt["native_choice_revision"] = json!(revision);
+            match checked {
+                CheckedModel::Current(configuration) => {
+                    model_preferences::record_check(
+                        ws,
+                        &configuration,
+                        &outcome.receipt,
+                        checked_at,
+                    )?;
+                }
+                CheckedModel::Candidate { revision, choice } => {
+                    let revision = model_preferences::save_checked_native(
+                        ws,
+                        revision,
+                        choice,
+                        &outcome.receipt,
+                        checked_at,
+                    )?;
+                    outcome.receipt["native_choice_revision"] = json!(revision);
+                }
+            }
+            outcome.receipt["checked_at"] = json!(checked_at);
         }
         Ok(outcome.receipt)
     });

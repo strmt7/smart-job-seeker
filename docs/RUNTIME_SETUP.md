@@ -11,25 +11,11 @@ shutdown as tray **Exit**. The flag suppresses the browser, tray and startup
 dialogs. The opening and ready URLs are written to stdout.
 [Windows shutdown qualification](g1/GRACEFUL_WORKSPACE_EXIT_2026-11-23.md)
 
-When **Start local runtime** finds an existing Ollama service, it borrows that
-service. If Smart Jobseeker starts Ollama itself, it retains a Windows job owner
-until app shutdown. Startup failure, lost ownership handoff, root-process exit
-and app termination close the owned process tree. Normal shutdown waits for
-the root and checks that the job has drained. Shutdown never stops an unrelated
-service by process name or port number.
-
-The owner records the PID, native creation token, executable name and parent
-identity. It requires current job membership as well as matching process
-identity for liveness. It samples host memory while running, with a 3 GiB
-continuation reserve, and admits an aggregate process-memory limit no larger
-than 20 GiB or observed free RAM minus that reserve. Starting a model still
-has its separate, stricter resource and identity checks. These observations
-are bounded controls, not a reservation against competing host allocations.
-
-This change does not load a model automatically. Rehearsal still needs a
-qualified resident vision model; isolated automatic model admission remains
-integration work. [Native lifecycle evidence](g1/RUNTIME_OWNERSHIP_2026-11-11.md)
-records the actual tests and their limits.
+Native workflows start llama.cpp as needed through the same app-owned Windows
+Job and loopback connection. The owner verifies the process identity and
+listener, monitors host memory, and waits for shutdown and listener release.
+Saved-form rehearsal uses one owned session for its structured and visual
+checks. [Mixed workload and recovery evidence](g1/MIXED_NATIVE_REHEARSAL_2026-11-23.md)
 
 ## Native model installation
 
@@ -48,14 +34,19 @@ files and the saved model selection.
 [Native model installation evidence](g1/LLAMA_CPP_GGUF_INSTALL_2026-11-22.md)
 [Local copy qualification](g1/LLAMA_CPP_CACHE_MIGRATION_2026-11-23.md)
 
-**Check native model** validates the selected pair and starts the pinned
-Vulkan server inside an app-owned Windows Job. Native Qwen uses the verified
-private copy when present, with read-only access to reviewed source files
-available during migration when the private copy is absent. The
-check verifies reasoning and effective context over the authenticated local
-connection and releases the process and listener when finished. This profile
-needs 26 GiB of available system RAM at startup for the 20 GiB Job ceiling and
-6 GiB reserve. [Windows qualification](g1/LLAMA_CPP_WINDOWS_SETUP_2026-11-22.md)
+**Check native model** verifies the selected pair and starts the pinned Vulkan
+server inside an app-owned Windows Job. It checks the actual context, a
+structured answer and visual readback. **Stop check** cancels the running check.
+The status line shows the last successful check for the current selection,
+with its date, effective context and reasoning setting. The app records success
+after the process and listener close. The result survives reopening the
+workspace. A new selection requires its own check. Reading status does not
+start a model. [Settings qualification](g1/NATIVE_SETTINGS_CHECK_2026-11-23.md)
+
+Native Qwen uses the verified private copy when present, with read-only access
+to reviewed source files available during migration. This profile needs 26 GiB
+of available system RAM at startup for the 20 GiB Job ceiling and 6 GiB
+reserve. [Windows runtime qualification](g1/LLAMA_CPP_WINDOWS_SETUP_2026-11-22.md)
 
 ## Select a local GGUF pair
 
@@ -67,14 +58,22 @@ size. The available profiles request 65,536 and 32,768 tokens.
 session. The session must allocate the selected context, produce a valid
 structured answer and read a known value from a fictional form. The check uses
 the model's verified reasoning controls. After the process and listener close,
-collecting the result saves the choice for the same settings revision in the
-encrypted workspace. **Stop check** cancels the check and keeps the previous
-choice active.
+collecting the result saves the choice and verification together for the same
+settings revision in the encrypted workspace. **Stop check** cancels the check
+and keeps the previous choice active.
 
 Keep the selected files available at their saved paths. Each launch verifies
 their size and fingerprints. **Use reviewed Qwen** restores the pinned default
 and preserves the comparison model selection.
 [Native model selection evidence](g1/LLAMA_CPP_NATIVE_SELECTION_2026-11-23.md)
+
+## Comparison runtime
+
+The **Ollama comparison** section retains model inventory, status and the
+explicit runtime start for paired tests. It uses an existing local service
+when available. A service the app starts for comparison has its own Windows
+Job and closes with the app. Installed comparison models and choices remain
+available for migration and matched qualification. [Comparison lifecycle](g1/RUNTIME_OWNERSHIP_2026-11-11.md)
 
 ## Default installation
 
@@ -114,12 +113,12 @@ are required. Offline packaging accepts exact verified local archives, including
 
 ## PDF setup and repair
 
-Settings > **Local tools and setup > Set up tools** now installs all missing
-core tools in the background. The selector can instead repair the private
-browser, document converter, llama.cpp or Ollama distribution. PDF tools are bootstrapped
-first when needed, without using or changing a host Python installation.
+Settings > **Local tools and setup > Set up tools** installs missing PDF tools,
+Chromium, LibreOffice and llama.cpp in the background. The selector can repair
+one private runtime or explicitly set up the comparison engine. Provisioning
+uses app-private Python and PDF tools.
 
-Missing default tools can also be provisioned when starting Ollama, opening a
+Missing default tools can also be provisioned when checking a native model, opening a
 browser inspection, saving a [source-page copy](SOURCE_COPY_WORKFLOW.md) or converting a document. PDF operations can bootstrap their
 missing default worker; **Check PDF tools** remains a read-only probe. Explicit
 custom paths retain precedence and their diagnostics. Installing a private copy

@@ -482,6 +482,9 @@ const MIGRATIONS: &[&str] = &[
     "CREATE INDEX duplicate_review_by_second ON possible_duplicates(job_b,job_a)
        WHERE status <> 'different';
      UPDATE meta SET value='55' WHERE key='schema_version';",
+    // v56 — retain the last fully closed native model check in the workspace.
+    "CREATE TABLE native_model_check(id INTEGER PRIMARY KEY CHECK(id=1), sealed_content BLOB NOT NULL);
+     UPDATE meta SET value='56' WHERE key='schema_version';",
 ];
 
 pub mod documents;

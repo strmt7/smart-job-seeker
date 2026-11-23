@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  let client, el, root, selected, folder, refreshButton, clearButton;
+  let client, el, root, selected, folder, refreshButton, clearButton, refreshNativeStatus;
   let revision = null, choice = null, busy = false, dirty = false;
   function valid(value) {
     return value && Number.isSafeInteger(value.revision) && value.revision >= 0
@@ -39,12 +39,14 @@
       if (revision === null) apply(await client('/api/model-preferences'));
       const result = await client('/api/model-preferences', {revision, model, directory: model ? folder.value.trim() || null : null});
       dirty = false; apply(result);
+      await refreshNativeStatus?.();
     } catch (error) { selected.textContent = `${error.message} Refresh the selection before retrying.`; }
     finally { busy = false; controls(); }
   }
   function mount(container, dependencies) {
     if (root) return;
     client = dependencies.api; el = dependencies.element; root = container;
+    refreshNativeStatus = dependencies.refreshStatus;
     const heading = el('h4', 'Ollama comparison model');
     const hint = el('p', 'Save an installed local vision model for comparison. Set the active native model in the GGUF controls above.', 'footnote');
     selected = el('p', 'Reading model selection...', 'footnote'); selected.setAttribute('role', 'status');
@@ -70,10 +72,9 @@
   }
   function mountNative(form, dependencies) {
     if (!form) return null;
-    const {api, activate, message} = dependencies;
+    const {api, activate, message, stop, refreshStatus} = dependencies;
     const summary = form.querySelector('#native-model-status');
     const reset = form.querySelector('[data-native-model-default]');
-    const stop = form.querySelector('[data-native-model-stop]');
     const submit = form.querySelector('[type="submit"]');
     const fields = form.elements;
     let revision = null, busy = false, stopTask = null;
@@ -129,6 +130,7 @@
         apply(await api('/api/native-model-preferences', {revision}), false);
         form.reset();
         message('Reviewed Qwen is selected.');
+        await refreshStatus();
       } catch (error) {
         message(error.message);
         await refresh();

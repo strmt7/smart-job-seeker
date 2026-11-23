@@ -396,7 +396,7 @@ pub fn start(id: String, choice: &str) -> Result<(), String> {
         return Err("Invalid tool setup identity".into());
     }
     let tools = if choice == "missing" {
-        vec![Tool::Browser, Tool::Office, Tool::LlamaCpp, Tool::Ollama]
+        vec![Tool::Browser, Tool::Office, Tool::LlamaCpp]
     } else {
         vec![Tool::parse(choice)?]
     };

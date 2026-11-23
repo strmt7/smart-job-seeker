@@ -702,6 +702,25 @@ impl Workspace {
         Ok(self.store.native_model_preferences()?)
     }
 
+    pub fn native_model_check(&self) -> Result<Option<Vec<u8>>, WorkspaceError> {
+        Ok(self.store.native_model_check()?)
+    }
+
+    pub fn save_native_model_check(&self, content: &[u8]) -> Result<(), WorkspaceError> {
+        Ok(self.store.save_native_model_check(content)?)
+    }
+
+    pub fn save_checked_native_model_preferences(
+        &self,
+        expected: u64,
+        choice: &[u8],
+        check: &[u8],
+    ) -> Result<Option<u64>, WorkspaceError> {
+        Ok(self
+            .store
+            .save_checked_native_model_preferences(expected, choice, check)?)
+    }
+
     pub fn save_native_model_preferences(
         &self,
         expected: u64,

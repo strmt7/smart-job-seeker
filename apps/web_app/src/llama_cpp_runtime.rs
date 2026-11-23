@@ -884,12 +884,9 @@ fn run_requested<T>(
     Ok((value, receipt))
 }
 
-pub(crate) fn check(choice: Option<NativeSelection>) -> Result<Value, String> {
-    let visual = matches!(choice, Some(NativeSelection::Custom(_)));
-    let (_, mut receipt) = run(choice, |client| probe(client, visual))?;
-    if visual {
-        receipt["vision_verified"] = json!(true);
-    }
+pub(crate) fn check(choice: Option<NativeSelection>, check: RequestGuard) -> Result<Value, String> {
+    let (_, mut receipt) = run_guarded(choice, check, probe)?;
+    receipt["vision_verified"] = json!(true);
     Ok(receipt)
 }
 
@@ -903,7 +900,7 @@ pub(crate) fn qualify(
         STANDARD_COMPLETION,
         None,
         |client, model| {
-            probe(client, true)?;
+            probe(client)?;
             Ok(model.choice.clone())
         },
     )
@@ -912,22 +909,20 @@ pub(crate) fn qualify(
     Ok((selection, receipt))
 }
 
-fn probe(client: &mut LlamaCppInference, visual: bool) -> Result<(), String> {
+fn probe(client: &mut LlamaCppInference) -> Result<(), String> {
     client.probe().map_err(|error| error.to_string())?;
-    if visual {
-        use base64::{engine::general_purpose::STANDARD, Engine};
-        let image = STANDARD.encode(include_bytes!("../tests/fictional-form.png"));
-        let schema = json!({"type":"object","properties":{"location":{"type":"string"}},
-            "required":["location"],"additionalProperties":false});
-        let (result, _) = client.generate_png_structured(
-            "Read the value shown in the Location control. Return the exact displayed text under location.",
-            &image, &schema, 128,
-        ).map_err(|error| format!("The native vision check failed. {error}"))?;
-        if result != json!({"location":"Berlin"}) {
-            return Err(
-                "The native vision check did not read the fictional form value correctly".into(),
-            );
-        }
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let image = STANDARD.encode(include_bytes!("../tests/fictional-form.png"));
+    let schema = json!({"type":"object","properties":{"location":{"type":"string"}},
+        "required":["location"],"additionalProperties":false});
+    let (result, _) = client.generate_png_structured(
+        "Read the value shown in the Location control. Return the exact displayed text under location.",
+        &image, &schema, 128,
+    ).map_err(|error| format!("The native vision check failed. {error}"))?;
+    if result != json!({"location":"Berlin"}) {
+        return Err(
+            "The native vision check did not read the fictional form value correctly".into(),
+        );
     }
     Ok(())
 }
