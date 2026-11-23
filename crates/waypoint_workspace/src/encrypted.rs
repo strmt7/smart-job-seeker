@@ -73,7 +73,6 @@ impl Workspace {
     }
 
     pub(super) fn encrypted_background_store(
-        &self,
         path: &Path,
         sealer: Option<Arc<dyn Sealer>>,
     ) -> Result<Store, WorkspaceError> {

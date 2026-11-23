@@ -37,6 +37,17 @@ impl FileWorker {
         stop: &AtomicBool,
         exit_verified: &mut bool,
     ) -> Result<Vec<u8>, String> {
+        self.exchange(path, request, Vec::new(), stop, exit_verified)
+    }
+
+    pub fn exchange(
+        self,
+        path: PathBuf,
+        request: Vec<u8>,
+        payload: Vec<u8>,
+        stop: &AtomicBool,
+        exit_verified: &mut bool,
+    ) -> Result<Vec<u8>, String> {
         const UNAVAILABLE: &str = "The saved record could not be read.";
         let mut memory =
             sysinfo::System::new().map_err(|_| "Cannot check memory for the reader")?;
@@ -82,7 +93,7 @@ impl FileWorker {
                 contained = true;
                 verify_member(&group, pid)?;
                 let verify = async {
-                    send(&mut child, &request)
+                    send_parts(&mut child, &request, &payload)
                         .await
                         .map_err(|_| "Cannot request a saved record check")?;
                     let mut output = Vec::new();
@@ -139,11 +150,16 @@ pub(super) fn gated_command(exe: &Path) -> Command {
 }
 
 pub(super) async fn send(child: &mut Child, bytes: &[u8]) -> io::Result<()> {
+    send_parts(child, bytes, &[]).await
+}
+
+async fn send_parts(child: &mut Child, command: &[u8], payload: &[u8]) -> io::Result<()> {
     let mut stdin = child
         .stdin
         .take()
         .ok_or_else(|| io::Error::other("Worker input pipe is unavailable"))?;
-    stdin.write_all(bytes).await?;
+    stdin.write_all(command).await?;
+    stdin.write_all(payload).await?;
     stdin.shutdown().await
 }
 

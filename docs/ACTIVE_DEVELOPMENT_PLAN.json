@@ -36,6 +36,7 @@
         "apps/web_app/src/http_server.rs",
         "apps/web_app/src/workspace_start.rs",
         "apps/web_app/src/workspace_read.rs",
+        "apps/web_app/src/workspace_upload.rs",
         "apps/web_app/src/archive_read.rs",
         "apps/web_app/src/request_error.rs",
         "apps/web_app/src/web_search.rs",
@@ -125,6 +126,7 @@
         "docs/g1/WEB_SEARCH_ADMISSION_2026-11-23.md",
         "docs/g1/LOCAL_CONTROL_CAPACITY_2026-11-23.md",
         "docs/g1/WORKSPACE_READS_2026-11-23.md",
+        "docs/g1/OWNED_DOCUMENT_UPLOADS_2026-11-23.md",
         "docs/g1/APPLICATION_ARCHIVE_READS_2026-11-22.md",
         "docs/g1/EMAIL_DRAFT_PREPARATION_2026-11-22.md",
         "docs/g1/SAVED_REVIEW_READS_2026-11-22.md",
@@ -143,7 +145,7 @@
         "docs/g1/LLAMA_CPP_NAVIGATION_MAPPING_2026-11-22.md",
         "docs/g1/LLAMA_CPP_SAVED_REHEARSAL_2026-11-22.md"
       ],
-      "next_action": "Move authenticated document upload off the workspace owner so its DPAPI sealing and SQLCipher write cannot stall controls. Preserve the original document and one-row commit, distinguish safe busy retries from ambiguous outcomes, and verify refusal, contention, byte-exact round trip, Stop and teardown on the existing populated encrypted fixture. Profile the dashboard's duplicate projection for pagination before raising its response ceiling.",
+      "next_action": "Page duplicate proposals outside the default dashboard payload. Preserve stable review identity, counts, decisions, any visibility effects of confirmed merges and match ordering, and qualify the normal dashboard and review flows above the existing 32 MiB response ceiling. Recheck mixed state reads, uploads and non-search Stop with the populated encrypted workspace.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -162,7 +164,7 @@
         "2026-11-13: native cleanup errors preserve the already-recorded owner failure, retaining failure outcome/eight-second deadline. One earlier expanded run left Close unconfirmed; cause remains open. Later isolated repeat, final15-case matrix and4-context radio each close their browsers; scoped audit0matches. Not proof of sustained leak freedom or a fix for the earlier failure.",
         "2026-11-14: profile correction cancels the source-bound offline rehearsal while its owned model runtime is live; native model exit and pending=false are observed. This is not mid-native-call interruption-latency, idle-expiry or sustained-memory qualification."
       ],
-      "open_checkpoint": "Compiled headless checks verified held workspace opening, archive reads, native runtime startup, provisioning and closure of held PDF and LibreOffice workers. Web search admission preserves the previous run during encrypted database contention. Its Stop and workspace status stayed responsive at ordinary transport capacity. A populated encrypted workspace now returns dashboard projections and byte-exact document downloads through the contained file worker while status and model Pause remain responsive. Upload still delayed status by up to 1.07 seconds. Large duplicate projections, other synchronous handlers, longer mixed workloads and broader Windows profile compatibility still need qualification. A nonempty runtime namespace with missing ownership evidence still requires review.",
+      "open_checkpoint": "Compiled headless checks verified held workspace opening, archive reads, runtime startup, provisioning and closure of held PDF and LibreOffice workers. Web search admission preserves the previous run during encrypted database contention. Its Stop and workspace status stayed responsive at ordinary transport capacity. Dashboard projections, downloads and uploads use the contained file worker. Mixed runs verified byte-exact downloads, model Pause, atomic upload, busy refusal, unconfirmed outcomes, full queues and held-worker teardown. The 59,900-pair dashboard remains large. Pagination, other synchronous handlers, longer mixed workloads and broader Windows profile compatibility still need qualification. A nonempty runtime namespace with missing ownership evidence still requires review.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {

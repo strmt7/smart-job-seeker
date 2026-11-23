@@ -152,7 +152,7 @@ fn parse(bytes: &[u8], access: &Access) -> Result<Option<Frame>, String> {
         None => 0,
         _ => return Err("invalid length".into()),
     };
-    let limit = if method == "POST" && path == "/api/documents/upload" {
+    let limit = if method == "POST" && path == crate::workspace_upload::PATH {
         crate::MAX_DOCUMENT
     } else if method == "POST" && path == "/api/form/fill" {
         crate::MAX_FORM_FILL_REQUEST

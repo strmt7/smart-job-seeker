@@ -141,6 +141,7 @@ mod web_search;
 mod web_search_batch;
 mod workspace_read;
 mod workspace_start;
+mod workspace_upload;
 #[cfg(test)]
 use std::io::Read;
 use std::io::Write;
@@ -2853,16 +2854,22 @@ fn serve_request(
     #[cfg(test)] runtime: std::net::SocketAddr,
 ) -> Result<(), request_error::RequestError> {
     #[cfg(any(test, not(windows)))]
+    if request.method == "POST" && request.path == workspace_upload::PATH {
+        let upload = workspace_upload::Upload::bind(&request)?;
+        upload.save_local(ws, &request.body)?;
+        json_reply(stream, "200 OK", json!({"id":upload.id}));
+        return Ok(());
+    }
+    #[cfg(any(test, not(windows)))]
     if let Some(route) = workspace_read::Route::select(&request) {
         return route.bind(ws, &request)?.reply(ws, stream);
     }
     let http_server::Request {
         method,
         path,
-        filename,
         body: body_bytes,
+        ..
     } = request;
-    let length = body_bytes.len();
     if reply_to_asset(stream, &method, &path)
         || workspace_start::reply_if_ready(stream, &method, &path)
     {
@@ -2941,27 +2948,6 @@ fn serve_request(
     }
     if method != "POST" {
         return Err("unknown endpoint".into());
-    }
-    if path == "/api/documents/upload" {
-        let name = percent_encoding::percent_decode_str(&filename)
-            .decode_utf8()
-            .map_err(|_| "invalid document name")?;
-        if name.is_empty()
-            || name.len() > 255
-            || name
-                .chars()
-                .any(|c| c.is_control() || c == '/' || c == '\\')
-            || length == 0
-        {
-            return Err("invalid document name or empty file".into());
-        }
-        let mut random = [0u8; 16];
-        getrandom::fill(&mut random).map_err(|e| format!("document id generation failed: {e}"))?;
-        let id: String = random.iter().map(|b| format!("{b:02x}")).collect();
-        ws.add_document(&id, &name, &body_bytes, now())
-            .map_err(|e| e.to_string())?;
-        json_reply(stream, "200 OK", json!({"id":id}));
-        return Ok(());
     }
     let body: Value = serde_json::from_slice(&body_bytes).map_err(|_| "invalid JSON")?;
     #[cfg(any(test, not(windows)))]
@@ -9738,8 +9724,10 @@ fn serve_open_workspace(
         }
         if let Some((id, request)) = transport.next_request() {
             #[cfg(windows)]
+            let mut request = request;
+            #[cfg(windows)]
             let handled = report_reads.handle(&ws, &mut transport, id, &request)
-                || archive_reads.handle(&ws, &mut transport, id, &request)
+                || archive_reads.handle(&ws, &mut transport, id, &mut request)
                 || email_preparations.handle(&ws, &mut transport, id, &request);
             #[cfg(not(windows))]
             let handled = false;

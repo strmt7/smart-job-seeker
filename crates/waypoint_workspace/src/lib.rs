@@ -408,7 +408,7 @@ impl Workspace {
             .try_clone()?;
         #[cfg(feature = "sqlcipher")]
         if self.database_encrypted {
-            return Ok((self.encrypted_background_store(path, sealer)?, lock));
+            return Ok((Self::encrypted_background_store(path, sealer)?, lock));
         }
         Ok((Store::open_existing_nowait(path, sealer)?, lock))
     }
@@ -630,6 +630,31 @@ impl Workspace {
         timestamp: i64,
     ) -> Result<(), WorkspaceError> {
         self.store.add_document(id, name, data, timestamp)?;
+        Ok(())
+    }
+
+    /// Commit a local upload on a ready database under its live owner's lock.
+    /// The contained worker can insert the supplied document without opening or
+    /// migrating the workspace as a second owner.
+    pub fn commit_document_upload(
+        database: &Path,
+        id: &str,
+        name: &str,
+        data: &[u8],
+        timestamp: i64,
+    ) -> Result<(), WorkspaceError> {
+        let sealer = waypoint_seal::platform_sealer();
+        let store = match database.file_name().and_then(|name| name.to_str()) {
+            Some("jobs.sqlite3") => Store::open_existing_nowait(database, sealer)?,
+            #[cfg(feature = "sqlcipher")]
+            Some("jobs.encrypted.sqlite3") => Self::encrypted_background_store(database, sealer)?,
+            _ => {
+                return Err(WorkspaceError::Export(
+                    "Invalid document database path".into(),
+                ))
+            }
+        };
+        store.add_documents_atomic(&[(id, name, data, timestamp)])?;
         Ok(())
     }
 

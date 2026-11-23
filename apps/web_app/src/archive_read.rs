@@ -5,11 +5,12 @@ use crate::email_action::{self, EmailAction, PacketProof, RecordStatus, Rehearsa
 use crate::http_server::{Request, Response, Server};
 use crate::request_error::RequestError;
 use crate::workspace_read;
+use crate::workspace_upload::{self, Upload};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::VecDeque,
-    io::{Read, Write},
+    io::{BufRead, Read, Write},
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -41,6 +42,8 @@ enum Finished {
         profile_revision: Option<Sha256Digest>,
     },
     WorkspaceResponse(Response),
+    DocumentSaved(String),
+    DocumentBusy,
     SavedReview {
         value: Value,
         revision: ReviewRevision,
@@ -57,6 +60,7 @@ enum Finished {
 enum Task {
     Read(ReadRequest),
     ReadWorkspace(workspace_read::Read),
+    WriteDocument(Upload),
     VerifyPacket(EmailAction),
     SaveRehearsal(RehearsalRecord),
 }
@@ -66,6 +70,8 @@ enum Receipt {
     Read(ReadResult),
     Packet(PacketProof),
     Rehearsal { id: String, saved: bool },
+    DocumentSaved { id: String },
+    DocumentBusy,
 }
 
 struct Outcome {
@@ -83,7 +89,8 @@ struct Reading {
 #[derive(Default)]
 pub(crate) struct Pending {
     reading: Option<Reading>,
-    waiting: VecDeque<(usize, Task)>,
+    // At most two queued upload bodies in addition to the active file worker.
+    waiting: VecDeque<(usize, Task, Vec<u8>)>,
     exit_unconfirmed: bool,
 }
 
@@ -93,7 +100,7 @@ impl Pending {
         ws: &Workspace,
         server: &mut Server,
         connection: usize,
-        request: &Request,
+        request: &mut Request,
     ) -> bool {
         let workspace = workspace_read::Route::select(request);
         if workspace.is_none() && request.method != "POST" {
@@ -101,7 +108,8 @@ impl Pending {
         }
         let read = Route::select(&request.path);
         let email = email_action::Route::select(&request.path);
-        if workspace.is_none() && read.is_none() && email.is_none() {
+        let upload = request.path == workspace_upload::PATH;
+        if workspace.is_none() && read.is_none() && email.is_none() && !upload {
             return false;
         }
         if self.exit_unconfirmed || self.waiting.len() >= WAITING {
@@ -113,7 +121,11 @@ impl Pending {
             respond(server, connection, unavailable(reason));
             return true;
         }
-        let parsed = if let Some(route) = workspace {
+        let parsed = if upload {
+            Upload::bind(request)
+                .map(Task::WriteDocument)
+                .map_err(|error| error.to_string())
+        } else if let Some(route) = workspace {
             route
                 .bind(ws, request)
                 .map(Task::ReadWorkspace)
@@ -130,7 +142,14 @@ impl Pending {
                 })
         };
         match parsed {
-            Ok(request) => self.waiting.push_back((connection, request)),
+            Ok(task) => {
+                let payload = if upload {
+                    std::mem::take(&mut request.body)
+                } else {
+                    Vec::new()
+                };
+                self.waiting.push_back((connection, task, payload));
+            }
             Err(error) => respond(server, connection, bad_request(error)),
         }
         true
@@ -138,7 +157,7 @@ impl Pending {
 
     pub(crate) fn poll(&mut self, ws: &mut Workspace, server: &mut Server) {
         self.waiting
-            .retain(|(connection, _)| server.is_handling(*connection));
+            .retain(|(connection, _, _)| server.is_handling(*connection));
         if let Some(reading) = &self.reading {
             if !server.is_handling(reading.connection) {
                 reading.cancel.store(true, Ordering::Release);
@@ -160,12 +179,12 @@ impl Pending {
                 self.complete(ws, server, reading.connection, reading.task, outcome.result);
             }
         }
-        while let Some((connection, task)) = self.waiting.pop_front() {
+        while let Some((connection, task, payload)) = self.waiting.pop_front() {
             if self.exit_unconfirmed {
                 respond(server, connection, task.start_failed(FILE_EXIT_UNCONFIRMED));
                 continue;
             }
-            match launch(ws, connection, task) {
+            match launch(ws, connection, task, payload) {
                 Ok(reading) => {
                     self.reading = Some(reading);
                     break;
@@ -202,6 +221,18 @@ impl Pending {
             return;
         }
         let response = match (task, result) {
+            (Task::WriteDocument(upload), Ok(Finished::DocumentSaved(id))) if id == upload.id => {
+                json_response("200 OK", json!({"id":id}))
+            }
+            (Task::WriteDocument(_), Ok(Finished::DocumentBusy)) => {
+                let mut response = Response::default();
+                RequestError::WorkspaceBusy.reply(&mut response);
+                response
+            }
+            (Task::WriteDocument(_), _) => json_response(
+                "503 Service Unavailable",
+                json!({"code":"upload_unconfirmed","error":"The upload outcome could not be confirmed. Refresh Documents before retrying."}),
+            ),
             (_, Err(error)) => unavailable(&error),
             (_, Ok(Finished::Refused(error))) => bad_request(error),
             (Task::Read(request), Ok(finished)) => finish_read(ws, &request, finished),
@@ -210,8 +241,11 @@ impl Pending {
                 match action.finish(ws, proof) {
                     Ok(email_action::Completion::Approved(value)) => json_response("200 OK", value),
                     Ok(email_action::Completion::Rehearsed(record)) => {
-                        self.waiting
-                            .push_front((connection, Task::SaveRehearsal(record)));
+                        self.waiting.push_front((
+                            connection,
+                            Task::SaveRehearsal(record),
+                            Vec::new(),
+                        ));
                         return;
                     }
                     Err(error) => bad_request(error),
@@ -262,7 +296,7 @@ impl Task {
             .ok_or("Application record directory is unavailable")?;
         match self {
             Self::Read(request) => request.execute_from_disk(database).map(Receipt::Read),
-            Self::ReadWorkspace(_) => Err(UNAVAILABLE.into()),
+            Self::ReadWorkspace(_) | Self::WriteDocument(_) => Err(UNAVAILABLE.into()),
             Self::VerifyPacket(action) => action.verify(root).map(Receipt::Packet),
             Self::SaveRehearsal(record) => {
                 let saved = record.save(root).is_ok();
@@ -300,13 +334,21 @@ fn finish_read(ws: &Workspace, request: &ReadRequest, finished: Finished) -> Res
     }
 }
 
-fn launch(ws: &Workspace, connection: usize, task: Task) -> Result<Reading, Response> {
+fn launch(
+    ws: &Workspace,
+    connection: usize,
+    task: Task,
+    payload: Vec<u8>,
+) -> Result<Reading, Response> {
     let path = ws
         .db_path
         .clone()
         .ok_or_else(|| task.start_failed("Application record database is unavailable"))?;
-    let bytes = serde_json::to_vec(&task)
+    let mut bytes = serde_json::to_vec(&task)
         .map_err(|_| task.start_failed("Cannot encode application record request"))?;
+    if matches!(&task, Task::WriteDocument(_)) {
+        bytes.push(b'\n');
+    }
     if bytes.len() > INPUT_BYTES {
         return Err(task.start_failed("Application record request exceeds its size limit"));
     }
@@ -327,7 +369,7 @@ fn launch(ws: &Workspace, connection: usize, task: Task) -> Result<Reading, Resp
                 },
                 timeout: FILE_TIMEOUT,
             }
-            .read(path, bytes, &stop, &mut exit_verified)
+            .exchange(path, bytes, payload, &stop, &mut exit_verified)
             .and_then(|bytes| {
                 if workspace_reply {
                     Response::from_worker_reply(bytes)
@@ -370,6 +412,8 @@ fn decode(bytes: &[u8]) -> Result<Finished, String> {
         }
         Ok(Receipt::Packet(proof)) => Finished::Packet(proof),
         Ok(Receipt::Rehearsal { id, saved }) => Finished::Rehearsal { id, saved },
+        Ok(Receipt::DocumentSaved { id }) => Finished::DocumentSaved(id),
+        Ok(Receipt::DocumentBusy) => Finished::DocumentBusy,
         Err(error) => Finished::Refused(error),
     })
 }
@@ -396,10 +440,12 @@ fn json_response(status: &str, value: Value) -> Response {
 
 pub(crate) fn worker_main() -> i32 {
     // The parent sends the request only after the child is in its owned Job.
+    let mut input = std::io::stdin().lock();
     let mut bytes = Vec::new();
-    if std::io::stdin()
+    if input
+        .by_ref()
         .take(INPUT_BYTES as u64 + 1)
-        .read_to_end(&mut bytes)
+        .read_until(b'\n', &mut bytes)
         .is_err()
         || bytes.is_empty()
         || bytes.len() > INPUT_BYTES
@@ -424,6 +470,14 @@ pub(crate) fn worker_main() -> i32 {
                     error.reply(&mut response);
                 }
                 output.write_all(&response.finish()).ok()?;
+            }
+            Task::WriteDocument(upload) => {
+                let result = match upload.save_from_pipe(&path, &mut input) {
+                    Ok(()) => Ok(Receipt::DocumentSaved { id: upload.id }),
+                    Err(RequestError::WorkspaceBusy) => Ok(Receipt::DocumentBusy),
+                    Err(error) => Err(error.to_string()),
+                };
+                serde_json::to_writer(&mut output, &result).ok()?;
             }
             archive => {
                 let result = archive.execute_from_disk(&path);

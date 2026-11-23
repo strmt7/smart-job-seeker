@@ -100,8 +100,9 @@ commands have their own response budget inside the overall 96 MiB buffer
 cap. One owner thread invokes handlers and collects task results.
 Dedicated workers own some longer operations and restricted database
 connections. The file worker reads dashboard snapshots and document downloads
-on a read-only connection. The owner has explicit shutdown calls for feature
-workers.
+on a read-only connection. It also seals and atomically commits authenticated
+document uploads on a scoped writer while the owner keeps the workspace lock.
+The owner has explicit shutdown calls for feature workers.
 [Startup and owner loop](../../apps/web_app/src/main.rs) · [HTTP transport](../../apps/web_app/src/http_server.rs) · [Deferred inventory](../../apps/web_app/src/inventory_read.rs)
 
 The source-copy worker is a subprocess of the same executable. Its framed
