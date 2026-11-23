@@ -577,6 +577,38 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Frozen candidate snapshot identity changed'):
             corpus.bind_case(path, 'complete', self.manifest, self.profile, candidate_snapshot=frozen)
 
+    def test_select_requires_the_frozen_backing_value_when_declared(self):
+        candidate = '{"schema":3,"contacts":{},"history":"checked entry"}'
+        frozen = self.write('rehearsal-candidate.json', candidate)
+        snapshot = corpus.sha(frozen)
+        self.case['candidate_snapshot_sha256'] = snapshot
+        self.preview['rehearsal']['candidate_source'] = {
+            'profile_sha256': self.case['profile_sha256'], 'snapshot_sha256': snapshot,
+        }
+        field = self.case['expected_fields'][0]
+        field.update(kind='select', expected={'value': 'June', 'option_value': '06'})
+        self.views[0]['fields'][0]['kind'] = 'select'
+        self.fields[0].update(kind='select', native_value='June')
+        self.case['workflow']['terminal']['rows'][0]['value'] = 'June'
+        self.summary['native_rows'][0]['answer']['value'] = 'June'
+        data = {'schema': 6, 'corpus_id': 'whole-application', 'revision': 1, 'cases': [self.case]}
+        path = self.write('corpus.json', json.dumps(data))
+        binding = corpus.bind_case(path, 'complete', self.manifest, self.profile, candidate_snapshot=frozen)
+
+        def evaluate():
+            return corpus.evaluate_saved_preview(binding, self.preview, evidence_root=self.root)
+
+        self.assertFalse(evaluate()['field_gate_passed'])
+        self.fields[0]['native_choice'] = {'index': 6, 'label': 'June', 'value': '07'}
+        self.assertFalse(evaluate()['field_gate_passed'])
+        self.fields[0]['native_choice']['value'] = '06'
+        self.assertTrue(corpus.case_passed(evaluate()))
+
+        field['kind'] = 'text'
+        self.write('corpus.json', json.dumps(data))
+        with self.assertRaisesRegex(ValueError, 'Missing independent expected value'):
+            corpus.bind_case(path, 'complete', self.manifest, self.profile, candidate_snapshot=frozen)
+
     def test_manual_stop_is_graded_even_with_no_answerable_fields(self):
         self.case['expected_fields'] = []
         self.case['workflow'] = {'sections': [[]], 'terminal': {
@@ -638,6 +670,35 @@ class SavedJourneyCorpusTests(unittest.TestCase):
                 source['embedded_document'][key] = embedded[key]
         del source['embedded_document']
         self.assertFalse(corpus.case_passed(self.score()))
+
+    def test_container_navigation_needs_a_bound_embedded_destination(self):
+        source, destination = self.preview['views'][:2]
+        advance, stop = self.preview['rehearsal']['sections']
+        embedded = {
+            'url_sha256': 'd' * 64, 'document_sha256': 'e' * 64,
+            'container_url_sha256': '6' * 64, 'container_document_sha256': '8' * 64,
+            'backend_document': 33,
+        }
+        destination.update(document_url_sha256=embedded['url_sha256'], embedded_document=embedded.copy())
+        stop['document_transition'].update(
+            from_url_sha256=embedded['container_url_sha256'], embedded_source=embedded.copy())
+        advance['document_transition'] = {
+            'from_url_sha256': source['document_url_sha256'],
+            'url_sha256': embedded['container_url_sha256'],
+            'archive_body_sha256': '4' * 64, 'http_status': 200,
+            'frame': 'root', 'loader': 'questions', 'network_request': 'questions-request',
+        }
+        self.assertFalse(corpus.case_passed(self.score()))
+        advance['document_transition']['embedded_destination'] = embedded.copy()
+        self.assertTrue(corpus.case_passed(self.score()))
+        for key, invalid in [('container_document_sha256', '9' * 64),
+                             ('document_sha256', '9' * 64), ('backend_document', 34)]:
+            with self.subTest(key=key):
+                advance['document_transition']['embedded_destination'][key] = invalid
+                result = self.score()
+                self.assertTrue(result['field_gate_passed'])
+                self.assertFalse(corpus.case_passed(result))
+                advance['document_transition']['embedded_destination'][key] = embedded[key]
 
     def test_manual_handoff_keeps_verified_entry_and_requires_archived_transition(self):
         self.fields.pop()

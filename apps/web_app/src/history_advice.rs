@@ -86,9 +86,10 @@ pub(crate) fn value_for(field: &FormField, component: &str, value: &str) -> Opti
             Some(PacketValue::Date(value.into()))
         }
         FormFieldType::Select { options } | FormFieldType::Radio { options } => {
-            let mut matching = options
-                .iter()
-                .filter(|option| option.trim().eq_ignore_ascii_case(value.trim()));
+            let mut matching = options.iter().filter(|option| {
+                option.trim().eq_ignore_ascii_case(value.trim())
+                    || crate::native_month::matches_option(option, component, value)
+            });
             let selected = matching.next()?;
             matching
                 .next()
@@ -356,6 +357,36 @@ mod tests {
         assert!(!prompt.contains("Unrelated example employer"));
         assert!(prompt.contains("Fictional & Company"));
         assert!(prompt.contains("\"available_components\":[\"employer\"]"));
+    }
+
+    #[test]
+    fn checked_month_selects_one_displayed_choice_without_inventing_precision() {
+        let input = input();
+        let record = selected_record(&input);
+        let mut month = field(
+            "#month",
+            "Employment — Start month",
+            json!({"select":{"options":["Choose month","Mai","Juni","Juli"]}}),
+        );
+        let chosen = grounded_proposal(&month, record, "start_month").unwrap();
+        assert_eq!(chosen["value"], json!({"text":"Juni"}));
+        assert!(grounded_proposal(&month, record, "end_month").is_none());
+        assert!(grounded_proposal(&month, record, "start_year_month").is_none());
+        assert!(value_for(&month, "employer", "06").is_none());
+        assert!(value_for(&month, "start_month", "05").is_some());
+        assert!(value_for(&month, "start_month", "07").is_some());
+
+        month.field_type = FormFieldType::Select {
+            options: vec!["6".into(), "07".into()],
+        };
+        assert_eq!(
+            value_for(&month, "start_month", "06"),
+            Some(PacketValue::Text("6".into()))
+        );
+        month.field_type = FormFieldType::Select {
+            options: vec!["06".into(), "June".into(), "July".into()],
+        };
+        assert!(value_for(&month, "start_month", "06").is_none());
     }
 
     #[test]

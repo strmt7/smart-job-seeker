@@ -4279,6 +4279,9 @@ impl CdpDriver {
                     possible_next_step = true;
                 }
             }
+            // A visible forward control still identifies a staged form while
+            // it waits for required inputs. Click admission checks enabled
+            // state separately against the current page.
             if (tag == "button"
                 || attrs
                     .get("role")
@@ -4287,10 +4290,6 @@ impl CdpDriver {
                     && attrs.get("type").is_some_and(|kind| {
                         matches!(kind.to_ascii_lowercase().as_str(), "button" | "submit")
                     })))
-                && !attrs.contains_key("disabled")
-                && !attrs
-                    .get("aria-disabled")
-                    .is_some_and(|value| value.eq_ignore_ascii_case("true"))
                 && !hidden
             {
                 let mut caption = String::new();
@@ -7443,7 +7442,12 @@ impl BrowserDriver for CdpDriver {
             const o = this.selectedOptions[0];
             if (o.label.length > 500 || o.value.length > 500) return null;
             return {index:this.selectedIndex, label:o.label, value:o.value};
-        }"#,"returnByValue":true})).map_err(derr)?;
+        }"#,"returnByValue":true}));
+        let released = self
+            .cdp
+            .call("Runtime.releaseObject", json!({"objectId":object}));
+        let result = result.map_err(derr)?;
+        released.map_err(derr)?;
         if result.get("exceptionDetails").is_some() {
             return Err(DriverError("Existing selection cannot be inspected".into()));
         }

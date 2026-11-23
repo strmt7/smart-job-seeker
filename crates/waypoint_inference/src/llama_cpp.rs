@@ -13,7 +13,9 @@ use crate::{
 };
 
 const PROBE_TIMEOUT_MS: u64 = 10_000;
-const MAX_COMPLETION_TIMEOUT_MS: u64 = 900_000;
+// Admit the longest validated saved-form workflow. The workflow guard can
+// finish a request earlier when its remaining time or host resources run out.
+const MAX_COMPLETION_TIMEOUT_MS: u64 = 3_600_000;
 const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
 type Guard = Arc<dyn Fn() -> Result<(), String> + Send + Sync>;
 type ResponseObserver = Box<dyn FnMut(&str, &Value, &Value, u32) + Send>;
@@ -839,6 +841,10 @@ mod tests {
             Err(InferenceError::BudgetExceeded)
         ));
         assert_eq!(make_client(600_000).unwrap().completion.timeout_ms, 600_000);
+        assert_eq!(
+            make_client(2_400_000).unwrap().completion.timeout_ms,
+            2_400_000,
+        );
     }
 
     #[test]

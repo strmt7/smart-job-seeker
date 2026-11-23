@@ -1145,6 +1145,119 @@ fn planned_navigation_crosses_verified_archived_documents() {
 }
 
 #[test]
+#[ignore = "explicit pipe-only contained engine; embedded forms across enclosing documents"]
+fn planned_navigation_binds_both_embedded_forms() {
+    let (mut config, folder, python) =
+        crate::capture_session::qualification::qualification_config();
+    let first = "https://scoped.invalid/first";
+    let next = "https://scoped.invalid/second";
+    let mut builder =
+        crate::rehearsal_capture::SnapshotBuilder::start(&folder.join("embedded-journey"), first)
+            .unwrap();
+    for (url, html) in [
+        (
+            first,
+            r#"<!doctype html><link rel=icon href=data:,><h1>First role</h1>
+          <iframe title="First role form" width=720 height=340 src=/first-role></iframe>
+          <p><button id=next type=button onclick="location.href='/second'">Continue</button></p>"#,
+        ),
+        (
+            next,
+            r#"<!doctype html><link rel=icon href=data:,><h1>Earlier role</h1>
+          <iframe title="Earlier role form" width=720 height=340 src=/earlier-role></iframe>"#,
+        ),
+        (
+            "https://scoped.invalid/first-role",
+            "<!doctype html><form><label>Current title <input id=title required></label></form>",
+        ),
+        (
+            "https://scoped.invalid/earlier-role",
+            "<!doctype html><form><label>Earlier title <input id=title required></label></form>",
+        ),
+    ] {
+        let wire = format!(
+            "HTTP/1.1 200 Fictional\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n{html}",
+            html.len(),
+        );
+        let response =
+            waypoint_net::read_asset_response(&mut std::io::Cursor::new(wire), "GET", 1024 * 1024)
+                .unwrap();
+        builder.add(url, response).unwrap();
+    }
+    let snapshot = builder.finish().unwrap();
+    config.schema = 2;
+    config.content_root = snapshot.root;
+    config.content_files = snapshot.files;
+    config.entry = snapshot.entry;
+    config.replay_manifest = Some(snapshot.manifest);
+    let (mut driver, ready) = CdpDriver::launch_rehearsal(&python, config).unwrap();
+    let result = (|| -> Result<Value, DriverError> {
+        let first_form = driver.open(&ready.entry_url)?;
+        let source = driver.recorded_view_document(&first_form)?;
+        let [title] = first_form.schema.fields.as_slice() else {
+            return Err(DriverError("Wrong initial form inventory".into()));
+        };
+        let entry = driver.rehearse_recorded_field_progressive(
+            &first_form,
+            &title.selector,
+            "Fixture role",
+            &[],
+            |_| Ok(()),
+        )?;
+        let mut reviewer = Reviewer {
+            label: "Continue",
+            intent: RecordedSectionIntent::Advance,
+            inventory: Vec::new(),
+            visual_checks: 0,
+        };
+        let RecordedSectionOutcome::Advanced {
+            form: second_form,
+            document_transition: Some(proof),
+            ..
+        } = driver.advance_recorded_section_planned(
+            &first_form,
+            &[],
+            &[&entry],
+            true,
+            &mut reviewer,
+        )?
+        else {
+            return Err(DriverError("Archived transition was not witnessed".into()));
+        };
+        let destination = driver.recorded_view_document(&second_form)?;
+        let observed = json!(proof);
+        assert_eq!(destination.url(), "https://scoped.invalid/earlier-role");
+        assert_eq!(
+            observed["embedded_source"],
+            json!(source.embedded_document_evidence().unwrap())
+        );
+        assert_eq!(
+            observed["embedded_destination"],
+            json!(destination.embedded_document_evidence().unwrap())
+        );
+        driver.verify_recorded_transition_destination(&second_form, &proof)?;
+        let reopened = driver.open(next)?;
+        assert!(driver
+            .verify_recorded_transition_destination(&reopened, &proof)
+            .is_err());
+        Ok(observed)
+    })();
+    let replay = driver.rehearsal_replay_report().unwrap();
+    driver.execute(&BrowserCommand::Close).unwrap();
+    assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+    assert_eq!(replay["cached_non_read_replies"], 0);
+    std::fs::write(
+        folder.join("embedded-transition.private.json"),
+        serde_json::to_vec_pretty(
+            &json!({"result":result.as_ref().map_err(ToString::to_string),"replay":replay}),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    result.unwrap();
+}
+
+#[test]
 #[ignore = "explicit pipe-only contained engine; saved HTTP redirects between form steps"]
 fn planned_navigation_crosses_verified_archived_redirects() {
     qualify_archived_document_navigation(FixtureRoute::Redirects, FormLocation::Page, false);

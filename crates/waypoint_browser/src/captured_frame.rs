@@ -27,6 +27,7 @@ use std::{
     panic::{catch_unwind, AssertUnwindSafe},
     sync::atomic::{AtomicU64, Ordering},
 };
+use waypoint_applications::driver::SelectSnapshot;
 const PREFIX: &str = "waypoint-captured:";
 static NEXT_SCOPE: AtomicU64 = AtomicU64::new(1);
 
@@ -268,6 +269,7 @@ pub struct RecordedFieldCapture {
     document: RecordedDocument,
     control: RecordedControlIdentity,
     observed_value: String,
+    selected_option: Option<SelectSnapshot>,
     value_comparison: &'static str,
     file_group_label: Option<String>,
     file_group_context: Option<waypoint_applications::form_mapping::FormFieldContext>,
@@ -625,9 +627,12 @@ impl RecordedFieldCapture {
     pub fn detail_section_focus(&self) -> &[[f64; 4]] {
         &self.detail.section_focus
     }
-    /// Actual captured native text, not the commanded candidate fact.
+    /// Actual native text or the independently verified displayed choice.
     pub fn observed_value(&self) -> &str {
         &self.observed_value
+    }
+    pub fn selected_option(&self) -> Option<&SelectSnapshot> {
+        self.selected_option.as_ref()
     }
     pub fn value_comparison(&self) -> &'static str {
         self.value_comparison
@@ -1209,6 +1214,18 @@ impl CdpDriver {
                     )? != document_transition
                 {
                     return Ok(Stopped(DocumentChanged));
+                }
+                if let Some(proof) = document_transition.as_mut().filter(|_| new_section) {
+                    let destination = self.recorded_view_document(&after)?;
+                    if destination.container != active_document
+                        || !proof.bind_view_destination(&destination)
+                    {
+                        return Ok(Stopped(DocumentChanged));
+                    }
+                    self.verify_recorded_view_document(&destination)?;
+                    if let Some(reason) = replay_stop(self)? {
+                        return Ok(Stopped(reason));
+                    }
                 }
                 return Ok(Advanced {
                     label: target.label.clone(),
@@ -1914,6 +1931,9 @@ impl CdpDriver {
             .reads_native_input()
             .then(|| self.native_text_snapshot(selector))
             .transpose()?;
+        let selected_option = matches!(kind, RecordedFieldKind::Select)
+            .then(|| self.selected_option_snapshot(selector))
+            .transpose()?;
         let observed_value = text_before
             .as_ref()
             .map_or(value, |snapshot| &snapshot.value)
@@ -1973,6 +1993,9 @@ impl CdpDriver {
             None
         };
         self.verify_recorded_command(&command)?;
+        if let Some(selection) = &selected_option {
+            self.require_recorded_selection(selector, selection)?;
+        }
         self.observed_non_read_requests()?;
         self.stop_if_non_read_request_observed(network_before)?;
         let file_group_label = unique_file_group_label(form, field);
@@ -1996,6 +2019,7 @@ impl CdpDriver {
             file_group_context: file_group_label.as_ref().map(|_| field.context.clone()),
             file_group_label,
             observed_value,
+            selected_option,
             value_comparison,
             control,
             image,
@@ -2229,14 +2253,11 @@ impl CdpDriver {
     ) -> Result<(), DriverError> {
         self.require_recorded_frames()?;
         let container = self.recorded_document()?;
-        let navigation = match self.recorded_section_address(std::iter::once(form))? {
-            None => container,
-            Some(address) => {
-                self.bind_recorded_inline_scope(&container.frame, address)?
-                    .navigation
-            }
-        };
-        if !transition.matches_destination(&navigation) {
+        let inline = self
+            .recorded_section_address(std::iter::once(form))?
+            .map(|address| self.bind_recorded_inline_scope(&container.frame, address))
+            .transpose()?;
+        if !transition.matches_view_destination(&container, inline.as_ref()) {
             return Err(DriverError(
                 "The application page changed after the verified section transition".into(),
             ));
@@ -2343,6 +2364,12 @@ impl CdpDriver {
         capture: &RecordedFieldCapture,
     ) -> Result<bool, DriverError> {
         self.verify_recorded_command(&capture.command)?;
+        if let Some(selection) = &capture.selected_option {
+            let BrowserCommand::SelectOption { selector, .. } = &capture.command else {
+                return Err(review());
+            };
+            self.require_recorded_selection(selector, selection)?;
+        }
         let native_text_without_placeholder = if capture.kind.reads_native_input() {
             let BrowserCommand::Fill { selector, .. } = &capture.command else {
                 return Err(review());
@@ -2439,6 +2466,17 @@ impl CdpDriver {
         capture.image = image;
         capture.detail = detail;
         capture.native_text_without_placeholder = text_before && text_after;
+        Ok(())
+    }
+
+    fn require_recorded_selection(
+        &mut self,
+        selector: &str,
+        expected: &SelectSnapshot,
+    ) -> Result<(), DriverError> {
+        if self.selected_option_snapshot(selector)? != *expected {
+            return Err(DriverError("The saved choice changed after entry".into()));
+        }
         Ok(())
     }
 

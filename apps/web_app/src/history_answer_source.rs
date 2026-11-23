@@ -102,8 +102,8 @@ pub fn attach(
         let typed = crate::history_advice::value_for(field, &link.component, saved)
             .ok_or("The history component is incompatible with this field or its subject")?;
         if answer["value"].as_str() != Some(saved.as_str()) {
-            // A select can expose a casing/whitespace-equivalent label. Only
-            // the exact resolved option, not arbitrary case changes, is valid.
+            // A choice can expose the saved value as a localized month or
+            // with different casing. The exact resolved option is required.
             let resolved = match &typed {
                 waypoint_applications::form_mapping::PacketValue::Text(text)
                 | waypoint_applications::form_mapping::PacketValue::Date(text) => text.as_str(),
@@ -233,7 +233,10 @@ pub fn current_status(
         (
             Some("unique_matching_option"),
             waypoint_applications::form_mapping::PacketValue::Text(text),
-        ) => text.trim().eq_ignore_ascii_case(saved.trim()),
+        ) => {
+            text.trim().eq_ignore_ascii_case(saved.trim())
+                || crate::native_month::matches_option(&text, component, saved)
+        }
         _ => false,
     };
     if !matches {
@@ -492,6 +495,32 @@ mod tests {
             };
         assert!(attach(&profile, &preview, &[linked], &mut requested()).is_err());
     }
+    #[test]
+    fn selected_month_label_keeps_its_checked_source() {
+        let profile = profile();
+        let mut preview = preview();
+        preview.schema.fields[1] = field(
+            "#month",
+            "Employment — Starting month",
+            json!({"select":{"options":["mai","juin","juillet"]}}),
+        );
+        let mut linked = answer(&profile, "#month", "start_month");
+        linked["value"] = json!("juin");
+        let mut fields = requested();
+        fields[1]["value"] = json!({"text":"juin"});
+        attach(&profile, &preview, &[linked], &mut fields).unwrap();
+        let source = &fields[1]["source_career_history"];
+        let records = current_records(&profile);
+        assert_eq!(
+            current_status(&records, source, &fields[1]["value"]),
+            "entry_unchanged"
+        );
+        assert_eq!(
+            current_status(&records, source, &json!({"text":"juillet"})),
+            "invalid_snapshot"
+        );
+    }
+
     #[test]
     fn independently_reviewed_fields_can_name_different_records_in_one_container() {
         let profile = profile();

@@ -137,6 +137,10 @@ order. A section advance or terminal review on a different document URL
 requires an archived response receipt that binds both observed URLs.
 Embedded forms identify the verified document that supplied the controls or
 review, including a nested document inside a separately captured frame.
+When navigation replaces the enclosing document, the archived receipt binds
+the enclosing response. Its embedded source or destination must also match
+the native identity retained in the corresponding view. A fresh loader or a
+replaced embedded document cannot reuse that receipt.
 Performed entries must belong to the native view that witnessed their control.
 The terminal page requires its hashed image and the expected URL identity. A final
 review must have complete native rows, matching values,
@@ -227,6 +231,13 @@ actor. The actor stages the candidate normally and verifies its byte identity
 before opening the browser or inference session. After the run, the grader
 checks the reported identity and the retained snapshot bytes independently.
 Older corpus versions continue to use their original profile binding.
+
+A schema 6 `select` field can declare both its displayed label and its
+backing HTML option value. For a visible month backed by a numeric code,
+use `"expected": {"value": "June", "option_value": "06"}`. The grader checks
+the display through the normal entry and final review evidence. It also
+requires the independently retained native selection to have the declared
+backing value. Cases using only `value` still compare the displayed label.
 
 ## Failed-entry evidence
 

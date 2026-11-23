@@ -68,6 +68,12 @@ def expected_value_matches(field, row):
     if not bounded_value(actual):
         return False
     expected = field['expected']
+    if 'option_value' in expected:
+        choice = row.get('native_choice')
+        if (not isinstance(choice, dict) or not bounded_value(choice.get('label'))
+                or type(choice.get('index')) is not int or not 0 <= choice['index'] < 1000
+                or choice.get('value') != expected['option_value']):
+            return False
     if 'comparison' not in expected:
         return actual == expected['value']
     actual_key = canonical_international_telephone(actual)
@@ -286,7 +292,9 @@ def bind_case(path, case_id, input_manifest, profile, *, candidate_snapshot=None
                         raise ValueError('Unknown answers cannot contain expected values')
                 elif (not isinstance(expected, dict)
                       or field['kind'] == 'file' and (set(expected) != {'sha256'} or not isinstance(expected['sha256'], str) or not SHA.fullmatch(expected['sha256']))
-                      or field['kind'] != 'file' and (set(expected) not in [{'value'}, {'value', 'comparison'}] or not bounded_value(expected['value']))
+                      or field['kind'] != 'file' and (set(expected) not in [{'value'}, {'value', 'comparison'}, {'value', 'option_value'}] or not bounded_value(expected['value']))
+                      or 'option_value' in expected and (version < 6 or field['kind'] != 'select'
+                          or not bounded_value(expected['option_value']) or not expected['option_value'])
                       or 'comparison' in expected and (field['kind'] != 'text' or expected['comparison'] != PHONE_COMPARISON
                           or canonical_international_telephone(expected['value']) is None)):
                     raise ValueError('Missing independent expected value')
@@ -555,22 +563,27 @@ def exact_count(value, expected):
     return type(value) is int and value == expected
 
 
+def transition_document(receipt, key, view):
+    document = view.get('document_url_sha256')
+    if key not in receipt:
+        return document
+    scope = receipt[key]
+    if (not isinstance(scope, dict) or scope != view.get('embedded_document')
+            or scope.get('url_sha256') != document
+            or any(not isinstance(scope.get(name), str) or not SHA.fullmatch(scope[name])
+                   for name in ('url_sha256', 'document_sha256', 'container_url_sha256',
+                                'container_document_sha256'))
+            or type(scope.get('backend_document')) is not int
+            or not 0 < scope['backend_document'] < 2**64):
+        return None
+    return scope['container_url_sha256']
+
+
 def archived_transition_binds(receipt, source_view, target_view):
     if not isinstance(receipt, dict):
         return False
-    source_document = source_view.get('document_url_sha256')
-    target_document = target_view.get('document_url_sha256')
-    if 'embedded_source' in receipt:
-        scope = receipt['embedded_source']
-        if (not isinstance(scope, dict) or scope != source_view.get('embedded_document')
-                or scope.get('url_sha256') != source_document
-                or any(not isinstance(scope.get(key), str) or not SHA.fullmatch(scope[key])
-                       for key in ('url_sha256', 'document_sha256', 'container_url_sha256',
-                                   'container_document_sha256'))
-                or type(scope.get('backend_document')) is not int
-                or not 0 < scope['backend_document'] < 2**64):
-            return False
-        source_document = scope['container_url_sha256']
+    source_document = transition_document(receipt, 'embedded_source', source_view)
+    target_document = transition_document(receipt, 'embedded_destination', target_view)
     return (all(isinstance(digest, str) and SHA.fullmatch(digest)
                     for digest in (source_document, target_document, receipt.get('archive_body_sha256')))
             and receipt.get('from_url_sha256') == source_document

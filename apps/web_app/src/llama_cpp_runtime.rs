@@ -767,12 +767,21 @@ pub(crate) fn run_extended<T>(
 pub(crate) fn run_rehearsal<T>(
     choice: Option<NativeSelection>,
     namespace: &Path,
+    duration: Duration,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
 ) -> Result<(T, Value), RunFailure> {
+    let timeout_ms = u64::try_from(duration.as_millis())
+        .map_err(|_| RunFailure::Unavailable("Invalid rehearsal duration".into()))?;
     run_with_budget(
         choice,
         Arc::new(|| Ok(())),
-        EXTENDED_COMPLETION,
+        CompletionLimits {
+            // The recorded actor checks the absolute workflow deadline on
+            // every request. A shorter transport deadline cuts off verified
+            // work while the workflow still has time available.
+            timeout_ms,
+            ..EXTENDED_COMPLETION
+        },
         Some(namespace),
         operation,
     )

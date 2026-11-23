@@ -1,14 +1,16 @@
-//! Compare native Gregorian month displays using ICU/CLDR, preserving precision.
-//! Callers bind the expected value to a verified native month control.
+//! Compare Gregorian month displays using ICU/CLDR, preserving saved precision.
 use icu_calendar::{Date, Gregorian};
 use icu_datetime::{
-    fieldsets::YM, options::YearStyle, pattern::FixedCalendarDateTimeNames,
+    fieldsets::{M, YM},
+    options::YearStyle,
+    pattern::FixedCalendarDateTimeNames,
     FixedCalendarDateTimeFormatter,
 };
 use icu_locale_core::Locale;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, VecDeque},
+    sync::OnceLock,
 };
 
 // Locale data supplies month names, order, punctuation and digit shaping. These
@@ -19,6 +21,7 @@ const LOCALES: &[&str] = &[
     "nb", "fi", "cs", "ro", "hu", "bg", "ca", "eu", "gl", "bn", "ta", "ur", "sw", "af",
 ];
 type Displays = BTreeMap<String, u16>;
+static MONTH_OPTIONS: OnceLock<Displays> = OnceLock::new();
 thread_local! {
     // Bound memory even when a page supplies many years. No host locale changes.
     static CACHE: RefCell<VecDeque<(i32, Displays)>> = const { RefCell::new(VecDeque::new()) };
@@ -72,6 +75,63 @@ fn displays(year: i32) -> Displays {
     }
     result
 }
+
+fn month_options() -> Displays {
+    let mut result = BTreeMap::new();
+    for language in LOCALES {
+        let Ok(locale) = language.parse::<Locale>() else {
+            continue;
+        };
+        for length in [M::long(), M::medium(), M::short()] {
+            let preferences = locale.clone().into();
+            let Ok(formatter) =
+                FixedCalendarDateTimeFormatter::<Gregorian, _>::try_new(preferences, length)
+            else {
+                continue;
+            };
+            let mut names = FixedCalendarDateTimeNames::from_formatter(preferences, formatter);
+            if names.include_decimal_formatter().is_err() {
+                continue;
+            }
+            let Ok(formatter) = names.try_into_formatter(length) else {
+                continue;
+            };
+            for month in 1..=12_u8 {
+                let date = Date::try_new_gregorian(2000, month, 1).expect("Gregorian month");
+                let label = normalized(&formatter.format(&date).to_string());
+                *result.entry(label).or_insert(0) |= 1 << (month - 1);
+            }
+        }
+    }
+    result
+}
+
+/// Resolve a checked numeric month to a displayed standalone choice.
+pub(crate) fn matches_option(visible: &str, component: &str, saved: &str) -> bool {
+    if !matches!(component, "start_month" | "end_month")
+        || saved.len() != 2
+        || !saved.as_bytes().iter().all(u8::is_ascii_digit)
+        || visible.len() > 1000
+    {
+        return false;
+    }
+    let Ok(month) = saved.parse::<u8>() else {
+        return false;
+    };
+    if !(1..=12).contains(&month) {
+        return false;
+    }
+    let ascii = visible.trim();
+    if ascii.len() <= 2 && ascii.as_bytes().iter().all(u8::is_ascii_digit) {
+        return ascii.parse::<u8>() == Ok(month);
+    }
+    MONTH_OPTIONS
+        .get_or_init(month_options)
+        .get(&normalized(visible))
+        .is_some_and(|mask| *mask == 1 << (month - 1))
+}
+
+/// Match a complete year-month displayed by a verified native month control.
 pub(crate) fn equivalent(visible: &str, expected: &str) -> bool {
     if expected.len() != 7
         || !expected.is_ascii()

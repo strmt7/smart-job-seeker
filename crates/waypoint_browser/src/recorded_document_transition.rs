@@ -22,6 +22,8 @@ pub struct RecordedDocumentTransition {
     redirects: Vec<RecordedRedirectHop>,
     #[serde(skip_serializing_if = "Option::is_none")]
     embedded_source: Option<RecordedEmbeddedDocument>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    embedded_destination: Option<RecordedEmbeddedDocument>,
     #[serde(skip)]
     from_document: String,
     #[serde(skip)]
@@ -67,6 +69,36 @@ fn document_identity(document: &RecordedDocument) -> String {
 impl RecordedDocumentTransition {
     pub(super) fn matches_destination(&self, document: &RecordedDocument) -> bool {
         self.to_document == document_identity(document)
+    }
+
+    pub(super) fn bind_view_destination(&mut self, document: &RecordedViewDocument) -> bool {
+        if let Some(scope) = document
+            .inline
+            .as_ref()
+            .filter(|_| self.matches_destination(&document.container))
+        {
+            let Some(embedded) = RecordedEmbeddedDocument::new(&document.container, scope) else {
+                return false;
+            };
+            self.embedded_destination = Some(embedded);
+        }
+        self.matches_view_destination(&document.container, document.inline.as_ref())
+    }
+
+    pub(super) fn matches_view_destination(
+        &self,
+        container: &RecordedDocument,
+        inline: Option<&InlineRecordedScope>,
+    ) -> bool {
+        match (&self.embedded_destination, inline) {
+            (Some(expected), Some(scope)) => {
+                self.matches_destination(container)
+                    && RecordedEmbeddedDocument::new(container, scope).as_ref() == Some(expected)
+            }
+            (None, Some(scope)) => self.matches_destination(&scope.navigation),
+            (None, None) => self.matches_destination(container),
+            (Some(_), None) => false,
+        }
     }
 
     /// A repeated visit to the same archived URL cannot establish a new item.
@@ -247,6 +279,7 @@ fn transition(
         http_status: status,
         redirects,
         embedded_source: None,
+        embedded_destination: None,
         from_document: document_identity(before),
         to_document: document_identity(current),
     })

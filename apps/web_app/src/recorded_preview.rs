@@ -191,6 +191,7 @@ pub(crate) fn render(
         .parent()
         .ok_or("Model record folder is unavailable")?;
     let namespace = crate::private_inference::checked_namespace(attempt, task)?;
+    let duration = std::time::Duration::from_secs(archive.config.seconds);
     let mut archive = Some(archive);
     use crate::model_preferences::NativeSelection;
     let model = selection
@@ -198,7 +199,7 @@ pub(crate) fn render(
         .clone()
         .map(NativeSelection::Custom)
         .or_else(|| selection.choice.clone().map(NativeSelection::Reviewed));
-    let runtime = run_rehearsal(model, &namespace, |native| {
+    let runtime = run_rehearsal(model, &namespace, duration, |native| {
         let prepared = archive.take().ok_or("Saved replay is unavailable")?;
         // Keep admission and browser outcomes separate. Once the actor starts,
         // its result is final, even if it fails after retaining partial evidence.
@@ -1741,6 +1742,7 @@ impl<'a> Rehearsal<'a> {
                 let offered = &eligible;
                 if !offered.is_empty() {
                     let index = self.history_plans.len() + 1;
+                    let started = std::time::Instant::now();
                     let mut report = json!({"view":view,"source":self.candidate_metadata,"eligible_fields":eligible.len(),"offered_fields":offered.len(),"omitted_eligible_fields":eligible.len()-offered.len(),"status":"needs_review"});
                     let previous = self.previous_history.as_ref().and_then(|(history, proof)| {
                         match driver.verify_recorded_transition_destination(form, proof) {
@@ -1783,6 +1785,7 @@ impl<'a> Rehearsal<'a> {
                         }
                         Err(error) => report["reason"] = json!(bounded_text(&error)),
                     }
+                    report["timing"] = rehearsal_inference_timing(started, self.vision.deadline);
                     match archive_history(directory, index, "plan", &report) {
                         Ok(archive) => report["archive"] = archive,
                         Err(error) => {
@@ -2103,6 +2106,9 @@ impl<'a> Rehearsal<'a> {
                     } else {
                         result["native_verified"] = json!(true);
                         result["native_value"] = json!(capture.observed_value());
+                        if let Some(selection) = capture.selected_option() {
+                            result["native_choice"] = json!(selection);
+                        }
                         result["intended_value"] = json!(capture.value());
                         result["value_comparison"] = json!(capture.value_comparison());
                     }
