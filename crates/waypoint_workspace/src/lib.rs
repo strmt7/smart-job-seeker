@@ -384,6 +384,14 @@ impl WebSearchWriter {
 }
 
 impl Workspace {
+    /// Keep SQLite contention waits within the budget of this workspace owner.
+    pub fn set_store_busy_timeout(
+        &self,
+        timeout: std::time::Duration,
+    ) -> Result<(), WorkspaceError> {
+        Ok(self.store.set_busy_timeout(timeout)?)
+    }
+
     fn background_store(&self) -> Result<(Store, std::fs::File), WorkspaceError> {
         let path = self.db_path.as_ref().ok_or_else(|| {
             WorkspaceError::Export("A background connection requires a disk workspace".into())

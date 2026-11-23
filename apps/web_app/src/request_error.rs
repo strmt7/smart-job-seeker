@@ -1,0 +1,113 @@
+//! Keep a contended database distinct from an invalid workspace request.
+use serde_json::json;
+use std::{fmt, io::Write};
+use waypoint_workspace::WorkspaceError;
+
+#[derive(Debug)]
+pub(crate) enum RequestError {
+    WorkspaceBusy,
+    Message(String),
+}
+
+impl fmt::Display for RequestError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::WorkspaceBusy => {
+                f.write_str("The workspace database is busy. Try again shortly.")
+            }
+            Self::Message(message) => f.write_str(message),
+        }
+    }
+}
+
+impl From<WorkspaceError> for RequestError {
+    fn from(error: WorkspaceError) -> Self {
+        if matches!(&error, WorkspaceError::Store(store) if waypoint_store::is_database_busy(store))
+        {
+            Self::WorkspaceBusy
+        } else {
+            Self::Message(error.to_string())
+        }
+    }
+}
+
+impl From<String> for RequestError {
+    fn from(message: String) -> Self {
+        Self::Message(message)
+    }
+}
+
+impl From<&str> for RequestError {
+    fn from(message: &str) -> Self {
+        Self::Message(message.into())
+    }
+}
+
+impl From<RequestError> for String {
+    fn from(error: RequestError) -> Self {
+        error.to_string()
+    }
+}
+
+impl RequestError {
+    pub(crate) fn reply(self, stream: &mut impl Write) {
+        match self {
+            Self::WorkspaceBusy => crate::json_reply(
+                stream,
+                "503 Service Unavailable",
+                json!({"code":"workspace_busy","error":self.to_string()}),
+            ),
+            Self::Message(message) => {
+                crate::json_reply(stream, "400 Bad Request", json!({"error":message}));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::http_server::Request;
+    use rusqlite::{Connection, TransactionBehavior};
+    use std::time::Duration;
+    use waypoint_workspace::Workspace;
+
+    #[test]
+    fn contended_job_add_reports_busy_and_can_be_retried_without_a_partial_save() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut workspace = Workspace::open(directory.path()).unwrap();
+        workspace.set_store_busy_timeout(Duration::ZERO).unwrap();
+        let mut writer = Connection::open(workspace.db_path.as_ref().unwrap()).unwrap();
+        let lock = writer
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .unwrap();
+        let url = "https://example.invalid/jobs/fixture";
+        let request = || Request {
+            method: "POST".into(),
+            path: "/api/jobs/add".into(),
+            filename: String::new(),
+            body: serde_json::to_vec(&json!({
+                "url":url,"title":"Fictional role","employer":"Example"
+            }))
+            .unwrap(),
+        };
+        let runtime = ([127, 0, 0, 1], 11434).into();
+        let mut reply = Vec::new();
+        let error = crate::serve_request(&mut reply, request(), &mut workspace, &mut None, runtime)
+            .unwrap_err();
+        assert!(reply.is_empty());
+        error.reply(&mut reply);
+        let reply = String::from_utf8(reply).unwrap();
+        assert!(reply.starts_with("HTTP/1.1 503 Service Unavailable"));
+        let body: serde_json::Value =
+            serde_json::from_str(reply.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(body["code"], "workspace_busy");
+        assert!(workspace.job_id_by_canonical_url(url).unwrap().is_none());
+
+        lock.rollback().unwrap();
+        let mut reply = Vec::new();
+        crate::serve_request(&mut reply, request(), &mut workspace, &mut None, runtime).unwrap();
+        assert!(reply.starts_with(b"HTTP/1.1 200 OK"));
+        assert!(workspace.job_id_by_canonical_url(url).unwrap().is_some());
+    }
+}

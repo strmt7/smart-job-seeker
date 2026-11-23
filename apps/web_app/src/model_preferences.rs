@@ -1,4 +1,5 @@
 //! Persist the user's chosen local vision model independently of candidate facts.
+use crate::request_error::RequestError;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -120,10 +121,10 @@ impl NativeChoice {
     }
 }
 
-pub(crate) fn native_preferences(ws: &Workspace) -> Result<(u64, Option<NativeChoice>), String> {
-    let (revision, bytes) = ws
-        .native_model_preferences()
-        .map_err(|error| error.to_string())?;
+pub(crate) fn native_preferences(
+    ws: &Workspace,
+) -> Result<(u64, Option<NativeChoice>), RequestError> {
+    let (revision, bytes) = ws.native_model_preferences()?;
     let choice = bytes
         .map(|bytes| {
             let choice: NativeChoice = serde_json::from_slice(&bytes)
@@ -135,7 +136,7 @@ pub(crate) fn native_preferences(ws: &Workspace) -> Result<(u64, Option<NativeCh
     Ok((revision, choice))
 }
 
-pub(crate) fn native_status(ws: &Workspace) -> Result<Value, String> {
+pub(crate) fn native_status(ws: &Workspace) -> Result<Value, RequestError> {
     let (revision, choice) = native_preferences(ws)?;
     let needs_native_choice = revision == 0
         && read(ws)?
@@ -148,7 +149,7 @@ pub(crate) fn save_native(
     ws: &Workspace,
     revision: u64,
     choice: Option<&NativeChoice>,
-) -> Result<u64, String> {
+) -> Result<u64, RequestError> {
     if let Some(choice) = choice {
         choice.validate()?;
     }
@@ -156,8 +157,7 @@ pub(crate) fn save_native(
         .map(serde_json::to_vec)
         .transpose()
         .map_err(|_| "Cannot prepare native model settings")?;
-    ws.save_native_model_preferences(revision, bytes.as_deref())
-        .map_err(|error| error.to_string())?
+    ws.save_native_model_preferences(revision, bytes.as_deref())?
         .ok_or_else(|| {
             "Native model settings changed during the check. Refresh before trying again".into()
         })

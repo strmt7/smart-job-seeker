@@ -130,20 +130,23 @@ fn read_run(row: &Row<'_>) -> Result<SourceRun, StoreError> {
 }
 
 impl Store {
-    // Keep synchronous admission short. The report worker can retry the same
-    // operation on its own connection when another connection has the lock.
+    // Cap waits without raising the control connection's shorter allowance.
+    // The report worker can retry on its own connection.
     fn write_source_run(
         &self,
         sql: &str,
         args: impl rusqlite::Params,
     ) -> Result<usize, StoreError> {
         use std::time::Duration;
-        let timeout = self
+        let timeout: u64 = self
             .conn
             .pragma_query_value(None, "busy_timeout", |row| row.get(0))?;
-        self.conn.busy_timeout(Duration::from_millis(50))?;
+        if timeout <= 50 {
+            return self.conn.execute(sql, args);
+        }
+        self.set_busy_timeout(Duration::from_millis(50))?;
         let result = self.conn.execute(sql, args);
-        self.conn.busy_timeout(Duration::from_millis(timeout))?;
+        self.set_busy_timeout(Duration::from_millis(timeout))?;
         result
     }
 

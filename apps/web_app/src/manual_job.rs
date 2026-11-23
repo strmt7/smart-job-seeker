@@ -1,4 +1,5 @@
 //! Explicit user-provided job intake; no network request is made.
+use crate::request_error::RequestError;
 use serde_json::{json, Value};
 use waypoint_domain::{sha256_hex, ApplicationState, JobIdentityId};
 use waypoint_store::StoredJob;
@@ -42,7 +43,7 @@ fn check_shared_url_identity(
 pub fn source(host: &str) -> &'static str {
     waypoint_policy::source_for_host(host)
 }
-pub fn add(ws: &mut Workspace, body: &Value, timestamp: i64) -> Result<Value, String> {
+pub fn add(ws: &mut Workspace, body: &Value, timestamp: i64) -> Result<Value, RequestError> {
     add_with_observation(ws, body, timestamp, None)
 }
 
@@ -53,7 +54,7 @@ pub fn add_inspected(
     timestamp: i64,
     observed_at: Option<i64>,
 ) -> Result<Value, String> {
-    add_with_observation(ws, body, timestamp, observed_at)
+    add_with_observation(ws, body, timestamp, observed_at).map_err(String::from)
 }
 
 fn add_with_observation(
@@ -61,7 +62,7 @@ fn add_with_observation(
     body: &Value,
     timestamp: i64,
     observed_at: Option<i64>,
-) -> Result<Value, String> {
+) -> Result<Value, RequestError> {
     let raw = input(body, "url", 2048, true)?;
     let mut parsed = url::Url::parse(raw).map_err(|_| "Invalid job URL")?;
     if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
@@ -82,15 +83,9 @@ fn add_with_observation(
     if requisition_id.chars().any(char::is_control) {
         return Err("Invalid requisition_id".into());
     }
-    if let Some(id) = ws
-        .job_id_by_canonical_url(&url)
-        .map_err(|e| e.to_string())?
-    {
+    if let Some(id) = ws.job_id_by_canonical_url(&url)? {
         let key = JobIdentityId::new(&id).map_err(|e| e.to_string())?;
-        let mut existing = ws
-            .job(&key)
-            .map_err(|e| e.to_string())?
-            .ok_or("Saved job not found")?;
+        let mut existing = ws.job(&key)?.ok_or("Saved job not found")?;
         check_shared_url_identity(&existing, title, employer)?;
         let mut identifier_added = false;
         if !requisition_id.is_empty()
@@ -104,19 +99,14 @@ fn add_with_observation(
                 .eq_ignore_ascii_case(employer.trim())
         {
             existing.requisition_id = Some(requisition_id.to_owned());
-            identifier_added = ws
-                .add_requisition_and_refresh(&existing)
-                .map_err(|e| e.to_string())?;
+            identifier_added = ws.add_requisition_and_refresh(&existing)?;
         }
         let mut observation_refreshed = false;
         if let Some(observed) =
             observed_at.filter(|observed| *observed > 0 && *observed <= timestamp)
         {
-            let current = ws
-                .job(&key)
-                .map_err(|e| e.to_string())?
-                .ok_or("Saved job not found")?;
-            let saved_description = ws.job_description(&key).map_err(|e| e.to_string())?;
+            let current = ws.job(&key)?.ok_or("Saved job not found")?;
+            let saved_description = ws.job_description(&key)?;
             let clean_structured = body["extraction"] == "structured"
                 && match body.get("extraction_warnings") {
                     None | Some(Value::Null) => true,
@@ -135,21 +125,17 @@ fn add_with_observation(
                 && body["remote"].as_bool() == Some(current.remote)
                 && current.requisition_id.as_deref().unwrap_or("") == requisition_id
             {
-                observation_refreshed = ws
-                    .refresh_job_observation(&current, description, observed)
-                    .map_err(|e| e.to_string())?;
+                observation_refreshed =
+                    ws.refresh_job_observation(&current, description, observed)?;
             }
         }
         return Ok(
             json!({"id":id,"existing":true,"requisition_added":identifier_added,"observation_refreshed":observation_refreshed}),
         );
     }
-    if let Some(id) = ws.resolve_alias(&url).map_err(|e| e.to_string())? {
+    if let Some(id) = ws.resolve_alias(&url)? {
         let key = JobIdentityId::new(&id).map_err(|e| e.to_string())?;
-        let existing = ws
-            .job(&key)
-            .map_err(|e| e.to_string())?
-            .ok_or("Saved job not found")?;
+        let existing = ws.job(&key)?.ok_or("Saved job not found")?;
         check_shared_url_identity(&existing, title, employer)?;
         return Ok(json!({"id":id,"existing":true}));
     }
@@ -173,8 +159,7 @@ fn add_with_observation(
         requisition_id: (!requisition_id.is_empty()).then(|| requisition_id.to_owned()),
         posted_at: None,
     };
-    ws.import_manual_job(job, (!description.is_empty()).then_some(description))
-        .map_err(|e| e.to_string())?;
+    ws.import_manual_job(job, (!description.is_empty()).then_some(description))?;
     Ok(json!({"id":id.as_str(),"existing":false}))
 }
 #[cfg(test)]
@@ -356,6 +341,7 @@ mod tests {
         let other = json!({"url":"https://example.org/careers","title":"Data Scientist","employer":"Example Lab","requisition_id":"DATA-2"});
         assert!(add(&mut ws, &other, 2)
             .unwrap_err()
+            .to_string()
             .contains("multiple roles"));
         let id = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
         let saved = ws.job(&id).unwrap().unwrap();
@@ -376,7 +362,7 @@ mod tests {
         ws.set_state(&id, ApplicationState::Shortlisted).unwrap();
         add(&mut ws, &json!({"url":"https://other.example/two","title":"Research Analyst","employer":"Example Labs","requisition_id":"REQ-123"}), 1).unwrap();
         let error = add(&mut ws, &json!({"url":"https://example.com/one","title":"Changed title","employer":"Example Labs","requisition_id":"REQ-123"}), 2).unwrap_err();
-        assert!(error.contains("multiple roles"));
+        assert!(error.to_string().contains("multiple roles"));
         assert!(ws.job(&id).unwrap().unwrap().requisition_id.is_none());
         let result = add(&mut ws, &json!({"url":"https://example.com/one","title":" engineer ","employer":"Example Labs","requisition_id":"REQ-123"}), 2).unwrap();
         assert_eq!(result["requisition_added"], true);

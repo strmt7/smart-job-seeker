@@ -110,6 +110,7 @@ mod recorded_summary;
 mod recorded_target_image;
 mod rehearsal_candidate;
 mod rehearsal_facts;
+mod request_error;
 #[cfg(test)]
 mod resident_inference;
 mod review_inference;
@@ -2847,7 +2848,7 @@ fn serve_request(
     ws: &mut Workspace,
     session: &mut Option<ReviewSession>,
     #[cfg(test)] runtime: std::net::SocketAddr,
-) -> Result<(), String> {
+) -> Result<(), request_error::RequestError> {
     let http_server::Request {
         method,
         path,
@@ -2861,13 +2862,13 @@ fn serve_request(
         return Ok(());
     }
     if method == "GET" && path == "/api/state" {
-        let facts = ws.facts().map_err(|e| e.to_string())?;
+        let facts = ws.facts()?;
         let skills: Vec<String> = facts
             .iter()
             .filter(|fact| !fact.requires_review && !fact.text.trim().is_empty())
             .map(|fact| fact.text.clone())
             .collect();
-        let stored_profile = ws.candidate_profile().map_err(|e| e.to_string())?;
+        let stored_profile = ws.candidate_profile()?;
         let profile_revision =
             waypoint_domain::sha256_hex(stored_profile.as_deref().unwrap_or("").as_bytes());
         let profile = match stored_profile {
@@ -2878,9 +2879,7 @@ fn serve_request(
         };
         let constraints = campaign_constraints(&profile)?;
         let observed_now = now();
-        let ranked = ws
-            .ranked(&constraints, &skills, observed_now)
-            .map_err(|e| e.to_string())?;
+        let ranked = ws.ranked(&constraints, &skills, observed_now)?;
         let mut jobs: Vec<Value> = ranked.strict.iter().map(|row| {
             let basis = if skills.is_empty() { "no_reviewed_qualifications" } else if !row.description_available { "no_description" } else { "text_overlap" };
             json!({"job":row.job,"score":if basis == "text_overlap" { Some(row.score) } else { None },"matched":if basis == "text_overlap" { row.matched_skills.clone() } else { vec![] },"match_basis":basis,"remote_status":row.remote_status,"observation":listing_observation(&row.job, observed_now),"unknown_constraints":row.unknown_constraints})
@@ -2889,7 +2888,7 @@ fn serve_request(
             let basis = if skills.is_empty() { "no_reviewed_qualifications" } else if !row.description_available { "no_description" } else { "text_overlap" };
             json!({"job":row.job,"score":if basis == "text_overlap" { Some(row.score) } else { None },"matched":if basis == "text_overlap" { row.matched_skills.clone() } else { vec![] },"match_basis":basis,"remote_status":row.remote_status,"observation":listing_observation(&row.job, observed_now),"unknown_constraints":row.unknown_constraints,"excluded_reasons":row.reasons})
         }));
-        let routes = ws.job_application_routes().map_err(|e| e.to_string())?;
+        let routes = ws.job_application_routes()?;
         for row in &mut jobs {
             if let Some(route) = row["job"]["id"].as_str().and_then(|id| routes.get(id)) {
                 row["source_application_url"] = json!(route);
@@ -2899,19 +2898,18 @@ fn serve_request(
             .iter()
             .map(|f| json!({"id":f.id,"text":f.text,"requires_review":f.requires_review}))
             .collect();
-        let documents: Vec<Value> = ws.documents().map_err(|e| e.to_string())?.iter().map(|doc| json!({"id":doc.id,"name":doc.name,"attachment_name":attempt_record::attachment_filename(&doc.name),"size":doc.size,"created_at":doc.created_at})).collect();
+        let documents: Vec<Value> = ws.documents()?.iter().map(|doc| json!({"id":doc.id,"name":doc.name,"attachment_name":attempt_record::attachment_filename(&doc.name),"size":doc.size,"created_at":doc.created_at})).collect();
         let reviews: Vec<Value> = ws
-            .manual_reviews()
-            .map_err(|e| e.to_string())?
+            .manual_reviews()?
             .iter()
             .map(|review| json!({"job_id":review.job_id,"reason":review.reason,"revision":review.revision,"reason_count":review.reason_count}))
             .collect();
         let (duplicate_total, duplicate_pending, duplicate_bounded, duplicate_missing) =
-            ws.duplicate_coverage_counts().map_err(|e| e.to_string())?;
+            ws.duplicate_coverage_counts()?;
         json_reply(
             stream,
             "200 OK",
-            json!({"jobs": jobs, "facts": facts, "documents":documents, "reviews":reviews, "duplicates":ws.possible_duplicates().map_err(|e| e.to_string())?, "duplicate_index_pending":ws.duplicate_index_pending().map_err(|e|e.to_string())?, "duplicate_coverage":{"total":duplicate_total,"pending":duplicate_pending,"bounded":duplicate_bounded,"missing_employer":duplicate_missing}, "profile":profile, "profile_revision":profile_revision, "sealing": ws.sealing_status()}),
+            json!({"jobs": jobs, "facts": facts, "documents":documents, "reviews":reviews, "duplicates":ws.possible_duplicates()?, "duplicate_index_pending":ws.duplicate_index_pending()?, "duplicate_coverage":{"total":duplicate_total,"pending":duplicate_pending,"bounded":duplicate_bounded,"missing_employer":duplicate_missing}, "profile":profile, "profile_revision":profile_revision, "sealing": ws.sealing_status()}),
         );
         return Ok(());
     }
@@ -4639,8 +4637,7 @@ fn serve_request(
             // field unless explicitly supplied; the revision check below still
             // rejects a concurrent save. An explicit empty string clears it.
             let previous: Value = ws
-                .candidate_profile()
-                .map_err(|e| e.to_string())?
+                .candidate_profile()?
                 .map(|raw| {
                     serde_json::from_str(&raw).map_err(|_| "Saved profile could not be read")
                 })
@@ -4666,7 +4663,7 @@ fn serve_request(
                     2000
                 };
                 if value.len() > limit {
-                    return Err(format!("{field} exceeds the size limit"));
+                    return Err(format!("{field} exceeds the size limit").into());
                 }
                 profile.insert(field.into(), json!(value));
             }
@@ -4688,7 +4685,7 @@ fn serve_request(
                         } else {
                             "cover letter"
                         };
-                        return Err(format!("The selected {label} template is unavailable. Choose a saved PDF or DOCX, or clear the selection."));
+                        return Err(format!("The selected {label} template is unavailable. Choose a saved PDF or DOCX, or clear the selection.").into());
                     }
                 }
             }
@@ -4707,10 +4704,7 @@ fn serve_request(
                             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
                 })
                 .ok_or("Profile revision is missing or invalid; reload the page before saving")?;
-            if !ws
-                .save_candidate_profile_if_current(expected, &content)
-                .map_err(|e| e.to_string())?
-            {
+            if !ws.save_candidate_profile_if_current(expected, &content)? {
                 return Err("Personal details changed in another session. Copy your edits, reload the page, and review the current details before saving.".into());
             }
             let revision = waypoint_domain::sha256_hex(content.as_bytes());
@@ -5479,9 +5473,9 @@ fn serve_request(
             ) {
                 if let Err(cleanup) = form_task::finish_pending(ws, &id, &task_id, pending_revision)
                 {
-                    return Err(format!("{error}; {cleanup}"));
+                    return Err(format!("{error}; {cleanup}").into());
                 }
-                return Err(error);
+                return Err(error.into());
             }
             json_reply(stream, "200 OK", json!({"task_id":task_id}));
         }
@@ -5780,7 +5774,7 @@ fn serve_request(
                 choice: true,
             }) {
                 control_vision::finish_pending(ws, &current.job_id, &task_id, revision)?;
-                return Err(error);
+                return Err(error.into());
             }
             current.created = Instant::now();
             json_reply(
@@ -6090,7 +6084,7 @@ fn serve_request(
                 choice: true,
             }) {
                 control_vision::finish_pending(ws, &current.job_id, &task_id, revision)?;
-                return Err(error);
+                return Err(error.into());
             }
             current.created = Instant::now();
             json_reply(
@@ -6198,7 +6192,9 @@ fn serve_request(
                     || check.unverified != 0
                 {
                     if let Some(detail) = check.failed_details.first() {
-                        return Err(format!("A previously filled field needs review: {detail}"));
+                        return Err(
+                            format!("A previously filled field needs review: {detail}").into()
+                        );
                     }
                     return Err(
                         "Previously filled fields changed or could not be checked; inspect again"
@@ -6336,7 +6332,7 @@ fn serve_request(
                     custom_choice_action::finish_pending(ws, &current.job_id, &action_id, revision);
                 *session = Some(*current);
                 cleanup?;
-                return Err(error);
+                return Err(error.into());
             }
             json_reply(stream, "200 OK", json!({"task_id":action_id}));
         }
@@ -6520,7 +6516,8 @@ fn serve_request(
                     .push("Control location failed; inspect the form manually".into());
                 return Err(format!(
                     "Could not locate the control; inspect the live form: {error}"
-                ));
+                )
+                .into());
             }
             let check = current.completed_selectors.first().map(|first| {
                 current.driver.with_review_timeout(|driver| {
@@ -6567,7 +6564,7 @@ fn serve_request(
                         .preview
                         .manual_review
                         .push("Control location screenshot unavailable".into());
-                    return Err(format!("The control was scrolled, but the screenshot failed; inspect the live form: {error}"));
+                    return Err(format!("The control was scrolled, but the screenshot failed; inspect the live form: {error}").into());
                 }
             };
             let after = control_rank::snapshot(&mut current.driver);
@@ -6697,7 +6694,7 @@ fn serve_request(
                 choice: false,
             }) {
                 control_vision::finish_pending(ws, &current.job_id, &task_id, pending_revision)?;
-                return Err(error);
+                return Err(error.into());
             }
             current.created = Instant::now();
             json_reply(
@@ -7034,7 +7031,7 @@ fn serve_request(
                     form_links::finish_pending(ws, &current.job_id, &task_id, pending_revision);
                 *session = Some(*current);
                 cleanup?;
-                return Err(error);
+                return Err(error.into());
             }
             json_reply(stream, "200 OK", json!({"task_id":task_id}));
         }
@@ -7188,7 +7185,7 @@ fn serve_request(
                     form_links::finish_pending(ws, &current.job_id, &task_id, pending_revision);
                 *session = Some(*current);
                 cleanup?;
-                return Err(error);
+                return Err(error.into());
             }
             json_reply(stream, "200 OK", json!({"task_id":task_id}));
         }
@@ -7241,7 +7238,8 @@ fn serve_request(
                     })?;
                     return Err(format!(
                         "Could not capture the focused form; inspect it manually: {error}"
-                    ));
+                    )
+                    .into());
                 }
             };
             let check = current.driver.with_review_timeout(|driver| {
@@ -7287,7 +7285,8 @@ fn serve_request(
                     })?;
                     return Err(format!(
                         "Could not recapture the focused form; inspect it manually: {error}"
-                    ));
+                    )
+                    .into());
                 }
             };
             let before_hash = Sha256Digest::of(&before);
@@ -7416,7 +7415,7 @@ fn serve_request(
                     &task_id,
                     pending_revision,
                 )?;
-                return Err(error);
+                return Err(error.into());
             }
             let field_label = target
                 .as_ref()
@@ -7493,7 +7492,7 @@ fn serve_request(
                         } else {
                             " The stale-review event could not be saved to the application record."
                         };
-                        return Err(format!("The page URL or dimensions changed; this visual observation is no longer current.{record_note}"));
+                        return Err(format!("The page URL or dimensions changed; this visual observation is no longer current.{record_note}").into());
                     }
                     if result["visual_review"]["observation_limit_reached"] == true {
                         let reason = "Visual segment reached the observation limit; inspect remaining fields manually";
@@ -8023,7 +8022,7 @@ fn serve_request(
                             error.push_str(&format!("; attempt event could not be saved: {problem}"));
                         }
                     }
-                    return Err(error);
+                    return Err(error.into());
                 }
             }
             verify_selected_choices(current)?;
@@ -8127,7 +8126,7 @@ fn serve_request(
                     ws.mark_manual_review(&current.job_id, "Application needs manual review", now())
                 {
                     *session = Some(current);
-                    return Err(error.to_string());
+                    return Err(error.to_string().into());
                 }
                 current
                     .preview
@@ -8155,7 +8154,7 @@ fn serve_request(
                 let note = review_error
                     .map(|e| format!(" The manual-review flag could not be saved: {e}."))
                     .unwrap_or_default();
-                return Err(format!("No fields were filled because an existing value needs review: {error}. Unselect that field or inspect the browser. For supported fields, you can review a replacement in this panel, then retry.{note}"));
+                return Err(format!("No fields were filled because an existing value needs review: {error}. Unselect that field or inspect the browser. For supported fields, you can review a replacement in this panel, then retry.{note}").into());
             }
             if current.record.is_none() {
                 match required_attempt_record(ws, &current.job_id) {
@@ -8173,7 +8172,7 @@ fn serve_request(
                         let note = review_error
                             .map(|e| format!(" The manual-review flag could not be saved: {e}."))
                             .unwrap_or_default();
-                        return Err(format!("No fields were filled because the attempt record could not be created: {error}. The review session remains open.{note}"));
+                        return Err(format!("No fields were filled because the attempt record could not be created: {error}. The review session remains open.{note}").into());
                     }
                 }
             }
@@ -8200,7 +8199,7 @@ fn serve_request(
                     let note = review_error
                         .map(|e| format!(" The manual-review flag could not be saved: {e}."))
                         .unwrap_or_default();
-                    return Err(format!("No fields were filled because the attempt record could not be written: {error}. The review session remains open.{note}"));
+                    return Err(format!("No fields were filled because the attempt record could not be written: {error}. The review session remains open.{note}").into());
                 }
             }
             let network_before = match current
@@ -8226,7 +8225,7 @@ fn serve_request(
                             " The manual-review flag could not be saved: {error}."
                         ));
                     }
-                    return Err(format!("No fields were filled because network observation was unavailable: {reason}{note}"));
+                    return Err(format!("No fields were filled because network observation was unavailable: {reason}{note}").into());
                 }
             };
             current.filled = true;
@@ -8368,7 +8367,7 @@ fn serve_request(
                     };
                     return Err(format!(
                         "Autofill stopped after {} field actions or matching-value checks; the failing field and earlier fields may have changed. Review the browser: {error}.{attachment_note}{network_note}{network_record_note}{flag_note}{outcome_note}{capture_note}", completed.len()
-                    ));
+                    ).into());
                 }
             };
             let already_matching = completed
@@ -8379,7 +8378,7 @@ fn serve_request(
             if let Some(error) = network_record_error {
                 current.created = Instant::now();
                 *session = Some(current);
-                return Err(format!("Fields may have been filled; {} The review status or record could not be saved: {error}. Check the employer site before retrying.", if observed_request { "A non-GET/HEAD request or outgoing WebSocket frame was observed." } else { "Network observation was unavailable during filling; requests may have occurred." }));
+                return Err(format!("Fields may have been filled; {} The review status or record could not be saved: {error}. Check the employer site before retrying.", if observed_request { "A non-GET/HEAD request or outgoing WebSocket frame was observed." } else { "Network observation was unavailable during filling; requests may have occurred." }).into());
             }
             if verify_selected_choices(&mut current).is_err() {
                 let reason =
@@ -8392,7 +8391,8 @@ fn serve_request(
                 if !recorded || review.is_err() {
                     return Err(format!(
                         "{reason}. The review status or record could not be saved."
-                    ));
+                    )
+                    .into());
                 }
                 return Err(reason.into());
             }
@@ -8403,7 +8403,7 @@ fn serve_request(
                     current.created = Instant::now();
                     *session = Some(current);
                     let detail = status_error.or_else(|| review_error.map(|e| e.to_string())).map(|e| format!(" The review status could not be saved: {e}.")).unwrap_or_default();
-                    return Err(format!("Fields were filled, but their completion could not be recorded: {error}. Inspect the open browser manually.{detail}"));
+                    return Err(format!("Fields were filled, but their completion could not be recorded: {error}. Inspect the open browser manually.{detail}").into());
                 }
             }
             let screenshot = match current.driver.screenshot_base64() {
@@ -8431,7 +8431,7 @@ fn serve_request(
                         .unwrap_or_default();
                     return Err(format!(
                         "Fields were filled, but the review screenshot failed: {error}.{flag_note}{record_note} Inspect the open browser manually."
-                    ));
+                    ).into());
                 }
             };
             if let Some(record) = &mut current.record {
@@ -8461,13 +8461,13 @@ fn serve_request(
             ) {
                 current.created = Instant::now();
                 *session = Some(current);
-                return Err(format!("Fields were filled, but the review flag could not be saved: {error}. Inspect the form manually."));
+                return Err(format!("Fields were filled, but the review flag could not be saved: {error}. Inspect the form manually.").into());
             }
             if let Some(record) = &mut current.record {
                 if let Err(error) = record.status("manual_review", now()) {
                     current.created = Instant::now();
                     *session = Some(current);
-                    return Err(format!("Fields were filled, but the attempt status could not be saved: {error}. Inspect the form manually."));
+                    return Err(format!("Fields were filled, but the attempt status could not be saved: {error}. Inspect the form manually.").into());
                 }
             }
             current.preview.manual_review.push("Visual verification and user review are required; model observations may be incomplete or wrong".into());
@@ -8808,7 +8808,7 @@ fn serve_request(
                         format!(" The review status or event could not be saved: {error}.")
                     })
                     .unwrap_or_default();
-                return Err(format!("Document attachment may be incomplete; review the form: {error}.{network_note}{save_note}"));
+                return Err(format!("Document attachment may be incomplete; review the form: {error}.{network_note}{save_note}").into());
             }
             if !staged_file_matches(&path, &document_sha256)
                 || !staged_attachments_unchanged(&current.attachments, &current.id, selector)
@@ -8831,7 +8831,7 @@ fn serve_request(
                 document_sha256,
             ));
             if let Some(error) = network_record_error {
-                return Err(format!("Document attachment may have occurred, but its network review status or event could not be saved: {error}. Check the employer site before continuing."));
+                return Err(format!("Document attachment may have occurred, but its network review status or event could not be saved: {error}. Check the employer site before continuing.").into());
             }
             let field_label = capture_field_label(&current.preview.schema, selector);
             if let Some(record) = &mut current.record {
@@ -8887,7 +8887,8 @@ fn serve_request(
                 if !recorded || review.is_err() {
                     return Err(format!(
                         "{reason}. The review status or record could not be saved."
-                    ));
+                    )
+                    .into());
                 }
                 return Err(reason.into());
             }
@@ -8962,7 +8963,7 @@ fn serve_request(
             {
                 *session = Some(*returned);
                 form_capture_task::finish_pending(ws, &job, &id, revision)?;
-                return Err(error);
+                return Err(error.into());
             }
             json_reply(stream, "200 OK", json!({"task_id":id}));
         }
@@ -9061,7 +9062,7 @@ fn serve_request(
                         }
                         Ok(_) => None,
                         Err(error) if error == "Draft task not found" => None,
-                        Err(error) => return Err(error),
+                        Err(error) => return Err(error.into()),
                     }
                 }
                 _ => return Err("Invalid draft identifier".into()),
@@ -9819,7 +9820,7 @@ fn serve_open_workspace(
                         runtime,
                     ) {
                         response = http_server::Response::default();
-                        json_reply(&mut response, "400 Bad Request", json!({"error":error}));
+                        error.reply(&mut response);
                     }
                     if let Err(error) = transport.respond(id, response) {
                         eprintln!("Local response transport failed: {error}");

@@ -702,7 +702,7 @@ impl Store {
 
     /// Make a dedicated background index connection yield immediately to another writer.
     pub fn configure_nonblocking_duplicate_indexer(&self) -> rusqlite::Result<()> {
-        self.conn.busy_timeout(std::time::Duration::ZERO)
+        self.set_busy_timeout(std::time::Duration::ZERO)
     }
 
     pub fn duplicate_index_is_busy(error: &rusqlite::Error) -> bool {

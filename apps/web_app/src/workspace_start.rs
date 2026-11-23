@@ -98,6 +98,11 @@ fn open(stop: &AtomicBool) -> Result<Opened, String> {
     check_stop(stop)?;
     crate::job_capture::recover_on_open(&workspace)?;
     check_stop(stop)?;
+    // The transport owner also serves live Stop and health requests. SQLite
+    // must return contention to that owner rather than waiting on a writer.
+    workspace
+        .set_store_busy_timeout(std::time::Duration::ZERO)
+        .map_err(|error| error.to_string())?;
     Ok(prepare_indexer(workspace))
 }
 

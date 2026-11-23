@@ -21,7 +21,7 @@ fn api(ws: &mut Workspace, session: &mut Option<ReviewSession>, route: &str, bod
         session,
         "127.0.0.1:11434".parse().unwrap(),
     ) {
-        return json!({"error":error});
+        return json!({"error":error.to_string()});
     }
     let offset = response
         .windows(4)

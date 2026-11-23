@@ -677,6 +677,11 @@ pub struct StoredJob {
 }
 
 impl Store {
+    /// Set the wait policy for this connection without changing other users of the store.
+    pub fn set_busy_timeout(&self, timeout: std::time::Duration) -> Result<(), StoreError> {
+        self.conn.busy_timeout(timeout)
+    }
+
     /// Open (creating + migrating) a store at `path`, or in-memory for tests.
     pub fn open(path: &std::path::Path) -> Result<Self, rusqlite::Error> {
         Self::migrate(Connection::open(path)?)
