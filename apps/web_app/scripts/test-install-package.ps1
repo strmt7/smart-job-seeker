@@ -1,4 +1,7 @@
 $ErrorActionPreference = 'Stop'
+foreach ($module in @('Microsoft.PowerShell.Management','Microsoft.PowerShell.Utility','Microsoft.PowerShell.Security')) {
+    Import-Module -Name (Join-Path $PSHOME ('Modules/' + $module + '/' + $module + '.psd1')) -ErrorAction Stop
+}
 $sourceInstaller = Join-Path $PSScriptRoot 'install-package.ps1'
 $tokens = $null
 $parseErrors = $null
@@ -251,6 +254,32 @@ try {
         $manifest.ollama_files = $savedOllamaInventory
         $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $app 'package-manifest.json') -Encoding UTF8
     }
+
+    function Get-FixtureRepairFolder([string]$Destination) {
+        $folders = @(Get-ChildItem -LiteralPath $testRoot -Directory -Filter '.smart-jobseeker-install-*' | Where-Object {
+            $receipt = Join-Path $_.FullName 'repair.json'
+            (Test-Path -LiteralPath $receipt) -and
+                ([IO.File]::ReadAllText($receipt, [Text.Encoding]::UTF8) | ConvertFrom-Json).install_directory -eq $Destination
+        })
+        if ($folders.Count -ne 1) { throw 'Expected one bound repair folder for the test installation.' }
+        return $folders[0].FullName
+    }
+    $repairTarget = Join-Path $testRoot ('R' + [char]0x00E9 + 'paration locale')
+    & $installer -InstallDirectory ($repairTarget + '\') -NoShortcut
+    $installedPython = Join-Path $repairTarget 'dependencies/python/python.exe'
+    [IO.File]::WriteAllText($installedPython, 'fictional original damaged file')
+    $unowned = Join-Path $repairTarget 'Candidate notes.txt'
+    [IO.File]::WriteAllText($unowned, 'fictional user file')
+    $rejected = $false
+    try { & $installer -InstallDirectory $repairTarget -NoShortcut -Repair } catch {
+        if ($_.Exception.Message -notmatch 'outside this package inventory') { throw }
+        $rejected = $true
+    }
+    if (-not $rejected -or [IO.File]::ReadAllText($unowned) -ne 'fictional user file') {
+        throw 'Repair touched an installation with a user file.'
+    }
+    Remove-Item -LiteralPath $unowned
+
     # Simulate corruption after copying, before the installer reports success.
     function Copy-Item {
         [CmdletBinding()]
@@ -267,11 +296,105 @@ try {
             if ($_.Exception.Message -notmatch 'Installed dependency file is missing or damaged') { throw }
             $rejected = $true
         }
-        if (-not $rejected) { throw 'Installed dependency corruption was not detected.' }
+        if (-not $rejected -or (Test-Path -LiteralPath $copyDamage)) {
+            throw 'The installer published an incomplete application.'
+        }
+        $rejected = $false
+        try { & $installer -InstallDirectory $repairTarget -NoShortcut -Repair } catch {
+            if ($_.Exception.Message -notmatch 'Installed dependency file is missing or damaged') { throw }
+            $rejected = $true
+        }
+        if (-not $rejected -or [IO.File]::ReadAllText($installedPython) -ne 'fictional original damaged file') {
+            throw 'A staging failure changed the installation being repaired.'
+        }
     } finally {
         Remove-Item Function:\Copy-Item
     }
-    Write-Host 'Fictional installer copy, damaged converter and optional converter checks passed.'
+    & $installer -InstallDirectory $repairTarget -NoShortcut -Repair
+    $repairFolder = Get-FixtureRepairFolder $repairTarget
+    if ((Get-FileHash -LiteralPath $installedPython).Hash -ne (Hash 'dependencies/python/python.exe') -or
+        [IO.File]::ReadAllText((Join-Path $repairFolder 'previous/dependencies/python/python.exe')) -ne 'fictional original damaged file') {
+        throw 'Repair did not publish the verified files and retain the original.'
+    }
+    $rejected = $false
+    try { & $installer -InstallDirectory $repairTarget -NoShortcut -RestoreFrom $repairFolder } catch {
+        if ($_.Exception.Message -notmatch 'already exists') { throw }
+        $rejected = $true
+    }
+    if (-not $rejected) { throw 'Restore overwrote an existing installation.' }
+
+    # Exercise failures at the rename boundary using disposable installer copies.
+    $activation = '    Move-InstallerDirectory $stage $InstallDirectory'
+    $script = [IO.File]::ReadAllText($installer)
+    if ([regex]::Matches($script, [regex]::Escape($activation)).Count -ne 1) { throw 'Install activation boundary changed.' }
+    $occupiedInstaller = Join-Path $testRoot 'occupied-activation.ps1'
+    $createOccupant = @'
+    [IO.Directory]::CreateDirectory($InstallDirectory) | Out-Null
+    [IO.File]::WriteAllText((Join-Path $InstallDirectory 'foreign.txt'), 'fictional competing directory')
+    Move-InstallerDirectory $stage $InstallDirectory
+'@
+    [IO.File]::WriteAllText($occupiedInstaller, $script.Replace($activation, $createOccupant))
+    $occupiedTarget = Join-Path $testRoot 'occupied at activation'
+    $rejected = $false
+    try { & $occupiedInstaller -InstallDirectory $occupiedTarget -NoShortcut } catch {
+        if ($_.Exception.Message -notmatch 'Installation did not finish') { throw }
+        $rejected = $true
+    }
+    if (-not $rejected -or [IO.File]::ReadAllText((Join-Path $occupiedTarget 'foreign.txt')) -ne 'fictional competing directory' -or
+        (Test-Path -LiteralPath (Join-Path $occupiedTarget 'SmartJobseeker.exe'))) {
+        throw 'Installation merged its verified stage with an occupied destination.'
+    }
+    $failInstaller = Join-Path $testRoot 'failed-activation.ps1'
+    [IO.File]::WriteAllText($failInstaller, $script.Replace($activation, '    throw "fictional activation error"'))
+    $rollbackTarget = Join-Path $testRoot 'automatic rollback'
+    & $installer -InstallDirectory $rollbackTarget -NoShortcut
+    $rollbackFile = Join-Path $rollbackTarget 'SmartJobseeker.exe'
+    [IO.File]::WriteAllText($rollbackFile, 'fictional original executable')
+    $rejected = $false
+    try { & $failInstaller -InstallDirectory $rollbackTarget -NoShortcut -Repair } catch {
+        if ($_.Exception.Message -notmatch 'previous installation was restored') { throw }
+        $rejected = $true
+    }
+    if (-not $rejected -or [IO.File]::ReadAllText($rollbackFile) -ne 'fictional original executable') {
+        throw 'Activation failure did not restore the exact previous installation.'
+    }
+
+    $interruptedInstaller = Join-Path $testRoot 'interrupted-activation.ps1'
+    [IO.File]::WriteAllText($interruptedInstaller, $script.Replace($activation, '    exit 73'))
+    $interruptedTarget = Join-Path $testRoot ('interrupted repair ' + [char]0x00E9)
+    & $installer -InstallDirectory $interruptedTarget -NoShortcut
+    [IO.File]::WriteAllText((Join-Path $interruptedTarget 'SmartJobseeker.exe'), 'fictional interrupted original')
+    $engine = (Get-Process -Id $PID).Path
+    & $engine -NoLogo -NoProfile -NonInteractive -File $interruptedInstaller -InstallDirectory $interruptedTarget -NoShortcut -Repair
+    if ($LASTEXITCODE -ne 73 -or (Test-Path -LiteralPath $interruptedTarget)) {
+        throw 'The interrupted fixture did not stop between the two renames.'
+    }
+    $interruptedFolder = Get-FixtureRepairFolder $interruptedTarget
+    $wrongDestination = Join-Path $testRoot 'unrelated installation'
+    $rejected = $false
+    try { & $installer -InstallDirectory $wrongDestination -NoShortcut -RestoreFrom $interruptedFolder } catch {
+        if ($_.Exception.Message -notmatch 'does not match this installation') { throw }
+        $rejected = $true
+    }
+    if (-not $rejected -or (Test-Path -LiteralPath $wrongDestination)) { throw 'A repair record restored to an unrelated path.' }
+    & $installer -InstallDirectory $interruptedTarget -NoShortcut -RestoreFrom $interruptedFolder
+    if ([IO.File]::ReadAllText((Join-Path $interruptedTarget 'SmartJobseeker.exe')) -ne 'fictional interrupted original' -or
+        (Test-Path -LiteralPath (Join-Path $interruptedFolder 'previous'))) {
+        throw 'Interrupted repair did not restore the original bytes.'
+    }
+    Write-Host 'Fictional install, repair, automatic rollback and interrupted restore checks passed.'
 } finally {
-    if (Test-Path -LiteralPath $testRoot) { Remove-Item -LiteralPath $testRoot -Recurse -Force }
+    if (Test-Path -LiteralPath $testRoot) {
+        $resolvedFixture = (Resolve-Path -LiteralPath $testRoot).Path
+        if ('WaypointInstallerPathV2' -as [type]) {
+            $resolvedFixture = [WaypointInstallerPathV2]::ResolveDirectory($resolvedFixture)
+            $targetRoot = [WaypointInstallerPathV2]::ResolveDirectory($targetRoot)
+        }
+        $targetPrefix = $targetRoot.TrimEnd([char[]]'\/') + [IO.Path]::DirectorySeparatorChar
+        if (-not $resolvedFixture.StartsWith($targetPrefix, [StringComparison]::OrdinalIgnoreCase) -or
+            [IO.Path]::GetFileName($resolvedFixture) -notlike 'waypoint-installer-fixture-*') {
+            throw 'The test cleanup directory escaped the fixture scope.'
+        }
+        Remove-Item -LiteralPath $resolvedFixture -Recurse -Force
+    }
 }
