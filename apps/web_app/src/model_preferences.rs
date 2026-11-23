@@ -434,6 +434,13 @@ impl ModelSelection {
 }
 
 pub(crate) fn for_documents(ws: &Workspace) -> Result<ModelSelection, String> {
+    #[cfg(all(test, windows))]
+    if let Some(runtime) = crate::document_ui_qualification::owned_document_runtime()? {
+        (runtime.binding.guard)()?;
+        return crate::resident_model_identity_at(runtime.address)?
+            .map(|identity| ModelSelection::LegacyFixture(identity.name))
+            .ok_or_else(|| "The owned document fixture model is unavailable".into());
+    }
     // The old document journey runner supplies a separately owned Ollama
     // runtime. Keep the same controlled baseline for paired qualification.
     #[cfg(test)]

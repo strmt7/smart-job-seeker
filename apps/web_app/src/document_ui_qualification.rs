@@ -5,6 +5,22 @@ use std::{
     process::{Command, Stdio},
 };
 
+#[derive(Clone)]
+pub(crate) struct OwnedDocumentRuntime {
+    pub(crate) address: std::net::SocketAddr,
+    pub(crate) binding: crate::private_inference::RuntimeBinding,
+}
+
+static OWNED_DOCUMENT_RUNTIME: std::sync::Mutex<Option<OwnedDocumentRuntime>> =
+    std::sync::Mutex::new(None);
+
+pub(crate) fn owned_document_runtime() -> Result<Option<OwnedDocumentRuntime>, String> {
+    OWNED_DOCUMENT_RUNTIME
+        .lock()
+        .map(|runtime| runtime.clone())
+        .map_err(|_| "Owned document fixture runtime is unavailable".into())
+}
+
 fn allowed_document_mutation(path: &str) -> bool {
     matches!(
         path,
@@ -60,6 +76,86 @@ fn allowed_document_mutation(path: &str) -> bool {
     )
 }
 
+fn serve_document_client(
+    child: &mut std::process::Child,
+    listener: &TcpListener,
+    ws: &mut Workspace,
+    token: &str,
+    allowance: Duration,
+) -> (std::process::ExitStatus, Vec<String>) {
+    struct OwnedChild<'a>(&'a mut std::process::Child);
+    impl Drop for OwnedChild<'_> {
+        fn drop(&mut self) {
+            if self.0.try_wait().ok().flatten().is_none() {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+    }
+    let port = listener.local_addr().unwrap().port();
+    let child = OwnedChild(child);
+    let deadline = Instant::now() + allowance;
+    let mut session = None;
+    let mut denied = Vec::new();
+    let status = loop {
+        if let Some(status) = child.0.try_wait().unwrap() {
+            break status;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Document journey exceeded its deadline"
+        );
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                stream.set_nonblocking(false).unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut peek = [0; 2048];
+                let line_deadline = Instant::now() + Duration::from_secs(5);
+                let bytes = loop {
+                    let n = stream.peek(&mut peek).unwrap_or(0);
+                    if n == 0
+                        || peek[..n].windows(2).any(|v| v == b"\r\n")
+                        || Instant::now() >= line_deadline
+                    {
+                        break n;
+                    }
+                    std::thread::sleep(Duration::from_millis(2));
+                };
+                if bytes == 0 {
+                    continue;
+                }
+                let first = String::from_utf8_lossy(&peek[..bytes]);
+                let mut request = first.split_whitespace();
+                let method = request.next().unwrap_or("");
+                let path = request.next().unwrap_or("");
+                if method != "GET" && !allowed_document_mutation(path) {
+                    denied.push(path.to_owned());
+                    json_reply(
+                        &mut stream,
+                        "403 Forbidden",
+                        json!({"error":"Outside document qualification scope"}),
+                    );
+                    continue;
+                }
+                if let Err(error) = serve(&mut stream, ws, &mut session, token, port) {
+                    json_reply(&mut stream, "400 Bad Request", json!({"error":error}));
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(error) => panic!("Document listener failed: {error}"),
+        }
+    };
+    assert!(
+        session.is_none(),
+        "Document work must never create a form session"
+    );
+    (status, denied)
+}
+
 #[test]
 fn document_qualification_refuses_all_application_and_email_actions() {
     for path in [
@@ -77,6 +173,127 @@ fn document_qualification_refuses_all_application_and_email_actions() {
     assert!(allowed_document_mutation(
         "/api/documents/visual-review-start"
     ));
+}
+
+#[test]
+#[ignore = "paired fictional documents with an owned comparison runtime"]
+fn owned_document_comparison_uses_production_handlers() {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Fixture {
+        choice: crate::model_preferences::Choice,
+        cache: PathBuf,
+        client: PathBuf,
+        python: PathBuf,
+    }
+
+    let target = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target")
+        .canonicalize()
+        .unwrap();
+    let path = PathBuf::from(std::env::var_os("WAYPOINT_DOCUMENT_COMPARISON_FIXTURE").unwrap())
+        .canonicalize()
+        .unwrap();
+    assert!(path.starts_with(&target));
+    let bytes = std::fs::read(&path).unwrap();
+    assert!(bytes.len() <= 64 * 1024);
+    assert_eq!(
+        waypoint_domain::sha256_hex(&bytes),
+        std::env::var("WAYPOINT_DOCUMENT_COMPARISON_SHA256").unwrap()
+    );
+    let fixture: Fixture = serde_json::from_slice(&bytes).unwrap();
+    let root = path.parent().unwrap();
+    let cache = fixture.cache.canonicalize().unwrap();
+    let client = fixture.client.canonicalize().unwrap();
+    assert!(cache.starts_with(&target) && cache.is_dir());
+    assert!(client.starts_with(&target) && client.is_file());
+    assert!(fixture.python.is_absolute() && fixture.python.is_file());
+    assert!(fixture.choice.directory.as_ref().is_some_and(|directory| {
+        directory
+            .canonicalize()
+            .is_ok_and(|directory| directory.starts_with(&target))
+    }));
+    const TASK: &str = "fea25cd897b04e2da8f8933bea616668";
+    let attempt = root.join(TASK);
+    let screenshots = attempt.join("screenshots");
+    std::fs::create_dir_all(&screenshots).unwrap();
+    crate::private_inference::create_namespace(&attempt, TASK).unwrap();
+    let selection = crate::private_inference::Selection {
+        choice: Some(fixture.choice),
+        native_choice: None,
+        cache_root: cache,
+    };
+    let mut model =
+        crate::private_inference::Session::admit(&selection, &fixture.python, &screenshots)
+            .unwrap();
+    assert_eq!(model.metadata["mode"], "private");
+    let runtime = OwnedDocumentRuntime {
+        address: model.addr,
+        binding: model.runtime.as_ref().unwrap().clone(),
+    };
+    struct FixtureScope;
+    impl Drop for FixtureScope {
+        fn drop(&mut self) {
+            OWNED_DOCUMENT_RUNTIME.lock().unwrap().take();
+        }
+    }
+    assert!(OWNED_DOCUMENT_RUNTIME
+        .lock()
+        .unwrap()
+        .replace(runtime)
+        .is_none());
+    let scope = FixtureScope;
+    let workspace = root.join("workspace");
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        use std::os::windows::process::CommandExt;
+        let mut ws = Workspace::open(&workspace).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let token = random_id().unwrap() + &random_id().unwrap();
+        let config = root.join("client.private.json");
+        std::fs::write(
+            &config,
+            json!({"address":format!("http://127.0.0.1:{port}/#{token}"),
+            "engine":"ollama","folder":root.join("document"),"workspace":workspace,
+            "python":fixture.python})
+            .to_string(),
+        )
+        .unwrap();
+        let log = std::fs::File::create(root.join("client.private.log")).unwrap();
+        let mut child = Command::new(&fixture.python)
+            .args(["-I", "-B"])
+            .arg(&client)
+            .arg(&config)
+            .creation_flags(0x08000000)
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(log.try_clone().unwrap()))
+            .stderr(Stdio::from(log))
+            .spawn()
+            .unwrap();
+        serve_document_client(
+            &mut child,
+            &listener,
+            &mut ws,
+            &token,
+            Duration::from_secs(2850),
+        )
+    }));
+    drop(scope);
+    let stopped = model.stop();
+    let cleaned = crate::private_inference::cleanup_namespace(&attempt, TASK);
+    std::fs::write(
+        root.join("runtime.private.json"),
+        json!({"metadata":model.metadata,
+        "closed":stopped.is_ok(),"namespace_removed":cleaned.is_ok()})
+        .to_string(),
+    )
+    .unwrap();
+    stopped.unwrap();
+    cleaned.unwrap();
+    let (status, denied) = outcome.unwrap();
+    assert!(denied.is_empty(), "Unexpected document client mutations");
+    assert!(status.success(), "Client failed in {}", root.display());
 }
 
 #[test]
@@ -198,71 +415,13 @@ fn resource_gated_rendered_document_pdf_journey() {
             .stderr(Stdio::from(log))
             .spawn()
             .unwrap();
-        struct OwnedChild<'a>(&'a mut std::process::Child);
-        impl Drop for OwnedChild<'_> {
-            fn drop(&mut self) {
-                if self.0.try_wait().ok().flatten().is_none() {
-                    let _ = self.0.kill();
-                    let _ = self.0.wait();
-                }
-            }
-        }
-        let child = OwnedChild(&mut child);
-        let deadline = Instant::now() + Duration::from_secs(360);
-        let mut session = None;
-        let mut denied = Vec::new();
-        let status = loop {
-            if let Some(status) = child.0.try_wait().unwrap() {
-                break status;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "Document journey exceeded its deadline"
-            );
-            match listener.accept() {
-                Ok((mut stream, _)) => {
-                    stream.set_nonblocking(false).unwrap();
-                    stream
-                        .set_read_timeout(Some(Duration::from_secs(5)))
-                        .unwrap();
-                    let mut peek = [0; 2048];
-                    let line_deadline = Instant::now() + Duration::from_secs(5);
-                    let bytes = loop {
-                        let n = stream.peek(&mut peek).unwrap_or(0);
-                        if n == 0
-                            || peek[..n].windows(2).any(|v| v == b"\r\n")
-                            || Instant::now() >= line_deadline
-                        {
-                            break n;
-                        }
-                        std::thread::sleep(Duration::from_millis(2));
-                    };
-                    if bytes == 0 {
-                        continue;
-                    }
-                    let first = String::from_utf8_lossy(&peek[..bytes]);
-                    let mut request = first.split_whitespace();
-                    let method = request.next().unwrap_or("");
-                    let path = request.next().unwrap_or("");
-                    if method != "GET" && !allowed_document_mutation(path) {
-                        denied.push(path.to_owned());
-                        json_reply(
-                            &mut stream,
-                            "403 Forbidden",
-                            json!({"error":"Outside document qualification scope"}),
-                        );
-                        continue;
-                    }
-                    if let Err(error) = serve(&mut stream, &mut ws, &mut session, &token, port) {
-                        json_reply(&mut stream, "400 Bad Request", json!({"error":error}));
-                    }
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(5))
-                }
-                Err(error) => panic!("Document listener failed: {error}"),
-            }
-        };
+        let (status, denied) = serve_document_client(
+            &mut child,
+            &listener,
+            &mut ws,
+            &token,
+            Duration::from_secs(360),
+        );
         std::fs::write(root.join("server.private.json"),json!({"client_exit_code":status.code(),"denied":denied,"model":format!("{:?}",resident_model_identity().unwrap())}).to_string()).unwrap();
         assert!(
             status.success(),
@@ -270,10 +429,6 @@ fn resource_gated_rendered_document_pdf_journey() {
             root.join("client.private.log").display()
         );
         assert!(denied.is_empty(), "Unexpected document client mutations");
-        assert!(
-            session.is_none(),
-            "Document work must never create a form session"
-        );
         let report: Value =
             serde_json::from_slice(&std::fs::read(root.join("result.private.json")).unwrap())
                 .unwrap();

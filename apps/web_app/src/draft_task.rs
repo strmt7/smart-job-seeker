@@ -335,11 +335,25 @@ fn run_native(_choice: Option<NativeSelection>, _input: &Inputs) -> Result<Value
 
 #[cfg(test)]
 fn run_legacy(name: &str, input: &Inputs) -> Result<Value, String> {
-    let identity = crate::resident_model_identity()?
+    let addr = "127.0.0.1:11434".parse().expect("literal runtime address");
+    #[cfg(windows)]
+    let owned = crate::document_ui_qualification::owned_document_runtime()?;
+    #[cfg(windows)]
+    let addr = if let Some(runtime) = &owned {
+        (runtime.binding.guard)()?;
+        runtime.address
+    } else {
+        addr
+    };
+    let identity = crate::resident_model_identity_at(addr)?
         .filter(|identity| identity.name == name)
         .ok_or("The selected resident model changed; drafting stopped")?;
     let mut guard = crate::visual_review::VisionIdentityGuard::from_identity(identity.clone());
-    let addr = "127.0.0.1:11434".parse().expect("literal runtime address");
+    #[cfg(windows)]
+    if let Some(runtime) = &owned {
+        guard = guard
+            .with_rehearsal_runtime(runtime.binding.guard.clone(), Some(runtime.binding.runner));
+    }
     let template = prepare_template(input, |bytes, page| {
         scanned_template(bytes, page, |bytes, page| {
             crate::pdf_transcribe::transcribe(
@@ -351,15 +365,22 @@ fn run_legacy(name: &str, input: &Inputs) -> Result<Value, String> {
             )
         })
     })?;
-    let llm = OllamaInference::new("http://127.0.0.1:11434", name)
+    let llm = OllamaInference::new(&format!("http://{addr}"), name)
         .map_err(|error| error.to_string())?
         .with_resident_context();
-    let mut llm = crate::resident_inference::ResidentInference::new(
-        llm,
-        name.into(),
-        crate::resident_model_identity,
-    )
+    #[cfg(windows)]
+    let llm = match &owned {
+        Some(runtime) => llm.with_owned_runner(runtime.binding.runner),
+        None => llm,
+    };
+    let mut llm = crate::resident_inference::ResidentInference::new(llm, name.into(), move || {
+        crate::resident_model_identity_at(addr)
+    })
     .with_identity(identity)?;
+    #[cfg(windows)]
+    if let Some(runtime) = owned {
+        llm.set_request_guard(runtime.binding.guard);
+    }
     draft_from_template(&mut llm, input, template)
 }
 

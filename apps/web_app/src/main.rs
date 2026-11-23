@@ -85,6 +85,8 @@ mod manual_job;
 #[cfg(windows)]
 mod mapping_diagnostics;
 mod model_install;
+#[cfg(windows)]
+mod model_listener;
 mod model_preferences;
 mod model_start;
 #[cfg(windows)]

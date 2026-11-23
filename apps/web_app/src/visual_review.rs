@@ -2373,6 +2373,26 @@ impl VisionIdentityGuard {
         self.checked_with(crate::resident_model_identity, operation)
     }
 
+    #[cfg(windows)]
+    fn generate_owned(
+        &mut self,
+        addr: std::net::SocketAddr,
+        image: &str,
+        prompt: &str,
+        format: VisionFormat<'_>,
+    ) -> Result<Value, String> {
+        let name = self.model.clone();
+        let guard = self
+            .request_guard
+            .clone()
+            .ok_or("Missing private runtime guard")?;
+        let request = self.vision_request(Some(&guard));
+        self.checked_with(
+            || crate::resident_model_identity_at(addr),
+            || generate_vision_with_format_guarded(addr, &name, image, prompt, format, request),
+        )
+    }
+
     #[cfg(test)]
     pub(crate) fn generate(
         &mut self,
@@ -2380,6 +2400,10 @@ impl VisionIdentityGuard {
         image: &str,
         prompt: &str,
     ) -> Result<Value, String> {
+        #[cfg(windows)]
+        if self.request_guard.is_some() {
+            return self.generate_owned(addr, image, prompt, VisionFormat::Interpretation(None));
+        }
         if addr != "127.0.0.1:11434".parse().expect("literal address") {
             return Err("Visual inference requires the verified local runtime".into());
         }
@@ -2394,6 +2418,15 @@ impl VisionIdentityGuard {
         prompt: &str,
         schema: &Value,
     ) -> Result<Value, String> {
+        #[cfg(windows)]
+        if self.request_guard.is_some() {
+            return self.generate_owned(
+                addr,
+                image,
+                prompt,
+                VisionFormat::Interpretation(Some(schema)),
+            );
+        }
         if addr != "127.0.0.1:11434".parse().expect("literal address") {
             return Err("Visual inference requires the verified local runtime".into());
         }
@@ -2425,22 +2458,11 @@ pub(crate) fn transcribe_owned_document_page(
     let runtime = session.runtime.as_ref().ok_or("Missing private runtime")?;
     let mut model = VisionIdentityGuard::from_identity(identity)
         .with_rehearsal_runtime(runtime.guard.clone(), Some(runtime.runner));
-    let addr = session.addr;
-    let name = model.model.clone();
-    let guard = model.request_guard.clone();
-    let request = model.vision_request(guard.as_ref());
-    model.checked_with(
-        || crate::resident_model_identity_at(addr),
-        || {
-            generate_vision_with_format_guarded(
-                addr,
-                &name,
-                image,
-                prompt,
-                VisionFormat::Transcription(schema),
-                request,
-            )
-        },
+    model.generate_owned(
+        session.addr,
+        image,
+        prompt,
+        VisionFormat::Transcription(schema),
     )
 }
 

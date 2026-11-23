@@ -3356,6 +3356,7 @@ dependencies = [
  "waypoint_store",
  "waypoint_workspace",
  "webbrowser",
+ "windows-sys 0.61.2",
  "winit",
  "zeroize",
  "zip",

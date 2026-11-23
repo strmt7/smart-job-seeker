@@ -57,6 +57,7 @@
         "apps/web_app/src/source_answer.rs",
         "apps/web_app/src/private_inference.rs",
         "apps/web_app/src/llama_cpp_runtime.rs",
+        "apps/web_app/src/model_listener.rs",
         "apps/web_app/src/owned_runtime.rs",
         "apps/web_app/src/runtime_start.rs",
         "apps/web_app/src/runtime_setup.rs",
@@ -152,9 +153,10 @@
         "docs/g1/LLAMA_CPP_NAVIGATION_MAPPING_2026-11-22.md",
         "docs/g1/LLAMA_CPP_SAVED_REHEARSAL_2026-11-22.md",
         "docs/g1/PAIRED_EMBEDDED_FORM_NAVIGATION_2026-11-23.md",
-        "docs/g1/FRESH_NATIVE_SETUP_AND_MEMORY_2026-11-23.md"
+        "docs/g1/FRESH_NATIVE_SETUP_AND_MEMORY_2026-11-23.md",
+        "docs/g1/PAIRED_SCANNED_TEMPLATE_2026-11-23.md"
       ],
-      "next_action": "Qualify the complete package on a clean Windows image using standard-user install, first launch, interrupted repair and uninstall. Carry forward driver-reported GPU allocation diagnostics with explicit scope. The app now reports actual Windows Job peak commit and sampled free RAM separately. Continue paired qualification on frozen document preparation, scoring and additional saved form layouts before retiring comparison code or assets. Continue the synchronous-handler audit and qualify ordinary-browser handoff on a dedicated runner.",
+      "next_action": "Qualify the complete package on a clean Windows image using standard-user install, first launch, interrupted repair and uninstall. Carry forward driver-reported GPU allocation diagnostics with explicit scope. The repaired in-process listener check passed the installed scanned-template workflow, including process and port teardown. Continue paired qualification on held-out document preparation, scoring and additional saved form layouts before retiring comparison code or assets. Continue the synchronous-handler audit and qualify ordinary-browser handoff on a dedicated runner.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -623,6 +625,7 @@
       "paths": [
         "apps/web_app/src/candidate_task.rs",
         "apps/web_app/src/draft_task.rs",
+        "apps/web_app/src/document_visual.rs",
         "apps/web_app/src/template_plan.rs",
         "docs/TEMPLATE_TAILORING.md",
         "docs/DOCUMENT_PDF_JOURNEY.md"
@@ -640,7 +643,8 @@
         "docs/g1/GROUNDED_TEMPLATE_PDF_2026-11-21.md",
         "docs/g1/LLAMA_CPP_DOCUMENTS_2026-11-22.md",
         "docs/g1/LLAMA_CPP_TEMPLATE_TAILORING_2026-11-22.md",
-        "docs/g1/LLAMA_CPP_QUALIFICATIONS_AND_SEARCH_2026-11-22.md"
+        "docs/g1/LLAMA_CPP_QUALIFICATIONS_AND_SEARCH_2026-11-22.md",
+        "docs/g1/PAIRED_SCANNED_TEMPLATE_2026-11-23.md"
       ],
       "execution_batch": "D",
       "steps": [
@@ -649,7 +653,7 @@
         "Convert every final attachment to PDF; independently check extracted text/order and render every page.",
         "Repair within the documented budget or require review; bind exact exported attachment hashes and provenance."
       ],
-      "next_action": "Compare native and legacy qualification review and document preparation on frozen candidate, listing and document inputs, including long, scanned and multilingual examples. Verify varied DOCX/PDF formats and complete visual reviews. Bind accepted PDF hashes and provenance to saved form and email rehearsals.",
+      "next_action": "Expand the successful paired French image-only cover letter to held-out long and multilingual DOCX/PDF workflows. Grade locale formatting, direct edit fidelity and independent visual review. Compare qualification review on frozen candidate and listing inputs. Bind accepted final PDF hashes and provenance to saved form and email rehearsals.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {

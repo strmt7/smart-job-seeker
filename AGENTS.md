@@ -270,10 +270,12 @@ Run every `*-ui.test.js` after changing `app.js` startup or adding a script glob
     inspection. Captchas and login
     walls are reported as walls, never climbed.
   - `waypoint_seal` — sealing candidate material at rest. Windows DPAPI through a
-    hand-written three-call FFI (the workspace's only `unsafe`, scoped to that
-    module with a justification comment). Values carry a self-describing envelope
+    hand-written three-call FFI scoped to its platform module. Values carry a self-describing envelope
     (`magic | version | backend | payload`) so a value sealed by one backend is
     refused by another instead of being misread.
+  - `apps/web_app/src/model_listener.rs` — native Windows TCP ownership and
+    port-release proof for llama.cpp. The FFI call is scoped to the bounded,
+    initialized owner-table buffer and checks both IP families.
   - `waypoint_store` — versioned migrations (v3 adds `claims`, `packets`, `grants`;
     v4 adds the submission journal). **Never edit a released migration; add v(N+1).**
     Grants persist their `consumed` flag so a restart cannot resurrect a spent

@@ -594,9 +594,6 @@ fn with_server<T>(
     let mut session = json!({"engine":"llama.cpp","mode":"private","session_state":"starting",
         "pid":pid,"port":addr.port(),"creation_token":created,"parent_pid":owner.identity().ppid()});
     let weak = Arc::downgrade(&owner);
-    let inspector = python.to_owned();
-    let listener_script = script.to_owned();
-    let request = json!({"action":"listener","pid":pid,"port":addr.port()});
     let checked = Mutex::new(None::<Instant>);
     let request_check = check.clone();
     let guard = Arc::new(move || {
@@ -611,13 +608,7 @@ fn with_server<T>(
             .lock()
             .map_err(|_| "Listener inspection is unavailable")?;
         if checked.is_none_or(|time| time.elapsed() >= Duration::from_secs(1)) {
-            model_worker_guarded(
-                &inspector,
-                &listener_script,
-                &request,
-                4,
-                request_check.as_ref(),
-            )?;
+            crate::model_listener::require_owned_loopback(addr.port(), pid)?;
             *checked = Some(Instant::now());
         }
         Ok(())
@@ -668,13 +659,7 @@ fn with_server<T>(
             &json!({"action":"process","pid":pid,"created":created}),
             4,
         )?;
-        let socket = model_worker(
-            python,
-            script,
-            &json!({"action":"endpoint","port":addr.port()}),
-            4,
-        )?;
-        if process["exited"] != true || !socket["owners"].as_array().is_some_and(Vec::is_empty) {
+        if process["exited"] != true || !crate::model_listener::is_released(addr.port())? {
             return Err("Native model exit or port release could not be verified".into());
         }
         Ok::<_, String>(memory)

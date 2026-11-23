@@ -332,22 +332,49 @@ fn review_legacy(
     let schema = serde_json::from_str(include_str!("document_visual.schema.json"))
         .map_err(|_| "Document visual schema is invalid")?;
     let addr = "127.0.0.1:11434".parse().expect("literal runtime address");
+    #[cfg(windows)]
+    let owned = crate::document_ui_qualification::owned_document_runtime()?;
+    #[cfg(windows)]
+    let addr = if let Some(runtime) = &owned {
+        (runtime.binding.guard)()?;
+        runtime.address
+    } else {
+        addr
+    };
     let mut guard = crate::visual_review::VisionIdentityGuard::new(model);
+    #[cfg(windows)]
+    if let Some(runtime) = &owned {
+        guard = guard
+            .with_rehearsal_runtime(runtime.binding.guard.clone(), Some(runtime.binding.runner));
+    }
     inspect_recorded_pdf(id, bytes, cancelled, record, |image| {
-        if crate::resident_model()?.as_deref() != Some(model) {
+        if crate::resident_model_identity_at(addr)?
+            .as_ref()
+            .map(|identity| identity.name.as_str())
+            != Some(model)
+        {
             return Err("Resident model changed during visual review".into());
         }
         let value = guard.generate_with_schema(addr, image, &prompt, &schema)?;
         let mut analysis = PageAnalysis::from_model(value)?;
-        let inference = waypoint_inference::OllamaInference::new("http://127.0.0.1:11434", model)
+        let inference = waypoint_inference::OllamaInference::new(&format!("http://{addr}"), model)
             .map_err(|error| error.to_string())?
             .with_resident_context()
             .with_cancel_flag(cancelled.clone());
-        let mut checker = crate::resident_inference::ResidentInference::new(
-            inference,
-            model.into(),
-            crate::resident_model_identity,
-        );
+        #[cfg(windows)]
+        let inference = match &owned {
+            Some(runtime) => inference.with_owned_runner(runtime.binding.runner),
+            None => inference,
+        };
+        let mut checker =
+            crate::resident_inference::ResidentInference::new(inference, model.into(), move || {
+                crate::resident_model_identity_at(addr)
+            });
+        #[cfg(windows)]
+        if let Some(runtime) = &owned {
+            use waypoint_inference::Inference;
+            checker.set_request_guard(runtime.binding.guard.clone());
+        }
         adjudicate_content(&mut checker, &mut analysis, context);
         Ok(analysis)
     })
