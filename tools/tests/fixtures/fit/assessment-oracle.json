@@ -1,0 +1,35 @@
+{
+  "fixture_sha256": "fbbd40705cf30411f86bf2896359778bfe1b311c4790fbfd8438bee592477ebf",
+  "scoring_version": "criteria-v2",
+  "cases": {
+    "inventory-analyst": [
+      {"text": "Reconcile warehouse stock discrepancies by comparing cycle counts with ERP transactions.", "importance": "required", "status": "supported", "fact_index": 1},
+      {"text": "Hold a current Lean Six Sigma Green Belt certification.", "importance": "required", "status": "unknown", "fact_index": null},
+      {"text": "Build operations dashboards in Power BI.", "importance": "preferred", "status": "supported", "fact_index": 2}
+    ],
+    "inventory-paraphrase": [
+      {"text": "Resolve stock discrepancies by matching physical cycle counts against ERP stock movements.", "importance": "required", "status": "supported", "fact_index": 1},
+      {"text": "Maintain a valid Lean Six Sigma Green Belt certification.", "importance": "required", "status": "unknown", "fact_index": null},
+      {"text": "Create operations dashboards with Microsoft Power BI.", "importance": "preferred", "status": "supported", "fact_index": 2}
+    ],
+    "inventory-credential-added": [
+      {"text": "Reconcile warehouse stock discrepancies by comparing cycle counts with ERP transactions.", "importance": "required", "status": "supported", "fact_index": 1},
+      {"text": "Hold a current Lean Six Sigma Green Belt certification.", "importance": "required", "status": "supported", "fact_index": 4},
+      {"text": "Build operations dashboards in Power BI.", "importance": "preferred", "status": "supported", "fact_index": 2}
+    ],
+    "accessibility-test-analyst": [
+      {"text": "Test web applications with either NVDA or VoiceOver screen readers.", "importance": "required", "status": "supported", "fact_index": 1},
+      {"text": "Have at least three years of professional web accessibility testing experience.", "importance": "required", "status": "contradicted", "fact_index": 2},
+      {"text": "Build browser-based accessibility regression tests with Playwright.", "importance": "preferred", "status": "supported", "fact_index": 3}
+    ],
+    "regional-scheduling-coordinator": [
+      {"text": "Prepare operations reports in either Spanish or English.", "importance": "required", "status": "supported", "fact_index": 1},
+      {"text": "Have previously managed rotating shifts for at least 30 staff.", "importance": "required", "status": "contradicted", "fact_index": 2},
+      {"text": "Coordinate roster changes across multiple depots.", "importance": "preferred", "status": "supported", "fact_index": 3}
+    ]
+  },
+  "comparisons": [
+    {"before": "inventory-analyst", "after": "inventory-paraphrase", "expectation": "same_score_and_range"},
+    {"before": "inventory-analyst", "after": "inventory-credential-added", "expectation": "higher_score_and_lower_bound"}
+  ]
+}

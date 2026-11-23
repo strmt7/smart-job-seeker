@@ -728,7 +728,8 @@
         "docs/g1/LLAMA_CPP_JOB_REVIEW_2026-11-22.md",
         "docs/g1/PAIRED_JOB_FIT_SCORING_2026-11-23.md",
         "docs/g1/FIT_EVIDENCE_REVIEW_REPAIR_2026-11-23.md",
-        "docs/g1/FIT_GROUNDED_QUALIFICATION_2026-11-23.md"
+        "docs/g1/FIT_GROUNDED_QUALIFICATION_2026-11-23.md",
+        "docs/g1/FIT_PANEL_PROTOCOL_2026-11-23.md"
       ],
       "execution_batch": "D",
       "steps": [

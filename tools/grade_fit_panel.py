@@ -1,0 +1,195 @@
+"""Grade the frozen fictional fit panel using independently authored criteria."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+
+FIXTURES = Path(__file__).parent / "tests" / "fixtures" / "fit"
+WEIGHTS = {"required": 3, "preferred": 1}
+
+
+def read_json(path, limit):
+    with path.open("rb") as stream:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError(f"{path.name} exceeds the qualification input limit")
+    return json.loads(raw), hashlib.sha256(raw).hexdigest()
+
+
+def load_panel():
+    cases, fixture_digest = read_json(FIXTURES / "assessment-cases.json", 64 * 1024)
+    oracle, _ = read_json(FIXTURES / "assessment-oracle.json", 64 * 1024)
+    by_id = {case["id"]: case for case in cases}
+    if (fixture_digest != oracle["fixture_sha256"] or len(by_id) != len(cases)
+            or by_id.keys() != oracle["cases"].keys()):
+        raise ValueError("Fit panel inputs do not match the independent oracle")
+    for case_id, items in oracle["cases"].items():
+        case = by_id[case_id]
+        excerpts = {item["text"] for item in items}
+        if not excerpts or len(excerpts) != len(items) or any(
+            case["listing"].count(excerpt) != 1 for excerpt in excerpts
+        ):
+            raise ValueError(f"Invalid oracle requirement spans for {case_id}")
+        for item in items:
+            index = item["fact_index"]
+            if item["status"] == "unknown":
+                valid = index is None
+            else:
+                valid = type(index) is int and 1 <= index <= len(case["facts"])
+            if not valid:
+                raise ValueError(f"Invalid oracle fact reference for {case_id}")
+    return by_id, oracle
+
+
+def expected_qualification(case, item):
+    index = item["fact_index"]
+    return None if index is None else case["facts"][index - 1]
+
+
+def expected_score(items):
+    weights = dict.fromkeys(("supported", "unknown", "contradicted"), 0)
+    for item in items:
+        weights[item["status"]] += WEIGHTS[item["importance"]]
+    total = sum(weights.values())
+    supported = weights["supported"]
+    unknown = weights["unknown"]
+    return {
+        "score": ((2 * supported + unknown) * 100 + total) // (2 * total),
+        "score_range": {
+            "lower": (supported * 100 + total // 2) // total,
+            "upper": ((supported + unknown) * 100 + total // 2) // total,
+        },
+        "scoring_basis": {
+            "total_weight": total,
+            **{f"{status}_weight": weight for status, weight in weights.items()},
+        },
+    }
+
+
+def grade_assessment(case, items, assessment, scoring_version):
+    expected = expected_score(items)
+    rows = assessment.get("rubric")
+    if not isinstance(rows, list):
+        return {"passed": False, "reason": "missing rubric", "checked": 0}
+    matched = set()
+    checked = 0
+    for item in items:
+        anchor = item["text"].removesuffix(".")
+        candidates = [
+            (index, row) for index, row in enumerate(rows)
+            if isinstance(row, dict) and row.get("source") == "listing"
+            and isinstance(row.get("excerpt"), str)
+            and row["excerpt"] in case["listing"] and anchor in row["excerpt"]
+        ]
+        if len(candidates) != 1:
+            continue
+        index, row = candidates[0]
+        if (index not in matched and row.get("importance") == item["importance"]
+                and row.get("weight") == WEIGHTS[item["importance"]]
+                and row.get("status") == item["status"]
+                and "qualification" in row
+                and row["qualification"] == expected_qualification(case, item)):
+            matched.add(index)
+            checked += 1
+
+    basis = assessment.get("scoring_basis")
+    numeric = (
+        assessment.get("scoring_version") == scoring_version
+        and assessment.get("score") == expected["score"]
+        and assessment.get("score_range") == expected["score_range"]
+        and isinstance(basis, dict)
+        and all(basis.get(key) == value for key, value in expected["scoring_basis"].items())
+    )
+    return {
+        "passed": checked == len(items) == len(rows) and numeric,
+        "checked": checked,
+        "planned_criteria": len(items),
+        "observed_criteria": len(rows),
+        "numeric_passed": numeric,
+        "score": assessment.get("score"),
+        "range": assessment.get("score_range"),
+    }
+
+
+def check_comparison(comparison, grades):
+    before = grades[comparison["before"]]
+    after = grades[comparison["after"]]
+    if not before["passed"] or not after["passed"]:
+        return "unverified"
+    if comparison["expectation"] == "same_score_and_range":
+        passed = before["score"] == after["score"] and before["range"] == after["range"]
+    elif comparison["expectation"] == "higher_score_and_lower_bound":
+        passed = after["score"] > before["score"] and after["range"]["lower"] > before["range"]["lower"]
+    else:
+        raise ValueError("Unknown fit panel comparison")
+    return "passed" if passed else "failed"
+
+
+def grade_report(by_id, oracle, report):
+    if report.get("fixture_sha256") != oracle["fixture_sha256"]:
+        raise ValueError("Native report was generated from different inputs")
+    rows = report["cases"]
+    observed = {row["id"]: row for row in rows}
+    if len(observed) != len(rows) or not observed.keys() <= by_id.keys():
+        raise ValueError("Native report contains duplicate or unexpected cases")
+    grades = {}
+    for case_id, case in by_id.items():
+        row = observed.get(case_id, {})
+        outcome = row.get("outcome", {})
+        assessment = outcome.get("assessment")
+        trace = row.get("diagnostics", {}).get("records", [])
+        if outcome.get("status") != "complete" or not isinstance(assessment, dict):
+            grades[case_id] = {"passed": False, "reason": outcome.get("status", "unrecorded")}
+            continue
+        grades[case_id] = grade_assessment(
+            case, oracle["cases"][case_id], assessment, oracle["scoring_version"],
+        )
+        verified = bool(trace) and all(
+            call.get("done_reason") == "stop" and call.get("thinking_observed") is True
+            and call.get("response_truncated") is False for call in trace
+        )
+        grades[case_id]["reasoning_verified"] = verified
+        grades[case_id]["passed"] &= verified
+    comparisons = [
+        {**rule, "result": check_comparison(rule, grades)} for rule in oracle["comparisons"]
+    ]
+    runtime = report.get("inference", {})
+    runtime_stopped = runtime.get("stopped") is True
+    profile_digest = runtime.get("profile_sha256")
+    native_profile_recorded = (
+        runtime.get("engine") == "llama.cpp"
+        and type(runtime.get("context_tokens")) is int and runtime["context_tokens"] > 0
+        and isinstance(profile_digest, str) and len(profile_digest) == 64
+        and all(char in "0123456789abcdef" for char in profile_digest)
+    )
+    passed = sum(grade["passed"] for grade in grades.values())
+    return {
+        "planned": len(by_id),
+        "recorded": len(observed),
+        "passed": passed,
+        "runtime_stopped": runtime_stopped,
+        "native_profile_recorded": native_profile_recorded,
+        "qualified": runtime_stopped and native_profile_recorded and passed == len(by_id)
+        and all(rule["result"] == "passed" for rule in comparisons),
+        "cases": grades,
+        "comparisons": comparisons,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("report", type=Path, help="Native semantic-results.private.json")
+    arguments = parser.parse_args()
+    try:
+        cases, oracle = load_panel()
+        report, _ = read_json(arguments.report, 16 * 1024 * 1024)
+        grade = grade_report(cases, oracle, report)
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
+        parser.exit(2, f"Invalid fit qualification input. {error}\n")
+    print(json.dumps(grade, indent=2))
+    return 0 if grade["qualified"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

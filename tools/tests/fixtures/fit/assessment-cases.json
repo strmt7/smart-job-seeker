@@ -1,0 +1,48 @@
+[
+  {
+    "id": "inventory-analyst",
+    "listing": "Inventory Analyst\nRequired\n- Reconcile warehouse stock discrepancies by comparing cycle counts with ERP transactions.\n- Hold a current Lean Six Sigma Green Belt certification.\nPreferred\n- Build operations dashboards in Power BI.",
+    "facts": [
+      "Compared cycle count totals with SAP stock postings to investigate warehouse inventory discrepancies.",
+      "Built Power BI dashboards for shift leads to track inventory accuracy.",
+      "Completed a warehouse process improvement workshop."
+    ]
+  },
+  {
+    "id": "inventory-paraphrase",
+    "listing": "Inventory Analyst\nRequired\n- Resolve stock discrepancies by matching physical cycle counts against ERP stock movements.\n- Maintain a valid Lean Six Sigma Green Belt certification.\nPreferred\n- Create operations dashboards with Microsoft Power BI.",
+    "facts": [
+      "Compared cycle count totals with SAP stock postings to investigate warehouse inventory discrepancies.",
+      "Built Power BI dashboards for shift leads to track inventory accuracy.",
+      "Completed a warehouse process improvement workshop."
+    ]
+  },
+  {
+    "id": "inventory-credential-added",
+    "listing": "Inventory Analyst\nRequired\n- Reconcile warehouse stock discrepancies by comparing cycle counts with ERP transactions.\n- Hold a current Lean Six Sigma Green Belt certification.\nPreferred\n- Build operations dashboards in Power BI.",
+    "facts": [
+      "Compared cycle count totals with SAP stock postings to investigate warehouse inventory discrepancies.",
+      "Built Power BI dashboards for shift leads to track inventory accuracy.",
+      "Completed a warehouse process improvement workshop.",
+      "I hold a current Lean Six Sigma Green Belt certification."
+    ]
+  },
+  {
+    "id": "accessibility-test-analyst",
+    "listing": "Accessibility Test Analyst\nRequired\n- Test web applications with either NVDA or VoiceOver screen readers.\n- Have at least three years of professional web accessibility testing experience.\nPreferred\n- Build browser-based accessibility regression tests with Playwright.",
+    "facts": [
+      "Used NVDA to test the accessibility of web checkout screens and keyboard navigation.",
+      "I have exactly two years of professional web accessibility testing experience.",
+      "Implemented automated Playwright accessibility regression tests for web product pages."
+    ]
+  },
+  {
+    "id": "regional-scheduling-coordinator",
+    "listing": "Regional Scheduling Coordinator\nRequired\n- Prepare operations reports in either Spanish or English.\n- Have previously managed rotating shifts for at least 30 staff.\nPreferred\n- Coordinate roster changes across multiple depots.",
+    "facts": [
+      "Prepared weekly operations reports in English for regional supervisors.",
+      "My largest previous rotating-shift roster covered exactly 18 staff.",
+      "Coordinated roster changes for two depot teams."
+    ]
+  }
+]
