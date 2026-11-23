@@ -734,7 +734,20 @@ def main():
             ollama_note = 'Ollama is bundled; start it from Settings.' if ollama_hashes else 'Ollama is not bundled and needs separate setup.'
             llama_note = 'The private llama.cpp server is bundled.' if llama_hashes else 'The private llama.cpp server is available from Settings.'
             browser_note = 'The application browser is bundled.' if chromium_hashes else 'Browser bundling was explicitly disabled; browser features need a compatible browser.'
-            archive.writestr('INSTALL.txt',f'Extract the entire archive. On Windows, run install.ps1 in PowerShell for a per-user copy, or launch app/SmartJobseeker.exe directly. For an existing installation, use the original package with -InstallDirectory and -Repair. After an interrupted repair, use -RestoreFrom with the adjacent repair folder when the original path is free. Python and PDF libraries are included. {office_note} {llama_note} {ollama_note} {browser_note} Microsoft C++ runtime DLLs are included beside their consumers. See app/README.md.\n')
+            archive.writestr(
+                'INSTALL.txt',
+                'Extract the entire archive. On Windows, run install.ps1 in PowerShell for a per-user copy, '
+                'or launch app/SmartJobseeker.exe directly.\n\n'
+                'To repair, use install.ps1 from the original package with -InstallDirectory and -Repair.\n'
+                'To upgrade, exit Smart Jobseeker. Run install.ps1 from the new package with -InstallDirectory '
+                'and -UpgradeFrom pointing to the folder containing the previous package installer. '
+                'The upgrade retains the previous program files and keeps the current workspace path.\n'
+                'To recover an interrupted replacement, run install.ps1 from the previous package with '
+                '-InstallDirectory and -RestoreFrom pointing to the adjacent recovery folder. '
+                'The installation path must be free.\n\n'
+                f'Python and PDF libraries are included. {office_note} {llama_note} {ollama_note} {browser_note} '
+                'Microsoft C++ runtime DLLs are included beside their consumers. See app/README.md.\n',
+            )
     except BaseException:
         if created and output.is_file(): output.unlink()
         raise

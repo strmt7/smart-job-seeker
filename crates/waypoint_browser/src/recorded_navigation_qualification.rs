@@ -2607,6 +2607,101 @@ fn conditional_repeated_history_reaches_its_scoped_review() {
 }
 
 #[test]
+#[ignore = "explicit isolated fictional replay; adding an item replaces the editor in place"]
+fn item_list_forecast_can_land_in_a_new_editor_in_the_same_document() {
+    use waypoint_applications::{driver::BrowserDriver, form_mapping::BrowserCommand};
+
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    assert_eq!(config.schema, 2);
+    assert!(config.replay_manifest.is_some() && config.attachments.is_none());
+    let url = "https://fenland-instruments.invalid/employment.html";
+    let (mut driver, ready) = CdpDriver::launch_rehearsal(&python, config).unwrap();
+    assert!(ready.appcontainer && ready.capabilities == 0 && ready.entry_url == url);
+    let mut evidence = Value::Null;
+    let result = (|| -> Result<(), DriverError> {
+        let first = driver.open(url)?;
+        assert_eq!(first.schema.fields.len(), 3);
+        let mut reviewer = Reviewer {
+            label: "Add a previous job",
+            intent: RecordedSectionIntent::ItemList,
+            inventory: Vec::new(),
+            visual_checks: 0,
+        };
+        let mut entries = Vec::new();
+        for (field, value) in first.schema.fields.iter().zip([
+            "Valley Instrument Works",
+            "Tooling Coordinator",
+            "2022-10",
+        ]) {
+            let previous = entries.iter().collect::<Vec<_>>();
+            entries.push(driver.rehearse_recorded_field_progressive(
+                &first,
+                &field.selector,
+                value,
+                &previous,
+                |_| Ok(()),
+            )?);
+        }
+        let before = driver.recorded_view_document(&first)?;
+        let previous = entries.iter().collect::<Vec<_>>();
+        assert!(matches!(
+            driver.advance_recorded_section_planned(
+                &first,
+                &[],
+                &previous[..2],
+                true,
+                &mut reviewer
+            )?,
+            RecordedSectionOutcome::Stopped(RecordedSectionStop::RequiredFieldsUnverified)
+        ));
+        assert_eq!(reviewer.visual_checks, 0);
+        let outcome =
+            driver.advance_recorded_section_planned(&first, &[], &previous, true, &mut reviewer)?;
+        if let RecordedSectionOutcome::ReviewRequired { reason, .. } = &outcome {
+            evidence = json!({"unexpected_stop":reason,"visual_checks":reviewer.visual_checks});
+        }
+        let RecordedSectionOutcome::Advanced {
+            form: second,
+            document_transition: None,
+            read_only_document: None,
+            ..
+        } = outcome
+        else {
+            return Err(DriverError("The second editor was not admitted".into()));
+        };
+        assert_eq!(reviewer.visual_checks, 1);
+        assert_eq!(driver.recorded_view_document(&second)?.url(), before.url());
+        assert_eq!(second.schema.fields.len(), 3);
+        assert!(second
+            .schema
+            .fields
+            .iter()
+            .all(|field| field.label.starts_with("Second most recent job that ended")));
+        assert!(!second.schema.fields[2].required);
+        assert!(driver
+            .text_value_snapshot(&second.schema.fields[2].selector)?
+            .value
+            .is_empty());
+        evidence = json!({"editable_next_fields":second.schema.fields.len(),"same_document":true,
+                           "visual_checks":reviewer.visual_checks,"optional_month_empty":true});
+        Ok(())
+    })();
+    let replay = driver.rehearsal_replay_report();
+    let closed = driver.execute(&BrowserCommand::Close).is_ok();
+    crate::rehearsal_capture::write_new(
+        &folder,
+        "in-page-item-editor.native.private.json",
+        &serde_json::to_vec_pretty(&json!({"evidence":evidence,"result":result.as_ref().map_err(|error|error.to_string()),"replay":replay.as_ref().ok(),"closed":closed})).unwrap(),
+    )
+    .unwrap();
+    assert!(closed);
+    result.unwrap();
+    let replay = replay.unwrap();
+    assert_eq!(replay["blocked"], 0);
+    assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+}
+
+#[test]
 #[ignore = "explicit isolated fictional item list with archived destinations"]
 fn repeated_item_pages_keep_intermediate_list_and_final_review_distinct() {
     use waypoint_applications::{driver::BrowserDriver, form_mapping::BrowserCommand};

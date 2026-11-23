@@ -97,9 +97,22 @@ the default converter or application browser.
 `install.ps1` verifies the package inventories before copying and verifies the
 installed dependency files again. The default destination is the current user's
 Programs folder. It creates no machine-wide package installation, service, PATH
-entry or replacement of another application's files. An existing destination
-is preserved; choose a new directory for a side-by-side installation. The optional
-Start Menu shortcut is also never overwritten.
+entry or replacement of another application's files. Choose a new directory for
+a side-by-side installation. Use `-Repair` with the original package to replace
+damaged program files at the existing location.
+
+To upgrade, exit Smart Jobseeker and extract the old and new packages into
+separate folders. Run `install.ps1` from the new package with `-InstallDirectory`
+pointing to the installed program and `-UpgradeFrom` pointing to the folder
+containing the previous package's installer. The installer verifies both the
+existing program and the staged update. It retains the previous program files
+in the adjacent recovery folder. Your workspace and Start Menu shortcut stay
+at their existing paths.
+
+If a replacement is interrupted and the installation path is free, run the
+previous package's `install.ps1` with the original `-InstallDirectory` and
+`-RestoreFrom` pointing to the recovery folder. Use the reported recovery path
+to identify the correct program copy.
 
 The package builder and private repair read the pinned LibreOffice MSI as a
 database and extract its embedded cabinet into a private x64 distribution.

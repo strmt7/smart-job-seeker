@@ -2,7 +2,8 @@ param(
     [string]$InstallDirectory = (Join-Path $env:LOCALAPPDATA 'Programs/Smart Jobseeker'),
     [switch]$NoShortcut,
     [switch]$Repair,
-    [string]$RestoreFrom
+    [string]$RestoreFrom,
+    [string]$UpgradeFrom
 )
 $ErrorActionPreference = 'Stop'
 # Use the current PowerShell's built-ins even when a parent process supplied
@@ -17,13 +18,16 @@ $InstallDirectory = $fullPath.TrimEnd([char[]]'\/')
 if ($InstallDirectory -eq [IO.Path]::GetPathRoot($fullPath).TrimEnd([char[]]'\/')) {
     throw 'Select an installation directory below the drive or share root.'
 }
-if ($Repair -and $RestoreFrom) { throw 'Choose repair or restore.' }
-if ($RestoreFrom -and $RestoreFrom -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)') { throw 'Choose an absolute path to the repair folder.' }
-if ((Test-Path -LiteralPath $InstallDirectory) -and -not $Repair) {
-    throw 'The installation directory already exists. Choose a new directory or use -Repair with the original package.'
+$operationCount = [int][bool]$Repair + [int][bool]$RestoreFrom + [int][bool]$UpgradeFrom
+if ($operationCount -gt 1) { throw 'Choose one of repair, upgrade or restore.' }
+$replacing = $Repair -or [bool]$UpgradeFrom
+if ($RestoreFrom -and $RestoreFrom -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)') { throw 'Choose an absolute path to the recovery folder.' }
+if ($UpgradeFrom -and $UpgradeFrom -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)') { throw 'Choose the absolute path to the previous extracted package.' }
+if ((Test-Path -LiteralPath $InstallDirectory) -and -not $replacing) {
+    throw 'The installation directory already exists. Choose a new directory, repair with the original package, or upgrade from the previous package.'
 }
-if ($Repair -and -not (Test-Path -LiteralPath $InstallDirectory -PathType Container)) {
-    throw 'Select an existing installation for repair. Use -RestoreFrom to recover an interrupted replacement.'
+if ($replacing -and -not (Test-Path -LiteralPath $InstallDirectory -PathType Container)) {
+    throw 'Select an existing installation. Use -RestoreFrom to recover an interrupted replacement.'
 }
 $source = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'app'))
 # Copying the package into its own tree can recursively copy the destination.
@@ -104,28 +108,39 @@ if ($resolvedDestination.Equals($resolvedSource, [StringComparison]::OrdinalIgno
     $resolvedSource.StartsWith($destinationPrefix, [StringComparison]::OrdinalIgnoreCase)) {
     throw 'Choose an installation directory outside the extracted package app folder.'
 }
-if ($Repair -and ((Get-Item -LiteralPath $InstallDirectory -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-    throw 'Select the installation directory itself for repair.'
+if ($replacing -and ((Get-Item -LiteralPath $InstallDirectory -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw 'Select the installation directory itself.'
 }
 $InstallDirectory = $resolvedDestination
 $source = $resolvedSource
 $sourcePrefix = $resolvedPrefix
 $manifestPath = Join-Path $source 'package-manifest.json'
+function Read-InstallerManifest([string]$Path) {
+    try { $metadata = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8) | ConvertFrom-Json } catch {
+        throw 'Package manifest is missing or invalid. Extract the complete package and try again.'
+    }
+    if ($metadata.openssl_dll -notmatch '^libcrypto[A-Za-z0-9_.-]*\.dll$' -or
+        $metadata.openssl_sha256 -notmatch '^[a-fA-F0-9]{64}$' -or
+        $metadata.executable_sha256 -notmatch '^[a-fA-F0-9]{64}$') {
+        throw 'Package manifest does not contain valid runtime information.'
+    }
+    return $metadata
+}
+function Assert-InstallerApplication([string]$Directory, $Manifest) {
+    foreach ($entry in @(
+        @{ Name = 'SmartJobseeker.exe'; Hash = $Manifest.executable_sha256 },
+        @{ Name = $Manifest.openssl_dll; Hash = $Manifest.openssl_sha256 }
+    )) {
+        $file = Join-Path $Directory $entry.Name
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or
+            [WaypointInstallerPathV2]::Sha256File($file) -ne $entry.Hash) {
+            throw "Application file $($entry.Name) is missing or does not match its manifest: $Directory"
+        }
+    }
+}
 $manifestHash = [WaypointInstallerPathV2]::Sha256File($manifestPath)
-try { $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json } catch { throw 'Package manifest is invalid. Extract the complete package and try again.' }
-if ($manifest.openssl_dll -notmatch '^libcrypto[A-Za-z0-9_.-]*\.dll$' -or
-    $manifest.openssl_sha256 -notmatch '^[a-fA-F0-9]{64}$' -or
-    $manifest.executable_sha256 -notmatch '^[a-fA-F0-9]{64}$') {
-    throw 'Package manifest does not contain valid runtime information.'
-}
-foreach ($entry in @(
-    @{ Name = 'SmartJobseeker.exe'; Hash = $manifest.executable_sha256 },
-    @{ Name = $manifest.openssl_dll; Hash = $manifest.openssl_sha256 }
-)) {
-    $file = Join-Path $source $entry.Name
-    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Package is missing $($entry.Name). Extract the complete package and try again." }
-    if ([WaypointInstallerPathV2]::Sha256File($file) -ne $entry.Hash) { throw "Package file $($entry.Name) does not match its manifest. Extract the complete package and try again." }
-}
+$manifest = Read-InstallerManifest $manifestPath
+Assert-InstallerApplication $source $manifest
 $vcrtFiles = @()
 if ($null -ne $manifest.vcrt_files) { $vcrtFiles = @($manifest.vcrt_files.PSObject.Properties) }
 if ($vcrtFiles.Count -gt 0) {
@@ -313,14 +328,45 @@ function Assert-InstallerLayout($Actual, $Expected) {
     }
 }
 
-function Assert-OriginalPackage([string]$Directory, $PackageTree, [string]$PackageHash) {
+function Assert-OriginalPackage([string]$Directory, $PackageTree, [string]$PackageHash, [string]$OriginalDirectory) {
     $actual = Get-InstallerTree $Directory
     Assert-InstallerLayout $actual $PackageTree
     $path = Join-Path $Directory 'package-manifest.json'
     if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or
         [WaypointInstallerPathV2]::Sha256File($path) -ne $PackageHash) {
-        throw 'Repair and restore require the original package for this installation.'
+        throw 'Choose the original package for this installation.'
     }
+    if ($OriginalDirectory) {
+        if ($actual.Count -ne $PackageTree.Count) {
+            throw 'The previous installation is incomplete. Repair it with its original package before upgrading.'
+        }
+        foreach ($entry in $actual.GetEnumerator()) {
+            if ($entry.Value) { continue }
+            $installed = Join-Path $Directory $entry.Key
+            $original = Join-Path $OriginalDirectory $entry.Key
+            if ([WaypointInstallerPathV2]::Sha256File($installed) -ne [WaypointInstallerPathV2]::Sha256File($original)) {
+                throw "The previous installation file differs from its original package: $($entry.Key). Repair it before upgrading."
+            }
+        }
+    }
+}
+
+function Enter-InstallerLock([string]$Directory) {
+    $hasher = [Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = [Text.Encoding]::UTF8.GetBytes($Directory.ToUpperInvariant())
+        $key = [BitConverter]::ToString($hasher.ComputeHash($bytes)).Replace('-', '')
+    } finally { $hasher.Dispose() }
+    $lease = [Threading.Mutex]::new($false, ('Global\SmartJobseeker-Install-' + $key))
+    try {
+        if (-not $lease.WaitOne(0)) { throw 'An installer is already changing this program directory.' }
+    } catch [Threading.AbandonedMutexException] {
+        # Ownership transfers on abandonment. The caller rechecks disk state.
+    } catch {
+        $lease.Dispose()
+        throw
+    }
+    return $lease
 }
 
 function Move-InstallerDirectory([string]$Directory, [string]$Destination) {
@@ -329,8 +375,8 @@ function Move-InstallerDirectory([string]$Directory, [string]$Destination) {
     [IO.Directory]::Move($Directory, $Destination)
 }
 
-$destinationParent = [IO.Path]::GetDirectoryName($InstallDirectory)
 $packageTree = Get-InstallerTree $source
+$destinationParent = [IO.Path]::GetDirectoryName($InstallDirectory)
 if ($RestoreFrom) {
     $restoreRoot = [IO.Path]::GetFullPath($RestoreFrom).TrimEnd([char[]]'\/')
     if (-not [string]::Equals([IO.Path]::GetDirectoryName($restoreRoot), $destinationParent, [StringComparison]::OrdinalIgnoreCase) -or
@@ -348,12 +394,36 @@ if ($RestoreFrom) {
         throw 'The repair record does not match this installation and package.'
     }
     $previous = Join-Path $restoreRoot 'previous'
-    Assert-OriginalPackage $previous $packageTree $manifestHash
-    Move-InstallerDirectory $previous $InstallDirectory
+    $lease = Enter-InstallerLock $InstallDirectory
+    try {
+        Assert-OriginalPackage $previous $packageTree $manifestHash
+        Move-InstallerDirectory $previous $InstallDirectory
+    } finally {
+        $lease.ReleaseMutex()
+        $lease.Dispose()
+    }
     Write-Host "Restored the previous installation to $InstallDirectory."
     return
 }
-if ($Repair) { Assert-OriginalPackage $InstallDirectory $packageTree $manifestHash }
+$rollbackTree = $packageTree
+$rollbackHash = $manifestHash
+$upgradeSource = $null
+if ($UpgradeFrom) {
+    $upgradeSource = [WaypointInstallerPathV2]::ResolveDirectory([IO.Path]::GetFullPath((Join-Path $UpgradeFrom 'app')))
+    $upgradePrefix = $upgradeSource.TrimEnd([char[]]'\/') + [IO.Path]::DirectorySeparatorChar
+    if ($upgradeSource.Equals($InstallDirectory, [StringComparison]::OrdinalIgnoreCase) -or
+        $upgradeSource.StartsWith($destinationPrefix, [StringComparison]::OrdinalIgnoreCase) -or
+        $InstallDirectory.StartsWith($upgradePrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Extract the previous package separately from the installation directory.'
+    }
+    $rollbackTree = Get-InstallerTree $upgradeSource
+    $upgradeManifestPath = Join-Path $upgradeSource 'package-manifest.json'
+    $upgradeManifest = Read-InstallerManifest $upgradeManifestPath
+    $rollbackHash = [WaypointInstallerPathV2]::Sha256File($upgradeManifestPath)
+    if ($rollbackHash -eq $manifestHash) { throw 'Both packages are the same. Use -Repair with the original package.' }
+    Assert-InstallerApplication $upgradeSource $upgradeManifest
+}
+if ($replacing) { Assert-OriginalPackage $InstallDirectory $rollbackTree $rollbackHash }
 
 # Refuse to start a large copy when the destination cannot hold the package
 # plus a small reserve. Free space may still change after this check.
@@ -381,7 +451,7 @@ function Get-WaypointShortcutPath([string]$ProgramsDirectory) {
     return Join-Path $ProgramsDirectory 'Smart Jobseeker.lnk'
 }
 $shortcut = $null
-if (-not $NoShortcut -and -not $Repair) {
+if (-not $NoShortcut -and -not $replacing) {
     $shortcut = Get-WaypointShortcutPath ([Environment]::GetFolderPath([Environment+SpecialFolder]::Programs))
     if (Test-Path -LiteralPath $shortcut) { throw 'The Smart Jobseeker Start Menu shortcut already exists; it will not be overwritten.' }
 }
@@ -395,7 +465,9 @@ $stage = Join-Path $transaction 'app'
 $previous = Join-Path $transaction 'previous'
 [IO.Directory]::CreateDirectory($stage) | Out-Null
 $previousMoved = $false
+$lease = $null
 try {
+    $lease = Enter-InstallerLock $InstallDirectory
     # Enumerate with Force: wildcard expansion otherwise omits hidden package
     # entries, including dependencies that were verified above.
     foreach ($item in @(Get-ChildItem -LiteralPath $source -Force -ErrorAction Stop)) {
@@ -409,28 +481,20 @@ try {
     }
     # Verify the application that will be published before moving any existing
     # installation or updating its launcher.
-    foreach ($entry in @(
-        @{ Name = 'SmartJobseeker.exe'; Hash = $manifest.executable_sha256 },
-        @{ Name = $manifest.openssl_dll; Hash = $manifest.openssl_sha256 }
-    )) {
-        $file = Join-Path $stage $entry.Name
-        if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or [WaypointInstallerPathV2]::Sha256File($file) -ne $entry.Hash) {
-            throw "Installed package file is missing or damaged: $($entry.Name)."
-        }
-    }
+    Assert-InstallerApplication $stage $manifest
     foreach ($entry in (@($pythonFiles) + @($officeFiles) + @($ollamaFiles) + @($llamaFiles) + @($chromiumFiles) + @($vcrtFiles))) {
         $file = Join-Path $stage $entry.Name
         if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or [WaypointInstallerPathV2]::Sha256File($file) -ne $entry.Value) {
             throw "Installed dependency file is missing or damaged: $($entry.Name)."
         }
     }
-    if ($Repair) {
-        Assert-OriginalPackage $InstallDirectory $packageTree $manifestHash
+    if ($replacing) {
+        Assert-OriginalPackage $InstallDirectory $rollbackTree $rollbackHash $upgradeSource
         $executable = Join-Path $InstallDirectory 'SmartJobseeker.exe'
         if (Get-Process -Name SmartJobseeker -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $executable }) {
-            throw 'Exit Smart Jobseeker from the tray before repairing this installation.'
+            throw 'Exit Smart Jobseeker before replacing this installation.'
         }
-        $record = @{version=1; install_directory=$InstallDirectory; manifest_sha256=$manifestHash}
+        $record = @{version=1; install_directory=$InstallDirectory; manifest_sha256=$rollbackHash}
         $bytes = [Text.Encoding]::UTF8.GetBytes(($record | ConvertTo-Json -Compress))
         $stream = [IO.File]::Open((Join-Path $transaction 'repair.json'), [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
         try {
@@ -446,7 +510,7 @@ try {
     if ($previousMoved) {
         if (-not (Test-Path -LiteralPath $InstallDirectory)) {
             try {
-                Assert-OriginalPackage $previous $packageTree $manifestHash
+                Assert-OriginalPackage $previous $rollbackTree $rollbackHash
                 Move-InstallerDirectory $previous $InstallDirectory
                 $failure += ' The previous installation was restored.'
             } catch {
@@ -454,13 +518,18 @@ try {
             }
         }
         if (Test-Path -LiteralPath $previous) {
-            $failure += " The previous files are in $previous. Use -RestoreFrom with $transaction after the original path is free."
+            $failure += " The previous files are in $previous. Use the previous package with -RestoreFrom $transaction after the original path is free."
         }
     }
     throw "Installation did not finish. Working files are in $transaction. $failure"
+} finally {
+    if ($lease) {
+        $lease.ReleaseMutex()
+        $lease.Dispose()
+    }
 }
 
-if ($Repair) {
+if ($replacing) {
     Write-Host "Previous program files are retained in $previous."
 } else {
     try {

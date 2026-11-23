@@ -259,6 +259,7 @@ try {
         $folders = @(Get-ChildItem -LiteralPath $testRoot -Directory -Filter '.smart-jobseeker-install-*' | Where-Object {
             $receipt = Join-Path $_.FullName 'repair.json'
             (Test-Path -LiteralPath $receipt) -and
+                (Test-Path -LiteralPath (Join-Path $_.FullName 'previous') -PathType Container) -and
                 ([IO.File]::ReadAllText($receipt, [Text.Encoding]::UTF8) | ConvertFrom-Json).install_directory -eq $Destination
         })
         if ($folders.Count -ne 1) { throw 'Expected one bound repair folder for the test installation.' }
@@ -382,7 +383,99 @@ try {
         (Test-Path -LiteralPath (Join-Path $interruptedFolder 'previous'))) {
         throw 'Interrupted repair did not restore the original bytes.'
     }
-    Write-Host 'Fictional install, repair, automatic rollback and interrupted restore checks passed.'
+
+    $oldPackage = Join-Path $testRoot 'previous package'
+    New-Item -ItemType Directory -Path $oldPackage | Out-Null
+    Copy-Item -LiteralPath $app -Destination $oldPackage -Recurse -Force
+    $oldApp = Join-Path $oldPackage 'app'
+    $oldInstaller = Join-Path $oldPackage 'install.ps1'
+    Copy-Item -LiteralPath $installer -Destination $oldInstaller
+    $oldProgram = Join-Path $oldApp 'SmartJobseeker.exe'
+    [IO.File]::WriteAllText($oldProgram, 'fictional previous program')
+    [IO.File]::WriteAllText((Join-Path $oldApp 'previous-only.txt'), 'fictional previous component')
+    $oldManifest = $manifest.Clone()
+    $oldManifest.executable_sha256 = [WaypointInstallerPathV2]::Sha256File($oldProgram)
+    $oldManifestPath = Join-Path $oldApp 'package-manifest.json'
+    [IO.File]::WriteAllText($oldManifestPath, ($oldManifest | ConvertTo-Json -Depth 8))
+    $oldHash = [WaypointInstallerPathV2]::Sha256File($oldManifestPath)
+    $newHash = [WaypointInstallerPathV2]::Sha256File((Join-Path $app 'package-manifest.json'))
+    $upgradeTarget = Join-Path $testRoot ('upgrade ' + [char]0x00E9)
+    & $oldInstaller -InstallDirectory $upgradeTarget -NoShortcut
+    $installedManifestPath = Join-Path $upgradeTarget 'package-manifest.json'
+    $oldComponent = Join-Path $upgradeTarget 'previous-only.txt'
+
+    $rejected = $false
+    try { & $installer -InstallDirectory $upgradeTarget -NoShortcut -UpgradeFrom $testRoot } catch {
+        if ($_.Exception.Message -notmatch 'Both packages are the same') { throw }
+        $rejected = $true
+    }
+    if (-not $rejected -or [WaypointInstallerPathV2]::Sha256File($installedManifestPath) -ne $oldHash) {
+        throw 'An identical upgrade source changed the previous installation.'
+    }
+
+    [IO.File]::WriteAllText($oldComponent, 'fictional local edit')
+    $rejected = $false
+    try { & $installer -InstallDirectory $upgradeTarget -NoShortcut -UpgradeFrom $oldPackage } catch {
+        if ($_.Exception.Message -notmatch 'previous installation file differs') { throw }
+        $rejected = $true
+    }
+    if (-not $rejected -or [IO.File]::ReadAllText($oldComponent) -ne 'fictional local edit') {
+        throw 'Upgrade replaced a modified installation without a verified baseline.'
+    }
+    Copy-Item -LiteralPath (Join-Path $oldApp 'previous-only.txt') -Destination $oldComponent -Force
+
+    $lockFunction = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Enter-InstallerLock' }, $true)
+    if (-not $lockFunction) { throw 'Installer destination lock is missing.' }
+    Invoke-Expression $lockFunction.Extent.Text
+    $lease = Enter-InstallerLock ([WaypointInstallerPathV2]::ResolveDirectory($upgradeTarget))
+    try {
+        & $engine -NoLogo -NoProfile -NonInteractive -File $installer -InstallDirectory $upgradeTarget -NoShortcut -UpgradeFrom $oldPackage
+        if ($LASTEXITCODE -ne 1 -or [WaypointInstallerPathV2]::Sha256File($installedManifestPath) -ne $oldHash) {
+            throw 'A second installer changed a destination while its lock was held.'
+        }
+    } finally {
+        $lease.ReleaseMutex()
+        $lease.Dispose()
+    }
+
+    $rejected = $false
+    try { & $failInstaller -InstallDirectory $upgradeTarget -NoShortcut -UpgradeFrom $oldPackage } catch {
+        if ($_.Exception.Message -notmatch 'previous installation was restored') { throw }
+        $rejected = $true
+    }
+    if (-not $rejected -or [WaypointInstallerPathV2]::Sha256File($installedManifestPath) -ne $oldHash) {
+        throw 'Cross-version rollback did not restore the previous package.'
+    }
+
+    $interruptedUpgrade = Join-Path $testRoot 'interrupted upgrade'
+    & $oldInstaller -InstallDirectory $interruptedUpgrade -NoShortcut
+    & $engine -NoLogo -NoProfile -NonInteractive -File $interruptedInstaller -InstallDirectory $interruptedUpgrade -NoShortcut -UpgradeFrom $oldPackage
+    if ($LASTEXITCODE -ne 73 -or (Test-Path -LiteralPath $interruptedUpgrade)) {
+        throw 'The upgrade did not stop between the two renames.'
+    }
+    $upgradeRecovery = Get-FixtureRepairFolder $interruptedUpgrade
+    $rejected = $false
+    try { & $installer -InstallDirectory $interruptedUpgrade -NoShortcut -RestoreFrom $upgradeRecovery } catch {
+        if ($_.Exception.Message -notmatch 'does not match this installation and package') { throw }
+        $rejected = $true
+    }
+    if (-not $rejected -or (Test-Path -LiteralPath $interruptedUpgrade)) {
+        throw 'The incoming package was allowed to restore a different package.'
+    }
+    & $oldInstaller -InstallDirectory $interruptedUpgrade -NoShortcut -RestoreFrom $upgradeRecovery
+    if ([WaypointInstallerPathV2]::Sha256File((Join-Path $interruptedUpgrade 'package-manifest.json')) -ne $oldHash) {
+        throw 'Interrupted upgrade did not restore the previous package.'
+    }
+
+    & $installer -InstallDirectory $upgradeTarget -NoShortcut -UpgradeFrom $oldPackage
+    $retained = Join-Path (Get-FixtureRepairFolder $upgradeTarget) 'previous'
+    if ([WaypointInstallerPathV2]::Sha256File($installedManifestPath) -ne $newHash -or
+        [WaypointInstallerPathV2]::Sha256File((Join-Path $retained 'package-manifest.json')) -ne $oldHash -or
+        (Test-Path -LiteralPath $oldComponent) -or
+        [IO.File]::ReadAllText((Join-Path $retained 'previous-only.txt')) -ne 'fictional previous component') {
+        throw 'Successful upgrade did not publish and preserve the two package inventories.'
+    }
+    Write-Host 'Fictional install, repair, upgrade, automatic rollback and interrupted restore checks passed.'
 } finally {
     if (Test-Path -LiteralPath $testRoot) {
         $resolvedFixture = (Resolve-Path -LiteralPath $testRoot).Path

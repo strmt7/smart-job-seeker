@@ -1189,21 +1189,29 @@ impl CdpDriver {
             } else {
                 false
             };
+            // A list prediction can land in an editable item in the current document.
+            // Require a stable native view before accepting this in-place transition.
+            let same_document_editor = intent == RecordedSectionIntent::ItemList
+                && new_section
+                && document_transition.is_none()
+                && !after.independent_field_entry_blocked();
             if new_section || manual_handoff || item_list {
                 if intent == RecordedSectionIntent::Review
-                    || (intent == RecordedSectionIntent::ItemList && !item_list)
+                    || (intent == RecordedSectionIntent::ItemList
+                        && !item_list
+                        && !same_document_editor)
                 {
                     observation = Some((after, UnexpectedTransition));
                     break;
                 }
-                if let Some(reason) = replay_stop(self)? {
-                    return Ok(Stopped(reason));
-                }
-                if item_list
+                if (item_list || same_document_editor)
                     && (self.inspect_current()? != after
                         || self.recorded_document()? != active_document)
                 {
                     return Ok(Stopped(DocumentChanged));
+                }
+                if let Some(reason) = replay_stop(self)? {
+                    return Ok(Stopped(reason));
                 }
                 if document_transition.is_some()
                     && self.recorded_archive_transition(
