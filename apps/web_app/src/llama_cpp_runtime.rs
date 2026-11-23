@@ -465,6 +465,7 @@ struct RuntimeScratch<'a> {
     profile: &'a Path,
     script: &'a Path,
     session_record: Option<&'a Path>,
+    observe_gpu: bool,
 }
 
 fn with_server<T>(
@@ -587,6 +588,7 @@ fn with_server<T>(
         RAM_RESERVE_BYTES,
     )?);
     let pid = owner.identity().pid();
+    let owned_since_ms = gpuviewer_core::model::now_ms();
     let created = owner
         .identity()
         .start_time()
@@ -614,6 +616,7 @@ fn with_server<T>(
         Ok(())
     });
     let mut session_recorded = false;
+    let mut gpu_process_sample = None;
     let result = (|| {
         if let Some(record) = scratch.session_record {
             if owner.identity().ppid() != Some(std::process::id()) {
@@ -647,12 +650,20 @@ fn with_server<T>(
                 Err(_) => std::thread::sleep(Duration::from_millis(250)),
             }
         }
-        operation(&mut client)
+        let value = operation(&mut client)?;
+        if scratch.observe_gpu && check().is_ok() && owner.running().unwrap_or(false) {
+            gpu_process_sample = crate::gpu_resources::sample_process_memory(pid, owned_since_ms)
+                .filter(|_| owner.running().unwrap_or(false));
+        }
+        Ok(value)
     })();
     let cleanup = (|| {
-        let memory = Arc::get_mut(&mut owner)
+        let mut memory = Arc::get_mut(&mut owner)
             .ok_or("Native runtime ownership did not drain")?
             .stop_with_memory()?;
+        if let Some(memory) = &mut memory {
+            memory.gpu_process_sample = gpu_process_sample;
+        }
         let process = model_worker(
             python,
             script,
@@ -764,6 +775,7 @@ fn run_with_budget<T>(
 
 enum ModelRequest {
     Saved(Option<NativeSelection>),
+    Check(Option<NativeSelection>),
     Candidate(NativeCandidate),
 }
 
@@ -805,8 +817,9 @@ fn run_requested<T>(
         let script = profile.path().join("listener-inspection.py");
         fs::write(&script, include_bytes!("local_model_worker.py"))
             .map_err(|_| "Cannot stage native listener inspection")?;
+        let observe_gpu = !matches!(request, ModelRequest::Saved(_));
         let model = match request {
-            ModelRequest::Saved(selection) => {
+            ModelRequest::Saved(selection) | ModelRequest::Check(selection) => {
                 let model = Model::installed(selection)?;
                 model.verify(&python, &script, check.as_ref())?;
                 model
@@ -823,6 +836,7 @@ fn run_requested<T>(
                 profile: profile.path(),
                 script: &script,
                 session_record: session_record.as_deref(),
+                observe_gpu,
             },
             &check,
             completion,
@@ -873,7 +887,14 @@ fn run_requested<T>(
 }
 
 pub(crate) fn check(choice: Option<NativeSelection>, check: RequestGuard) -> Result<Value, String> {
-    let (_, mut receipt) = run_guarded(choice, check, probe)?;
+    let (_, mut receipt) = run_requested(
+        ModelRequest::Check(choice),
+        check,
+        STANDARD_COMPLETION,
+        None,
+        |client, _| probe(client),
+    )
+    .map_err(RunFailure::message)?;
     receipt["vision_verified"] = json!(true);
     Ok(receipt)
 }

@@ -1250,6 +1250,12 @@ function nativeRuntimeStatusText(status) {
       && Number.isSafeInteger(memory.job_commit_limit_bytes) && memory.job_commit_limit_bytes > 0) {
     summary += ` · Peak runtime commit ${(memory.peak_job_commit_bytes / 1073741824).toFixed(2)} GiB (${(memory.job_commit_limit_bytes / 1073741824).toFixed(2)} GiB limit)`;
   }
+  const gpuMemory = [];
+  for (const [metric, label] of [['dedicated_bytes', 'dedicated'], ['shared_bytes', 'shared']]) {
+    const bytes = memory?.gpu_process_sample?.[metric];
+    if (Number.isSafeInteger(bytes) && bytes >= 0) gpuMemory.push(`${(bytes / 1073741824).toFixed(2)} GiB ${label}`);
+  }
+  if (gpuMemory.length) summary += ` · Sampled runtime GPU memory ${gpuMemory.join(', ')}`;
   return summary;
 }
 let nativeStatusRequest = 0;

@@ -234,6 +234,7 @@ impl OwnedRuntime {
                     minimum_sampled_host_free_bytes: system.available_memory(),
                     host_reserve_bytes: reserve,
                     host_sample_count: 1,
+                    gpu_process_sample: None,
                 };
                 let mut sampled = Instant::now();
                 let reason = loop {

@@ -55,17 +55,21 @@ const context = {
   assert.equal(calls.at(-2)[1].engine, 'llama.cpp');
   assert.match(info.textContent, /passed both checks and the runtime has closed/);
   assert.match(nativeInfo.textContent,/Last check .*65,536 effective tokens.*Vulkan0.*xhigh.*Text and vision verified.*Runtime closed/);
-  assert.doesNotMatch(nativeInfo.textContent, /sampled free RAM|runtime commit/);
+  assert.doesNotMatch(nativeInfo.textContent, /sampled free RAM|runtime commit|runtime GPU memory/);
   const gib = 1024 ** 3;
   reply.memory = {host_sample_count:40, minimum_sampled_host_free_bytes:11.25*gib,
-    peak_job_commit_bytes:16.5*gib, job_commit_limit_bytes:20*gib};
+    peak_job_commit_bytes:16.5*gib, job_commit_limit_bytes:20*gib,
+    gpu_process_sample:{sampled_at_unix_ms:1700000000000, dedicated_bytes:12.75*gib, shared_bytes:0}};
   await context.refreshNativeRuntimeStatus();
   assert.match(nativeInfo.textContent, /Lowest sampled free RAM 11\.25 GiB/);
   assert.match(nativeInfo.textContent, /Peak runtime commit 16\.50 GiB \(20\.00 GiB limit\)/);
+  assert.match(nativeInfo.textContent, /Sampled runtime GPU memory 12\.75 GiB dedicated, 0\.00 GiB shared/);
   reply.memory.peak_job_commit_bytes = null;
+  reply.memory.gpu_process_sample.shared_bytes = null;
   await context.refreshNativeRuntimeStatus();
   assert.match(nativeInfo.textContent, /Lowest sampled free RAM 11\.25 GiB/);
   assert.doesNotMatch(nativeInfo.textContent, /Peak runtime commit/);
+  assert.doesNotMatch(nativeInfo.textContent, /GiB shared/);
   reply = {...reply, stopped: false};
   await buttons[1].click();
   assert.match(info.textContent, /incomplete/);

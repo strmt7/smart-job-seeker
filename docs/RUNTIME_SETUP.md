@@ -41,10 +41,13 @@ The status line shows the last successful check for the current selection,
 with its date, effective context and reasoning setting. The app records success
 after the process and listener close. The result survives reopening the
 workspace. A new check also records the lowest sampled free host RAM and
-the Windows process Job's peak committed bytes when available. These values
-describe the finished check. A new selection requires its own check. The
-status query is read-only. [Settings qualification](g1/NATIVE_SETTINGS_CHECK_2026-11-23.md)
+the Windows process Job's peak committed bytes when available. On supported
+Windows hosts, it shows the model process's sampled dedicated and shared GPU
+memory after the text and vision checks. The process sample and host RAM
+measurements describe that finished check. A new selection requires its own
+check. The status query is read-only. [Settings qualification](g1/NATIVE_SETTINGS_CHECK_2026-11-23.md)
 [Fresh setup and memory evidence](g1/FRESH_NATIVE_SETUP_AND_MEMORY_2026-11-23.md)
+[Process GPU memory evidence](g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md)
 
 Native Qwen uses the verified private copy when present, with read-only access
 to reviewed source files available during migration. This profile needs 26 GiB

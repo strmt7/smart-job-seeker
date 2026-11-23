@@ -615,16 +615,22 @@ mod tests {
         receipt["memory"] = json!({"job_commit_limit_bytes":20*gib,"peak_job_commit_bytes":16*gib,
             "minimum_sampled_host_free_bytes":11*gib,"host_reserve_bytes":6*gib,"host_sample_count":40});
         record_check(&ws, &initial, &receipt, 3).unwrap();
+        let status = runtime_status(&ws, false).unwrap();
+        assert_eq!(status["last_check"]["result"]["memory"], receipt["memory"]);
+        receipt["memory"]["gpu_process_sample"] = json!({
+            "sampled_at_unix_ms":3_500, "dedicated_bytes":13*gib, "shared_bytes":null
+        });
+        record_check(&ws, &initial, &receipt, 4).unwrap();
         drop(ws);
 
         let ws = Workspace::open(dir.path()).unwrap();
         let status = runtime_status(&ws, false).unwrap();
-        assert_eq!(status["last_check"]["checked_at"], 3);
+        assert_eq!(status["last_check"]["checked_at"], 4);
         assert_eq!(status["last_check"]["result"]["reasoning_effort"], "xhigh");
         assert_eq!(status["last_check"]["result"]["memory"], receipt["memory"]);
         save_native(&ws, 0, None).unwrap();
         assert!(runtime_status(&ws, false).unwrap()["last_check"].is_null());
-        assert!(record_check(&ws, &initial, &receipt, 4).is_err());
+        assert!(record_check(&ws, &initial, &receipt, 5).is_err());
     }
 
     #[test]

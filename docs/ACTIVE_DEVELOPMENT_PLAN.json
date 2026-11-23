@@ -157,9 +157,10 @@
         "docs/g1/PAIRED_SCANNED_TEMPLATE_2026-11-23.md",
         "docs/g1/PAIRED_JOB_FIT_SCORING_2026-11-23.md",
         "docs/g1/FIT_EVIDENCE_REVIEW_REPAIR_2026-11-23.md",
-        "docs/g1/WINDOWS_INSTALL_REPAIR_RECOVERY_2026-11-23.md"
+        "docs/g1/WINDOWS_INSTALL_REPAIR_RECOVERY_2026-11-23.md",
+        "docs/g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md"
       ],
-      "next_action": "Repeat standard-user install, first launch and interrupted repair with the complete package on a clean Windows image. Qualify cross-version upgrade and uninstall. Carry forward driver-reported GPU allocation diagnostics with explicit scope. Resume the revised grouped fit comparison when the host has enough free RAM for the recorded Job envelope and reserve. Continue paired qualification on held-out document preparation, scoring and additional saved form layouts before retiring comparison code or assets. Continue the synchronous-handler audit and qualify ordinary-browser handoff on a dedicated runner.",
+      "next_action": "Repeat standard-user install, first launch and interrupted repair with the complete package on a clean Windows image. Qualify cross-version upgrade and uninstall. Verify the new process GPU memory sample with the selected Qwen model. Resume the revised grouped fit comparison when the host has enough free RAM for the recorded Job envelope and reserve. Continue paired qualification on held-out document preparation, scoring and additional saved form layouts before retiring comparison code or assets. Continue the synchronous-handler audit and qualify ordinary-browser handoff on a dedicated runner.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -827,7 +828,8 @@
         "Measured model/context RAM/VRAM and bounded teardown with host reserve"
       ],
       "evidence": [
-        "docs/g1/WINDOWS_INSTALL_REPAIR_RECOVERY_2026-11-23.md"
+        "docs/g1/WINDOWS_INSTALL_REPAIR_RECOVERY_2026-11-23.md",
+        "docs/g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md"
       ],
       "execution_batch": "F",
       "steps": [
