@@ -555,9 +555,23 @@ def exact_count(value, expected):
     return type(value) is int and value == expected
 
 
-def archived_transition_binds(receipt, source_document, target_document):
-    return (isinstance(receipt, dict)
-            and all(isinstance(digest, str) and SHA.fullmatch(digest)
+def archived_transition_binds(receipt, source_view, target_view):
+    if not isinstance(receipt, dict):
+        return False
+    source_document = source_view.get('document_url_sha256')
+    target_document = target_view.get('document_url_sha256')
+    if 'embedded_source' in receipt:
+        scope = receipt['embedded_source']
+        if (not isinstance(scope, dict) or scope != source_view.get('embedded_document')
+                or scope.get('url_sha256') != source_document
+                or any(not isinstance(scope.get(key), str) or not SHA.fullmatch(scope[key])
+                       for key in ('url_sha256', 'document_sha256', 'container_url_sha256',
+                                   'container_document_sha256'))
+                or type(scope.get('backend_document')) is not int
+                or not 0 < scope['backend_document'] < 2**64):
+            return False
+        source_document = scope['container_url_sha256']
+    return (all(isinstance(digest, str) and SHA.fullmatch(digest)
                     for digest in (source_document, target_document, receipt.get('archive_body_sha256')))
             and receipt.get('from_url_sha256') == source_document
             and receipt.get('url_sha256') == target_document
@@ -626,8 +640,8 @@ def observe_journey_views(workflow, fields, rehearsal, views, root):
             raise ValueError('Terminal page does not follow the current native section')
         active_document = active.get('document_url_sha256')
         terminal_document = end.get('document_url_sha256')
-        if active_document != terminal_document and not archived_transition_binds(
-                stop.get('document_transition'), active_document, terminal_document):
+        if (active_document != terminal_document or 'document_transition' in stop) and not archived_transition_binds(
+                stop.get('document_transition'), active, end):
             raise ValueError('Archived document transition does not bind the observed terminal view')
     if final:
         if (end_index == stop['view'] or not exact_count(end.get('field_count'), 0)
@@ -692,9 +706,9 @@ def observe_journey_views(workflow, fields, rehearsal, views, root):
             raise ValueError('Native transitions do not prove the declared section order')
         previous_document = source.get('document_url_sha256')
         next_document = landed.get('document_url_sha256')
-        if previous_document != next_document:
+        if previous_document != next_document or 'document_transition' in step:
             if status != 'advanced' or not archived_transition_binds(
-                    step.get('document_transition'), previous_document, next_document):
+                    step.get('document_transition'), source, landed):
                 raise ValueError('Archived document transition does not bind the observed sections')
         ordinal, previous_view = next_ordinal, step['view']
     if ordinal != section or stop['view'] <= previous_view:

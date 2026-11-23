@@ -545,6 +545,12 @@ impl RecordedViewDocument {
             .as_ref()
             .map_or(&self.container.url, |scope| &scope.navigation.url)
     }
+
+    /// Return the independently observed embedded document and its enclosing
+    /// replay request identity for comparison with a later navigation receipt.
+    pub fn embedded_document_evidence(&self) -> Option<impl serde::Serialize> {
+        section_document::RecordedEmbeddedDocument::new(&self.container, self.inline.as_ref()?)
+    }
 }
 
 /// A rehearsal-only record of questions already deferred to the applicant.
@@ -840,7 +846,20 @@ impl CdpDriver {
                 None => None,
             },
         };
-        let controls = self.recorded_section_controls(inline.as_ref())?;
+        let mut controls = self.recorded_section_controls(inline.as_ref())?;
+        // The recorded container can own navigation for an embedded form.
+        // Use its controls only when the bound field scope has no actions.
+        let embedded_fields = if matches!(&strategy, SectionReview::Planned(_, None))
+            && !controls.incomplete
+            && controls.controls.is_empty()
+        {
+            inline.take()
+        } else {
+            None
+        };
+        if embedded_fields.is_some() {
+            controls = self.recorded_section_controls(None)?;
+        }
         if controls.incomplete {
             return Ok(Stopped(IncompleteControls));
         }
@@ -1026,6 +1045,12 @@ impl CdpDriver {
         {
             return Ok(Stopped(FieldChanged));
         }
+        if let Some(scope) = &embedded_fields {
+            let embedded_controls = self.recorded_section_controls(Some(scope))?;
+            if embedded_controls.incomplete || !embedded_controls.controls.is_empty() {
+                return Ok(Stopped(ControlChanged));
+            }
+        }
         if self.recorded_section_controls(inline.as_ref())? != controls
             || (backend.is_some() && self.recorded_section_option_backend(target)? != backend)
         {
@@ -1102,6 +1127,7 @@ impl CdpDriver {
                     &navigation_document,
                     &current_navigation,
                     &replay_before,
+                    embedded_fields.as_ref(),
                 )?
                 else {
                     waiting_for_document = true;
@@ -1179,6 +1205,7 @@ impl CdpDriver {
                         &navigation_document,
                         &active_navigation,
                         &replay_before,
+                        embedded_fields.as_ref(),
                     )? != document_transition
                 {
                     return Ok(Stopped(DocumentChanged));
@@ -1255,6 +1282,7 @@ impl CdpDriver {
                 &navigation_document,
                 &active_navigation,
                 &replay_before,
+                embedded_fields.as_ref(),
             )? != document_transition
         {
             return Ok(Stopped(DocumentChanged));

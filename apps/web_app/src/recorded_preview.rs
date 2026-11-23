@@ -754,10 +754,7 @@ fn record_scope(
                             captured["final_summary"] = report;
                         }
                         match driver.verify_recorded_view_document(&document) {
-                            Ok(()) => {
-                                captured["document_url_sha256"] =
-                                    json!(waypoint_domain::sha256_hex(document.url().as_bytes()));
-                            }
+                            Ok(()) => record_document_evidence(&mut captured, &document),
                             Err(error) => {
                                 let reason = bounded_text(&error.to_string());
                                 transition["capture_reason"] = json!(reason);
@@ -2438,7 +2435,7 @@ fn capture_view(
         .verify_recorded_view_document(document)
         .map_err(|error| error.to_string())?;
     let mut view = save_view(evidence, label, &form, &image, embedded)?;
-    view["document_url_sha256"] = json!(waypoint_domain::sha256_hex(document.url().as_bytes()));
+    record_document_evidence(&mut view, document);
     view["schema_sha256"] = json!(waypoint_domain::sha256_hex(
         form.schema.schema_hash_input().as_bytes()
     ));
@@ -2459,6 +2456,14 @@ fn bounded_text(text: &str) -> String {
         .filter(|character| !character.is_control())
         .take(160)
         .collect()
+}
+
+#[cfg(windows)]
+fn record_document_evidence(view: &mut Value, document: &waypoint_browser::RecordedViewDocument) {
+    view["document_url_sha256"] = json!(waypoint_domain::sha256_hex(document.url().as_bytes()));
+    if let Some(scope) = document.embedded_document_evidence() {
+        view["embedded_document"] = json!(scope);
+    }
 }
 
 #[cfg(windows)]

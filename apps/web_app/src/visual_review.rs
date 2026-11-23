@@ -1616,13 +1616,17 @@ pub(crate) fn review_recorded_target(
     target: &waypoint_browser::RecordedTargetCapture,
     mut retain_focused_image: impl FnMut(&str, [f64; 4]) -> Result<(), String>,
 ) -> (RecordedVisionOutcome, Option<Value>) {
-    let structured_file = target.kind() == "file";
-    let detail_focus = target.detail_focus().filter(|_| !structured_file);
+    let file_target = target.kind() == "file";
     let captions = target.detail_section_focus();
     let native_sections = target
         .control()
         .map(|control| control.sections())
-        .filter(|sections| !captions.is_empty() && sections.len() == captions.len());
+        .filter(|sections| sections.len() == captions.len());
+    // Keep the broader file read when the browser could not bind the printed
+    // label and every enclosing caption to the same detail capture.
+    let detail_focus = target.detail_focus().filter(|_| {
+        !file_target || (native_sections.is_some() && target.detail_label_focus().is_some())
+    });
     let mut raw_reads = Vec::new();
     let mut focused_read = None;
     let (outcome, mut report) = review_blind_target_with_detail(
@@ -1635,9 +1639,11 @@ pub(crate) fn review_recorded_target(
         |prompt| {
             let initial = prompt == RECORDED_CONTROL_PROMPT;
             let focus = detail_focus.filter(|_| !initial);
+            let structured_file = file_target && focus.is_none();
             // Some form sections have inferred headings or names without
             // pixels of their own. A partial caption set needs the full view.
-            let scoped_captions = focus.is_some() && native_sections.is_some();
+            let scoped_captions =
+                focus.is_some() && !captions.is_empty() && native_sections.is_some();
             let detail_image = target.detail_image().unwrap_or(target.image());
             let separated = if let Some((focus, label)) = focus
                 .zip(target.detail_label_focus())
@@ -3094,6 +3100,60 @@ mod tests {
             {"label":"Neighbor","visible_value":"select"},{"label":"Start date","visible_value":"text"}
         ]})).is_err());
         assert!(require_single_focused_control(json!({"observations":"unreadable"})).is_err());
+    }
+
+    #[test]
+    fn focused_file_detail_requires_the_independently_observed_owner_and_widget() {
+        let sections = ["Credentials".to_owned()];
+        let overview = json!({"observations":[
+            {"label":"Credentials — Issue date","visible_value":"text"},
+            {"label":"Credentials — Supporting evidence","visible_value":"file"},
+        ]});
+        for (section, kind, expected) in [
+            ("Credentials", "file", RecordedVisionOutcome::Matched),
+            (
+                "Other credentials",
+                "file",
+                RecordedVisionOutcome::Unobserved,
+            ),
+            ("Credentials", "text", RecordedVisionOutcome::Unobserved),
+        ] {
+            let detail = json!({"observations":[{
+                "sections":[section],"label":"Supporting evidence","control_type":kind,
+            }]});
+            let (outcome, report) = review_blind_target_with_detail(
+                "same_native_target_detail",
+                true,
+                |prompt| {
+                    if prompt == RECORDED_CONTROL_PROMPT {
+                        return Ok(Ok(overview.clone()));
+                    }
+                    let observed =
+                        normalize_scoped_control(detail.clone(), sections.len()).map(|observed| {
+                            if scoped_sections_match(&detail, &sections) == Some(false) {
+                                json!({"observations":[]})
+                            } else {
+                                observed
+                            }
+                        });
+                    Ok(observed)
+                },
+                |observed| {
+                    compare_recorded_labels(
+                        observed,
+                        &[("Credentials — Supporting evidence".into(), "file".into())],
+                        false,
+                        ValueComparison::Exact,
+                        Some("Credentials"),
+                    )
+                },
+            );
+            assert_eq!(outcome, expected);
+            assert_eq!(
+                report.unwrap()["initial_review"]["observations"],
+                overview["observations"]
+            );
+        }
     }
 
     #[test]

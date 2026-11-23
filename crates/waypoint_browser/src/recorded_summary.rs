@@ -517,15 +517,19 @@ impl CdpDriver {
         let mut checks = Vec::new();
         let mut rows = std::collections::BTreeSet::new();
         let review_document = summary.review_document();
+        let review_inline = summary.inline.as_ref().map(|scope| scope.document);
         for (index, witness) in witnesses.iter().enumerate() {
             let plan = (|| -> Result<usize, DriverError> {
-                if witness.inline_document.is_some() != summary.inline.is_some()
-                    || (witness.document != *review_document
-                        && !RecordedDocumentTransition::connects(
-                            &witness.document,
-                            review_document,
-                            transitions,
-                        ))
+                let same_document = witness.document == *review_document
+                    && witness.inline_document == review_inline;
+                if !same_document
+                    && !RecordedDocumentTransition::connects(
+                        &witness.document,
+                        witness.inline_document,
+                        review_document,
+                        review_inline.is_some(),
+                        transitions,
+                    )
                 {
                     return Err(DriverError(
                         "Saved navigation does not bind this file to the review page".into(),

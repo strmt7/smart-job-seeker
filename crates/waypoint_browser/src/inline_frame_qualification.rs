@@ -2,6 +2,192 @@ use super::*;
 use waypoint_applications::driver::BrowserDriver;
 
 #[test]
+#[ignore = "explicit isolated browser; fictional embedded attachment and container review"]
+fn recorded_embedded_entry_can_reach_container_review() {
+    use crate::{
+        RecordedSectionChoice, RecordedSectionIntent, RecordedSectionOption,
+        RecordedSectionReviewer,
+    };
+
+    struct Reviewer {
+        selected: bool,
+    }
+    impl RecordedSectionReviewer for Reviewer {
+        fn choose(
+            &mut self,
+            _: &LiveForm,
+            options: &[RecordedSectionOption],
+        ) -> Result<Option<RecordedSectionChoice>, DriverError> {
+            let eligible: Vec<_> = options.iter().filter(|option| option.eligible).collect();
+            assert_eq!(eligible.len(), 1);
+            assert_eq!(eligible[0].label, "Preview application details");
+            self.selected = true;
+            Ok(Some(RecordedSectionChoice {
+                control: eligible[0].id,
+                intent: RecordedSectionIntent::Review,
+            }))
+        }
+
+        fn verify(&mut self, target: &RecordedTargetCapture) -> Result<(), DriverError> {
+            assert!(self.selected);
+            assert_eq!(target.label(), "Preview application details");
+            assert!(!target.image().is_empty());
+            Ok(())
+        }
+    }
+
+    let (mut config, folder, python) =
+        crate::capture_session::qualification::qualification_config();
+    let attachment_root = folder.join("container-review-attachments");
+    let attachment_name = "fictional-resume.pdf";
+    let attachment = include_bytes!("../../../apps/web_app/src/rehearsal-sample.pdf");
+    let attachment_sha256 = waypoint_domain::sha256_hex(attachment);
+    std::fs::create_dir(&attachment_root).unwrap();
+    std::fs::write(attachment_root.join(attachment_name), attachment).unwrap();
+    config.attachments = Some(crate::rehearsal::RehearsalAttachments {
+        root: attachment_root,
+        files: [(attachment_name.into(), attachment_sha256.clone())].into(),
+    });
+    let entry = "https://fixture.invalid/container-review";
+    let child = "https://fixture.invalid/embedded-details";
+    let review = "https://fixture.invalid/review-summary";
+    let container = r#"<!doctype html><link rel=icon href=data:,>
+        <iframe title="Applicant details" width="800" height="220" src="/embedded-details"></iframe>
+        <button type="button" id="preview" disabled>Preview application details</button>
+        <form action="/deliver" method="post"><button type="submit">Submit application</button></form>
+        <script>
+        preview.onclick = async () => {
+            const file = document.querySelector('iframe').contentDocument.querySelector('#resume').files[0];
+            if (!file) return;
+            const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));
+            sessionStorage.setItem('resume', JSON.stringify({name: file.name, bytes}));
+            location.assign('/review-summary');
+        };
+        </script>"#;
+    let fields = r#"<!doctype html><link rel=icon href=data:,>
+        <label for="resume">Resume</label><input id="resume" type="file" accept="application/pdf" required>
+        <script>
+        const field = document.querySelector('#resume');
+        field.addEventListener('change', () => {
+            parent.document.querySelector('#preview').disabled = !field.files.length;
+        });
+        </script>"#;
+    let summary = r#"<!doctype html><link rel=icon href=data:,><h1>Review your application</h1>
+        <dl><dt>Resume</dt><dd><a id="resume"></a></dd></dl>
+        <script>
+        window.showResume = (changed = false) => {
+            const stored = JSON.parse(sessionStorage.getItem('resume'));
+            const bytes = Uint8Array.from(stored.bytes);
+            if (changed) bytes[0] ^= 1;
+            const link = document.getElementById('resume');
+            link.textContent = stored.name;
+            link.href = URL.createObjectURL(new Blob([bytes], {type:'application/pdf'}));
+        };
+        showResume();
+        </script>"#;
+    let mut builder =
+        crate::rehearsal_capture::SnapshotBuilder::start(&folder.join("container-review"), entry)
+            .unwrap();
+    for (url, html) in [(entry, container), (child, fields), (review, summary)] {
+        let wire = format!("HTTP/1.1 200 Fictional\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n{html}", html.len());
+        let response = waypoint_net::read_asset_response(
+            &mut std::io::Cursor::new(wire.into_bytes()),
+            "GET",
+            64 * 1024,
+        )
+        .unwrap();
+        builder.add(url, response).unwrap();
+    }
+    let snapshot = builder.finish().unwrap();
+    config.schema = 2;
+    config.content_root = snapshot.root;
+    config.content_files = snapshot.files;
+    config.entry = snapshot.entry;
+    config.replay_manifest = Some(snapshot.manifest);
+    let (mut driver, _) = CdpDriver::launch_rehearsal(&python, config).unwrap();
+    let form = driver.open(entry).unwrap();
+    assert_eq!(form.schema.fields.len(), 1);
+    let mut reviewer = Reviewer { selected: false };
+    let stopped = driver
+        .advance_recorded_section_planned(&form, &[], &[], true, &mut reviewer)
+        .unwrap();
+    assert!(matches!(stopped, RecordedSectionOutcome::Stopped(_)));
+    assert!(!reviewer.selected);
+    let field = &form.schema.fields[0];
+    let capture = driver
+        .rehearse_recorded_field_progressive(
+            &form,
+            &field.selector,
+            attachment_name,
+            &[],
+            |target| {
+                assert_eq!(target.label(), "Resume");
+                assert!(
+                    target.detail_label_focus().is_some(),
+                    "Missing file label geometry in the associated detail"
+                );
+                Ok(())
+            },
+        )
+        .unwrap();
+    driver.verify_recorded_field(&capture).unwrap();
+    let witness = driver
+        .capture_recorded_attachment_witness(&capture, &attachment_sha256)
+        .unwrap();
+    assert!(driver
+        .page_controls()
+        .unwrap()
+        .controls
+        .iter()
+        .any(|control| control.label == "Preview application details" && !control.disabled));
+
+    let result = driver
+        .advance_recorded_section_planned(&form, &[], &[&capture], true, &mut reviewer)
+        .unwrap();
+    match result {
+        RecordedSectionOutcome::ReviewRequired {
+            reason: RecordedSectionStop::NoEditableFields,
+            document_transition: Some(proof),
+            summary: Some(summary),
+            form,
+            ..
+        } => {
+            assert!(form.schema.fields.is_empty());
+            let summary = summary.unwrap();
+            driver.verify_recorded_summary(&form, &summary).unwrap();
+            let witnesses = [&witness];
+            let verify = |driver: &mut CdpDriver, proofs: &[RecordedDocumentTransition]| {
+                json!(driver
+                    .verify_recorded_summary_attachments(&summary, &witnesses, proofs)
+                    .unwrap())
+            };
+            assert_eq!(verify(&mut driver, &[])[0]["status"], "unavailable");
+            let captured = verify(&mut driver, std::slice::from_ref(&proof));
+            assert_eq!(captured[0]["status"], "retained", "{captured}");
+            assert_eq!(captured[0]["sha256"], attachment_sha256);
+            assert_eq!(captured[0]["evidence"], "summary_blob_link");
+            driver
+                .cdp
+                .call("Runtime.evaluate", json!({"expression":"showResume(true)"}))
+                .unwrap();
+            assert_eq!(verify(&mut driver, &[proof])[0]["status"], "different");
+        }
+        RecordedSectionOutcome::Stopped(reason) => {
+            panic!(
+                "Container review stopped: {}",
+                json!(reason).as_str().unwrap()
+            )
+        }
+        _ => panic!("Container review did not reach the archived destination"),
+    }
+    let report = driver.rehearsal_replay_report().unwrap();
+    assert_eq!(report["blocked"], 0);
+    assert_eq!(report["external_delivery"], "not_performed_by_replay");
+    use waypoint_applications::form_mapping::BrowserCommand;
+    driver.execute(&BrowserCommand::Close).unwrap();
+}
+
+#[test]
 #[ignore = "explicit contained engine; fictional inline frame coverage, stale snapshots and opaque siblings"]
 fn inline_frame_completeness_and_stale_scope_qualification() {
     let (template, folder, python) = crate::capture_session::qualification::qualification_config();

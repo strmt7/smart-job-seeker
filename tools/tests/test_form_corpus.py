@@ -612,6 +612,33 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         stop['document_transition'] = receipt
         self.assertTrue(corpus.case_passed(self.score()))
 
+    def test_terminal_container_navigation_requires_the_bound_embedded_view(self):
+        stop = self.preview['rehearsal']['sections'][-1]
+        source = self.preview['views'][stop['view'] - 1]
+        embedded = {
+            'url_sha256': self.current,
+            'document_sha256': 'a' * 64,
+            'container_url_sha256': 'd' * 64,
+            'container_document_sha256': 'e' * 64,
+            'backend_document': 18,
+        }
+        source['embedded_document'] = embedded.copy()
+        receipt = stop['document_transition']
+        stop['document_transition'] = dict(receipt, from_url_sha256=embedded['container_url_sha256'],
+                                           embedded_source=embedded)
+        self.assertTrue(corpus.case_passed(self.score()))
+        for key, changed in [('container_url_sha256', 'f' * 64),
+                             ('container_document_sha256', 'f' * 64),
+                             ('document_sha256', 'f' * 64), ('backend_document', 19)]:
+            with self.subTest(key=key):
+                source['embedded_document'][key] = changed
+                result = self.score()
+                self.assertTrue(result['field_gate_passed'])
+                self.assertFalse(corpus.case_passed(result))
+                source['embedded_document'][key] = embedded[key]
+        del source['embedded_document']
+        self.assertFalse(corpus.case_passed(self.score()))
+
     def test_manual_handoff_keeps_verified_entry_and_requires_archived_transition(self):
         self.fields.pop()
         self.views.pop()

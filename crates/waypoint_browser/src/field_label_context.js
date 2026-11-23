@@ -208,7 +208,7 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
         }
     }
     let labelFocus = null;
-    if (mode === 'recorded' && sectionFocus.length && !tightFileLabels) {
+    if (mode === 'recorded' && (sectionFocus.length || tightFileLabels)) {
         const label = measure(textRegions(directLabels, false), 'text');
         if (inside(label)) labelFocus = relative(label);
     }

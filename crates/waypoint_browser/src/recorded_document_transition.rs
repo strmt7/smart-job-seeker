@@ -20,10 +20,34 @@ pub struct RecordedDocumentTransition {
     http_status: u64,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     redirects: Vec<RecordedRedirectHop>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    embedded_source: Option<RecordedEmbeddedDocument>,
     #[serde(skip)]
     from_document: String,
     #[serde(skip)]
     to_document: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub(super) struct RecordedEmbeddedDocument {
+    url_sha256: String,
+    document_sha256: String,
+    container_url_sha256: String,
+    container_document_sha256: String,
+    backend_document: u64,
+}
+
+impl RecordedEmbeddedDocument {
+    pub(super) fn new(container: &RecordedDocument, scope: &InlineRecordedScope) -> Option<Self> {
+        let (_, container_url_sha256) = request_digest(&container.url)?;
+        Some(Self {
+            url_sha256: waypoint_domain::sha256_hex(scope.navigation.url.as_bytes()),
+            document_sha256: document_identity(&scope.navigation),
+            container_url_sha256,
+            container_document_sha256: document_identity(container),
+            backend_document: scope.document,
+        })
+    }
 }
 
 fn document_identity(document: &RecordedDocument) -> String {
@@ -54,25 +78,37 @@ impl RecordedDocumentTransition {
 
     pub(super) fn connects(
         from: &RecordedDocument,
+        from_inline: Option<u64>,
         to: &RecordedDocument,
+        to_inline: bool,
         history: &[Self],
     ) -> bool {
         let start = document_identity(from);
         let end = document_identity(to);
-        let mut transitions = history
-            .iter()
-            .skip_while(|edge| edge.from_document != start);
-        let Some(first) = transitions.next() else {
-            return false;
-        };
-        let mut current = &first.to_document;
-        for edge in transitions {
-            if *current != edge.from_document {
-                return false;
+        let mut current = start.as_str();
+        let mut started = false;
+        let mut inline = from_inline.is_some();
+        for edge in history {
+            // A verified enclosing navigation can continue the chain from
+            // the embedded field document while retaining the response origin.
+            if inline
+                && edge.embedded_source.as_ref().is_some_and(|source| {
+                    source.document_sha256 == current
+                        && source.container_document_sha256 == edge.from_document
+                        && (started || from_inline == Some(source.backend_document))
+                })
+            {
+                inline = false;
+            } else if edge.from_document != current {
+                if started {
+                    return false;
+                }
+                continue;
             }
+            started = true;
             current = &edge.to_document;
         }
-        current == &end
+        started && current == end && inline == to_inline
     }
 }
 
@@ -210,6 +246,7 @@ fn transition(
         network_request: network_request.to_owned(),
         http_status: status,
         redirects,
+        embedded_source: None,
         from_document: document_identity(before),
         to_document: document_identity(current),
     })
@@ -221,15 +258,16 @@ impl CdpDriver {
         before: &RecordedDocument,
         active: &RecordedDocument,
         checkpoint: &Value,
+        embedded_source: Option<&InlineRecordedScope>,
     ) -> Result<Option<RecordedDocumentTransition>, DriverError> {
         let report = self.rehearsal_replay_report()?;
-        Ok(transition(
-            before,
-            active,
-            checkpoint,
-            &report,
-            &self.cdp.events,
-        ))
+        let proof = transition(before, active, checkpoint, &report, &self.cdp.events);
+        Ok(proof.and_then(|mut proof| {
+            if let Some(scope) = embedded_source {
+                proof.embedded_source = Some(RecordedEmbeddedDocument::new(before, scope)?);
+            }
+            Some(proof)
+        }))
     }
 }
 
