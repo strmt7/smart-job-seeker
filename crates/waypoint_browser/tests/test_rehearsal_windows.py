@@ -208,7 +208,7 @@ class Session:
         if self.reader.is_alive():
             raise AssertionError('reader did not stop')
         if self.profile:
-            folder = Path(os.environ['LOCALAPPDATA']) / 'Packages' / self.profile / 'AC'
+            folder = self.api.local_appdata() / 'Packages' / self.profile / 'AC'
             if folder.exists():
                 code, report = recover()
                 if code or report.get('type') != 'recovery' or folder.exists():
@@ -238,7 +238,7 @@ class RehearsalLifecycleTests(unittest.TestCase):
 
     def assert_clean(self, session, expected_exit):
         self.assertEqual(session.process.wait(timeout=8), expected_exit)
-        folder = Path(os.environ['LOCALAPPDATA']) / 'Packages' / session.profile / 'AC'
+        folder = session.api.local_appdata() / 'Packages' / session.profile / 'AC'
         self.assertFalse(folder.exists(), 'worker retained its profile')
 
     def test_stdin_eof_cleans_browser_and_profile(self):
@@ -298,7 +298,7 @@ class RehearsalLifecycleTests(unittest.TestCase):
         session.process.kill()
         session.process.wait(timeout=5)
         self.assertEqual(session.api.WaitForSingleObject(session.root_handle, 5000), 0)
-        folder = Path(os.environ['LOCALAPPDATA']) / 'Packages' / session.profile / 'AC'
+        folder = session.api.local_appdata() / 'Packages' / session.profile / 'AC'
         self.assertTrue(folder.exists(), 'hard-kill recovery baseline is missing')
         next_session = self.launch()
         self.assertFalse(folder.exists(), 'next-session recovery retained the old profile')
@@ -325,7 +325,8 @@ class RehearsalLifecycleTests(unittest.TestCase):
                 self.addCleanup(session.finish)
                 evidence = session.ready('checkpoint')
                 prefix = (scope + '-') if scope is not None else ''
-                record = Path(os.environ['LOCALAPPDATA']) / 'SmartJobseeker/rehearsal-state-v1' / (prefix + worker.profile_id(session.profile) + '.json')
+                local = session.api.local_appdata()
+                record = local / 'SmartJobseeker/rehearsal-state-v1' / (prefix + worker.profile_id(session.profile) + '.json')
                 receipt = worker.validate_receipt(json.loads(record.read_text(encoding='utf-8')), session.api.user_sid)
                 self.assertEqual(receipt.get('capture_scope'), scope)
                 self.assertEqual(receipt['worker']['pid'], session.process.pid)
@@ -347,7 +348,7 @@ class RehearsalLifecycleTests(unittest.TestCase):
                 self.assertEqual(report.get('capture_scope'), scope)
                 self.assertGreaterEqual(report.get('recovered', 0), 1)
                 self.assertFalse(record.exists())
-                self.assertFalse((Path(os.environ['LOCALAPPDATA']) / 'Packages' / session.profile / 'AC').exists())
+                self.assertFalse((local / 'Packages' / session.profile / 'AC').exists())
 
 
 if __name__ == '__main__':

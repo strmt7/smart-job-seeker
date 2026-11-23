@@ -2,7 +2,9 @@
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -15,6 +17,16 @@ spec.loader.exec_module(worker)
 
 
 class RehearsalProtocolTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == 'win32' and worker.ct.sizeof(worker.P) == 8,
+                         'native Windows known folder')
+    def test_local_appdata_uses_windows_folder_instead_of_process_override(self):
+        api = worker.Windows()
+        existing = api.local_appdata()
+        with tempfile.TemporaryDirectory() as alternative:
+            with patch.dict(os.environ, {'LOCALAPPDATA': alternative}):
+                self.assertEqual(api.local_appdata(), existing)
+                self.assertNotEqual(existing, Path(alternative).resolve(strict=True))
+
     def test_structured_commands_preserve_values_without_code_interpolation(self):
         command = {'id': 1, 'method': 'Runtime.evaluate', 'params': {
             'expression': 'fictional Unicode — 資格', 'arguments': [{'value': 'name\nsecond line'}]}}

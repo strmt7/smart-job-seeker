@@ -231,6 +231,7 @@ class Windows:
         self.userenv = ct.WinDLL('userenv', use_last_error=True)
         self.advapi = ct.WinDLL('advapi32', use_last_error=True)
         self.ole = ct.WinDLL('ole32', use_last_error=True)
+        self.shell = ct.WinDLL('shell32', use_last_error=True)
         self._loopback_query = None
         declarations = [
             ('userenv', 'CreateAppContainerProfile', ct.c_long, [wt.LPCWSTR, wt.LPCWSTR, wt.LPCWSTR, P, wt.DWORD, ct.POINTER(P)]),
@@ -273,7 +274,10 @@ class Windows:
             ('kernel', 'GlobalMemoryStatusEx', wt.BOOL, [ct.POINTER(MemoryStatus)]),
             ('kernel', 'CreateMutexW', wt.HANDLE, [P, wt.BOOL, wt.LPCWSTR]),
             ('kernel', 'ReleaseMutex', wt.BOOL, [wt.HANDLE]),
+            ('ole', 'CoInitializeEx', ct.c_long, [P, wt.DWORD]),
+            ('ole', 'CoUninitialize', None, []),
             ('ole', 'CoTaskMemFree', None, [P]),
+            ('shell', 'SHGetKnownFolderPath', ct.c_long, [P, wt.DWORD, wt.HANDLE, ct.POINTER(P)]),
         ]
         for library, name, result, arguments in declarations:
             function = getattr(getattr(self, library), name)
@@ -291,6 +295,25 @@ class Windows:
             self.user_sid = self.sid_text(ct.cast(buffer, ct.POINTER(P)).contents.value)
         finally:
             self.CloseHandle(token)
+
+    def local_appdata(self):
+        # Recovery must agree with Windows' AppContainer storage location even
+        # when the parent redirects its application environment.
+        local_id = ct.create_string_buffer(
+            uuid.UUID('F1B32785-6FBA-4FCF-9D55-7B8E7F157091').bytes_le, 16)
+        location = P()
+        if self.CoInitializeEx(None, 2) < 0:  # COINIT_APARTMENTTHREADED
+            raise WorkerError('recovery_shell_initialization_failed')
+        try:
+            if self.SHGetKnownFolderPath(ct.byref(local_id), 0, None, ct.byref(location)) < 0 or not location.value:
+                raise WorkerError('recovery_local_appdata_unavailable')
+            local = Path(ct.wstring_at(location))
+            if not local.is_absolute() or not local.is_dir():
+                raise WorkerError('recovery_local_appdata_unavailable')
+            return local.resolve(strict=True)
+        finally:
+            self.CoTaskMemFree(location)
+            self.CoUninitialize()
 
     @staticmethod
     def check(value, diagnostic):
@@ -503,10 +526,7 @@ class RecoveryState:
     """
     def __init__(self, api):
         self.api = api
-        local = Path(os.environ['LOCALAPPDATA'])
-        if not local.is_absolute() or not local.is_dir():
-            raise WorkerError('recovery_local_appdata_unavailable')
-        self.local = local.resolve(strict=True)
+        self.local = api.local_appdata()
         parent = self.local / 'SmartJobseeker'
         parent.mkdir(exist_ok=True)
         reject_reparse(parent)
@@ -679,7 +699,7 @@ class Container:
             self.folder = Path(ct.wstring_at(location)).resolve()
         finally:
             api.CoTaskMemFree(location)
-        expected = (Path(os.environ['LOCALAPPDATA']) / 'Packages' / self.name / 'AC').resolve()
+        expected = (self.state.local / 'Packages' / self.name / 'AC').resolve()
         if self.folder != expected:
             raise WorkerError('profile_folder_mismatch')
         api.require_no_loopback_exemption(self.sid)
