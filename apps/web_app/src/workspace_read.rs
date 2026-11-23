@@ -5,11 +5,13 @@ use crate::request_error::RequestError;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::io::Write;
+use waypoint_domain::JobIdentityId;
 use waypoint_workspace::Workspace;
 
 pub(crate) enum Route {
     State,
     Document,
+    Duplicates,
 }
 
 impl Route {
@@ -17,6 +19,7 @@ impl Route {
         match (request.method.as_str(), request.path.as_str()) {
             ("GET", "/api/state") => Some(Self::State),
             ("POST", "/api/documents/download") => Some(Self::Document),
+            ("POST", "/api/duplicates/review-page") => Some(Self::Duplicates),
             _ => None,
         }
     }
@@ -32,6 +35,20 @@ impl Route {
                 let id = body["id"].as_str().ok_or("missing document id")?;
                 Read::Document { id: id.into() }
             }
+            Self::Duplicates => {
+                let body: Value =
+                    serde_json::from_slice(&request.body).map_err(|_| "invalid JSON")?;
+                let job = JobIdentityId::new(body["id"].as_str().ok_or("Missing job ID")?)
+                    .map_err(|error| error.to_string())?;
+                let after = match body.get("after") {
+                    None | Some(Value::Null) => String::new(),
+                    Some(Value::String(id)) if !id.trim().is_empty() && id != job.as_str() => {
+                        id.clone()
+                    }
+                    _ => return Err("Invalid duplicate review cursor".into()),
+                };
+                Read::Duplicates { job, after }
+            }
         })
     }
 }
@@ -40,6 +57,7 @@ impl Route {
 pub(crate) enum Read {
     State { sealing: String },
     Document { id: String },
+    Duplicates { job: JobIdentityId, after: String },
 }
 
 impl Read {
@@ -52,6 +70,15 @@ impl Read {
             Self::Document { id } => {
                 let bytes = ws.document_content(&id)?.ok_or("document not found")?;
                 crate::document_reply(stream, &bytes);
+            }
+            Self::Duplicates { job, after } => {
+                let page = ws.read_snapshot(|workspace| {
+                    if workspace.job(&job)?.is_none() {
+                        return Err(RequestError::from("This listing is no longer saved"));
+                    }
+                    Ok(workspace.duplicate_review_page(&job, &after)?)
+                })?;
+                crate::json_reply(stream, "200 OK", json!(page));
             }
         }
         Ok(())
@@ -124,7 +151,6 @@ fn project(ws: &Workspace, sealing: String) -> Result<Value, RequestError> {
         "facts":facts,
         "documents":documents,
         "reviews":reviews,
-        "duplicates":ws.possible_duplicates()?,
         "duplicate_index_pending":ws.duplicate_index_pending()?,
         "duplicate_coverage":{"total":total,"pending":pending,"bounded":bounded,"missing_employer":missing_employer},
         "profile":profile,

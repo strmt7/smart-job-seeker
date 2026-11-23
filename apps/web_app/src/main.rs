@@ -14440,7 +14440,7 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_decision_rejects_listing_changed_since_state_read() {
+    fn duplicate_decision_rejects_listing_changed_since_page_read() {
         use waypoint_store::StoredJob;
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -14488,12 +14488,12 @@ mod tests {
                 .unwrap());
         });
         let mut get = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        write!(get, "GET /api/state HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: test-token\r\n\r\n").unwrap();
+        let page_request = r#"{"id":"first"}"#;
+        write!(get, "POST /api/duplicates/review-page HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: test-token\r\nContent-Length: {}\r\n\r\n{page_request}", page_request.len()).unwrap();
         let mut response = String::new();
         get.read_to_string(&mut response).unwrap();
-        let state: Value =
-            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
-        let revision = state["duplicates"][0]["revision"].as_i64().unwrap();
+        let page: Value = serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+        let revision = page["pairs"][0]["revision"].as_i64().unwrap();
         let body =
             json!({"keep_or_first":"first","other":"second","same":false,"revision":revision})
                 .to_string();
@@ -14567,9 +14567,9 @@ mod tests {
             stream.read_to_string(&mut response).unwrap();
             response
         };
-        let state = request("GET", "/api/state", "");
-        let state: Value = serde_json::from_str(state.split_once("\r\n\r\n").unwrap().1).unwrap();
-        let pair = &state["duplicates"][0];
+        let page = request("POST", "/api/duplicates/review-page", r#"{"id":"first"}"#);
+        let page: Value = serde_json::from_str(page.split_once("\r\n\r\n").unwrap().1).unwrap();
+        let pair = &page["pairs"][0];
         assert_eq!(pair["status"], "pending");
         assert!(pair["reason"].as_str().unwrap().contains("review it again"));
         let revision = pair["revision"].as_i64().unwrap();

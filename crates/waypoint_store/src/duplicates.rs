@@ -4,6 +4,8 @@ use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
+const DUPLICATE_REVIEW_PAGE_SIZE: usize = 15;
+
 #[derive(Debug, Clone, Serialize)]
 pub struct PossibleDuplicate {
     pub job_a: String,
@@ -23,6 +25,23 @@ pub struct PreviousDuplicateDecision {
     pub changed_job: String,
     pub change_kind: String,
     pub recorded_at: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DuplicateReviewPage {
+    pub pairs: Vec<PossibleDuplicate>,
+    pub total: u64,
+    pub next_cursor: Option<String>,
+}
+
+impl PossibleDuplicate {
+    fn counterpart(&self, job: &str) -> &str {
+        if self.job_a == job {
+            &self.job_b
+        } else {
+            &self.job_a
+        }
+    }
 }
 
 /// One bounded indexing operation, distinguishing a cheap page scan from a
@@ -1082,8 +1101,62 @@ impl Store {
     }
 
     pub fn possible_duplicates(&self) -> rusqlite::Result<Vec<PossibleDuplicate>> {
-        let mut stmt = self.conn.prepare("SELECT d.job_a,d.job_b,d.score,d.reason,d.status,d.preferred_job,d.revision,a.requisition_id,b.requisition_id FROM possible_duplicates d LEFT JOIN jobs a ON a.id=d.job_a LEFT JOIN jobs b ON b.id=d.job_b WHERE d.status <> 'different' ORDER BY d.job_a,d.job_b")?;
-        let rows = stmt.query_map([], |row| {
+        self.read_review_pairs(
+            "possible_duplicates d",
+            "WHERE d.status <> 'different' ORDER BY d.job_a,d.job_b",
+            [],
+        )
+    }
+
+    pub fn duplicate_review_page(
+        &self,
+        job: &str,
+        after: &str,
+    ) -> rusqlite::Result<DuplicateReviewPage> {
+        let total: u64 = self.conn.query_row(
+            "SELECT (SELECT COUNT(*) FROM possible_duplicates WHERE job_a=?1 AND status <> 'different')
+                  + (SELECT COUNT(*) FROM possible_duplicates WHERE job_b=?1 AND status <> 'different')",
+            [job],
+            |row| row.get(0),
+        )?;
+        let mut pairs = self.read_review_pairs(
+            "(SELECT job_a,job_b,job_b AS counterpart FROM possible_duplicates
+                WHERE job_a=?1 AND job_b>?2 AND status <> 'different'
+              UNION ALL
+              SELECT job_a,job_b,job_a AS counterpart FROM possible_duplicates
+                WHERE job_b=?1 AND job_a>?2 AND status <> 'different'
+              ORDER BY counterpart LIMIT ?3) page
+             JOIN possible_duplicates d ON d.job_a=page.job_a AND d.job_b=page.job_b",
+            "ORDER BY page.counterpart",
+            params![job, after, DUPLICATE_REVIEW_PAGE_SIZE + 1],
+        )?;
+        let has_more = pairs.len() > DUPLICATE_REVIEW_PAGE_SIZE;
+        if has_more {
+            pairs.pop();
+        }
+        let next_cursor = pairs
+            .last()
+            .filter(|_| has_more)
+            .map(|pair| pair.counterpart(job).to_owned());
+        Ok(DuplicateReviewPage {
+            pairs,
+            total,
+            next_cursor,
+        })
+    }
+
+    fn read_review_pairs(
+        &self,
+        table: &str,
+        suffix: &str,
+        params: impl rusqlite::Params,
+    ) -> rusqlite::Result<Vec<PossibleDuplicate>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT d.job_a,d.job_b,d.score,d.reason,d.status,d.preferred_job,d.revision,
+                    a.requisition_id,b.requisition_id
+             FROM {table} LEFT JOIN jobs a ON a.id=d.job_a LEFT JOIN jobs b ON b.id=d.job_b {suffix}"
+        ))?;
+        let rows = stmt.query_map(params, |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
@@ -1220,6 +1293,78 @@ mod tests {
             requisition_id: requisition.map(str::to_owned),
             posted_at: None,
         }
+    }
+
+    #[test]
+    fn review_pages_keep_pair_order_and_decisions_from_both_sides() {
+        let mut store = Store::in_memory().unwrap();
+        let focus = "job-20";
+        for number in 0..40 {
+            let id = format!("job-{number:02}");
+            store
+                .upsert_job(&job(&id, "Fixture role", &id, Some(&id)))
+                .unwrap();
+        }
+        for number in 0..40 {
+            let id = format!("job-{number:02}");
+            if id == focus {
+                continue;
+            }
+            let (first, second) = if id.as_str() < focus {
+                (id.as_str(), focus)
+            } else {
+                (focus, id.as_str())
+            };
+            store.conn.execute(
+                "INSERT INTO possible_duplicates(job_a,job_b,score,reason,revision) VALUES(?1,?2,83,'Fictional evidence',4)",
+                params![first, second],
+            ).unwrap();
+        }
+        assert!(store
+            .decide_duplicate_at_revision(focus, "job-01", true, 4)
+            .unwrap());
+        assert!(store
+            .decide_duplicate_at_revision(focus, "job-24", false, 4)
+            .unwrap());
+
+        let expected = store.possible_duplicates().unwrap();
+        let first = store.duplicate_review_page(focus, "").unwrap();
+        assert_eq!(first.total, 38);
+        assert_eq!(first.pairs.len(), DUPLICATE_REVIEW_PAGE_SIZE);
+        let same = first
+            .pairs
+            .iter()
+            .find(|pair| pair.counterpart(focus) == "job-01")
+            .unwrap();
+        assert_eq!(same.status, "same");
+        assert_eq!(same.preferred_job.as_deref(), Some(focus));
+        assert_eq!(same.revision, 4);
+
+        let mut collected = first.pairs;
+        let mut cursor = first.next_cursor;
+        let anchor = cursor.clone().unwrap();
+        while let Some(after) = cursor {
+            let page = store.duplicate_review_page(focus, &after).unwrap();
+            assert_eq!(page.total, 38);
+            assert!(page.pairs.len() <= DUPLICATE_REVIEW_PAGE_SIZE);
+            collected.extend(page.pairs);
+            cursor = page.next_cursor;
+        }
+        assert_eq!(
+            serde_json::to_value(collected).unwrap(),
+            serde_json::to_value(expected).unwrap()
+        );
+
+        let next_expected = store.duplicate_review_page(focus, &anchor).unwrap().pairs;
+        assert!(store
+            .decide_duplicate_at_revision(focus, &anchor, false, 4)
+            .unwrap());
+        let next = store.duplicate_review_page(focus, &anchor).unwrap();
+        assert_eq!(next.total, 37);
+        assert_eq!(
+            serde_json::to_value(next.pairs).unwrap(),
+            serde_json::to_value(next_expected).unwrap()
+        );
     }
 
     #[test]

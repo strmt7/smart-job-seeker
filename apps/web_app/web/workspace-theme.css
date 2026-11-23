@@ -118,6 +118,9 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 .job p { line-height: 1.45; }
 .job .footnote,.job-more .footnote { padding: 4px 0; margin: 2px 0; }
 .job-more { margin-top: 5px; }
+.duplicate-review { margin-top: 12px; }
+.duplicate-review-list { display: grid; gap: 8px; margin-top: 8px; min-width: 0; }
+.duplicate-review-pair { border: 1px solid var(--line); border-radius: 8px; padding: 8px; overflow-wrap: anywhere; }
 .score { background: #e1eee6; color: #215a45; font-weight: 600; }
 .job-state { border-radius: 6px; background: #f0f2ee; }
 .selected-heading h2 { color: var(--ink); letter-spacing: -.7px; }

@@ -1029,6 +1029,14 @@ impl Workspace {
         Ok(self.store.possible_duplicates()?)
     }
 
+    pub fn duplicate_review_page(
+        &self,
+        job: &JobIdentityId,
+        after: &str,
+    ) -> Result<waypoint_store::duplicates::DuplicateReviewPage, WorkspaceError> {
+        Ok(self.store.duplicate_review_page(job.as_str(), after)?)
+    }
+
     /// Add a missing source identifier together with its duplicate evidence.
     pub fn add_requisition_and_refresh(&self, job: &StoredJob) -> Result<bool, WorkspaceError> {
         Ok(self.store.add_requisition_and_refresh(job)?)

@@ -478,6 +478,10 @@ const MIGRATIONS: &[&str] = &[
     // v54 — keep the activated GGUF choice and the retained comparison choice independent.
     "CREATE TABLE native_model_preferences(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL CHECK(revision>0), sealed_content BLOB);
      UPDATE meta SET value='54' WHERE key='schema_version';",
+    // v55 — page reviewable pairs by the other listing from either side.
+    "CREATE INDEX duplicate_review_by_second ON possible_duplicates(job_b,job_a)
+       WHERE status <> 'different';
+     UPDATE meta SET value='55' WHERE key='schema_version';",
 ];
 
 pub mod documents;

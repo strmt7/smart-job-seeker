@@ -102,6 +102,7 @@ Dedicated workers own some longer operations and restricted database
 connections. The file worker reads dashboard snapshots and document downloads
 on a read-only connection. It also seals and atomically commits authenticated
 document uploads on a scoped writer while the owner keeps the workspace lock.
+Duplicate reviews use the same file worker to page saved pairs by listing ID.
 The owner has explicit shutdown calls for feature workers.
 [Startup and owner loop](../../apps/web_app/src/main.rs) · [HTTP transport](../../apps/web_app/src/http_server.rs) · [Deferred inventory](../../apps/web_app/src/inventory_read.rs)
 
