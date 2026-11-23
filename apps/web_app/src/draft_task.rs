@@ -318,7 +318,7 @@ pub fn start(id: String, model: ModelSelection, input: Inputs) -> Result<(), Str
 #[cfg(windows)]
 fn run_native(choice: Option<NativeSelection>, input: &Inputs) -> Result<Value, String> {
     let (mut draft, inference) =
-        crate::llama_cpp_runtime::run_document(choice, std::sync::Arc::new(|| Ok(())), |model| {
+        crate::llama_cpp_runtime::run_extended(choice, std::sync::Arc::new(|| Ok(())), |model| {
             let template = prepare_template(input, |bytes, page| {
                 transcribe_scanned_template(bytes, page, model)
             })?;

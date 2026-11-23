@@ -90,7 +90,7 @@ fn run_native(
 
     let flag = cancelled.clone();
     let deadline = Instant::now() + Duration::from_secs(15 * 60);
-    let result = crate::llama_cpp_runtime::run_document(
+    let result = crate::llama_cpp_runtime::run_extended(
         choice,
         Arc::new(move || {
             if flag.load(Ordering::Acquire) {

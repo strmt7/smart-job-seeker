@@ -165,7 +165,7 @@ static TASK: Mutex<Option<Task>> = Mutex::new(None);
 #[cfg(windows)]
 fn run_native(choice: Option<NativeSelection>, input: &Inputs) -> Result<Value, String> {
     let deadline = Instant::now() + TEMPLATE_PLAN_TIME;
-    let (mut result, inference) = crate::llama_cpp_runtime::run_document(
+    let (mut result, inference) = crate::llama_cpp_runtime::run_extended(
         choice,
         std::sync::Arc::new(move || {
             if Instant::now() >= deadline {

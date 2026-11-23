@@ -145,7 +145,7 @@ fn run_native(
     region: &str,
 ) -> Result<Value, String> {
     let (mut result, inference) =
-        crate::llama_cpp_runtime::run_document(choice, std::sync::Arc::new(|| Ok(())), |model| {
+        crate::llama_cpp_runtime::run_extended(choice, std::sync::Arc::new(|| Ok(())), |model| {
             transcribe_native(model, bytes, page, region)
         })?;
     result["inference"] = inference;

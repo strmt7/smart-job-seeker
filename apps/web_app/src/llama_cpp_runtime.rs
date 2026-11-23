@@ -720,8 +720,8 @@ pub(crate) fn run_with_cleanup_status<T>(
     run_with_budget(choice, task_check, STANDARD_COMPLETION, None, operation)
 }
 
-/// Document workflows use the larger completion limits.
-pub(crate) fn run_document<T>(
+/// Evidence-heavy workflows share the larger completion limits.
+pub(crate) fn run_extended<T>(
     choice: Option<NativeSelection>,
     task_check: RequestGuard,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,

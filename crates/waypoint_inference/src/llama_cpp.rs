@@ -674,7 +674,11 @@ fn decode_completion(
     let finish_reason = match choice["finish_reason"].as_str() {
         Some("stop") => "stop",
         Some("tool_calls") => "tool_calls",
-        Some("length") => return Err(InferenceError::BudgetExceeded),
+        Some("length") => {
+            return Err(output_error(
+                "generation did not finish with a natural stop",
+            ));
+        }
         _ => {
             return Err(output_error(
                 "Native completion did not report a verified stop",
@@ -749,7 +753,8 @@ mod tests {
         truncated["choices"][0]["finish_reason"] = json!("length");
         assert!(matches!(
             decode(truncated),
-            Err(InferenceError::BudgetExceeded)
+            Err(InferenceError::StructuredOutputFailed(message))
+                if message == "generation did not finish with a natural stop"
         ));
         let mut overflow = example_reply();
         overflow["usage"]["prompt_tokens"] = json!(120);

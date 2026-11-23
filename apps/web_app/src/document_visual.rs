@@ -289,7 +289,7 @@ fn review_native(
     let schema: Value = serde_json::from_str(include_str!("document_visual.schema.json"))
         .map_err(|_| "Document visual schema is invalid")?;
     let stop = cancelled.clone();
-    let (mut report, inference) = crate::llama_cpp_runtime::run_document(
+    let (mut report, inference) = crate::llama_cpp_runtime::run_extended(
         choice,
         Arc::new(move || ensure_not_cancelled(&stop)),
         |client| {

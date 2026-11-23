@@ -748,7 +748,7 @@ fn fit_assessment_digest(
         None => json!({}),
     };
     let full_instructions = profile_fit_instructions(&profile)?;
-    let digest = Sha256Digest::of(&json!({"scoring_version":"criteria-v2-semantic-pool-v71","active_facts_digest":facts_digest,"facts":facts,"pool":pool,"instructions":instructions,"listing":listing,"full_description":description,"full_instructions":full_instructions}).to_string()).as_str().to_owned();
+    let digest = Sha256Digest::of(&json!({"scoring_version":"criteria-v2-semantic-pool-v72","active_facts_digest":facts_digest,"facts":facts,"pool":pool,"instructions":instructions,"listing":listing,"full_description":description,"full_instructions":full_instructions}).to_string()).as_str().to_owned();
     Ok((pool, listing, digest))
 }
 
@@ -4321,6 +4321,11 @@ fn serve_request(
                 fit_task::Runtime::LegacyFixture(runtime)
             } else {
                 fit_runtime
+            };
+            #[cfg(all(test, windows))]
+            let fit_runtime = match document_ui_qualification::owned_fit_runtime()? {
+                Some(owned) => fit_task::Runtime::LegacyFixture(owned.address),
+                None => fit_runtime,
             };
             fit_task::start(
                 task_id.clone(),
