@@ -81,10 +81,7 @@ fn closed_interceptor_releases_aliases_before_reattachment() {
         .unwrap();
     let after = driver.rehearsal_replay_report().unwrap();
     driver.execute(&BrowserCommand::Close).unwrap();
-    let profile = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
-        .join("Packages")
-        .join(ready.profile_name);
-    assert!(!profile.join("AC").exists());
+    assert!(!ready.content_root.parent().unwrap().exists());
     std::fs::write(path.parent().unwrap().join("alias-lifecycle.private.json"),serde_json::to_vec_pretty(&json!({"complete":true,"scope":"fictional native CDP aliases; not employer application entry","retired":retired,"after":after,"alias_physically_absent":true,"value_retained":true,"profile_removed":true})).unwrap()).unwrap();
 }
 
@@ -394,11 +391,8 @@ fn recorded_targets_do_not_reach_independent_receiver() {
     } else {
         None
     };
-    let profile = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
-        .join("Packages")
-        .join(&ready.profile_name);
     let closed = driver.execute(&BrowserCommand::Close).is_ok();
-    let removed = !profile.join("AC").exists();
+    let removed = !ready.content_root.parent().unwrap().exists();
     let received_through_close = snapshot();
     let posts_through_close = receiver.posts();
     controls();
@@ -584,11 +578,8 @@ fn recorded_transport_observation_requires_continuity() {
         )
         .unwrap()["result"]["value"]
         == false;
-    let profile = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
-        .join("Packages")
-        .join(&ready.profile_name);
     let closed = driver.execute(&BrowserCommand::Close).is_ok();
-    let removed = !profile.join("AC").exists();
+    let removed = !ready.content_root.parent().unwrap().exists();
     let received_through_close = requests.load(Ordering::SeqCst);
     control();
     let final_receipts = requests.load(Ordering::SeqCst);
@@ -731,10 +722,8 @@ fn transient_popup_requires_section_review() {
         Ok(RecordedSectionOutcome::ReviewRequired { .. }) => json!("terminal_review"),
         Err(error) => json!({"error":error.to_string()}),
     };
-    let profile = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
-        .join("Packages")
-        .join(&ready.profile_name);
-    let closed = driver.execute(&BrowserCommand::Close).is_ok() && !profile.join("AC").exists();
+    let closed = driver.execute(&BrowserCommand::Close).is_ok()
+        && !ready.content_root.parent().unwrap().exists();
     let complete = section_requires_review
         && trace_bound
         && !has_popup(&census_before)
@@ -1080,10 +1069,7 @@ fn recorded_child_scope_preserves_origin_controls_and_parent() {
         && vision_cases.len() == 3
         && cases.iter().all(|case| case["result"].get("Ok").is_some());
     driver.execute(&BrowserCommand::Close).unwrap();
-    let profile = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
-        .join("Packages")
-        .join(ready.profile_name);
-    assert!(!profile.join("AC").exists());
+    assert!(!ready.content_root.parent().unwrap().exists());
     std::fs::write(path.parent().unwrap().join("native.private.json"),serde_json::to_vec_pretty(&json!({"complete":passed,"scope":"fictional isolated recorded child controls, upload, section change and reload; no real form or web entry route","frame_key":frame_key,"frame_origin":frame_origin,"stale_selector_rejected":stale_rejected,"reload_stale_selector_rejected":reload_stale_rejected,"covered_click_refused":covered_refused,"transformed_click_refused":transformed_refused,"removed_frame_refused":removed_refused,"outcome":outcome,"cases":cases,"vision_cases":vision_cases,"child_png_returned":image.is_ok(),"child_image_error":image.as_ref().err(),"parent_retained":parent_ok,"profile_removed":true})).unwrap()).unwrap();
     assert!(
         passed,

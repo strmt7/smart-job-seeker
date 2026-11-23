@@ -15,6 +15,7 @@ use waypoint_workspace::Workspace;
 
 pub(super) const SCRATCH: &str = "capture-scratch";
 const OWNER: &str = "capture-owner.json";
+const BROWSER_ADMISSION: &str = "browser-admitted";
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -43,7 +44,7 @@ pub(super) fn record_launch(
         return Err("Capture process parent did not match".into());
     }
     let receipt = Launch {
-        schema: 1,
+        schema: 2,
         task_id: task.into(),
         request_sha256: request.clone(),
         pid,
@@ -64,6 +65,19 @@ pub(super) fn record_launch(
         .persist_noclobber(attempt.join(OWNER))
         .map_err(|_| "Cannot commit capture ownership")?;
     Ok(())
+}
+
+/// Commit intent before any code can create a native browser profile. A
+/// dependency failure before this point needs no browser runtime to clean up.
+pub(super) fn record_browser_admission(attempt: &Path) -> Result<(), String> {
+    let scratch = attempt.join(SCRATCH);
+    directory(&scratch)?;
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(scratch.join(BROWSER_ADMISSION))
+        .and_then(|file| file.sync_all())
+        .map_err(|_| "Cannot commit browser ownership".into())
 }
 
 fn exists(path: &Path) -> Result<bool, String> {
@@ -111,7 +125,7 @@ pub(super) fn reconcile(ws: &Workspace, run: &SourceRun) -> Result<(), String> {
     let launch = if exists(&path)? {
         let launch: Launch = serde_json::from_slice(&read(&path, 1024)?)
             .map_err(|_| "Previous capture ownership is invalid")?;
-        if launch.schema != 1
+        if !matches!(launch.schema, 1 | 2)
             || launch.task_id != run.task_id
             || &launch.request_sha256 != request
             || launch.parent_pid == 0
@@ -147,13 +161,15 @@ pub(super) fn reconcile(ws: &Workspace, run: &SourceRun) -> Result<(), String> {
             )?;
         }
     }
-    clear_scratch(&attempt, &run.task_id)?;
+    // Older workers could launch a browser without the admission marker.
+    let legacy_owner = launch.is_some_and(|entry| entry.schema == 1);
+    clear_scratch(&attempt, &run.task_id, legacy_owner)?;
     crate::private_inference::cleanup_namespace(&attempt, &run.task_id)
 }
 
 /// Called only after exit checks for this run. Browser recovery uses its native
 /// record and job identity before it removes an AppContainer profile.
-pub(super) fn clear_scratch(attempt: &Path, task: &str) -> Result<(), String> {
+pub(super) fn clear_scratch(attempt: &Path, task: &str, legacy_owner: bool) -> Result<(), String> {
     directory(attempt)?;
     let scratch = attempt.join(SCRATCH);
     match fs::create_dir(&scratch) {
@@ -162,11 +178,13 @@ pub(super) fn clear_scratch(attempt: &Path, task: &str) -> Result<(), String> {
         Err(_) => return Err("Cannot stage capture profile recovery".into()),
     }
     directory(&scratch)?;
-    waypoint_browser::rehearsal::recover_capture_profiles(task, &scratch, || {
-        crate::storage_settings::control_dir()
+    if legacy_owner || exists(&scratch.join(BROWSER_ADMISSION))? {
+        let python = crate::storage_settings::control_dir()
             .ok()
             .and_then(|path| crate::pdf_setup::managed_python(&path))
-    })?;
+            .ok_or("The managed Python runtime for capture profile recovery is unavailable")?;
+        waypoint_browser::rehearsal::recover_capture_profiles(task, &scratch, &python)?;
+    }
     directory(&scratch)?;
     let root = attempt
         .canonicalize()
@@ -195,5 +213,20 @@ mod tests {
         let now = Instant::now();
         assert!(wait_for_exit(pid, stamp, now).is_err());
         assert!(wait_for_exit(pid, stamp - 1, now).is_ok());
+    }
+
+    #[test]
+    fn pre_admission_cleanup_does_not_require_python() {
+        let attempt = tempfile::tempdir().unwrap();
+        let scratch = attempt.path().join(SCRATCH);
+        assert!(record_browser_admission(attempt.path()).is_err());
+        fs::create_dir(&scratch).unwrap();
+        clear_scratch(attempt.path(), "aabbccddeeff00112233445566778899", false).unwrap();
+        assert!(!scratch.exists());
+
+        fs::create_dir(&scratch).unwrap();
+        record_browser_admission(attempt.path()).unwrap();
+        assert!(scratch.join(BROWSER_ADMISSION).is_file());
+        assert!(record_browser_admission(attempt.path()).is_err());
     }
 }

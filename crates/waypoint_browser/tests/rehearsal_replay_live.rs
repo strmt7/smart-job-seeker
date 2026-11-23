@@ -197,10 +197,7 @@ fn isolated_replay_preserves_origin_scripts_steps_and_blocks_uncaptured_requests
             std::panic::resume_unwind(error);
         }
     };
-    let profile = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
-        .join("Packages")
-        .join(&ready.profile_name);
     driver.execute(&BrowserCommand::Close).unwrap();
-    assert!(!profile.join("AC").exists());
+    assert!(!ready.content_root.parent().unwrap().exists());
     std::fs::write(artifact.join("native.private.json"),serde_json::to_vec_pretty(&serde_json::json!({"complete":true,"scope":"fictional recorded-response replay; no live employer interaction or general no-egress qualification","initial_isolation_recheck":initial["isolation_recheck"],"report":report,"frame_churn_cycles":if frame_churn {80} else {0},"profile_removed":true})).unwrap()).unwrap();
 }

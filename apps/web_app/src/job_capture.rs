@@ -1008,17 +1008,22 @@ fn status_envelope(
         return Ok(value);
     }
     let mut value = json!({"active":false,"last":value});
-    if run.cleanup_pending {
-        let active = TASK.lock().map_err(|_| "Page capture unavailable")?;
-        value["cleanup"] = match active
-            .as_ref()
-            .filter(|work| ws.db_path.as_deref() == Some(work.workspace()))
-        {
-            Some(Work::NeedsRecovery { error, .. }) => {
-                json!({"status":"unverified","error":error})
-            }
-            _ => json!({"status":"recovering"}),
-        };
+    let active = TASK.lock().map_err(|_| "Page capture unavailable")?;
+    // A committed cleanup can be visible before the owner collects its
+    // finished worker. Keep reporting the admission gate until then.
+    let cleanup = match active
+        .as_ref()
+        .filter(|work| ws.db_path.as_deref() == Some(work.workspace()))
+    {
+        Some(Work::NeedsRecovery { error, .. }) => {
+            Some(json!({"status":"unverified","error":error}))
+        }
+        Some(Work::Recovering(_)) => Some(json!({"status":"recovering"})),
+        _ if run.cleanup_pending => Some(json!({"status":"recovering"})),
+        _ => None,
+    };
+    if let Some(cleanup) = cleanup {
+        value["cleanup"] = cleanup;
     }
     Ok(value)
 }
@@ -1663,7 +1668,7 @@ fn run_request(
         return outcome;
     }
     drained.store(false, Ordering::Release);
-    if let Err(error) = capture_recovery::clear_scratch(attempt, &request.task_id) {
+    if let Err(error) = capture_recovery::clear_scratch(attempt, &request.task_id, false) {
         return Err(match outcome {
             Ok(_) => error,
             Err(original) => format!("{original}; {error}"),
@@ -1798,6 +1803,11 @@ fn worker(request: Request) -> Result<Value, String> {
         .ok_or("Background browser is unavailable")?
         .to_owned();
     let engine_files = inventory(&engine_root)?;
+    let attempt = request
+        .destination
+        .parent()
+        .ok_or("Capture record folder is unavailable")?;
+    capture_recovery::record_browser_admission(attempt)?;
     if let Some(source) = &request.replay {
         phase(
             &request,
@@ -1807,11 +1817,7 @@ fn worker(request: Request) -> Result<Value, String> {
                 "preview"
             },
         )?;
-        let screenshots = request
-            .destination
-            .parent()
-            .ok_or("Preview record directory is unavailable")?
-            .join("screenshots");
+        let screenshots = attempt.join("screenshots");
         let config = RehearsalConfig {
             schema: 2,
             engine_root,
@@ -2486,6 +2492,37 @@ mod tests {
                 5
             )
             .unwrap());
+    }
+
+    #[test]
+    fn pending_reports_recovery_until_the_worker_is_collected() {
+        let (_dir, ws, task) = fixture();
+        reserve_fixture(&ws, &task);
+        assert_eq!(ws.interrupt_source_runs(3).unwrap(), 1);
+        assert!(ws
+            .confirm_source_run_cleanup(ID, &task.request_sha256)
+            .unwrap());
+        let worker = std::thread::spawn(|| Ok(()));
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !worker.is_finished() {
+            assert!(Instant::now() < deadline, "test worker did not exit");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        {
+            let mut active = TASK.lock().unwrap();
+            assert!(active.is_none());
+            *active = Some(Work::Recovering(Recovery {
+                workspace: ws.db_path.clone().unwrap(),
+                worker,
+            }));
+        }
+        let pending = status_from_disk(&ws, None);
+        collect_background(&ws).unwrap();
+        assert_eq!(pending.unwrap()["cleanup"]["status"], "recovering");
+        assert!(status_from_disk(&ws, None)
+            .unwrap()
+            .get("cleanup")
+            .is_none());
     }
 
     #[test]

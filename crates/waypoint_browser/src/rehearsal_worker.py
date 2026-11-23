@@ -524,13 +524,31 @@ class RecoveryState:
     Every caller must hold the per-user global admission mutex. Recovery can
     query old jobs/processes, but has no API that terminates a process by PID.
     """
-    def __init__(self, api):
+    @staticmethod
+    def directory(local):
+        return local / 'SmartJobseeker' / 'rehearsal-state-v1'
+
+    @classmethod
+    def has_scope(cls, local, scope):
+        # The caller has drained the owning process tree. A different capture
+        # can create its own records while this scope is checked.
+        root = cls.directory(local)
+        try:
+            for directory in (root.parent, root):
+                reject_reparse(directory)
+                if not directory.is_dir():
+                    raise WorkerError('invalid_recovery_directory')
+            return any(path.name.startswith(scope + '-') for path in bounded_entries(root))
+        except FileNotFoundError:
+            return False
+
+    def __init__(self, api, local=None):
         self.api = api
-        self.local = api.local_appdata()
-        parent = self.local / 'SmartJobseeker'
+        self.local = api.local_appdata() if local is None else local
+        self.root = self.directory(self.local)
+        parent = self.root.parent
         parent.mkdir(exist_ok=True)
         reject_reparse(parent)
-        self.root = parent / 'rehearsal-state-v1'
         descriptor = P()
         api.check(api.ConvertStringSecurityDescriptorToSecurityDescriptorW(
             'D:P(A;OICI;FA;;;' + api.user_sid + ')(A;OICI;FA;;;SY)',
@@ -1202,15 +1220,19 @@ if __name__ == '__main__':
         if len(sys.argv) in (2, 3) and sys.argv[1] == '--recover':
             scope = capture_scope(sys.argv[2] if len(sys.argv) == 3 else None)
             api = Windows()
-            admission = api.acquire_admission()
-            try:
-                report = {'type': 'recovery', 'schema': 1, **RecoveryState(api).recover(scope)}
-                if scope is not None:
-                    report['capture_scope'] = scope
-                emit(report)
-            finally:
-                api.ReleaseMutex(admission)
-                api.CloseHandle(admission)
+            local = api.local_appdata()
+            result = {'recovered': 0, 'retained': 0}
+            if scope is None or RecoveryState.has_scope(local, scope):
+                admission = api.acquire_admission()
+                try:
+                    result = RecoveryState(api, local).recover(scope)
+                finally:
+                    api.ReleaseMutex(admission)
+                    api.CloseHandle(admission)
+            report = {'type': 'recovery', 'schema': 1, **result}
+            if scope is not None:
+                report['capture_scope'] = scope
+            emit(report)
         elif sys.argv[1:]:
             raise WorkerError('unsupported_worker_arguments')
         else:

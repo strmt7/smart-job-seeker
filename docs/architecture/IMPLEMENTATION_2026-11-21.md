@@ -97,6 +97,25 @@ reviewed model artifacts and in-progress records.
 | Paired outcomes | Use the same frozen documents, ads, form states and separate answer oracles. Repeat model-sensitive conditions, retain unsuccessful trials and verify the held-out workflows. Require no unresolved regressions in correctness, completion, data preservation or authorization. Compare host load and latency under matched conditions. |
 | Retirement | Review the active dependency, installer, Settings, policy, test, tool and documentation inventory. Remove legacy product code and artifacts in a dedicated checkpoint and repeat affected install and workflow checks. Keep historical receipts and user data available. |
 
+#### Transfer the remaining entry points
+
+| Area | Current path and transfer check |
+| --- | --- |
+| Saved model choices and files | Workspace preferences retain the original model name, digest and storage path alongside the revisioned native selection. The reviewed Qwen pair already supports a resumable verified copy. Test a saved custom pair, missing projector, changed weights, source unavailability and interrupted copy on an upgraded workspace. Retain the original files and choice until the native selection is verified. Require an explicit compatible replacement for unsupported choices. [Settings migration](../g1/LLAMA_CPP_NATIVE_SELECTION_2026-11-23.md) · [Reviewed cache migration](../g1/LLAMA_CPP_CACHE_MIGRATION_2026-11-23.md) |
+| Settings and status | `/api/model-status`, the engine-less runtime-start request, model enumeration and model-start still consume the resident-engine path. Transfer their useful checks to the native selection and owned runtime. Report the verified engine, model identity, effective context and capabilities with a timestamp, distinguish a persisted check from a live process, and keep Stop and failure evidence visible. Test native default, a saved custom model, missing components and stale results from the Settings UI. [Routes](../../apps/web_app/src/main.rs) · [Model Settings](../../apps/web_app/web/model-preferences.js) |
+| Installation and repair | Use the current independent native package path to qualify a clean Windows install with a fresh model cache. Exercise the same installer, in-app repair, pause and resume, corrupt download refusal, and first launch after moving the application. Review the active runtime inventory, build scripts and dependency notices before removing the legacy distribution. [Package builder](../../apps/web_app/scripts/package-windows.py) · [Owned runtime setup](../g1/LLAMA_CPP_WINDOWS_SETUP_2026-11-22.md) |
+| Workflow comparison | Use `tools/qualify_private_rehearsal.py` with explicit `--engine` on both runs and the same `--fixture`, `--corpus` and `--case-id`. Bind the candidate input and both model artifacts. Use the same production entry points for document, search, matching and duplicate-review comparisons. Keep complete-workflow scores and failures by case. [Paired rehearsal runner](../../tools/qualify_private_rehearsal.py) · [First paired result](../g1/LLAMA_CPP_SAVED_REHEARSAL_2026-11-22.md) |
+| Runtime ownership | The mixed workload passed with a completed and a stopped native rehearsal. In a forced exit with the model and browser active, the app verified their native exit, retained the first verified field and admitted a new preview after reopen. Exercise the same checks on the held-out cases, with different deadlines and clean installations. [Mixed and interrupted workflows](../g1/MIXED_NATIVE_REHEARSAL_2026-11-23.md) |
+
+Freeze inputs and independent answers before the paired runs. Include conditional
+controls, custom widgets, repeated history, revised form states, documents and
+cases that require manual review. Include clean and interrupted runs. For every
+required field, compare the value, provenance and visual readback. For every
+workflow, record completion, correct abstention, error or manual review. Resolve
+each regression in legitimate completion or correctness before removal, including
+any new authorization or recovery failure. Bind the retained baseline to a Git
+commit and reviewed artifacts so it remains reproducible after the cutover.
+
 ## 1. Review contracts and freeze the baseline
 
 1. Review every tracked first-party source and configuration file against the

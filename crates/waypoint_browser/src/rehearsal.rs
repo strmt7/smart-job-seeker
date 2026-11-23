@@ -338,9 +338,8 @@ mod windows {
     pub fn recover_capture_profiles(
         scope: &str,
         scratch: &std::path::Path,
-        python: impl FnOnce() -> Option<PathBuf>,
+        python: &std::path::Path,
     ) -> Result<(), String> {
-        use std::os::windows::fs::MetadataExt;
         if scope.len() != 32
             || !scope
                 .bytes()
@@ -348,48 +347,22 @@ mod windows {
         {
             return Err("Invalid capture recovery identity".into());
         }
-        let local = std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .ok_or("Capture profile location is unavailable")?;
-        let parent = local.join("SmartJobseeker");
-        let root = parent.join("rehearsal-state-v1");
-        for directory in [&parent, &root] {
-            match std::fs::symlink_metadata(directory) {
-                Ok(meta) if meta.is_dir() && meta.file_attributes() & 0x400 == 0 => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-                _ => return Err("Capture profile records could not be verified".into()),
-            }
+        if !python.is_absolute() || !python.is_file() {
+            return Err(
+                "The managed Python runtime for capture profile recovery is unavailable".into(),
+            );
         }
-        let prefix = format!("{scope}-");
-        for (index, entry) in std::fs::read_dir(root)
-            .map_err(|_| "Cannot inspect capture profile records")?
-            .enumerate()
-        {
-            if index >= 256 {
-                return Err("Capture profile inventory exceeds its budget".into());
-            }
-            let entry = entry.map_err(|_| "Cannot inspect a capture profile record")?;
-            if entry.file_name().to_string_lossy().starts_with(&prefix) {
-                let python = python()
-                    .filter(|path| path.is_absolute() && path.is_file())
-                    .ok_or(
-                        "The managed Python runtime for capture profile recovery is unavailable",
-                    )?;
-                let directory = tempfile::Builder::new()
-                    .prefix("capture-recovery-")
-                    .tempdir_in(scratch)
-                    .map_err(|_| "Cannot stage capture profile recovery")?;
-                let script = directory.path().join("rehearsal_worker.py");
-                std::fs::write(&script, include_bytes!("rehearsal_worker.py"))
-                    .map_err(|_| "Cannot stage capture profile recovery")?;
-                recover_profiles(&python, &script, Some(scope))?;
-                return directory
-                    .close()
-                    .map_err(|_| "Capture profile recovery files could not be removed".into());
-            }
-        }
-        Ok(())
+        let directory = tempfile::Builder::new()
+            .prefix("capture-recovery-")
+            .tempdir_in(scratch)
+            .map_err(|_| "Cannot stage capture profile recovery")?;
+        let script = directory.path().join("rehearsal_worker.py");
+        std::fs::write(&script, include_bytes!("rehearsal_worker.py"))
+            .map_err(|_| "Cannot stage capture profile recovery")?;
+        recover_profiles(python, &script, Some(scope))?;
+        directory
+            .close()
+            .map_err(|_| "Capture profile recovery files could not be removed".into())
     }
 
     impl RehearsalOwner {
@@ -943,7 +916,10 @@ mod windows {
             );
             let (mut owner, pipe, ready) = RehearsalOwner::start(&python, config).unwrap();
             let folder = ready.content_root.parent().unwrap().to_owned();
-            let receipt = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
+            let receipt = folder
+                .ancestors()
+                .nth(3)
+                .unwrap()
                 .join("SmartJobseeker/rehearsal-state-v1")
                 .join(format!(
                     "{}.json",

@@ -311,6 +311,11 @@ class RehearsalLifecycleTests(unittest.TestCase):
         code, report = recover()
         self.assertEqual(code, 1)
         self.assertEqual(report.get('code'), 'another_rehearsal_is_active')
+        other = uuid.uuid4().hex
+        code, report = recover(other)
+        self.assertEqual(code, 0)
+        self.assertEqual(report.get('capture_scope'), other)
+        self.assertEqual(report.get('recovered'), 0)
         self.assertEqual(session.api.WaitForSingleObject(session.root_handle, 0), 258)
         session.send({'op': 'close'})
         self.assertEqual(session.receive()['type'], 'closed')

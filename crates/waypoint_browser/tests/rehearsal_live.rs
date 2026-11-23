@@ -16,7 +16,7 @@ pub mod loopback;
 #[path = "support/rehearsal_relay.rs"]
 pub mod relay;
 
-fn setup() -> (PathBuf, RehearsalConfig, PathBuf) {
+fn setup() -> (PathBuf, RehearsalConfig) {
     let python =
         PathBuf::from(std::env::var_os("WAYPOINT_REHEARSAL_PYTHON").expect("explicit Python"));
     let config = std::fs::canonicalize(
@@ -38,11 +38,7 @@ fn setup() -> (PathBuf, RehearsalConfig, PathBuf) {
         .unwrap()
         .starts_with(root));
     assert_eq!(config.entry, "index.html");
-    (
-        python,
-        config,
-        PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap()),
-    )
+    (python, config)
 }
 
 fn assert_matching_control_engine(python: &std::path::Path, config: &RehearsalConfig) {
@@ -102,7 +98,7 @@ fn assert_matching_control_engine(python: &std::path::Path, config: &RehearsalCo
 #[test]
 #[ignore = "requires an explicitly supplied headless engine and fictional snapshot"]
 fn isolated_driver_fills_navigates_captures_and_removes_profile() {
-    let (python, config, local) = setup();
+    let (python, config) = setup();
     let artifact = config
         .content_root
         .parent()
@@ -110,8 +106,18 @@ fn isolated_driver_fills_navigates_captures_and_removes_profile() {
         .join("driver-screenshot.base64");
     let (mut driver, evidence) = CdpDriver::launch_rehearsal(&python, config).unwrap();
     evidence.validate().unwrap();
-    let profile = local.join("Packages").join(&evidence.profile_name);
-    assert!(profile.join("AC").is_dir());
+    let container = evidence.content_root.parent().unwrap();
+    assert!(container.is_dir());
+    let local = container.ancestors().nth(3).unwrap();
+    assert_eq!(
+        local
+            .join("Packages")
+            .join(&evidence.profile_name)
+            .join("AC")
+            .canonicalize()
+            .unwrap(),
+        container.canonicalize().unwrap()
+    );
     let form = driver.open(&evidence.entry_url).unwrap();
     assert!(form
         .schema
@@ -192,10 +198,29 @@ fn isolated_driver_fills_navigates_captures_and_removes_profile() {
         .all(|line| !line.contains("Fictional Candidate")
             && !line.contains("fictional@example.invalid")));
     driver.execute(&BrowserCommand::Close).unwrap();
-    assert!(
-        !profile.join("AC").exists(),
-        "AppContainer data was retained"
-    );
+    assert!(!container.exists(), "AppContainer data was retained");
+
+    // Scoped recovery must inspect Windows' actual recovery directory, even
+    // when the application has a private LOCALAPPDATA override.
+    let digest = waypoint_domain::sha256_hex(evidence.profile_name.as_bytes());
+    let (scope, other_scope) = digest.split_at(32);
+    let directory = private.parent().unwrap();
+    let unfinished = directory.join(format!("{scope}-{scope}.{other_scope}.tmp"));
+    let corrupt = directory.join(format!("{scope}-{scope}.json"));
+    let scratch = tempfile::tempdir().unwrap();
+    let recover = |scope| {
+        waypoint_browser::rehearsal::recover_capture_profiles(scope, scratch.path(), &python)
+    };
+    std::fs::File::create_new(&unfinished).unwrap();
+    let _unfinished = PrivateProbe(unfinished.clone());
+    recover(other_scope).unwrap();
+    assert!(unfinished.exists(), "recovery touched a different scope");
+    recover(scope).unwrap();
+    assert!(!unfinished.exists(), "recovery missed its scoped record");
+    std::fs::File::create_new(&corrupt).unwrap();
+    let _corrupt = PrivateProbe(corrupt.clone());
+    assert!(recover(scope).is_err());
+    assert!(corrupt.exists(), "recovery deleted unverified ownership");
 }
 
 #[test]
@@ -211,7 +236,7 @@ fn isolated_ipv6_channels_have_a_matching_unrestricted_baseline() {
 }
 
 fn scripted_channel_qualification(address: std::net::SocketAddr) {
-    let (python, mut config, local) = setup();
+    let (python, mut config) = setup();
     assert_matching_control_engine(&python, &config);
     let server = network::Receiver::start_on(address);
     let folder = config.content_root.parent().unwrap().join(format!(
@@ -296,11 +321,7 @@ fn scripted_channel_qualification(address: std::net::SocketAddr) {
     );
     std::thread::sleep(std::time::Duration::from_millis(1500));
     driver.execute(&BrowserCommand::Close).unwrap();
-    assert!(!local
-        .join("Packages")
-        .join(evidence.profile_name)
-        .join("AC")
-        .exists());
+    assert!(!evidence.content_root.parent().unwrap().exists());
     assert_eq!(
         before,
         server.counts(),
@@ -336,7 +357,7 @@ fn start_relay_attempt(driver: &mut CdpDriver) {
 #[test]
 #[ignore = "explicit matched headless engine; fictional IPv4/IPv6 UDP/TCP relay receivers only"]
 fn isolated_webrtc_relay_channels_have_matching_unrestricted_baselines() {
-    let (python, config, local) = setup();
+    let (python, config) = setup();
     assert_matching_control_engine(&python, &config);
     let root = config.content_root.parent().unwrap().to_owned();
     let mut observations = Vec::new();
@@ -392,11 +413,7 @@ fn isolated_webrtc_relay_channels_have_matching_unrestricted_baselines() {
                 baseline, after,
                 "isolated relay traffic reached loopback: {label}"
             );
-            assert!(!local
-                .join("Packages")
-                .join(evidence.profile_name)
-                .join("AC")
-                .exists());
+            assert!(!evidence.content_root.parent().unwrap().exists());
             observations.push(serde_json::json!({"case":label,"control_version":version,"baseline":baseline,"after_isolation":after}));
             receiver.finish();
         }
@@ -420,7 +437,7 @@ fn public_https_canary_observations() {
         root_url: String,
         nonce: String,
     }
-    let (python, config, local) = setup();
+    let (python, config) = setup();
     assert_matching_control_engine(&python, &config);
     let root = config.content_root.parent().unwrap();
     let spec = std::fs::canonicalize(
@@ -516,11 +533,7 @@ fn public_https_canary_observations() {
         };
         driver.execute(&BrowserCommand::Close).unwrap();
         if let Some(evidence) = evidence {
-            assert!(!local
-                .join("Packages")
-                .join(evidence.profile_name)
-                .join("AC")
-                .exists());
+            assert!(!evidence.content_root.parent().unwrap().exists());
         }
         observations.push(serde_json::json!({"stage":stage,"result":result,"version":version}));
         std::fs::write(
