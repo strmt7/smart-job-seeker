@@ -94,7 +94,10 @@ The workspace binds `127.0.0.1` on an ephemeral port and creates a random
 client sends `X-Workspace-Token` and the server checks the exact Host and any
 nonempty Origin for protected requests. Static GET assets use a separate
 allowlist. The transport allocates bounded connection, request, response and
-I/O budgets. One owner thread invokes handlers and collects task results.
+I/O budgets. It validates headers before assigning a connection to ordinary
+work or to the two reserved control slots. Workspace status and small Stop
+commands have their own response budget inside the overall 96 MiB buffer
+cap. One owner thread invokes handlers and collects task results.
 Dedicated workers own some longer operations and restricted database
 connections. The owner has explicit shutdown calls for feature workers.
 [Startup and owner loop](../../apps/web_app/src/main.rs) · [HTTP transport](../../apps/web_app/src/http_server.rs) · [Deferred inventory](../../apps/web_app/src/inventory_read.rs)

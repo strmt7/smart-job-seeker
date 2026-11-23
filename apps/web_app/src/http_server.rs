@@ -6,7 +6,14 @@ use std::net::{Shutdown, TcpListener};
 use std::time::{Duration, Instant};
 
 const CONNECTIONS: usize = 8;
+const CONTROL_CONNECTIONS: usize = 2;
+const MAX_CONNECTIONS: usize = CONNECTIONS + CONTROL_CONNECTIONS;
 const BUFFERS: usize = 96 * 1024 * 1024;
+const CONTROL_BODY: usize = 4 * 1024;
+const CONTROL_RESPONSE: usize = 512 * 1024;
+// An unclassified socket needs room for one header before it can be admitted.
+const WORK_BUFFERS: usize =
+    BUFFERS - MAX_CONNECTIONS * crate::MAX_REQUEST - CONTROL_CONNECTIONS * CONTROL_RESPONSE;
 const RESPONSE: usize = 32 * 1024 * 1024;
 const IO_QUOTA: usize = 256 * 1024;
 const ACCEPT_QUOTA: usize = 16;
@@ -44,6 +51,35 @@ struct Frame {
     method: String,
     path: String,
     filename: String,
+}
+
+impl Frame {
+    /// Small, authenticated controls whose replies fit the reserved response budget.
+    fn is_control(&self) -> bool {
+        match (self.method.as_str(), self.path.as_str()) {
+            ("GET", crate::workspace_start::STATUS) => self.length == 0,
+            (
+                "POST",
+                crate::workspace_start::RETRY
+                | "/api/storage/status"
+                | "/api/runtime-start/cancel"
+                | "/api/model-install/cancel"
+                | "/api/duplicates/search-cancel"
+                | "/api/gmail/password-cancel"
+                | "/api/gmail/connect-cancel"
+                | "/api/job-source/cancel"
+                | "/api/web-search/batch-cancel"
+                | "/api/fit/cancel"
+                | "/api/search-plan/cancel"
+                | "/api/discover/cancel"
+                | "/api/documents/visual-review-cancel"
+                | "/api/documents/suggest-cancel"
+                | "/api/form/inspect-cancel"
+                | "/api/form/history-advice-cancel",
+            ) => self.length <= CONTROL_BODY,
+            _ => false,
+        }
+    }
 }
 
 fn parse(bytes: &[u8], access: &Access) -> Result<Option<Frame>, String> {
@@ -135,15 +171,21 @@ fn parse(bytes: &[u8], access: &Access) -> Result<Option<Frame>, String> {
     }))
 }
 
-#[derive(Default)]
 pub struct Response {
     bytes: Vec<u8>,
     failed: bool,
+    limit: usize,
+}
+
+impl Default for Response {
+    fn default() -> Self {
+        Self::with_limit(RESPONSE)
+    }
 }
 
 impl Write for Response {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if self.failed || bytes.len() > RESPONSE.saturating_sub(self.bytes.len()) {
+        if self.failed || bytes.len() > self.limit.saturating_sub(self.bytes.len()) {
             self.failed = true;
             return Err(io::Error::other("Response exceeds the transport budget"));
         }
@@ -160,6 +202,14 @@ impl Write for Response {
 }
 
 impl Response {
+    fn with_limit(limit: usize) -> Self {
+        Self {
+            bytes: Vec::new(),
+            failed: false,
+            limit,
+        }
+    }
+
     fn error(status: &str, message: &str) -> Self {
         let mut response = Self::default();
         crate::json_reply(&mut response, status, serde_json::json!({"error":message}));
@@ -192,9 +242,17 @@ enum State {
     },
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lane {
+    Header,
+    Work,
+    Control,
+}
+
 struct Connection {
     socket: mio::net::TcpStream,
     accepted: Instant,
+    lane: Lane,
     state: State,
     readable: bool,
     writable: bool,
@@ -208,6 +266,14 @@ impl Connection {
             State::Handling => 0,
         }
     }
+
+    fn read_room(&self, work_memory: usize) -> usize {
+        match self.lane {
+            Lane::Header => crate::MAX_REQUEST.saturating_sub(self.memory()),
+            Lane::Work => WORK_BUFFERS.saturating_sub(work_memory),
+            Lane::Control => CONTROL_RESPONSE.saturating_sub(self.memory()),
+        }
+    }
 }
 
 pub struct Server {
@@ -219,6 +285,7 @@ pub struct Server {
     next_id: usize,
     runnable: bool,
     accept_pending: bool,
+    last_was_control: bool,
 }
 
 impl Server {
@@ -237,9 +304,20 @@ impl Server {
             next_id: 1,
             runnable: false,
             accept_pending: false,
+            last_was_control: false,
         })
     }
 
+    fn work_usage(&self) -> (usize, usize) {
+        self.connections
+            .values()
+            .filter(|connection| connection.lane == Lane::Work)
+            .fold((0, 0), |(count, bytes), connection| {
+                (count + 1, bytes + connection.memory())
+            })
+    }
+
+    #[cfg(test)]
     fn memory(&self) -> usize {
         self.connections.values().map(Connection::memory).sum()
     }
@@ -276,7 +354,7 @@ impl Server {
                 }
                 Err(error) => return Err(error),
             };
-            if self.connections.len() >= CONNECTIONS {
+            if self.connections.len() >= MAX_CONNECTIONS {
                 // Best-effort refusal is nonblocking and never consumes another
                 // connection slot. A disconnected/partial client is not retried.
                 let _ = socket.write(
@@ -303,6 +381,7 @@ impl Server {
                 Connection {
                     socket,
                     accepted: Instant::now(),
+                    lane: Lane::Header,
                     state: State::Reading {
                         bytes: Vec::new(),
                         frame: None,
@@ -344,25 +423,28 @@ impl Server {
             }
         }
         // Always attempt accept after quota exhaustion as well as on readiness.
-        if accept || self.accept_pending || self.connections.len() < CONNECTIONS {
+        if accept || self.accept_pending || self.connections.len() < MAX_CONNECTIONS {
             self.accept()?;
         }
         let ids: Vec<_> = self.connections.keys().copied().collect();
         for id in ids {
-            let mut memory = self.memory();
+            let (work_connections, mut work_memory) = self.work_usage();
+            let control_connections = self
+                .connections
+                .values()
+                .filter(|connection| connection.lane == Lane::Control)
+                .count();
             let connection = self.connections.get_mut(&id).expect("collected identity");
             let expired = match &connection.state {
-                State::Reading { frame, .. } => {
-                    connection.accepted.elapsed()
-                        >= if frame.is_some() {
-                            REQUEST_TIME
-                        } else {
-                            HEADER_TIME
-                        }
-                }
-                State::Ready(_) => connection.accepted.elapsed() >= REQUEST_TIME,
                 State::Writing { since, .. } => since.elapsed() >= WRITE_TIME,
-                State::Handling => connection.accepted.elapsed() >= REQUEST_TIME,
+                _ => {
+                    let limit = if connection.lane == Lane::Work {
+                        REQUEST_TIME
+                    } else {
+                        HEADER_TIME
+                    };
+                    connection.accepted.elapsed() >= limit
+                }
             };
             if expired {
                 self.close(id);
@@ -373,12 +455,12 @@ impl Server {
             let mut remove = false;
             while quota > 0 && calls < IO_CALL_QUOTA {
                 calls += 1;
+                let room = connection.read_room(work_memory);
                 match &mut connection.state {
                     State::Reading { bytes, frame } if connection.readable => {
                         let limit = frame
                             .as_ref()
                             .map_or(crate::MAX_REQUEST, |head| head.header + head.length);
-                        let room = BUFFERS.saturating_sub(memory);
                         let count = 8192
                             .min(quota)
                             .min(limit.saturating_sub(bytes.len()))
@@ -405,26 +487,53 @@ impl Server {
                                     break;
                                 }
                                 bytes.extend_from_slice(&chunk[..n]);
-                                memory += bytes.capacity() - previous;
+                                if connection.lane == Lane::Work {
+                                    work_memory += bytes.capacity() - previous;
+                                }
                                 quota -= n;
                                 if frame.is_none() {
-                                    match parse(bytes, &self.access) {
-                                        Ok(parsed) => *frame = parsed,
-                                        Err(error) => {
-                                            connection.state = State::Writing {
-                                                bytes: Response::error("400 Bad Request", &error)
-                                                    .finish(),
-                                                offset: 0,
-                                                since: Instant::now(),
-                                            };
-                                            connection.writable = true;
-                                            self.poll.registry().reregister(
-                                                &mut connection.socket,
-                                                Token(id),
-                                                Interest::WRITABLE,
-                                            )?;
-                                            break;
+                                    let rejected = match parse(bytes, &self.access) {
+                                        Ok(None) => continue,
+                                        Ok(Some(head))
+                                            if head.is_control()
+                                                && control_connections < CONTROL_CONNECTIONS =>
+                                        {
+                                            connection.lane = Lane::Control;
+                                            *frame = Some(head);
+                                            None
                                         }
+                                        Ok(Some(head))
+                                            if work_connections < CONNECTIONS
+                                                && bytes.capacity()
+                                                    <= WORK_BUFFERS.saturating_sub(work_memory) =>
+                                        {
+                                            connection.lane = Lane::Work;
+                                            work_memory += bytes.capacity();
+                                            *frame = Some(head);
+                                            None
+                                        }
+                                        Ok(Some(_)) => Some(Response::error(
+                                            "503 Service Unavailable",
+                                            "The local work connections or buffer budget are busy. Try again shortly.",
+                                        )),
+                                        Err(error) => {
+                                            Some(Response::error("400 Bad Request", &error))
+                                        }
+                                    };
+                                    if let Some(response) = rejected {
+                                        connection.state = State::Writing {
+                                            bytes: response.finish(),
+                                            offset: 0,
+                                            since: Instant::now(),
+                                        };
+                                        connection.writable = true;
+                                        self.poll.registry().reregister(
+                                            &mut connection.socket,
+                                            Token(id),
+                                            Interest::WRITABLE,
+                                        )?;
+                                        self.runnable = true;
+                                        break;
                                     }
                                 }
                                 if let Some(head) = frame {
@@ -497,22 +606,30 @@ impl Server {
     }
 
     pub fn next_request(&mut self) -> Option<(usize, Request)> {
-        // Reserve room for a maximum bounded response before mutating state.
-        if self.memory() > BUFFERS - RESPONSE {
-            return None;
-        }
-        for (id, connection) in &mut self.connections {
-            if matches!(connection.state, State::Ready(_)) {
-                let State::Ready(request) =
-                    std::mem::replace(&mut connection.state, State::Handling)
-                else {
-                    unreachable!()
-                };
-                self.runnable = true;
-                return Some((*id, request));
-            }
-        }
-        None
+        // A control uses its own reserved response space. Other requests still
+        // require room for a maximum bounded reply before dispatch. When both
+        // queues can proceed, alternate without reordering each queue.
+        let work_ready = self.work_usage().1 <= WORK_BUFFERS - RESPONSE;
+        let first_lane = if self.last_was_control {
+            Lane::Work
+        } else {
+            Lane::Control
+        };
+        let (id, connection) = self
+            .connections
+            .iter_mut()
+            .filter(|(_, connection)| {
+                matches!(connection.state, State::Ready(_))
+                    && (connection.lane == Lane::Control || work_ready)
+            })
+            .min_by_key(|(_, connection)| connection.lane != first_lane)?;
+        let State::Ready(request) = std::mem::replace(&mut connection.state, State::Handling)
+        else {
+            unreachable!()
+        };
+        self.last_was_control = connection.lane == Lane::Control;
+        self.runnable = true;
+        Some((*id, request))
     }
 
     pub fn is_handling(&self, id: usize) -> bool {
@@ -521,10 +638,22 @@ impl Server {
             .is_some_and(|connection| matches!(connection.state, State::Handling))
     }
 
+    pub fn response_buffer(&self, id: usize) -> Response {
+        if self
+            .connections
+            .get(&id)
+            .is_some_and(|connection| connection.lane == Lane::Control)
+        {
+            Response::with_limit(CONTROL_RESPONSE)
+        } else {
+            Response::default()
+        }
+    }
+
     pub fn respond(&mut self, id: usize, response: Response) -> io::Result<()> {
         // A deferred handler may finish after other responses used the space
         // available when its request was taken.
-        let remaining = BUFFERS.saturating_sub(self.memory());
+        let work_remaining = WORK_BUFFERS.saturating_sub(self.work_usage().1);
         let connection = self
             .connections
             .get_mut(&id)
@@ -534,6 +663,11 @@ impl Server {
                 "Response connection is not awaiting a handler",
             ));
         }
+        let remaining = if connection.lane == Lane::Control {
+            CONTROL_RESPONSE
+        } else {
+            work_remaining
+        };
         let mut bytes = response.finish();
         if bytes.capacity() > remaining {
             bytes = Response::error(
@@ -669,7 +803,7 @@ mod tests {
             assert!(Instant::now() < deadline, "Exchange deadline exceeded");
             server.poll().unwrap();
             while let Some((id, _)) = server.next_request() {
-                let mut response = Response::default();
+                let mut response = server.response_buffer(id);
                 crate::reply(&mut response, "200 OK", "text/plain", text);
                 server.respond(id, response).unwrap();
             }
@@ -802,7 +936,7 @@ mod tests {
     fn saturation_refuses_without_dispatch_and_drop_closes_owned_sockets() {
         let (mut server, port) = server();
         let mut clients = Vec::new();
-        for _ in 0..CONNECTIONS {
+        for _ in 0..MAX_CONNECTIONS {
             let client = TcpStream::connect(("127.0.0.1", port)).unwrap();
             clients.push(client);
             server.poll().unwrap();
@@ -816,7 +950,7 @@ mod tests {
         refused.read_to_end(&mut bytes).unwrap();
         assert!(bytes.starts_with(b"HTTP/1.1 503"));
         assert!(server.next_request().is_none());
-        assert_eq!(server.connections.len(), CONNECTIONS);
+        assert_eq!(server.connections.len(), MAX_CONNECTIONS);
         drop(server);
         for mut client in clients {
             client
@@ -824,6 +958,41 @@ mod tests {
                 .unwrap();
             assert_eq!(client.read(&mut [0; 1]).unwrap(), 0);
         }
+    }
+
+    #[test]
+    fn only_small_authenticated_controls_use_reserved_connections() {
+        let (mut server, port) = server();
+        let work: Vec<_> = (0..CONNECTIONS)
+            .map(|_| {
+                let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+                write!(client, "POST /api/example HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fictional-test-token\r\nContent-Length: 4\r\n\r\na").unwrap();
+                server.poll().unwrap();
+                client
+            })
+            .collect();
+        assert_eq!(server.work_usage().0, work.len());
+
+        let mut unauthorized = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(
+            unauthorized,
+            "GET /api/workspace/status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"
+        )
+        .unwrap();
+        assert!(exchange(&mut server, &mut unauthorized, "unexpected").starts_with(b"HTTP/1.1 400"));
+
+        let mut oversized = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(oversized, "POST /api/web-search/batch-cancel HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fictional-test-token\r\nContent-Length: {}\r\n\r\n", CONTROL_BODY + 1).unwrap();
+        assert!(exchange(&mut server, &mut oversized, "unexpected").starts_with(b"HTTP/1.1 503"));
+
+        let mut control = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(control, "POST /api/web-search/batch-cancel HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fictional-test-token\r\nContent-Length: 2\r\n\r\n{{}}").unwrap();
+        let accepted = exchange(&mut server, &mut control, "acknowledged");
+        assert!(accepted.starts_with(b"HTTP/1.1 200"));
+        assert!(accepted.ends_with(b"acknowledged"));
+        assert_eq!(server.work_usage().0, CONNECTIONS);
+        assert!(server.memory() <= BUFFERS);
+        assert!(server.next_request().is_none());
     }
 
     #[test]
@@ -935,17 +1104,19 @@ mod tests {
         client.write_all(&request(port)).unwrap();
         server.poll().unwrap();
         let (id, _) = server.next_request().unwrap();
-        let _other = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let mut other = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(other, "POST /api/example HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fictional-test-token\r\nContent-Length: 4\r\n\r\na").unwrap();
         server.poll().unwrap();
         let pressure = server
             .connections
             .iter_mut()
             .find_map(|(candidate, connection)| (*candidate != id).then_some(connection))
             .unwrap();
-        pressure.state = State::Reading {
-            bytes: Vec::with_capacity(BUFFERS - 1024),
-            frame: None,
+        assert!(pressure.lane == Lane::Work);
+        let State::Reading { bytes, .. } = &mut pressure.state else {
+            panic!("Expected an unfinished work request");
         };
+        bytes.reserve_exact(WORK_BUFFERS - 1024 - bytes.len());
         server
             .respond(id, Response::error("200 OK", &"x".repeat(4096)))
             .unwrap();
@@ -953,6 +1124,7 @@ mod tests {
             panic!("Expected a bounded response");
         };
         assert!(bytes.starts_with(b"HTTP/1.1 503"));
+        assert!(server.work_usage().1 <= WORK_BUFFERS);
         assert!(server.memory() <= BUFFERS);
     }
 

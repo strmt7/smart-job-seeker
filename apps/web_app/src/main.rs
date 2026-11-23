@@ -9812,7 +9812,7 @@ fn serve_open_workspace(
                         }
                     }
                 } else {
-                    let mut response = http_server::Response::default();
+                    let mut response = transport.response_buffer(id);
                     if let Err(error) = serve_request(
                         &mut response,
                         request,
@@ -9821,7 +9821,7 @@ fn serve_open_workspace(
                         #[cfg(test)]
                         runtime,
                     ) {
-                        response = http_server::Response::default();
+                        response = transport.response_buffer(id);
                         error.reply(&mut response);
                     }
                     if let Err(error) = transport.respond(id, response) {

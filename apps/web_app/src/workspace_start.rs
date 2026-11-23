@@ -10,8 +10,8 @@ use waypoint_workspace::{DuplicateIndexer, Workspace, WorkspaceError};
 
 use crate::http_server::{Request, Response, Server};
 
-const STATUS: &str = "/api/workspace/status";
-const RETRY: &str = "/api/workspace/retry";
+pub(crate) const STATUS: &str = "/api/workspace/status";
+pub(crate) const RETRY: &str = "/api/workspace/retry";
 
 pub(crate) struct Opened {
     pub workspace: Workspace,
@@ -44,8 +44,12 @@ impl Startup {
         }
     }
 
-    fn respond(&mut self, request: &Request, stop: &Arc<AtomicBool>) -> Response {
-        let mut response = Response::default();
+    fn respond(
+        &mut self,
+        request: &Request,
+        stop: &Arc<AtomicBool>,
+        mut response: Response,
+    ) -> Response {
         match (request.method.as_str(), request.path.as_str()) {
             ("GET", "/") => crate::reply(
                 &mut response,
@@ -142,7 +146,7 @@ pub(crate) fn wait(mut server: Server, stop: &Arc<AtomicBool>) -> Option<(Opened
             return None;
         }
         if let Some((id, request)) = server.next_request() {
-            let response = startup.respond(&request, stop);
+            let response = startup.respond(&request, stop, server.response_buffer(id));
             if let Err(error) = server.respond(id, response) {
                 eprintln!("Local startup response failed: {error}");
             }
@@ -198,9 +202,10 @@ mod tests {
         let owner = opener.thread().id();
         let mut state = Startup::Opening(opener);
         let stop = Arc::new(AtomicBool::new(false));
-        let response = response_text(state.respond(&post("/api/jobs/add"), &stop));
+        let response =
+            response_text(state.respond(&post("/api/jobs/add"), &stop, Response::default()));
         assert!(response.starts_with("HTTP/1.1 503 ") && response.contains("workspace_opening"));
-        let response = response_text(state.respond(&post(RETRY), &stop));
+        let response = response_text(state.respond(&post(RETRY), &stop, Response::default()));
         assert!(response.starts_with("HTTP/1.1 202 ") && response.contains("opening"));
         let Startup::Opening(opener) = state else {
             panic!("the original opener must remain active")
