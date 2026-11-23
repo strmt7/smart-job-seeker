@@ -31,6 +31,9 @@ enum ReviewProbe {
         #[serde(default)]
         grouped: bool,
     },
+    Grouped {
+        proposal: Value,
+    },
     Evidence {
         requirement: String,
         fact_index: usize,
@@ -113,6 +116,19 @@ impl Case {
                     model,
                     raw,
                     checked,
+                    &self.facts,
+                    "",
+                    &self.listing,
+                    Some(source),
+                );
+                Ok(assessment)
+            }
+            ReviewProbe::Grouped { proposal } => {
+                let initial = validate(proposal.clone(), &self.facts, "", &self.listing)?;
+                let (_, assessment) = review_grouped_support(
+                    model,
+                    proposal.clone(),
+                    initial,
                     &self.facts,
                     "",
                     &self.listing,

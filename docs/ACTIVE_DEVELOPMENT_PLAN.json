@@ -729,6 +729,7 @@
         "docs/g1/PAIRED_JOB_FIT_SCORING_2026-11-23.md",
         "docs/g1/FIT_EVIDENCE_REVIEW_REPAIR_2026-11-23.md",
         "docs/g1/FIT_GROUNDED_QUALIFICATION_2026-11-23.md",
+        "docs/g1/FIT_LINKED_ACTION_REPLAY_2026-11-23.md",
         "docs/g1/FIT_PANEL_PROTOCOL_2026-11-23.md"
       ],
       "execution_batch": "D",
@@ -738,7 +739,7 @@
         "Label near-duplicate and distinct requisition/repost pairs; compare aliases, employer, location, description and dates.",
         "Qualify reversible review and restart-safe exclusion of already attempted jobs across aliases; report false merges and misses."
       ],
-      "next_action": "With sufficient physical RAM, replay the exact production qualification stage and the unchanged complete assessment as separate owned runs. Verify each case receipt and the grouped review outcome. The source-quoted prompt supported the exact frozen fact and both negative probes stayed unknown, but the integrated run reached its deadline and the smaller retry reached the RAM reserve. Keep the original oracle, preserve both runtimes and compare the scorer across independently reviewed roles and changed facts before claiming repeatability or parity.",
+      "next_action": "Surface full-scorer stage progress with native completion and terminal failure metadata, then replay the unchanged complete assessment through the installed app with an evidence-based observation budget. The source-quoted review forwarded the frozen claim, and the revised grouped check passed both isolated native cases. The full app reached its 1,200-second observation deadline and reopened without a score or active task. Keep the original oracle and run the same source through both engines. Run the frozen five-case panel and repeat identical inputs before claiming repeatability or parity.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {
