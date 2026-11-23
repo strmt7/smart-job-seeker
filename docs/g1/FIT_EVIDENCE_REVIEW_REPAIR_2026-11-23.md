@@ -28,7 +28,7 @@ The focused regression confirms that a connector-spanning quote can be repaired 
 
 The owned baseline completed 13 verified model calls with llama.cpp `b12631`, matching the 65,536-token context and `xhigh` configuration from the installed comparison. Its model session sampled at least 13,857,169,408 bytes of free physical RAM. The enclosing Windows Job peaked at 18,033,426,432 bytes of commit. The controller verified termination and temporary profile removal. No application or email was sent.
 
-The revised live comparison was refused before launch. Its outer Job admission requires 28 GiB of available RAM for a 22 GiB envelope and 6 GiB host reserve. The refusal occurred with about 21.8 GiB free. The observed baseline peak plus the host reserve also exceeded that amount. The workspace snapshot showed no matching processes, startup entries, scheduled tasks or resident Ollama models. The separate service registry check found no matching paths and four inaccessible entries. The two new firewall records were unrelated blocklist updates. No host process was stopped to make room for the test.
+The first revised live comparison was refused before launch. Its outer Job admission requires 28 GiB of available RAM for a 22 GiB envelope and 6 GiB host reserve. The refusal occurred with about 21.8 GiB free. The observed baseline peak plus the host reserve also exceeded that amount. The workspace snapshot showed no matching processes, startup entries, scheduled tasks or resident Ollama models. The separate service registry check found no matching paths and four inaccessible entries. The two new firewall records were unrelated blocklist updates. No host process was stopped to make room for the test.
 
 The first cold source index hit its 160-second deadline. Refreshing the existing index restored source-bound search, and both research pages returned substantive native captures. The build and raw test evidence are retained in ignored `target/fit-meaning-e58b3ec4/`.
 
@@ -40,4 +40,35 @@ The first cold source index hit its 160-second deadline. Refreshing the existing
 | Revised focused test, build, lint and workspace receipt | `25ee9d79f2b131a45fa4be274c9762d67ddb6e0710c1e1208d034bdd34c7213a` |
 | Host snapshot after the admission refusal | `5a7306418ec75d6eec50a4619d7a22e33f214c183cbdba5a25ca5f8c447cee4f` |
 
-The new repair has deterministic acceptance evidence. Its live model outcomes and repeatability across additional jobs remain open. Resume the same frozen revised comparison when host admission succeeds. Keep the Ollama comparison implementation and fixtures through the remaining migration gates.
+## Full frozen comparison after GPU headroom returned
+
+On `972dab9c`, the same five-case fixture and independent oracles ran under the 22 GiB outer Job and 6 GiB reserve. Vulkan reported 15,419 MiB free before launch. One sample of the verified model process recorded 8.95 GiB dedicated and 5.09 GiB shared GPU memory. The native run used llama.cpp `b12631`, 65,536 effective context tokens and `xhigh` effort. It completed 12 verified model responses in 1,559.832 seconds including harness overhead. The minimum sampled free host RAM was 10.99 GiB.
+
+| Run | Complete case | Focused controls |
+| --- | --- | --- |
+| Earlier baseline | 55% with a 40–70% range. All four criteria passed the independent oracle. | 3/4. The literal grouped evidence failed. |
+| Revised grouped check | 50% with a 30–70% range. Three of four criteria passed. | 4/4. Literal and equivalent wording were supported. Disconnected and reversed relationships stayed unknown. |
+| Experimental isolated qualification checks | 50% with a 30–70% range. Three of four criteria passed. | Outside the selected full-case repeat. |
+
+In the first revised run, the initial model cited the same fact and proposed support for the reconciliation requirement. The independent review returned unknown before that requirement reached the grouped quote check.
+
+## Isolated review experiment
+
+The experiment sent each proposed compound support to a separate independent review. It preserved the existing grouped quote check and retained independently verified results when a separate review was cancelled. The focused regression, all 996 executed Windows app tests, Clippy and the Windows build passed on the experimental source.
+
+The same complete case ran by itself using unchanged case data and the same oracle. The model completed eight verified responses in 758.423 seconds including harness overhead. The separate review still judged the reconciliation requirement unknown. It used the same candidate fact as the baseline and first revision. The positive paraphrase control used more explicit wording about temperature probes, while the complete case cited calibrated meter readings. The results leave the reason for that semantic disagreement unresolved. The experiment was reverted after retaining its patch and receipts.
+
+Both owned model sessions and temporary runtime profiles closed. The shared runtime inventory stayed empty. The closing snapshot reported 29.74 GiB of free RAM and zero matching processes, scheduled tasks or startup entries. CIM service inventory was unavailable. Readable registry service paths and monitored firewall records had zero matches. No application or email was sent.
+
+The next comparison needs to hold the exact requirement, its full source context and the cited fact constant while checking how the independent reviewer distinguishes equivalent work from insufficient evidence. Complete-case repeatability, held-out jobs and broader Ollama parity remain open.
+
+| Additional private receipt | SHA-256 |
+| --- | --- |
+| Five-case controller | `eecfb9716bf93f34b39584d9b696c45cd0880425e8ca19dba9eb7023ff07a456` |
+| Five-case answers and completion metadata | `6afc11bbd1df709d353f077a058b8475dca5ba62945350474cfb3e5788a86688` |
+| Five-case control and complete-case grades | `9c519d972d1ba8d31d25f4ce01e32ed598fd4c9ae6d5308a436e33566e432917` · `17eb0801018c3e33b22037325834b58d209b69db22aa490ee15d1c1580886165` |
+| In-process GPU sample and initial Vulkan capacity | `244e2f3faa71e620a7f779c93b977f4115752a0f57513bff216413632ba2cde8` · `4dd767a637b66ad5b10e9486ac53f46928d6b64c200ae050bf119d28aeea0cd8` |
+| Isolated review controller and answers | `09691fb3f0a96a07397d5be107ba1e32f290742405aae3ec2b97d5f27e2e47aa` · `8b4f668295acac47264a6ae9748bed0e7a5f9424d771df5f920378491ea6b962` |
+| Isolated review grade and retained patch | `0de8af31d48b4fd5e223c07bf4f56333c2c68c16d5288e84051b0d998374f5a4` · `86f87c19d9273de3013a30dd76f41e57526f6540578aa31970ef939f8c8035ce` |
+| Experimental source checks | `98ba23ed146e27b18f2b62bcc60b97297488f9bb7a0b5a6fefd034cdea7e42f7` |
+| Closing host snapshot | `feee9a0691c37757853c71ef9d266996cd52228e96f6a8864f9d3bcd7e862949` |
