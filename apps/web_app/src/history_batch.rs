@@ -139,6 +139,14 @@ fn choices(field: &FormField) -> Value {
     }
 }
 
+fn standalone_month_choice(field: &FormField) -> bool {
+    matches!(
+        &field.field_type,
+        FormFieldType::Select { options } | FormFieldType::Radio { options }
+            if crate::native_month::lists_calendar_months(options)
+    )
+}
+
 fn component_constraints(field: &FormField) -> Value {
     match field.field_type {
         FormFieldType::Month => {
@@ -146,6 +154,10 @@ fn component_constraints(field: &FormField) -> Value {
         }
         FormFieldType::Number { .. } => {
             json!({"allowed_components":["start_year","end_year","start_month","end_month"]})
+        }
+        _ if standalone_month_choice(field) => {
+            json!({"allowed_components":["start_month","end_month"],
+                "required_value":"A standalone calendar month from the observed choices. Any year belongs to a separate field."})
         }
         _ => Value::Null,
     }
@@ -349,6 +361,15 @@ fn ground_decision(
     let (Some(role), Some(component)) = (&decision.record, &decision.component) else {
         return Err(decision.reason.clone());
     };
+    let classified_component = component.as_str();
+    // A complete named calendar catalog establishes month-only precision.
+    // Keep the model's start/end interpretation and resolve the exact saved
+    // month component before the independent answer check.
+    let component = match classified_component {
+        "start_year_month" if standalone_month_choice(field) => "start_month",
+        "end_year_month" if standalone_month_choice(field) => "end_month",
+        _ => classified_component,
+    };
     let (kind, basis) = role.split_once('_').ok_or("Invalid history role")?;
     let relative = basis == BEFORE_PREVIOUS_SECTION;
     let record = if relative {
@@ -377,6 +398,9 @@ fn ground_decision(
         "basis":basis,"kind":kind,"field_reference":decision.field,"scope":"question",
         "question_sha256":question_digest(field)?,
     });
+    if component != classified_component {
+        proposal["selection"]["classified_component"] = json!(classified_component);
+    }
     if rechecked {
         proposal["selection"]["classification_origin"] = json!("deliberative_recheck");
     }
@@ -391,7 +415,7 @@ fn ground_decision(
             "start_date":record.values.get("start_date"),"end_date":record.values.get("end_date"),
         },
     });
-    if matches!(component.as_str(), "start_month" | "end_month")
+    if matches!(component, "start_month" | "end_month")
         && matches!(
             field.field_type,
             FormFieldType::Select { .. } | FormFieldType::Radio { .. }
@@ -1241,6 +1265,96 @@ mod tests {
         assert!(resolve_checked_proposals(&fields, &records, &unbound, None).is_err());
         records[1].values.insert("end_date".into(), "2012".into());
         assert!(resolve_checked_proposals(&fields, &records, &result, None).is_err());
+    }
+
+    #[test]
+    fn standalone_month_choices_use_the_checked_month_without_projecting_other_catalogs() {
+        let profile = json!({"version":1,"employment":[
+            {"id":"a".repeat(32),"employer":"Fictional School Archive","title":"Records clerk","end_date":"2020-06","reviewed":true},
+            {"id":"b".repeat(32),"employer":"Fictional Depot","title":"Operator","end_date":"2022","reviewed":true},
+        ],"education":[]});
+        let records = crate::candidate_history::reviewed(&profile.to_string()).unwrap();
+        let mut questions = fields(4);
+        let french: Vec<String> = [
+            "janvier",
+            "février",
+            "mars",
+            "avril",
+            "mai",
+            "juin",
+            "juillet",
+            "août",
+            "septembre",
+            "octobre",
+            "novembre",
+            "décembre",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+        questions[0].label = "Second most recent completed job — End month".into();
+        questions[1].label = "Most recent completed job — End month".into();
+        for field in &mut questions[..2] {
+            field.field_type = FormFieldType::Select {
+                options: french.clone(),
+            };
+        }
+        assert_eq!(
+            component_constraints(&questions[0])["allowed_components"],
+            json!(["start_month", "end_month"])
+        );
+        questions[2].field_type = FormFieldType::Select {
+            options: (1..=12).map(|number| number.to_string()).collect(),
+        };
+        questions[3].field_type = FormFieldType::Select {
+            options: vec!["2020-05".into(), "2020-06".into()],
+        };
+        assert!(component_constraints(&questions[2]).is_null());
+        assert!(component_constraints(&questions[3]).is_null());
+
+        let mut model = Fake {
+            answers: vec![
+                json!({"decisions":[
+                    decision(1,"employment_completed_rank_2","end_year_month"),
+                    decision(2,"employment_latest_completed","end_year_month"),
+                    decision(3,"employment_completed_rank_2","end_year_month"),
+                    decision(4,"employment_completed_rank_2","end_year_month"),
+                ]}),
+                json!({"decisions":[
+                    {"field":"f1","verdict":"supported"},
+                    {"field":"f4","verdict":"supported"},
+                ]}),
+            ],
+            calls: 0,
+            cancel: None,
+        };
+        let plan = propose(&mut model, &questions, &records, &Control::default()).unwrap();
+        let proposals = plan["proposals"].as_array().unwrap();
+        assert_eq!(proposals.len(), 2);
+        assert_eq!(proposals[0]["component"], "end_month");
+        assert_eq!(proposals[0]["value"]["text"], "juin");
+        assert_eq!(
+            proposals[0]["selection"]["classified_component"],
+            "end_year_month"
+        );
+        assert_eq!(proposals[1]["component"], "end_year_month");
+        assert_eq!(proposals[1]["value"]["text"], "2020-06");
+        let manual = plan["manual_review"].as_array().unwrap();
+        assert_eq!(manual.len(), 2);
+        assert_eq!(manual[0]["selector"], questions[1].selector);
+        assert_eq!(manual[1]["selector"], questions[2].selector);
+        assert_eq!(
+            resolve_checked_proposals(&questions, &records, &plan, None)
+                .unwrap()
+                .len(),
+            2
+        );
+
+        let mut ambiguous = french;
+        ambiguous[5] = "mai".into();
+        questions[0].field_type = FormFieldType::Select { options: ambiguous };
+        assert!(component_constraints(&questions[0]).is_null());
+        assert!(resolve_checked_proposals(&questions, &records, &plan, None).is_err());
     }
 
     #[test]

@@ -106,29 +106,54 @@ fn month_options() -> Displays {
     result
 }
 
-/// Resolve a checked numeric month to a displayed standalone choice.
-pub(crate) fn matches_option(visible: &str, component: &str, saved: &str) -> bool {
-    if !matches!(component, "start_month" | "end_month")
-        || saved.len() != 2
-        || !saved.as_bytes().iter().all(u8::is_ascii_digit)
-        || visible.len() > 1000
-    {
-        return false;
-    }
-    let Ok(month) = saved.parse::<u8>() else {
-        return false;
-    };
-    if !(1..=12).contains(&month) {
-        return false;
+fn option_number(visible: &str) -> Option<u8> {
+    if visible.len() > 1000 {
+        return None;
     }
     let ascii = visible.trim();
     if ascii.len() <= 2 && ascii.as_bytes().iter().all(u8::is_ascii_digit) {
-        return ascii.parse::<u8>() == Ok(month);
+        return ascii
+            .parse::<u8>()
+            .ok()
+            .filter(|month| (1..=12).contains(month));
     }
-    MONTH_OPTIONS
+    let mask = *MONTH_OPTIONS
         .get_or_init(month_options)
-        .get(&normalized(visible))
-        .is_some_and(|mask| *mask == 1 << (month - 1))
+        .get(&normalized(visible))?;
+    mask.is_power_of_two()
+        .then(|| (mask.trailing_zeros() + 1) as u8)
+}
+
+/// A complete set of standalone Gregorian months, with a named choice to
+/// distinguish it from a generic range of twelve numbers.
+pub(crate) fn lists_calendar_months(options: &[String]) -> bool {
+    if options.len() != 12
+        || !options
+            .iter()
+            .any(|option| option.chars().any(char::is_alphabetic))
+    {
+        return false;
+    }
+    let mut seen = 0_u16;
+    for option in options {
+        let Some(month) = option_number(option) else {
+            return false;
+        };
+        seen |= 1 << (month - 1);
+    }
+    seen.count_ones() == 12
+}
+
+/// Resolve a checked numeric month to a displayed standalone choice.
+pub(crate) fn matches_option(visible: &str, component: &str, saved: &str) -> bool {
+    matches!(component, "start_month" | "end_month")
+        && saved.len() == 2
+        && saved.as_bytes().iter().all(u8::is_ascii_digit)
+        && saved
+            .parse::<u8>()
+            .ok()
+            .filter(|month| (1..=12).contains(month))
+            .is_some_and(|month| option_number(visible) == Some(month))
 }
 
 /// Match a complete year-month displayed by a verified native month control.
