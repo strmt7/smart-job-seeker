@@ -730,7 +730,8 @@
         "docs/g1/FIT_EVIDENCE_REVIEW_REPAIR_2026-11-23.md",
         "docs/g1/FIT_GROUNDED_QUALIFICATION_2026-11-23.md",
         "docs/g1/FIT_LINKED_ACTION_REPLAY_2026-11-23.md",
-        "docs/g1/FIT_PANEL_PROTOCOL_2026-11-23.md"
+        "docs/g1/FIT_PANEL_PROTOCOL_2026-11-23.md",
+        "docs/g1/FIT_ASSESSMENT_PROGRESS_2026-11-23.md"
       ],
       "execution_batch": "D",
       "steps": [
@@ -739,7 +740,7 @@
         "Label near-duplicate and distinct requisition/repost pairs; compare aliases, employer, location, description and dates.",
         "Qualify reversible review and restart-safe exclusion of already attempted jobs across aliases; report false merges and misses."
       ],
-      "next_action": "Surface full-scorer stage progress with native completion and terminal failure metadata, then replay the unchanged complete assessment through the installed app with an evidence-based observation budget. The source-quoted review forwarded the frozen claim, and the revised grouped check passed both isolated native cases. The full app reached its 1,200-second observation deadline and reopened without a score or active task. Keep the original oracle and run the same source through both engines. Run the frozen five-case panel and repeat identical inputs before claiming repeatability or parity.",
+      "next_action": "Complete the retained engine comparison with enough free RAM for its existing reserve. The native app completed the unchanged frozen case at 55% with a 40–70% range, matched four independent criterion checks, recorded all eight native calls and reopened with the saved score. The matched comparison stopped during admission at its 8 GiB free-RAM floor and produced no score. Run the frozen five-case panel and repeat identical inputs before claiming repeatability or parity. Use the new timing trace to locate prolonged generation and preserve any rejected or incomplete calls.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {

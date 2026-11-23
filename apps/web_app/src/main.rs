@@ -4349,6 +4349,9 @@ fn serve_request(
         "/api/fit/status" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;
             let mut result = fit_task::poll(id)?;
+            let progress = result
+                .as_object_mut()
+                .and_then(|value| value.remove("progress"));
             if result["status"] == "complete" {
                 let job_id = JobIdentityId::new(result["job_id"].as_str().ok_or("missing job")?)
                     .map_err(|e| e.to_string())?;
@@ -4404,6 +4407,9 @@ fn serve_request(
                     result["review_history_omitted"] = saved["review_history_omitted"].clone();
                     result["review_revision"] = json!(fit_review_revision(&saved));
                 }
+            }
+            if let Some(progress) = progress {
+                result["progress"] = progress;
             }
             if result["status"] != "running" {
                 fit_task::complete(id, result.clone())?;

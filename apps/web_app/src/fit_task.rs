@@ -1,8 +1,11 @@
 //! On-demand, local, reviewable job-fit assessment.
+#[path = "fit_progress.rs"]
+mod progress;
 #[cfg(all(test, windows))]
 #[path = "fit_semantic_qualification.rs"]
 mod semantic_qualification;
 
+use progress::{ObservedModel, Progress};
 use serde_json::{json, Value};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -24,6 +27,7 @@ struct Task {
     model_digest: Option<String>,
     context_length: Option<u64>,
     cancelled: Arc<AtomicBool>,
+    progress: Arc<Progress>,
     worker: Option<JoinHandle<Result<Value, String>>>,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
@@ -69,6 +73,9 @@ impl Task {
                     result
                 },
             );
+        }
+        if self.result.is_some() {
+            self.progress.finish();
         }
     }
 }
@@ -263,6 +270,7 @@ pub fn start(
     let lease = crate::doc_suggest::lease()?;
     let cancelled = Arc::new(AtomicBool::new(false));
     let flag = cancelled.clone();
+    let progress = Arc::new(Progress::default());
     *task = Some(Task {
         id: id.clone(),
         result: None,
@@ -272,22 +280,25 @@ pub fn start(
         model_digest: None,
         context_length: None,
         cancelled,
+        progress: progress.clone(),
         worker: None,
     });
     let worker = std::thread::Builder::new()
         .name("job-fit-assessment".into())
         .spawn(move || {
             let _lease = lease;
-            std::panic::catch_unwind(|| match runtime {
+            let result = std::panic::catch_unwind(|| match runtime {
                 Runtime::Native(choice) => {
-                    run_native(&id, choice, &flag, pool, instructions, listing)
+                    run_native(&id, choice, &flag, pool, instructions, listing, &progress)
                 }
                 #[cfg(test)]
                 Runtime::LegacyFixture(addr) => {
-                    run_legacy(&id, addr, &flag, pool, instructions, listing)
+                    run_legacy(&id, addr, &flag, pool, instructions, listing, &progress)
                 }
             })
-            .unwrap_or_else(|_| Err("Assessment stopped unexpectedly".into()))
+            .unwrap_or_else(|_| Err("Assessment stopped unexpectedly".into()));
+            progress.finish();
+            result
         });
     match worker {
         Ok(worker) => {
@@ -395,6 +406,7 @@ fn run_native(
     pool: FactPool,
     instructions: String,
     listing: FitListing,
+    progress: &Arc<Progress>,
 ) -> Result<Value, String> {
     let flag = cancelled.clone();
     let (mut result, inference) = crate::llama_cpp_runtime::run_extended(
@@ -410,7 +422,23 @@ fn run_native(
                     context_length: None,
                 },
             )?;
-            assess_fit(client, cancelled, pool, &instructions, &listing)
+            progress.phase("selecting_evidence");
+            let observed = progress.clone();
+            let result = client.with_generation_tracking(
+                move |schema, reply, _, context| observed.observe_native(schema, reply, context),
+                None,
+                |model| {
+                    assess_fit(
+                        &mut ObservedModel { model, progress },
+                        cancelled,
+                        pool,
+                        &instructions,
+                        &listing,
+                    )
+                },
+            );
+            progress.phase("finishing_assessment");
+            result
         },
     )?;
     record_model(
@@ -447,6 +475,7 @@ fn run_native(
     _pool: FactPool,
     _instructions: String,
     _listing: FitListing,
+    _progress: &Arc<Progress>,
 ) -> Result<Value, String> {
     Err("Native job-fit assessment is available on Windows".into())
 }
@@ -459,6 +488,7 @@ fn run_legacy(
     pool: FactPool,
     instructions: String,
     listing: FitListing,
+    progress: &Progress,
 ) -> Result<Value, String> {
     if runtime.ip() != std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST) || runtime.port() == 0 {
         return Err("Fit assessment requires a literal local runtime address".into());
@@ -501,7 +531,18 @@ fn run_legacy(
     if let Some(owned) = owned {
         model.set_request_guard(owned.binding.guard);
     }
-    let mut result = assess_fit(&mut model, cancelled, pool, &instructions, &listing)?;
+    progress.phase("selecting_evidence");
+    let mut result = assess_fit(
+        &mut ObservedModel {
+            model: &mut model,
+            progress,
+        },
+        cancelled,
+        pool,
+        &instructions,
+        &listing,
+    )?;
+    progress.phase("finishing_assessment");
     let identity_same = runtime_status(runtime, cancelled)
         .ok()
         .is_some_and(|status| {
@@ -952,20 +993,24 @@ pub fn poll(id: &str) -> Result<Value, String> {
             .ok_or_else(|| "Assessment not found".into());
     };
     task.refresh();
+    let progress = task.progress.snapshot();
     let Some(result) = task.result.as_ref() else {
-        return Ok(
-            json!({"status":"running","phase":if task.cancelled.load(Ordering::Acquire){"stopping"}else if task.model.is_none(){"checking_model"}else{"assessing"}}),
-        );
+        let phase = if task.cancelled.load(Ordering::Acquire) {
+            json!("stopping")
+        } else {
+            progress["phase"].clone()
+        };
+        return Ok(json!({"status":"running","phase":phase,"progress":progress}));
     };
     let job_id = task.job_id.clone();
     let input_digest = task.input_digest.clone();
     let model = task.model.clone();
     Ok(match result {
         Ok(assessment) => {
-            json!({"status":"complete","assessment":assessment,"job_id":job_id,"input_digest":input_digest,"model":model,"model_digest":if assessment["model_identity_verified"] == true { task.model_digest.as_deref() } else { None },"context_length":if assessment["model_identity_verified"] == true { task.context_length } else { None }})
+            json!({"status":"complete","assessment":assessment,"job_id":job_id,"input_digest":input_digest,"model":model,"model_digest":if assessment["model_identity_verified"] == true { task.model_digest.as_deref() } else { None },"context_length":if assessment["model_identity_verified"] == true { task.context_length } else { None },"progress":progress})
         }
         Err(error) => {
-            json!({"status":if task.cancelled.load(Ordering::Acquire) && error == STOPPED {"stopped"} else {"failed"},"error":error})
+            json!({"status":if task.cancelled.load(Ordering::Acquire) && error == STOPPED {"stopped"} else {"failed"},"error":error,"progress":progress})
         }
     })
 }
@@ -2444,7 +2489,7 @@ fn needs_grouped_support_review(requirement: &str) -> bool {
             .any(|word| word.eq_ignore_ascii_case("and") || word.eq_ignore_ascii_case("or"))
 }
 
-fn grouped_review_failure(error: &InferenceError) -> &'static str {
+fn inference_failure_kind(error: &InferenceError) -> &'static str {
     match error {
         InferenceError::RuntimeUnreachable(message)
             if message == "local runtime request deadline exceeded" =>
@@ -2530,7 +2575,7 @@ fn review_grouped_support(
                     Ok((response, _)) => grouped_answer_complete(item, &response),
                     Err(InferenceError::StructuredOutputFailed(_)) => None,
                     Err(error) => {
-                        failure = grouped_review_failure(&error);
+                        failure = inference_failure_kind(&error);
                         break;
                     }
                 };
@@ -8971,6 +9016,7 @@ mod tests {
             model_digest: None,
             context_length: None,
             cancelled: Arc::new(AtomicBool::new(false)),
+            progress: Arc::new(Progress::default()),
             worker: None,
         });
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -9000,6 +9046,7 @@ mod tests {
             model_digest: None,
             context_length: None,
             cancelled: Arc::new(AtomicBool::new(false)),
+            progress: Arc::new(Progress::default()),
             worker: None,
         });
         assert!(discard("fixture-running")
@@ -9098,6 +9145,7 @@ mod tests {
             model_digest: None,
             context_length: None,
             cancelled: Arc::new(AtomicBool::new(false)),
+            progress: Arc::new(Progress::default()),
             worker: None,
         });
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -9149,6 +9197,7 @@ mod tests {
             model_digest: None,
             context_length: None,
             cancelled: Arc::new(AtomicBool::new(false)),
+            progress: Arc::new(Progress::default()),
             worker: None,
         });
         assert_eq!(cancel("first").unwrap()["status"], "finished");
@@ -9193,6 +9242,7 @@ mod tests {
             model_digest: None,
             context_length: None,
             cancelled: Arc::new(AtomicBool::new(true)),
+            progress: Arc::new(Progress::default()),
             worker: None,
         });
         let result = poll(id).unwrap();

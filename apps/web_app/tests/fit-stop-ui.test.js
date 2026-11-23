@@ -31,6 +31,17 @@ test('late cancel reply cannot overwrite a collected assessment',async()=>{
  reply({status:'finished'});await stopping;
  assert.equal(f.output.children[0].textContent,'Saved result');assert.equal(f.stop.hidden,true);
 });
+test('assessment shows the active check and keeps Stop available',async()=>{
+ const f=fixture(async()=>({status:'stopping'}));
+ const operation=f.assess.listeners.click();await flush();
+ f.setStatuses([{status:'running',phase:'checking_grouped_requirements'},{status:'running',phase:'auditing_rubric'},{status:'complete',assessment:{score:75}}]);
+ f.timers.shift()();await flush();
+ assert.equal(f.output.children[0].textContent,'Checking requirements with several parts…');
+ assert.equal(f.stop.hidden,false);assert.equal(f.stop.disabled,false);
+ f.timers.shift()();await flush();
+ assert.equal(f.output.children[0].textContent,'Checking the assessment for gaps…');
+ f.timers.shift()();await operation;assert.equal(f.saved,1);
+});
 test('failed Stop can be retried while the active assessment remains collectable',async()=>{
  const f=fixture(async()=>{throw Error('Temporary stop failure');});
  const operation=f.assess.listeners.click();await flush();await f.stop.listeners.click();

@@ -274,7 +274,17 @@ function matchDetails(row,fitBadge){
     result=await api('/api/fit/status',{task_id:pending.task});
     if(result.status==='running'){
      if(result.phase==='stopping'){stopping=true;stop.disabled=true;}
-     output.replaceChildren(element('p',stopping?'Stopping assessment…':result.phase==='checking_model'?'Checking the local model…':'Assessing the listing locally…','footnote'));
+     const statusText=stopping?'Stopping assessment…':({
+      checking_model:'Checking the local model…',
+      selecting_evidence:'Selecting relevant qualifications…',
+      building_rubric:'Reading the job requirements…',
+      checking_qualifications:'Checking qualifications against the listing…',
+      checking_grouped_requirements:'Checking requirements with several parts…',
+      checking_preferences:'Checking your preferences…',
+      auditing_rubric:'Checking the assessment for gaps…',
+      finishing_assessment:'Finishing the assessment…'
+     }[result.phase] || 'Assessing the listing locally…');
+     if(output.firstElementChild?.textContent!==statusText)output.replaceChildren(element('p',statusText,'footnote'));
     }
    }while(result.status==='running');
    // Retire this UI identity before a late cancel response can replace a result.

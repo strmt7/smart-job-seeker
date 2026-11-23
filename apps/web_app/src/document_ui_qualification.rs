@@ -231,6 +231,57 @@ fn owned_fit_comparison_uses_production_handlers() {
     run_owned_comparison(Workflow::Fit, "WAYPOINT_FIT_COMPARISON", "fit");
 }
 
+fn record_admission_failure(
+    root: &std::path::Path,
+    attempt: &std::path::Path,
+    task: &str,
+    error: crate::private_inference::AdmissionError,
+) -> String {
+    use crate::private_inference::AdmissionError;
+    let (message, closed) = match error {
+        AdmissionError::Unavailable(message) => (message, true),
+        AdmissionError::CleanupFailed(message) => (message, false),
+    };
+    // Admission confirms process-tree exit before returning Unavailable.
+    // Keep the namespace available for diagnosis if exit was unverified.
+    let cleanup = closed.then(|| crate::private_inference::cleanup_namespace(attempt, task));
+    std::fs::write(
+        root.join("runtime.private.json"),
+        json!({"admitted":false,"closed":closed,"worker_drained":true,
+            "namespace_removed":matches!(cleanup,Some(Ok(()))),
+            "error":message,"namespace_error":cleanup.and_then(Result::err)})
+        .to_string(),
+    )
+    .unwrap();
+    message
+}
+
+#[test]
+fn declined_comparison_cleans_only_verified_namespaces() {
+    use crate::private_inference::AdmissionError;
+    const TASK: &str = "fea25cd897b04e2da8f8933bea616668";
+    for closed in [true, false] {
+        let root = tempfile::tempdir().unwrap();
+        let attempt = root.path().join(TASK);
+        std::fs::create_dir(&attempt).unwrap();
+        crate::private_inference::create_namespace(&attempt, TASK).unwrap();
+        let error = if closed {
+            AdmissionError::Unavailable("Headroom was unavailable".into())
+        } else {
+            AdmissionError::CleanupFailed("Exit could not be confirmed".into())
+        };
+        record_admission_failure(root.path(), &attempt, TASK, error);
+        let report: Value = serde_json::from_slice(
+            &std::fs::read(root.path().join("runtime.private.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(report["admitted"], false);
+        assert_eq!(report["closed"], closed);
+        assert_eq!(report["namespace_removed"], closed);
+        assert_eq!(attempt.join("model-runtime").exists(), !closed);
+    }
+}
+
 fn run_owned_comparison(workflow: Workflow, variable: &str, output: &str) {
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -278,8 +329,13 @@ fn run_owned_comparison(workflow: Workflow, variable: &str, output: &str) {
         cache_root: cache,
     };
     let mut model =
-        crate::private_inference::Session::admit(&selection, &fixture.python, &screenshots)
-            .unwrap();
+        match crate::private_inference::Session::admit(&selection, &fixture.python, &screenshots) {
+            Ok(model) => model,
+            Err(error) => {
+                let message = record_admission_failure(root, &attempt, TASK, error);
+                panic!("The owned comparison could not start: {message}");
+            }
+        };
     assert_eq!(model.metadata["mode"], "private");
     let runtime = OwnedComparisonRuntime {
         address: model.addr,
