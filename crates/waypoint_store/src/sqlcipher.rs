@@ -22,7 +22,28 @@ impl Store {
         key: &[u8; 32],
         sealer: Arc<dyn Sealer>,
     ) -> rusqlite::Result<Self> {
-        Self::existing_encrypted_connection(path, key, sealer, OpenFlags::SQLITE_OPEN_READ_WRITE)
+        Self::existing_encrypted_connection(
+            path,
+            key,
+            sealer,
+            OpenFlags::SQLITE_OPEN_READ_WRITE,
+            None,
+        )
+    }
+
+    /// Fail promptly even if the database is locked during key verification.
+    pub fn open_existing_encrypted_nowait(
+        path: &Path,
+        key: &[u8; 32],
+        sealer: Arc<dyn Sealer>,
+    ) -> rusqlite::Result<Self> {
+        Self::existing_encrypted_connection(
+            path,
+            key,
+            sealer,
+            OpenFlags::SQLITE_OPEN_READ_WRITE,
+            Some(std::time::Duration::ZERO),
+        )
     }
 
     pub fn open_existing_encrypted_read_only(
@@ -30,7 +51,13 @@ impl Store {
         key: &[u8; 32],
         sealer: Arc<dyn Sealer>,
     ) -> rusqlite::Result<Self> {
-        Self::existing_encrypted_connection(path, key, sealer, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        Self::existing_encrypted_connection(
+            path,
+            key,
+            sealer,
+            OpenFlags::SQLITE_OPEN_READ_ONLY,
+            None,
+        )
     }
 
     fn existing_encrypted_connection(
@@ -38,8 +65,12 @@ impl Store {
         key: &[u8; 32],
         sealer: Arc<dyn Sealer>,
         flags: OpenFlags,
+        busy_timeout: Option<std::time::Duration>,
     ) -> rusqlite::Result<Self> {
         let conn = Connection::open_with_flags(path, flags)?;
+        if let Some(timeout) = busy_timeout {
+            conn.busy_timeout(timeout)?;
+        }
         Self::apply_encryption_key(&conn, key)?;
         Self::existing_connection(conn, Some(sealer))
     }
@@ -141,6 +172,28 @@ mod tests {
         {
             let store = Store::open_encrypted(&path, &key).unwrap();
             assert_eq!(store.job_count().unwrap(), 0);
+            #[cfg(windows)]
+            {
+                use std::time::{Duration, Instant};
+                let sealer = waypoint_seal::platform_sealer().unwrap();
+                store.conn.execute_batch("BEGIN EXCLUSIVE;").unwrap();
+                let started = Instant::now();
+                let error = match Store::open_existing_encrypted_nowait(&path, &key, sealer.clone())
+                {
+                    Ok(_) => panic!("the second connection must report contention"),
+                    Err(error) => error,
+                };
+                assert!(crate::is_database_busy(&error), "{error}");
+                assert!(started.elapsed() < Duration::from_secs(3));
+                store.conn.execute_batch("ROLLBACK;").unwrap();
+                assert_eq!(
+                    Store::open_existing_encrypted_nowait(&path, &key, sealer)
+                        .unwrap()
+                        .job_count()
+                        .unwrap(),
+                    0
+                );
+            }
         }
         assert!(!std::fs::read(&path)
             .unwrap()

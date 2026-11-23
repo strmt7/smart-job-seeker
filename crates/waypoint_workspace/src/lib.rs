@@ -392,7 +392,12 @@ impl Workspace {
         Ok(self.store.set_busy_timeout(timeout)?)
     }
 
-    fn background_store(&self) -> Result<(Store, std::fs::File), WorkspaceError> {
+    // The owner already opened and migrated this database. Attaching a
+    // worker must neither redo startup writes nor wait on their locks.
+    fn background_store(
+        &self,
+        sealer: Option<std::sync::Arc<dyn waypoint_seal::Sealer>>,
+    ) -> Result<(Store, std::fs::File), WorkspaceError> {
         let path = self.db_path.as_ref().ok_or_else(|| {
             WorkspaceError::Export("A background connection requires a disk workspace".into())
         })?;
@@ -403,17 +408,14 @@ impl Workspace {
             .try_clone()?;
         #[cfg(feature = "sqlcipher")]
         if self.database_encrypted {
-            return Ok((self.encrypted_background_store(path)?, lock));
+            return Ok((self.encrypted_background_store(path, sealer)?, lock));
         }
-        Ok((Store::open(path)?, lock))
+        Ok((Store::open_existing_nowait(path, sealer)?, lock))
     }
 
     /// Open an additional connection while the workspace lock is held.
     pub fn duplicate_indexer(&self) -> Result<DuplicateIndexer, WorkspaceError> {
-        let (store, lock) = self.background_store()?;
-        store
-            .configure_nonblocking_duplicate_indexer()
-            .map_err(|e| WorkspaceError::Export(format!("Duplicate index connection: {e}")))?;
+        let (store, lock) = self.background_store(None)?;
         Ok(DuplicateIndexer {
             store,
             _workspace_lock: lock,
@@ -424,6 +426,14 @@ impl Workspace {
         &self,
         task_id: &str,
     ) -> Result<Option<WebSearchWriter>, WorkspaceError> {
+        self.admit_web_search_writer(task_id, |_| Ok(()))
+    }
+
+    fn admit_web_search_writer(
+        &self,
+        task_id: &str,
+        save_plan: impl FnOnce(&Store) -> Result<(), StoreError>,
+    ) -> Result<Option<WebSearchWriter>, WorkspaceError> {
         if self.db_path.is_none()
             || self.store.sealing_kind() != Some(waypoint_seal::SealerKind::Dpapi)
         {
@@ -432,8 +442,11 @@ impl Workspace {
         let sealer = waypoint_seal::platform_sealer()
             .filter(|s| s.kind() == waypoint_seal::SealerKind::Dpapi)
             .ok_or_else(|| WorkspaceError::Export("Windows DPAPI is unavailable".into()))?;
-        let (store, lock) = self.background_store()?;
-        let store = store.with_sealer(sealer);
+        let (store, lock) = self.background_store(Some(sealer))?;
+        save_plan(&store)?;
+        // Restore the writer's bounded wait for background page and
+        // provider-pause commits only after request-time admission.
+        store.set_busy_timeout(std::time::Duration::from_secs(5))?;
         Ok(Some(WebSearchWriter {
             store,
             task_id: task_id.to_owned(),
@@ -448,13 +461,9 @@ impl Workspace {
         plan: &[u8],
         prior_pages: &[Vec<u8>],
     ) -> Result<Option<WebSearchWriter>, WorkspaceError> {
-        let Some(writer) = self.web_search_writer(task_id)? else {
-            return Ok(None);
-        };
-        writer
-            .store
-            .begin_web_search_run(task_id, planned, plan, prior_pages)?;
-        Ok(Some(writer))
+        self.admit_web_search_writer(task_id, |store| {
+            store.begin_web_search_run(task_id, planned, plan, prior_pages)
+        })
     }
 
     pub fn web_provider_pause(

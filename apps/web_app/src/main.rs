@@ -624,14 +624,13 @@ fn profile_fit_instructions(profile: &Value) -> Result<String, String> {
 
 fn search_plan_context(
     ws: &Workspace,
-) -> Result<(Vec<String>, String, String, Vec<String>), String> {
+) -> Result<(Vec<String>, String, String, Vec<String>), request_error::RequestError> {
     let facts: Vec<String> = ws
-        .reviewed_facts_bounded(20, 1000)
-        .map_err(|e| e.to_string())?
+        .reviewed_facts_bounded(20, 1000)?
         .into_iter()
         .map(|fact| fact.text)
         .collect();
-    let profile: Value = match ws.candidate_profile().map_err(|e| e.to_string())? {
+    let profile: Value = match ws.candidate_profile()? {
         Some(text) => serde_json::from_str(&text).map_err(|_| "stored profile is invalid")?,
         None => json!({}),
     };
@@ -639,7 +638,7 @@ fn search_plan_context(
     let instructions: String = full_instructions.chars().take(2000).collect();
     let protected = search_planner::protected_identifiers(&profile);
     // All active facts affect freshness, including facts omitted from the prompt.
-    let facts_digest = ws.active_facts_digest().map_err(|e| e.to_string())?;
+    let facts_digest = ws.active_facts_digest()?;
     let digest = Sha256Digest::of(
         &json!({"facts":facts,"active_facts_digest":facts_digest,"instructions":instructions,"full_instructions":full_instructions,"protected":protected}).to_string(),
     );
@@ -664,7 +663,10 @@ fn search_plan_coverage(
     )
 }
 
-fn check_search_plan_binding(ws: &Workspace, body: &Value) -> Result<(), String> {
+fn check_search_plan_binding(
+    ws: &Workspace,
+    body: &Value,
+) -> Result<(), request_error::RequestError> {
     let Some(value) = body.get("plan_digest").filter(|value| !value.is_null()) else {
         return Ok(());
     };

@@ -50,6 +50,13 @@ impl From<RequestError> for String {
 }
 
 impl RequestError {
+    pub(crate) fn workspace(operation: &str, error: WorkspaceError) -> Self {
+        match Self::from(error) {
+            Self::WorkspaceBusy => Self::WorkspaceBusy,
+            Self::Message(message) => Self::Message(format!("{operation}: {message}")),
+        }
+    }
+
     pub(crate) fn reply(self, stream: &mut impl Write) {
         match self {
             Self::WorkspaceBusy => crate::json_reply(

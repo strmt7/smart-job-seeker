@@ -1,4 +1,5 @@
 //! Sequential, user-approved web-search phrases. Results are unverified candidates.
+use crate::request_error::RequestError;
 use crate::web_search::{FetchError, ProviderStop, SearchStart};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -77,14 +78,10 @@ pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
 const SAVED_PAGE_BUDGET: usize = 8 * 1024 * 1024;
 const PAGE_ENVELOPE_BYTES: usize = 256;
 
-fn saved_search(ws: &Workspace) -> Result<Option<(String, Value)>, String> {
-    let Some(run) = ws
-        .latest_web_search_run()
-        .map_err(|error| error.to_string())?
-    else {
+fn saved_search(ws: &Workspace) -> Result<Option<(String, Value)>, RequestError> {
+    let Some(run) = ws.latest_web_search_run()? else {
         return ws
-            .latest_web_search()
-            .map_err(|error| error.to_string())?
+            .latest_web_search()?
             .map(|(id, bytes)| {
                 let saved: Value = serde_json::from_slice(&bytes)
                     .map_err(|_| "Saved web search history is invalid")?;
@@ -149,7 +146,7 @@ fn saved_search(ws: &Workspace) -> Result<Option<(String, Value)>, String> {
 pub fn previous_successful_history(
     ws: &Workspace,
     source_task: &str,
-) -> Result<Vec<Value>, String> {
+) -> Result<Vec<Value>, RequestError> {
     let (id, saved) = saved_search(ws)?.ok_or("The earlier search history is unavailable")?;
     if id != source_task {
         return Err(
@@ -437,7 +434,8 @@ fn retain_batch_budget(data: &mut Value, query: &str, seen: &mut BatchSeen) -> b
 
 #[cfg(test)]
 pub fn start(id: String, provider: String, queries: Vec<String>, pages: u8) -> Result<(), String> {
-    start_with_freshness(None, id, provider, queries, pages, false).map(|_| ())
+    start_with_freshness(None, id, provider, queries, pages, false)?;
+    Ok(())
 }
 
 pub fn start_with_freshness(
@@ -447,7 +445,7 @@ pub fn start_with_freshness(
     queries: Vec<String>,
     pages: u8,
     prefer_fresh: bool,
-) -> Result<SearchStart, String> {
+) -> Result<SearchStart, RequestError> {
     if crate::web_search::busy() {
         return Err("A web search is active".into());
     }
@@ -493,7 +491,8 @@ pub fn start_selected_with_history(
     pairs: Vec<(String, u8)>,
     prior_history: Vec<Value>,
 ) -> Result<(), String> {
-    start_selected_with_freshness(None, id, provider, pairs, prior_history, false, None).map(|_| ())
+    start_selected_with_freshness(None, id, provider, pairs, prior_history, false, None)?;
+    Ok(())
 }
 
 pub fn start_selected_with_freshness(
@@ -504,7 +503,7 @@ pub fn start_selected_with_freshness(
     prior_history: Vec<Value>,
     prefer_fresh: bool,
     retry_source_task: Option<&str>,
-) -> Result<SearchStart, String> {
+) -> Result<SearchStart, RequestError> {
     if crate::web_search::busy() {
         return Err("A web search is active".into());
     }
@@ -545,7 +544,7 @@ fn start_requests(
     prior_history: Vec<Value>,
     prefer_fresh: bool,
     retry_source_task: Option<&str>,
-) -> Result<SearchStart, String> {
+) -> Result<SearchStart, RequestError> {
     let mut task = TASK.lock().map_err(|_| "Web search unavailable")?;
     if task.is_some() {
         return Err("A batch search is running or awaiting its result".into());
@@ -567,7 +566,7 @@ fn start_requests(
         .map(|(query, page, _)| (query.clone(), *page))
         .collect();
     let provider = provider.trim().to_owned();
-    let journal = if let Some(ws) = ws {
+    let checkpoint = if let Some(ws) = ws {
         let metadata = SearchPlan {
             version: CURSOR_VERSION,
             plan: plan
@@ -587,12 +586,13 @@ fn start_requests(
             .map(serde_json::to_vec)
             .collect::<Result<Vec<_>, _>>()
             .map_err(|error| error.to_string())?;
-        ws.begin_web_search_run(&id, total, &header, &prior)
-            .map_err(|error| format!("Could not save the search plan: {error}"))?
+        Some((ws, header, prior))
     } else {
         None
     };
-    let durable = journal.is_some();
+    // Create the worker before replacing the previous durable run. It can
+    // contact the provider only after admission commits and hands over the writer.
+    let (admit, admitted) = mpsc::sync_channel(1);
     let (tx, rx) = mpsc::sync_channel(total + 1);
     let cancel = Arc::new(AtomicBool::new(false));
     let stop = cancel.clone();
@@ -603,17 +603,39 @@ fn start_requests(
     let worker = std::thread::Builder::new()
         .name("web-search".into())
         .spawn(move || {
-            run_worker(
-                requests,
-                initial_seen,
-                journal,
-                tx,
-                stop,
-                worker_timeout,
-                worker_unreported,
-            );
+            if let Ok(journal) = admitted.recv() {
+                run_worker(
+                    requests,
+                    initial_seen,
+                    journal,
+                    tx,
+                    stop,
+                    worker_timeout,
+                    worker_unreported,
+                );
+            }
         })
         .map_err(|error| format!("Could not start web search worker: {error}"))?;
+    let journal = if let Some((ws, header, prior)) = checkpoint {
+        match ws.begin_web_search_run(&id, total, &header, &prior) {
+            Ok(journal) => journal,
+            Err(error) => {
+                drop(admit);
+                let _ = worker.join();
+                return Err(RequestError::workspace(
+                    "Could not save the search plan",
+                    error,
+                ));
+            }
+        }
+    } else {
+        None
+    };
+    let durable = journal.is_some();
+    if admit.send(journal).is_err() {
+        let _ = worker.join();
+        return Err("Web search worker exited before admission completed".into());
+    }
     *task = Some(Task {
         id,
         rx,
@@ -862,7 +884,7 @@ pub fn poll(id: &str, acknowledged: usize) -> Result<Value, String> {
     poll_task(id, acknowledged)?.ok_or_else(|| "Batch web search not found".into())
 }
 
-pub fn status(ws: &Workspace, id: &str, acknowledged: usize) -> Result<Value, String> {
+pub fn status(ws: &Workspace, id: &str, acknowledged: usize) -> Result<Value, RequestError> {
     if let Some(result) = poll_task(id, acknowledged)? {
         return Ok(result);
     }
@@ -886,7 +908,7 @@ pub fn collect_background() -> Result<(), String> {
     Ok(())
 }
 
-pub fn pending_with_saved(ws: &Workspace) -> Result<Value, String> {
+pub fn pending_with_saved(ws: &Workspace) -> Result<Value, RequestError> {
     let mut current = pending()?;
     if current["active"] == false && current.get("last").is_none() {
         if let Some((id, result)) = saved_search(ws)? {

@@ -701,6 +701,16 @@ impl Store {
         Self::existing_connection(conn, sealer)
     }
 
+    /// Attach to a ready workspace without waiting on a competing transaction.
+    pub fn open_existing_nowait(
+        path: &std::path::Path,
+        sealer: Option<Arc<dyn Sealer>>,
+    ) -> Result<Self, StoreError> {
+        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        conn.busy_timeout(std::time::Duration::ZERO)?;
+        Self::existing_connection(conn, sealer)
+    }
+
     /// Read the current schema without creating, migrating or writing the database.
     pub fn open_existing_read_only(
         path: &std::path::Path,

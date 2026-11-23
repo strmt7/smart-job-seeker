@@ -36,6 +36,8 @@
         "apps/web_app/src/http_server.rs",
         "apps/web_app/src/workspace_start.rs",
         "apps/web_app/src/request_error.rs",
+        "apps/web_app/src/web_search.rs",
+        "apps/web_app/src/web_search_batch.rs",
         "apps/web_app/src/manual_job.rs",
         "apps/web_app/src/model_preferences.rs",
         "apps/web_app/src/inventory_read.rs",
@@ -63,6 +65,8 @@
         "apps/web_app/src/pdf_setup.rs",
         "apps/web_app/src/model_install.rs",
         "apps/web_app/src/native_model_install.rs",
+        "crates/waypoint_store/src/sqlcipher.rs",
+        "crates/waypoint_workspace/src/encrypted.rs",
         "apps/web_app/src/recorded_preview.rs",
         "apps/web_app/src/attempt_record.rs",
         "crates/waypoint_store/src/source_runs.rs",
@@ -116,6 +120,7 @@
         "docs/g1/PROVISIONING_SHUTDOWN_2026-11-23.md",
         "docs/g1/WORKSPACE_WRITE_CONTENTION_2026-11-23.md",
         "docs/g1/OWNED_CONVERTER_SETUP_2026-11-23.md",
+        "docs/g1/WEB_SEARCH_ADMISSION_2026-11-23.md",
         "docs/g1/APPLICATION_ARCHIVE_READS_2026-11-22.md",
         "docs/g1/EMAIL_DRAFT_PREPARATION_2026-11-22.md",
         "docs/g1/SAVED_REVIEW_READS_2026-11-22.md",
@@ -134,7 +139,7 @@
         "docs/g1/LLAMA_CPP_NAVIGATION_MAPPING_2026-11-22.md",
         "docs/g1/LLAMA_CPP_SAVED_REHEARSAL_2026-11-22.md"
       ],
-      "next_action": "Exercise web-search admission and the other request-time paths that open separate workspace connections during encrypted database contention. Verify whether live Stop and status remain responsive, preserve durable run and retry outcomes, and then exercise sustained mixed workspace load and transport saturation.",
+      "next_action": "Exercise sustained mixed workspace load with a running web search while slow loopback clients occupy request and response capacity. Measure admission, backpressure, status and Stop across saturation and recovery. Verify durable retry outcomes, bounded memory, shutdown and absence of late side effects. Include paths that attach additional workspace connections and record any untested long queries.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -153,7 +158,7 @@
         "2026-11-13: native cleanup errors preserve the already-recorded owner failure, retaining failure outcome/eight-second deadline. One earlier expanded run left Close unconfirmed; cause remains open. Later isolated repeat, final15-case matrix and4-context radio each close their browsers; scoped audit0matches. Not proof of sustained leak freedom or a fix for the earlier failure.",
         "2026-11-14: profile correction cancels the source-bound offline rehearsal while its owned model runtime is live; native model exit and pending=false are observed. This is not mid-native-call interruption-latency, idle-expiry or sustained-memory qualification."
       ],
-      "open_checkpoint": "Compiled headless checks verified held workspace opening, archive reads, native runtime startup, package and model provisioning, and held portable PDF and LibreOffice workers during closure. LibreOffice repair now extracts the pinned x64 payload inside its own worker. It verified the compact runtime after reopening and converted a fictional DOCX through the normal API. The workspace owner responded to mixed controls during immediate and exclusive encrypted database transactions and exited during a separate held writer. Other request-time database connections, long queries, sustained load and broader Windows profile compatibility still need evidence. A nonempty runtime namespace with missing ownership evidence still requires review.",
+      "open_checkpoint": "Compiled headless checks verified held workspace opening, archive reads, native runtime startup, package and model provisioning, and held portable PDF and LibreOffice workers during closure. LibreOffice repair now extracts the pinned x64 payload inside its own worker and converts a fictional DOCX through the normal API after reopening. During encrypted database contention, the owner served mixed controls while refusing competing writes. Web search admission preserves the prior checkpoint and returns a retryable busy response. Stop, provider retry scheduling, page retry and recovery after process loss passed on loopback. Long queries, sustained transport and mixed workspace load, other secondary connections and broader Windows profile compatibility still need evidence. A nonempty runtime namespace with missing ownership evidence still requires review.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {

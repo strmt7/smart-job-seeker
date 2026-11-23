@@ -65,15 +65,20 @@ impl Workspace {
         Store::open_existing_encrypted_read_only(path, &key, sealer).map_err(error)
     }
 
-    pub(super) fn encrypted_background_store(&self, path: &Path) -> Result<Store, WorkspaceError> {
+    pub(super) fn encrypted_background_store(
+        &self,
+        path: &Path,
+        sealer: Option<Arc<dyn Sealer>>,
+    ) -> Result<Store, WorkspaceError> {
         let dir = path
             .parent()
             .ok_or_else(|| error("database has no parent directory"))?;
-        let sealer = waypoint_seal::platform_sealer()
+        let sealer = sealer
+            .or_else(waypoint_seal::platform_sealer)
             .filter(|s| s.kind() == SealerKind::Dpapi)
             .ok_or_else(|| error("Windows DPAPI is required"))?;
         let key = read_key(&dir.join("workspace-key.dpapi"), sealer.as_ref())?;
-        Store::open_encrypted(path, &key).map_err(error)
+        Ok(Store::open_existing_encrypted_nowait(path, &key, sealer)?)
     }
 
     /// Open or create an encrypted database. Existing plaintext is copied to a

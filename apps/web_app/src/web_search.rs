@@ -1,5 +1,6 @@
 //! Bounded, user-initiated SearXNG-compatible search. Results are candidates,
 //! not verified jobs, and are never opened or submitted by this module.
+use crate::request_error::RequestError;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -334,12 +335,17 @@ fn provider_key(url: &Url) -> String {
 pub(crate) fn provider_pause(
     ws: Option<&Workspace>,
     url: &Url,
-) -> Result<Option<ProviderPause>, String> {
+) -> Result<Option<ProviderPause>, RequestError> {
     let Some(ws) = ws else {
         return Ok(None);
     };
     ws.web_provider_pause(&provider_key(url), unix_seconds(SystemTime::now()))
-        .map_err(|error| format!("Could not check the search provider's retry schedule: {error}"))
+        .map_err(|error| {
+            RequestError::workspace(
+                "Could not check the search provider's retry schedule",
+                error,
+            )
+        })
 }
 
 pub(crate) fn save_provider_pause(
@@ -773,7 +779,8 @@ fn parse_result_set(
 
 #[cfg(test)]
 pub fn start(id: String, instance: String, query: String) -> Result<(), String> {
-    start_with_freshness(None, id, instance, query, false).map(|_| ())
+    start_with_freshness(None, id, instance, query, false)?;
+    Ok(())
 }
 
 pub fn start_with_freshness(
@@ -782,7 +789,7 @@ pub fn start_with_freshness(
     instance: String,
     query: String,
     prefer_fresh: bool,
-) -> Result<SearchStart, String> {
+) -> Result<SearchStart, RequestError> {
     if crate::web_search_batch::busy() {
         return Err("A batch web search is active".into());
     }
@@ -797,7 +804,7 @@ pub fn start_with_freshness(
     let writer = ws
         .map(|ws| ws.web_search_writer(&id))
         .transpose()
-        .map_err(|error| format!("Could not open the search workspace: {error}"))?
+        .map_err(|error| RequestError::workspace("Could not open the search workspace", error))?
         .flatten();
     let (tx, rx) = mpsc::channel();
     let worker = std::thread::Builder::new()
