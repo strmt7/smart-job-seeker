@@ -416,7 +416,7 @@ try {
     [IO.File]::WriteAllText($oldComponent, 'fictional local edit')
     $rejected = $false
     try { & $installer -InstallDirectory $upgradeTarget -NoShortcut -UpgradeFrom $oldPackage } catch {
-        if ($_.Exception.Message -notmatch 'previous installation file differs') { throw }
+        if ($_.Exception.Message -notmatch 'program file differs') { throw }
         $rejected = $true
     }
     if (-not $rejected -or [IO.File]::ReadAllText($oldComponent) -ne 'fictional local edit') {
@@ -424,9 +424,11 @@ try {
     }
     Copy-Item -LiteralPath (Join-Path $oldApp 'previous-only.txt') -Destination $oldComponent -Force
 
-    $lockFunction = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Enter-InstallerLock' }, $true)
-    if (-not $lockFunction) { throw 'Installer destination lock is missing.' }
-    Invoke-Expression $lockFunction.Extent.Text
+    foreach ($functionName in @('Get-InstallerKey','Enter-InstallerLock','Get-InstallerRemovalDirectory','Remove-InstallerShortcut')) {
+        $definition = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName }, $true)
+        if (-not $definition) { throw "Installer function is missing: $functionName" }
+        Invoke-Expression $definition.Extent.Text
+    }
     $lease = Enter-InstallerLock ([WaypointInstallerPathV2]::ResolveDirectory($upgradeTarget))
     try {
         & $engine -NoLogo -NoProfile -NonInteractive -File $installer -InstallDirectory $upgradeTarget -NoShortcut -UpgradeFrom $oldPackage
@@ -475,7 +477,107 @@ try {
         [IO.File]::ReadAllText((Join-Path $retained 'previous-only.txt')) -ne 'fictional previous component') {
         throw 'Successful upgrade did not publish and preserve the two package inventories.'
     }
-    Write-Host 'Fictional install, repair, upgrade, automatic rollback and interrupted restore checks passed.'
+
+    function Assert-InstallerRefusal([scriptblock]$Operation, [string]$Pattern) {
+        try { & $Operation } catch {
+            if ($_.Exception.Message -notmatch $Pattern) { throw }
+            return
+        }
+        throw "Expected installer refusal matching $Pattern"
+    }
+
+    $removeTarget = Join-Path $testRoot ('remove ' + [char]0x00E9)
+    & $installer -InstallDirectory $removeTarget -NoShortcut
+    $removeTarget = [WaypointInstallerPathV2]::ResolveDirectory($removeTarget)
+    $pendingRemoval = Get-InstallerRemovalDirectory $removeTarget
+    $workspace = Join-Path $testRoot 'kept workspace'
+    New-Item -ItemType Directory -Path $workspace | Out-Null
+    $savedData = Join-Path $workspace 'fictional-candidate-data'
+    [IO.File]::WriteAllText($savedData, 'preserve this workspace')
+    $savedHash = [WaypointInstallerPathV2]::Sha256File($savedData)
+
+    Assert-InstallerRefusal { & $installer -InstallDirectory $removeTarget -NoShortcut -Uninstall -Repair } 'Choose one of'
+    Assert-InstallerRefusal { & $oldInstaller -InstallDirectory $removeTarget -NoShortcut -Uninstall } 'Choose the original package'
+    $note = Join-Path $removeTarget 'fictional personal note.txt'
+    [IO.File]::WriteAllText($note, 'preserve this file')
+    Assert-InstallerRefusal { & $installer -InstallDirectory $removeTarget -NoShortcut -Uninstall } 'outside this package inventory'
+    if ([IO.File]::ReadAllText($note) -ne 'preserve this file' -or (Test-Path -LiteralPath $pendingRemoval)) {
+        throw 'Removal changed an installation with a foreign file.'
+    }
+    Remove-Item -LiteralPath $note
+    $edited = Join-Path $removeTarget 'dependencies/python/python.exe'
+    [IO.File]::WriteAllText($edited, 'fictional local bytes')
+    Assert-InstallerRefusal { & $installer -InstallDirectory $removeTarget -NoShortcut -Uninstall } 'program file differs'
+    if ([IO.File]::ReadAllText($edited) -ne 'fictional local bytes') { throw 'Removal deleted modified bytes.' }
+    Copy-Item -LiteralPath (Join-Path $app 'dependencies/python/python.exe') -Destination $edited -Force
+
+    $junction = Join-Path $removeTarget 'foreign junction'
+    New-Item -ItemType Junction -Path $junction -Target $workspace | Out-Null
+    Assert-InstallerRefusal { & $installer -InstallDirectory $removeTarget -NoShortcut -Uninstall } 'Installation trees cannot contain links'
+    if (-not ((Get-Item -LiteralPath $junction -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        [WaypointInstallerPathV2]::Sha256File($savedData) -ne $savedHash) {
+        throw 'Removal followed a directory link.'
+    }
+    [IO.Directory]::Delete($junction, $false)
+
+    $moved = '        Move-InstallerDirectory $Directory $RemovalDirectory'
+    $deleted = '            [IO.File]::Delete($file)'
+    if ([regex]::Matches($script, [regex]::Escape($moved)).Count -ne 1 -or
+        [regex]::Matches($script, [regex]::Escape($deleted)).Count -ne 1) {
+        throw 'Uninstall interruption boundaries changed.'
+    }
+    $stoppedAfterMove = Join-Path $testRoot 'remove-interrupted-after-move.ps1'
+    [IO.File]::WriteAllText($stoppedAfterMove, $script.Replace($moved, ($moved + "`r`n        exit 74")))
+    & $engine -NoLogo -NoProfile -NonInteractive -File $stoppedAfterMove -InstallDirectory $removeTarget -NoShortcut -Uninstall
+    $removalIdentity = Join-Path $pendingRemoval 'package-manifest.json'
+    if ($LASTEXITCODE -ne 74 -or (Test-Path -LiteralPath $removeTarget) -or
+        [WaypointInstallerPathV2]::Sha256File($removalIdentity) -ne $newHash) {
+        throw 'The interrupted uninstall did not retain its verified program tree.'
+    }
+    Assert-InstallerRefusal { & $installer -InstallDirectory $removeTarget -NoShortcut } 'Finish the interrupted -Uninstall'
+    if (Test-Path -LiteralPath $removeTarget) { throw 'Installation occupied a path with a pending removal.' }
+
+    $filesBefore = @(Get-ChildItem -LiteralPath $pendingRemoval -File -Force -Recurse).Count
+    $stoppedAfterDelete = Join-Path $testRoot 'remove-interrupted-after-delete.ps1'
+    [IO.File]::WriteAllText($stoppedAfterDelete, $script.Replace($deleted, ($deleted + "`r`n            exit 75")))
+    & $engine -NoLogo -NoProfile -NonInteractive -File $stoppedAfterDelete -InstallDirectory $removeTarget -NoShortcut -Uninstall
+    if ($LASTEXITCODE -ne 75 -or @(Get-ChildItem -LiteralPath $pendingRemoval -File -Force -Recurse).Count -ne ($filesBefore - 1) -or
+        [WaypointInstallerPathV2]::Sha256File($removalIdentity) -ne $newHash) {
+        throw 'The partial removal did not keep the verified recovery identity.'
+    }
+    $unexpected = Join-Path $pendingRemoval 'new personal note.txt'
+    [IO.File]::WriteAllText($unexpected, 'preserve this new file')
+    Assert-InstallerRefusal { & $installer -InstallDirectory $removeTarget -NoShortcut -Uninstall } 'outside this package inventory'
+    if ([IO.File]::ReadAllText($unexpected) -ne 'preserve this new file' -or -not (Test-Path -LiteralPath $removalIdentity)) {
+        throw 'Retry removed foreign data or the recovery identity.'
+    }
+    Remove-Item -LiteralPath $unexpected
+    & $installer -InstallDirectory $removeTarget -NoShortcut -Uninstall
+    & $installer -InstallDirectory $removeTarget -NoShortcut -Uninstall
+    if ((Test-Path -LiteralPath $removeTarget) -or (Test-Path -LiteralPath $pendingRemoval) -or
+        [WaypointInstallerPathV2]::Sha256File($savedData) -ne $savedHash -or
+        [WaypointInstallerPathV2]::Sha256File((Join-Path $retained 'package-manifest.json')) -ne $oldHash) {
+        throw 'Completed removal left program files or changed the workspace or a recovery copy.'
+    }
+
+    $shortcutDescription = 'Smart Jobseeker local workspace'
+    $shortcut = Get-WaypointShortcutPath $redirectedPrograms
+    $shell = New-Object -ComObject WScript.Shell
+    $link = $shell.CreateShortcut($shortcut)
+    $link.Description = $shortcutDescription
+    $link.TargetPath = Join-Path $upgradeTarget 'SmartJobseeker.exe'
+    $link.WorkingDirectory = $upgradeTarget
+    $link.Save()
+    $foreignShortcutHash = [WaypointInstallerPathV2]::Sha256File($shortcut)
+    Remove-InstallerShortcut $removeTarget $redirectedPrograms
+    if ([WaypointInstallerPathV2]::Sha256File($shortcut) -ne $foreignShortcutHash) { throw 'Removal changed a shortcut for another installation.' }
+    $link.TargetPath = Join-Path $removeTarget 'SmartJobseeker.exe'
+    $link.WorkingDirectory = $removeTarget
+    $link.Save()
+    Remove-InstallerShortcut $removeTarget $redirectedPrograms
+    if (Test-Path -LiteralPath $shortcut) { throw 'Removal left its matching Start Menu shortcut.' }
+
+    Write-Host 'Fictional install, repair, upgrade, uninstall, rollback and interrupted recovery checks passed.'
 } finally {
     if (Test-Path -LiteralPath $testRoot) {
         $resolvedFixture = (Resolve-Path -LiteralPath $testRoot).Path

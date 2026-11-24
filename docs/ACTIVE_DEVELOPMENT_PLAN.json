@@ -162,11 +162,13 @@
         "docs/g1/FIT_GROUNDED_QUALIFICATION_2026-11-23.md",
         "docs/g1/WINDOWS_INSTALL_REPAIR_RECOVERY_2026-11-23.md",
         "docs/g1/WINDOWS_PROGRAM_UPGRADE_2026-11-23.md",
+        "docs/g1/WINDOWS_PROGRAM_UNINSTALL_2026-11-24.md",
+        "docs/g1/EMBEDDED_REHEARSAL_RESOURCE_STOP_2026-11-24.md",
         "docs/g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md",
         "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md",
         "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md"
       ],
-      "next_action": "Repeat standard-user install, first launch, repair and cross-version upgrade with the complete bundle on a clean Windows image. The current Windows host passed an installed upgrade and interrupted recovery while preserving an encrypted workspace, a saved comparison choice and the reviewed native preference. Qualify an installed upgrade with an explicit custom GGUF pair and exercise uninstall. Follow R08 to grade the complete scorer and compare both runtimes with sufficient RAM. Measure physical headroom and process commit together. Continue paired document and saved form qualification and freeze a reproducible comparison baseline before removing Ollama. Continue the synchronous-handler audit beyond the three deferred model and GPU checks and qualify ordinary-browser handoff on a dedicated runner.",
+      "next_action": "Repeat standard-user install, first launch, repair, cross-version upgrade and uninstall with the complete bundle on a clean Windows image. The current host passed installed upgrade, interrupted recovery, uninstall and reinstallation while preserving the encrypted workspace and saved model choices. Verify an explicit custom GGUF selection through the installed lifecycle. Follow R08 to compare both runtimes with sufficient RAM, recording physical headroom, process commit and the retained stop reason. Continue paired document and saved form qualification and freeze a reproducible comparison baseline before removing Ollama. Continue the synchronous-handler audit and qualify ordinary-browser handoff on a dedicated runner.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -273,7 +275,8 @@
         "docs/g1/PAIRED_EMBEDDED_FORM_NAVIGATION_2026-11-23.md",
         "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md",
         "docs/g1/HISTORY_MONTH_OPTION_PRECISION_2026-11-23.md",
-        "docs/g1/DYNAMIC_EMPLOYMENT_ROW_2026-11-23.md"
+        "docs/g1/DYNAMIC_EMPLOYMENT_ROW_2026-11-23.md",
+        "docs/g1/EMBEDDED_REHEARSAL_RESOURCE_STOP_2026-11-24.md"
       ],
       "execution_batch": "B",
       "steps": [
@@ -282,7 +285,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Retain the unsuccessful held-out career-date and added-employment cases alongside their separately graded development repeats. The repaired added-employment repeat verified all five supported entries and final review while leaving the unknown month blank. Freeze another untouched repeated-item layout before further tuning. Extend other form and document families, including uncertain date components and ambiguous caption geometry. Use the same declared workflow budgets in paired engine runs and report complete journeys, manual stops, underlying option values, field accuracy and host peaks.",
+      "next_action": "Retain the original held-out and development grades. The new fictional modal-editor case has frozen answers and four native view inventories. Its read-only list reports a hidden-required-control wall from the closed dialog. Preserve that observation. If the layout informs a fix, grade its repeat as development and freeze another untouched layout. Extend other form and document families and use matched workflow budgets for paired comparisons. Report complete journeys, manual stops, underlying option values, field accuracy and host peaks.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -522,7 +525,8 @@
         "docs/g1/LLAMA_CPP_NATIVE_SELECTION_2026-11-23.md",
         "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md",
         "docs/g1/HISTORY_MONTH_OPTION_PRECISION_2026-11-23.md",
-        "docs/g1/DYNAMIC_EMPLOYMENT_ROW_2026-11-23.md"
+        "docs/g1/DYNAMIC_EMPLOYMENT_ROW_2026-11-23.md",
+        "docs/g1/EMBEDDED_REHEARSAL_RESOURCE_STOP_2026-11-24.md"
       ],
       "execution_batch": "C",
       "steps": [
@@ -537,7 +541,7 @@
         "Measure the local model on the frozen corpus; provide actionable review records rather than invented answers.",
         "Qualify native-supported inference profiles across roles, including the projector, renderer, parser and the highest advertised effort. Retain actual thinking, final-answer and tool observations and sufficient admitted budgets. Compare whole journeys before promoting a new model. Incorporate current primary-source research and the adapted catalog guidance."
       ],
-      "next_action": "Replay the full two-embedded-form career-date journey after the month-choice repair. The earlier run verified four entries and the embedded transition, and the focused month replay reached final review. The in-page added-employment development repeat reached final review with all five supported entries. Qualify a new held-out repeated-item layout and test the focused widget schema on held-out caption and control combinations. Compare literal and interpretive reads at maximum effort on unchanged file-label images. Integrate R05 before qualifying server-managed behavior.",
+      "next_action": "Repeat the complete embedded career-date workflow when host headroom supports the 6 GiB reserve. The latest run verified its first form and the embedded transition. Its owner exited during the second plan as sampled free RAM dipped below the reserve. Retain the earlier four-entry result and the successful focused month result. Investigate the closed modal's separate form ownership while preserving review for hidden controls bound to an active form. Compare literal and interpretive reads at maximum effort on unchanged file labels. Integrate R05 before qualifying server-managed behavior.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [
         "The frozen schema2 known-source initial-control case and native mutation fixture admit investigation of the observed actuator failure. This does not admit broad planner promotion; that still requires the varied held-out tranche and full workflow truth.",
@@ -846,6 +850,7 @@
       "evidence": [
         "docs/g1/WINDOWS_INSTALL_REPAIR_RECOVERY_2026-11-23.md",
         "docs/g1/WINDOWS_PROGRAM_UPGRADE_2026-11-23.md",
+        "docs/g1/WINDOWS_PROGRAM_UNINSTALL_2026-11-24.md",
         "docs/g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md",
         "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md"
       ],
@@ -856,7 +861,7 @@
         "Qualify SQLCipher/DPAPI migration, backup/restore, wrong-user/machine and deliberate export contracts.",
         "Measure model/context RAM/VRAM/cache footprint, low-memory admission, cancellation and owned exit; record unavailable clean-host gates honestly."
       ],
-      "next_action": "Qualify larger Q8 contexts through owned profile/cache/context/memory contracts and matched long-input workflows. The reviewed 65,536-token profile passed an installed Settings check under a smaller Job cap and GPU pressure. Measure actual allocation and repeat under representative GPU headroom. Repeat standard-user installation, repair, cross-version upgrade and interrupted recovery with the complete bundle on a clean Windows image. Verify a custom model selection across the upgrade and exercise uninstall. Preserve host reserve and explicit custom choices.",
+      "next_action": "Repeat standard-user installation, repair, cross-version upgrade, interrupted recovery, uninstall and reinstall with the complete bundle on a clean Windows image. The current host passed removal and reinstall with the same encrypted workspace. Verify a custom GGUF selection and retention of its model assets. Qualify larger Q8 contexts through owned profile, cache and memory checks and matched long-input workflows. Measure actual allocation under representative GPU headroom and retain the host RAM reserve.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {

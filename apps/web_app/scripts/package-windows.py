@@ -744,7 +744,10 @@ def main():
                 'The upgrade retains the previous program files and keeps the current workspace path.\n'
                 'To recover an interrupted replacement, run install.ps1 from the previous package with '
                 '-InstallDirectory and -RestoreFrom pointing to the adjacent recovery folder. '
-                'The installation path must be free.\n\n'
+                'The installation path must be free.\n'
+                'To uninstall, exit Smart Jobseeker and use install.ps1 from the original package with '
+                '-InstallDirectory and -Uninstall. The workspace and previous recovery copies are preserved. '
+                'If removal is interrupted, repeat the same command.\n\n'
                 f'Python and PDF libraries are included. {office_note} {llama_note} {ollama_note} {browser_note} '
                 'Microsoft C++ runtime DLLs are included beside their consumers. See app/README.md.\n',
             )

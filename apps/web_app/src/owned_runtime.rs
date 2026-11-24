@@ -1,10 +1,13 @@
 //! Retain a bounded Windows process tree until explicit shutdown or owner exit.
-use crate::runtime_memory::RuntimeMemory;
+use crate::runtime_memory::{RuntimeMemory, RuntimeStopReason};
 use processkit::{
     Command, MemberInfo, ProcessGroup, ProcessGroupOptions, ProcessResult, RunningProcess,
 };
 use std::{
-    sync::mpsc::{self, Sender},
+    sync::{
+        mpsc::{self, Sender},
+        Arc, OnceLock,
+    },
     thread::JoinHandle,
     time::{Duration, Instant},
 };
@@ -14,7 +17,7 @@ const DEFAULT_RESERVE: u64 = 3 * GIB;
 
 fn host_headroom(free: u64, total: u64, reserve: u64) -> Result<(), String> {
     if total == 0 || free > total || free < reserve {
-        return Err("The owned runtime stopped to preserve host RAM".into());
+        return Err(RuntimeStopReason::HostMemory.message().into());
     }
     Ok(())
 }
@@ -25,6 +28,11 @@ pub(crate) fn memory_budget(free: u64, total: u64) -> Result<u64, String> {
         return Err("Runtime startup needs at least 5 GiB free RAM".into());
     }
     Ok((free - DEFAULT_RESERVE).min(20 * GIB))
+}
+
+fn observe_host_memory(system: &mut sysinfo::System) -> (u64, u64) {
+    system.refresh_memory();
+    (system.available_memory(), system.total_memory())
 }
 
 enum Request {
@@ -47,6 +55,7 @@ pub(crate) struct OwnedRuntime {
     commands: Option<Sender<Request>>,
     worker: Option<JoinHandle<Result<Option<RuntimeMemory>, String>>>,
     identity: MemberInfo,
+    stop_reason: Arc<OnceLock<RuntimeStopReason>>,
 }
 
 pub(crate) fn wait_until_drained(group: &ProcessGroup) -> Result<(), String> {
@@ -145,6 +154,7 @@ impl OwnedRuntime {
             admit_job_limit,
             Duration::from_secs(10),
             || {},
+            observe_host_memory,
         )
     }
 
@@ -154,6 +164,7 @@ impl OwnedRuntime {
         admit_job_limit: impl FnOnce(u64, u64) -> Result<u64, String> + Send + 'static,
         ready_timeout: Duration,
         before_handoff: impl FnOnce() + Send + 'static,
+        sample_memory: impl Fn(&mut sysinfo::System) -> (u64, u64) + Send + 'static,
     ) -> Result<Self, String> {
         let expected = std::path::PathBuf::from(command.program());
         if !expected.is_absolute() || !expected.is_file() {
@@ -161,15 +172,15 @@ impl OwnedRuntime {
         }
         let (commands, receive) = mpsc::channel();
         let (ready, started) = mpsc::sync_channel(1);
+        let stop_reason = Arc::new(OnceLock::new());
+        let worker_stop_reason = Arc::clone(&stop_reason);
         let worker = std::thread::Builder::new()
             .name("smart-jobseeker-runtime-owner".into())
             .spawn(move || {
                 let setup = || -> Result<_, String> {
                     let mut system =
                         sysinfo::System::new().map_err(|_| "Cannot monitor runtime memory")?;
-                    system.refresh_memory();
-                    let available = system.available_memory();
-                    let total = system.total_memory();
+                    let (available, total) = sample_memory(&mut system);
                     host_headroom(available, total, reserve)?;
                     let memory_limit = admit_job_limit(available, total)?;
                     if memory_limit == 0 {
@@ -189,9 +200,9 @@ impl OwnedRuntime {
                             .map_err(|_| "Runtime process creation timed out".to_owned())?
                             .map_err(|e| e.to_string())
                     })?;
-                    Ok((runtime, group, process, system, memory_limit))
+                    Ok((runtime, group, process, system, memory_limit, available))
                 };
-                let (runtime, group, process, mut system, memory_limit) = match setup() {
+                let (runtime, group, process, mut system, memory_limit, available) = match setup() {
                     Ok(owned) => owned,
                     Err(error) => {
                         let _ = ready.send(Err(error));
@@ -237,9 +248,10 @@ impl OwnedRuntime {
                 let mut memory = RuntimeMemory {
                     job_commit_limit_bytes: memory_limit,
                     peak_job_commit_bytes: None,
-                    minimum_sampled_host_free_bytes: system.available_memory(),
+                    minimum_sampled_host_free_bytes: available,
                     host_reserve_bytes: reserve,
                     host_sample_count: 1,
+                    stop_reason: None,
                     gpu_process_sample: None,
                 };
                 let mut sampled = Instant::now();
@@ -251,38 +263,40 @@ impl OwnedRuntime {
                             let running = state.as_ref().is_ok_and(|alive| *alive);
                             let _ = reply.send(state);
                             if !running {
-                                break Some("Runtime root exited or its identity changed");
+                                break Some(RuntimeStopReason::RootUnavailable);
                             }
                         }
                         Err(mpsc::RecvTimeoutError::Disconnected) => {
-                            break Some("Runtime owner was released")
+                            break Some(RuntimeStopReason::OwnerReleased)
                         }
                         Err(mpsc::RecvTimeoutError::Timeout) => {}
                     }
                     if sampled.elapsed() >= Duration::from_secs(1) {
-                        system.refresh_memory();
+                        let (free, total) = sample_memory(&mut system);
                         sampled = Instant::now();
-                        let free = system.available_memory();
-                        let total = system.total_memory();
                         if total > 0 && free <= total {
                             memory.minimum_sampled_host_free_bytes =
                                 memory.minimum_sampled_host_free_bytes.min(free);
                             memory.host_sample_count = memory.host_sample_count.saturating_add(1);
                         }
                         if host_headroom(free, total, reserve).is_err() {
-                            break Some("The owned runtime stopped to preserve host RAM");
+                            break Some(RuntimeStopReason::HostMemory);
                         }
                     }
                     if !root_running(&group, &identity).unwrap_or(false) {
-                        break Some("Runtime root exited or its identity changed");
+                        break Some(RuntimeStopReason::RootUnavailable);
                     }
                 };
+                if let Some(reason) = reason {
+                    let _ = worker_stop_reason.set(reason);
+                }
                 let result = drain(&runtime, group, process);
                 if let (Some(reason), Err(error)) = (reason, &result) {
-                    eprintln!("{reason}; cleanup failed: {error}");
+                    eprintln!("{}; cleanup failed: {error}", reason.message());
                 }
                 result.map(|peak| {
                     memory.peak_job_commit_bytes = peak;
+                    memory.stop_reason = reason;
                     Some(memory)
                 })
             })
@@ -292,6 +306,7 @@ impl OwnedRuntime {
                 commands: Some(commands),
                 worker: Some(worker),
                 identity,
+                stop_reason,
             }),
             result => {
                 drop(commands);
@@ -311,15 +326,24 @@ impl OwnedRuntime {
     }
 
     pub(crate) fn running(&self) -> Result<bool, String> {
+        if let Some(reason) = self.stop_reason.get() {
+            return Err(reason.message().into());
+        }
+        let owner_error = |fallback| {
+            self.stop_reason
+                .get()
+                .map_or(fallback, |reason| reason.message())
+                .to_owned()
+        };
         let (send, receive) = mpsc::channel();
         self.commands
             .as_ref()
             .ok_or("Runtime owner was released")?
             .send(Request::Check(send))
-            .map_err(|_| "Runtime ownership worker stopped")?;
+            .map_err(|_| owner_error("Runtime ownership worker stopped"))?;
         receive
             .recv_timeout(Duration::from_secs(3))
-            .map_err(|_| "Runtime state could not be verified")?
+            .map_err(|_| owner_error("Runtime state could not be verified"))?
     }
 
     pub(crate) fn stop(&mut self) -> Result<(), String> {
@@ -472,6 +496,7 @@ mod tests {
         assert_eq!(memory.host_reserve_bytes, DEFAULT_RESERVE);
         assert!(memory.host_sample_count > 0);
         assert!(memory.peak_job_commit_bytes.is_some_and(|peak| peak > 0));
+        assert!(memory.stop_reason.is_none());
         assert!(owner.stop_with_memory().unwrap().is_none());
         gone(&members["root"]);
         gone(&members["child"]);
@@ -493,6 +518,60 @@ mod tests {
     }
 
     #[test]
+    fn reports_host_memory_stop_and_drains_the_owned_tree() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let folder = folder();
+        let pressured = Arc::new(AtomicBool::new(false));
+        let sample_pressured = Arc::clone(&pressured);
+        let reserve = 6 * GIB;
+        let mut owner = OwnedRuntime::spawn_with_deadline(
+            command(folder.path(), "root"),
+            reserve,
+            |_, _| Ok(GIB),
+            Duration::from_secs(10),
+            || {},
+            move |_| {
+                let free = if sample_pressured.load(Ordering::Acquire) {
+                    reserve - 1
+                } else {
+                    16 * GIB
+                };
+                (free, 32 * GIB)
+            },
+        )
+        .unwrap();
+        let members = wait_file(&folder.path().join("tree.json"));
+        assert_eq!(members["root"]["pid"], owner.identity().pid());
+        assert!(owner.running().unwrap());
+
+        pressured.store(true, Ordering::Release);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            match owner.running() {
+                Err(reason) => {
+                    assert_eq!(reason, RuntimeStopReason::HostMemory.message());
+                    break;
+                }
+                Ok(true) => {}
+                Ok(false) => panic!("Runtime exited without reporting the host RAM stop"),
+            }
+            assert!(
+                Instant::now() < deadline,
+                "Runtime did not observe memory pressure"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let memory = owner.stop_with_memory().unwrap().unwrap();
+        assert_eq!(memory.minimum_sampled_host_free_bytes, reserve - 1);
+        assert_eq!(memory.host_reserve_bytes, reserve);
+        assert_eq!(memory.stop_reason, Some(RuntimeStopReason::HostMemory));
+        assert_eq!(json!(memory)["stop_reason"], "host_memory");
+        gone(&members["root"]);
+        gone(&members["child"]);
+    }
+
+    #[test]
     fn abandoned_handoff_drains_the_started_tree() {
         let folder = folder();
         let observed = folder.path().join("tree.json");
@@ -505,6 +584,7 @@ mod tests {
             move || {
                 wait_file(&wait);
             },
+            observe_host_memory,
         );
         assert!(result.is_err());
         let members = wait_file(&observed);
@@ -534,7 +614,8 @@ mod tests {
             assert!(Instant::now() < deadline, "Fixture root did not exit");
             std::thread::sleep(Duration::from_millis(10));
         }
-        owner.stop().unwrap();
+        let memory = owner.stop_with_memory().unwrap().unwrap();
+        assert_eq!(memory.stop_reason, Some(RuntimeStopReason::RootUnavailable));
         gone(&members["root"]);
         gone(&members["child"]);
     }

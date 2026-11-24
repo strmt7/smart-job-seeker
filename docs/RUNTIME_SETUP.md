@@ -114,6 +114,14 @@ previous package's `install.ps1` with the original `-InstallDirectory` and
 `-RestoreFrom` pointing to the recovery folder. Use the reported recovery path
 to identify the correct program copy.
 
+To uninstall a per-user copy, exit Smart Jobseeker and run `install.ps1` from
+its original package with the installed `-InstallDirectory` and `-Uninstall`.
+The installer removes verified program files and the matching Start Menu
+shortcut. It keeps the workspace, model data and earlier program recovery
+copies. If a removal is interrupted, repeat the same command with the original
+package before installing at that path again. The installer reports unrecognized
+files, modified content and links while preserving them.
+
 The package builder and private repair read the pinned LibreOffice MSI as a
 database and extract its embedded cabinet into a private x64 distribution.
 They use the Windows data APIs without opening an installation session.

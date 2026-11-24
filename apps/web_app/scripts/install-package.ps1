@@ -3,7 +3,8 @@ param(
     [switch]$NoShortcut,
     [switch]$Repair,
     [string]$RestoreFrom,
-    [string]$UpgradeFrom
+    [string]$UpgradeFrom,
+    [switch]$Uninstall
 )
 $ErrorActionPreference = 'Stop'
 # Use the current PowerShell's built-ins even when a parent process supplied
@@ -18,12 +19,12 @@ $InstallDirectory = $fullPath.TrimEnd([char[]]'\/')
 if ($InstallDirectory -eq [IO.Path]::GetPathRoot($fullPath).TrimEnd([char[]]'\/')) {
     throw 'Select an installation directory below the drive or share root.'
 }
-$operationCount = [int][bool]$Repair + [int][bool]$RestoreFrom + [int][bool]$UpgradeFrom
-if ($operationCount -gt 1) { throw 'Choose one of repair, upgrade or restore.' }
+$operationCount = [int][bool]$Repair + [int][bool]$RestoreFrom + [int][bool]$UpgradeFrom + [int][bool]$Uninstall
+if ($operationCount -gt 1) { throw 'Choose one of repair, upgrade, restore or uninstall.' }
 $replacing = $Repair -or [bool]$UpgradeFrom
 if ($RestoreFrom -and $RestoreFrom -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)') { throw 'Choose an absolute path to the recovery folder.' }
 if ($UpgradeFrom -and $UpgradeFrom -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+)') { throw 'Choose the absolute path to the previous extracted package.' }
-if ((Test-Path -LiteralPath $InstallDirectory) -and -not $replacing) {
+if ((Test-Path -LiteralPath $InstallDirectory) -and -not ($replacing -or $Uninstall)) {
     throw 'The installation directory already exists. Choose a new directory, repair with the original package, or upgrade from the previous package.'
 }
 if ($replacing -and -not (Test-Path -LiteralPath $InstallDirectory -PathType Container)) {
@@ -108,7 +109,8 @@ if ($resolvedDestination.Equals($resolvedSource, [StringComparison]::OrdinalIgno
     $resolvedSource.StartsWith($destinationPrefix, [StringComparison]::OrdinalIgnoreCase)) {
     throw 'Choose an installation directory outside the extracted package app folder.'
 }
-if ($replacing -and ((Get-Item -LiteralPath $InstallDirectory -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+if (($replacing -or $Uninstall) -and (Test-Path -LiteralPath $InstallDirectory) -and
+    ((Get-Item -LiteralPath $InstallDirectory -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
     throw 'Select the installation directory itself.'
 }
 $InstallDirectory = $resolvedDestination
@@ -300,7 +302,7 @@ function Assert-InstallerDirectory([string]$Directory) {
     }
 }
 
-function Get-InstallerTree([string]$Directory) {
+function Get-InstallerTree([string]$Directory, $Expected) {
     Assert-InstallerDirectory $Directory
     $prefix = $Directory.TrimEnd([char[]]'\/') + [IO.Path]::DirectorySeparatorChar
     $paths = [Collections.Generic.Dictionary[string,bool]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -313,50 +315,59 @@ function Get-InstallerTree([string]$Directory) {
                 throw "Installation trees cannot contain links: $path"
             }
             $isDirectory = ($attributes -band [IO.FileAttributes]::Directory) -ne 0
-            $paths.Add($path.Substring($prefix.Length), $isDirectory)
+            $relative = $path.Substring($prefix.Length)
+            if ($null -ne $Expected -and (-not $Expected.ContainsKey($relative) -or $Expected[$relative] -ne $isDirectory)) {
+                throw "A file or folder is outside this package inventory: $relative"
+            }
+            $paths.Add($relative, $isDirectory)
             if ($isDirectory) { $pending.Push($path) }
         }
     }
     return ,$paths
 }
 
-function Assert-InstallerLayout($Actual, $Expected) {
+function Assert-OriginalPackageManifest([string]$Directory, [string]$PackageHash) {
+    Assert-InstallerDirectory $Directory
+    $path = Join-Path $Directory 'package-manifest.json'
+    $identityFile = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+    if (-not $identityFile -or $identityFile.PSIsContainer -or ($identityFile.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        [WaypointInstallerPathV2]::Sha256File($path) -ne $PackageHash) {
+        throw 'Choose the original package for this installation.'
+    }
+}
+
+function Assert-OriginalFiles([string]$Directory, [string]$OriginalDirectory, $Actual) {
     foreach ($entry in $Actual.GetEnumerator()) {
-        if (-not $Expected.ContainsKey($entry.Key) -or $Expected[$entry.Key] -ne $entry.Value) {
-            throw "A file or folder is outside this package inventory: $($entry.Key)"
+        if ($entry.Value) { continue }
+        $installed = Join-Path $Directory $entry.Key
+        $original = Join-Path $OriginalDirectory $entry.Key
+        if ([WaypointInstallerPathV2]::Sha256File($installed) -ne [WaypointInstallerPathV2]::Sha256File($original)) {
+            throw "A program file differs from its original package: $($entry.Key)."
         }
     }
 }
 
 function Assert-OriginalPackage([string]$Directory, $PackageTree, [string]$PackageHash, [string]$OriginalDirectory) {
-    $actual = Get-InstallerTree $Directory
-    Assert-InstallerLayout $actual $PackageTree
-    $path = Join-Path $Directory 'package-manifest.json'
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or
-        [WaypointInstallerPathV2]::Sha256File($path) -ne $PackageHash) {
-        throw 'Choose the original package for this installation.'
-    }
+    Assert-OriginalPackageManifest $Directory $PackageHash
+    $actual = Get-InstallerTree $Directory $PackageTree
     if ($OriginalDirectory) {
         if ($actual.Count -ne $PackageTree.Count) {
             throw 'The previous installation is incomplete. Repair it with its original package before upgrading.'
         }
-        foreach ($entry in $actual.GetEnumerator()) {
-            if ($entry.Value) { continue }
-            $installed = Join-Path $Directory $entry.Key
-            $original = Join-Path $OriginalDirectory $entry.Key
-            if ([WaypointInstallerPathV2]::Sha256File($installed) -ne [WaypointInstallerPathV2]::Sha256File($original)) {
-                throw "The previous installation file differs from its original package: $($entry.Key). Repair it before upgrading."
-            }
-        }
+        Assert-OriginalFiles $Directory $OriginalDirectory $actual
     }
 }
 
-function Enter-InstallerLock([string]$Directory) {
+function Get-InstallerKey([string]$Directory) {
     $hasher = [Security.Cryptography.SHA256]::Create()
     try {
         $bytes = [Text.Encoding]::UTF8.GetBytes($Directory.ToUpperInvariant())
-        $key = [BitConverter]::ToString($hasher.ComputeHash($bytes)).Replace('-', '')
+        return [BitConverter]::ToString($hasher.ComputeHash($bytes)).Replace('-', '')
     } finally { $hasher.Dispose() }
+}
+
+function Enter-InstallerLock([string]$Directory) {
+    $key = Get-InstallerKey $Directory
     $lease = [Threading.Mutex]::new($false, ('Global\SmartJobseeker-Install-' + $key))
     try {
         if (-not $lease.WaitOne(0)) { throw 'An installer is already changing this program directory.' }
@@ -375,8 +386,120 @@ function Move-InstallerDirectory([string]$Directory, [string]$Destination) {
     [IO.Directory]::Move($Directory, $Destination)
 }
 
+function Assert-InstallerIdle([string]$Directory) {
+    $executable = Join-Path $Directory 'SmartJobseeker.exe'
+    if (Get-Process -Name SmartJobseeker -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $executable }) {
+        throw 'Exit Smart Jobseeker before changing this installation.'
+    }
+}
+
+function Get-InstallerRemovalDirectory([string]$Directory) {
+    $key = (Get-InstallerKey $Directory).Substring(0, 32)
+    return Join-Path ([IO.Path]::GetDirectoryName($Directory)) ('.smart-jobseeker-remove-' + $key)
+}
+
+function Remove-InstalledProgram([string]$Directory, [string]$RemovalDirectory, [string]$OriginalDirectory, $OriginalTree, [string]$OriginalHash) {
+    $installed = Test-Path -LiteralPath $Directory
+    if ($installed -and (Test-Path -LiteralPath $RemovalDirectory)) {
+        throw 'An interrupted removal and a current installation both exist. The two program folders were preserved.'
+    }
+    $workingDirectory = if ($installed) { $Directory } else { $RemovalDirectory }
+    if (-not (Test-Path -LiteralPath $workingDirectory)) { return }
+    if ($installed) {
+        Assert-OriginalPackageManifest $workingDirectory $OriginalHash
+        Assert-InstallerIdle $Directory
+    }
+    $actual = Get-InstallerTree $workingDirectory $OriginalTree
+    if (-not $installed -and $actual.Count -gt 0) {
+        Assert-OriginalPackageManifest $workingDirectory $OriginalHash
+    }
+    Assert-OriginalFiles $workingDirectory $OriginalDirectory $actual
+    if ($installed) {
+        Move-InstallerDirectory $Directory $RemovalDirectory
+    }
+
+    # Keep the package identity until the other entries have been removed. A
+    # later invocation can verify and finish a partially emptied directory.
+    foreach ($entry in ($actual.GetEnumerator() | Sort-Object { $_.Key.Length } -Descending)) {
+        if ($entry.Key -eq 'package-manifest.json') { continue }
+        $file = Join-Path $RemovalDirectory $entry.Key
+        if ($entry.Value) {
+            Assert-InstallerDirectory $file
+            [IO.Directory]::Delete($file, $false)
+        } else {
+            Assert-InstallerDirectory ([IO.Path]::GetDirectoryName($file))
+            if ([IO.File]::GetAttributes($file) -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Directory)) {
+                throw "A program file changed during removal: $($entry.Key)"
+            }
+            [IO.File]::Delete($file)
+        }
+    }
+    Assert-InstallerDirectory $RemovalDirectory
+    $identity = Join-Path $RemovalDirectory 'package-manifest.json'
+    $remaining = @([IO.Directory]::EnumerateFileSystemEntries($RemovalDirectory))
+    if ($remaining.Count -gt 0) {
+        if ($remaining.Count -ne 1 -or $remaining[0] -ne $identity -or
+            ([IO.File]::GetAttributes($identity) -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Directory)) -or
+            [WaypointInstallerPathV2]::Sha256File($identity) -ne $OriginalHash) {
+            throw "Unexpected content remains in the program removal folder: $RemovalDirectory"
+        }
+        [IO.File]::Delete($identity)
+    }
+    [IO.Directory]::Delete($RemovalDirectory, $false)
+}
+
+function Get-WaypointShortcutPath([string]$ProgramsDirectory) {
+    if (-not $ProgramsDirectory -or -not [IO.Path]::IsPathRooted($ProgramsDirectory) -or
+        -not (Test-Path -LiteralPath $ProgramsDirectory -PathType Container)) {
+        throw 'The current user Start Menu Programs folder is unavailable. Use -NoShortcut to leave shortcuts alone.'
+    }
+    return Join-Path $ProgramsDirectory 'Smart Jobseeker.lnk'
+}
+
+function Remove-InstallerShortcut([string]$Directory, [string]$ProgramsDirectory) {
+    $shortcut = Get-WaypointShortcutPath $ProgramsDirectory
+    if (-not (Test-Path -LiteralPath $shortcut -PathType Leaf)) { return }
+    if ((Get-Item -LiteralPath $shortcut -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { return }
+    $shell = New-Object -ComObject WScript.Shell
+    $link = $shell.CreateShortcut($shortcut)
+    if ($link.Description -eq $shortcutDescription -and
+        [string]::Equals($link.TargetPath, (Join-Path $Directory 'SmartJobseeker.exe'), [StringComparison]::OrdinalIgnoreCase) -and
+        [string]::Equals($link.WorkingDirectory, $Directory, [StringComparison]::OrdinalIgnoreCase)) {
+        [IO.File]::Delete($shortcut)
+    }
+}
+
+$shortcutDescription = 'Smart Jobseeker local workspace'
 $packageTree = Get-InstallerTree $source
 $destinationParent = [IO.Path]::GetDirectoryName($InstallDirectory)
+$removalDirectory = Get-InstallerRemovalDirectory $InstallDirectory
+if ($Uninstall) {
+    if ($source.Equals($removalDirectory, [StringComparison]::OrdinalIgnoreCase) -or
+        $source.StartsWith(($removalDirectory + [IO.Path]::DirectorySeparatorChar), [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Extract the original package outside the program removal folder.'
+    }
+    $lease = Enter-InstallerLock $InstallDirectory
+    try {
+        try {
+            Remove-InstalledProgram $InstallDirectory $removalDirectory $source $packageTree $manifestHash
+        } catch {
+            if ((Test-Path -LiteralPath $removalDirectory) -and -not (Test-Path -LiteralPath $InstallDirectory)) {
+                throw "Removal paused at $removalDirectory. Retry -Uninstall with the original package. $($_.Exception.Message)"
+            }
+            throw
+        }
+        if (-not $NoShortcut) {
+            try {
+                Remove-InstallerShortcut $InstallDirectory ([Environment]::GetFolderPath([Environment+SpecialFolder]::Programs))
+            } catch { Write-Warning "Program files were removed. Start Menu cleanup was incomplete. $($_.Exception.Message)" }
+        }
+    } finally {
+        $lease.ReleaseMutex()
+        $lease.Dispose()
+    }
+    Write-Host 'Smart Jobseeker program files are removed. Workspace data and recovery copies are preserved.'
+    return
+}
 if ($RestoreFrom) {
     $restoreRoot = [IO.Path]::GetFullPath($RestoreFrom).TrimEnd([char[]]'\/')
     if (-not [string]::Equals([IO.Path]::GetDirectoryName($restoreRoot), $destinationParent, [StringComparison]::OrdinalIgnoreCase) -or
@@ -396,6 +519,7 @@ if ($RestoreFrom) {
     $previous = Join-Path $restoreRoot 'previous'
     $lease = Enter-InstallerLock $InstallDirectory
     try {
+        if (Test-Path -LiteralPath $removalDirectory) { throw 'Finish the interrupted -Uninstall with the original package before restoring this program path.' }
         Assert-OriginalPackage $previous $packageTree $manifestHash
         Move-InstallerDirectory $previous $InstallDirectory
     } finally {
@@ -443,13 +567,6 @@ try {
     $freeBytes = [WaypointInstallerPathV2]::AvailableBytes($existingDestination)
     Assert-InstallSpace $sourceBytes $freeBytes
 } catch { throw "Could not confirm sufficient installation space; nothing was copied. $($_.Exception.Message)" }
-function Get-WaypointShortcutPath([string]$ProgramsDirectory) {
-    if (-not $ProgramsDirectory -or -not [IO.Path]::IsPathRooted($ProgramsDirectory) -or
-        -not (Test-Path -LiteralPath $ProgramsDirectory -PathType Container)) {
-        throw 'The current user Start Menu Programs folder is unavailable. Use -NoShortcut to install without a shortcut.'
-    }
-    return Join-Path $ProgramsDirectory 'Smart Jobseeker.lnk'
-}
 $shortcut = $null
 if (-not $NoShortcut -and -not $replacing) {
     $shortcut = Get-WaypointShortcutPath ([Environment]::GetFolderPath([Environment+SpecialFolder]::Programs))
@@ -468,13 +585,13 @@ $previousMoved = $false
 $lease = $null
 try {
     $lease = Enter-InstallerLock $InstallDirectory
+    if (Test-Path -LiteralPath $removalDirectory) { throw 'Finish the interrupted -Uninstall with the original package before installing at this path.' }
     # Enumerate with Force: wildcard expansion otherwise omits hidden package
     # entries, including dependencies that were verified above.
     foreach ($item in @(Get-ChildItem -LiteralPath $source -Force -ErrorAction Stop)) {
         Copy-Item -LiteralPath $item.FullName -Destination $stage -Recurse -Force -ErrorAction Stop
     }
-    $stagedTree = Get-InstallerTree $stage
-    Assert-InstallerLayout $stagedTree $packageTree
+    $stagedTree = Get-InstallerTree $stage $packageTree
     if ($stagedTree.Count -ne $packageTree.Count -or
         [WaypointInstallerPathV2]::Sha256File((Join-Path $stage 'package-manifest.json')) -ne $manifestHash) {
         throw 'The staged application is incomplete or its manifest changed.'
@@ -490,10 +607,7 @@ try {
     }
     if ($replacing) {
         Assert-OriginalPackage $InstallDirectory $rollbackTree $rollbackHash $upgradeSource
-        $executable = Join-Path $InstallDirectory 'SmartJobseeker.exe'
-        if (Get-Process -Name SmartJobseeker -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $executable }) {
-            throw 'Exit Smart Jobseeker before replacing this installation.'
-        }
+        Assert-InstallerIdle $InstallDirectory
         $record = @{version=1; install_directory=$InstallDirectory; manifest_sha256=$rollbackHash}
         $bytes = [Text.Encoding]::UTF8.GetBytes(($record | ConvertTo-Json -Compress))
         $stream = [IO.File]::Open((Join-Path $transaction 'repair.json'), [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
@@ -544,7 +658,7 @@ if ($shortcut) {
         $link = $shell.CreateShortcut($shortcut)
         $link.TargetPath = Join-Path $InstallDirectory 'SmartJobseeker.exe'
         $link.WorkingDirectory = $InstallDirectory
-        $link.Description = 'Smart Jobseeker local workspace'
+        $link.Description = $shortcutDescription
         $link.Save()
     } catch { Write-Warning "The application is installed. Creating its shortcut failed. $($_.Exception.Message)" }
 }
