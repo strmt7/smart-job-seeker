@@ -88,7 +88,7 @@ available for migration and matched qualification. [Comparison lifecycle](g1/RUN
 ## Default installation
 
 The default Windows x64 package includes its own Python and PDF libraries,
-headless Chromium, LibreOffice, llama.cpp, Ollama, OpenSSL and Microsoft C++ runtime
+headless Chromium, LibreOffice, llama.cpp, OpenSSL and Microsoft C++ runtime
 DLLs. Packaging automatically downloads missing pinned distributions, verifies
 them and bundles their notices. It does not depend on finding these applications
 on the build host. An explicit `--libreoffice-dir` or `--chromium-dir` can reuse
@@ -187,8 +187,10 @@ content. Use a supported, up-to-date browser override for public-site inspection
 development must not interact with real application forms.
 Browser update/serviceability and clean-host compatibility remain open gates.
 
-Ollama is bundled by default; Settings can start the private runtime. Model
-weights are separate and selected explicitly. Existing RAM/GPU admission and
+Settings can set up the optional Ollama comparison runtime. Packaging it is
+explicit through `--with-ollama`, `--ollama-archive-dir` or
+`--ollama-from-package`. Model weights are separate and selected explicitly.
+Existing RAM/GPU admission and
 concurrency limits still apply. The application never unloads another workload's
 model to make space. Missing-runtime setup and the Settings repair action reuse
 the same pinned distributions as packaging. Repair creates a new private version,
@@ -264,8 +266,8 @@ profiles. Clean-Windows installation, installer-service failure schedules,
 restart cleanup, updater servicing and full application first-use recovery
 remain open. Rust/MSVC development-toolchain installation remains separate.
 
-`--no-ollama`, `--no-libreoffice` and `--no-chromium` deliberately produce minimal
-development bundles with missing capabilities. They are not the default
-installation. Development additionally requires a Rust/MSVC compiler toolchain;
+`--no-libreoffice`, `--no-chromium` and `--no-llama-cpp` produce minimal
+development bundles. Existing scripts can still pass `--no-ollama` to select
+the default comparison-runtime policy. Development requires a Rust/MSVC compiler toolchain;
 the installed application does not. The build helper provisions its own verified
 OpenSSL SDK when needed, without installing OpenSSL system-wide.

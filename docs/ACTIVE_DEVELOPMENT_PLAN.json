@@ -14,7 +14,8 @@
     "source_audit": "docs/architecture/SOURCE_AUDIT_2026-11-21.md",
     "target": "docs/architecture/TARGET_ARCHITECTURE_2026-11-21.md",
     "implementation": "docs/architecture/IMPLEMENTATION_2026-11-21.md",
-    "first_cutover": "docs/architecture/SAVED_REHEARSAL_CUTOVER_2026-11-21.md"
+    "first_cutover": "docs/architecture/SAVED_REHEARSAL_CUTOVER_2026-11-21.md",
+    "product_reconciliation": "docs/architecture/PRODUCT_RECONCILIATION_2026-11-24.md"
   },
   "boundaries": [
     "main only",
@@ -167,12 +168,13 @@
         "docs/g1/WINDOWS_CUSTOM_GGUF_LIFECYCLE_2026-11-24.md",
         "docs/g1/WINDOWS_PYTHON_INSTALL_TREE_2026-11-24.md",
         "docs/g1/WINDOWS_FULL_BUNDLE_LIFECYCLE_2026-11-24.md",
+        "docs/g1/NATIVE_RUNTIME_CHECKPOINT_2026-11-24.md",
         "docs/g1/EMBEDDED_REHEARSAL_RESOURCE_STOP_2026-11-24.md",
         "docs/g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md",
         "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md",
         "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md"
       ],
-      "next_action": "Run the frozen five-case fit panel and matched held-out document and saved form workflows. Ollama passed the single frozen fit case. Native llama.cpp first missed one grouped check at its request deadline, then passed the same rubric after the fit deadline change. Keep both runtimes through broader matched qualification and review removal separately. Repeat the full package lifecycle and post-upgrade native inference on a clean Windows image. Continue the synchronous-handler audit and qualify ordinary-browser handoff on a dedicated runner.",
+      "next_action": "Restore completed preparation status by selected job while preserving workspace-wide admission. Audit remaining blocking owner routes and qualify restart and Stop from the normal UI. Advance candidate isolation and a complete unseen archived journey. The default Windows package now bundles native llama.cpp. Transfer the remaining legacy setup, shutdown and import contracts on a separate track and verify their native replacements before deletion.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -752,7 +754,8 @@
         "docs/g1/FIT_LINKED_ACTION_REPLAY_2026-11-23.md",
         "docs/g1/FIT_PANEL_PROTOCOL_2026-11-23.md",
         "docs/g1/FIT_ASSESSMENT_PROGRESS_2026-11-23.md",
-        "docs/g1/PAIRED_FIT_RUNTIMES_2026-11-24.md"
+        "docs/g1/PAIRED_FIT_RUNTIMES_2026-11-24.md",
+        "docs/g1/NATIVE_RUNTIME_CHECKPOINT_2026-11-24.md"
       ],
       "execution_batch": "D",
       "steps": [
@@ -761,7 +764,7 @@
         "Label near-duplicate and distinct requisition/repost pairs; compare aliases, employer, location, description and dates.",
         "Qualify reversible review and restart-safe exclusion of already attempted jobs across aliases; report false merges and misses."
       ],
-      "next_action": "Run the frozen five-case panel and repeat identical inputs with both runtimes under measured headroom. On the single frozen case, both the saved Ollama result and the revised native run matched 55%, the 40–70% range and all four criteria. Preserve the earlier native deadline failure. Continue grading the exact source and evidence for each criterion, retain complete and incomplete call traces, and measure the memory and time cost of the revised native allowance.",
+      "next_action": "Localize the stock-reconciliation qualification downgrade before changing the fit rubric. The native panel scored two of five cases before the RAM guard stopped inference, with zero passing cases. Keep the native traces and aggregate denominator. Admit each pending case in a separate owned session and preserve the input, model and source bindings. Test paraphrase and unrelated-evidence controls with the repaired path.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {
@@ -1296,12 +1299,12 @@
   },
   "reviewed_source_scope": "Local implementation revision at the current assessment. Native reports bind separate effective source, fixture, model and runtime digests. Hosted results cover the recorded remote revision.",
   "immediate_sequence": [
-    "R01/R05/R13: continue the source audit and establish the saved-rehearsal run, authority and teardown contract",
-    "R02: independently freeze embedded and clipped grouped-control cases, including manual outcomes",
-    "R01/R03/R10: migrate the saved-rehearsal start, status and stop paths and verify interrupted evidence recovery",
-    "R04/R03: compare abstaining assignment and qualify a previously unseen workflow miss",
-    "R06-R08/R10: connect select-job, final-PDF, form review and attempt archive through actual product entry points",
-    "R11-R14: qualify a clean Windows candidate, interface consistency and exact-source hosted gates"
+    "R01/R10/R12/R13: finish durable selected-job preparation, current evidence, Stop and restart recovery through the normal UI",
+    "R02-R05: prove candidate isolation and qualify an unseen archived journey through verified final review",
+    "R07/R08: raise verified employer route yield, consolidate duplicate identity and repair grounded fit on the frozen linked-action cases",
+    "R06/R09/R10/R12: bind final reviewed PDFs, controlled correction reuse, form readbacks and the attempt record",
+    "R01/R11: complete native runtime cutover and clean Windows serviceability as an independent work stream",
+    "R11-R14: verify clean-host, whole-interface and exact-source readiness for the user's decision"
   ],
   "current_model_integration_checkpoint": {
     "date": "2026-11-17",

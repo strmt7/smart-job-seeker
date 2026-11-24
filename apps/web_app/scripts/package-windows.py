@@ -561,9 +561,10 @@ def main():
     browser.add_argument('--chromium-archive', help='Use the pinned headless-browser ZIP for offline provisioning')
     browser.add_argument('--no-chromium', action='store_true', help='Explicitly omit the browser from a minimal development bundle')
     ollama = parser.add_mutually_exclusive_group()
-    ollama.add_argument('--ollama-archive-dir', help='Optional directory of pinned Ollama archives for offline packaging')
-    ollama.add_argument('--no-ollama', action='store_true', help='Do not bundle the local model runtime')
-    ollama.add_argument('--ollama-from-package', help='Reuse the local runtime from a previously verified package')
+    ollama.add_argument('--with-ollama', action='store_true', help='Bundle the pinned Ollama comparison runtime')
+    ollama.add_argument('--ollama-archive-dir', help='Bundle the comparison runtime from pinned local archives')
+    ollama.add_argument('--no-ollama', action='store_true', help='Skip the comparison runtime (the default)')
+    ollama.add_argument('--ollama-from-package', help='Reuse the comparison runtime from a verified package')
     parser.add_argument('--ollama-package-sha256', help='Required SHA-256 of the previous package')
     llama = parser.add_mutually_exclusive_group()
     llama.add_argument('--llama-cpp-archive', help='Use a local copy of the pinned llama.cpp ZIP')
@@ -576,7 +577,8 @@ def main():
     args = parser.parse_args()
     if bool(args.ollama_from_package) != bool(args.ollama_package_sha256):
         raise ValueError('--ollama-from-package and --ollama-package-sha256 must be used together')
-    if not args.no_ollama:
+    with_ollama = bool(args.with_ollama or args.ollama_archive_dir or args.ollama_from_package)
+    if with_ollama:
         target_dir = REPO / 'target'
         target_dir.mkdir(exist_ok=True)
         if shutil.disk_usage(target_dir).free < 8 * 1024**3:
@@ -688,7 +690,7 @@ def main():
             with tempfile.TemporaryDirectory(prefix='waypoint-vcrt-', dir=REPO / 'target') as vcrt_stage:
                 vcrt_root = provision_vcrt(Path(vcrt_stage), args.vcrt_installer)
                 vcrt_hashes = add_vcrt(archive, vcrt_root, with_office=office_root is not None,
-                                       with_ollama=not args.no_ollama, with_llama_cpp=not args.no_llama_cpp)
+                                       with_ollama=with_ollama, with_llama_cpp=not args.no_llama_cpp)
             add_python_runtime(archive, args.python_package)
             add_pdf_wheels(archive, args.wheel_dir)
             llama_hashes = {}
@@ -704,7 +706,7 @@ def main():
             else:
                 with tempfile.TemporaryDirectory(prefix='waypoint-browser-', dir=REPO / 'target') as browser_stage:
                     chromium_hashes = add_chromium(archive, provision_chromium(Path(browser_stage), args.chromium_archive))
-            if args.no_ollama:
+            if not with_ollama:
                 ollama_hashes = {}
             elif args.ollama_from_package:
                 ollama_hashes = add_ollama_from_package(
@@ -740,7 +742,7 @@ def main():
             archive.writestr('app/licenses/dependencies.json',json.dumps(inventory,indent=2))
             archive.writestr('app/package-manifest.json',json.dumps({'profile':profile,'executable_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'openssl_dll':dlls[0].name,'openssl_sha256':hashlib.sha256(dlls[0].read_bytes()).hexdigest(),'static_crt_requested':receipt.get('static_crt_requested') is True,'python_files':runtime_hashes,'libreoffice_files':office_hashes,'ollama_files':ollama_hashes,'llama_cpp_files':llama_hashes,'chromium_files':chromium_hashes,'vcrt_files':vcrt_hashes,'note':'Prototype bundle. Website interactions can transmit or submit data; do not interact with real forms when an application must not be sent.'},indent=2))
             office_note = 'LibreOffice is bundled.' if office_hashes else 'LibreOffice is not bundled and needs separate setup for document conversion.'
-            ollama_note = 'Ollama is bundled; start it from Settings.' if ollama_hashes else 'Ollama is not bundled and needs separate setup.'
+            ollama_note = 'The Ollama comparison runtime is bundled. ' if ollama_hashes else ''
             llama_note = 'The private llama.cpp server is bundled.' if llama_hashes else 'The private llama.cpp server is available from Settings.'
             browser_note = 'The application browser is bundled.' if chromium_hashes else 'Browser bundling was explicitly disabled; browser features need a compatible browser.'
             archive.writestr(
@@ -757,7 +759,7 @@ def main():
                 'To uninstall, exit Smart Jobseeker and use install.ps1 from the original package with '
                 '-InstallDirectory and -Uninstall. The workspace and previous recovery copies are preserved. '
                 'If removal is interrupted, repeat the same command.\n\n'
-                f'Python and PDF libraries are included. {office_note} {llama_note} {ollama_note} {browser_note} '
+                f'Python and PDF libraries are included. {office_note} {llama_note} {ollama_note}{browser_note} '
                 'Microsoft C++ runtime DLLs are included beside their consumers. See app/README.md.\n',
             )
     except BaseException:
