@@ -76,8 +76,15 @@ function harness(api, onFinished, latest = () => null) {
   const staleHistory=harness(async()=>{}).preview({views:[],candidate_profile_current:false,rehearsal:{scope:'saved_candidate_materials',candidate_source:{history_selected:true,documents:[]}}},{});
   assert(find(staleHistory,node=>node.textContent==='Saved candidate information has changed since this rehearsal. Review the saved answers before using them.'));
   const pdfs=[{id:'one',name:'Candidate CV.pdf',size:1024},{id:'two',name:'Letter.pdf',size:2048},{id:'three',name:'Registration.pdf',size:512},{id:'four',name:'Template.docx',size:4096}];
+  const checkId = 'ab'.repeat(16);
   let selectedRequest;
   const selectionHarness=harness(async(route,body)=>{
+    if (route.endsWith('/visual-review-candidates')) {
+      assert.equal(body.job_id, 'document-job');
+      assert.equal(body.document_id, 'one');
+      const check = {attempt_id:checkId, started_at:1, context_current:true, status:'complete', report:{complete:true}};
+      return {reviews:[check, {...check, attempt_id:'cd'.repeat(16), context_current:false}]};
+    }
     if(route.endsWith('/pending'))return {active:false};
     if(route.endsWith('/preview-start')){selectedRequest=body;return {task_id:'document-task'};}
     if(route.endsWith('/status'))return {task_id:'document-task',job_id:'document-job',status:'complete'};
@@ -104,11 +111,28 @@ function harness(api, onFinished, latest = () => null) {
   const search=find(picker,node=>node.attributes['aria-label']==='Find a saved PDF');search.value='letter';search.listeners.input();
   assert.equal(file(rows.children[0]).value,'one','Filtering retains an explicitly selected PDF');
   assert(file(rows.children[0]).children.some(option=>option.value==='one'));
+  const cvRow = rows.children[0];
+  file(cvRow).listeners.change();
+  await button(cvRow, 'Find saved visual check').listeners.click();
+  const linked = find(cvRow, node => node.attributes['aria-label'] === 'Saved visual check');
+  assert.deepEqual(linked.children.map(option => option.value), ['', checkId]);
+  linked.value = checkId;
   await button(picker,'Rehearse autofill').listeners.click();
   assert.deepEqual(JSON.parse(JSON.stringify(selectedRequest.selected_documents)),[
-    {document_id:'one',role:'cv',purpose:''},{document_id:'two',role:'cover_letter',purpose:''},{document_id:'three',role:'supporting',purpose:'Professional registration'}]);
+    {document_id:'one',role:'cv',purpose:'',visual_attempt:checkId},{document_id:'two',role:'cover_letter',purpose:''},{document_id:'three',role:'supporting',purpose:'Professional registration'}]);
   assert.equal(selectedRequest.use_saved_contacts,undefined,'PDF-only mode never selects contacts');
   assert.equal(Object.keys(selectedRequest).some(key=>['filename','content','path'].includes(key)),false);
+  file(cvRow).value = 'two';
+  file(cvRow).listeners.change();
+  assert.equal(linked.value, '', 'Choosing a different PDF clears the previous visual check');
+  file(cvRow).value = 'one';
+  file(cvRow).listeners.change();
+  const retainedCheck = selectionHarness.preview({
+    views:[], linked_visual_context_current:false,
+    verified_candidate_inputs:{documents:[{filename:'resume.pdf', selection:{role:'cv'}, visual_review:{needs_followup:true}}]},
+  }, {});
+  assert(find(retainedCheck, node => node.textContent === 'Linked visual check has findings or incomplete checks.'));
+  assert(find(retainedCheck, node => node.textContent === 'At least one linked visual check is from an earlier context.'));
   selectedRequest=undefined;file(rows.children[1]).value='one';
   await button(picker,'Rehearse autofill').listeners.click();assert.equal(selectedRequest,undefined);assert.match(status(picker).textContent,/only once/);
   await button(picker,'Create recorded preview').listeners.click();assert.equal(selectedRequest.selected_documents,undefined,'Preview ignores rehearsal selection');

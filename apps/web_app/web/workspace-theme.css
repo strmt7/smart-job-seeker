@@ -332,6 +332,10 @@ button.secondary-button { background: var(--surface); color: var(--accent); bord
 .source-document-row > label:nth-child(3) { flex: 1 1 100%; order: 4; }
 .source-document-row > label[hidden] { display: none; }
 .source-document-row > button { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
+.source-document-review { flex: 1 1 100%; order: 5; display: grid; gap: 8px; }
+.source-document-review > button { justify-self: start; margin: 0; }
+.source-document-review > p { margin: 0; }
+.source-document-review[hidden], .source-document-review label[hidden], .source-document-review > p:empty { display: none; }
 
 /* Qualification corrections share field typography and interaction tokens. */
 .qualification-correction { min-width: 0; max-width: 100%; margin: 8px 0 16px; }

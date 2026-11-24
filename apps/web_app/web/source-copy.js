@@ -156,13 +156,28 @@
         : rehearsal.scope === 'saved_candidate_contacts'
         ? 'This saved copy uses a snapshot of your contact details. Candidate documents have not been selected. Later steps and server validation still need review.'
         : 'Rehearsal uses fictional details in the saved copy. Other fields, later steps and server validation still need review.', 'footnote'));
-      for(const doc of (Array.isArray(rehearsal.candidate_source?.documents)?rehearsal.candidate_source.documents:[]).slice(0,16)) {
-        if(typeof doc.filename==='string')section.append(el('p',`${doc.selection?.role === 'cv' ? 'CV' : doc.selection?.role === 'cover_letter' ? 'Cover letter' : 'Supporting document'} · ${doc.filename}`, 'footnote'));
-      }
       if (stopNotice) section.append(stopNotice);
       if (rehearsal.visual_gate?.required && !rehearsal.visual_gate.available && !modelRefusal) {
         section.append(el('p', 'A loaded local vision model is required before autofill. Check the model settings.', 'review-label'));
       }
+    }
+    const verifiedDocuments = preview?.verified_candidate_inputs?.documents;
+    const documents = verifiedDocuments || rehearsal?.candidate_source?.documents;
+    if (Array.isArray(documents)) {
+      for (const doc of documents.slice(0, 16)) {
+        if (typeof doc?.filename !== 'string') continue;
+        const role = doc.selection?.role === 'cv' ? 'CV' : doc.selection?.role === 'cover_letter' ? 'Cover letter' : 'Supporting document';
+        section.append(el('p', `${role} · ${doc.filename}`, 'footnote'));
+        if (verifiedDocuments && doc.visual_review) {
+          const needsFollowup = doc.visual_review.needs_followup === true;
+          section.append(el('p', needsFollowup ? 'Linked visual check has findings or incomplete checks.' : 'Saved PDF and linked visual check verified.', needsFollowup ? 'review-label' : 'footnote'));
+        }
+      }
+    }
+    if (preview?.linked_visual_context_current === false) {
+      section.append(el('p', 'At least one linked visual check is from an earlier context.', 'review-label'));
+    } else if (preview?.linked_visual_context_current === null) {
+      section.append(el('p', 'The current context for linked visual checks could not be verified.', 'review-label'));
     }
     const captures = Array.isArray(preview?.views) ? preview.views : [];
     const supportedView = view => view?.kind === 'page' || view?.kind === 'frame';
@@ -524,7 +539,7 @@
     describeSelection();
     return section;
   }
-  function documentPicker(el, getDocuments) {
+  function documentPicker(jobId, { element: el, documents: getDocuments, api }) {
     const panel=el('details','','source-document-picker'), summary=el('summary','Candidate PDFs'),
       searchLabel=el('label','Find a saved PDF'), search=el('input'), list=el('div','','source-document-list'),
       add=el('button','Add PDF','button-secondary'), notice=el('p','','footnote');
@@ -534,7 +549,9 @@
     function update(){
       const documents=catalog(), query=String(search.value||'').trim().toLocaleLowerCase();
       const matches=documents.filter(doc=>!query||doc.name.toLocaleLowerCase().includes(query));
-      notice.textContent=documents.length ? `${matches.length} matching PDFs. Each list shows up to 200 results; search to narrow it down.` : 'Save or export PDFs in Documents first. No PDFs are selected automatically.';
+      notice.textContent = documents.length
+        ? `${matches.length} matching ${matches.length === 1 ? 'PDF' : 'PDFs'}.${matches.length > 200 ? ' Search to narrow the list to 200 results.' : ''}`
+        : 'Save or export a PDF in Documents first.';
       for(const row of rows){
         const selected=row.file.value||'', options=matches.slice(0,200);
         const pinned=documents.find(doc=>doc.id===selected);if(pinned&&!options.some(doc=>doc.id===selected))options.unshift(pinned);
@@ -549,21 +566,87 @@
       if(rows.length>=16)return;
       const root=el('div','','source-document-row'), roleLabel=el('label','Purpose'), role=el('select'), fileLabel=el('label','PDF'), file=el('select'),
         purposeLabel=el('label','Supporting document purpose'), purpose=el('input'), remove=el('button','Remove','button-secondary');
+      const reviewPanel = el('div', '', 'source-document-review');
+      const findReview = el('button', 'Find saved visual check', 'button-secondary');
+      const reviewLabel = el('label', 'Saved visual check'), review = el('select');
+      const reviewNotice = el('p', '', 'footnote');
+      findReview.type = 'button';
+      review.setAttribute('aria-label', 'Saved visual check');
+      reviewNotice.setAttribute('aria-live', 'polite');
+      reviewLabel.append(review);
+      reviewPanel.append(findReview, reviewLabel, reviewNotice);
       for(const [value,caption] of [['cv','CV / résumé'],['cover_letter','Cover letter'],['supporting','Supporting document']]){const option=el('option',caption);option.value=value;role.append(option);}
       role.value='cv';role.setAttribute('aria-label','Document purpose');file.setAttribute('aria-label','Selected PDF');
       purpose.type='text';purpose.maxLength=64;purpose.placeholder='For example, professional registration';purposeLabel.hidden=true;
-      roleLabel.append(role);fileLabel.append(file);purposeLabel.append(purpose);remove.type='button';root.append(roleLabel,fileLabel,purposeLabel,remove);
-      const row={root,role,file,purpose,purposeLabel};rows.push(row);
+      roleLabel.append(role);fileLabel.append(file);purposeLabel.append(purpose);remove.type='button';root.append(roleLabel,fileLabel,purposeLabel,remove,reviewPanel);
+      const row={root,role,file,purpose,purposeLabel,review};rows.push(row);
+      let reviewRequest = 0, reviewCoverage = '';
+      function resetCheck() {
+        reviewRequest++;
+        reviewPanel.hidden = !file.value;
+        reviewLabel.hidden = true;
+        review.replaceChildren();
+        review.value = '';
+        reviewCoverage = '';
+        reviewNotice.textContent = '';
+        findReview.disabled = false;
+      }
+      resetCheck();
+      file.addEventListener('change', resetCheck);
+      function describeCheck() {
+        const message = review.value ? 'This check will be saved with the PDF.' : 'Choose a check to retain with this PDF.';
+        reviewNotice.textContent = message + reviewCoverage;
+      }
+      review.addEventListener('change', describeCheck);
+      findReview.addEventListener('click', async () => {
+        const documentId = file.value;
+        if (!documentId) return;
+        resetCheck();
+        const request = reviewRequest;
+        const current = () => request === reviewRequest && file.value === documentId && rows.includes(row);
+        findReview.disabled = true;
+        reviewNotice.textContent = 'Looking for saved checks…';
+        try {
+          const saved = await api('/api/documents/visual-review-candidates', { job_id: jobId, document_id: documentId });
+          if (!current()) return;
+          const checks = Array.isArray(saved?.reviews) ? saved.reviews.filter(check =>
+            check?.context_current === true && check.status === 'complete' && check.report?.complete === true && /^[a-f0-9]{32}$/i.test(check.attempt_id)
+          ) : [];
+          const unlinked = el('option', 'Leave check unlinked');
+          unlinked.value = '';
+          review.append(unlinked);
+          for (const check of checks) {
+            const date = new Date(check.started_at * 1000).toLocaleString(undefined, {dateStyle:'medium', timeStyle:'short'});
+            const option = el('option', `Check from ${date}`);
+            option.value = check.attempt_id;
+            review.append(option);
+          }
+          review.value = '';
+          reviewLabel.hidden = checks.length === 0;
+          reviewCoverage = saved?.truncated || saved?.unreadable ? ' Some saved checks could not be included.' : '';
+          if (checks.length) describeCheck();
+          else reviewNotice.textContent = 'Run a current visual check in Documents to link it here.' + reviewCoverage;
+        } catch (error) {
+          if (current()) reviewNotice.textContent = error.message;
+        } finally {
+          if (current()) findReview.disabled = false;
+        }
+      });
       role.addEventListener('change',()=>{purposeLabel.hidden=role.value!=='supporting';});
       remove.addEventListener('click',()=>{rows.splice(rows.indexOf(row),1);update();});
       update();
     });
     search.addEventListener('input',update);
-    panel.append(summary,el('p','For offline rehearsal only. Selected files are copied into the application record; selection does not approve their content or layout.','footnote'),
+    panel.append(summary,el('p','Choose PDFs for the offline rehearsal. You can link a saved visual check to each PDF.','footnote'),
       searchLabel,notice,list,add,el('p','Upload names: resume.pdf, cover-letter.pdf or supporting-N.pdf. Up to 16 PDFs, 10 MiB each and 64 MiB total. With PDFs selected, contacts stay empty unless you enable saved contact details.','footnote'));
     update();
     return {panel,selection(){
-      const result=rows.map(row=>({document_id:row.file.value,role:row.role.value,purpose:row.role.value==='supporting'?String(row.purpose.value||'').trim():''}));
+      const result=rows.map(row=>({
+        document_id:row.file.value,
+        role:row.role.value,
+        purpose:row.role.value==='supporting'?String(row.purpose.value||'').trim():'',
+        ...(row.review.value ? {visual_attempt:row.review.value} : {}),
+      }));
       const ids=new Set(), roles=new Set(), documents=catalog();let total=0;
       for(const item of result){
         const doc=documents.find(doc=>doc.id===item.document_id);
@@ -597,7 +680,7 @@
     const factsOption=dependencies.element('input','','');factsOption.type='checkbox';
     factsLabel.append(factsOption,dependencies.element('span','Use reviewed qualifications',''));
     factsLabel.title='Use reviewed qualification facts in the offline copy. Each answer keeps its sources and still requires factual, question and image checks.';
-    const documents=documentPicker(dependencies.element,dependencies.documents);
+    const documents=documentPicker(jobId, dependencies);
     root.append(contactLabel, historyLabel, factsLabel, documents.panel, researchLabel);
     for (const [label, rehearse] of [['Create recorded preview', false], ['Rehearse autofill', true]]) {
       const button = dependencies.element('button', label, 'button-secondary');

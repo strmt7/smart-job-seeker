@@ -7,11 +7,13 @@ use std::{
     io::{Read, Write},
     path::Path,
 };
+use waypoint_domain::JobIdentityId;
 const NAME: &str = "rehearsal-candidate.json";
 const MAX_BYTES: usize = 96 * 1024;
 const MAX_DOCUMENTS: usize = 16;
 const MAX_PDF_BYTES: usize = 10 * 1024 * 1024;
 const MAX_TOTAL_BYTES: usize = 64 * 1024 * 1024;
+const MAX_REVIEW_BYTES: usize = 512 * 1024;
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Snapshot {
@@ -41,6 +43,8 @@ pub(crate) struct DocumentSelection {
     pub(crate) role: Role,
     #[serde(default)]
     pub(crate) purpose: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    visual_attempt: Option<String>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -50,6 +54,16 @@ pub(crate) struct SnapshotDocument {
     pub(crate) filename: String,
     pub(crate) sha256: String,
     size: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    visual_review: Option<SnapshotReview>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SnapshotReview {
+    sha256: String,
+    context_sha256: String,
+    needs_followup: bool,
 }
 impl SnapshotDocument {
     pub(crate) fn description(&self) -> String {
@@ -86,6 +100,13 @@ pub(crate) fn validate_selections(selections: &[DocumentSelection]) -> Result<()
                 "Each selected PDF needs a unique identity and an explicit, supported purpose"
                     .into(),
             );
+        }
+        if selection
+            .visual_attempt
+            .as_ref()
+            .is_some_and(|id| id.len() != 32 || !id.bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            return Err("Invalid saved visual check identity".into());
         }
         let seen = match selection.role {
             Role::Cv => &mut cv,
@@ -255,6 +276,33 @@ pub(crate) fn stage_inputs(
         }
         check_active()?;
         let filename = filename(selection.role, index);
+        let visual_review = selection
+            .visual_attempt
+            .as_deref()
+            .map(|attempt| {
+                let job = JobIdentityId::new(job).map_err(|error| error.to_string())?;
+                let review = crate::verified_visual_review(ws, &job, attempt, &bytes)?;
+                let encoded = serde_json::to_vec(&review)
+                    .map_err(|_| "Cannot encode the saved visual check")?;
+                if encoded.len() > MAX_REVIEW_BYTES {
+                    return Err("Saved visual check exceeds its size limit".into());
+                }
+                let context_sha256 = review["context_sha256"]
+                    .as_str()
+                    .ok_or("Saved visual check has no context")?
+                    .to_owned();
+                check_active()?;
+                write_new(
+                    &directory.join(format!("candidate-{filename}.review.json")),
+                    &encoded,
+                )?;
+                Ok::<_, String>(SnapshotReview {
+                    sha256: waypoint_domain::sha256_hex(&encoded),
+                    context_sha256,
+                    needs_followup: crate::document_visual::needs_followup(&review),
+                })
+            })
+            .transpose()?;
         write_new(&root.join(&filename), &bytes)?;
         documents.push(SnapshotDocument {
             id: format!("document-{index}"),
@@ -262,6 +310,7 @@ pub(crate) fn stage_inputs(
             filename,
             sha256: waypoint_domain::sha256_hex(&bytes),
             size: bytes.len(),
+            visual_review,
         });
     }
     check_active()?;
@@ -392,12 +441,53 @@ pub(crate) fn load(directory: &Path, expected: &str) -> Result<Snapshot, String>
             || doc.size == 0
             || doc.size > MAX_PDF_BYTES
             || total > MAX_TOTAL_BYTES
+            || doc.selection.visual_attempt.is_some() != doc.visual_review.is_some()
+            || doc
+                .visual_review
+                .as_ref()
+                .is_some_and(|review| !digest(&review.sha256) || !digest(&review.context_sha256))
         {
             return Err("Invalid candidate document binding".into());
         }
     }
     Ok(snapshot)
 }
+
+pub(crate) fn verify_staged_inputs(
+    directory: &Path,
+    job: &str,
+    binding: &str,
+    reported: Option<&Value>,
+) -> Result<Value, String> {
+    let snapshot = load(directory, binding)?;
+    snapshot.attachments(directory, job)?;
+    let metadata = snapshot.metadata(binding);
+    if reported.is_some_and(|reported| reported != &metadata) {
+        return Err("Saved form inputs differ from the prepared candidate snapshot".into());
+    }
+    Ok(metadata)
+}
+
+pub(crate) fn project_review_currency(
+    ws: &waypoint_workspace::Workspace,
+    job: &JobIdentityId,
+    preview: &mut Value,
+) {
+    let Some(documents) = preview["verified_candidate_inputs"]["documents"].as_array() else {
+        return;
+    };
+    let reviews: Vec<_> = documents
+        .iter()
+        .filter_map(|doc| doc["visual_review"]["context_sha256"].as_str())
+        .collect();
+    if !reviews.is_empty() {
+        let current = crate::document_visual_digest(ws, job)
+            .ok()
+            .map(|context| reviews.iter().all(|review| *review == context.as_str()));
+        preview["linked_visual_context_current"] = json!(current);
+    }
+}
+
 impl Snapshot {
     pub(crate) fn metadata(&self, binding: &str) -> Value {
         let mut value = json!({"scope":"saved_candidate_contacts","snapshot_sha256":binding,"source_profile_sha256":self.source_profile_sha256,"profile_sha256":waypoint_domain::sha256_hex(self.contacts.to_string().as_bytes()),"documents":"not_selected"});
@@ -408,7 +498,14 @@ impl Snapshot {
                 .as_object()
                 .is_some_and(|contacts| !contacts.is_empty()));
             value["documents"] = json!(self.documents);
-            value["document_review"] = json!("not_established_by_selection");
+            value["document_review"] =
+                json!(
+                    if self.documents.iter().any(|doc| doc.visual_review.is_some()) {
+                        "saved_checks_linked"
+                    } else {
+                        "not_established_by_selection"
+                    }
+                );
         }
         if let Some(history) = &self.history {
             value["history_selected"] = json!(true);
@@ -456,6 +553,13 @@ impl Snapshot {
             {
                 return Err("Candidate PDF changed after selection".into());
             }
+            if let Some(review) = &doc.visual_review {
+                let path = directory.join(format!("candidate-{}.review.json", doc.filename));
+                let bytes = crate::recorded_preview::read(&path, MAX_REVIEW_BYTES)?;
+                if waypoint_domain::sha256_hex(&bytes) != review.sha256 {
+                    return Err("Archived visual check changed after selection".into());
+                }
+            }
             files.insert(doc.filename.clone(), doc.sha256.clone());
         }
         Ok(Some(waypoint_browser::rehearsal::RehearsalAttachments {
@@ -472,6 +576,7 @@ mod tests {
             document_id: id.into(),
             role,
             purpose: String::new(),
+            visual_attempt: None,
         }
     }
     fn folders() -> (tempfile::TempDir, std::path::PathBuf) {
@@ -662,17 +767,20 @@ mod tests {
                     document_id: format!("id-{n}"),
                     role: Role::Supporting,
                     purpose: "Certificate".into(),
+                    visual_attempt: None,
                 })
                 .collect(),
             vec![DocumentSelection {
                 document_id: "cv".into(),
                 role: Role::Supporting,
                 purpose: "x".repeat(65),
+                visual_attempt: None,
             }],
             vec![DocumentSelection {
                 document_id: "cv".into(),
                 role: Role::Supporting,
                 purpose: "a\nb".into(),
+                visual_attempt: None,
             }],
         ] {
             assert!(validate_selections(&selections).is_err());

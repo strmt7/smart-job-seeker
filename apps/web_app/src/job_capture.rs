@@ -149,6 +149,7 @@ struct PreparedCapture {
     request_sha256: Sha256Digest,
     candidate_revision: Option<String>,
     facts_revision: Option<String>,
+    candidate_snapshot_sha256: Option<String>,
     invalidated: Option<&'static str>,
 }
 
@@ -802,6 +803,10 @@ fn prepare_capture(
         request_sha256: Sha256Digest::of(&input),
         candidate_revision,
         facts_revision,
+        candidate_snapshot_sha256: request
+            .replay
+            .as_ref()
+            .and_then(|source| source.candidate_snapshot_sha256.clone()),
         invalidated: None,
     };
     Ok((prepared, request, input))
@@ -1438,6 +1443,14 @@ fn with_current_candidate(ws: &Workspace, mut value: Value) -> Value {
             ws.active_facts_digest().ok().as_deref()
         ));
     }
+    if let Some(job) = value["job_id"]
+        .as_str()
+        .and_then(|id| JobIdentityId::new(id).ok())
+    {
+        if let Some(preview) = value.pointer_mut("/result/preview") {
+            crate::rehearsal_candidate::project_review_currency(ws, &job, preview);
+        }
+    }
     value
 }
 
@@ -1483,6 +1496,18 @@ fn finalize(
                 return Err("The page copy inventory differs from its worker receipt".into());
             }
         }
+        if let Some(snapshot) = &task.candidate_snapshot_sha256 {
+            let directory = task
+                .root
+                .parent()
+                .ok_or("Candidate record is unavailable")?;
+            crate::rehearsal_candidate::verify_staged_inputs(
+                &directory.join("screenshots"),
+                task.job.as_str(),
+                snapshot,
+                result.pointer("/preview/rehearsal/candidate_source"),
+            )?;
+        }
         Ok(result)
     });
     let id = &task.id;
@@ -1493,6 +1518,9 @@ fn finalize(
     });
     if task.replay {
         value["kind"] = json!("recorded_preview");
+    }
+    if let Some(snapshot) = &task.candidate_snapshot_sha256 {
+        value["candidate_snapshot_sha256"] = json!(snapshot);
     }
     match result {
         Ok(result) => {
@@ -2195,6 +2223,7 @@ mod tests {
             request_sha256: Sha256Digest::of("fictional request"),
             candidate_revision: None,
             facts_revision: None,
+            candidate_snapshot_sha256: None,
             invalidated: None,
         };
         (dir, ws, task)
@@ -2706,6 +2735,119 @@ mod tests {
             lookup(&reopened, &task.job)["status"],
             "evidence_unavailable"
         );
+    }
+
+    #[test]
+    fn rehearsal_reopen_verifies_linked_pdf_review_and_current_context() {
+        let (dir, ws, mut task) = fixture();
+        task.replay = true;
+        let review_id = "a123456789abcdef0123456789abcdef";
+        let pdf = b"%PDF-fictional review specimen";
+        let pdf_digest = waypoint_domain::sha256_hex(pdf);
+        ws.add_document("cv", "Fictional CV.pdf", pdf, 2).unwrap();
+        let mut review = crate::attempt_record::AttemptRecord::start(&ws, &task.job, review_id, 2)
+            .unwrap()
+            .unwrap();
+        let material = review.material("Fictional CV.pdf", pdf).unwrap();
+        let context = crate::document_visual_digest(&ws, &task.job).unwrap();
+        review
+            .document_visual_report(&json!({
+                "status":"complete","material":material,"document_sha256":pdf_digest,
+                "context_sha256":context.as_str(),"report":{
+                    "complete":true,"document_sha256":pdf_digest,"pages":1,"pages_inspected":1,
+                    "findings":[{"page":1,"issues":["Fictional check finding."]}]
+                }
+            }))
+            .unwrap();
+        let snapshots = task.record.test_directory().join("screenshots");
+        let selected =
+            serde_json::from_value::<Vec<crate::rehearsal_candidate::DocumentSelection>>(
+                json!([{"document_id":"cv","role":"cv","visual_attempt":review_id}]),
+            )
+            .unwrap();
+        let binding = crate::rehearsal_candidate::stage_selected(
+            &ws,
+            &snapshots,
+            task.job.as_str(),
+            None,
+            &selected,
+        )
+        .unwrap();
+        task.candidate_snapshot_sha256 = Some(binding.clone());
+        let candidate = crate::rehearsal_candidate::verify_staged_inputs(
+            &snapshots,
+            task.job.as_str(),
+            &binding,
+            None,
+        )
+        .unwrap();
+        assert_eq!(candidate["documents"][0]["sha256"], pdf_digest);
+        assert_eq!(
+            candidate["documents"][0]["selection"]["visual_attempt"],
+            review_id
+        );
+        assert_eq!(
+            candidate["documents"][0]["visual_review"]["needs_followup"],
+            true
+        );
+        assert!(crate::rehearsal_candidate::verify_staged_inputs(
+            &snapshots,
+            task.job.as_str(),
+            &binding,
+            Some(&json!({"documents":[]})),
+        )
+        .is_err());
+        let request = task.request_sha256.clone();
+        assert!(ws
+            .reserve_source_run(ID, ID, &task.job, SourceRunKind::Rehearsal, &request, 3)
+            .unwrap());
+        assert!(ws.bind_source_run(ID, &request).unwrap());
+        let result = json!({"preview":{"rehearsal":{"candidate_source":candidate}}});
+        let (published, receipt) =
+            finalize(&ws, &mut task, Ok(result), false, true, Some(&request));
+        assert_eq!(published["candidate_snapshot_sha256"], binding);
+        assert!(ws
+            .finish_source_run(
+                ID,
+                Some(&request),
+                &SourceRunOutcome {
+                    state: SourceRunState::Complete,
+                    receipt,
+                    error: None,
+                    runtime_drained: true,
+                },
+                4,
+            )
+            .unwrap());
+        let job = task.job.clone();
+        let attempt = task.record.test_directory().to_owned();
+        drop(ws);
+
+        let ws = Workspace::open(dir.path()).unwrap();
+        let lookup = || status_from_disk(&ws, StatusQuery::LatestForJob(job.clone())).unwrap();
+        let restored = lookup();
+        let preview = &restored["result"]["preview"];
+        assert_eq!(preview["verified_candidate_inputs"], candidate);
+        assert_eq!(preview["linked_visual_context_current"], true);
+        ws.save_candidate_profile(r#"{"email":"changed@example.invalid"}"#)
+            .unwrap();
+        let restored = lookup();
+        assert_eq!(
+            restored["result"]["preview"]["linked_visual_context_current"],
+            false
+        );
+        assert_eq!(
+            restored["result"]["preview"]["verified_candidate_inputs"],
+            candidate
+        );
+        let archived_review = snapshots.join("candidate-resume.pdf.review.json");
+        let original_review = std::fs::read(&archived_review).unwrap();
+        std::fs::write(&archived_review, b"changed").unwrap();
+        assert_eq!(lookup()["status"], "evidence_unavailable");
+        std::fs::write(archived_review, original_review).unwrap();
+        let archived_pdf = attempt.join("materials/rehearsal-documents/resume.pdf");
+        std::fs::write(archived_pdf, b"%PDF-changed").unwrap();
+        assert_eq!(lookup()["status"], "evidence_unavailable");
     }
 
     #[test]

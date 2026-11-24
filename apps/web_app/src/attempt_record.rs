@@ -1046,7 +1046,13 @@ fn source_page_copy_summary(
         None => read_source_page_copy(&path, INLINE_BYTES as usize),
     };
     match result {
-        Ok(value) => project_source_page_copy(value, current_profile, current_facts),
+        Ok(value) if value.get("candidate_snapshot_sha256").is_some() => {
+            json!({"status":"deferred","details_available":true})
+        }
+        Ok(mut value) => {
+            clear_candidate_projection(&mut value);
+            project_source_page_copy(value, current_profile, current_facts)
+        }
         Err(_) => json!({"status":"unreadable"}),
     }
 }
@@ -1054,6 +1060,15 @@ fn source_page_copy_summary(
 fn read_source_page_copy(path: &Path, limit: usize) -> Result<Value, String> {
     let bytes = crate::recorded_preview::read(path, limit)?;
     serde_json::from_slice(&bytes).map_err(|_| "Invalid saved page-copy summary".into())
+}
+
+fn clear_candidate_projection(value: &mut Value) -> Option<&mut serde_json::Map<String, Value>> {
+    let preview = value
+        .pointer_mut("/result/preview")
+        .and_then(Value::as_object_mut)?;
+    preview.remove("verified_candidate_inputs");
+    preview.remove("linked_visual_context_current");
+    Some(preview)
 }
 
 fn project_source_page_copy(
@@ -1135,7 +1150,7 @@ impl SourcePage {
     pub(crate) fn read(&self, workspace: &Path) -> Result<(PathBuf, Value), String> {
         crate::recorded_preview::directory(&workspace.join("application-records"))?;
         let root = attempt_directory_at(workspace, &self.job, &self.attempt)?;
-        let value = if let Some(run) = &self.run {
+        let mut value = if let Some(run) = &self.run {
             if run.job_id != self.job || run.task_id != self.attempt {
                 return Err("Saved page result does not match its run".into());
             }
@@ -1152,6 +1167,30 @@ impl SourcePage {
         };
         if value["job_id"] != self.job.as_str() || value["attempt_id"] != self.attempt {
             return Err("Saved page result does not match this application record".into());
+        }
+        let verified = if let (Some(run), Some(binding)) =
+            (&self.run, value.get("candidate_snapshot_sha256"))
+        {
+            if run.kind != waypoint_store::source_runs::SourceRunKind::Rehearsal {
+                return Err("Candidate snapshot belongs to an offline rehearsal".into());
+            }
+            let binding = binding
+                .as_str()
+                .ok_or("Invalid candidate snapshot binding")?;
+            let metadata = crate::rehearsal_candidate::verify_staged_inputs(
+                &root.join("screenshots"),
+                self.job.as_str(),
+                binding,
+                value.pointer("/result/preview/rehearsal/candidate_source"),
+            )?;
+            Some(metadata)
+        } else {
+            None
+        };
+        if let Some(preview) = clear_candidate_projection(&mut value) {
+            if let Some(verified) = verified {
+                preview.insert("verified_candidate_inputs".into(), verified);
+            }
         }
         Ok((root, value))
     }
@@ -1188,7 +1227,7 @@ pub(crate) fn source_page_projection(
     ws: &Workspace,
     job: &JobIdentityId,
     attempt: &str,
-    value: Value,
+    mut value: Value,
 ) -> Value {
     let profile = ws
         .candidate_profile()
@@ -1196,6 +1235,9 @@ pub(crate) fn source_page_projection(
         .flatten()
         .map(|raw| waypoint_domain::sha256_hex(raw.as_bytes()));
     let facts = ws.active_facts_digest().ok();
+    if let Some(preview) = value.pointer_mut("/result/preview") {
+        crate::rehearsal_candidate::project_review_currency(ws, job, preview);
+    }
     json!({
         "job_id":job.as_str(),
         "attempt_id":attempt,

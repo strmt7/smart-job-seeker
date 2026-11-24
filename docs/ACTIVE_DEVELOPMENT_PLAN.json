@@ -170,12 +170,13 @@
         "docs/g1/WINDOWS_FULL_BUNDLE_LIFECYCLE_2026-11-24.md",
         "docs/g1/NATIVE_RUNTIME_CHECKPOINT_2026-11-24.md",
         "docs/g1/SOURCE_RUN_STATUS_RECOVERY_2026-11-24.md",
+        "docs/g1/REHEARSAL_PDF_REVIEW_BINDINGS_2026-11-24.md",
         "docs/g1/EMBEDDED_REHEARSAL_RESOURCE_STOP_2026-11-24.md",
         "docs/g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md",
         "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md",
         "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md"
       ],
-      "next_action": "Use the selected-job terminal projection and workspace-wide admission in the normal preparation flow. Bind the accepted materials, saved form work and review evidence to the same durable job run. Audit blocking owner routes and qualify active restart and Stop from the compiled UI. Advance candidate isolation and a complete unseen archived journey. Complete the remaining runtime migration on a separate track.",
+      "next_action": "Expose the saved page and checked PDFs together from the selected-job preparation entry point. Keep the exact inputs visible when reopening or restarting the run. The offline report now verifies the retained PDFs and linked visual checks. Qualify active restart and Stop from the compiled UI and advance candidate isolation on a complete unseen archived journey. Keep runtime migration on a separate track.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -824,7 +825,8 @@
         "docs/g1/INDEPENDENT_ENTRY_EVIDENCE_2026-11-11.md",
         "docs/g1/REVIEWED_QUALIFICATION_ANSWERS_2026-11-14.md",
         "docs/g1/SAVED_FORM_RUN_RECOVERY_2026-11-22.md",
-        "docs/g1/LLAMA_CPP_JOB_REVIEW_2026-11-22.md"
+        "docs/g1/LLAMA_CPP_JOB_REVIEW_2026-11-22.md",
+        "docs/g1/REHEARSAL_PDF_REVIEW_BINDINGS_2026-11-24.md"
       ],
       "execution_batch": "E",
       "steps": [
@@ -833,7 +835,7 @@
         "Qualify inbox correlation and prepared email packages without application sending.",
         "Exercise final dispatch/confirmation/idempotency mechanisms only on fictional loopback forms/local mail server; retain explicit user-grant design."
       ],
-      "next_action": "Complete the immutable attempt manifest and source-level partial evidence. The saved report links a terminal review image to its originating view and preserves a read-only page on verified model startup refusal. Measure populated history and qualify crash, cancellation and disk-pressure recovery.",
+      "next_action": "Extend the run-bound PDF and visual-check receipts into a single attempt manifest for the original posting, answers and captured views. Keep partial results attributable through restart. Measure populated history and qualify crash, cancellation and disk-pressure recovery.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bound failed-entry screenshots/readback now persist with entry_unverified, original failure and explicit unavailable states; full attempt/recovery/email gates remain open.",
