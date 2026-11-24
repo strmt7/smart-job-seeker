@@ -200,9 +200,8 @@ fn private_python(control: &Path) -> Result<PathBuf, String> {
     crate::runtime_start::check_shutting_down()?;
     check_setup_memory()?;
     let verify = |python: &Path| {
-        let mut cmd = std::process::Command::new(python);
+        let mut cmd = crate::pdf_extract::python_worker_command(python);
         cmd.args([
-            "-I",
             "-c",
             "import json,tomllib,ssl,zipfile,pypdf,pypdfium2,PIL.Image",
         ]);
@@ -278,9 +277,8 @@ fn install(control: &Path, tool: Tool, python: &Path) -> Result<Value, String> {
             file.write_all(data).map_err(|e| e.to_string())?;
         }
         std::fs::create_dir(stage.join("target")).map_err(|e| e.to_string())?;
-        let mut cmd = std::process::Command::new(python);
-        cmd.args(["-I"])
-            .arg(stage.join("apps/web_app/scripts/runtime-setup.py"))
+        let mut cmd = crate::pdf_extract::python_worker_command(python);
+        cmd.arg(stage.join("apps/web_app/scripts/runtime-setup.py"))
             .arg(tool.name());
         let result = crate::pdf_job::run_setup(&cmd, 768 * 1024 * 1024, 1200, 0)?;
         let mut bytes = Vec::new();

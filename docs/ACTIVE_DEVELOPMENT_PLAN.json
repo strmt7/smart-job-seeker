@@ -164,12 +164,13 @@
         "docs/g1/WINDOWS_PROGRAM_UPGRADE_2026-11-23.md",
         "docs/g1/WINDOWS_PROGRAM_UNINSTALL_2026-11-24.md",
         "docs/g1/WINDOWS_CUSTOM_GGUF_LIFECYCLE_2026-11-24.md",
+        "docs/g1/WINDOWS_PYTHON_INSTALL_TREE_2026-11-24.md",
         "docs/g1/EMBEDDED_REHEARSAL_RESOURCE_STOP_2026-11-24.md",
         "docs/g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md",
         "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md",
         "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md"
       ],
-      "next_action": "Repeat standard-user install, first launch, repair, cross-version upgrade and uninstall with the complete bundle on a clean Windows image. A current-host minimal bundle preserved the verified custom GGUF setting, its receipt and the comparison choice across the program lifecycle. Qualify post-upgrade native inference on the clean host. Follow R08 to compare both runtimes with sufficient RAM, recording physical headroom, process commit and the retained stop reason. Continue paired document and saved form qualification and freeze a reproducible comparison baseline before removing Ollama. Continue the synchronous-handler audit and qualify ordinary-browser handoff on a dedicated runner.",
+      "next_action": "Repeat standard-user install, first launch, repair, cross-version upgrade and uninstall with the complete bundle on a clean Windows image. Current-host minimal bundles preserved the verified custom GGUF setting and restored an interrupted upgrade after separating 215 older Python caches. The repaired PDF tools ran without changing the installed program tree. Qualify post-upgrade native inference on the clean host. Follow R08 to compare both runtimes with sufficient RAM, recording physical headroom, process commit and the retained stop reason. Continue paired document and saved form qualification and freeze a reproducible comparison baseline before removing Ollama. Continue the synchronous-handler audit and qualify ordinary-browser handoff on a dedicated runner.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -857,6 +858,7 @@
         "docs/g1/WINDOWS_PROGRAM_UPGRADE_2026-11-23.md",
         "docs/g1/WINDOWS_PROGRAM_UNINSTALL_2026-11-24.md",
         "docs/g1/WINDOWS_CUSTOM_GGUF_LIFECYCLE_2026-11-24.md",
+        "docs/g1/WINDOWS_PYTHON_INSTALL_TREE_2026-11-24.md",
         "docs/g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md",
         "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md"
       ],
@@ -867,7 +869,7 @@
         "Qualify SQLCipher/DPAPI migration, backup/restore, wrong-user/machine and deliberate export contracts.",
         "Measure model/context RAM/VRAM/cache footprint, low-memory admission, cancellation and owned exit; record unavailable clean-host gates honestly."
       ],
-      "next_action": "Repeat standard-user installation, repair, cross-version upgrade, interrupted recovery, uninstall and reinstall with the complete bundle on a clean Windows image. The current-host minimal bundle preserved the encrypted workspace, custom GGUF selection, saved verification and both exact model files. Qualify live custom inference after installation and upgrade on the clean image. Qualify larger Q8 contexts through owned profile, cache and memory checks and matched long-input workflows. Measure actual allocation under representative GPU headroom and retain the host RAM reserve.",
+      "next_action": "Repeat standard-user installation, repair, cross-version upgrade, interrupted recovery, uninstall and reinstall with the complete bundle on a clean Windows image. Current-host minimal bundles preserved the custom GGUF selection and model files, recovered a real installation with generated Python caches and completed PDF extraction and rendering before successful repair and uninstall. Qualify live custom inference after installation and upgrade on the clean image. Qualify larger Q8 contexts through owned profile, cache and memory checks and matched long-input workflows. Measure actual allocation under representative GPU headroom and retain the host RAM reserve.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {

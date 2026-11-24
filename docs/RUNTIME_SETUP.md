@@ -123,6 +123,11 @@ copies. If a removal is interrupted, repeat the same command with the original
 package before installing at that path again. The installer reports unrecognized
 files, modified content and links while preserving them.
 
+Repair, upgrade and uninstall can also preserve older bytecode caches from the
+bundled Python library. The installer moves recognized caches to a separate
+folder and prints its location. This keeps the previous program usable by its
+original recovery installer.
+
 The package builder and private repair read the pinned LibreOffice MSI as a
 database and extract its embedded cabinet into a private x64 distribution.
 They use the Windows data APIs without opening an installation session.

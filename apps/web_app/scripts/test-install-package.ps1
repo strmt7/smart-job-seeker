@@ -39,7 +39,8 @@ try {
     $installer = Join-Path $testRoot 'install.ps1'
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install-package.ps1') -Destination $installer
     $app = Join-Path $testRoot 'app'
-    foreach ($name in @('SmartJobseeker.exe', 'libcrypto-test.dll', 'dependencies/python/python.exe', 'dependencies/libreoffice/program/soffice.com', 'dependencies/libreoffice/LICENSE.html', 'dependencies/chromium/chrome.exe', 'dependencies/chromium/LICENSES.chromium.html', 'dependencies/ollama/ollama.exe', 'dependencies/ollama/LICENSE', 'dependencies/ollama/lib/ollama/LLAMA_CPP_LICENSE', 'dependencies/ollama/lib/ollama/vulkan/ggml-vulkan.dll', 'dependencies/ollama/lib/ollama/rocm_v7_1/ggml-hip.dll')) {
+    $pythonMembers = @('dependencies/python/python.exe', 'dependencies/python/python315.dll', 'dependencies/python/Lib/fixture.py')
+    foreach ($name in (@('SmartJobseeker.exe', 'libcrypto-test.dll', 'dependencies/libreoffice/program/soffice.com', 'dependencies/libreoffice/LICENSE.html', 'dependencies/chromium/chrome.exe', 'dependencies/chromium/LICENSES.chromium.html', 'dependencies/ollama/ollama.exe', 'dependencies/ollama/LICENSE', 'dependencies/ollama/lib/ollama/LLAMA_CPP_LICENSE', 'dependencies/ollama/lib/ollama/vulkan/ggml-vulkan.dll', 'dependencies/ollama/lib/ollama/rocm_v7_1/ggml-hip.dll') + $pythonMembers)) {
         $file = Join-Path $app $name
         New-Item -ItemType Directory -Path (Split-Path -Parent $file) -Force | Out-Null
         [IO.File]::WriteAllText($file, "fictional fixture: $name")
@@ -51,6 +52,15 @@ try {
     [IO.File]::WriteAllText($hiddenTop, 'fictional hidden package file')
     (Get-Item -LiteralPath $hiddenTop -Force).Attributes = [IO.FileAttributes]::Hidden
     function Hash([string]$name) { (Get-FileHash -LiteralPath (Join-Path $app $name) -Algorithm SHA256).Hash.ToLowerInvariant() }
+    $pythonFiles = @{}
+    foreach ($name in $pythonMembers) { $pythonFiles[$name] = Hash $name }
+    $cacheMember = 'dependencies/python/Lib/__pycache__/fixture.cpython-315.pyc'
+    function Write-FixturePythonCache([string]$Destination) {
+        $file = Join-Path $Destination $cacheMember
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file)) | Out-Null
+        [IO.File]::WriteAllText($file, 'fictional Python cache bytes')
+        return $file
+    }
     $vcrtFiles = @{}
     $runtimeCatalog = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../windows-runtime-artifacts.json') -Raw | ConvertFrom-Json
     foreach ($entry in $runtimeCatalog.msvc.files.PSObject.Properties) {
@@ -62,7 +72,7 @@ try {
         executable_sha256 = Hash 'SmartJobseeker.exe'
         openssl_dll = 'libcrypto-test.dll'
         openssl_sha256 = Hash 'libcrypto-test.dll'
-        python_files = @{ 'dependencies/python/python.exe' = (Hash 'dependencies/python/python.exe') }
+        python_files = $pythonFiles
         chromium_files = @{
             'dependencies/chromium/chrome.exe' = (Hash 'dependencies/chromium/chrome.exe')
             'dependencies/chromium/LICENSES.chromium.html' = (Hash 'dependencies/chromium/LICENSES.chromium.html')
@@ -281,6 +291,20 @@ try {
     }
     Remove-Item -LiteralPath $unowned
 
+    $legacyCache = Write-FixturePythonCache $repairTarget
+    $extraCache = Join-Path ([IO.Path]::GetDirectoryName($legacyCache)) 'unlisted.cpython-315.pyc'
+    [IO.File]::WriteAllText($extraCache, 'fictional foreign bytes')
+    $rejected = $false
+    try { & $installer -InstallDirectory $repairTarget -NoShortcut -Repair } catch {
+        if ($_.Exception.Message -notmatch 'outside this package inventory') { throw }
+        $rejected = $true
+    }
+    if (-not $rejected -or [IO.File]::ReadAllText($extraCache) -ne 'fictional foreign bytes' -or
+        [IO.File]::ReadAllText($legacyCache) -ne 'fictional Python cache bytes') {
+        throw 'Repair touched an unrecognized Python cache directory.'
+    }
+    [IO.File]::Delete($extraCache)
+
     # Simulate corruption after copying, before the installer reports success.
     function Copy-Item {
         [CmdletBinding()]
@@ -314,7 +338,9 @@ try {
     & $installer -InstallDirectory $repairTarget -NoShortcut -Repair
     $repairFolder = Get-FixtureRepairFolder $repairTarget
     if ((Get-FileHash -LiteralPath $installedPython).Hash -ne (Hash 'dependencies/python/python.exe') -or
-        [IO.File]::ReadAllText((Join-Path $repairFolder 'previous/dependencies/python/python.exe')) -ne 'fictional original damaged file') {
+        [IO.File]::ReadAllText((Join-Path $repairFolder 'previous/dependencies/python/python.exe')) -ne 'fictional original damaged file' -or
+        [IO.File]::ReadAllText((Join-Path (Join-Path $repairFolder 'python-cache') $cacheMember)) -ne 'fictional Python cache bytes' -or
+        (Test-Path -LiteralPath $legacyCache) -or (Test-Path -LiteralPath (Join-Path (Join-Path $repairFolder 'previous') $cacheMember))) {
         throw 'Repair did not publish the verified files and retain the original.'
     }
     $rejected = $false
@@ -520,6 +546,7 @@ try {
     }
     [IO.Directory]::Delete($junction, $false)
 
+    $null = Write-FixturePythonCache $removeTarget
     $moved = '        Move-InstallerDirectory $Directory $RemovalDirectory'
     $deleted = '            [IO.File]::Delete($file)'
     if ([regex]::Matches($script, [regex]::Escape($moved)).Count -ne 1 -or
@@ -533,6 +560,12 @@ try {
     if ($LASTEXITCODE -ne 74 -or (Test-Path -LiteralPath $removeTarget) -or
         [WaypointInstallerPathV2]::Sha256File($removalIdentity) -ne $newHash) {
         throw 'The interrupted uninstall did not retain its verified program tree.'
+    }
+    $cacheCopies = @(Get-ChildItem -LiteralPath $testRoot -Directory -Filter '.smart-jobseeker-python-cache-*')
+    if ($cacheCopies.Count -ne 1 -or
+        [IO.File]::ReadAllText((Join-Path $cacheCopies[0].FullName $cacheMember)) -ne 'fictional Python cache bytes' -or
+        (Test-Path -LiteralPath (Join-Path $pendingRemoval $cacheMember))) {
+        throw 'Uninstall did not preserve older cache bytes outside the removal tree.'
     }
     Assert-InstallerRefusal { & $installer -InstallDirectory $removeTarget -NoShortcut } 'Finish the interrupted -Uninstall'
     if (Test-Path -LiteralPath $removeTarget) { throw 'Installation occupied a path with a pending removal.' }

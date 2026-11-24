@@ -5,11 +5,21 @@ use std::{
     process::Stdio,
     time::{Duration, Instant},
 };
-use std::{path::PathBuf, process::Command};
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 pub(crate) const PDF_MAX_PAGES: usize = 50;
 #[cfg(test)]
 pub(crate) static TEST_WORKER_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+pub(crate) fn python_worker_command(python: &Path) -> Command {
+    let mut command = Command::new(python);
+    // Imported modules can live in the verified, app-local installation.
+    command.args(["-I", "-B"]);
+    command
+}
 
 fn is_store_alias_directory(path: &std::path::Path, local_app_data: &std::path::Path) -> bool {
     let normalize = |value: &std::path::Path| {
@@ -68,9 +78,8 @@ pub fn python_path() -> Option<PathBuf> {
 // Call only from the setup worker: probes can take up to two seconds each.
 #[cfg(all(test, windows))]
 fn supports_pdf_setup(path: &std::path::Path) -> bool {
-    let mut command = Command::new(path);
+    let mut command = python_worker_command(path);
     command.args([
-        "-I",
         "-c",
         "import sys,venv,ensurepip; sys.exit(0 if sys.version_info >= (3,10) else 1)",
     ]);
@@ -104,8 +113,8 @@ fn choose_path_python(
 #[cfg(windows)]
 fn worker_python(modules: &str) -> Option<PathBuf> {
     let compatible = |path: &std::path::Path| {
-        let mut command = Command::new(path);
-        command.args(["-I", "-c", "import importlib.util,sys; sys.exit(0 if all(importlib.util.find_spec(n) is not None for n in sys.argv[1:]) else 1)"]);
+        let mut command = python_worker_command(path);
+        command.args(["-c", "import importlib.util,sys; sys.exit(0 if all(importlib.util.find_spec(n) is not None for n in sys.argv[1:]) else 1)"]);
         command.args(modules.split(','));
         crate::pdf_job::run(&command, None, 128 * 1024 * 1024, 2, 0)
             .is_ok_and(|result| result.success)
@@ -234,8 +243,8 @@ fn run(
         }
         None => return Err("PDF tools are unavailable. Use Settings > Local tools and setup; an explicit Python override is preserved.".into()),
     };
-    let mut command = Command::new(python);
-    command.args(["-I", "-c", script]);
+    let mut command = python_worker_command(&python);
+    command.args(["-c", script]);
     if let Some(argument) = argument {
         command.arg(argument);
     }

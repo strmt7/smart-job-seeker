@@ -137,7 +137,9 @@ fn install(control: &Path, id: &str, python: &Path) -> Result<String, String> {
     std::fs::create_dir(&target)
         .map_err(|e| format!("Cannot create a new PDF tools environment: {e}"))?;
     let setup = run(
-        Command::new(python).args(["-I", "-m", "venv"]).arg(&target),
+        crate::pdf_extract::python_worker_command(python)
+            .args(["-m", "venv"])
+            .arg(&target),
         90,
         "Python environment setup",
     );
@@ -146,8 +148,7 @@ fn install(control: &Path, id: &str, python: &Path) -> Result<String, String> {
     }
     let venv_python = target.join("Scripts").join("python.exe");
     let pip = run(
-        Command::new(&venv_python).args([
-            "-I",
+        crate::pdf_extract::python_worker_command(&venv_python).args([
             "-m",
             "pip",
             "--isolated",
@@ -174,11 +175,8 @@ fn install(control: &Path, id: &str, python: &Path) -> Result<String, String> {
         return Err(format!("{e}. Partial files are in {}", target.display()));
     }
     run(
-        Command::new(&venv_python).args([
-            "-I",
-            "-c",
-            "import pypdf, pypdfium2, PIL.Image; print('ok')",
-        ]),
+        crate::pdf_extract::python_worker_command(&venv_python)
+            .args(["-c", "import pypdf, pypdfium2, PIL.Image; print('ok')"]),
         30,
         "PDF dependency check",
     )?;
@@ -209,7 +207,7 @@ pub fn start(id: String, configured: String) -> Result<(), String> {
             if configured.trim().is_empty() {
                 let _lease = crate::pdf_extract::acquire()?;
                 crate::pdf_runtime::install(&control, &worker_id, |python| {
-                    run(Command::new(python).args(["-I", "-c", "import pypdf,pypdfium2,PIL.Image; assert pypdf.__version__ == '7.0.0'; assert PIL.__version__ == '13.0.0'"]), 30, "PDF runtime verification")
+                    run(crate::pdf_extract::python_worker_command(python).args(["-c", "import pypdf,pypdfium2,PIL.Image; assert pypdf.__version__ == '7.0.0'; assert PIL.__version__ == '13.0.0'"]), 30, "PDF runtime verification")
                 })
             } else {
                 install(&control, &worker_id, &PathBuf::from(configured.trim()))
