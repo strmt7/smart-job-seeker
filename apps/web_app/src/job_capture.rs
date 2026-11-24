@@ -150,7 +150,15 @@ struct PreparedCapture {
     candidate_revision: Option<String>,
     facts_revision: Option<String>,
     candidate_snapshot_sha256: Option<String>,
+    source_page: Option<PreparedSourcePage>,
     invalidated: Option<&'static str>,
+}
+
+#[derive(Serialize)]
+struct PreparedSourcePage {
+    attempt_id: String,
+    summary_sha256: String,
+    inventory_sha256: String,
 }
 
 struct Task {
@@ -807,6 +815,14 @@ fn prepare_capture(
             .replay
             .as_ref()
             .and_then(|source| source.candidate_snapshot_sha256.clone()),
+        source_page: request.replay.as_ref().and_then(|source| {
+            let proof = source.proof.as_ref()?;
+            Some(PreparedSourcePage {
+                attempt_id: source.attempt_id.clone(),
+                summary_sha256: proof.summary_sha256.clone(),
+                inventory_sha256: proof.inventory_sha256.clone(),
+            })
+        }),
         invalidated: None,
     };
     Ok((prepared, request, input))
@@ -977,8 +993,13 @@ struct SelectedReport {
 
 pub(crate) enum StatusQuery<'a> {
     Task(&'a str),
-    Pending { include_last: bool },
-    LatestForJob(JobIdentityId),
+    Pending {
+        include_last: bool,
+    },
+    LatestForJob {
+        job: JobIdentityId,
+        completed_copy: bool,
+    },
 }
 
 impl<'a> StatusQuery<'a> {
@@ -997,7 +1018,18 @@ impl<'a> StatusQuery<'a> {
             }
             let job = JobIdentityId::new(job.as_str().ok_or("Invalid job identity")?)
                 .map_err(|error| error.to_string())?;
-            return Ok(Self::LatestForJob(job));
+            let completed_copy = body
+                .get("completed_copy")
+                .map(|value| value.as_bool().ok_or("Invalid page-copy status query"))
+                .transpose()?
+                .unwrap_or(false);
+            return Ok(Self::LatestForJob {
+                job,
+                completed_copy,
+            });
+        }
+        if body.get("completed_copy").is_some() {
+            return Err("A completed-copy lookup needs a job identity".into());
         }
         let task = body["task_id"]
             .as_str()
@@ -1033,9 +1065,12 @@ fn status(ws: &Workspace, query: StatusQuery<'_>) -> Result<Status, String> {
             }
             (run, true)
         }
-        StatusQuery::LatestForJob(job) => {
+        StatusQuery::LatestForJob {
+            job,
+            completed_copy,
+        } => {
             let Some(run) = ws
-                .latest_finished_source_run(&job)
+                .latest_finished_source_run(&job, completed_copy)
                 .map_err(|error| error.to_string())?
             else {
                 return Ok(Status::Immediate(Value::Null));
@@ -1521,6 +1556,9 @@ fn finalize(
     }
     if let Some(snapshot) = &task.candidate_snapshot_sha256 {
         value["candidate_snapshot_sha256"] = json!(snapshot);
+    }
+    if let Some(source) = &task.source_page {
+        value["source_page"] = json!(source);
     }
     match result {
         Ok(result) => {
@@ -2224,6 +2262,7 @@ mod tests {
             candidate_revision: None,
             facts_revision: None,
             candidate_snapshot_sha256: None,
+            source_page: None,
             invalidated: None,
         };
         (dir, ws, task)
@@ -2738,6 +2777,109 @@ mod tests {
     }
 
     #[test]
+    fn preparation_uses_latest_completed_copy_and_retains_its_exact_proof() {
+        let (dir, ws, mut copy) = fixture();
+        reserve_fixture(&ws, &copy);
+        let request = copy.request_sha256.clone();
+        let (_, receipt) = finalize(&ws, &mut copy, Ok(completed()), false, true, Some(&request));
+        let summary_sha = receipt.as_ref().unwrap().sha256.clone();
+        assert!(ws
+            .finish_source_run(
+                ID,
+                Some(&request),
+                &SourceRunOutcome {
+                    state: SourceRunState::Complete,
+                    receipt,
+                    error: None,
+                    runtime_drained: true,
+                },
+                3,
+            )
+            .unwrap());
+        ws.add_document("resume", "Fixture resume.pdf", b"%PDF-fictional", 4)
+            .unwrap();
+        let prep_id = "a123456789abcdef0123456789abcdef";
+        let command = StartCommand::parse(
+            json!({
+                "id":copy.job.as_str(),"attempt_id":ID,"operation_key":prep_id,
+                "rehearse":true,"selected_documents":[{"document_id":"resume","role":"cv"}]
+            }),
+            true,
+        )
+        .unwrap();
+        assert!(ws
+            .reserve_source_run(
+                prep_id,
+                prep_id,
+                &copy.job,
+                SourceRunKind::Rehearsal,
+                &command.digest().unwrap(),
+                5,
+            )
+            .unwrap());
+        let (mut prepared, _, _) = prepare_capture(
+            &ws,
+            &command,
+            prep_id,
+            ws.db_path.clone().unwrap(),
+            &RunControl::new(),
+        )
+        .unwrap();
+        let binding = prepared.candidate_snapshot_sha256.as_deref().unwrap();
+        let inputs = crate::rehearsal_candidate::verify_staged_inputs(
+            &prepared.record.test_directory().join("screenshots"),
+            copy.job.as_str(),
+            binding,
+            None,
+        )
+        .unwrap();
+        let request = prepared.request_sha256.clone();
+        assert!(ws.bind_source_run(prep_id, &request).unwrap());
+        let result = json!({"preview":{"rehearsal":{"candidate_source":inputs}}});
+        let (published, receipt) =
+            finalize(&ws, &mut prepared, Ok(result), false, true, Some(&request));
+        assert_eq!(published["status"], "complete");
+        assert!(ws
+            .finish_source_run(
+                prep_id,
+                Some(&request),
+                &SourceRunOutcome {
+                    state: SourceRunState::Complete,
+                    receipt,
+                    error: None,
+                    runtime_drained: true,
+                },
+                6,
+            )
+            .unwrap());
+        drop(ws);
+        let ws = Workspace::open(dir.path()).unwrap();
+        let lookup = |completed_copy| {
+            let body = json!({"job_id":copy.job.as_str(),"completed_copy":completed_copy});
+            let query = StatusQuery::parse("/api/job-source/status", &body).unwrap();
+            status_from_disk(&ws, query).unwrap()
+        };
+        let reopened = lookup(false);
+        assert_eq!(reopened["attempt_id"], prep_id);
+        let preview = &reopened["result"]["preview"];
+        assert_eq!(preview["source_page"]["attempt_id"], ID);
+        assert_eq!(
+            preview["source_page"]["summary_sha256"],
+            summary_sha.as_str()
+        );
+        assert_eq!(
+            preview["source_page"]["inventory_sha256"],
+            completed()["archive_inventory_sha256"]
+        );
+        assert_eq!(preview["verified_candidate_inputs"], inputs);
+        let reusable = lookup(true);
+        assert_eq!(reusable["attempt_id"], ID);
+        assert_eq!(reusable["current_source"], true);
+        std::fs::write(copy.root.join("inventory.json"), b"changed").unwrap();
+        assert_eq!(lookup(true)["status"], "evidence_unavailable");
+    }
+
+    #[test]
     fn rehearsal_reopen_verifies_linked_pdf_review_and_current_context() {
         let (dir, ws, mut task) = fixture();
         task.replay = true;
@@ -2824,7 +2966,16 @@ mod tests {
         drop(ws);
 
         let ws = Workspace::open(dir.path()).unwrap();
-        let lookup = || status_from_disk(&ws, StatusQuery::LatestForJob(job.clone())).unwrap();
+        let lookup = || {
+            status_from_disk(
+                &ws,
+                StatusQuery::LatestForJob {
+                    job: job.clone(),
+                    completed_copy: false,
+                },
+            )
+            .unwrap()
+        };
         let restored = lookup();
         let preview = &restored["result"]["preview"];
         assert_eq!(preview["verified_candidate_inputs"], candidate);

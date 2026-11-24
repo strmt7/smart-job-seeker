@@ -105,6 +105,9 @@
     const stopMessage = modelRefusal ? `Model startup stopped. ${modelRefusal}` : 'The rehearsal stopped for review.';
     const stopNotice = rehearsal?.halted ? el('p', stopMessage, 'review-label') : null;
     if (!options.inline) section.append(el('summary', rehearsal ? 'Saved-page autofill rehearsal' : 'Recorded page preview'));
+    if (typeof preview?.source_page?.attempt_id === 'string') {
+      section.append(el('p', `Source page record ${preview.source_page.attempt_id}.`, 'footnote'));
+    }
     const currentProfile=options.currentCandidateProfile!==undefined?options.currentCandidateProfile:preview?.candidate_profile_current;
     const currentFacts=options.currentCandidateFacts!==undefined?options.currentCandidateFacts:preview?.candidate_facts_current;
     if(rehearsal&&currentFacts===false)section.append(el('p','Reviewed qualifications have changed since this rehearsal. Review these saved answers before using them.','review-label'));
@@ -682,7 +685,10 @@
     factsLabel.title='Use reviewed qualification facts in the offline copy. Each answer keeps its sources and still requires factual, question and image checks.';
     const documents=documentPicker(jobId, dependencies);
     root.append(contactLabel, historyLabel, factsLabel, documents.panel, researchLabel);
-    for (const [label, rehearse] of [['Create recorded preview', false], ['Rehearse autofill', true]]) {
+    const actions = dependencies.preparation
+      ? [['Prepare offline for review', true]]
+      : [['Create recorded preview', false], ['Rehearse autofill', true]];
+    for (const [label, rehearse] of actions) {
       const button = dependencies.element('button', label, 'button-secondary');
       button.type = 'button';
       if (rehearse) button.title = 'Check supported fields in the offline saved copy using the chosen contact source';
@@ -817,6 +823,48 @@
     }
     return savedReads.get(job);
   }
+  function preparationView(jobId, dependencies) {
+    const { element: el } = dependencies;
+    const details = el('details', '', 'source-copy-result');
+    const body = el('div');
+    details.append(el('summary', 'Prepare application'), body);
+    let generation = 0;
+    async function load() {
+      const request = ++generation;
+      const current = () => request === generation && details.isConnected && details.open;
+      const notice = el('p', 'Checking for a saved application page…', 'footnote');
+      notice.setAttribute('aria-live', 'polite');
+      body.replaceChildren(notice);
+      try {
+        const saved = await readStatus({ job_id: jobId, completed_copy: true });
+        if (!current()) return;
+        if (saved && saved.job_id !== jobId) throw new Error('The saved page belongs to a different job.');
+        if (!saved) {
+          notice.textContent = 'Save the application page above to prepare this job.';
+          return;
+        }
+        if (saved.status !== 'complete' || saved.record_saved !== true || saved.kind === 'recorded_preview' ||
+            saved.current_source !== true || saved.result?.archive_written !== true ||
+            typeof saved.attempt_id !== 'string' || saved.task_id !== saved.attempt_id) {
+          notice.textContent = 'Save a new page copy to use the current application link.';
+          return;
+        }
+        notice.textContent = `Source page record ${saved.attempt_id}.`;
+        if (saved.result.needs_review === true) {
+          body.append(el('p', 'The saved page has gaps that need review.', 'review-label'));
+        }
+        body.append(previewAction(jobId, saved.attempt_id, { ...dependencies, preparation: true }));
+      } catch (error) {
+        if (current()) notice.textContent = error.message;
+      }
+    }
+    details.addEventListener('toggle', () => {
+      if (details.open) return load();
+      generation++;
+      body.replaceChildren();
+    });
+    return details;
+  }
   function create(job, dependencies) {
     client = dependencies.api; finished = dependencies.onFinished;
     const disclosure = dependencies.disclosure;
@@ -828,7 +876,8 @@
     const progress = document.createElement('progress'); progress.setAttribute('aria-label', 'Page-copy stages'); progress.max=4;progress.value=0;
     const status = el('p', '', 'source-copy-status'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
     const details = el('details', '', 'source-copy-result'), summary = el('summary', 'Capture details'), findings = el('div');
-    details.append(summary, findings); actions.append(save, stop); root.append(title, hint, actions, progress, status, details);
+    const preparation = preparationView(job.id, dependencies);
+    details.append(summary, findings); actions.append(save, stop); root.append(title, hint, actions, progress, status, preparation, details);
     let saved = null, renderedResult = null, lookupError = null, watching = false;
     let lookup = 0;
     function render() {
@@ -915,6 +964,7 @@
         findings.replaceChildren();
         details.hidden = true;
         details.open = false;
+        preparation.open = false;
       }
     }
     save.addEventListener('click', () => start(job.id));

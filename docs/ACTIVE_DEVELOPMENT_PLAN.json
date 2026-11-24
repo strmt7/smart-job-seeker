@@ -171,12 +171,13 @@
         "docs/g1/NATIVE_RUNTIME_CHECKPOINT_2026-11-24.md",
         "docs/g1/SOURCE_RUN_STATUS_RECOVERY_2026-11-24.md",
         "docs/g1/REHEARSAL_PDF_REVIEW_BINDINGS_2026-11-24.md",
+        "docs/g1/SELECTED_JOB_PREPARATION_2026-11-24.md",
         "docs/g1/EMBEDDED_REHEARSAL_RESOURCE_STOP_2026-11-24.md",
         "docs/g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md",
         "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md",
         "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md"
       ],
-      "next_action": "Expose the saved page and checked PDFs together from the selected-job preparation entry point. Keep the exact inputs visible when reopening or restarting the run. The offline report now verifies the retained PDFs and linked visual checks. Qualify active restart and Stop from the compiled UI and advance candidate isolation on a complete unseen archived journey. Keep runtime migration on a separate track.",
+      "next_action": "Qualify recovery and Stop during an active preparation from the compiled UI. Use the selected-job entry to prepare the saved page and checked PDFs and verify the same input bindings after reopening the run. Advance candidate isolation on a complete unseen archived journey. Keep runtime migration on a separate track.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",

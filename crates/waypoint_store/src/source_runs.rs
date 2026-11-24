@@ -207,14 +207,17 @@ impl Store {
     pub fn latest_finished_source_run(
         &self,
         job: &JobIdentityId,
+        completed_copy: bool,
     ) -> Result<Option<SourceRun>, StoreError> {
         self.conn
             .query_row(
                 &format!(
                     "SELECT {COLUMNS} FROM source_runs
-                     WHERE job_id=?1 AND finished_at IS NOT NULL ORDER BY sequence DESC LIMIT 1"
+                     WHERE job_id=?1 AND finished_at IS NOT NULL
+                       AND (NOT ?2 OR (kind='copy' AND state='complete'))
+                     ORDER BY sequence DESC LIMIT 1"
                 ),
-                [job.as_str()],
+                params![job.as_str(), completed_copy],
                 read_run,
             )
             .optional()

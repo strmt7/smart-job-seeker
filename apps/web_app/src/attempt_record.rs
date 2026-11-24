@@ -1046,11 +1046,14 @@ fn source_page_copy_summary(
         None => read_source_page_copy(&path, INLINE_BYTES as usize),
     };
     match result {
-        Ok(value) if value.get("candidate_snapshot_sha256").is_some() => {
+        Ok(value)
+            if value.get("candidate_snapshot_sha256").is_some()
+                || value.get("source_page").is_some() =>
+        {
             json!({"status":"deferred","details_available":true})
         }
         Ok(mut value) => {
-            clear_candidate_projection(&mut value);
+            clear_verified_projection(&mut value);
             project_source_page_copy(value, current_profile, current_facts)
         }
         Err(_) => json!({"status":"unreadable"}),
@@ -1062,12 +1065,13 @@ fn read_source_page_copy(path: &Path, limit: usize) -> Result<Value, String> {
     serde_json::from_slice(&bytes).map_err(|_| "Invalid saved page-copy summary".into())
 }
 
-fn clear_candidate_projection(value: &mut Value) -> Option<&mut serde_json::Map<String, Value>> {
+fn clear_verified_projection(value: &mut Value) -> Option<&mut serde_json::Map<String, Value>> {
     let preview = value
         .pointer_mut("/result/preview")
         .and_then(Value::as_object_mut)?;
     preview.remove("verified_candidate_inputs");
     preview.remove("linked_visual_context_current");
+    preview.remove("source_page");
     Some(preview)
 }
 
@@ -1187,9 +1191,17 @@ impl SourcePage {
         } else {
             None
         };
-        if let Some(preview) = clear_candidate_projection(&mut value) {
+        let source_page = self
+            .run
+            .as_ref()
+            .filter(|run| run.kind != waypoint_store::source_runs::SourceRunKind::Copy)
+            .and_then(|_| value.get("source_page").cloned());
+        if let Some(preview) = clear_verified_projection(&mut value) {
             if let Some(verified) = verified {
                 preview.insert("verified_candidate_inputs".into(), verified);
+            }
+            if let Some(source_page) = source_page {
+                preview.insert("source_page".into(), source_page);
             }
         }
         Ok((root, value))

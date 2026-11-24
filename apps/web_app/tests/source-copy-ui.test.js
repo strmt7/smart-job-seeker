@@ -12,6 +12,7 @@ class Node {
   focus() { this.focused = true; }
 }
 function find(root, predicate) { if (predicate(root)) return root; for (const node of root.children) { const result = find(node, predicate); if (result) return result; } }
+const disclosureWith = (root, label) => find(root, node => node.tag === 'details' && node.children[0]?.textContent === label);
 const button = (root, text) => find(root, node => node.tag === 'button' && node.textContent === text);
 const status = root => find(root, node => node.attributes.role === 'status');
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -20,13 +21,13 @@ function harness(api, onFinished, latest = () => null) {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../web/source-copy.js'), 'utf8'), { window, URL, performance, crypto: require('node:crypto').webcrypto, document: { createElement: tag => new Node(tag) }, setTimeout: callback => { timers.push(callback); } });
   const element = (tag, text, style) => new Node(tag, text, style);
   const sourceApi = async (route, body) => {
-    if (route === '/api/job-source/status' && body?.job_id) return latest(body.job_id);
+    if (route === '/api/job-source/status' && body?.job_id) return latest(body.job_id, body.completed_copy === true);
     return api(route, body);
   };
   return {
     actions: (id, attempt, documents=[]) => window.WaypointSourceCopies.previewAction(id, attempt, {api:sourceApi, documents:()=>documents, element, onFinished}),
     preview: (preview, options) => window.WaypointSourceCopies.previewView(preview, element, options),
-    create: (id, disclosure) => window.WaypointSourceCopies.create({ id }, { api:sourceApi, element, onFinished, disclosure }),
+    create: (id, disclosure, documents=[]) => window.WaypointSourceCopies.create({ id }, { api:sourceApi, element, onFinished, disclosure, documents:()=>documents }),
     saved: (id, attempt) => window.WaypointSourceCopies.savedPageDetails(id, attempt, {api, element, onFinished}),
     tick: async () => { assert(timers.length, 'Expected a scheduled status poll'); timers.shift()(); await settle(); },
   };
@@ -637,7 +638,7 @@ function harness(api, onFinished, latest = () => null) {
   assert.deepEqual(lookedUp, ['a']);
   assert.match(status(panel).textContent, /Another job’s page copy is running.*Page copy saved/);
   assert(find(panel, node => node.textContent === 'Saved under application record record-a.'));
-  assert.equal(find(panel, node => node.tag === 'details').hidden, false);
+  assert.equal(disclosureWith(panel, 'Capture details').hidden, false);
   assert.equal(button(panel, 'Save another copy').disabled, true);
   await button(panel, 'Stop current copy').listeners.click();
   assert(stopped);
@@ -655,7 +656,7 @@ function harness(api, onFinished, latest = () => null) {
   toggle(false);
   releaseOld(record('b', 'unrelated'));
   await settle();
-  assert.equal(find(panel, node => node.tag === 'details').hidden, true);
+  assert.equal(disclosureWith(panel, 'Capture details').hidden, true);
   toggle(true);
   await settle();
   assert.deepEqual(lookedUp, ['a', 'a', 'a']);
@@ -663,4 +664,65 @@ function harness(api, onFinished, latest = () => null) {
   assert(find(panel, node => node.textContent === 'Saved under application record record-a.'));
   assert(!find(panel, node => node.textContent.includes('unrelated')));
   console.log('Selected job recovery, workspace Stop, report contention and closed-row cleanup passed.');
+})().catch(error => { console.error(error); process.exitCode = 1; });
+
+(async () => {
+  const job = 'fictional-preparation';
+  const copy = 'a'.repeat(32);
+  const run = 'b'.repeat(32);
+  const eligible = {job_id:job,task_id:copy,attempt_id:copy,status:'complete',
+    record_saved:true,current_source:true,result:{archive_written:true,needs_review:true}};
+  const prior = {job_id:job,task_id:run,attempt_id:run,status:'complete',kind:'recorded_preview',
+    record_saved:true,result:{preview:{views:[],source_page:{attempt_id:copy}}}};
+  let lookup = eligible, submitted, copyQueries = 0, starts = 0;
+  const instance = harness(async (route, body) => {
+    if (route === '/api/job-source/pending') return {active:false};
+    if (route === '/api/job-source/preview-start') {
+      submitted = body;
+      starts++;
+      return {task_id:run};
+    }
+    if (route === '/api/job-source/status' && body.task_id === run) return prior;
+    throw Error('Unexpected preparation route');
+  }, undefined, (id, completedCopy) => {
+    assert.equal(id, job);
+    if (!completedCopy) return prior;
+    copyQueries++;
+    return lookup;
+  });
+  const panel = instance.create(job, undefined, [{id:'cv-fixture',name:'Fictional CV.pdf',size:120}]);
+  const preparation = disclosureWith(panel, 'Prepare application');
+  await settle();
+  assert.equal(copyQueries, 0, 'Completed-copy lookup waits until preparation opens');
+  async function toggle(open) {
+    preparation.open = open;
+    await preparation.listeners.toggle();
+  }
+  await toggle(true);
+  assert.equal(copyQueries, 1);
+  assert.equal(starts, 0, 'Opening preparation is read-only');
+  assert(find(preparation, node => node.textContent === `Source page record ${copy}.`));
+  assert(find(preparation, node => node.textContent === 'The saved page has gaps that need review.'));
+  button(preparation, 'Add PDF').listeners.click();
+  const pdf = find(preparation, node => node.attributes['aria-label'] === 'Selected PDF');
+  pdf.value = 'cv-fixture';
+  pdf.listeners.change();
+  await button(preparation, 'Prepare offline for review').listeners.click();
+  assert.equal(starts, 1);
+  assert.equal(submitted.id, job);
+  assert.equal(submitted.rehearse, true);
+  assert.equal(submitted.attempt_id, copy, 'Preparation uses the completed copy rather than the newest run');
+  assert.deepEqual(JSON.parse(JSON.stringify(submitted.selected_documents)), [{document_id:'cv-fixture',role:'cv',purpose:''}]);
+  await toggle(false);
+  lookup = {...eligible,current_source:false};
+  await toggle(true);
+  assert(!button(preparation, 'Prepare offline for review'));
+  assert(find(preparation, node => node.textContent === 'Save a new page copy to use the current application link.'));
+  await toggle(false);
+  lookup = null;
+  await toggle(true);
+  assert(!button(preparation, 'Prepare offline for review'));
+  assert(find(preparation, node => node.textContent === 'Save the application page above to prepare this job.'));
+  assert.equal(starts, 1);
+  console.log('Selected-job preparation, source binding, stale copies and PDF selection passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
