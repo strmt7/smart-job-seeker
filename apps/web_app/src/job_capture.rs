@@ -970,25 +970,72 @@ struct SelectedReport {
     pending: bool,
 }
 
-fn status(ws: &Workspace, id: Option<&str>) -> Result<Status, String> {
-    if id.is_some_and(|id| !checked_id(id)) {
-        return Err("Page copy not found".into());
+pub(crate) enum StatusQuery<'a> {
+    Task(&'a str),
+    Pending { include_last: bool },
+    LatestForJob(JobIdentityId),
+}
+
+impl<'a> StatusQuery<'a> {
+    pub(crate) fn parse(path: &str, body: &'a Value) -> Result<Self, String> {
+        if path == "/api/job-source/pending" {
+            let include_last = body
+                .get("include_last")
+                .map(|value| value.as_bool().ok_or("Invalid page-copy status query"))
+                .transpose()?
+                .unwrap_or(true);
+            return Ok(Self::Pending { include_last });
+        }
+        if let Some(job) = body.get("job_id") {
+            if body.get("task_id").is_some() {
+                return Err("Choose either a job or a page-copy task".into());
+            }
+            let job = JobIdentityId::new(job.as_str().ok_or("Invalid job identity")?)
+                .map_err(|error| error.to_string())?;
+            return Ok(Self::LatestForJob(job));
+        }
+        let task = body["task_id"]
+            .as_str()
+            .ok_or("Missing page-copy identity")?;
+        Ok(Self::Task(task))
     }
-    if let Some(value) = active_status(ws, id)? {
-        return Ok(Status::Immediate(value));
-    }
-    let (run, pending) = match id {
-        Some(id) => (
-            ws.source_run(id)
+}
+
+fn status(ws: &Workspace, query: StatusQuery<'_>) -> Result<Status, String> {
+    let (run, pending) = match query {
+        StatusQuery::Task(id) => {
+            if !checked_id(id) {
+                return Err("Page copy not found".into());
+            }
+            if let Some(value) = active_status(ws, Some(id))? {
+                return Ok(Status::Immediate(value));
+            }
+            let run = ws
+                .source_run(id)
                 .map_err(|error| error.to_string())?
-                .ok_or("Page copy not found")?,
-            false,
-        ),
-        None => {
+                .ok_or("Page copy not found")?;
+            (run, false)
+        }
+        StatusQuery::Pending { include_last } => {
+            if let Some(value) = active_status(ws, None)? {
+                return Ok(Status::Immediate(value));
+            }
             let Some(run) = ws.latest_source_run().map_err(|error| error.to_string())? else {
                 return Ok(Status::Immediate(json!({"active":false})));
             };
+            if !include_last {
+                return pending_status(ws, &run, None).map(Status::Immediate);
+            }
             (run, true)
+        }
+        StatusQuery::LatestForJob(job) => {
+            let Some(run) = ws
+                .latest_finished_source_run(&job)
+                .map_err(|error| error.to_string())?
+            else {
+                return Ok(Status::Immediate(Value::Null));
+            };
+            (run, false)
         }
     };
     if run.receipt.is_some() && !run.state.active() {
@@ -1007,7 +1054,14 @@ fn status_envelope(
     if !pending {
         return Ok(value);
     }
-    let mut value = json!({"active":false,"last":value});
+    pending_status(ws, run, Some(value))
+}
+
+fn pending_status(ws: &Workspace, run: &SourceRun, last: Option<Value>) -> Result<Value, String> {
+    let mut value = json!({"active":false});
+    if let Some(last) = last {
+        value["last"] = last;
+    }
     let active = TASK.lock().map_err(|_| "Page capture unavailable")?;
     // A committed cleanup can be visible before the owner collects its
     // finished worker. Keep reporting the admission gate until then.
@@ -1215,8 +1269,8 @@ fn read_progress_line(line: &str, task_id: &str) -> Option<&'static str> {
     .find(|phase| *phase == notice.phase)
 }
 #[cfg(any(not(windows), test))]
-pub(crate) fn status_from_disk(ws: &Workspace, id: Option<&str>) -> Result<Value, String> {
-    match status(ws, id)? {
+pub(crate) fn status_from_disk(ws: &Workspace, query: StatusQuery<'_>) -> Result<Value, String> {
+    match status(ws, query)? {
         Status::Immediate(value) => Ok(value),
         Status::Report(report) => {
             let result = ws
@@ -2469,7 +2523,7 @@ mod tests {
         assert_eq!(reopened.interrupt_source_runs(3).unwrap(), 1);
         assert_eq!(reopened.interrupt_source_runs(4).unwrap(), 0);
         assert_eq!(
-            status_from_disk(&reopened, Some(ID)).unwrap()["status"],
+            status_from_disk(&reopened, StatusQuery::Task(ID)).unwrap()["status"],
             "interrupted"
         );
         assert!(report.is_file());
@@ -2516,13 +2570,23 @@ mod tests {
                 worker,
             }));
         }
-        let pending = status_from_disk(&ws, None);
+        let pending = status_from_disk(
+            &ws,
+            StatusQuery::Pending {
+                include_last: false,
+            },
+        );
         collect_background(&ws).unwrap();
-        assert_eq!(pending.unwrap()["cleanup"]["status"], "recovering");
-        assert!(status_from_disk(&ws, None)
-            .unwrap()
-            .get("cleanup")
-            .is_none());
+        let pending = pending.unwrap();
+        assert_eq!(pending["cleanup"]["status"], "recovering");
+        assert!(!pending["active"].as_bool().unwrap());
+        assert!(pending.get("last").is_none());
+        assert!(
+            status_from_disk(&ws, StatusQuery::Pending { include_last: true })
+                .unwrap()
+                .get("cleanup")
+                .is_none()
+        );
     }
 
     #[test]
@@ -2550,20 +2614,98 @@ mod tests {
             .unwrap());
         assert!(!ws.stop_source_run(ID).unwrap());
         assert_eq!(
-            status_from_disk(&ws, Some(ID)).unwrap()["status"],
+            status_from_disk(&ws, StatusQuery::Task(ID)).unwrap()["status"],
             "complete"
         );
         assert!(crate::attempt_record::source_page_report(&ws, &task.job, ID).is_ok());
         std::fs::write(task.root.join("archive/replay.json"), b"changed").unwrap();
         assert_eq!(
-            status_from_disk(&ws, Some(ID)).unwrap()["status"],
+            status_from_disk(&ws, StatusQuery::Task(ID)).unwrap()["status"],
             "evidence_unavailable"
         );
         assert_eq!(
-            status_from_disk(&ws, None).unwrap()["last"]["status"],
+            status_from_disk(&ws, StatusQuery::Pending { include_last: true }).unwrap()["last"]
+                ["status"],
             "evidence_unavailable"
         );
         assert!(crate::attempt_record::source_page_report(&ws, &task.job, ID).is_err());
+    }
+
+    #[test]
+    fn latest_finished_status_stays_with_its_job_across_other_runs_and_reopen() {
+        let (dir, mut ws, mut task) = fixture();
+        reserve_fixture(&ws, &task);
+        let binding = task.request_sha256.clone();
+        let (_, receipt) = finalize(&ws, &mut task, Ok(completed()), false, true, Some(&binding));
+        assert!(ws
+            .finish_source_run(
+                ID,
+                Some(&binding),
+                &SourceRunOutcome {
+                    state: SourceRunState::Complete,
+                    receipt,
+                    error: None,
+                    runtime_drained: true,
+                },
+                4,
+            )
+            .unwrap());
+        let added = crate::manual_job::add(
+            &mut ws,
+            &json!({"url":"https://example.org/other","title":"Another fictional role","employer":"Fictional employer","description":"Another fictional source for capture."}),
+            5,
+        )
+        .unwrap();
+        let other = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
+        let other_task = "1123456789abcdef0123456789abcdef";
+        assert!(ws
+            .reserve_source_run(
+                other_task,
+                other_task,
+                &other,
+                SourceRunKind::Copy,
+                &binding,
+                6
+            )
+            .unwrap());
+        let lookup = |workspace: &Workspace, job: &JobIdentityId| {
+            let body = json!({"job_id":job.as_str()});
+            let query = StatusQuery::parse("/api/job-source/status", &body).unwrap();
+            status_from_disk(workspace, query).unwrap()
+        };
+        assert_eq!(lookup(&ws, &task.job)["task_id"], ID);
+        assert!(lookup(&ws, &other).is_null());
+        assert!(!ws
+            .reserve_source_run(
+                "extra",
+                "extra",
+                &task.job,
+                SourceRunKind::Copy,
+                &binding,
+                7
+            )
+            .unwrap());
+        assert!(ws
+            .finish_source_run(
+                other_task,
+                None,
+                &failed("Fictional failure".into(), true),
+                8
+            )
+            .unwrap());
+        drop(ws);
+
+        let reopened = Workspace::open(dir.path()).unwrap();
+        assert_eq!(lookup(&reopened, &other)["status"], "failed");
+        let restored = lookup(&reopened, &task.job);
+        assert_eq!(restored["task_id"], ID);
+        assert_eq!(restored["status"], "complete");
+        assert_eq!(restored["current_source"], true);
+        std::fs::write(task.root.join("archive/replay.json"), b"changed").unwrap();
+        assert_eq!(
+            lookup(&reopened, &task.job)["status"],
+            "evidence_unavailable"
+        );
     }
 
     #[test]

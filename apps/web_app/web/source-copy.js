@@ -1,12 +1,14 @@
 /* Shared page-copy state survives job-list rerenders without duplicate polling. */
 (() => {
   const views = new Map();
+  const savedReads = new Map();
   const state = { task: null, job: null, preview: false, active: false, phase: 'starting', cancelling: false, result: null, error: null };
   let client, monitor = null, recovering = null, finished;
+  let savedReadTail = Promise.resolve();
   const phases = { preparing: 'Preparing the page and selected inputs…', starting: 'Starting page copy…', tools: 'Setting up background tools…', reading: 'Reading the original page…', resources: 'Collecting page resources…', preview: 'Rendering the saved page…', rehearsal: 'Checking autofill in the saved copy…', saved: 'Finishing saved records…', publishing: 'Saving the checked report…' };
   function publish() {
-    for (const [node, render] of views) {
-      if (node.isConnected) render(); else views.delete(node);
+    for (const [node, view] of views) {
+      if (node.isConnected) view.render(); else views.delete(node);
     }
   }
   function count(value) { return Number.isSafeInteger(value) && value >= 0 ? value : null; }
@@ -628,7 +630,7 @@
     Object.assign(state, { task: null, job, preview: Boolean(attempt), active: true, cancelling: false, phase: 'starting', result: null, error: null });
     publish();
     try {
-      const pending = await client('/api/job-source/pending', {});
+      const pending = await client('/api/job-source/pending', { include_last: false });
       if (pending.active) { await follow(pending.task_id, pending.job_id, pending.preview === true); return; }
       const route = attempt ? '/api/job-source/preview-start' : '/api/job-source/start';
       const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -671,16 +673,29 @@
     const heading=value.result?.archive_written!==true?'Page copy incomplete. ':review?'Page copy saved with gaps. ':'Page copy saved. ';
     return `${heading}${counts} ${value.current_source === false ? 'The job URL changed; this copy belongs to the earlier source. ' : value.current_source!==true?'The current job URL could not be verified. ':''}${value.record_saved === false ? 'The record could not be finalized; check its folder. ' : ''}${value.review_flag_saved===false?'The job’s review flag could not be saved. ':''}Unopened sections and server checks are not verified.`;
   }
+  async function readStatus(selection) {
+    // The file worker has a five-second deadline. A different report can
+    // temporarily own it while this run's terminal evidence is being saved.
+    const deadline = performance.now() + 10_000;
+    for (;;) {
+      try {
+        return await client('/api/job-source/status', selection);
+      } catch (error) {
+        if (error.httpStatus !== 503 || performance.now() >= deadline) throw error;
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      }
+    }
+  }
   async function follow(task, job, preview = false) {
     if (monitor) return monitor;
     Object.assign(state, { task, job, preview, active: true, result: null, error: null }); publish();
     monitor = (async () => {
       try {
         for (;;) {
-          const result = await client('/api/job-source/status', { task_id: task });
+          const result = await readStatus({ task_id: task });
           if (result.job_id !== job || result.task_id !== task) throw new Error('Page-copy result does not match this job.');
           if (result.status !== 'running') {
-            Object.assign(state, { result, phase: 'saved', cancelling: false }); publish();
+            Object.assign(state, { result, phase: 'saved', cancelling: false, error: null }); publish();
             if (finished) await finished();
             state.active = false; publish();
             break;
@@ -693,20 +708,35 @@
         }
       } catch (error) {
         state.active = false; state.error = `${error.message} Reopen this panel to recover the current task.`; publish();
-      } finally { monitor = null; }
+      } finally { state.result = null; monitor = null; }
     })();
     return monitor;
   }
   function recover() {
     if (recovering || monitor) return;
-    recovering = client('/api/job-source/pending', {}).then(value => {
+    recovering = client('/api/job-source/pending', { include_last: false }).then(value => {
       if (state.active || monitor) return;
       if (value.active) void follow(value.task_id, value.job_id, value.preview === true);
-      else if (value.last) {Object.assign(state,{task:value.last.task_id,job:value.last.job_id,preview:value.last.kind==='recorded_preview',active:false,result:value.last});publish();}
+      else publish();
     }).catch(error => { state.error = error.message; publish(); }).finally(() => { recovering = null; });
+  }
+  function latestForJob(job) {
+    if (!savedReads.has(job)) {
+      const read = savedReadTail.then(() => {
+        for (const [node, view] of views) {
+          if (node.isConnected && view.job === job) return readStatus({ job_id: job });
+        }
+        return null;
+      })
+        .finally(() => savedReads.delete(job));
+      savedReads.set(job, read);
+      savedReadTail = read.then(() => {}, () => {});
+    }
+    return savedReads.get(job);
   }
   function create(job, dependencies) {
     client = dependencies.api; finished = dependencies.onFinished;
+    const disclosure = dependencies.disclosure;
     const el = dependencies.element;
     const root = el('section', '', 'source-copy'); root.setAttribute('aria-label', 'Saved source page');
     const title = el('h4', 'Page copy'), hint = el('p', 'Save the application page when a direct link is available. The job posting stays in the same record.', 'footnote');
@@ -716,33 +746,46 @@
     const status = el('p', '', 'source-copy-status'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
     const details = el('details', '', 'source-copy-result'), summary = el('summary', 'Capture details'), findings = el('div');
     details.append(summary, findings); actions.append(save, stop); root.append(title, hint, actions, progress, status, details);
-    let renderedAttempt = null;
+    let saved = null, renderedResult = null, lookupError = null, watching = false;
+    let lookup = 0;
     function render() {
       const own = state.job === job.id;
+      if (own && state.result && saved !== state.result) {
+        saved = state.result;
+        lookupError = null;
+      }
       save.disabled = state.active;
-      stop.hidden = !state.active; stop.disabled = state.cancelling || !state.task || state.phase === 'publishing';
+      stop.hidden = !state.active; stop.disabled = state.cancelling || !state.task || Boolean(state.result) || state.phase === 'publishing';
       progress.hidden = !state.active || !own;
       progress.value=({preparing:0,starting:0,tools:0,reading:1,resources:2,preview:2,rehearsal:2,saved:3,publishing:3})[state.phase]??0;
-      save.textContent = own && state.result && state.result.kind !== 'recorded_preview' ? 'Save another copy' : 'Save page copy';
+      save.textContent = saved && saved.kind !== 'recorded_preview' ? 'Save another copy' : 'Save page copy';
       status.className = 'source-copy-status';
-      const showResult = own && !state.active && state.result?.status === 'complete';
+      const showResult = !(own && state.active) && saved?.status === 'complete';
       details.hidden = !showResult;
-      if (state.active) status.textContent = (own ? (state.cancelling ? 'Stopping the background capture…' : (state.preview && state.phase === 'starting' ? 'Starting recorded preview…' : phases[state.phase] || 'Saving page copy…')) : 'Another job’s page copy is running. You can stop it here.') + (state.error ? ` ${state.error}` : '');
-      else if (own && state.result) {
-        status.textContent = description(state.result);
-        if (state.result.status !== 'complete' || state.result.result?.needs_review || state.result.record_saved === false) status.classList.add('review-label');
-      } else status.textContent = state.error || '';
-      if (showResult && renderedAttempt !== state.result.attempt_id) {
-        renderedAttempt = state.result.attempt_id;
+      const messages = [];
+      if (state.active) {
+        const phaseMessage = state.preview && state.phase === 'starting' ? 'Starting recorded preview…' : phases[state.phase] || 'Saving page copy…';
+        const activity = own ? (state.cancelling ? 'Stopping the background capture…' : phaseMessage) : 'Another job’s page copy is running. You can stop it here.';
+        messages.push(activity);
+      }
+      if (state.error && (state.active || own || state.job === null)) messages.push(state.error);
+      if (saved && !(own && state.active)) {
+        messages.push(description(saved));
+        if (saved.status !== 'complete' || saved.result?.needs_review || saved.record_saved === false) status.classList.add('review-label');
+      }
+      if (lookupError) messages.push(lookupError);
+      status.textContent = messages.join(' ');
+      if (showResult && renderedResult !== saved) {
+        renderedResult = saved;
         findings.replaceChildren();
-        if (state.result.kind === 'recorded_preview') {
-          summary.textContent = state.result.result?.preview?.rehearsal ? 'Offline autofill rehearsal' : 'Recorded page preview';
-          findings.append(previewView(state.result.result?.preview, el, { api: client, jobId: job.id, attemptId: state.result.attempt_id, inline: true, currentCandidateProfile:state.result.current_candidate_profile,currentCandidateFacts:state.result.current_candidate_facts }));
+        if (saved.kind === 'recorded_preview') {
+          summary.textContent = saved.result?.preview?.rehearsal ? 'Offline autofill rehearsal' : 'Recorded page preview';
+          findings.append(previewView(saved.result?.preview, el, { api: client, jobId: job.id, attemptId: saved.attempt_id, inline: true, currentCandidateProfile:saved.current_candidate_profile,currentCandidateFacts:saved.current_candidate_facts }));
           details.open = true;
           return;
         }
         summary.textContent = 'Capture details';
-        const report = state.result.result?.report;
+        const report = saved.result?.report;
         const labels = { origin_not_declared: 'Some linked domains were outside this copy.', source_not_allowed: 'A source needs permission review.', robots_denied: 'A resource does not allow automated reading.', robots_unavailable: 'A resource’s reading rules could not be verified.', network: 'A resource could not be downloaded.', budget_exceeded: 'A capture limit was reached.', archive_rejected: 'A response could not be preserved reliably.', asset_unavailable: 'A supporting file could not be verified for this copy.', representation_unsupported: 'A response variant could not be verified for this copy.', invalid_redirect: 'A redirect needs review.', redirect_limit: 'A redirect chain exceeded its limit.', redirect_loop: 'A redirect loop was found.' };
         const reasons = new Set((report?.records || []).filter(row => row.outcome?.state === 'needs_review').map(row => row.outcome.reason));
         for (const reason of reasons) findings.append(el('p', labels[reason] || 'A resource needs review.', 'footnote'));
@@ -751,18 +794,59 @@
         if (Array.isArray(rounds) && rounds.some(round => round.preload_projection_failures > 0)) findings.append(el('p', 'Some supporting-file declarations could not be inspected. Review this copy.', 'review-label'));
         if (Array.isArray(rounds) && rounds.some(round => round.stylesheet_inspection_pending === true)) findings.append(el('p', 'Some styling could not be inspected. Review this copy.', 'review-label'));
         if (Array.isArray(rounds)) findings.append(el('p', `${rounds.length} resource-discovery pass${rounds.length === 1 ? '' : 'es'} recorded.`, 'footnote'));
-        findings.append(outlineView(report?.discovery?.form_outline,el,{api:client,jobId:job.id,attemptId:state.result.attempt_id,renderEvidence:dependencies.renderEvidence}));
-        findings.append(el('p', `Saved under application record ${state.result.attempt_id}.`, 'footnote'));
+        findings.append(outlineView(report?.discovery?.form_outline, el, {api:client, jobId:job.id, attemptId:saved.attempt_id, renderEvidence:dependencies.renderEvidence}));
+        findings.append(el('p', `Saved under application record ${saved.attempt_id}.`, 'footnote'));
+      }
+    }
+    async function restore() {
+      const request = ++lookup;
+      const previous = saved;
+      const current = () => request === lookup && watching && root.isConnected && saved === previous;
+      try {
+        const latest = await latestForJob(job.id);
+        if (!current()) return;
+        if (latest !== null && latest.job_id !== job.id) {
+          throw new Error('Saved page result does not match this job.');
+        }
+        saved = latest;
+        lookupError = null;
+      } catch (error) {
+        if (!current()) return;
+        lookupError = `${error.message} Reopen this job to retry.`;
+      }
+      render();
+    }
+    function watch() {
+      const open = !disclosure || disclosure.open;
+      if (watching === open) return;
+      watching = open;
+      if (open) {
+        views.set(root, { job: job.id, render });
+        render();
+        recover();
+        void restore();
+      } else {
+        views.delete(root);
+        lookup++;
+        saved = renderedResult = lookupError = null;
+        findings.replaceChildren();
+        details.hidden = true;
+        details.open = false;
       }
     }
     save.addEventListener('click', () => start(job.id));
     stop.addEventListener('click', async () => {
       if (!state.active || state.cancelling || !state.task) return;
       state.cancelling = true; state.error = null; publish();
-      try { await client('/api/job-source/cancel', { task_id: state.task }); }
-      catch (error) { state.cancelling = false; state.error = error.message; publish(); }
+      const task = state.task;
+      try { await client('/api/job-source/cancel', { task_id: task }); }
+      catch (error) {
+        if (!state.active || state.task !== task) return;
+        state.cancelling = false; state.error = error.message; publish();
+      }
     });
-    views.set(root, render); render(); recover();
+    disclosure?.addEventListener('toggle', watch);
+    watch();
     return root;
   }
   function savedPageDetails(jobId, attemptId, dependencies) {

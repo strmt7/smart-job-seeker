@@ -1,7 +1,7 @@
 //! Verify saved page evidence and archive drafts without holding the workspace owner.
 use super::{
     capture_child::{FileWorker, FILE_EXIT_UNCONFIRMED, FILE_TIMEOUT},
-    status, SelectedReport, Status,
+    status, SelectedReport, Status, StatusQuery,
 };
 use crate::attempt_record::SourcePage;
 use crate::http_server::{Request, Response, Server};
@@ -124,16 +124,7 @@ impl ResponsePlan {
 fn plan(ws: &Workspace, path: &str, bytes: &[u8]) -> Result<ResponsePlan, String> {
     let body: Value = serde_json::from_slice(bytes).map_err(|_| "invalid JSON")?;
     if matches!(path, "/api/job-source/pending" | "/api/job-source/status") {
-        let id = if path == "/api/job-source/status" {
-            Some(
-                body["task_id"]
-                    .as_str()
-                    .ok_or("Missing page-copy identity")?,
-            )
-        } else {
-            None
-        };
-        return match status(ws, id)? {
+        return match status(ws, StatusQuery::parse(path, &body)?)? {
             Status::Immediate(value) => Ok(ResponsePlan::Immediate(value)),
             Status::Report(report) => {
                 let source = SourcePage::committed(&report.run);

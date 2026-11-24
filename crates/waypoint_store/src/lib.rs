@@ -485,6 +485,10 @@ const MIGRATIONS: &[&str] = &[
     // v56 — retain the last fully closed native model check in the workspace.
     "CREATE TABLE native_model_check(id INTEGER PRIMARY KEY CHECK(id=1), sealed_content BLOB NOT NULL);
      UPDATE meta SET value='56' WHERE key='schema_version';",
+    // v57 — find the most recent finished run for a selected job.
+    "CREATE INDEX finished_source_runs_by_job ON source_runs(job_id,sequence DESC)
+       WHERE finished_at IS NOT NULL;
+      UPDATE meta SET value='57' WHERE key='schema_version';",
 ];
 
 pub mod documents;

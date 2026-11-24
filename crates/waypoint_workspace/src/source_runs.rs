@@ -101,6 +101,13 @@ impl Workspace {
         Ok(self.store.latest_source_run()?)
     }
 
+    pub fn latest_finished_source_run(
+        &self,
+        job: &JobIdentityId,
+    ) -> Result<Option<SourceRun>, WorkspaceError> {
+        Ok(self.store.latest_finished_source_run(job)?)
+    }
+
     pub fn bind_source_run(
         &self,
         id: &str,

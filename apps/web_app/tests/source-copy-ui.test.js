@@ -15,14 +15,18 @@ function find(root, predicate) { if (predicate(root)) return root; for (const no
 const button = (root, text) => find(root, node => node.tag === 'button' && node.textContent === text);
 const status = root => find(root, node => node.attributes.role === 'status');
 const settle = () => new Promise(resolve => setImmediate(resolve));
-function harness(api, onFinished) {
+function harness(api, onFinished, latest = () => null) {
   const timers = [], window = {};
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../web/source-copy.js'), 'utf8'), { window, URL, crypto: require('node:crypto').webcrypto, document: { createElement: tag => new Node(tag) }, setTimeout: callback => { timers.push(callback); } });
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../web/source-copy.js'), 'utf8'), { window, URL, performance, crypto: require('node:crypto').webcrypto, document: { createElement: tag => new Node(tag) }, setTimeout: callback => { timers.push(callback); } });
   const element = (tag, text, style) => new Node(tag, text, style);
+  const sourceApi = async (route, body) => {
+    if (route === '/api/job-source/status' && body?.job_id) return latest(body.job_id);
+    return api(route, body);
+  };
   return {
-    actions: (id, attempt, documents=[]) => window.WaypointSourceCopies.previewAction(id, attempt, {api, documents:()=>documents, element, onFinished}),
+    actions: (id, attempt, documents=[]) => window.WaypointSourceCopies.previewAction(id, attempt, {api:sourceApi, documents:()=>documents, element, onFinished}),
     preview: (preview, options) => window.WaypointSourceCopies.previewView(preview, element, options),
-    create: id => window.WaypointSourceCopies.create({ id }, { api, element, onFinished }),
+    create: (id, disclosure) => window.WaypointSourceCopies.create({ id }, { api:sourceApi, element, onFinished, disclosure }),
     saved: (id, attempt) => window.WaypointSourceCopies.savedPageDetails(id, attempt, {api, element, onFinished}),
     tick: async () => { assert(timers.length, 'Expected a scheduled status poll'); timers.shift()(); await settle(); },
   };
@@ -557,4 +561,82 @@ function harness(api, onFinished) {
   const html = fs.readFileSync(path.join(__dirname, '../web/index.html'), 'utf8');
   assert(html.indexOf('/source-copy.js') < html.indexOf('/app.js') && html.includes('/source-copy.js'));
   console.log('Source-copy shared recovery, refresh race, unknown accounting, cancellation errors and result binding passed.');
+})().catch(error => { console.error(error); process.exitCode = 1; });
+
+(async () => {
+  const record = (job, attempt) => ({
+    job_id: job, task_id: attempt, attempt_id: attempt, status: 'complete',
+    current_source: true, record_saved: true,
+    result: { archive_written: true, needs_review: false, report: { recorded_resources: 2, requests: 3 } },
+  });
+  let running = true, stopped = false, busy = false, pending = 0, releaseOld;
+  const lookedUp = [];
+  const h = harness(async (route, body) => {
+    if (route.endsWith('/pending')) {
+      pending++;
+      assert.equal(body.include_last, false, 'The active check should bypass saved report reads');
+      return running ? { active: true, job_id: 'b', task_id: 'run-b' }
+        : { active: false, last: record('b', 'run-b') };
+    }
+    if (route.endsWith('/cancel')) {
+      assert.equal(body.task_id, 'run-b');
+      stopped = true;
+      return {};
+    }
+    if (route.endsWith('/status')) {
+      assert.equal(body.task_id, 'run-b');
+      if (busy) {
+        busy = false;
+        throw Object.assign(Error('Saved report worker busy.'), {httpStatus:503});
+      }
+      if (running) return { job_id: 'b', task_id: 'run-b', status: 'running', phase: 'resources' };
+      return { ...record('b', 'run-b'), status: 'cancelled' };
+    }
+    throw Error('Unexpected route');
+  }, undefined, id => {
+    lookedUp.push(id);
+    if (lookedUp.length === 2) return new Promise(resolve => { releaseOld = resolve; });
+    return record(id, 'record-a');
+  });
+  const disclosure = new Node('details');
+  disclosure.open = false;
+  const panel = h.create('a', disclosure);
+  await settle();
+  assert.equal(pending, 0, 'Closed rows should not start recovery');
+  assert.deepEqual(lookedUp, []);
+  function toggle(open) {
+    disclosure.open = open;
+    disclosure.listeners.toggle();
+  }
+  toggle(true);
+  await settle();
+  assert.deepEqual(lookedUp, ['a']);
+  assert.match(status(panel).textContent, /Another job’s page copy is running.*Page copy saved/);
+  assert(find(panel, node => node.textContent === 'Saved under application record record-a.'));
+  assert.equal(find(panel, node => node.tag === 'details').hidden, false);
+  assert.equal(button(panel, 'Save another copy').disabled, true);
+  await button(panel, 'Stop current copy').listeners.click();
+  assert(stopped);
+  running = false;
+  busy = true;
+  await h.tick();
+  assert.equal(button(panel, 'Save another copy').disabled, true, 'A busy report worker keeps the accepted task under observation');
+  await h.tick();
+  assert.match(status(panel).textContent, /^Page copy saved/);
+  assert.equal(button(panel, 'Save another copy').disabled, false);
+  toggle(false);
+  toggle(true);
+  await settle();
+  assert(releaseOld);
+  toggle(false);
+  releaseOld(record('b', 'unrelated'));
+  await settle();
+  assert.equal(find(panel, node => node.tag === 'details').hidden, true);
+  toggle(true);
+  await settle();
+  assert.deepEqual(lookedUp, ['a', 'a', 'a']);
+  assert.match(status(panel).textContent, /^Page copy saved/);
+  assert(find(panel, node => node.textContent === 'Saved under application record record-a.'));
+  assert(!find(panel, node => node.textContent.includes('unrelated')));
+  console.log('Selected job recovery, workspace Stop, report contention and closed-row cleanup passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

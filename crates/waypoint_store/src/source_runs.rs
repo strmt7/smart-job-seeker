@@ -204,6 +204,22 @@ impl Store {
             .optional()
     }
 
+    pub fn latest_finished_source_run(
+        &self,
+        job: &JobIdentityId,
+    ) -> Result<Option<SourceRun>, StoreError> {
+        self.conn
+            .query_row(
+                &format!(
+                    "SELECT {COLUMNS} FROM source_runs
+                     WHERE job_id=?1 AND finished_at IS NOT NULL ORDER BY sequence DESC LIMIT 1"
+                ),
+                [job.as_str()],
+                read_run,
+            )
+            .optional()
+    }
+
     pub fn bind_source_run(&self, id: &str, request: &Sha256Digest) -> Result<bool, StoreError> {
         // Binding runs on the worker connection and can wait for the usual
         // SQLite write timeout without delaying workspace controls.

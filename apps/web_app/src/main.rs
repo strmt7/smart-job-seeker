@@ -3536,19 +3536,9 @@ fn serve_request(
             );
         }
         #[cfg(not(windows))]
-        "/api/job-source/pending" => {
-            json_reply(stream, "200 OK", job_capture::status_from_disk(ws, None)?);
-        }
-        #[cfg(not(windows))]
-        "/api/job-source/status" => {
-            let id = body["task_id"]
-                .as_str()
-                .ok_or("Missing page-copy identity")?;
-            json_reply(
-                stream,
-                "200 OK",
-                job_capture::status_from_disk(ws, Some(id))?,
-            );
+        "/api/job-source/pending" | "/api/job-source/status" => {
+            let query = job_capture::StatusQuery::parse(&path, &body)?;
+            json_reply(stream, "200 OK", job_capture::status_from_disk(ws, query)?);
         }
         "/api/job-source/cancel" => {
             let id = body["task_id"]
