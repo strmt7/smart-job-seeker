@@ -3225,7 +3225,7 @@ impl CdpDriver {
     fn inspect_control_visibility(
         &mut self,
         node: u64,
-        inspect_closed_dialog: bool,
+        inspect_inactive_container: bool,
     ) -> Result<ControlVisibility, DriverError> {
         let resolved = self
             .cdp
@@ -3238,20 +3238,60 @@ impl CdpDriver {
                 DriverError("Form field disappeared during visibility inspection".into())
             })?
             .to_owned();
-        let result = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":r#"function(inspectClosedDialog, inventoryLimit) {
+        let result = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":r#"function(inspectInactiveContainer, inventoryLimit) {
             if (!this.isConnected) return null;
             const visibleNode = this instanceof HTMLInputElement && this.type === 'file' ? this.parentElement : this;
             if (!visibleNode) return null;
+            function inactiveTabPanel(panel) {
+                const root = Node.prototype.getRootNode.call(panel);
+                const unique = id => {
+                    if (!id || id.length > 512 || /[\s\0]/.test(id)) return null;
+                    const nodes = root.querySelectorAll('#' + CSS.escape(id));
+                    return nodes.length === 1 ? nodes[0] : null;
+                };
+                const renders = node => {
+                    if (node.closest('[hidden], [inert], [aria-hidden="true" i]') ||
+                        !node.getClientRects().length || getComputedStyle(node).visibility !== 'visible') return false;
+                    for (let ancestor = node, depth = 0; ancestor; ancestor = ancestor.parentElement) {
+                        if (++depth > 64 || Number(getComputedStyle(ancestor).opacity) === 0) return false;
+                    }
+                    return true;
+                };
+                const tab = unique(panel.getAttribute('aria-labelledby')?.trim());
+                if (!tab?.matches('[role="tab" i]') || tab.getAttribute('aria-selected') !== 'false' ||
+                    unique(tab.getAttribute('aria-controls')?.trim()) !== panel || !renders(tab)) return false;
+                const list = tab.closest('[role="tablist" i]');
+                const mode = list?.getAttribute('aria-multiselectable');
+                if (!list || list.hasAttribute('aria-owns') || (mode !== null && mode !== 'false')) return false;
+                const candidates = list.querySelectorAll('[role="tab" i]');
+                if (candidates.length > inventoryLimit) return false;
+                let selected = null;
+                for (const candidate of candidates) {
+                    if (candidate.closest('[role="tablist" i]') !== list) continue;
+                    const state = candidate.getAttribute('aria-selected');
+                    if (state === 'false') continue;
+                    if (state !== 'true' || selected) return false;
+                    selected = candidate;
+                }
+                if (!selected || unique(selected.id) !== selected || !renders(selected)) return false;
+                const active = unique(selected.getAttribute('aria-controls')?.trim());
+                return !!active && active !== panel && active.matches('[role="tabpanel" i]') &&
+                    unique(active.getAttribute('aria-labelledby')?.trim()) === selected && renders(active);
+            }
             const style = getComputedStyle(visibleNode);
             let needsReview = false, outsideScrollArea = false, dialogObscured = false;
             const rect = visibleNode.getBoundingClientRect();
-            const form = inspectClosedDialog && (this instanceof HTMLInputElement || this instanceof HTMLSelectElement || this instanceof HTMLTextAreaElement) ? this.form : null;
-            let closedDialog = null;
+            const form = inspectInactiveContainer && (this instanceof HTMLInputElement || this instanceof HTMLSelectElement || this instanceof HTMLTextAreaElement) ? this.form : null;
+            let inactiveContainer = null;
             let left = rect.left, right = rect.right, top = rect.top, bottom = rect.bottom;
             for (let node = visibleNode, depth = 0; node; node = node.parentElement) {
                 if (++depth > 64) return null;
                 const ancestorStyle = getComputedStyle(node);
-                if (form && node instanceof HTMLDialogElement && !node.open && ancestorStyle.display === 'none' && node.contains(form)) closedDialog = node;
+                if (form && ancestorStyle.display === 'none' && node.contains(form)) {
+                    const inactive = node instanceof HTMLDialogElement ? !node.open :
+                        node.matches('[role="tabpanel" i]') && inactiveTabPanel(node);
+                    if (inactive) inactiveContainer = node;
+                }
                 if (Number(ancestorStyle.opacity) === 0) needsReview = true;
                 if (node !== visibleNode) {
                     const box = node.getBoundingClientRect();
@@ -3294,8 +3334,8 @@ impl CdpDriver {
             }
             const path = parts.join(' > ');
             const available = !this.matches(':disabled') && this.readOnly !== true && !this.closest('[aria-disabled="true" i], [aria-readonly="true" i]');
-            let inactiveDialogForm = false;
-            if (!visible && closedDialog && !this.getClientRects().length) {
+            let inactiveForm = false;
+            if (!visible && inactiveContainer && !this.getClientRects().length) {
                 // Use the native collection even when a control named "elements"
                 // shadows the form property. Explicit references cover submitters
                 // such as image inputs that the collection excludes.
@@ -3303,15 +3343,15 @@ impl CdpDriver {
                 const id = Element.prototype.getAttribute.call(form, 'id');
                 const root = Node.prototype.getRootNode.call(form);
                 if (elements && elements.length <= inventoryLimit &&
-                    Array.prototype.every.call(elements, control => closedDialog.contains(control)) &&
+                    Array.prototype.every.call(elements, control => inactiveContainer.contains(control)) &&
                     (!id || (id.length <= 4096 && !id.includes('\0')))) {
                     const references = id ? root.querySelectorAll('[form=' + CSS.escape(id) + ']') : [];
-                    inactiveDialogForm = references.length <= inventoryLimit &&
-                        Array.prototype.every.call(references, control => closedDialog.contains(control));
+                    inactiveForm = references.length <= inventoryLimit &&
+                        Array.prototype.every.call(references, control => inactiveContainer.contains(control));
                 }
             }
-            return path.length <= 4096 ? {visible, path, available, needsReview, dialogObscured, inactiveDialogForm} : null;
-        }"#,"arguments":[{"value":inspect_closed_dialog},{"value":FORM_CONTROL_INSPECTION_LIMIT}],"returnByValue":true}));
+            return path.length <= 4096 ? {visible, path, available, needsReview, dialogObscured, inactiveForm} : null;
+        }"#,"arguments":[{"value":inspect_inactive_container},{"value":FORM_CONTROL_INSPECTION_LIMIT}],"returnByValue":true}));
         let released = self
             .cdp
             .call("Runtime.releaseObject", json!({"objectId":object}));
@@ -3357,8 +3397,8 @@ impl CdpDriver {
             available,
             needs_review,
             dialog_obscured,
-            inactive_dialog_form: value
-                .get("inactiveDialogForm")
+            inactive_form: value
+                .get("inactiveForm")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
         })
@@ -4174,7 +4214,7 @@ impl CdpDriver {
         let datalists = static_datalists(root);
         let mut controls = vec![];
         let mut hidden_required = Vec::new();
-        let mut has_closed_dialog = false;
+        let mut has_inactive_container_candidate = false;
         let mut recorded_radios = HashSet::new();
         #[cfg(windows)]
         let owned_rehearsal = matches!(self.browser, BrowserOwner::Rehearsal(_));
@@ -4214,7 +4254,10 @@ impl CdpDriver {
             // Challenge elements remain page barriers. A script reference alone
             // is an unresolved completion dependency, not an interactive wall.
             let attrs = attributes(node);
-            has_closed_dialog |= tag == "dialog" && !attrs.contains_key("open");
+            has_inactive_container_candidate |= (tag == "dialog" && !attrs.contains_key("open"))
+                || attrs
+                    .get("role")
+                    .is_some_and(|role| role.eq_ignore_ascii_case("tabpanel"));
             if let Some(children) = node
                 .get("children")
                 .and_then(Value::as_array)
@@ -4902,7 +4945,7 @@ impl CdpDriver {
             }
             !ignored
         });
-        if !has_closed_dialog && !hidden_required.is_empty() {
+        if !has_inactive_container_candidate && !hidden_required.is_empty() {
             reviews.push(waypoint_applications::driver::CompletionReview::HiddenRequiredControl);
             hidden_required.clear();
         }
@@ -4936,9 +4979,10 @@ impl CdpDriver {
                 if start.elapsed() > Duration::from_secs(8) {
                     return Err(DriverError("Form visibility inspection exceeded its time budget; manual review is needed".into()));
                 }
-                let observation = self.inspect_control_visibility(node, has_closed_dialog);
+                let observation =
+                    self.inspect_control_visibility(node, has_inactive_container_candidate);
                 let Some(mut control) = control else {
-                    if !observation.is_ok_and(|state| state.inactive_dialog_form) {
+                    if !observation.is_ok_and(|state| state.inactive_form) {
                         reviews.push(
                             waypoint_applications::driver::CompletionReview::HiddenRequiredControl,
                         );
@@ -4951,7 +4995,7 @@ impl CdpDriver {
                     available,
                     needs_review,
                     dialog_obscured,
-                    inactive_dialog_form,
+                    inactive_form,
                 } = match observation {
                     Ok(result) => result,
                     Err(error)
@@ -4963,7 +5007,7 @@ impl CdpDriver {
                     }
                     Err(error) => return Err(error),
                 };
-                if !rendered && inactive_dialog_form {
+                if !rendered && inactive_form {
                     add_hidden_selectors(&mut hidden_selectors, &control);
                     continue;
                 }
@@ -7778,7 +7822,7 @@ struct ControlVisibility {
     available: bool,
     needs_review: bool,
     dialog_obscured: bool,
-    inactive_dialog_form: bool,
+    inactive_form: bool,
 }
 
 #[derive(Debug, Clone)]

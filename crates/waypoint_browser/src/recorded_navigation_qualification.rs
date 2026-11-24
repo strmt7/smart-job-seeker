@@ -3010,6 +3010,306 @@ fn closed_dialog_visibility_requires_a_separately_owned_form() {
 }
 
 #[test]
+#[ignore = "explicit isolated headless archive for distinct tabbed form owners"]
+fn inactive_tab_panel_forms_enable_review_without_hiding_active_requirements() {
+    use waypoint_applications::{driver::BrowserDriver, form_mapping::BrowserCommand};
+
+    let (mut config, folder, python) =
+        crate::capture_session::qualification::qualification_config();
+    let origin = "https://fictional-copper-lens.invalid";
+    let first_url = format!("{origin}/roles");
+    let form = r#"
+      <h1>Experience record</h1>
+      <div role="tablist" aria-label="Experience">
+        <button type="button" role="tab" id="live-tab" aria-controls="live" aria-selected="true">Active role</button>
+        <button type="button" role="tab" id="past-tab" aria-controls="past" aria-selected="false">Prior role</button>
+      </div>
+      <section role="tabpanel" id="live" aria-labelledby="live-tab">
+        <form id="active-form"><fieldset><legend>Active role</legend>
+          <label for="employer">Employer</label><input id="employer" required>
+        </fieldset></form>
+      </section>
+      <section role="tabpanel" id="past" aria-labelledby="past-tab" hidden>
+        <form><fieldset><legend>Prior role</legend>
+          <label for="position">Position</label><input id="position" required>
+        </fieldset><button type="button" id="review">Review experience</button></form>
+      </section>
+      <script>
+        const live = document.getElementById('live'), past = document.getElementById('past');
+        const liveTab = document.getElementById('live-tab'), pastTab = document.getElementById('past-tab');
+        const employer = document.getElementById('employer'), position = document.getElementById('position');
+        pastTab.addEventListener('click', () => {
+          if (!employer.checkValidity()) return;
+          sessionStorage.setItem('employer', employer.value);
+          live.hidden = true; past.hidden = false;
+          liveTab.setAttribute('aria-selected', 'false'); pastTab.setAttribute('aria-selected', 'true');
+        });
+        document.getElementById('review').addEventListener('click', () => {
+          if (!position.checkValidity()) return;
+          sessionStorage.setItem('position', position.value);
+          location.assign('review');
+        });
+      </script>"#;
+    let review = r#"
+      <h1>Review experience record</h1>
+      <section><h2>Active role</h2><table><tr><th scope="row">Employer</th><td id="employer"></td></tr></table></section>
+      <section><h2>Prior role</h2><table><tr><th scope="row">Position</th><td id="position"></td></tr></table></section>
+      <script>
+        for (const id of ['employer', 'position']) document.getElementById(id).textContent = sessionStorage.getItem(id) || '';
+      </script>"#;
+    let variants = [
+        (
+            "css-hidden",
+            r#"aria-labelledby="past-tab" hidden"#,
+            r#"aria-labelledby="past-tab" style="display:none""#,
+            false,
+            1,
+        ),
+        (
+            "outside-owner",
+            r#"id="position" required"#,
+            r#"id="position" form="active-form" required"#,
+            true,
+            1,
+        ),
+        (
+            "wrong-label",
+            r#"aria-labelledby="past-tab" hidden"#,
+            r#"aria-labelledby="live-tab" hidden"#,
+            true,
+            1,
+        ),
+        (
+            "wrong-panel",
+            r#"aria-controls="past""#,
+            r#"aria-controls="live""#,
+            true,
+            1,
+        ),
+        (
+            "two-selected",
+            r#"aria-selected="false""#,
+            r#"aria-selected="true""#,
+            true,
+            1,
+        ),
+        (
+            "multiselect",
+            r#"role="tablist""#,
+            r#"role="tablist" aria-multiselectable="true""#,
+            true,
+            1,
+        ),
+        (
+            "hidden-active-tab",
+            r#"id="live-tab""#,
+            r#"id="live-tab" hidden"#,
+            true,
+            1,
+        ),
+        (
+            "transparent-selected-panel",
+            r#"id="live" aria-labelledby="live-tab""#,
+            r#"id="live" aria-labelledby="live-tab" style="opacity:0""#,
+            true,
+            0,
+        ),
+        (
+            "hidden-active-field",
+            r#"id="employer" required"#,
+            r#"id="employer" hidden required"#,
+            true,
+            0,
+        ),
+        (
+            "duplicate-id",
+            "</div>",
+            r#"</div><span id="past-tab" hidden></span>"#,
+            true,
+            1,
+        ),
+    ];
+    let (mut builder, _) = start_saved_form_fixture(
+        &folder.join("tabpanel-pages"),
+        &first_url,
+        FormLocation::Page,
+        false,
+    );
+    let pages = [("roles", form.to_owned()), ("review", review.to_owned())]
+        .into_iter()
+        .chain(variants.iter().map(|(path, original, replacement, _, _)| {
+            (*path, form.replacen(original, replacement, 1))
+        }));
+    for (path, html) in pages {
+        let body = format!(r#"<!doctype html><link rel=icon href=data:,>{html}"#);
+        let wire = format!("HTTP/1.1 200 Fictional\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+        let response =
+            waypoint_net::read_asset_response(&mut std::io::Cursor::new(wire), "GET", 1024 * 1024)
+                .unwrap();
+        builder.add(&format!("{origin}/{path}"), response).unwrap();
+    }
+    let snapshot = builder.finish().unwrap();
+    config.schema = 2;
+    config.content_root = snapshot.root;
+    config.content_files = snapshot.files;
+    config.entry = snapshot.entry;
+    config.replay_manifest = Some(snapshot.manifest);
+    let (mut driver, ready) = CdpDriver::launch_rehearsal(&python, config).unwrap();
+    assert!(ready.appcontainer && ready.capabilities == 0 && ready.entry_url == first_url);
+
+    let mut evidence = json!({});
+    let result = (|| -> Result<(), DriverError> {
+        let first = driver.open(&first_url)?;
+        evidence["initial"] = json!({"fields":first.schema.fields.len(),"walls":first.walls});
+        if !first.walls.is_empty() || first.schema.fields.len() != 1 {
+            return Err(DriverError(
+                "The initial tabbed form was not admitted".into(),
+            ));
+        }
+        let first_document = driver.recorded_view_document(&first)?;
+        let employer = driver.rehearse_recorded_field(
+            &first,
+            &first.schema.fields[0].selector,
+            "Fictional Cedar Optics",
+        )?;
+        assert_eq!(employer.observed_value(), "Fictional Cedar Optics");
+        let mut reviewer = Reviewer {
+            label: "Prior role",
+            intent: RecordedSectionIntent::Advance,
+            inventory: Vec::new(),
+            visual_checks: 0,
+        };
+        let next = driver.advance_recorded_section_planned(
+            &first,
+            &[],
+            &[&employer],
+            true,
+            &mut reviewer,
+        )?;
+        let RecordedSectionOutcome::Advanced {
+            form: prior,
+            document_transition: None,
+            ..
+        } = next
+        else {
+            evidence["tab_stop"] = match &next {
+                RecordedSectionOutcome::Stopped(reason) => json!(reason),
+                RecordedSectionOutcome::ReviewRequired { reason, form, .. } => {
+                    json!({"reason":reason,"walls":form.walls})
+                }
+                RecordedSectionOutcome::Advanced { .. } => json!("changed_document"),
+            };
+            return Err(DriverError("The prior tab was not admitted".into()));
+        };
+        evidence["prior"] = json!({"fields":prior.schema.fields.len(),"walls":prior.walls});
+        driver.verify_recorded_view_document(&first_document)?;
+        assert_eq!(prior.schema.fields.len(), 1);
+        assert_eq!(prior.schema.fields[0].label, "Prior role — Position");
+        let position = driver.rehearse_recorded_field(
+            &prior,
+            &prior.schema.fields[0].selector,
+            "Bench Analyst",
+        )?;
+        assert_eq!(position.observed_value(), "Bench Analyst");
+        reviewer.label = "Review experience";
+        reviewer.intent = RecordedSectionIntent::Review;
+        let final_review = driver.advance_recorded_section_planned(
+            &prior,
+            &[first],
+            &[&position],
+            true,
+            &mut reviewer,
+        )?;
+        let RecordedSectionOutcome::ReviewRequired {
+            reason: RecordedSectionStop::NoEditableFields,
+            form,
+            image,
+            summary: Some(summary),
+            document_transition: Some(transition),
+            document,
+        } = final_review
+        else {
+            return Err(DriverError(
+                "The final tabbed review was not observed".into(),
+            ));
+        };
+        let summary = summary?;
+        driver.verify_recorded_view_document(&document)?;
+        driver.verify_recorded_summary(&form, &summary)?;
+        let rows = summary
+            .answers()
+            .map(|(row, _)| {
+                (
+                    row.key.sections.join(" / "),
+                    row.key.label.as_str(),
+                    row.value.as_str(),
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            rows,
+            [
+                (
+                    "Active role".to_owned(),
+                    "Employer",
+                    "Fictional Cedar Optics"
+                ),
+                ("Prior role".to_owned(), "Position", "Bench Analyst"),
+            ]
+        );
+        let image_hash = crate::rehearsal_capture::write_new(
+            &folder,
+            "tabpanel-review.png.b64",
+            image.as_bytes(),
+        )
+        .unwrap();
+        evidence["review"] =
+            json!({"rows":rows,"transition":transition,"image_wire_sha256":image_hash});
+
+        let mut observations = Vec::new();
+        for (path, _, _, wall, count) in variants {
+            let view = driver.open(&format!("{origin}/{path}"))?;
+            observations.push(
+                json!({"path":path,"walls":view.walls,"controls":view.schema.fields.len(),
+                "expected_hidden_wall":wall,"expected_controls":count}),
+            );
+        }
+        evidence["variants"] = json!(observations);
+        Ok(())
+    })();
+    let replay = driver.rehearsal_replay_report();
+    let closed = driver.execute(&BrowserCommand::Close).is_ok();
+    crate::rehearsal_capture::write_new(
+        &folder,
+        "tabpanel-ownership.native.private.json",
+        &serde_json::to_vec_pretty(
+            &json!({"result":result.as_ref().map_err(|error|error.to_string()),
+            "closed":closed,"evidence":evidence,"replay":replay.as_ref().ok()}),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(closed);
+    result.unwrap();
+    for row in evidence["variants"].as_array().unwrap() {
+        assert_eq!(row["controls"], row["expected_controls"], "{row}");
+        let has_hidden_wall = row["walls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|wall| wall == "a required hidden control needs manual review");
+        assert_eq!(
+            has_hidden_wall,
+            row["expected_hidden_wall"].as_bool().unwrap(),
+            "{row}"
+        );
+    }
+    let replay = replay.unwrap();
+    assert_eq!(replay["blocked"], 0);
+    assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+}
+
+#[test]
 #[ignore = "explicit isolated fictional item list with archived destinations"]
 fn repeated_item_pages_keep_intermediate_list_and_final_review_distinct() {
     use waypoint_applications::{driver::BrowserDriver, form_mapping::BrowserCommand};
