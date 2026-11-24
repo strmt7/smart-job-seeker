@@ -248,7 +248,7 @@ fn trace_native_fit_and_evidence_controls() {
     );
 
     let mut rows = Vec::new();
-    let outcome = llama_cpp_runtime::run_extended(None, Arc::new(|| Ok(())), |client| {
+    let outcome = llama_cpp_runtime::run_fit(None, Arc::new(|| Ok(())), |client| {
         for case in &cases {
             let started = Instant::now();
             let capture = Capture::default();

@@ -50,6 +50,12 @@ const EXTENDED_COMPLETION: CompletionLimits = CompletionLimits {
     tokens: STANDARD_COMPLETION.tokens * 2,
     timeout_ms: STANDARD_COMPLETION.timeout_ms * 2,
 };
+// The paired 64K fit run decoded near six tokens per second. Allow the
+// admitted completion at that rate plus time for prompt handling.
+const FIT_COMPLETION: CompletionLimits = CompletionLimits {
+    timeout_ms: 1_440_000,
+    ..EXTENDED_COMPLETION
+};
 const ALIAS: &str = "smart-jobseeker-qwen-native";
 
 #[derive(Deserialize)]
@@ -759,6 +765,15 @@ pub(crate) fn run_extended<T>(
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
 ) -> Result<(T, Value), String> {
     run_with_budget(choice, task_check, EXTENDED_COMPLETION, None, operation)
+        .map_err(RunFailure::message)
+}
+
+pub(crate) fn run_fit<T>(
+    choice: Option<NativeSelection>,
+    task_check: RequestGuard,
+    operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
+) -> Result<(T, Value), String> {
+    run_with_budget(choice, task_check, FIT_COMPLETION, None, operation)
         .map_err(RunFailure::message)
 }
 

@@ -158,6 +158,7 @@
         "docs/g1/FRESH_NATIVE_SETUP_AND_MEMORY_2026-11-23.md",
         "docs/g1/PAIRED_SCANNED_TEMPLATE_2026-11-23.md",
         "docs/g1/PAIRED_JOB_FIT_SCORING_2026-11-23.md",
+        "docs/g1/PAIRED_FIT_RUNTIMES_2026-11-24.md",
         "docs/g1/FIT_EVIDENCE_REVIEW_REPAIR_2026-11-23.md",
         "docs/g1/FIT_GROUNDED_QUALIFICATION_2026-11-23.md",
         "docs/g1/WINDOWS_INSTALL_REPAIR_RECOVERY_2026-11-23.md",
@@ -171,7 +172,7 @@
         "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md",
         "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md"
       ],
-      "next_action": "Follow R08 to compare both runtimes on the frozen fit cases with sufficient RAM, recording physical headroom, process commit and any stop reason. Continue matched document and saved form workflows and freeze a reproducible baseline before reviewing Ollama removal. Standard-user install, upgrade, conversion, repair and uninstall now have full-package evidence on the current host. Repeat the lifecycle and qualify post-upgrade native inference on a clean Windows image. Continue the synchronous-handler audit and qualify ordinary-browser handoff on a dedicated runner.",
+      "next_action": "Run the frozen five-case fit panel and matched held-out document and saved form workflows. Ollama passed the single frozen fit case. Native llama.cpp first missed one grouped check at its request deadline, then passed the same rubric after the fit deadline change. Keep both runtimes through broader matched qualification and review removal separately. Repeat the full package lifecycle and post-upgrade native inference on a clean Windows image. Continue the synchronous-handler audit and qualify ordinary-browser handoff on a dedicated runner.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -750,7 +751,8 @@
         "docs/g1/FIT_GROUNDED_QUALIFICATION_2026-11-23.md",
         "docs/g1/FIT_LINKED_ACTION_REPLAY_2026-11-23.md",
         "docs/g1/FIT_PANEL_PROTOCOL_2026-11-23.md",
-        "docs/g1/FIT_ASSESSMENT_PROGRESS_2026-11-23.md"
+        "docs/g1/FIT_ASSESSMENT_PROGRESS_2026-11-23.md",
+        "docs/g1/PAIRED_FIT_RUNTIMES_2026-11-24.md"
       ],
       "execution_batch": "D",
       "steps": [
@@ -759,7 +761,7 @@
         "Label near-duplicate and distinct requisition/repost pairs; compare aliases, employer, location, description and dates.",
         "Qualify reversible review and restart-safe exclusion of already attempted jobs across aliases; report false merges and misses."
       ],
-      "next_action": "Complete the retained engine comparison with enough free RAM for its existing reserve. The native app completed the unchanged frozen case at 55% with a 40–70% range, matched four independent criterion checks, recorded all eight native calls and reopened with the saved score. The matched comparison stopped during admission at its 8 GiB free-RAM floor and produced no score. Run the frozen five-case panel and repeat identical inputs before claiming repeatability or parity. Use the new timing trace to locate prolonged generation and preserve any rejected or incomplete calls.",
+      "next_action": "Run the frozen five-case panel and repeat identical inputs with both runtimes under measured headroom. On the single frozen case, both the saved Ollama result and the revised native run matched 55%, the 40–70% range and all four criteria. Preserve the earlier native deadline failure. Continue grading the exact source and evidence for each criterion, retain complete and incomplete call traces, and measure the memory and time cost of the revised native allowance.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {

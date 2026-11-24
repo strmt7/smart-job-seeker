@@ -409,7 +409,7 @@ fn run_native(
     progress: &Arc<Progress>,
 ) -> Result<Value, String> {
     let flag = cancelled.clone();
-    let (mut result, inference) = crate::llama_cpp_runtime::run_extended(
+    let (mut result, inference) = crate::llama_cpp_runtime::run_fit(
         choice,
         Arc::new(move || check_cancel(&flag)),
         |client| {
