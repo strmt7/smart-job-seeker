@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Review your application</title>
+<style>
+  body { font: 18px system-ui; margin: 36px; max-width: 38rem; }
+  dt { font-weight: 600; margin-top: 18px; }
+  dd { margin-left: 0; }
+</style>
+<main>
+  <h1>Review your application</h1>
+  <dl id="details">
+    <dt>Applicant email address</dt>
+    <dd id="applicant"></dd>
+    <dt>Resume</dt>
+    <dd><a id="resume"></a></dd>
+  </dl>
+</main>
+<script>
+  const contact = JSON.parse(sessionStorage.getItem('contact'));
+  if (contact) {
+    document.getElementById('applicant').textContent = contact.applicant;
+    if (contact.referrer) {
+      const term = document.createElement('dt');
+      const value = document.createElement('dd');
+      term.textContent = 'Referrer email address';
+      value.textContent = contact.referrer;
+      document.getElementById('details').append(term, value);
+    }
+  }
+  const resume = JSON.parse(sessionStorage.getItem('resume'));
+  if (resume) {
+    const link = document.getElementById('resume');
+    link.textContent = resume.name;
+    link.href = URL.createObjectURL(new Blob([Uint8Array.from(resume.bytes)], { type: 'application/pdf' }));
+  }
+</script>
+</html>

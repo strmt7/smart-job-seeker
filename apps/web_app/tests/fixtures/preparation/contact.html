@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Contact details</title>
+<style>
+  body { font: 18px system-ui; margin: 36px; max-width: 38rem; }
+  label, input { display: block; margin-block: 8px; }
+  input { width: 25rem; min-height: 28px; font: inherit; }
+  button { margin-top: 20px; font: inherit; }
+</style>
+<main>
+  <h1>Contact details</h1>
+  <label for="applicant">Applicant email address</label>
+  <input id="applicant" type="email" autocomplete="email" required>
+  <label for="referrer">Referrer email address (optional)</label>
+  <input id="referrer" type="email" autocomplete="off">
+  <button id="next" type="button">Continue to attachments</button>
+</main>
+<script>
+  document.getElementById('next').addEventListener('click', () => {
+    const applicant = document.getElementById('applicant');
+    if (!applicant.checkValidity()) return;
+    const referrer = document.getElementById('referrer');
+    sessionStorage.setItem('contact', JSON.stringify({ applicant: applicant.value, referrer: referrer.value }));
+    location.assign('/fictional-preparation-attachments');
+  });
+</script>
+</html>

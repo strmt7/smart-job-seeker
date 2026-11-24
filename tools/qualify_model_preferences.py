@@ -24,6 +24,22 @@ def digest(path):
         return hashlib.file_digest(file, 'sha256').hexdigest()
 
 
+def stage_reviewed_model(folder, model_directory):
+    catalogue = json.loads(CATALOGUE.read_bytes())
+    if json.loads((model_directory / 'catalogue.json').read_bytes()) != catalogue:
+        raise ValueError('Select an installed model pair from the reviewed native catalogue')
+    cache = folder / 'appdata/smart-job-seeker-control/native-models' / catalogue['revision']
+    cache.mkdir(parents=True)
+    for artifact in [catalogue['weights'], catalogue['projector']]:
+        source = model_directory / artifact['name']
+        if source.stat().st_size != artifact['size'] or source.is_symlink() or source.is_junction():
+            raise ValueError('The model file does not match the reviewed catalogue')
+        # The owned runtime holds read locks and verifies each file's hash
+        # before loading it. Qualification leaves the source files in place.
+        os.link(source, cache / artifact['name'])
+    shutil.copyfile(CATALOGUE, cache / 'catalogue.json')
+
+
 def prepare(folder, package, build, model_directory):
     manifest = json.loads((package / 'package-manifest.json').read_text('utf-8-sig'))
     build_receipt = json.loads((build / 'waypoint-build.json').read_text('utf-8-sig'))
@@ -57,20 +73,8 @@ def prepare(folder, package, build, model_directory):
         if digest(folder / name) != sha256:
             raise ValueError('The copied native runtime differs from its package inventory')
 
-    catalogue = json.loads(CATALOGUE.read_bytes())
     if model_directory:
-        if json.loads((model_directory / 'catalogue.json').read_bytes()) != catalogue:
-            raise ValueError('Select an installed model pair from the reviewed native catalogue')
-        cache = folder / 'appdata/smart-job-seeker-control/native-models' / catalogue['revision']
-        cache.mkdir(parents=True)
-        for artifact in [catalogue['weights'], catalogue['projector']]:
-            source = model_directory / artifact['name']
-            if source.stat().st_size != artifact['size'] or source.is_symlink() or source.is_junction():
-                raise ValueError('The model file does not match the reviewed catalogue')
-            # The Settings check only reads these files. The runtime verifies
-            # their hashes while holding read locks before loading either.
-            os.link(source, cache / artifact['name'])
-        shutil.copyfile(CATALOGUE, cache / 'catalogue.json')
+        stage_reviewed_model(folder, model_directory)
     return {'browser': str(browser), 'python': str(python), 'app_sha256': digest(app),
             'gpu_check': bool(model_directory)}
 

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Application attachments</title>
+<style>
+  body { font: 18px system-ui; margin: 36px; max-width: 38rem; }
+  label, input { display: block; margin-block: 8px; }
+  input, button { font: inherit; }
+  button { margin-top: 20px; }
+</style>
+<main>
+  <h1>Application attachments</h1>
+  <label for="resume">Resume</label>
+  <input id="resume" type="file" accept="application/pdf" required>
+  <button id="next" type="button">Review application</button>
+</main>
+<script>
+  document.getElementById('next').addEventListener('click', async () => {
+    const file = document.getElementById('resume').files.item(0);
+    if (!file) return;
+    const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));
+    sessionStorage.setItem('resume', JSON.stringify({ name: file.name, bytes }));
+    location.assign('/fictional-preparation-review');
+  });
+</script>
+</html>

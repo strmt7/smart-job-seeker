@@ -14,6 +14,12 @@ Consult the entries relevant to the code or workflow under review. The linked ch
   rule, editing executable and application path before associating it with
   an owned rehearsal or a visible permission prompt.
 
+- The compiled preparation route expects the captured entry response to be
+  stored as `index.html`. A fixture manifest can hash another filename
+  correctly and still fail at browser staging. Use the production filename
+  even for a Stop-only fixture. Preserve the Windows profile folder mapping
+  during AppContainer cleanup while redirecting the app's workspace and cache.
+
 - A popup without its own replay attachment and a dedicated worker can both
   produce refusals on the main page's session and frame. Preserve the native
   target census, broker acknowledgments and independent receiver counts.
