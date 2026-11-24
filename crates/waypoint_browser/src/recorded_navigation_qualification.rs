@@ -2702,6 +2702,314 @@ fn item_list_forecast_can_land_in_a_new_editor_in_the_same_document() {
 }
 
 #[test]
+#[ignore = "explicit isolated archive with an employment list and a native dialog editor"]
+fn closed_dialog_list_reaches_scoped_review_after_opening_its_editor() {
+    use waypoint_applications::{driver::BrowserDriver, form_mapping::BrowserCommand};
+
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    assert_eq!(config.schema, 2);
+    assert!(config.replay_manifest.is_some() && config.attachments.is_none());
+    let origin = "https://fictional-cascade-instruments.invalid";
+    let first_url = format!("{origin}/first.html");
+    let (mut driver, ready) = CdpDriver::launch_rehearsal(&python, config).unwrap();
+    assert!(ready.appcontainer && ready.capabilities == 0 && ready.entry_url == first_url);
+    let mut evidence = Value::Null;
+    let result = (|| -> Result<(), DriverError> {
+        let enter = |driver: &mut CdpDriver, form: &LiveForm, values: &[&str]| {
+            let mut captures = Vec::new();
+            for (field, value) in form.schema.fields.iter().zip(values) {
+                let previous = captures.iter().collect::<Vec<_>>();
+                let capture = driver.rehearse_recorded_field_progressive(
+                    form,
+                    &field.selector,
+                    value,
+                    &previous,
+                    |_| Ok(()),
+                )?;
+                assert_eq!(capture.observed_value(), *value);
+                captures.push(capture);
+            }
+            Ok::<_, DriverError>(captures)
+        };
+        let first = driver.open(&first_url)?;
+        assert_eq!(first.schema.fields.len(), 2);
+        let entries = enter(
+            &mut driver,
+            &first,
+            &["Fictional Fennel Toolroom", "Calibration Associate"],
+        )?;
+        let mut reviewer = Reviewer {
+            label: "View employment entries",
+            intent: RecordedSectionIntent::ItemList,
+            inventory: Vec::new(),
+            visual_checks: 0,
+        };
+        let list_result = driver.advance_recorded_section_planned(
+            &first,
+            &[],
+            &entries.iter().collect::<Vec<_>>(),
+            true,
+            &mut reviewer,
+        )?;
+        if let RecordedSectionOutcome::ReviewRequired { reason, form, .. } = &list_result {
+            evidence = json!({"list_stop":reason,"list_walls":form.walls});
+        }
+        let RecordedSectionOutcome::Advanced {
+            form: list,
+            read_only_document: Some(list_document),
+            document_transition: Some(list_transition),
+            ..
+        } = list_result
+        else {
+            return Err(DriverError("The employment list was not admitted".into()));
+        };
+        assert!(list.schema.fields.is_empty() && list.walls.is_empty());
+        assert_eq!(list_document.url(), format!("{origin}/entries.html"));
+        driver.verify_recorded_view_document(&list_document)?;
+        evidence = json!({"list_transition":list_transition});
+
+        reviewer.label = "Add an earlier employment entry";
+        reviewer.intent = RecordedSectionIntent::Advance;
+        let editor_result =
+            driver.advance_recorded_item_list(&list, &list_document, &mut reviewer)?;
+        if let RecordedSectionOutcome::ReviewRequired { reason, form, .. } = &editor_result {
+            evidence["editor_stop"] = json!({"reason":reason,"walls":form.walls});
+        }
+        let RecordedSectionOutcome::Advanced {
+            form: editor,
+            read_only_document: None,
+            document_transition: None,
+            ..
+        } = editor_result
+        else {
+            return Err(DriverError(
+                "The in-page dialog editor was not admitted".into(),
+            ));
+        };
+        assert_eq!(
+            driver.recorded_view_document(&editor)?.url(),
+            list_document.url()
+        );
+        assert_eq!(editor.schema.fields.len(), 4);
+        assert!(editor.schema.fields[..3].iter().all(|field| field.required));
+        assert!(!editor.schema.fields[3].required);
+        assert!(editor.schema.fields.iter().all(|field| field
+            .label
+            .starts_with("Second most recent completed employment")));
+        let entries = enter(
+            &mut driver,
+            &editor,
+            &[
+                "Fictional Flint Survey Office",
+                "Instrument Technician",
+                "September",
+            ],
+        )?;
+        let month = entries[2].selected_option().unwrap();
+        assert_eq!(month.value, "month-09");
+        assert!(driver
+            .text_value_snapshot(&editor.schema.fields[3].selector)?
+            .value
+            .is_empty());
+        evidence["editor"] = json!({"fields":4,"month":month,"optional_supervisor_empty":true});
+
+        reviewer.label = "Review employment history";
+        reviewer.intent = RecordedSectionIntent::Continue;
+        let review = driver.advance_recorded_section_planned(
+            &editor,
+            &[first],
+            &entries.iter().collect::<Vec<_>>(),
+            true,
+            &mut reviewer,
+        )?;
+        let RecordedSectionOutcome::ReviewRequired {
+            reason: RecordedSectionStop::NoEditableFields,
+            form,
+            image,
+            summary: Some(summary),
+            document_transition: Some(review_transition),
+            document,
+        } = review
+        else {
+            return Err(DriverError(
+                "The archived final review was not observed".into(),
+            ));
+        };
+        let summary = summary?;
+        driver.verify_recorded_view_document(&document)?;
+        driver.verify_recorded_summary(&form, &summary)?;
+        assert_eq!(document.url(), format!("{origin}/review.html"));
+        let current = vec!["Most recent completed employment".to_owned()];
+        let earlier = vec!["Second most recent completed employment".to_owned()];
+        let answers: Vec<_> = summary
+            .answers()
+            .map(|(answer, _)| {
+                (
+                    answer.key.sections.clone(),
+                    answer.key.label.as_str(),
+                    answer.value.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            answers,
+            [
+                (current.clone(), "Organisation", "Fictional Fennel Toolroom"),
+                (current, "Job title", "Calibration Associate"),
+                (
+                    earlier.clone(),
+                    "Organisation",
+                    "Fictional Flint Survey Office"
+                ),
+                (earlier.clone(), "Job title", "Instrument Technician"),
+                (earlier, "End month", "September"),
+            ]
+        );
+        let digest = crate::rehearsal_capture::write_new(
+            &folder,
+            "closed-dialog-review.png.b64",
+            image.as_bytes(),
+        )
+        .unwrap();
+        evidence["review"] =
+            json!({"rows":answers,"transition":review_transition,"image_wire_sha256":digest});
+        Ok(())
+    })();
+    let replay = driver.rehearsal_replay_report();
+    let closed = driver.execute(&BrowserCommand::Close).is_ok();
+    crate::rehearsal_capture::write_new(
+        &folder,
+        "closed-dialog-journey.native.private.json",
+        &serde_json::to_vec_pretty(&json!({"evidence":evidence,"result":result.as_ref().map_err(|error|error.to_string()),"replay":replay.as_ref().ok(),"closed":closed})).unwrap(),
+    ).unwrap();
+    assert!(closed);
+    result.unwrap();
+    let replay = replay.unwrap();
+    assert_eq!(replay["blocked"], 0);
+    assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+}
+
+#[test]
+#[ignore = "explicit isolated fictional archive for hidden form ownership and visibility"]
+fn closed_dialog_visibility_requires_a_separately_owned_form() {
+    use waypoint_applications::{driver::BrowserDriver, form_mapping::BrowserCommand};
+
+    let (mut config, folder, python) =
+        crate::capture_session::qualification::qualification_config();
+    let origin = "https://dialog-form-ownership.invalid";
+    let first_url = format!("{origin}/closed");
+    let variants = [
+        (
+            "closed",
+            r#"<dialog><form id=standby><input name=elements aria-label="Future position" required></form></dialog>"#,
+            false,
+            0,
+        ),
+        (
+            "attribute-hidden",
+            r#"<dialog hidden><form><input aria-label="Future position" required></form></dialog>"#,
+            false,
+            0,
+        ),
+        (
+            "outside-owner",
+            r#"<form id=active><input aria-label="Current position"></form><dialog hidden><form><input form=active aria-label="Required current detail" required></form></dialog>"#,
+            true,
+            1,
+        ),
+        (
+            "outside-image-submit",
+            r#"<input type=image form=standby alt="Review item"><dialog><form id=standby><input aria-label="Earlier position" required></form></dialog>"#,
+            true,
+            0,
+        ),
+        (
+            "rendered-closed",
+            r#"<dialog style="display:block"><form><input aria-label="Visible position" required></form></dialog>"#,
+            false,
+            1,
+        ),
+        (
+            "hidden-while-open",
+            r#"<dialog open style="display:none"><form><input aria-label="Open editor position" required></form></dialog>"#,
+            true,
+            0,
+        ),
+        (
+            "no-form-owner",
+            r#"<dialog><input aria-label="Unbound position" required></dialog>"#,
+            true,
+            0,
+        ),
+        (
+            "other-hidden",
+            r#"<form><input aria-label="Hidden active position" required hidden></form>"#,
+            true,
+            0,
+        ),
+    ];
+    let (mut builder, _) = start_saved_form_fixture(
+        &folder.join("ownership-pages"),
+        &first_url,
+        FormLocation::Page,
+        false,
+    );
+    for (path, html, _, _) in variants {
+        let body =
+            format!(r#"<!doctype html><link rel=icon href=data:,><h1>Fictional role</h1>{html}"#);
+        let wire = format!("HTTP/1.1 200 Fictional\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+        let response =
+            waypoint_net::read_asset_response(&mut std::io::Cursor::new(wire), "GET", 1024 * 1024)
+                .unwrap();
+        builder.add(&format!("{origin}/{path}"), response).unwrap();
+    }
+    let snapshot = builder.finish().unwrap();
+    config.schema = 2;
+    config.content_root = snapshot.root;
+    config.content_files = snapshot.files;
+    config.entry = snapshot.entry;
+    config.replay_manifest = Some(snapshot.manifest);
+    let (mut driver, ready) = CdpDriver::launch_rehearsal(&python, config).unwrap();
+    assert!(ready.appcontainer && ready.capabilities == 0 && ready.entry_url == first_url);
+    let mut observed = Vec::new();
+    let result = (|| -> Result<(), DriverError> {
+        for (path, _, expected_wall, expected_controls) in variants {
+            let form = driver.open(&format!("{origin}/{path}"))?;
+            observed.push(
+                json!({"state":path,"controls":form.schema.fields.len(),"walls":form.walls,
+                "expected_controls":expected_controls,"expected_hidden_wall":expected_wall}),
+            );
+        }
+        Ok(())
+    })();
+    let replay = driver.rehearsal_replay_report();
+    let closed = driver.execute(&BrowserCommand::Close).is_ok();
+    crate::rehearsal_capture::write_new(
+        &folder,
+        "closed-dialog-ownership.native.private.json",
+        &serde_json::to_vec_pretty(&json!({"states":observed,"result":result.as_ref().map_err(|error|error.to_string()),"replay":replay.as_ref().ok(),"closed":closed})).unwrap(),
+    ).unwrap();
+    assert!(closed);
+    result.unwrap();
+    for row in observed {
+        assert_eq!(row["controls"], row["expected_controls"], "{row}");
+        let has_hidden_wall = row["walls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|wall| wall == "a required hidden control needs manual review");
+        assert_eq!(
+            has_hidden_wall,
+            row["expected_hidden_wall"].as_bool().unwrap(),
+            "{row}"
+        );
+    }
+    let replay = replay.unwrap();
+    assert_eq!(replay["blocked"], 0);
+    assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+}
+
+#[test]
 #[ignore = "explicit isolated fictional item list with archived destinations"]
 fn repeated_item_pages_keep_intermediate_list_and_final_review_distinct() {
     use waypoint_applications::{driver::BrowserDriver, form_mapping::BrowserCommand};

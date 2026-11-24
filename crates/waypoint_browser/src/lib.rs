@@ -3212,6 +3212,21 @@ impl CdpDriver {
         &mut self,
         node: u64,
     ) -> Result<(bool, String, bool, bool, bool), DriverError> {
+        let state = self.inspect_control_visibility(node, false)?;
+        Ok((
+            state.visible,
+            state.path,
+            state.available,
+            state.needs_review,
+            state.dialog_obscured,
+        ))
+    }
+
+    fn inspect_control_visibility(
+        &mut self,
+        node: u64,
+        inspect_closed_dialog: bool,
+    ) -> Result<ControlVisibility, DriverError> {
         let resolved = self
             .cdp
             .call("DOM.resolveNode", json!({"nodeId":node}))
@@ -3223,17 +3238,20 @@ impl CdpDriver {
                 DriverError("Form field disappeared during visibility inspection".into())
             })?
             .to_owned();
-        let result = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":r#"function() {
+        let result = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":r#"function(inspectClosedDialog, inventoryLimit) {
             if (!this.isConnected) return null;
             const visibleNode = this instanceof HTMLInputElement && this.type === 'file' ? this.parentElement : this;
             if (!visibleNode) return null;
             const style = getComputedStyle(visibleNode);
             let needsReview = false, outsideScrollArea = false, dialogObscured = false;
             const rect = visibleNode.getBoundingClientRect();
+            const form = inspectClosedDialog && (this instanceof HTMLInputElement || this instanceof HTMLSelectElement || this instanceof HTMLTextAreaElement) ? this.form : null;
+            let closedDialog = null;
             let left = rect.left, right = rect.right, top = rect.top, bottom = rect.bottom;
             for (let node = visibleNode, depth = 0; node; node = node.parentElement) {
                 if (++depth > 64) return null;
                 const ancestorStyle = getComputedStyle(node);
+                if (form && node instanceof HTMLDialogElement && !node.open && ancestorStyle.display === 'none' && node.contains(form)) closedDialog = node;
                 if (Number(ancestorStyle.opacity) === 0) needsReview = true;
                 if (node !== visibleNode) {
                     const box = node.getBoundingClientRect();
@@ -3276,8 +3294,24 @@ impl CdpDriver {
             }
             const path = parts.join(' > ');
             const available = !this.matches(':disabled') && this.readOnly !== true && !this.closest('[aria-disabled="true" i], [aria-readonly="true" i]');
-            return path.length <= 4096 ? {visible, path, available, needsReview, dialogObscured} : null;
-        }"#,"returnByValue":true}));
+            let inactiveDialogForm = false;
+            if (!visible && closedDialog && !this.getClientRects().length) {
+                // Use the native collection even when a control named "elements"
+                // shadows the form property. Explicit references cover submitters
+                // such as image inputs that the collection excludes.
+                const elements = Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, 'elements')?.get?.call(form);
+                const id = Element.prototype.getAttribute.call(form, 'id');
+                const root = Node.prototype.getRootNode.call(form);
+                if (elements && elements.length <= inventoryLimit &&
+                    Array.prototype.every.call(elements, control => closedDialog.contains(control)) &&
+                    (!id || (id.length <= 4096 && !id.includes('\0')))) {
+                    const references = id ? root.querySelectorAll('[form=' + CSS.escape(id) + ']') : [];
+                    inactiveDialogForm = references.length <= inventoryLimit &&
+                        Array.prototype.every.call(references, control => closedDialog.contains(control));
+                }
+            }
+            return path.length <= 4096 ? {visible, path, available, needsReview, dialogObscured, inactiveDialogForm} : null;
+        }"#,"arguments":[{"value":inspect_closed_dialog},{"value":FORM_CONTROL_INSPECTION_LIMIT}],"returnByValue":true}));
         let released = self
             .cdp
             .call("Runtime.releaseObject", json!({"objectId":object}));
@@ -3317,13 +3351,17 @@ impl CdpDriver {
             .ok_or_else(|| {
                 DriverError("Field visibility is unavailable; manual review is needed".into())
             })?;
-        Ok((
+        Ok(ControlVisibility {
             visible,
-            path.to_owned(),
+            path: path.to_owned(),
             available,
             needs_review,
             dialog_obscured,
-        ))
+            inactive_dialog_form: value
+                .get("inactiveDialogForm")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+        })
     }
 
     /// Boxless text containers have no client rectangle; reject clipping and
@@ -4135,6 +4173,8 @@ impl CdpDriver {
     ) -> Result<InspectedDocument, DriverError> {
         let datalists = static_datalists(root);
         let mut controls = vec![];
+        let mut hidden_required = Vec::new();
+        let mut has_closed_dialog = false;
         let mut recorded_radios = HashSet::new();
         #[cfg(windows)]
         let owned_rehearsal = matches!(self.browser, BrowserOwner::Rehearsal(_));
@@ -4174,6 +4214,7 @@ impl CdpDriver {
             // Challenge elements remain page barriers. A script reference alone
             // is an unresolved completion dependency, not an interactive wall.
             let attrs = attributes(node);
+            has_closed_dialog |= tag == "dialog" && !attrs.contains_key("open");
             if let Some(children) = node
                 .get("children")
                 .and_then(Value::as_array)
@@ -4373,8 +4414,13 @@ impl CdpDriver {
                     .get("type")
                     .is_some_and(|kind| kind.eq_ignore_ascii_case("hidden"))
             {
-                reviews
-                    .push(waypoint_applications::driver::CompletionReview::HiddenRequiredControl);
+                if let Some(node) = node.get("nodeId").and_then(Value::as_u64) {
+                    hidden_required.push(node);
+                } else {
+                    reviews.push(
+                        waypoint_applications::driver::CompletionReview::HiddenRequiredControl,
+                    );
+                }
             }
             // Native radio inputs have a separate mapping. Custom groups
             // retain manual review unless the isolated replay can bind them.
@@ -4778,7 +4824,8 @@ impl CdpDriver {
         // Accessible names may be provided by nodes elsewhere in the page.
         // Resolve only bounded, unambiguous references; unresolved names need
         // review rather than silently dropping a possible navigation control.
-        if next_references.len().saturating_add(custom_nodes.len()) > 160 {
+        if next_references.len().saturating_add(custom_nodes.len()) > FORM_CONTROL_INSPECTION_LIMIT
+        {
             return Err(DriverError(
                 "Form has too many controls for one inspection; manual review is needed".into(),
             ));
@@ -4855,13 +4902,18 @@ impl CdpDriver {
             }
             !ignored
         });
+        if !has_closed_dialog && !hidden_required.is_empty() {
+            reviews.push(waypoint_applications::driver::CompletionReview::HiddenRequiredControl);
+            hidden_required.clear();
+        }
         if controls
             .len()
+            .saturating_add(hidden_required.len())
             .saturating_add(custom_nodes.len())
             .saturating_add(next_nodes.len())
             .saturating_add(frame_nodes.len())
             .saturating_add(shadow_nodes.len())
-            > 160
+            > FORM_CONTROL_INSPECTION_LIMIT
         {
             return Err(DriverError(
                 "Form has too many controls for one inspection; manual review is needed".into(),
@@ -4875,22 +4927,46 @@ impl CdpDriver {
             !recorded_radios.is_empty() && self.require_recorded_frames().is_ok();
         let checked = (|| -> Result<Vec<Control>, DriverError> {
             let mut visible = Vec::new();
-            for mut control in controls {
+            let candidates = hidden_required.into_iter().map(|node| (node, None)).chain(
+                controls
+                    .into_iter()
+                    .map(|control| (control.node_id, Some(control))),
+            );
+            for (node, control) in candidates {
                 if start.elapsed() > Duration::from_secs(8) {
                     return Err(DriverError("Form visibility inspection exceeded its time budget; manual review is needed".into()));
                 }
-                let (rendered, path, available, needs_review, dialog_obscured) =
-                    match self.control_visibility_and_path(control.node_id) {
-                        Ok(result) => result,
-                        Err(error)
-                            if error.0
-                                == "Field visibility is unavailable; manual review is needed" =>
-                        {
-                            wall_flags.push("an unavailable field needs manual review".into());
-                            continue;
-                        }
-                        Err(error) => return Err(error),
-                    };
+                let observation = self.inspect_control_visibility(node, has_closed_dialog);
+                let Some(mut control) = control else {
+                    if !observation.is_ok_and(|state| state.inactive_dialog_form) {
+                        reviews.push(
+                            waypoint_applications::driver::CompletionReview::HiddenRequiredControl,
+                        );
+                    }
+                    continue;
+                };
+                let ControlVisibility {
+                    visible: rendered,
+                    path,
+                    available,
+                    needs_review,
+                    dialog_obscured,
+                    inactive_dialog_form,
+                } = match observation {
+                    Ok(result) => result,
+                    Err(error)
+                        if error.0
+                            == "Field visibility is unavailable; manual review is needed" =>
+                    {
+                        wall_flags.push("an unavailable field needs manual review".into());
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                };
+                if !rendered && inactive_dialog_form {
+                    add_hidden_selectors(&mut hidden_selectors, &control);
+                    continue;
+                }
                 if recorded_radios.contains(&control.node_id) {
                     let group = if allow_recorded_radios
                         && rendered
@@ -7693,6 +7769,17 @@ impl Drop for CdpDriver {
 }
 
 /* ------------------------------- DOM helpers ------------------------------- */
+
+const FORM_CONTROL_INSPECTION_LIMIT: usize = 160;
+
+struct ControlVisibility {
+    visible: bool,
+    path: String,
+    available: bool,
+    needs_review: bool,
+    dialog_obscured: bool,
+    inactive_dialog_form: bool,
+}
 
 #[derive(Debug, Clone)]
 struct Control {

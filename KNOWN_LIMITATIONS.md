@@ -453,6 +453,9 @@ These are distinct scopes, not universal model or resource guarantees.
    - The sealing FFI is the workspace's only `unsafe` code (one module in
      `waypoint_seal`, everything else denies unsafe); it has had one author.
 2. **Native local inference still needs broader qualification.** Qualification review, search planning, job-fit assessment, duplicate review, listing extraction and contact advice, application page assessment and link ranking, initial and post-navigation form mapping, targeted control review, choice advice, whole-form visual readback, saved-history field advice, saved-question, form-answer and email drafting, CV and cover-letter drafting, PDF transcription and visual review, template recommendations, and saved-form rehearsals use the owned llama.cpp runtime. The product needs paired workflow results before retiring Ollama.
+   The closed-dialog workflow reaches final review in scripted replay. Its complete
+   64K Qwen run, the separate tabbed holdout and the broader paired comparison
+   still need qualification. [Replay evidence](docs/g1/CLOSED_DIALOG_FORM_OWNERSHIP_2026-11-24.md)
 3. **Accessibility observation incomplete (T006).** Keyboard navigation is implemented; Narrator/NVDA announcement quality, IME composition, 125–200% DPI and multi-monitor behavior have NOT been observed and recorded. Gate G1 stays partially open for this reason.
 4. **No code signing / installer.** The release binary builds; signing certificates and MSIX/NSIS packaging are not produced. Until signed, users must verify hashes manually.
 5. **No update channel.** Update metadata/signing blocked on T044 signing; store-level migration rollback is implemented and tested.
