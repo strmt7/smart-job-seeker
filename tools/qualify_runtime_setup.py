@@ -14,7 +14,6 @@ REPO = Path(__file__).resolve().parent.parent
 TESTS = {
     'browser': 'private_runtime_setup_downloads_activates_and_runs_a_browser',
     'office': 'private_office_repair_downloads_activates_and_converts_docx',
-    'ollama': 'private_ollama_repair_downloads_activates_and_serves_without_models',
     'llama-cpp': 'private_llama_cpp_repair_verifies_and_activates_its_runtime',
 }
 

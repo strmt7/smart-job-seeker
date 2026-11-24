@@ -79,21 +79,28 @@ requires its own allocation and workflow evidence.
 [Native runtime research](../g1/LLAMA_CPP_RUNTIME_REVIEW_2026-11-22.md)
 · [Verified reasoning controls](../g1/LLAMA_CPP_REASONING_CONTROLS_2026-11-23.md)
 
-### Ollama retirement gate
+### Native runtime cutover
 
 The [24 November Settings cutover](../g1/NATIVE_SETTINGS_CUTOVER_2026-11-24.md)
 removed legacy execution, inventory and setup from the compiled app and the new
-Windows bundle. The reviewed model import and old-package inventory reader
-support upgrade. Keep the development comparison baseline bound to its source,
-artifacts and settings while qualifying the native workflow outcomes.
+Windows bundle. Treat three things independently during the remaining cutover.
+The application and its installation need one supported runtime. The original
+packages and reviewed model files need read-only compatibility for upgrade and
+rollback. The development probes need their inputs, expected results and native
+execution coverage preserved before removing their old adapters.
 
-| Coverage | Evidence required before removal |
+Prioritize the native paths exercised by the user. Compare new results with
+frozen older evidence on the same inputs where available. A development probe
+that still needs migration does not require rebuilding or installing its
+historical runtime. Keep its exact source revision and failed results available.
+
+| Coverage | Verification work |
 | --- | --- |
 | Setup and model selection | A clean Windows installation can provision, verify, repair and start the native runtime and selected model. Existing model selections, custom paths and cached artifacts have verified migration behavior. |
 | Inference and resource ownership | The native engine provides the required structured, advisory, vision and validated tool-proposal paths. Capabilities describe the actual model. Test context limits, host headroom, cancellation, owner loss, restart and process and socket cleanup. |
-| Production workflows | Check search planning and scoring, duplicate resolution, document preparation and visual review, answer drafting, form perception and saved-application rehearsals through their normal entry points. Record correct results, abstentions, manual walls, erroneous output and failures for both runtimes. |
-| Paired outcomes | Use the same frozen documents, ads, form states and separate answer oracles. Repeat model-sensitive conditions, retain unsuccessful trials and verify the held-out workflows. Require no unresolved regressions in correctness, completion, data preservation or authorization. Compare host load and latency under matched conditions. |
-| Retirement | Review the active dependency, installer, Settings, policy, test, tool and documentation inventory. Remove legacy product code and artifacts in a dedicated checkpoint and repeat affected install and workflow checks. Keep historical receipts and user data available. |
+| Production workflows | Check search planning and scoring, duplicate resolution, document preparation and visual review, answer drafting, form perception and saved-application rehearsals through their normal entry points. Record correct results, abstentions, manual walls, erroneous output and failures with the exact runtime and case input. |
+| Comparable outcomes | Use the same frozen documents, ads, form states and separate answer oracles. Repeat model-sensitive conditions, retain unsuccessful trials and verify the held-out workflows. Investigate regressions in correctness, completion, data preservation and authorization. Compare host load and latency only under matched conditions. |
+| Retirement | Remove the unused package and repair implementation. Move the primary qualification tools to the owned native runtime. Compare the remaining development probes with native coverage, migrate unique useful cases and retire duplicated adapter code. Keep historical receipts and user data available. |
 
 #### Transfer the remaining entry points
 
@@ -102,10 +109,10 @@ artifacts and settings while qualifying the native workflow outcomes.
 | Saved model choices and files | Workspace preferences retain the original model name, digest and storage path alongside the revisioned native selection. The reviewed Qwen pair already supports a resumable verified copy. Test a saved custom pair, missing projector, changed weights, source unavailability and interrupted copy on an upgraded workspace. Retain the original files and choice until the native selection is verified. Require an explicit compatible replacement for unsupported choices. [Settings migration](../g1/LLAMA_CPP_NATIVE_SELECTION_2026-11-23.md) · [Reviewed cache migration](../g1/LLAMA_CPP_CACHE_MIGRATION_2026-11-23.md) |
 | Settings and status | `/api/model-status` exposes the last verified native model check for the current selection. The compiled current-host test verified 65,536 tokens, reasoning, text, vision, RAM and process Job counters, the GPU sample and shutdown. Repeat after a clean installation and after an upgrade with saved choices. [Routes](../../apps/web_app/src/main.rs) · [Native Settings cutover](../g1/NATIVE_SETTINGS_CUTOVER_2026-11-24.md) |
 | Installation and repair | Qualify a clean Windows installation of the native-only bundle with a fresh model cache. Exercise repair, pause and resume, corrupt download refusal, first launch after relocation, and upgrade from the previous bundle with workspace and model files retained. [Package builder](../../apps/web_app/scripts/package-windows.py) · [Owned runtime setup](../g1/LLAMA_CPP_WINDOWS_SETUP_2026-11-22.md) |
-| Workflow comparison | Use `tools/qualify_private_rehearsal.py` with explicit `--engine` on both runs and the same `--fixture`, `--corpus` and `--case-id`. Bind the candidate input and both model artifacts. Use the same production entry points for document, search, matching and duplicate-review comparisons. Keep complete-workflow scores and failures by case. [Paired rehearsal runner](../../tools/qualify_private_rehearsal.py) · [First paired result](../g1/LLAMA_CPP_SAVED_REHEARSAL_2026-11-22.md) |
+| Workflow comparison | Use `tools/qualify_private_rehearsal.py` with the managed native profile and the same frozen `--fixture`, `--corpus`, `--case-id` and candidate bytes as the retained result. Bind the model pair and native completion profile. Use the same production entry points for document, search, matching and duplicate-review comparisons. Keep complete-workflow scores and failures by case. [Native rehearsal runner](../../tools/qualify_private_rehearsal.py) · [First paired result](../g1/LLAMA_CPP_SAVED_REHEARSAL_2026-11-22.md) |
 | Runtime ownership | The mixed workload passed with a completed and a stopped native rehearsal. In a forced exit with the model and browser active, the app verified their native exit, retained the first verified field and admitted a new preview after reopen. Exercise the same checks on the held-out cases, with different deadlines and clean installations. [Mixed and interrupted workflows](../g1/MIXED_NATIVE_REHEARSAL_2026-11-23.md) |
 
-Freeze inputs and independent answers before the paired runs. Include conditional
+Freeze inputs and independent answers before comparative runs. Include conditional
 controls, custom widgets, repeated history, revised form states, documents and
 cases that require manual review. Include clean and interrupted runs. For every
 required field, compare the value, provenance and visual readback. For every

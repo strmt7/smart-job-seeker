@@ -61,15 +61,23 @@ public static class WaypointInstallerPathV2 {
     static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
     static extern bool GetDiskFreeSpaceEx(string path, out ulong available, out ulong total, out ulong free);
+    // Native directory APIs require an extended path on hosts without long-path opt-in.
+    static string NativeDirectoryPath(string path) {
+        string full = Path.GetFullPath(path);
+        if (full.StartsWith(@"\\?\", StringComparison.Ordinal) ||
+            full.StartsWith(@"\\.\", StringComparison.Ordinal)) return full;
+        if (full.StartsWith(@"\\", StringComparison.Ordinal)) return @"\\?\UNC\" + full.Substring(2);
+        return @"\\?\" + full;
+    }
     public static ulong AvailableBytes(string path) {
         ulong available, total, free;
-        if (!GetDiskFreeSpaceEx(path, out available, out total, out free)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        if (!GetDiskFreeSpaceEx(NativeDirectoryPath(path), out available, out total, out free)) throw new Win32Exception(Marshal.GetLastWin32Error());
         return available;
     }
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
     static extern uint GetFinalPathNameByHandle(SafeFileHandle handle, StringBuilder path, uint size, uint flags);
     public static string ResolveDirectory(string path) {
-        using (var handle = CreateFile(path, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) {
+        using (var handle = CreateFile(NativeDirectoryPath(path), 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) {
             if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
             var value = new StringBuilder(32768);
             uint length = GetFinalPathNameByHandle(handle, value, (uint)value.Capacity, 0);
@@ -188,11 +196,12 @@ if ($officeFiles.Count -gt 0) {
         }
     }
 }
-$ollamaFiles = @()
-if ($null -ne $manifest.ollama_files) {
-    $ollamaFiles = @($manifest.ollama_files.PSObject.Properties)
+# Only the current package is installed by this script. -UpgradeFrom
+# independently verifies and retains the complete previous package.
+if (($null -ne $manifest.ollama_files -and @($manifest.ollama_files.PSObject.Properties).Count -gt 0) -or
+    (Test-Path -LiteralPath (Join-Path $source 'dependencies/ollama'))) {
+    throw 'This package contains a retired model runtime. Extract the native llama.cpp package.'
 }
-$ollamaRoot = Join-Path $source 'dependencies/ollama'
 $llamaFiles = @()
 if ($null -ne $manifest.llama_cpp_files) { $llamaFiles = @($manifest.llama_cpp_files.PSObject.Properties) }
 $llamaRoot = Join-Path $source 'dependencies/llama-cpp'
@@ -261,38 +270,6 @@ if ($chromiumFiles.Count -gt 0) {
         }
     }
     if ($expectedChromium.Count -ne 0) { throw 'The bundled Chromium inventory was not fully verified.' }
-}
-if ($ollamaFiles.Count -eq 0 -and (Test-Path -LiteralPath $ollamaRoot)) {
-    throw 'The package contains an unlisted Ollama runtime.'
-}
-if ($ollamaFiles.Count -gt 0) {
-    $expectedOllama = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    $requiredOllama = @('dependencies/ollama/ollama.exe', 'dependencies/ollama/LICENSE', 'dependencies/ollama/lib/ollama/LLAMA_CPP_LICENSE', 'dependencies/ollama/lib/ollama/vulkan/ggml-vulkan.dll', 'dependencies/ollama/lib/ollama/rocm_v7_1/ggml-hip.dll')
-    if ($ollamaFiles.Count -gt 50000 -or @($requiredOllama | Where-Object { -not $manifest.ollama_files.$_ }).Count -gt 0) {
-        throw 'Package manifest contains an incomplete Ollama runtime inventory.'
-    }
-    foreach ($entry in $ollamaFiles) {
-        $name = $entry.Name
-        if (-not $name.StartsWith('dependencies/ollama/', [StringComparison]::Ordinal) -or $name -match '[\\:*?"<>|\x00-\x1f]' -or $name -match '(^|/)\.{1,2}(/|$)|//|[. ](/|$)' -or $entry.Value -notmatch '^[a-fA-F0-9]{64}$') {
-            throw 'Package manifest contains an invalid Ollama runtime entry.'
-        }
-        if (-not $expectedOllama.Add($name)) { throw 'Package manifest contains duplicate Ollama runtime entries.' }
-        $file = Join-Path $source $name
-        if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or [WaypointInstallerPathV2]::Sha256File($file) -ne $entry.Value) {
-            throw "Bundled Ollama file is missing or damaged: $name. Extract the complete package and try again."
-        }
-    }
-    $rootItem = Get-Item -LiteralPath $ollamaRoot -Force -ErrorAction Stop
-    if (($rootItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'The bundled Ollama directory cannot be a link.' }
-    foreach ($item in @(Get-ChildItem -LiteralPath $ollamaRoot -Force -Recurse -ErrorAction Stop)) {
-        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'The bundled Ollama runtime cannot contain links.' }
-        if (-not $item.PSIsContainer) {
-            if (-not $item.FullName.StartsWith($sourcePrefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'The bundled Ollama runtime escaped the package directory.' }
-            $relative = $item.FullName.Substring($sourcePrefix.Length).Replace('\', '/')
-            if (-not $expectedOllama.Remove($relative)) { throw 'The bundled Ollama runtime contains an unlisted file.' }
-        }
-    }
-    if ($expectedOllama.Count -ne 0) { throw 'The bundled Ollama inventory was not fully verified.' }
 }
 function Assert-InstallerDirectory([string]$Directory) {
     $item = Get-Item -LiteralPath $Directory -Force -ErrorAction Stop
@@ -685,7 +662,7 @@ try {
     # Verify the application that will be published before moving any existing
     # installation or updating its launcher.
     Assert-InstallerApplication $stage $manifest
-    foreach ($entry in (@($pythonFiles) + @($officeFiles) + @($ollamaFiles) + @($llamaFiles) + @($chromiumFiles) + @($vcrtFiles))) {
+    foreach ($entry in (@($pythonFiles) + @($officeFiles) + @($llamaFiles) + @($chromiumFiles) + @($vcrtFiles))) {
         $file = Join-Path $stage $entry.Name
         if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or [WaypointInstallerPathV2]::Sha256File($file) -ne $entry.Value) {
             throw "Installed dependency file is missing or damaged: $($entry.Name)."

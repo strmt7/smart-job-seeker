@@ -44,7 +44,9 @@ try {
         'dependencies/libreoffice/program/python313.dll', 'dependencies/libreoffice/program/louno.ini',
         'dependencies/libreoffice/program/uno.py',
         'dependencies/libreoffice/share/extensions/dict-fixture/pythonpath/fixture.py')
-    foreach ($name in (@('SmartJobseeker.exe', 'libcrypto-test.dll', 'dependencies/chromium/chrome.exe', 'dependencies/chromium/LICENSES.chromium.html', 'dependencies/ollama/ollama.exe', 'dependencies/ollama/LICENSE', 'dependencies/ollama/lib/ollama/LLAMA_CPP_LICENSE', 'dependencies/ollama/lib/ollama/vulkan/ggml-vulkan.dll', 'dependencies/ollama/lib/ollama/rocm_v7_1/ggml-hip.dll') + $pythonMembers + $officeMembers)) {
+    $llamaMembers = @('llama-server.exe', 'llama-server-impl.dll', 'ggml-vulkan.dll', 'mtmd.dll', 'LICENSE', 'LICENSE-LLVM-OpenMP') |
+        ForEach-Object { 'dependencies/llama-cpp/' + $_ }
+    foreach ($name in (@('SmartJobseeker.exe', 'libcrypto-test.dll', 'dependencies/chromium/chrome.exe', 'dependencies/chromium/LICENSES.chromium.html') + $pythonMembers + $officeMembers + $llamaMembers)) {
         $file = Join-Path $app $name
         New-Item -ItemType Directory -Path (Split-Path -Parent $file) -Force | Out-Null
         [IO.File]::WriteAllText($file, "fictional fixture: $name")
@@ -83,6 +85,8 @@ try {
         [IO.File]::WriteAllText((Join-Path $app $entry.Name), "fictional runtime: $($entry.Name)")
         $vcrtFiles[$entry.Name] = Hash $entry.Name
     }
+    $llamaFiles = @{}
+    foreach ($name in $llamaMembers) { $llamaFiles[$name] = Hash $name }
     $manifest = @{
         vcrt_files = $vcrtFiles
         executable_sha256 = Hash 'SmartJobseeker.exe'
@@ -93,13 +97,7 @@ try {
             'dependencies/chromium/chrome.exe' = (Hash 'dependencies/chromium/chrome.exe')
             'dependencies/chromium/LICENSES.chromium.html' = (Hash 'dependencies/chromium/LICENSES.chromium.html')
         }
-        ollama_files = @{
-            'dependencies/ollama/ollama.exe' = (Hash 'dependencies/ollama/ollama.exe')
-            'dependencies/ollama/LICENSE' = (Hash 'dependencies/ollama/LICENSE')
-            'dependencies/ollama/lib/ollama/LLAMA_CPP_LICENSE' = (Hash 'dependencies/ollama/lib/ollama/LLAMA_CPP_LICENSE')
-            'dependencies/ollama/lib/ollama/vulkan/ggml-vulkan.dll' = (Hash 'dependencies/ollama/lib/ollama/vulkan/ggml-vulkan.dll')
-            'dependencies/ollama/lib/ollama/rocm_v7_1/ggml-hip.dll' = (Hash 'dependencies/ollama/lib/ollama/rocm_v7_1/ggml-hip.dll')
-        }
+        llama_cpp_files = $llamaFiles
         libreoffice_files = $officeFiles
     }
     $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $app 'package-manifest.json') -Encoding UTF8
@@ -169,7 +167,7 @@ try {
     if (-not (Test-Path -LiteralPath (Join-Path $installed 'dependencies/libreoffice/program/soffice.com') -PathType Leaf)) { throw 'Bundled converter was not copied.' }
     if (-not (Test-Path -LiteralPath (Join-Path $installed 'dependencies/libreoffice/program/hidden.dll') -PathType Leaf) -or
         -not (Test-Path -LiteralPath (Join-Path $installed 'hidden-top.txt') -PathType Leaf)) { throw 'Hidden package files were not copied.' }
-    if (-not (Test-Path -LiteralPath (Join-Path $installed 'dependencies/ollama/ollama.exe') -PathType Leaf)) { throw 'Bundled local runtime was not copied.' }
+    if (-not (Test-Path -LiteralPath (Join-Path $installed 'dependencies/llama-cpp/llama-server.exe') -PathType Leaf)) { throw 'Bundled local runtime was not copied.' }
     if (-not (Test-Path -LiteralPath (Join-Path $installed 'dependencies/chromium/chrome.exe') -PathType Leaf)) { throw 'Bundled browser was not copied.' }
     $extraBrowserFile = Join-Path $app 'dependencies/chromium/unlisted.dll'
     [IO.File]::WriteAllText($extraBrowserFile, 'unlisted fixture')
@@ -188,50 +186,50 @@ try {
     }
     if (-not $rejected) { throw 'A damaged browser was not rejected.' }
     [IO.File]::WriteAllText((Join-Path $app 'dependencies/chromium/chrome.exe'), 'fictional fixture: dependencies/chromium/chrome.exe')
-    $runtimeLink = Join-Path $app 'dependencies/ollama/linked-directory'
+    $runtimeLink = Join-Path $app 'dependencies/llama-cpp/linked-directory'
     New-Item -ItemType Junction -Path $runtimeLink -Target $other | Out-Null
     try {
-        $linkedDestination = Join-Path $testRoot 'linked-ollama'
+        $linkedDestination = Join-Path $testRoot 'linked-llama'
         $rejected = $false
         try { & $installer -InstallDirectory $linkedDestination -NoShortcut } catch {
-            if ($_.Exception.Message -notmatch 'cannot contain links') { throw }
+            if ($_.Exception.Message -notmatch 'unexpected file or link') { throw }
             $rejected = $true
         }
-        if (-not $rejected -or (Test-Path -LiteralPath $linkedDestination)) { throw 'An Ollama link was not rejected.' }
+        if (-not $rejected -or (Test-Path -LiteralPath $linkedDestination)) { throw 'An Llama link was not rejected.' }
     } finally {
         [IO.Directory]::Delete($runtimeLink)
     }
-    $unlistedOllama = Join-Path $app 'dependencies/ollama/unlisted.dll'
-    [IO.File]::WriteAllText($unlistedOllama, 'unlisted fixture')
-    $unlistedDestination = Join-Path $testRoot 'unlisted-ollama'
+    $unlistedLlama = Join-Path $app 'dependencies/llama-cpp/unlisted.dll'
+    [IO.File]::WriteAllText($unlistedLlama, 'unlisted fixture')
+    $unlistedDestination = Join-Path $testRoot 'unlisted-llama'
     $rejected = $false
     try { & $installer -InstallDirectory $unlistedDestination -NoShortcut } catch {
-        if ($_.Exception.Message -notmatch 'unlisted file') { throw }
+        if ($_.Exception.Message -notmatch 'unexpected file or link') { throw }
         $rejected = $true
     }
-    if (-not $rejected -or (Test-Path -LiteralPath $unlistedDestination)) { throw 'An unlisted Ollama file was not rejected.' }
-    Remove-Item -LiteralPath $unlistedOllama
-    $ollamaLicenseHash = $manifest.ollama_files['dependencies/ollama/LICENSE']
-    $manifest.ollama_files.Remove('dependencies/ollama/LICENSE')
+    if (-not $rejected -or (Test-Path -LiteralPath $unlistedDestination)) { throw 'An unlisted Llama file was not rejected.' }
+    Remove-Item -LiteralPath $unlistedLlama
+    $llamaLicenseHash = $manifest.llama_cpp_files['dependencies/llama-cpp/LICENSE']
+    $manifest.llama_cpp_files.Remove('dependencies/llama-cpp/LICENSE')
     $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $app 'package-manifest.json') -Encoding UTF8
-    $missingOllama = Join-Path $testRoot 'missing-ollama-license'
+    $missingLlama = Join-Path $testRoot 'missing-llama-license'
     $rejected = $false
-    try { & $installer -InstallDirectory $missingOllama -NoShortcut } catch {
-        if ($_.Exception.Message -notmatch 'incomplete Ollama') { throw }
+    try { & $installer -InstallDirectory $missingLlama -NoShortcut } catch {
+        if ($_.Exception.Message -notmatch 'incomplete llama.cpp') { throw }
         $rejected = $true
     }
-    if (-not $rejected -or (Test-Path -LiteralPath $missingOllama)) { throw 'Missing Ollama license was not rejected.' }
-    $manifest.ollama_files['dependencies/ollama/LICENSE'] = $ollamaLicenseHash
+    if (-not $rejected -or (Test-Path -LiteralPath $missingLlama)) { throw 'Missing Llama license was not rejected.' }
+    $manifest.llama_cpp_files['dependencies/llama-cpp/LICENSE'] = $llamaLicenseHash
     $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $app 'package-manifest.json') -Encoding UTF8
-    [IO.File]::WriteAllText((Join-Path $app 'dependencies/ollama/ollama.exe'), 'damaged')
-    $damagedOllama = Join-Path $testRoot 'damaged-ollama'
+    [IO.File]::WriteAllText((Join-Path $app 'dependencies/llama-cpp/llama-server.exe'), 'damaged')
+    $damagedLlama = Join-Path $testRoot 'damaged-llama'
     $rejected = $false
-    try { & $installer -InstallDirectory $damagedOllama -NoShortcut } catch {
-        if ($_.Exception.Message -notmatch 'missing or damaged') { throw }
+    try { & $installer -InstallDirectory $damagedLlama -NoShortcut } catch {
+        if ($_.Exception.Message -notmatch 'file is damaged') { throw }
         $rejected = $true
     }
-    if (-not $rejected -or (Test-Path -LiteralPath $damagedOllama)) { throw 'Damaged Ollama runtime was not rejected.' }
-    [IO.File]::WriteAllText((Join-Path $app 'dependencies/ollama/ollama.exe'), 'fictional fixture: dependencies/ollama/ollama.exe')
+    if (-not $rejected -or (Test-Path -LiteralPath $damagedLlama)) { throw 'Damaged Llama runtime was not rejected.' }
+    [IO.File]::WriteAllText((Join-Path $app 'dependencies/llama-cpp/llama-server.exe'), 'fictional fixture: dependencies/llama-cpp/llama-server.exe')
     $licenseHash = $manifest.libreoffice_files['dependencies/libreoffice/LICENSE.html']
     $manifest.libreoffice_files.Remove('dependencies/libreoffice/LICENSE.html')
     $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $app 'package-manifest.json') -Encoding UTF8
@@ -259,22 +257,48 @@ try {
     $withoutOffice = Join-Path $testRoot 'without-office'
     & $installer -InstallDirectory $withoutOffice -NoShortcut
     if (-not (Test-Path -LiteralPath (Join-Path $withoutOffice 'SmartJobseeker.exe') -PathType Leaf)) { throw 'Package without the optional converter did not install.' }
-    $ollamaSource = [IO.Path]::GetFullPath((Join-Path $app 'dependencies/ollama'))
-    $ollamaSaved = [IO.Path]::GetFullPath((Join-Path $testRoot 'saved-ollama'))
+    $llamaSource = [IO.Path]::GetFullPath((Join-Path $app 'dependencies/llama-cpp'))
+    $llamaSaved = [IO.Path]::GetFullPath((Join-Path $testRoot 'saved-llama'))
     $fixturePrefix = $testRoot.TrimEnd([char[]]'\/') + [IO.Path]::DirectorySeparatorChar
-    if (-not $ollamaSource.StartsWith($fixturePrefix, [StringComparison]::OrdinalIgnoreCase) -or -not $ollamaSaved.StartsWith($fixturePrefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'Runtime fixture paths escaped the test directory.' }
-    $savedOllamaInventory = $manifest.ollama_files
-    Move-Item -LiteralPath $ollamaSource -Destination $ollamaSaved
+    if (-not $llamaSource.StartsWith($fixturePrefix, [StringComparison]::OrdinalIgnoreCase) -or -not $llamaSaved.StartsWith($fixturePrefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'Runtime fixture paths escaped the test directory.' }
+    $savedLlamaInventory = $manifest.llama_cpp_files
+    Move-Item -LiteralPath $llamaSource -Destination $llamaSaved
     try {
-        $manifest.ollama_files = @{}
+        $manifest.llama_cpp_files = @{}
         $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $app 'package-manifest.json') -Encoding UTF8
-        $withoutOllama = Join-Path $testRoot 'without-ollama'
-        & $installer -InstallDirectory $withoutOllama -NoShortcut
-        if (Test-Path -LiteralPath (Join-Path $withoutOllama 'dependencies/ollama')) { throw 'An omitted runtime was unexpectedly installed.' }
+        $withoutLlama = Join-Path $testRoot 'without-llama'
+        & $installer -InstallDirectory $withoutLlama -NoShortcut
+        if (Test-Path -LiteralPath (Join-Path $withoutLlama 'dependencies/llama-cpp')) { throw 'An omitted runtime was unexpectedly installed.' }
     } finally {
-        Move-Item -LiteralPath $ollamaSaved -Destination $ollamaSource
-        $manifest.ollama_files = $savedOllamaInventory
+        Move-Item -LiteralPath $llamaSaved -Destination $llamaSource
+        $manifest.llama_cpp_files = $savedLlamaInventory
         $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $app 'package-manifest.json') -Encoding UTF8
+    }
+
+    $retired = Join-Path $app 'dependencies/ollama'
+    $retiredDestination = Join-Path $testRoot 'retired-package'
+    New-Item -ItemType Directory -Path $retired | Out-Null
+    try {
+        Assert-InstallerRefusal { & $installer -InstallDirectory $retiredDestination -NoShortcut } 'retired model runtime'
+        if (Test-Path -LiteralPath $retiredDestination) { throw 'A retired runtime reached the destination.' }
+    } finally {
+        [IO.Directory]::Delete($retired)
+    }
+
+    # A normal checkout can keep the fixture short. Exercise a native path
+    # beyond MAX_PATH without changing the host's long-path configuration.
+    $deepParent = Join-Path $testRoot ('a' * 110)
+    $deepPath = Join-Path $deepParent ('b' * 110)
+    [IO.Directory]::CreateDirectory($deepPath) | Out-Null
+    try {
+        if ($deepPath.Length -le 260 -or
+            -not [WaypointInstallerPathV2]::ResolveDirectory($deepPath).Equals($deepPath, [StringComparison]::OrdinalIgnoreCase) -or
+            [WaypointInstallerPathV2]::AvailableBytes($deepPath) -le 0) {
+            throw 'Native directory checks failed on a long installation path.'
+        }
+    } finally {
+        [IO.Directory]::Delete($deepPath)
+        [IO.Directory]::Delete($deepParent)
     }
 
     function Get-FixtureRepairFolder([string]$Destination) {
@@ -544,6 +568,32 @@ try {
         (Test-Path -LiteralPath $oldComponent) -or
         [IO.File]::ReadAllText((Join-Path $retained 'previous-only.txt')) -ne 'fictional previous component') {
         throw 'Successful upgrade did not publish and preserve the two package inventories.'
+    }
+
+    # A retired runtime can exist in the verified previous tree. The new
+    # installer publishes the native tree and retains that previous tree.
+    $retiredMember = 'dependencies/ollama/ollama.exe'
+    $oldRuntime = Join-Path $oldApp $retiredMember
+    [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($oldRuntime)) | Out-Null
+    [IO.File]::WriteAllText($oldRuntime, 'fictional retired runtime')
+    $retiredHash = [WaypointInstallerPathV2]::Sha256File($oldRuntime)
+    $olderManifest = $oldManifest.Clone()
+    $olderManifest.ollama_files = @{$retiredMember = $retiredHash}
+    [IO.File]::WriteAllText($oldManifestPath, ($olderManifest | ConvertTo-Json -Depth 8))
+    $upgradeFromRetired = Join-Path $testRoot 'upgrade-from-retired'
+    Copy-Item -LiteralPath $oldApp -Destination $upgradeFromRetired -Recurse -Force
+    try {
+        & $installer -InstallDirectory $upgradeFromRetired -NoShortcut -UpgradeFrom $oldPackage
+        $savedRetired = Join-Path (Get-FixtureRepairFolder $upgradeFromRetired) ("previous/" + $retiredMember)
+        if ((Test-Path -LiteralPath (Join-Path $upgradeFromRetired $retiredMember)) -or
+            [WaypointInstallerPathV2]::Sha256File($savedRetired) -ne $retiredHash -or
+            [WaypointInstallerPathV2]::Sha256File((Join-Path $upgradeFromRetired 'package-manifest.json')) -ne $newHash) {
+            throw 'Upgrade published a retired runtime or lost its rollback bytes.'
+        }
+    } finally {
+        [IO.File]::Delete($oldRuntime)
+        [IO.Directory]::Delete([IO.Path]::GetDirectoryName($oldRuntime))
+        [IO.File]::WriteAllText($oldManifestPath, ($oldManifest | ConvertTo-Json -Depth 8))
     }
 
     $removeTarget = Join-Path $testRoot ('remove ' + [char]0x00E9)

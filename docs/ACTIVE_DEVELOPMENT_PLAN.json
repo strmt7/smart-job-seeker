@@ -175,13 +175,14 @@
         "docs/g1/SELECTED_JOB_PREPARATION_2026-11-24.md",
         "docs/g1/ACTIVE_PREPARATION_STOP_2026-11-24.md",
         "docs/g1/COMPILED_PREPARATION_REVIEW_2026-11-24.md",
+        "docs/g1/EMPLOYMENT_TABS_NATIVE_HOLDOUT_2026-11-25.md",
         "docs/g1/COMPILED_PREPARATION_INTERRUPT_2026-11-24.md",
         "docs/g1/EMBEDDED_REHEARSAL_RESOURCE_STOP_2026-11-24.md",
         "docs/g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md",
         "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md",
         "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md"
       ],
-      "next_action": "Evaluate the distinct frozen employment-history tabbed holdout with the owned model. Preserve the checked current and former employment scopes, optional reference field, month option's backing value and final review rows. Then bring the complete held-out workflow through the selected-job UI. Measure which completed stages account for the 1,017.618-second compiled preparation and preserve the native and visual review gates.",
+      "next_action": "The remounting employment holdout verified two of five required fields and stopped in visual review of the first former-employment field. Isolate and compare advisory versus schema-bound navigation on the same archived tab state and native model. Measure the 7,980-token navigation completion, visual control review and two-call former-history plan against independent truth at the same effort. Use the new stage timings on the next full pass. Verify the native and visual gates, exact month backing value and final review before running the case through the selected-job UI. Transfer the remaining development probes by useful coverage and use the native runner for new qualification.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -300,7 +301,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Preserve prior held-out and development grades and the first stops on closed-dialog and separate-panel tabbed forms. Both repaired cases reach final review in scripted native replay. The distinct shared-panel holdout passed native read-only preflights on its initial and review views. Qualify the complete holdout through the owned model and extend other form and document families. Use matched workflow budgets for paired runtimes and report complete journeys, manual stops, backing option values, field accuracy and host peaks.",
+      "next_action": "Retain the shared-panel holdout's failed completion and candidate encoding correction. The dataset has one attempted native case with two of five verified fields and no false-ready result. Retain the earlier scripted dialog and tabbed results with their separate scope. Use the same frozen facts, archive, truth and workflow deadline when evaluating changes. Report complete journeys, manual stops, backing option values, field accuracy and host peaks as separate outcomes.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -558,7 +559,7 @@
         "Measure the local model on the frozen corpus; provide actionable review records rather than invented answers.",
         "Qualify native-supported inference profiles across roles, including the projector, renderer, parser and the highest advertised effort. Retain actual thinking, final-answer and tool observations and sufficient admitted budgets. Compare whole journeys before promoting a new model. Incorporate current primary-source research and the adapted catalog guidance."
       ],
-      "next_action": "Run owned 64K Qwen through the closed-dialog workflow and the remounting tabbed holdout when measured headroom supports the 6 GiB reserve. Scripted native journeys now verify final review for both a closed dialog and separate tab panels. Require independent scoring of supported entries, blank optional fields, backing option identities and all scoped final review rows. Repeat the full embedded career-date workflow under comparable headroom. Its latest run exited during the second plan. Retain the earlier four-entry result and focused month result. Compare literal and interpretive reads at maximum effort on unchanged file labels. Integrate R05 before qualifying server-managed behavior.",
+      "next_action": "Resolve the deadline failure of the owned 64K tabbed holdout after the verified remount and former-role planning. Test current-state control and history reasoning separately before repeating the full case at the 6 GiB reserve. Preserve independent scoring of supported entries, optional blanks, backing option identities and scoped final review rows. Extend owned-model coverage to the scripted closed-dialog and embedded career-date workflows. Integrate R05 before qualifying server-managed behavior.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [
         "The frozen schema2 known-source initial-control case and native mutation fixture admit investigation of the observed actuator failure. This does not admit broad planner promotion; that still requires the varied held-out tranche and full workflow truth.",
@@ -884,7 +885,7 @@
         "Qualify SQLCipher/DPAPI migration, backup/restore, wrong-user/machine and deliberate export contracts.",
         "Measure model/context RAM/VRAM/cache footprint, low-memory admission, cancellation and owned exit; record unavailable clean-host gates honestly."
       ],
-      "next_action": "Repeat standard-user installation, repair, cross-version upgrade, interrupted recovery, uninstall and reinstall with the complete bundle on a clean Windows image. The current-host full-package upgrade preserved the old program, generated runtime caches and encrypted workspace. Bundled DOCX-to-PDF conversion, repair and removal passed. Qualify live custom inference after installation and upgrade on the clean image. Qualify larger Q8 contexts through owned profile, cache and memory checks and matched long-input workflows. Measure actual allocation under representative GPU headroom and retain the host RAM reserve.",
+      "next_action": "Repeat standard-user installation, repair, cross-version upgrade, interrupted recovery, uninstall and reinstall with the complete native bundle on a clean Windows image. The revised installer passed fictional long-path and previous-runtime rollback checks in Windows PowerShell and PowerShell 7. Qualify live custom inference after installation and upgrade on the clean image. Qualify larger Q8 contexts through owned profile, cache and memory checks and matched long-input workflows. Measure actual allocation under representative GPU headroom and retain the host RAM reserve.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {

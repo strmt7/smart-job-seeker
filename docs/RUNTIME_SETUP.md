@@ -128,13 +128,18 @@ bundled Python library. The installer moves recognized caches to a separate
 folder and prints its location. This keeps the previous program usable by its
 original recovery installer.
 
+When upgrading an earlier dual-runtime installation, supply its exact extracted
+package with `-UpgradeFrom`. The installer verifies and retains that previous
+program tree for recovery. The installed replacement contains llama.cpp. Use
+the original installer if you need to restore the retained program.
+
 The package builder and private repair read the pinned LibreOffice MSI as a
 database and extract its embedded cabinet into a private x64 distribution.
 They use the Windows data APIs without opening an installation session.
 Microsoft C++ DLLs are extracted from standard cabinets in the
 hash- and publisher-verified Microsoft redistributable, using Windows' cabinet
 utility and read-only MSI file tables. The redistributable installer is not run.
-Its DLLs sit beside Smart Jobseeker, LibreOffice and both model runtimes. The original
+Its DLLs sit beside Smart Jobseeker, LibreOffice and llama.cpp. The original
 Microsoft runtime license document is included. No system runtime is replaced.
 Redistribution remains subject to the included component licenses and Microsoft's
 [runtime terms](https://visualstudio.microsoft.com/license-terms/vs2026-ga-visualcpp-v14-redist-runtime/).

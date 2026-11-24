@@ -261,7 +261,7 @@ with tempfile.TemporaryDirectory(prefix='waypoint-vcrt-bundle-fixture-', dir=tar
     catalog['msvc'] = dict(catalog['msvc'], files=files)
     with patch.object(packager, 'RUNTIME_CATALOG', catalog):
         with zipfile.ZipFile(root / 'vcrt.zip', 'w') as archive:
-            inventory = packager.add_vcrt(archive, root, with_office=True, with_ollama=True)
+            inventory = packager.add_vcrt(archive, root, with_office=True, with_llama_cpp=True)
             assert len(inventory) == 36
         with zipfile.ZipFile(root / 'vcrt.zip') as archive:
             for name, digest in inventory.items():
@@ -270,195 +270,53 @@ with tempfile.TemporaryDirectory(prefix='waypoint-vcrt-bundle-fixture-', dir=tar
         (root / 'msvcp140.dll').write_bytes(b'damaged')
         try:
             with zipfile.ZipFile(root / 'damaged.zip', 'w') as archive:
-                packager.add_vcrt(archive, root, with_office=True, with_ollama=True)
+                packager.add_vcrt(archive, root, with_office=True, with_llama_cpp=True)
         except ValueError:
             pass
         else:
             raise AssertionError('Damaged Microsoft runtime accepted')
 print('App-local Microsoft runtime and original license checks passed.')
 
-# Exercise the pinned-runtime bundler using tiny fictional archives.
-with tempfile.TemporaryDirectory(prefix='waypoint-ollama-fixture-', dir=target) as temp:
+# Exercise the same archive admission the native installer and repair use.
+with tempfile.TemporaryDirectory(prefix='waypoint-llama-bundle-fixture-', dir=target) as temp:
     root = Path(temp)
-    license_file = root / 'LICENSE'
-    license_file.write_bytes(b'fictional license')
-    base = root / 'base.zip'
-    rocm = root / 'rocm.zip'
-    def make_archive(path, entries):
-        with zipfile.ZipFile(path, 'w') as source:
-            for name, data in entries:
-                source.writestr(name, data)
-    def archive_spec(path):
-        data = path.read_bytes()
-        return (path.name, 'unused', len(data), hashlib.sha256(data).hexdigest(), 1024 * 1024)
-    make_archive(base, [('ollama.exe', b'executable'), ('lib/ollama/LLAMA_CPP_LICENSE', b'license'), ('lib/ollama/vulkan/ggml-vulkan.dll', b'vulkan')])
-    make_archive(rocm, [('lib/ollama/rocm_v7_1/ggml-hip.dll', b'rocm')])
-    specs = (archive_spec(base), archive_spec(rocm))
+    filename = 'llama-server.exe'
+    content = b'fictional server'
+    upstream = root / 'source.zip'
     output = root / 'bundle.zip'
-    with zipfile.ZipFile(output, 'w') as archive:
-        hashes = packager.add_ollama_runtime(archive, root, specs=specs, license_path=license_file, license_hash=hashlib.sha256(b'fictional license').hexdigest())
-    with zipfile.ZipFile(output) as archive:
-        assert len(hashes) == 5
-        for name, digest in hashes.items():
-            assert hashlib.sha256(archive.read('app/' + name)).hexdigest() == digest
-    with zipfile.ZipFile(root / 'collision.zip', 'w') as archive:
-        archive.writestr('app/dependencies/ollama/OLLAMA.EXE', b'previously bundled')
-        try:
-            packager.add_ollama_runtime(archive, root, specs=specs, license_path=license_file, license_hash=hashlib.sha256(b'fictional license').hexdigest())
-        except ValueError as error:
-            assert 'overwrite' in str(error)
-        else:
-            raise AssertionError('A runtime overwrote an existing Windows-path alias')
-    with zipfile.ZipFile(root / 'collision.zip') as archive:
-        assert archive.namelist() == ['app/dependencies/ollama/OLLAMA.EXE']
-        assert archive.read(archive.namelist()[0]) == b'previously bundled'
-    make_archive(rocm, [('lib/ollama/rocm_v7_1/ggml-hip.dll', b'changed')])
-    try:
-        with zipfile.ZipFile(root / 'bad-hash.zip', 'w') as archive:
-            packager.add_ollama_runtime(archive, root, specs=specs, license_path=license_file, license_hash=hashlib.sha256(b'fictional license').hexdigest())
-    except ValueError as error:
-        assert 'pinned' in str(error)
-    else:
-        raise AssertionError('A changed runtime archive was accepted')
-    make_archive(rocm, [('../escape.dll', b'bad')])
-    try:
-        with zipfile.ZipFile(root / 'bad-path.zip', 'w') as archive:
-            packager.add_ollama_runtime(archive, root, specs=(archive_spec(base), archive_spec(rocm)), license_path=license_file, license_hash=hashlib.sha256(b'fictional license').hexdigest())
-    except ValueError as error:
-        assert 'path' in str(error)
-    else:
-        raise AssertionError('A traversal path was accepted')
-    make_archive(rocm, [('OLLAMA.EXE', b'duplicate')])
-    try:
-        with zipfile.ZipFile(root / 'duplicate.zip', 'w') as archive:
-            packager.add_ollama_runtime(archive, root, specs=(archive_spec(base), archive_spec(rocm)), license_path=license_file, license_hash=hashlib.sha256(b'fictional license').hexdigest())
-    except ValueError as error:
-        assert 'Duplicate' in str(error)
-    else:
-        raise AssertionError('A case-insensitive duplicate was accepted')
-    make_archive(rocm, [('NUL.txt', b'device')])
-    try:
-        with zipfile.ZipFile(root / 'reserved.zip', 'w') as archive:
-            packager.add_ollama_runtime(archive, root, specs=(archive_spec(base), archive_spec(rocm)), license_path=license_file, license_hash=hashlib.sha256(b'fictional license').hexdigest())
-    except ValueError as error:
-        assert 'path' in str(error)
-    else:
-        raise AssertionError('A Windows device path was accepted')
-    try:
-        with zipfile.ZipFile(root / 'bad-license.zip', 'w') as archive:
-            packager.add_ollama_runtime(archive, root, specs=specs, license_path=license_file, license_hash='0'*64)
-    except ValueError as error:
-        assert 'license' in str(error)
-    else:
-        raise AssertionError('An unreviewed runtime license was accepted')
-    make_archive(rocm, [('lib/ollama/rocm_v7_1/ggml-hip.dll', b'rocm')])
-    previous = root / 'previous.zip'
-    crt_member = 'dependencies/ollama/vcruntime140.dll'
-    crt_archive_member = 'app/' + crt_member
-    crt_old = b'fictional prior MSVC DLL'
-    crt_new = b'fictional newly provisioned MSVC DLL'
-    provisioned = {crt_member: hashlib.sha256(crt_new).hexdigest()}
-    with zipfile.ZipFile(previous, 'w') as archive:
-        inventory = packager.add_ollama_runtime(archive, root, specs=(archive_spec(base), archive_spec(rocm)))
-        archive.writestr(crt_archive_member, crt_old)
-        inventory[crt_member] = hashlib.sha256(crt_old).hexdigest()
-        archive.writestr('app/package-manifest.json', __import__('json').dumps({'ollama_files': inventory}))
-    previous_hash = hashlib.sha256(previous.read_bytes()).hexdigest()
-    with zipfile.ZipFile(root / 'reused.zip', 'w') as archive:
-        reused = packager.add_ollama_from_package(archive, previous, previous_hash)
-    assert reused == inventory
-    refreshed = root / 'reused-with-current-crt.zip'
-    with zipfile.ZipFile(refreshed, 'w') as archive:
-        archive.writestr(crt_archive_member, crt_new)
-        reused = packager.add_ollama_from_package(archive, previous, previous_hash, provisioned_vcrt=provisioned)
-    assert reused == {name: digest for name, digest in inventory.items() if name != crt_member}
-    with zipfile.ZipFile(refreshed) as archive:
-        assert archive.namelist().count(crt_archive_member) == 1 and archive.read(crt_archive_member) == crt_new
-    try:
-        with zipfile.ZipFile(root / 'unowned-crt.zip', 'w') as archive:
-            archive.writestr(crt_archive_member, crt_new)
-            packager.add_ollama_from_package(archive, previous, previous_hash)
-    except ValueError as error:
-        assert 'overwrite' in str(error)
-    else:
-        raise AssertionError('Reuse accepted a collision without a provisioned replacement')
-    try:
-        with zipfile.ZipFile(root / 'wrong-source.zip', 'w') as archive:
-            packager.add_ollama_from_package(archive, previous, '0' * 64)
-    except ValueError as error:
-        assert 'SHA-256' in str(error)
-    else:
-        raise AssertionError('A previous package with the wrong hash was accepted')
-    invalid_manifest = root / 'invalid-manifest.zip'
-    with zipfile.ZipFile(invalid_manifest, 'w') as archive:
-        archive.writestr('app/package-manifest.json', '[]')
-    try:
-        with zipfile.ZipFile(root / 'invalid-manifest-copy.zip', 'w') as archive:
-            packager.add_ollama_from_package(archive, invalid_manifest, hashlib.sha256(invalid_manifest.read_bytes()).hexdigest())
-    except ValueError as error:
-        assert 'manifest is invalid' in str(error)
-    else:
-        raise AssertionError('An invalid prior manifest was accepted')
-    changed_during_copy = root / 'changed-during-copy.zip'
-    changed_during_copy.write_bytes(previous.read_bytes())
-    class MutatingArchive:
-        def __init__(self, wrapped): self.wrapped, self.changed = wrapped, False
-        def namelist(self): return self.wrapped.namelist()
-        def open(self, *args, **kwargs):
-            inner = self.wrapped.open(*args, **kwargs)
-            outer = self
-            class FileContext:
-                def __enter__(self): return inner.__enter__()
-                def __exit__(self, *exc):
-                    result = inner.__exit__(*exc)
-                    if not outer.changed:
-                        with changed_during_copy.open('ab') as source: source.write(b'changed')
-                        outer.changed = True
-                    return result
-            return FileContext()
-    try:
-        with zipfile.ZipFile(root / 'changed-copy.zip', 'w') as archive:
-            packager.add_ollama_from_package(MutatingArchive(archive), changed_during_copy, hashlib.sha256(changed_during_copy.read_bytes()).hexdigest())
-    except ValueError as error:
-        assert 'changed while' in str(error)
-    else:
-        raise AssertionError('A package changed during copying was accepted')
-    unlisted = root / 'unlisted-previous.zip'
-    with zipfile.ZipFile(previous) as source, zipfile.ZipFile(unlisted, 'w') as dest:
-        for entry in source.infolist(): dest.writestr(entry.filename, source.read(entry))
-        dest.writestr('app/dependencies/ollama/unlisted.dll', b'extra')
-    try:
-        with zipfile.ZipFile(root / 'unlisted-copy.zip', 'w') as archive:
-            packager.add_ollama_from_package(archive, unlisted, hashlib.sha256(unlisted.read_bytes()).hexdigest())
-    except ValueError as error:
-        assert 'do not match its inventory' in str(error)
-    else:
-        raise AssertionError('An unlisted previous runtime file was accepted')
-    corrupted = root / 'corrupt-previous.zip'
-    with zipfile.ZipFile(previous) as source, zipfile.ZipFile(corrupted, 'w') as dest:
-        for entry in source.infolist():
-            value = source.read(entry)
-            if entry.filename == 'app/dependencies/ollama/ollama.exe': value = b'altered'
-            dest.writestr(entry.filename, value)
-    try:
-        with zipfile.ZipFile(root / 'corrupt-copy.zip', 'w') as archive:
-            packager.add_ollama_from_package(archive, corrupted, hashlib.sha256(corrupted.read_bytes()).hexdigest())
-    except ValueError as error:
-        assert 'does not match its inventory' in str(error)
-    else:
-        raise AssertionError('A damaged previous runtime was accepted')
-    corrupted_crt = root / 'corrupt-previous-crt.zip'
-    with zipfile.ZipFile(previous) as source, zipfile.ZipFile(corrupted_crt, 'w') as dest:
-        for entry in source.infolist():
-            content = b'altered' if entry.filename == crt_archive_member else source.read(entry)
-            dest.writestr(entry.filename, content)
-    try:
-        with zipfile.ZipFile(root / 'corrupt-crt-copy.zip', 'w') as archive:
-            archive.writestr(crt_archive_member, crt_new)
-            packager.add_ollama_from_package(archive, corrupted_crt, hashlib.sha256(corrupted_crt.read_bytes()).hexdigest(),
-                                            provisioned_vcrt=provisioned)
-    except ValueError as error:
-        assert 'does not match its inventory' in str(error)
-    else:
-        raise AssertionError('Reuse accepted damaged previous DLL bytes with a provisioned replacement')
-print('Fictional Ollama bundle integrity checks passed.')
+    spec = dict(packager.RUNTIME_CATALOG['llama_cpp'])
+
+    def create_runtime(entries, **overrides):
+        with zipfile.ZipFile(upstream, 'w') as archive:
+            for name, data in entries:
+                archive.writestr(name, data)
+        return dict(spec, bytes=upstream.stat().st_size,
+                    sha256=hashlib.sha256(upstream.read_bytes()).hexdigest(),
+                    max_unpacked_bytes=4096, **overrides)
+
+    expected_files = {filename: hashlib.sha256(content).hexdigest()}
+    accepted = create_runtime([(filename, content)], files=expected_files)
+    with patch.dict(packager.RUNTIME_CATALOG, llama_cpp=accepted):
+        with zipfile.ZipFile(output, 'w') as archive:
+            hashes = packager.add_llama_cpp(archive, root, upstream)
+        with zipfile.ZipFile(output) as archive:
+            assert set(archive.namelist()) == {'app/' + name for name in hashes}
+            for name, digest in hashes.items():
+                assert hashlib.sha256(archive.read('app/' + name)).hexdigest() == digest
+
+    for entries, error in [
+        ([('other.exe', content)], 'missing pinned'),
+        ([(filename, b'changed')], 'differs from its inventory'),
+        ([(filename, content), ('LLAMA-SERVER.EXE', content)], 'unsupported llama.cpp file path'),
+        ([(filename, content), ('../escape.dll', content)], 'flat layout'),
+        ([(filename, content), ('extra.dll', b'x' * 4096)], 'contents exceed'),
+    ]:
+        altered = create_runtime(entries, files=expected_files)
+        with patch.dict(packager.RUNTIME_CATALOG, llama_cpp=altered), zipfile.ZipFile(output, 'w') as archive:
+            try:
+                packager.add_llama_cpp(archive, root, upstream)
+            except ValueError as refusal:
+                assert error in str(refusal).lower(), refusal
+            else:
+                raise AssertionError(f'Invalid native runtime accepted: {error}')
+print('Fictional llama.cpp bundle integrity checks passed.')

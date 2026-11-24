@@ -103,17 +103,17 @@ production renderer. It did not exercise profile-save → HTTP draft-start → s
 draft → PDF export as a complete browser journey. No API response was used to
 claim that missing integration evidence.
 
-Reproduce the local-model check explicitly:
+Run the checked-history probe with the native runtime:
 
 ```powershell
-py -3.13 -X utf8 -B tools/qualify_history_drafts.py --model gemma4:12b-it-q4_K_M
+py -3.13 -X utf8 -B tools/qualify_history_drafts.py --native-appdata target/evaluation/appdata
 ```
 
-The command requires the selected model already installed locally and uses the
-existing model admission/residency guard. A model it newly loads is unloaded by
-the existing qualification ownership guard; another resident workload is not
-silently replaced. Source hashes, model calls, drafts and measurements remain
-under ignored `target/`, not in the repository.
+Select a private development profile with the pinned native runtime and GGUF
+pair available. The harness uses the app-owned runtime and records actual
+generation requests, model configuration, both drafts and host measurements
+under ignored `target/`. The observed draft results above belong to the
+historical model and source revision cited there.
 
 ## Remaining gates
 

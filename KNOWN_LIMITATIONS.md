@@ -452,7 +452,7 @@ These are distinct scopes, not universal model or resource guarantees.
      rather than implying protection it lacks.
    - The sealing FFI is the workspace's only `unsafe` code (one module in
      `waypoint_seal`, everything else denies unsafe); it has had one author.
-2. **Native local inference still needs broader qualification.** Qualification review, search planning, job-fit assessment, duplicate review, listing extraction and contact advice, application page assessment and link ranking, initial and post-navigation form mapping, targeted control review, choice advice, whole-form visual readback, saved-history field advice, saved-question, form-answer and email drafting, CV and cover-letter drafting, PDF transcription and visual review, template recommendations, and saved-form rehearsals use the owned llama.cpp runtime. The product needs paired workflow results before retiring Ollama.
+2. **Native local inference still needs broader qualification.** User-facing inference uses the owned llama.cpp runtime. Windows packaging, runtime repair and the primary saved-form qualification launcher use llama.cpp. The remounting employment holdout verified two of five required fields before its deadline. Checked-history draft and research decision probes now use the native runner and need scored live results. Remaining historical development probes have their own adapter until their useful coverage is transferred. [November 25 evidence](docs/g1/EMPLOYMENT_TABS_NATIVE_HOLDOUT_2026-11-25.md)
    Closed-dialog and separate-panel tab workflows reach final review in scripted
    replay. Complete 64K Qwen outcomes, the remounting tab holdout and broader
    paired comparisons still need qualification.

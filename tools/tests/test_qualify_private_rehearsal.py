@@ -9,7 +9,6 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
-from urllib.error import URLError
 
 with patch.object(sys, 'path', [str(Path(__file__).resolve().parents[1]), *sys.path]):
     import qualify_private_rehearsal as launcher
@@ -17,19 +16,6 @@ with patch.object(sys, 'path', [str(Path(__file__).resolve().parents[1]), *sys.p
 
 @unittest.skipUnless(os.name == 'nt', 'The private rehearsal launcher targets Windows')
 class PrivateRehearsalLaunchTest(unittest.TestCase):
-    def test_only_connection_refused_counts_as_no_shared_listener(self):
-        with patch.object(launcher, 'local', side_effect=URLError(ConnectionRefusedError())) as local:
-            self.assertEqual(launcher.idle_shared_runtime(), {'state': 'not_listening'})
-            local.assert_called_once_with('/api/ps')
-        with patch.object(launcher, 'local', side_effect=URLError(TimeoutError())):
-            with self.assertRaises(URLError):
-                launcher.idle_shared_runtime()
-        for inventory in ({}, {'models': [{'name': 'active'}]}):
-            with patch.object(launcher, 'local', return_value=inventory) as local:
-                with self.assertRaisesRegex(ValueError, 'active or unverified'):
-                    launcher.idle_shared_runtime()
-                local.assert_called_once_with('/api/ps')
-
     def test_source_snapshot_observes_new_changed_and_removed_build_inputs(self):
         target = launcher.REPO / 'target'
         target.mkdir(exist_ok=True)
@@ -57,15 +43,9 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
             })
 
     def test_full_journey_uses_admitted_memory_and_full_native_duration(self):
-        model = 'fictional:27b'
-        digest = 'b' * 64
         journey = {'sections': [[['Name', 'Avery']]], 'conditional_replans': 0,
                    'final_review': {'attachments': {}, 'untouched': ['Website']}}
         history = {'version': 1, 'employment': [], 'education': []}
-        responses = {
-            '/api/ps': {'models': []},
-            '/api/version': {'version': 'fixture'},
-        }
         target = launcher.REPO / 'target'
         target.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='private-rehearsal-test-', dir=target) as directory:
@@ -80,7 +60,7 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                 'manifest_sha256': launcher.digest(manifest), 'journey': journey,
                 'checked_history': history, 'include_fictional_contacts': True,
             }), encoding='utf-8')
-            choice = {'name': model, 'digest': digest, 'directory': str(root), 'size_bytes': 12 * launcher.GIB}
+            catalogue = json.loads((launcher.REPO / 'apps/web_app/native-model.json').read_bytes())
 
             def run(command, environment, log, seconds, **budget):
                 payload = Path(environment['WAYPOINT_AUTO_MODEL_FIXTURE'])
@@ -88,10 +68,9 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                 self.assertEqual(staged['journey'], journey)
                 self.assertEqual(staged['checked_history'], history)
                 self.assertIs(staged['include_fictional_contacts'], True)
-                self.assertEqual(staged['selection']['choice'], choice)
+                self.assertNotIn('selection', staged)
+                self.assertEqual(environment['APPDATA'], str(root))
                 self.assertEqual(environment['WAYPOINT_AUTO_MODEL_FIXTURE_SHA256'], launcher.digest(payload))
-                self.assertEqual(environment['WAYPOINT_OWNED_RUNTIME_TRACE'], '1')
-                self.assertEqual(budget['watched_logs'], (receipt / 'ollama-native.private.log',))
                 self.assertEqual(budget['memory_limit_bytes'], 14 * launcher.GIB)
                 self.assertEqual(budget['host_reserve_bytes'], 6 * launcher.GIB)
                 self.assertEqual(seconds, 3900)
@@ -116,14 +95,19 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                 if mutation == 'fixture':
                     payload.write_bytes(payload.read_bytes() + b'\n')
                 (receipt / 'automatic-rehearsal.private.json').write_text(json.dumps({
-                    'model_admission': {'mode': 'private', 'session_closed': True, 'model': model,
-                                        'digest': 'e' * 64 if mutation == 'model' else digest},
+                    'model_admission': {
+                        'engine': 'llama.cpp', 'mode': 'private', 'session_closed': True,
+                        'stopped': True, 'model': catalogue['weights']['name'],
+                        'weights_sha256': 'e' * 64 if mutation == 'model' else catalogue['weights']['sha256'],
+                        'projector_sha256': 'f' * 64 if mutation == 'projector' else catalogue['projector']['sha256'],
+                        'profile_sha256': 'a' * 64, 'context_tokens': 65_536,
+                        'reasoning_effort': 'xhigh', 'verified_completions': 3,
+                    },
                     'manifest_sha256': launcher.digest(manifest),
                 }), encoding='utf-8')
                 return {'exit_code': 0}
 
-            argv = ['qualify_private_rehearsal', '--fixture', str(fixture), '--model', model,
-                    '--digest', digest, '--model-store', str(root), '--trace-native']
+            argv = ['qualify_private_rehearsal', '--fixture', str(fixture), '--native-appdata', str(root)]
             for mutation, message in (
                 ('unchanged', None),
                 ('ram-stop', 'Fixture crossed the host RAM reserve'),
@@ -131,13 +115,12 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                 ('runner', 'Missing or ambiguous Rust test denominator'),
                 ('fixture', 'Qualification fixture or archive changed'),
                 ('model', 'Private model or archive observation differs'),
+                ('projector', 'Private model or archive observation differs'),
             ):
                 with self.subTest(mutation=mutation):
                     receipt = root / ('receipt-' + mutation)
                     receipt.mkdir()
                     with (patch.object(sys, 'argv', argv),
-                          patch.object(launcher, 'local', side_effect=responses.__getitem__),
-                          patch.object(launcher, 'resolve_model', return_value=choice) as resolve,
                           patch.object(launcher, 'available_physical_bytes', return_value=20 * launcher.GIB),
                           patch.object(launcher, 'RamSamples') as sampler,
                           patch.object(launcher.tempfile, 'mkdtemp', return_value=str(receipt)),
@@ -149,14 +132,10 @@ class PrivateRehearsalLaunchTest(unittest.TestCase):
                                 launcher.main()
                         else:
                             launcher.main()
-                        resolve.assert_called_once_with(root.resolve(strict=True), model)
                     report = json.loads((receipt / 'result.private.json').read_bytes())
                     self.assertEqual(report['complete'], message is None)
-                    self.assertEqual(report['shared_before'], {
-                        'state': 'observed_empty', 'version': responses['/api/version'],
-                    })
-                    if message is None:
-                        self.assertEqual(report['shared_after'], report['shared_before'])
+                    self.assertNotIn('shared_before', report)
+                    self.assertNotIn('shared_after', report)
                     if mutation in ('ram-stop', 'unverified-stop'):
                         self.assertIs(report['complete'], False)
                         self.assertEqual(report['run']['interruption']['reason'], 'host_ram_reserve')

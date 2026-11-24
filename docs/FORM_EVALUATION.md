@@ -165,22 +165,27 @@ the observed report even when the expected outcome fails. The report's
 with no entries can pass independently of the field acceptance gate.
 Verification ends in isolated rehearsal and records no delivery.
 
-Inventory new families and assign their partition before tuning. The production
+Inventory new families and assign their partition before tuning. The default
 llama.cpp lane uses one private `APPDATA` directory under `target` with the
 verified managed runtime and pinned GGUF and projector already installed.
 Pass the normal isolated-browser fixture and bind the independent truth in the
-parent. The fixture leaves legacy journey expectations out.
+parent. The fixture leaves legacy journey expectations out. Freeze the bytes
+from native candidate staging. A different JSON encoding can have identical
+checked facts and a different digest. For an encoding-only correction,
+preserve the first binding and compare the decoded staged input, unchanged
+archive and independent answer key before running inference.
 
 ```powershell
 py -3.13 -B tools/qualify_private_rehearsal.py `
-  --engine llama.cpp --native-appdata target/evaluation/appdata `
+  --native-appdata target/evaluation/appdata `
   --fixture target/evaluation/form.private.json `
   --corpus target/evaluation/corpus.private.json --case-id <id>
 ```
 
-Use `--engine ollama` with `--model`, `--digest` and `--model-store` for a
-retained baseline. Both engines follow the same saved-form grading rules.
-The launcher keeps the raw result when an assertion or outcome fails. If a
+The retained comparison results use the same saved-form grading rules. The
+[original paired run](g1/LLAMA_CPP_SAVED_REHEARSAL_2026-11-22.md) records its
+source and model inputs. The current launcher runs the owned native adapter
+and keeps the raw result when an assertion or outcome fails. If a
 fixture's browser bundle has moved, pass `--browser-bundle` with its current
 directory. The isolated worker still verifies the fixture's original inventory.
 

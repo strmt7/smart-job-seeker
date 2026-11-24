@@ -18,8 +18,6 @@ mod qualification;
 pub(crate) enum Tool {
     Browser,
     Office,
-    #[cfg(all(test, windows))]
-    Ollama,
     LlamaCpp,
 }
 impl Tool {
@@ -27,8 +25,6 @@ impl Tool {
         match self {
             Self::Browser => "browser",
             Self::Office => "office",
-            #[cfg(all(test, windows))]
-            Self::Ollama => "ollama",
             Self::LlamaCpp => "llama-cpp",
         }
     }
@@ -36,8 +32,6 @@ impl Tool {
         match self {
             Self::Browser => "app/dependencies/chromium/chrome-headless-shell.exe",
             Self::Office => "app/program/soffice.com",
-            #[cfg(all(test, windows))]
-            Self::Ollama => "app/dependencies/ollama/ollama.exe",
             Self::LlamaCpp => "app/dependencies/llama-cpp/llama-server.exe",
         }
     }
@@ -264,13 +258,6 @@ fn install(control: &Path, tool: Tool, python: &Path) -> Result<Value, String> {
                 include_bytes!("../../../docs/LLAMA_CPP_LICENSE.txt").as_slice(),
             ),
         ];
-        #[cfg(test)]
-        let sources = sources.into_iter().chain((tool == Tool::Ollama).then(|| {
-            (
-                "docs/OLLAMA_LICENSE.txt",
-                include_bytes!("../../../docs/OLLAMA_LICENSE.txt").as_slice(),
-            )
-        }));
         for (relative, data) in sources {
             let dest = stage.join(relative);
             std::fs::create_dir_all(dest.parent().ok_or("Invalid private tool path")?)
@@ -383,8 +370,6 @@ fn available(tool: Tool) -> bool {
                 || !waypoint_browser::cdp::BrowserProcess::discover_binaries().is_empty()
         }
         Tool::Office => managed(tool).is_some() || crate::document_convert::office_path().is_some(),
-        #[cfg(test)]
-        Tool::Ollama => managed(tool).is_some(),
         Tool::LlamaCpp => crate::llama_cpp_runtime::verified_runtime().is_ok(),
     }
 }

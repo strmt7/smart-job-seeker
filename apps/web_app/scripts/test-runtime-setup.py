@@ -22,42 +22,47 @@ package = load('runtime_package', 'package-windows.py')
 
 
 class RepairTests(unittest.TestCase):
-    def test_version_probe_uses_private_profiles_and_never_the_user_service(self):
+    def test_version_probe_uses_private_profiles_and_filters_runtime_overrides(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             with patch.object(worker.subprocess,'run',return_value=types.SimpleNamespace(returncode=0,stdout=b'client 1.2.3')) as invoke:
-                self.assertEqual(worker.probe(root/'fictional.exe','ollama',root),'client 1.2.3')
+                self.assertEqual(worker.probe(root/'fictional.exe','llama-cpp',root),'client 1.2.3')
             environment=invoke.call_args.kwargs['env']
-            self.assertEqual(environment['OLLAMA_HOST'],'127.0.0.1:0')
+            self.assertEqual(invoke.call_args.args, ([str(root/'fictional.exe'), '--version'],))
+            self.assertLessEqual({key.upper() for key in environment},
+                                 {'SYSTEMROOT','WINDIR','USERPROFILE','APPDATA','LOCALAPPDATA','TEMP','TMP'})
             for name in ['USERPROFILE','APPDATA','LOCALAPPDATA','TEMP','TMP']:
                 self.assertTrue(Path(environment[name]).is_relative_to(root))
-    def test_real_ollama_archive_checks_and_vcrt_inventory_share_sink(self):
+    def test_native_archive_and_vcrt_use_the_same_verified_sink(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            entries = [('base.zip', ['ollama.exe', 'lib/ollama/llama_cpp_license', 'lib/ollama/vulkan/ggml-vulkan.dll']),
-                       ('gpu.zip', ['lib/ollama/rocm_v7_1/ggml-hip.dll'])]
-            specs = []
-            for name, files in entries:
-                archive = root / name
-                with zipfile.ZipFile(archive, 'w') as output:
-                    for file in files:
-                        output.writestr(file, b'fictional bytes')
-                specs.append((name, 'https://example.invalid/'+name, archive.stat().st_size, worker.digest(archive), 4096))
+            archive = root / 'server.zip'
+            server = 'llama-server.exe'
+            content = b'fictional native server'
+            with zipfile.ZipFile(archive, 'w') as output:
+                output.writestr(server, content)
+            native = dict(package.RUNTIME_CATALOG['llama_cpp'], bytes=archive.stat().st_size,
+                          sha256=worker.digest(archive),
+                          files={server: hashlib.sha256(content).hexdigest()})
+            version = f"(build {native['version'][1:]}, commit {native['commit'][:9]})"
             vcrt = root / 'vcrt'
             vcrt.mkdir()
             (vcrt / 'vcruntime140.dll').write_bytes(b'fictional dll')
-            spec = dict(package.RUNTIME_CATALOG['msvc'])
-            spec['files'] = {'vcruntime140.dll': worker.digest(vcrt / 'vcruntime140.dll')}
-            original = package.add_ollama_runtime
-            with patch.dict(package.RUNTIME_CATALOG, msvc=spec), \
-                 patch.object(package, 'add_ollama_runtime', side_effect=lambda sink: original(sink, local_archives=root, specs=specs)), \
+            msvc = dict(package.RUNTIME_CATALOG['msvc'],
+                        files={'vcruntime140.dll': worker.digest(vcrt / 'vcruntime140.dll')})
+            add_native = package.add_llama_cpp
+            with patch.dict(package.RUNTIME_CATALOG, msvc=msvc, llama_cpp=native), \
+                 patch.object(package, 'add_llama_cpp', side_effect=lambda sink, stage: add_native(sink, stage, archive)), \
                  patch.object(package, 'provision_vcrt', return_value=vcrt), \
-                 patch.object(worker, 'probe', return_value='Fictional Ollama 1'):
-                result = worker.install(package, 'ollama', root)
-            self.assertEqual(result['tool'], 'ollama')
-            manifest = json.loads((root / 'output/inventory.json').read_text())
-            worker.verify_inventory(root / 'output', manifest['files'])
-            self.assertTrue((root / 'output/app/dependencies/ollama/LICENSE').is_file())
+                 patch.object(worker, 'probe', return_value=version):
+                result = worker.install(package, 'llama-cpp', root)
+            self.assertEqual(result['tool'], 'llama-cpp')
+            inventory = json.loads((root / 'output/inventory.json').read_text())
+            worker.verify_inventory(root / 'output', inventory['files'])
+            native_root = root / 'output/app/dependencies/llama-cpp'
+            self.assertTrue((native_root / 'LICENSE').is_file())
+            self.assertEqual((native_root / server).read_bytes(), content)
+            self.assertEqual((native_root / 'vcruntime140.dll').read_bytes(), b'fictional dll')
 
     def test_output_sink_rejects_escape_windows_aliases_and_case_duplicates(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -174,9 +174,6 @@ fn wait_for_runtime(
 
 #[cfg(all(test, windows))]
 pub(crate) fn installed_binary() -> Option<std::path::PathBuf> {
-    if let Some(path) = crate::runtime_setup::managed(crate::runtime_setup::Tool::Ollama) {
-        return Some(path);
-    }
     let executable = std::env::current_exe().ok();
     let local = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from);
     let program = std::env::var_os("ProgramFiles").map(std::path::PathBuf::from);

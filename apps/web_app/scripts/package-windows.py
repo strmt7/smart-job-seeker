@@ -26,12 +26,6 @@ PDF_WHEELS = tuple((item['filename'], item['url'], item['sha256']) for item in R
 OFFICE_MSI_URL = 'https://download.documentfoundation.org/libreoffice/stable/26.8.2/win/x86_64/LibreOffice_26.8.2_Win_x86-64.msi'
 OFFICE_MSI_SHA256 = 'ff4b911403b67ee9e6249f820f9782c44bb32c94fdaa45b0da53a8e419e5307a'
 OFFICE_MSI_MAX_BYTES = 512 * 1024 * 1024
-OLLAMA_ARCHIVES = (
-    ('ollama-windows-amd64.zip', 'https://github.com/ollama/ollama/releases/download/v0.40.16/ollama-windows-amd64.zip', 1618244995, '50fcf5ad54277f2fa5d173ebfc93bcb017adbc0c9ef2314daabc96ca9e6aa64e', 4 * 1024**3),
-    ('ollama-windows-amd64-rocm.zip', 'https://github.com/ollama/ollama/releases/download/v0.40.16/ollama-windows-amd64-rocm.zip', 258665009, '0daf19f77f678a02264b5fa398d6988dece19832ca1682f1f7b8f81450d1f574', 2 * 1024**3),
-)
-OLLAMA_LICENSE_SHA256 = '5934ed2ce0d15154bcdb9c85203210abac0da4314af34081e36df4599f90b226'
-
 def discover_libreoffice(environment):
     """Find a local candidate; bundling still validates and inventories it."""
     candidates = []
@@ -178,7 +172,7 @@ def provision_vcrt(stage, local_installer=None):
     return content
 
 
-def add_vcrt(archive, root, *, with_office, with_ollama, with_llama_cpp=False):
+def add_vcrt(archive, root, *, with_office, with_llama_cpp=False):
     """Place DLLs next to their consumers; never modify global DLL search paths."""
     spec = RUNTIME_CATALOG['msvc']
     license_path = REPO / 'docs/MSVC_RUNTIME_LICENSE.docx'
@@ -187,8 +181,6 @@ def add_vcrt(archive, root, *, with_office, with_ollama, with_llama_cpp=False):
     prefixes = ['']
     if with_office:
         prefixes.append('dependencies/libreoffice/program/')
-    if with_ollama:
-        prefixes.append('dependencies/ollama/')
     if with_llama_cpp:
         prefixes.append('dependencies/llama-cpp/')
     hashes = {}
@@ -389,145 +381,6 @@ def add_python_runtime(archive, package_path=None):
                 with source_zip.open(entry) as src, archive.open('app/dependencies/python/' + relative, 'w') as dest:
                     shutil.copyfileobj(src, dest, length=1024 * 1024)
 
-def add_ollama_runtime(archive, local_archives=None, *, specs=OLLAMA_ARCHIVES, license_path=None, license_hash=OLLAMA_LICENSE_SHA256):
-    """Stream pinned official archives into an app-local runtime inventory."""
-    license_path = Path(license_path) if license_path else REPO / 'docs/OLLAMA_LICENSE.txt'
-    license_bytes = license_path.read_bytes().replace(b'\r\n', b'\n')
-    if hashlib.sha256(license_bytes).hexdigest() != license_hash:
-        raise ValueError('Ollama license does not match the reviewed version')
-    hashes = {}
-    seen = set()
-    existing = {name.casefold() for name in archive.namelist()}
-    for name, url, expected_size, expected_hash, max_unpacked in specs:
-        with tempfile.TemporaryFile(dir=REPO / 'target') as temporary:
-            source = open(Path(local_archives) / name, 'rb') if local_archives else urllib.request.urlopen(url, timeout=60)
-            sha = hashlib.sha256()
-            size = 0
-            with source:
-                while chunk := source.read(1024 * 1024):
-                    size += len(chunk)
-                    if size > expected_size:
-                        raise ValueError(f'{name} exceeds its pinned size')
-                    sha.update(chunk)
-                    temporary.write(chunk)
-            if size != expected_size or sha.hexdigest() != expected_hash:
-                raise ValueError(f'{name} does not match its pinned size and SHA-256')
-            temporary.seek(0)
-            with zipfile.ZipFile(temporary) as source_zip:
-                entries = source_zip.infolist()
-                if len(entries) > 50000 or sum(entry.file_size for entry in entries) > max_unpacked:
-                    raise ValueError(f'{name} contents exceed runtime limits')
-                for entry in entries:
-                    if entry.is_dir():
-                        continue
-                    relative = entry.filename
-                    parts = relative.split('/')
-                    if (not relative or '\\' in relative or any(part in ('', '.', '..') or part.endswith(('.', ' ')) for part in parts)
-                        or any(re.fullmatch(r'(?i)(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?', part) for part in parts)
-                        or re.search(r'[\x00-\x1f:*?"<>|]', relative)
-                        or entry.flag_bits & 1 or ((entry.external_attr >> 16) & 0o170000) == 0o120000):
-                        raise ValueError(f'Unexpected Ollama archive path in {name}')
-                    key = relative.casefold()
-                    if key in seen or key == 'license':
-                        raise ValueError(f'Duplicate Ollama runtime path in {name}')
-                    seen.add(key)
-                    destination = 'app/dependencies/ollama/' + relative
-                    if destination.casefold() in existing:
-                        raise ValueError('Ollama runtime would overwrite a bundled file')
-                    existing.add(destination.casefold())
-                    digest = hashlib.sha256()
-                    with source_zip.open(entry) as src, archive.open(destination, 'w', force_zip64=True) as dest:
-                        while chunk := src.read(1024 * 1024):
-                            digest.update(chunk)
-                            dest.write(chunk)
-                    hashes['dependencies/ollama/' + relative] = digest.hexdigest()
-    required = {'ollama.exe', 'lib/ollama/llama_cpp_license', 'lib/ollama/vulkan/ggml-vulkan.dll', 'lib/ollama/rocm_v7_1/ggml-hip.dll'}
-    if not required.issubset(seen):
-        raise ValueError('Ollama runtime archives are incomplete')
-    archive.writestr('app/dependencies/ollama/LICENSE', license_bytes)
-    hashes['dependencies/ollama/LICENSE'] = hashlib.sha256(license_bytes).hexdigest()
-    return hashes
-
-
-def add_ollama_from_package(archive, package_path, expected_hash, *, provisioned_vcrt=()):
-    """Reuse a caller-pinned runtime and keep the newly provisioned MSVC DLLs."""
-    if not re.fullmatch(r'[a-fA-F0-9]{64}', expected_hash or ''):
-        raise ValueError('A SHA-256 is required to reuse an Ollama package')
-    package_path = Path(package_path)
-    existing = {name.casefold() for name in archive.namelist()}
-    retained = {}
-    with package_path.open('rb') as source:
-        digest = hashlib.sha256()
-        while chunk := source.read(1024 * 1024):
-            digest.update(chunk)
-        if digest.hexdigest() != expected_hash.lower():
-            raise ValueError('The previous package does not match the specified SHA-256')
-        source.seek(0)
-        with zipfile.ZipFile(source) as previous:
-            try:
-                manifest_info = previous.getinfo('app/package-manifest.json')
-            except KeyError as error:
-                raise ValueError('The previous package manifest is missing') from error
-            if manifest_info.file_size > 8 * 1024 * 1024:
-                raise ValueError('The previous package manifest exceeds the size limit')
-            manifest = json.loads(previous.read(manifest_info))
-            if not isinstance(manifest, dict):
-                raise ValueError('The previous package manifest is invalid')
-            files = manifest.get('ollama_files')
-            if not isinstance(files, dict) or not 1 <= len(files) <= 50000:
-                raise ValueError('The previous package lacks a bounded Ollama inventory')
-            seen = set()
-            for name, value in files.items():
-                if not isinstance(name, str) or not name.startswith('dependencies/ollama/') or not isinstance(value, str) or not re.fullmatch(r'[a-fA-F0-9]{64}', value):
-                    raise ValueError('The previous Ollama inventory is invalid')
-                relative = name.removeprefix('dependencies/ollama/')
-                parts = relative.split('/')
-                if (not relative or '\\' in relative or any(part in ('', '.', '..') or part.endswith(('.', ' ')) for part in parts)
-                    or any(re.fullmatch(r'(?i)(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?', part) for part in parts)
-                    or re.search(r'[\x00-\x1f:*?"<>|]', relative) or relative.casefold() in seen):
-                    raise ValueError('The previous Ollama inventory contains an invalid path')
-                seen.add(relative.casefold())
-            required = {'ollama.exe', 'license', 'lib/ollama/llama_cpp_license', 'lib/ollama/vulkan/ggml-vulkan.dll', 'lib/ollama/rocm_v7_1/ggml-hip.dll'}
-            if not required.issubset(seen):
-                raise ValueError('The previous Ollama inventory is incomplete')
-            if files.get('dependencies/ollama/LICENSE', '').lower() != OLLAMA_LICENSE_SHA256:
-                raise ValueError('The previous package has an unexpected Ollama license')
-            prefix = 'app/dependencies/ollama/'
-            entries = [item for item in previous.infolist() if item.filename.startswith(prefix) and not item.is_dir()]
-            names = [item.filename.removeprefix('app/') for item in entries]
-            if len(entries) != len(files) or len(set(name.casefold() for name in names)) != len(entries) or set(names) != set(files):
-                raise ValueError('The previous Ollama files do not match its inventory')
-            if sum(item.file_size for item in entries) > 6 * 1024**3:
-                raise ValueError('The previous Ollama runtime exceeds the size limit')
-            for item, name in zip(entries, names):
-                destination = 'app/' + name
-                already_provisioned = destination.casefold() in existing
-                if already_provisioned and name not in provisioned_vcrt:
-                    raise ValueError('Previous Ollama runtime would overwrite a bundled file')
-                if item.flag_bits & 1 or ((item.external_attr >> 16) & 0o170000) == 0o120000:
-                    raise ValueError('The previous Ollama runtime contains an unsupported entry')
-                with previous.open(item) as src:
-                    if already_provisioned:
-                        sha = hashlib.file_digest(src, 'sha256')
-                    else:
-                        sha = hashlib.sha256()
-                        with archive.open(destination, 'w', force_zip64=True) as dest:
-                            while chunk := src.read(1024 * 1024):
-                                sha.update(chunk)
-                                dest.write(chunk)
-                if sha.hexdigest() != files[name].lower():
-                    raise ValueError('A previous Ollama runtime file does not match its inventory')
-                if not already_provisioned:
-                    retained[name] = files[name]
-        source.seek(0)
-        final_digest = hashlib.sha256()
-        while chunk := source.read(1024 * 1024):
-            final_digest.update(chunk)
-        if final_digest.hexdigest() != expected_hash.lower():
-            raise ValueError('The previous package changed while it was being copied')
-        return retained
-
-
 def dependency_license_files(root, package):
     """Include nested native-component notices, refusing paths outside a package."""
     root = Path(root).resolve(strict=True)
@@ -676,7 +529,7 @@ def main():
             with tempfile.TemporaryDirectory(prefix='waypoint-vcrt-', dir=REPO / 'target') as vcrt_stage:
                 vcrt_root = provision_vcrt(Path(vcrt_stage), args.vcrt_installer)
                 vcrt_hashes = add_vcrt(archive, vcrt_root, with_office=office_root is not None,
-                                       with_ollama=False, with_llama_cpp=not args.no_llama_cpp)
+                                       with_llama_cpp=not args.no_llama_cpp)
             add_python_runtime(archive, args.python_package)
             add_pdf_wheels(archive, args.wheel_dir)
             llama_hashes = {}
@@ -718,7 +571,7 @@ def main():
                     entry['source_revision'] = 'https://github.com/servo/stylo/tree/34d25f741765a0bdb894f8271852e633299352d8/selectors'
                 inventory.append(entry)
             archive.writestr('app/licenses/dependencies.json',json.dumps(inventory,indent=2))
-            archive.writestr('app/package-manifest.json',json.dumps({'profile':profile,'executable_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'openssl_dll':dlls[0].name,'openssl_sha256':hashlib.sha256(dlls[0].read_bytes()).hexdigest(),'static_crt_requested':receipt.get('static_crt_requested') is True,'python_files':runtime_hashes,'libreoffice_files':office_hashes,'ollama_files':{},'llama_cpp_files':llama_hashes,'chromium_files':chromium_hashes,'vcrt_files':vcrt_hashes,'note':'Prototype bundle. Website interactions can transmit or submit data; do not interact with real forms when an application must not be sent.'},indent=2))
+            archive.writestr('app/package-manifest.json',json.dumps({'profile':profile,'executable_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'openssl_dll':dlls[0].name,'openssl_sha256':hashlib.sha256(dlls[0].read_bytes()).hexdigest(),'static_crt_requested':receipt.get('static_crt_requested') is True,'python_files':runtime_hashes,'libreoffice_files':office_hashes,'llama_cpp_files':llama_hashes,'chromium_files':chromium_hashes,'vcrt_files':vcrt_hashes,'note':'Prototype bundle. Website interactions can transmit or submit data; do not interact with real forms when an application must not be sent.'},indent=2))
             office_note = 'LibreOffice is bundled.' if office_hashes else 'LibreOffice is not bundled and needs separate setup for document conversion.'
             llama_note = 'The private llama.cpp server is bundled.' if llama_hashes else 'The private llama.cpp server is available from Settings.'
             browser_note = 'The application browser is bundled.' if chromium_hashes else 'Browser bundling was explicitly disabled; browser features need a compatible browser.'

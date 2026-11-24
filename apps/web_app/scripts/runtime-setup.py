@@ -78,9 +78,6 @@ def probe(binary, tool, stage):
         directory = profile / relative
         directory.mkdir(parents=True, exist_ok=True)
         environment[name] = str(directory)
-    if tool == 'ollama':
-        # A version check must not contact the user's running Ollama service.
-        environment['OLLAMA_HOST'] = '127.0.0.1:0'
     if tool == 'llama-cpp':
         environment = {key: value for key, value in environment.items()
                        if key.upper() in {'SYSTEMROOT', 'WINDIR', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP'}}
@@ -100,7 +97,7 @@ def probe(binary, tool, stage):
 
 
 def install(package, tool, stage):
-    required_sizes = {'browser': 2, 'office': 4, 'ollama': 12, 'llama-cpp': 1}
+    required_sizes = {'browser': 2, 'office': 4, 'llama-cpp': 1}
     if tool not in required_sizes:
         raise ValueError('Unknown runtime component')
     required = required_sizes[tool] * 1024**3
@@ -123,15 +120,12 @@ def install(package, tool, stage):
             office = package.provision_libreoffice(work)
             hashes = package.add_libreoffice(sink, office, replace_vcrt=True)
             relative = 'program/soffice.com'
-        elif tool == 'ollama':
-            hashes = package.add_ollama_runtime(sink)
-            relative = 'dependencies/ollama/ollama.exe'
         else:
             hashes = package.add_llama_cpp(sink, work)
             relative = 'dependencies/llama-cpp/llama-server.exe'
         runtime = package.provision_vcrt(work)
         hashes.update(package.add_vcrt(sink, runtime, with_office=tool == 'office',
-                                      with_ollama=tool == 'ollama', with_llama_cpp=tool == 'llama-cpp'))
+                                      with_llama_cpp=tool == 'llama-cpp'))
         hashes['licenses/MSVC_RUNTIME_LICENSE.docx'] = package.RUNTIME_CATALOG['msvc']['license']['sha256']
     if relative_prefix:
         hashes = {name.removeprefix(relative_prefix): digest for name, digest in hashes.items()}
@@ -148,7 +142,7 @@ def install(package, tool, stage):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('tool', choices=['browser', 'office', 'ollama', 'llama-cpp'])
+    parser.add_argument('tool', choices=['browser', 'office', 'llama-cpp'])
     args = parser.parse_args()
     stage = Path(__file__).resolve().parents[3]
     report = stage / 'result.json'

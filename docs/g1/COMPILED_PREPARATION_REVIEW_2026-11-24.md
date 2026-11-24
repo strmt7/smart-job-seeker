@@ -32,6 +32,24 @@ fixture completed one eligible journey. Keep the setup stop in the record
 separately from the form outcome. Broader holdout coverage and interruption
 with native work in flight remain independent checks.
 
+## Time by recorded checkpoint
+
+The same run's Windows process-creation timestamp, digest-checked screenshot
+files and terminal receipt give the following elapsed intervals.
+
+| From | To | Seconds |
+| --- | --- | ---: |
+| Native model process creation | Initial contact view saved | 26.48 |
+| Initial contact view saved | Attachments view saved | 326.53 |
+| Attachments view saved | Final review view saved | 590.13 |
+| Final review view saved | Native shutdown receipt | 49.99 |
+| Native shutdown receipt | Completed API response saved by the controller | 1.33 |
+
+The in-process field readbacks ran for 50.045 seconds on email and 46.266
+seconds on the résumé. The 590.13-second interval includes attachment
+planning, entry, readback and navigation, so it is the first interval to
+instrument by model operation. These measurements describe one run.
+
 | Private artifact | SHA-256 |
 | --- | --- |
 | Qualification and independent grade | `cae7189f11447a906e9f2e309d04bc9579f479c754461267c4a6eba3e308b54f` |

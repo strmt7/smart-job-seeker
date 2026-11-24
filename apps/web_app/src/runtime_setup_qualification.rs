@@ -40,19 +40,6 @@ fn qualify(tool: Tool) {
                 value["pdf_sha256"] = json!(waypoint_domain::sha256_hex(&pdf));
                 value
             }
-            Tool::Ollama => {
-                let version = include_str!("../scripts/package-windows.py")
-                    .split("/ollama/releases/download/v")
-                    .nth(1)
-                    .and_then(|s| s.split('/').next())
-                    .ok_or("Pinned Ollama version unavailable")?;
-                python(
-                    &interpreter,
-                    &control,
-                    "ollama",
-                    &[binary.to_str().ok_or("Non-Unicode runtime path")?, version],
-                )?
-            }
             Tool::Browser => return Err("Use the existing browser qualification".into()),
             Tool::LlamaCpp => installed["details"].clone(),
         };
@@ -70,11 +57,6 @@ fn qualify(tool: Tool) {
 #[ignore = "pinned LibreOffice/PDF runtime downloads and fictional DOCX/PDF conversion"]
 fn private_office_repair_downloads_activates_and_converts_docx() {
     qualify(Tool::Office);
-}
-#[test]
-#[ignore = "pinned Ollama/PDF runtime downloads and a private model-free local server"]
-fn private_ollama_repair_downloads_activates_and_serves_without_models() {
-    qualify(Tool::Ollama);
 }
 #[test]
 #[ignore = "downloads the pinned Windows llama.cpp runtime and runs its headless version check"]

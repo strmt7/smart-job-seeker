@@ -588,10 +588,7 @@ mod windows {
                 system.total_memory(),
             )?;
             let binary = crate::runtime_start::installed_binary()
-                .map(Ok)
-                .unwrap_or_else(|| {
-                    crate::runtime_setup::ensure(crate::runtime_setup::Tool::Ollama)
-                })?;
+                .ok_or("The historical comparison requires an existing local runtime")?;
             let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
                 .map_err(|_| "Cannot reserve a private model port")?;
             self.addr = listener
