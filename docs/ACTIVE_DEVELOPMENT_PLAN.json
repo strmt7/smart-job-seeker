@@ -169,15 +169,17 @@
         "docs/g1/WINDOWS_PYTHON_INSTALL_TREE_2026-11-24.md",
         "docs/g1/WINDOWS_FULL_BUNDLE_LIFECYCLE_2026-11-24.md",
         "docs/g1/NATIVE_RUNTIME_CHECKPOINT_2026-11-24.md",
+        "docs/g1/NATIVE_SETTINGS_CUTOVER_2026-11-24.md",
         "docs/g1/SOURCE_RUN_STATUS_RECOVERY_2026-11-24.md",
         "docs/g1/REHEARSAL_PDF_REVIEW_BINDINGS_2026-11-24.md",
         "docs/g1/SELECTED_JOB_PREPARATION_2026-11-24.md",
+        "docs/g1/ACTIVE_PREPARATION_STOP_2026-11-24.md",
         "docs/g1/EMBEDDED_REHEARSAL_RESOURCE_STOP_2026-11-24.md",
         "docs/g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md",
         "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md",
         "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md"
       ],
-      "next_action": "Qualify recovery and Stop during an active preparation from the compiled UI. Use the selected-job entry to prepare the saved page and checked PDFs and verify the same input bindings after reopening the run. Advance candidate isolation on a complete unseen archived journey. Keep runtime migration on a separate track.",
+      "next_action": "Extend the verified selected-job preparation through a complete unseen archived journey with candidate isolation, native visual readback and the same saved-page and PDF bindings after restart. Qualify abrupt exit during a model-driven run and reconcile only verified owned records.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -196,7 +198,7 @@
         "2026-11-13: native cleanup errors preserve the already-recorded owner failure, retaining failure outcome/eight-second deadline. One earlier expanded run left Close unconfirmed; cause remains open. Later isolated repeat, final15-case matrix and4-context radio each close their browsers; scoped audit0matches. Not proof of sustained leak freedom or a fix for the earlier failure.",
         "2026-11-14: profile correction cancels the source-bound offline rehearsal while its owned model runtime is live; native model exit and pending=false are observed. This is not mid-native-call interruption-latency, idle-expiry or sustained-memory qualification."
       ],
-      "open_checkpoint": "A populated encrypted workspace sustained 10 mixed request waves during an owned 65,536-token llama.cpp rehearsal. Stop, forced exit and reopen preserved verified work and resumed only unfinished search. The embedded attachment replay verified both fields, the archived transition and final PDF digest. Both engines withheld readiness on the filename-only archive and stopped for ambiguous employment history. A fresh isolated Windows app profile verified native installation, download from empty cache with pause and resume after relocation, private repair and an exact-hash retry after a corrupt projector. Settings persists actual Job peak commit and sampled free RAM with the verified native check. Held comparison and inventory reads passed independent control checks, and the compiled headless app verified native GPU sampling and teardown. The clean Windows image, GPU allocation diagnostics and broader paired qualification remain open. Ollama and its assets remain available. A nonempty runtime namespace with missing ownership evidence still requires review.",
+      "open_checkpoint": "A populated encrypted workspace sustained 10 mixed request waves during an owned 65,536-token llama.cpp rehearsal. Stop, forced exit and reopen preserved verified work and resumed only unfinished search. The embedded attachment replay verified both fields, the archived transition and final PDF digest. Both engines withheld readiness on the filename-only archive and stopped for ambiguous employment history. A fresh isolated Windows app profile verified native installation, download from empty cache with pause and resume after relocation, private repair and an exact-hash retry after a corrupt projector. Settings persists actual Job peak commit and sampled free RAM with the verified native check. Held comparison and inventory reads passed independent control checks, and the compiled headless app verified native GPU sampling and teardown. The app and new Windows packages use llama.cpp exclusively. The compiled Settings check verified 65,536 tokens and owned teardown. Tab reload restored the exact preparation inputs and Stop recorded cancellation. The clean Windows image, GPU residency and broader workflow qualification remain open. Legacy comparison inputs remain available for development. A nonempty runtime namespace with missing ownership evidence still requires review.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {
@@ -1303,11 +1305,11 @@
   },
   "reviewed_source_scope": "Local implementation revision at the current assessment. Native reports bind separate effective source, fixture, model and runtime digests. Hosted results cover the recorded remote revision.",
   "immediate_sequence": [
-    "R01/R10/R12/R13: finish durable selected-job preparation, current evidence, Stop and restart recovery through the normal UI",
+    "R01/R10/R12/R13: extend verified selected-job recovery and Stop to abrupt restart and a complete unseen preparation through the normal UI",
     "R02-R05: prove candidate isolation and qualify an unseen archived journey through verified final review",
     "R07/R08: raise verified employer route yield, consolidate duplicate identity and repair grounded fit on the frozen linked-action cases",
     "R06/R09/R10/R12: bind final reviewed PDFs, controlled correction reuse, form readbacks and the attempt record",
-    "R01/R11: complete native runtime cutover and clean Windows serviceability as an independent work stream",
+    "R01/R11: use the llama.cpp-only product runtime and qualify representative workflows and clean Windows serviceability independently of comparison fixture retirement",
     "R11-R14: verify clean-host, whole-interface and exact-source readiness for the user's decision"
   ],
   "current_model_integration_checkpoint": {

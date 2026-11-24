@@ -44,7 +44,7 @@ pub(crate) struct DocumentSelection {
     #[serde(default)]
     pub(crate) purpose: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    visual_attempt: Option<String>,
+    pub(crate) visual_attempt: Option<String>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

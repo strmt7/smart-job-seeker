@@ -2,7 +2,7 @@
 (() => {
   const views = new Map();
   const savedReads = new Map();
-  const state = { task: null, job: null, preview: false, active: false, phase: 'starting', cancelling: false, result: null, error: null };
+  const state = { task: null, job: null, preview: false, active: false, phase: 'starting', cancelling: false, preparation: null, result: null, error: null };
   let client, monitor = null, recovering = null, finished;
   let savedReadTail = Promise.resolve();
   const phases = { preparing: 'Preparing the page and selected inputs…', starting: 'Starting page copy…', tools: 'Setting up background tools…', reading: 'Reading the original page…', resources: 'Collecting page resources…', preview: 'Rendering the saved page…', rehearsal: 'Checking autofill in the saved copy…', saved: 'Finishing saved records…', publishing: 'Saving the checked report…' };
@@ -716,7 +716,7 @@
   }
   async function start(job, attempt = null, rehearse = false, publicResearch = false, useSavedContacts = false, useSavedHistory = false, useReviewedFacts = false, selectedDocuments = []) {
     if (state.active) return;
-    Object.assign(state, { task: null, job, preview: Boolean(attempt), active: true, cancelling: false, phase: 'starting', result: null, error: null });
+    Object.assign(state, { task: null, job, preview: Boolean(attempt), active: true, cancelling: false, phase: 'starting', preparation: null, result: null, error: null });
     publish();
     try {
       const pending = await client('/api/job-source/pending', { include_last: false });
@@ -777,19 +777,20 @@
   }
   async function follow(task, job, preview = false) {
     if (monitor) return monitor;
-    Object.assign(state, { task, job, preview, active: true, result: null, error: null }); publish();
+    Object.assign(state, { task, job, preview, active: true, preparation: null, result: null, error: null }); publish();
     monitor = (async () => {
       try {
         for (;;) {
           const result = await readStatus({ task_id: task });
           if (result.job_id !== job || result.task_id !== task) throw new Error('Page-copy result does not match this job.');
           if (result.status !== 'running') {
-            Object.assign(state, { result, phase: 'saved', cancelling: false, error: null }); publish();
+            Object.assign(state, { result, phase: 'saved', cancelling: false, preparation: null, error: null }); publish();
             if (finished) await finished();
             state.active = false; publish();
             break;
           }
           state.phase = result.phase;
+          state.preparation = result.preparation || null;
           state.cancelling = result.cancelling === true;
           state.error = result.progress_warning || null;
           publish();
@@ -888,6 +889,7 @@
       }
       save.disabled = state.active;
       stop.hidden = !state.active; stop.disabled = state.cancelling || !state.task || Boolean(state.result) || state.phase === 'publishing';
+      stop.textContent = state.preparation ? 'Stop preparation' : 'Stop current copy';
       progress.hidden = !state.active || !own;
       progress.value=({preparing:0,starting:0,tools:0,reading:1,resources:2,preview:2,rehearsal:2,saved:3,publishing:3})[state.phase]??0;
       save.textContent = saved && saved.kind !== 'recorded_preview' ? 'Save another copy' : 'Save page copy';
@@ -899,6 +901,20 @@
         const phaseMessage = state.preview && state.phase === 'starting' ? 'Starting recorded preview…' : phases[state.phase] || 'Saving page copy…';
         const activity = own ? (state.cancelling ? 'Stopping the background capture…' : phaseMessage) : 'Another job’s page copy is running. You can stop it here.';
         messages.push(activity);
+        const selection = own ? state.preparation : null;
+        if (selection?.source_attempt_id) {
+          messages.push(`Source page record ${selection.source_attempt_id}.`);
+          const catalog = dependencies.documents?.() || [];
+          const names = (selection.documents || []).map(doc =>
+            catalog.find(item => item.id === doc.document_id)?.name || doc.document_id);
+          if (names.length) messages.push(`Selected PDFs are ${names.join(', ')}.`);
+          const inputs = [
+            [selection.saved_contacts, 'saved contacts'],
+            [selection.saved_history, 'checked career history'],
+            [selection.reviewed_facts, 'reviewed qualifications'],
+          ].filter(([selected]) => selected === true).map(([, label]) => label);
+          if (inputs.length) messages.push(`Uses ${inputs.join(', ')}.`);
+        }
       }
       if (state.error && (state.active || own || state.job === null)) messages.push(state.error);
       if (saved && !(own && state.active)) {

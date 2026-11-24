@@ -167,6 +167,7 @@ struct Task {
     preview: bool,
     workspace: PathBuf,
     inputs: crate::rehearsal_candidate::InputSelection,
+    preparation: Option<Value>,
     control: Arc<RunControl>,
     worker: JoinHandle<Result<(), String>>,
 }
@@ -386,6 +387,30 @@ impl StartCommand {
         }
     }
 
+    fn preparation_selection(&self) -> Option<Value> {
+        self.rehearse.then(|| {
+            let documents: Vec<_> = self
+                .selected_documents
+                .iter()
+                .map(|doc| {
+                    json!({
+                        "document_id":doc.document_id,
+                        "role":doc.role,
+                        "visual_attempt":doc.visual_attempt,
+                    })
+                })
+                .collect();
+            json!({
+                "source_attempt_id":self.attempt_id,
+                "documents":documents,
+                "saved_contacts":self.use_saved_contacts,
+                "saved_history":self.use_saved_history,
+                "reviewed_facts":self.use_reviewed_facts,
+                "public_research":self.public_research,
+            })
+        })
+    }
+
     pub(crate) fn existing(&self, ws: &Workspace) -> Result<Option<String>, String> {
         let Some(key) = self.operation_key.as_deref() else {
             return Ok(None);
@@ -462,6 +487,7 @@ pub(crate) fn start(ws: &Workspace, command: &StartCommand) -> Result<String, St
                 preview: command.kind() != SourceRunKind::Copy,
                 workspace,
                 inputs: command.inputs(),
+                preparation: command.preparation_selection(),
                 control,
                 worker,
             }))
@@ -1343,6 +1369,7 @@ fn active_status(ws: &Workspace, id: Option<&str>) -> Result<Option<Value>, Stri
     Ok(Some(json!({
         "active":true,"status":"running","task_id":task.id,"job_id":task.job.as_str(),
         "phase":progress.phase,"preview":task.preview,"cancelling":task.control.cancel.load(Ordering::Acquire),
+        "preparation":task.preparation,
         "progress_warning":progress.waiting_for_storage.then_some(REPORT_WAIT)
     })))
 }
@@ -2276,6 +2303,112 @@ mod tests {
 
     fn completed() -> Value {
         json!({"task_id":ID,"archive_written":true,"archive_inventory_sha256":Sha256Digest::of(&test_inventory()).as_str(),"needs_review":false,"report":{"recorded_resources":1,"requests":2}})
+    }
+
+    #[cfg(all(windows, feature = "sqlcipher"))]
+    #[test]
+    #[ignore = "seeds only the owned fictional compiled-UI qualification workspace"]
+    fn seed_preparation_ui_workspace() {
+        use std::fs;
+        let root = PathBuf::from(std::env::var_os("WAYPOINT_PREPARATION_UI_ROOT").unwrap())
+            .canonicalize()
+            .unwrap();
+        let target = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target")
+            .canonicalize()
+            .unwrap();
+        assert_eq!(root.parent(), Some(target.as_path()));
+        assert!(root
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("preparation-ui-"));
+        let workspace = root.join("workspace");
+        fs::create_dir(&workspace).unwrap();
+        let mut ws = Workspace::open_encrypted(&workspace).unwrap();
+        let url = "https://example.org/fictional-preparation";
+        let added = crate::manual_job::add(
+            &mut ws,
+            &json!({"url":url,"title":"Fictional preparation role","employer":"Fixture employer",
+                "description":"Fictional role for a saved application recovery check."}),
+            10,
+        )
+        .unwrap();
+        let job = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
+        let record = crate::attempt_record::AttemptRecord::start(&ws, &job, ID, 11)
+            .unwrap()
+            .unwrap();
+        let source = record.source_capture_directory();
+        let archive = source.join("archive");
+        fs::create_dir_all(&archive).unwrap();
+        // A bounded document-load delay gives the rendered app time to reopen
+        // the job and stop an active, isolated browser. The page sends nothing.
+        let body = b"<!doctype html><title>Fictional preparation fixture</title><script>const end = performance.now() + 12000; while (performance.now() < end) {}</script><h1>Fictional application</h1><label>Resume <input type=file></label>";
+        fs::write(archive.join("entry.html"), body).unwrap();
+        let body_sha = waypoint_domain::sha256_hex(body);
+        let manifest = json!({"schema":1,"body_representation":"decoded_http","entry_url":url,
+            "resources":[{"url":url,"method":"GET","request_body_sha256":waypoint_domain::sha256_hex(b""),
+                "status":200,"headers":[{"name":"Content-Type","value":"text/html; charset=utf-8"}],
+                "body_file":"entry.html","body_sha256":body_sha}]}).to_string();
+        fs::write(archive.join("replay.json"), &manifest).unwrap();
+        let inventory = json!({"schema":1,"task_id":ID,"files":{
+            "replay.json":Sha256Digest::of(&manifest).as_str(),"entry.html":body_sha}})
+        .to_string();
+        fs::write(source.join("inventory.json"), &inventory).unwrap();
+        let mut copy = PreparedCapture {
+            id: ID.into(),
+            job: job.clone(),
+            workspace: ws.db_path.clone().unwrap(),
+            source_url: url.into(),
+            replay: false,
+            record,
+            root: source,
+            request_sha256: Sha256Digest::of("fictional active-preparation source"),
+            candidate_revision: None,
+            facts_revision: None,
+            candidate_snapshot_sha256: None,
+            source_page: None,
+            invalidated: None,
+        };
+        reserve_fixture(&ws, &copy);
+        let request = copy.request_sha256.clone();
+        let result = json!({"task_id":ID,"archive_written":true,
+            "archive_inventory_sha256":Sha256Digest::of(&inventory).as_str(),
+            "needs_review":false,"report":{"recorded_resources":1,"requests":1}});
+        let (value, receipt) = finalize(&ws, &mut copy, Ok(result), false, true, Some(&request));
+        assert_eq!(value["status"], "complete");
+        assert!(ws
+            .finish_source_run(
+                ID,
+                Some(&request),
+                &SourceRunOutcome {
+                    state: SourceRunState::Complete,
+                    receipt,
+                    error: None,
+                    runtime_drained: true,
+                },
+                12
+            )
+            .unwrap());
+        let pdf = fs::read(root.join("candidate.pdf")).unwrap();
+        assert!(pdf.starts_with(b"%PDF-") && pdf.len() < 1024 * 1024);
+        let document = "fixture-resume";
+        let name = "Fictional preparation resume.pdf";
+        ws.add_document(document, name, &pdf, 13).unwrap();
+        let check = "a".repeat(32);
+        let mut review = crate::attempt_record::AttemptRecord::start(&ws, &job, &check, 14)
+            .unwrap()
+            .unwrap();
+        let material = review.material(name, &pdf).unwrap();
+        let sha = waypoint_domain::sha256_hex(&pdf);
+        review.document_visual_report(&json!({"status":"complete","material":material,
+            "document_sha256":sha,"context_sha256":crate::document_visual_digest(&ws,&job).unwrap().as_str(),
+            "report":{"complete":true,"document_sha256":sha,"pages":1,"pages_inspected":1,"findings":[]}
+        })).unwrap();
+        fs::write(root.join("fixture.private.json"),
+            json!({"job_id":job.as_str(),"copy_id":ID,"pdf_id":document,"pdf_name":name,
+                "pdf_sha256":sha,"check_id":check,"archive_inventory_sha256":Sha256Digest::of(&inventory).as_str()}).to_string()
+        ).unwrap();
     }
 
     fn finalize_fixture(
