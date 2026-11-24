@@ -72,8 +72,9 @@ settings revision in the encrypted workspace. **Stop check** cancels the check
 and keeps the previous choice active.
 
 Keep the selected files available at their saved paths. Each launch verifies
-their size and fingerprints. **Use reviewed Qwen** restores the pinned default
-and preserves the comparison model selection.
+their size and fingerprints. A missing or wrong-size saved file is reported
+before the RAM check. **Use reviewed Qwen** restores the pinned default and
+preserves the comparison model selection.
 [Native model selection evidence](g1/LLAMA_CPP_NATIVE_SELECTION_2026-11-23.md)
 
 ## Comparison runtime

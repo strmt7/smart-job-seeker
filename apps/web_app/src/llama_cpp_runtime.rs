@@ -821,13 +821,25 @@ fn run_requested<T>(
         task_check()
     });
     check()?;
+    let custom = match &request {
+        ModelRequest::Saved(Some(NativeSelection::Custom(choice)))
+        | ModelRequest::Check(Some(NativeSelection::Custom(choice))) => Some(choice),
+        _ => None,
+    };
+    if let Some(choice) = custom {
+        // Diagnose a moved or missing saved pair before memory admission or setup.
+        // Release these handles and bind the files again for actual inference.
+        drop(
+            Model::hold(choice.clone(), ModelSource::Custom).map_err(|error| {
+                format!(
+                    "Cannot use the saved GGUF pair. {error}. Review the model files in Settings"
+                )
+            })?,
+        );
+    }
     let reviewed_64k = DEFAULT_CONTEXT_TOKENS == REVIEWED_64K_CONTEXT_TOKENS
-        && match &request {
-            ModelRequest::Saved(selection) | ModelRequest::Check(selection) => {
-                !matches!(selection, Some(NativeSelection::Custom(_)))
-            }
-            ModelRequest::Candidate(_) => false,
-        };
+        && custom.is_none()
+        && !matches!(request, ModelRequest::Candidate(_));
     preflight_memory(reviewed_64k)?;
     let bundle = verified_runtime().or_else(|_| {
         check()?;
