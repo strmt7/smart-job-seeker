@@ -188,7 +188,7 @@ fn fit_preflight_remains_responsive_and_drains_on_cancel_or_shutdown() {
         runtime.ready.recv_timeout(Duration::from_secs(2)).unwrap();
         let id = result["task_id"].as_str().unwrap();
         let started = Instant::now();
-        assert_eq!(request(port, "/api/model-preferences", None).0, 200);
+        assert_eq!(request(port, "/api/native-model-preferences", None).0, 200);
         assert_eq!(
             request(port, "/api/fit/status", Some(json!({"task_id":id}))).1["phase"],
             "checking_model"
@@ -288,7 +288,7 @@ fn form_preflight_remains_responsive_and_drains_before_browser_launch() {
         let id = value["task_id"].as_str().unwrap();
         runtime.ready.recv_timeout(Duration::from_secs(2)).unwrap();
         let started = Instant::now();
-        assert_eq!(request(port, "/api/model-preferences", None).0, 200);
+        assert_eq!(request(port, "/api/native-model-preferences", None).0, 200);
         assert_eq!(
             request(
                 port,

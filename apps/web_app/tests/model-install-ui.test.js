@@ -4,7 +4,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
 const start = source.indexOf('let modelInstallFollowing=false;');
-const end = source.indexOf('function modelCanStart(', start);
+const end = source.indexOf('function gpuStatusText(', start);
 assert.ok(start >= 0 && end > start);
 
 function button(hidden) {
@@ -33,7 +33,7 @@ const context = {
   setTimeout: handler => handler(),
   api: async (path, body) => {
     calls.push([path, body]);
-    return {status: 'complete', result: {model: 'fixture-model', already_installed: true, verified: false}};
+    return {status: 'complete', result: {engine: 'llama.cpp', verified: false}};
   },
 };
 
@@ -43,7 +43,7 @@ const context = {
   assert.equal(calls[0][0], '/api/model-install/status');
   assert.equal(store.size, 0);
   assert.equal(install.disabled, false);
-  assert.match(info.textContent, /different manifest/);
+  assert.match(info.textContent, /could not be verified/);
 
   let terminal;
   let pollCount = 0;
@@ -79,13 +79,13 @@ const context = {
   };
   await install.click();
   assert.equal(calls.at(-2)[1].model, 'native-qwen');
-  assert.match(info.textContent, /Qwen3.8 27B is verified/);
+  assert.match(info.textContent, /Qwen 3\.8 27B is verified/);
   assert.equal(store.size, 0);
   assert.equal(install.disabled, false);
   choice.value = 'native-qwen-import';
   await install.click();
   assert.equal(calls.at(-2)[1].model, 'native-qwen-import');
-  assert.match(info.textContent, /Qwen3.8 27B is verified/);
+  assert.match(info.textContent, /Qwen 3\.8 27B is verified/);
   assert.equal(pause.hidden, true);
   console.log('Model installation UI checks passed.');
 })().catch(error => {console.error(error); process.exitCode = 1;});
@@ -93,5 +93,5 @@ const context = {
 const html = fs.readFileSync('apps/web_app/web/index.html', 'utf8');
 assert.match(html, /<select id="model-install-choice"><option value="native-qwen">/);
 assert.match(html, /<option value="native-qwen-import">Reuse existing Qwen files<\/option>/);
-assert.match(html, /value="smart-jobseeker\/qwen3\.8:27b-ud-q3_k_xl"/);
-assert.match(html, /value="ministral-3:14b"/);
+const installChoices = html.match(/<select id="model-install-choice">([^<]*(?:<option[^>]+>[^<]*<\/option>)*)<\/select>/);
+assert.equal(installChoices?.[1].match(/<option /g).length, 2);

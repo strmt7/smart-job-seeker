@@ -139,6 +139,7 @@ fn drain(
 }
 
 impl OwnedRuntime {
+    #[cfg(test)]
     pub(crate) fn spawn(command: Command, memory_limit: u64) -> Result<Self, String> {
         Self::spawn_with_admission(command, DEFAULT_RESERVE, move |_, _| Ok(memory_limit))
     }

@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 /// Blocking HTTP/1.1 over a fresh loopback connection. Supports
 /// Content-Length and chunked responses. std-only by design: the inference
 /// runtime is loopback, so no TLS stack is pulled into the supply chain.
+#[cfg(any(test, feature = "legacy-comparison"))]
 pub fn http_request(
     addr: SocketAddr,
     method: &str,
@@ -20,6 +21,7 @@ pub fn http_request(
 
 /// Issue a request while periodically rechecking a caller-supplied guard.
 /// A failed guard closes this connection; it does not unload the runtime model.
+#[cfg(any(test, feature = "legacy-comparison"))]
 pub fn http_request_with_guard(
     addr: SocketAddr,
     method: &str,
@@ -63,6 +65,7 @@ pub(crate) fn write_guarded(
     Ok(())
 }
 
+#[cfg(any(test, feature = "legacy-comparison"))]
 pub(crate) fn http_request_guarded(
     addr: SocketAddr,
     method: &str,

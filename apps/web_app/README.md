@@ -44,7 +44,7 @@ Up to 100 selected search links are sealed and restored from the workspace. Sele
 
 The executable and its OpenSSL DLL must be distributed together. Installation, portable dependency provisioning, backup and key recovery are not yet complete. See `docs/WEB_PROTOTYPE_CHECKPOINT.md` for current capabilities and limitations.
 
-The project uses free local tools and must not require paid APIs. Wider-web search uses a user-configured SearXNG-compatible provider; use a free or self-hosted instance. The app cannot determine an independent provider's pricing or guarantee its availability. Model-assisted features run on the PC. Job-fit assessment, answer and document drafting, template tailoring and PDF review use the app-owned llama.cpp runtime. Remaining Ollama workflows are covered by the [runtime migration plan](../../docs/architecture/IMPLEMENTATION_2026-11-21.md#ollama-retirement-gate).
+The project uses free local tools and must not require paid APIs. Wider-web search uses a user-configured SearXNG-compatible provider. Model-assisted features run on the PC through the app-owned llama.cpp runtime. In Settings, select reviewed Qwen or check a compatible local GGUF pair. [Runtime setup and installation](../../docs/RUNTIME_SETUP.md)
 
 To create a local prototype ZIP after a build, use Python 3.11 or newer:
 
@@ -55,7 +55,7 @@ python ./apps/web_app/scripts/package-windows.py --release --output ./prototype-
 
 The output path must be new and inside the repository. Packaging verifies the build receipt and locked normal/build dependency licenses. The default bundle provisions the pinned llama.cpp server, Python and PDF libraries, headless Chromium and LibreOffice. Model weights are installed separately. Required Microsoft C++ DLLs are extracted from the publisher-signed redistributable into the app package. LibreOffice is provisioned from the pinned MSI unless an explicit directory is supplied. Offline inputs include `--python-package`, `--wheel-dir`, `--chromium-archive`, `--llama-cpp-archive`, `--vcrt-installer` and `--libreoffice-msi`.
 
-Comparison builds can explicitly include Ollama with `--with-ollama`, `--ollama-archive-dir` or `--ollama-from-package` with its package SHA-256. This option requires at least 8 GiB of free disk space. Exact size and hash checks apply to all pinned inputs. The ZIP is an unsigned development prototype. Its manifest verifies file integrity. [Runtime setup and installation](../../docs/RUNTIME_SETUP.md)
+Exact size and hash checks apply to all pinned inputs. The ZIP is an unsigned development prototype. Its manifest verifies file integrity.
 
 The installer checks the destination for space to hold the extracted application plus a 512 MiB reserve. It copies the package to a staging folder beside the final location, including hidden files. It verifies the staged layout, manifest, executable, OpenSSL and inventoried dependencies before publishing the application directory. A failed copy retains its working folder for inspection.
 

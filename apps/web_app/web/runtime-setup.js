@@ -15,7 +15,7 @@ globalThis.SmartJobseekerToolSetup = {
           }
           storage.removeItem(key);
           if (result.status !== 'complete') throw new Error(result.error || 'Tool setup failed');
-          const names = {pdf: 'PDF tools', browser: 'browser', office: 'document converter', ollama: 'Ollama', 'llama-cpp': 'llama.cpp'};
+          const names = {pdf: 'PDF tools', browser: 'browser', office: 'document converter', 'llama-cpp': 'llama.cpp'};
           const components = result.result?.components || [];
           const warnings = components.map(item => item.cleanup_warning).filter(Boolean);
           info.textContent = `Tools ready: ${components.map(item => names[item.tool || item.runtime?.tool] || 'local tool').join(', ')}.${warnings.length ? ` ${warnings.join(' ')}` : ''}`;

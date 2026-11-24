@@ -88,6 +88,7 @@ mod model_install;
 #[cfg(windows)]
 mod model_listener;
 mod model_preferences;
+#[cfg(test)]
 mod model_start;
 #[cfg(windows)]
 mod native_model_install;
@@ -2335,6 +2336,7 @@ enum InferenceMemoryPolicy {
 #[cfg(any(windows, test))]
 impl InferenceMemoryPolicy {
     const OWNED_RESERVE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+    const SHARED_RESERVE_CAP_BYTES: u64 = 8 * 1024 * 1024 * 1024;
 
     /// Owned processes also have a job commit limit and continuous host
     /// headroom supervision. Borrowed runtimes require a larger observed cushion.
@@ -2344,10 +2346,9 @@ impl InferenceMemoryPolicy {
         }
         let floor = match self {
             Self::Owned => Self::OWNED_RESERVE_BYTES,
-            Self::Shared => (total / 4).clamp(
-                Self::OWNED_RESERVE_BYTES,
-                model_start::HOST_CONTINUATION_RESERVE_CAP_BYTES,
-            ),
+            Self::Shared => {
+                (total / 4).clamp(Self::OWNED_RESERVE_BYTES, Self::SHARED_RESERVE_CAP_BYTES)
+            }
         };
         if available < floor {
             return Err(InferenceMemoryRefusal::Pressure {
@@ -2371,7 +2372,7 @@ impl InferenceMemoryPolicy {
     }
 }
 
-#[cfg(windows)]
+#[cfg(all(test, windows))]
 fn check_inference_memory() -> Result<(), String> {
     InferenceMemoryPolicy::Shared.check()
 }
@@ -2445,6 +2446,7 @@ fn resident_model_status_at(addr: std::net::SocketAddr) -> Result<Value, String>
     resident_model_status_at_guarded(addr, &|| Ok(()))
 }
 
+#[cfg(test)]
 fn resident_model_status_at_guarded(
     addr: std::net::SocketAddr,
     guard: &(dyn Fn() -> Result<(), String> + Send + Sync),
@@ -2470,6 +2472,7 @@ fn resident_model_status_at_guarded(
     Ok(status)
 }
 
+#[cfg(test)]
 fn verify_local_model_binding(ps: &Value, tags: &Value, name: &str) -> Result<(), String> {
     let entry = model_start::local_inventory_entry(tags, name)?;
     let resident_digest = ps["models"][0]["digest"]
@@ -2482,6 +2485,7 @@ fn verify_local_model_binding(ps: &Value, tags: &Value, name: &str) -> Result<()
     Ok(())
 }
 
+#[cfg(test)]
 fn installed_model_inventory(data: &Value) -> Result<Value, String> {
     let models = data["models"]
         .as_array()
@@ -2502,7 +2506,7 @@ fn installed_model_inventory(data: &Value) -> Result<Value, String> {
     )
 }
 
-#[cfg(any(windows, test))]
+#[cfg(test)]
 fn model_inventory_memory_snapshot(
     inventory: &mut Value,
     tags: &Value,
@@ -2525,6 +2529,7 @@ fn model_inventory_memory_snapshot(
     }
 }
 
+#[cfg(test)]
 fn finish_model_inventory(
     snapshot: inventory_read::Snapshot,
     check: &dyn Fn() -> Result<(), String>,
@@ -2547,6 +2552,7 @@ fn finish_model_inventory(
     inventory
 }
 
+#[cfg(test)]
 fn model_diagnostics(data: &Value) -> Result<Value, String> {
     let eligible = eligible_resident_model(data)?;
     let models = data["models"]
@@ -2579,6 +2585,7 @@ fn model_diagnostics(data: &Value) -> Result<Value, String> {
 
 /// `/api/show` describes a model's advertised capabilities, not the accuracy
 /// of those capabilities or whether the model remains resident afterward.
+#[cfg(test)]
 fn vision_capability(data: &Value) -> Option<bool> {
     let items = data.get("capabilities")?.as_array()?;
     if items.len() > 100 || items.iter().any(|item| item.as_str().is_none()) {
@@ -2600,6 +2607,7 @@ fn model_status_with_capabilities_at(addr: std::net::SocketAddr) -> Result<Value
     model_status_with_capabilities_guarded(addr, &|| Ok(()))
 }
 
+#[cfg(test)]
 fn model_status_with_capabilities_guarded(
     addr: std::net::SocketAddr,
     guard: &(dyn Fn() -> Result<(), String> + Send + Sync),
@@ -2642,6 +2650,7 @@ fn model_status_with_capabilities_guarded(
     Ok(status)
 }
 
+#[cfg(test)]
 fn eligible_resident_model(data: &Value) -> Result<Option<String>, String> {
     let models = data["models"]
         .as_array()
@@ -2931,16 +2940,8 @@ fn serve_request(
         );
         return Ok(());
     }
-    if method == "GET" && path == "/api/model-preferences" {
-        json_reply(stream, "200 OK", model_preferences::status(ws)?);
-        return Ok(());
-    }
     if method == "GET" && path == "/api/native-model-preferences" {
         json_reply(stream, "200 OK", model_preferences::native_status(ws)?);
-        return Ok(());
-    }
-    if method == "GET" && path == "/api/model-start/active" {
-        json_reply(stream, "200 OK", json!({"task_id":model_start::active()?}));
         return Ok(());
     }
     if method == "GET" && path == "/api/tool-status" {
@@ -3133,9 +3134,6 @@ fn serve_request(
                 None if body.get("selection").is_none() => {
                     runtime_start::Action::CheckNative(model_preferences::current_native(ws)?)
                 }
-                Some(engine) if engine == "ollama" && body.get("selection").is_none() => {
-                    runtime_start::Action::StartComparison
-                }
                 Some(engine) if engine == "llama.cpp" => match body.get("selection") {
                     Some(input) => runtime_start::Action::select(ws, input)?,
                     None => {
@@ -3202,19 +3200,6 @@ fn serve_request(
             let id = body["task_id"].as_str().ok_or("missing task id")?;
             model_install::cancel(id)?;
             json_reply(stream, "200 OK", json!({"cancel_requested":true}));
-        }
-        "/api/model-preferences" => {
-            json_reply(stream, "200 OK", model_preferences::save(ws, &body)?);
-        }
-        "/api/model-start/start" => {
-            let model = body["model"].as_str().ok_or("missing model")?.to_owned();
-            let id = random_id()?;
-            model_start::start(id.clone(), model)?;
-            json_reply(stream, "200 OK", json!({"task_id":id}));
-        }
-        "/api/model-start/status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", model_start::poll(id)?);
         }
         "/api/jobs/add" => {
             let result = manual_job::add(ws, &body, now())?;
@@ -9481,6 +9466,7 @@ fn run(headless: bool) -> Result<(), Box<dyn std::error::Error>> {
                     opened,
                     server,
                     worker_stop,
+                    #[cfg(test)]
                     std::net::SocketAddr::from(([127, 0, 0, 1], 11434)),
                 );
             }
@@ -9567,8 +9553,11 @@ fn serve_open_workspace(
     }: workspace_start::Opened,
     mut transport: http_server::Server,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    runtime: std::net::SocketAddr,
+    #[cfg(test)] runtime: std::net::SocketAddr,
 ) {
+    #[cfg(not(test))]
+    let mut settings_reads = inventory_read::Pending::default();
+    #[cfg(test)]
     let mut settings_reads = match inventory_read::Pending::new(runtime) {
         Ok(reads) => reads,
         Err(error) => {

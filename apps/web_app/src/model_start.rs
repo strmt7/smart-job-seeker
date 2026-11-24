@@ -12,10 +12,6 @@ const GIB: u64 = 1024 * 1024 * 1024;
 const MAX_MODEL_BYTES: u64 = 16 * GIB;
 #[cfg(any(windows, test))]
 pub(crate) const HOST_START_RESERVE_BYTES: u64 = 9 * GIB;
-// Startup must leave more headroom than steady inference requires, allowing
-// the interface and a single owned browser session to finish opening.
-#[cfg(any(windows, test))]
-pub(crate) const HOST_CONTINUATION_RESERVE_CAP_BYTES: u64 = HOST_START_RESERVE_BYTES - GIB;
 
 #[cfg(any(windows, test))]
 pub(crate) fn resource_gate(size: u64, system_available: u64, gpu: &Value) -> Result<(), String> {
@@ -329,14 +325,6 @@ pub fn start(id: String, model: String) -> Result<(), String> {
         }
     });
     Ok(())
-}
-
-pub fn active() -> Result<Option<String>, String> {
-    Ok(TASK
-        .lock()
-        .map_err(|_| "Model startup unavailable")?
-        .as_ref()
-        .map(|task| task.id.clone()))
 }
 
 pub fn poll(id: &str) -> Result<Value, String> {

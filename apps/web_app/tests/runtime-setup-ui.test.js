@@ -11,8 +11,8 @@ function fixture(api,component='missing'){
  const ready=fixture(async(url,body)=>{calls.push({url,body});if(url.endsWith('/start'))return{task_id:'one'};if(statuses++===0)return{status:'running',phase:'Installing browser'};return{status:'complete',result:{components:[{tool:'pdf'},{tool:'browser'},{tool:'office',already_available:true}]}};});
  await ready.start();assert.equal(ready.info.textContent,'Tools ready: PDF tools, browser, document converter.');assert.equal(ready.button.disabled,false);assert.equal(ready.values.size,0);assert.equal(calls.filter(c=>c.url.endsWith('/start')).length,1);
  let starts=0;
- const lost=fixture(async url=>{if(url.endsWith('/start')){starts++;throw Error('Response lost');}if(url.endsWith('/pending'))return{task_id:'recovered'};return{status:'complete',result:{components:[{tool:'ollama'}]}};},'ollama');
- await lost.start();assert.equal(starts,1);assert.equal(lost.info.textContent,'Tools ready: Ollama.');assert.equal(lost.values.size,0);
+ const lost=fixture(async url=>{if(url.endsWith('/start')){starts++;throw Error('Response lost');}if(url.endsWith('/pending'))return{task_id:'recovered'};return{status:'complete',result:{components:[{tool:'llama-cpp'}]}};},'llama-cpp');
+ await lost.start();assert.equal(starts,1);assert.equal(lost.info.textContent,'Tools ready: llama.cpp.');assert.equal(lost.values.size,0);
  let fail=true;
  const retry=fixture(async url=>{if(url.endsWith('/start'))return{task_id:'retained'};if(fail)throw Error('Temporary status failure');return{status:'complete',result:{components:[]}};});
  await retry.start();assert.equal(retry.values.get('smart-jobseeker-tool-setup'),'retained');fail=false;await retry.recover();assert.equal(retry.values.size,0);

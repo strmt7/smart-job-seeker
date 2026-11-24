@@ -1,29 +1,36 @@
-//! Bounded installation of the native default and retained comparison models.
+//! Own resumable installation of the reviewed native model pair.
 use serde_json::{json, Value};
+#[cfg(windows)]
+use std::thread;
+#[cfg(test)]
+use std::{future::Future, net::SocketAddr, time::Duration};
 use std::{
-    future::Future,
-    net::SocketAddr,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
     },
-    thread::{self, JoinHandle},
-    time::{Duration, Instant},
+    thread::JoinHandle,
+    time::Instant,
 };
+#[cfg(test)]
 use waypoint_inference::ollama::http_request_with_guard;
 
+#[cfg(any(windows, test))]
 use crate::runtime_start::check_shutting_down;
 
+#[cfg(test)]
 #[derive(Clone, Copy)]
 struct Spec {
     name: &'static str,
     digest: &'static str,
 }
 const DEFAULT_DIGEST: &str = "552b71d645d94564cfacdce245ba98de155c265de8ec3aa7c5e515e9590e0d8f";
+#[cfg(test)]
 const QWEN_SOURCE: Spec = Spec {
     name: "hf.co/unsloth/Qwen3.8-27B-GGUF:UD-Q3_K_XL",
     digest: "56d747cb510c031f215eea0c2cef98662ef76c95177667b11b0080e2a63f7bf0",
 };
+#[cfg(test)]
 const SPECS: [Spec; 4] = [
     Spec {
         name: "gemma4:12b-it-qat",
@@ -56,15 +63,17 @@ struct Task {
     phase: String,
     completed: Option<u64>,
     total: Option<u64>,
-    stop: Option<Arc<AtomicBool>>,
+    stop: Arc<AtomicBool>,
     worker: JoinHandle<Result<Value, String>>,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
 
+#[cfg(test)]
 fn spec(name: &str) -> Option<Spec> {
     SPECS.iter().copied().find(|entry| entry.name == name)
 }
+#[cfg(test)]
 fn inventory(addr: SocketAddr, spec: Spec) -> Result<Option<bool>, String> {
     let (status, bytes) =
         http_request_with_guard(addr, "GET", "/api/tags", None, 3000, &check_shutting_down)?;
@@ -89,14 +98,11 @@ fn inventory(addr: SocketAddr, spec: Spec) -> Result<Option<bool>, String> {
         .map(|item| item["digest"].as_str() == Some(spec.digest)))
 }
 
+#[cfg(any(windows, test))]
 pub(crate) fn progress(id: &str, phase: &str, completed: Option<u64>, total: Option<u64>) {
     if let Ok(mut tasks) = TASK.lock() {
         if let Some(task) = tasks.as_mut().filter(|task| task.id == id) {
-            if task
-                .stop
-                .as_ref()
-                .is_none_or(|stop| !stop.load(Ordering::Acquire))
-            {
+            if !task.stop.load(Ordering::Acquire) {
                 task.phase = phase.into();
                 task.completed = completed;
                 task.total = total;
@@ -105,6 +111,7 @@ pub(crate) fn progress(id: &str, phase: &str, completed: Option<u64>, total: Opt
     }
 }
 
+#[cfg(test)]
 fn run(addr: SocketAddr, selected: Spec, id: &str) -> Result<Value, String> {
     if addr.ip() != std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST) {
         return Err("Runtime must use IPv4 loopback".into());
@@ -165,6 +172,7 @@ fn run(addr: SocketAddr, selected: Spec, id: &str) -> Result<Value, String> {
     }
 }
 
+#[cfg(test)]
 async fn while_open<T>(
     work: impl Future<Output = Result<T, String>>,
     check: impl Fn() -> Result<(), String>,
@@ -179,6 +187,7 @@ async fn while_open<T>(
     }
 }
 
+#[cfg(test)]
 async fn pull(addr: SocketAddr, selected: Spec, id: &str) -> Result<(), String> {
     let client = reqwest::Client::builder()
         .no_proxy()
@@ -224,6 +233,7 @@ async fn pull(addr: SocketAddr, selected: Spec, id: &str) -> Result<(), String> 
     Ok(())
 }
 
+#[cfg(test)]
 fn read_progress(line: &[u8], id: &str) -> Result<bool, String> {
     if line.iter().all(u8::is_ascii_whitespace) {
         return Ok(false);
@@ -248,32 +258,28 @@ fn read_progress(line: &[u8], id: &str) -> Result<bool, String> {
 
 pub(crate) const NATIVE_IMPORT: &str = "native-qwen-import";
 
+#[cfg(windows)]
 pub fn start(
     id: String,
     name: &str,
     preferred_store: Option<std::path::PathBuf>,
 ) -> Result<(), String> {
     check_shutting_down()?;
-    let native = matches!(name, "native-qwen" | NATIVE_IMPORT);
-    let selected = spec(name);
-    if !native && selected.is_none() {
+    if !matches!(name, "native-qwen" | NATIVE_IMPORT) {
         return Err("Choose a supported local model".into());
     }
-    if native && !cfg!(all(windows, target_arch = "x86_64")) {
+    if !cfg!(target_arch = "x86_64") {
         return Err("Native model installation is available on Windows x64".into());
     }
-    #[cfg(windows)]
     let source = (name == NATIVE_IMPORT)
         .then(|| crate::native_model_install::existing_store(preferred_store.as_deref()))
         .transpose()?;
-    #[cfg(not(windows))]
-    let _ = preferred_store;
     let mut task = TASK.lock().map_err(|_| "Model installation unavailable")?;
     if task.is_some() {
         return Err("A model installation is running or awaiting its result".into());
     }
     let lease = crate::doc_suggest::lease()?;
-    let stop = native.then(|| Arc::new(AtomicBool::new(false)));
+    let stop = Arc::new(AtomicBool::new(false));
     let worker_id = id.clone();
     let worker_stop = stop.clone();
     let worker = thread::Builder::new()
@@ -281,19 +287,7 @@ pub fn start(
         .spawn(move || {
             let _lease = lease;
             check_shutting_down()?;
-            #[cfg(windows)]
-            if let Some(stop) = &worker_stop {
-                return crate::native_model_install::run(&worker_id, stop, source);
-            }
-            #[cfg(not(windows))]
-            let _ = worker_stop;
-            let selected = selected.ok_or("Choose a supported local model")?;
-            crate::runtime_start::ensure_started()?;
-            run(
-                "127.0.0.1:11434".parse().expect("literal loopback"),
-                selected,
-                &worker_id,
-            )
+            crate::native_model_install::run(&worker_id, &worker_stop, source)
         })
         .map_err(|e| format!("Could not start model installation: {e}"))?;
     *task = Some(Task {
@@ -305,6 +299,15 @@ pub fn start(
         worker,
     });
     Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn start(
+    _id: String,
+    _name: &str,
+    _preferred_store: Option<std::path::PathBuf>,
+) -> Result<(), String> {
+    Err("Native model installation is available on Windows x64".into())
 }
 
 pub(crate) fn shutdown(deadline: Instant) -> Result<(), String> {
@@ -323,11 +326,7 @@ pub(crate) fn cancel(id: &str) -> Result<(), String> {
         .as_mut()
         .filter(|task| task.id == id && !task.worker.is_finished())
         .ok_or("The active model installation was not found")?;
-    let stop = task
-        .stop
-        .as_ref()
-        .ok_or("Pause is available for native model downloads")?;
-    stop.store(true, Ordering::Release);
+    task.stop.store(true, Ordering::Release);
     task.phase = "Pausing the native model installation".into();
     Ok(())
 }
@@ -351,7 +350,7 @@ pub fn poll(id: &str) -> Result<Value, String> {
     };
     if !task.worker.is_finished() {
         return Ok(
-            json!({"status":"running","phase":task.phase,"completed":task.completed,"total":task.total,"can_pause":task.stop.as_ref().is_some_and(|stop| !stop.load(Ordering::Acquire))}),
+            json!({"status":"running","phase":task.phase,"completed":task.completed,"total":task.total,"can_pause":!task.stop.load(Ordering::Acquire)}),
         );
     }
     let result = tasks

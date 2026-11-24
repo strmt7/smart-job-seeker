@@ -1,32 +1,82 @@
 'use strict';
-const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-class Node {
-  constructor(tag,text=''){Object.assign(this,{tag,textContent:text,children:[],listeners:{},attributes:{},value:'',disabled:false});}
-  append(...nodes){this.children.push(...nodes);}
-  setAttribute(key,value){this.attributes[key]=value;}
-  getAttribute(key){return this.attributes[key];}
-  addEventListener(type,handler){this.listeners[type]=handler;}
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+function control(initial = {}) {
+  return {
+    listeners: {}, value: '', textContent: '', disabled: false, ...initial,
+    addEventListener(event, handler) { this.listeners[event] = handler; },
+  };
 }
-function find(root,predicate){if(predicate(root))return root;for(const child of root.children){const found=find(child,predicate);if(found)return found;}}
-const settle=()=>new Promise(resolve=>setImmediate(resolve));
-(async()=>{
-  const window={},root=new Node('div'),buttons=[],calls=[];
-  const element=(tag,text)=>new Node(tag,text);
-  let value={revision:0,choice:null},reject=false;
-  const api=async(route,body)=>{calls.push({route,body});if(!body)return value;if(reject)throw Error('Model settings changed in another window');assert.equal(body.revision,value.revision);value={revision:value.revision+1,choice:body.model?{name:body.model,digest:'a'.repeat(64),size_bytes:2*1073741824,directory:body.directory}:null};return value;};
-  vm.runInNewContext(fs.readFileSync('apps/web_app/web/model-preferences.js','utf8'),{window,document:{querySelectorAll:()=>buttons}});
-  window.WaypointModelPreferences.mount(root,{api,element});await settle();
-  const clear=find(root,n=>n.textContent==='Clear saved comparison'),refresh=find(root,n=>n.textContent==='Refresh selection'),folder=find(root,n=>n.tag==='input');
-  assert.equal(clear.disabled,true);
-  const choose=window.WaypointModelPreferences.forModel({name:'fictional:vision'},true,element);buttons.push(choose);
-  folder.value='C:/fictional/models';folder.listeners.input();
-  await choose.listeners.click();
-  assert.equal(value.choice.name,'fictional:vision');assert.equal(value.choice.directory,'C:/fictional/models');assert.equal(clear.disabled,false);
-  assert(find(root,n=>n.textContent==='Saved Ollama choice: fictional:vision.'));
-  reject=true;await choose.listeners.click();assert(find(root,n=>n.textContent.includes('Refresh the selection before retrying')));assert.equal(value.revision,1);
-  reject=false;await refresh.listeners.click();await clear.listeners.click();assert.equal(value.choice,null);assert.equal(value.revision,2);assert.equal(folder.value,'');
-  const unsafe=window.WaypointModelPreferences.forModel({name:'remote'},false,element);assert.equal(unsafe.disabled,true);
-  assert.equal(calls.filter(c=>c.body).length,3);
-  const html=fs.readFileSync('apps/web_app/web/index.html','utf8');assert(html.indexOf('/model-preferences.js')<html.indexOf('/app.js'));
-  console.log('Model preference revision, conflict, clear, path and disabled-state checks passed.');
-})().catch(error=>{console.error(error);process.exitCode=1;});
+
+(async () => {
+  const window = {};
+  vm.runInNewContext(fs.readFileSync('apps/web_app/web/model-preferences.js', 'utf8'), {window});
+  const summary = control();
+  const reset = control();
+  const submit = control();
+  const stop = control({hidden: true});
+  const elements = Object.fromEntries(
+    ['model_name', 'weights', 'projector', 'context_tokens'].map(name => [name, control()]),
+  );
+  const form = control({
+    elements,
+    querySelector: selector => ({
+      '#native-model-status': summary,
+      '[data-native-model-default]': reset,
+      '[type="submit"]': submit,
+    }[selector]),
+    reset() { for (const field of Object.values(elements)) field.value = ''; },
+  });
+  let saved = {revision: 4, choice: {name: 'Fixture model', context_tokens: 65536,
+    weights: {path: 'C:/fictional/weights.gguf'}, projector: {path: 'C:/fictional/vision.gguf'}}};
+  let conflict = true;
+  let selected;
+  let stopped;
+  const messages = [];
+  const panel = window.WaypointModelPreferences.mountNative(form, {
+    stop, refreshStatus: async () => {},
+    message: text => messages.push(text),
+    activate: async request => { selected = request; },
+    api: async (path, body) => {
+      if (path === '/api/runtime-start/cancel') { stopped = body.task_id; return {}; }
+      assert.equal(path, '/api/native-model-preferences');
+      if (!body) return saved;
+      assert.equal(body.revision, saved.revision);
+      if (conflict) throw Error('Model settings changed');
+      saved = {revision: 5, choice: null};
+      return saved;
+    },
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(summary.textContent, /Fixture model.*65,536 tokens/);
+  assert.equal(elements.weights.value, saved.choice.weights.path);
+  elements.weights.value = '  "C:/fictional/new.gguf"  ';
+  await form.listeners.submit({preventDefault() {}});
+  assert.equal(selected.engine, 'llama.cpp');
+  assert.equal(selected.selection.revision, 4);
+  assert.equal(selected.selection.candidate.weights, 'C:/fictional/new.gguf');
+  assert.equal(selected.selection.candidate.projector, saved.choice.projector.path);
+  panel.setBusy(true);
+  assert.equal(submit.disabled, true);
+  assert.equal(elements.weights.disabled, true);
+  panel.setStop('owned-task');
+  assert.equal(stop.hidden, false);
+  await stop.listeners.click();
+  assert.equal(stopped, 'owned-task');
+  assert.equal(stop.hidden, true);
+  panel.setBusy(false);
+  await reset.listeners.click();
+  assert.equal(messages.at(-1), 'Model settings changed');
+  assert.equal(saved.revision, 4);
+  conflict = false;
+  await reset.listeners.click();
+  assert.equal(saved.revision, 5);
+  assert.match(summary.textContent, /reviewed Qwen/i);
+  assert.equal(elements.weights.value, '');
+  const html = fs.readFileSync('apps/web_app/web/index.html', 'utf8');
+  assert.ok(html.indexOf('/model-preferences.js') < html.indexOf('/app.js'));
+  assert.doesNotMatch(html, /ollama|id="model-inventory"/i);
+  console.log('Native model selection, revision conflict and Stop checks passed.');
+})().catch(error => { console.error(error); process.exitCode = 1; });

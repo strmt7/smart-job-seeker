@@ -2,11 +2,11 @@
 
 ## Development host observations
 
-Run `./tools/audit_development_host.ps1 -CheckOllama` at a completed checkpoint.
+Run `./tools/audit_development_host.ps1` at a completed checkpoint.
 It retains a new private JSON snapshot under `target/` and prints compact counts,
-available RAM and inspection errors. The model check is optional and reads only
-the ordinary loopback service's resident-model metadata. Without it the state is
-explicitly not assessed. `-ExtraIdentifier` may add a known task-owned private
+available RAM and inspection errors. Use `-CheckOllama` only for a historical
+comparison that needs read-only resident-model metadata. Use the owned native
+run receipt for model teardown evidence. `-ExtraIdentifier` may add a known task-owned private
 cache identifier to the repository-path filter. Matching processes are candidates
 for ownership review, not proof of staleness. The tool never stops processes,
 unloads models or changes services, tasks or startup entries. Raw command lines,

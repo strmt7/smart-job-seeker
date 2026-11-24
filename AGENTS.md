@@ -26,13 +26,13 @@ repo up cold. Read this first, then `README.md`, then the references below.
 - Native llama.cpp is the required inference runtime for every local model.
   Use 65,536 tokens as the default target and bind the actual native context.
   Report an explicitly selected, qualified alternate context with its capacity
-  and tradeoffs. Track existing Ollama call sites as migration work. Keep
-  historical comparisons reproducible and require native llama.cpp coverage of
-  every app inference path before declaring the migration complete.
-- Retain the Ollama implementation and its qualification inputs until all
-  useful mechanisms have transferred and matched workflow checks show native
-  parity or improvement. Review removal as a separate checkpoint. Preserve
-  user-owned model files, settings, application records and historical evidence.
+  and tradeoffs. Production builds use the owned llama.cpp runtime. Keep
+  historical comparisons reproducible and require native llama.cpp evidence for
+  each workflow before closing migration qualification.
+- Keep the legacy inference adapter in the development-only comparison scope
+  until native workflows have matched qualification. Preserve user-owned model
+  files, stored selections, application records and historical evidence. The
+  existing-model import reads reviewed GGUF files without starting a service.
 - Keep requested context capacity separate from effective native context and
   measured task quality. Larger windows/cache quantization need actual allocation,
   host-headroom and long-input outcome evidence. Keep cache, context, effort,
@@ -233,9 +233,9 @@ Run every `*-ui.test.js` after changing `app.js` startup or adding a script glob
 4. **The model can never authorize.** Only explicit user gestures create one-use,
    hash-bound `ApprovalGrant`s; sensitive form answers are never auto-reused
    (`crates/waypoint_domain` grants; `waypoint_applications/src/form_mapping.rs`).
-5. **Privacy by construction.** Inference dials only a literal `http://127.0.0.1:<port>`
-   (see `waypoint_inference/src/ollama.rs` — non-loopback origins are refused at the
-   type level). Research queries carrying PII are refused
+5. **Privacy by construction.** Inference dials only a literal `http://127.0.0.1:<port>`.
+   The owned runtime verifies the listener and `waypoint_inference/src/runtime_http.rs`
+   enforces the address boundary. Research queries carrying PII are refused
    (`waypoint_research`); source operations are permission-registry-gated
    (`waypoint_policy` + `crates/waypoint_policy/data/source_permissions.json`).
 6. **Honest accounting everywhere.** Coverage reports carry explicit denominators;

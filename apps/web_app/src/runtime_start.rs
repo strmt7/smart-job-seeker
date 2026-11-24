@@ -1,4 +1,4 @@
-//! Control the app's native model checks and the retained comparison runtime.
+//! Run and persist checks of the app-owned native model.
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -16,7 +16,8 @@ use crate::model_preferences::{self, NativeCandidate, NativeChoice, NativeConfig
 
 struct Outcome {
     receipt: Value,
-    native: Option<(i64, CheckedModel)>,
+    checked_at: i64,
+    model: CheckedModel,
 }
 
 enum CheckedModel {
@@ -28,12 +29,12 @@ struct Task {
     id: String,
     workspace: Option<PathBuf>,
     worker: JoinHandle<Result<Outcome, String>>,
-    stop: Option<Arc<AtomicBool>>,
+    stop: Arc<AtomicBool>,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
 
-#[cfg(any(windows, test))]
+#[cfg(test)]
 fn candidates(
     executable: Option<&std::path::Path>,
     local: Option<&std::path::Path>,
@@ -60,7 +61,7 @@ fn candidates(
     items
 }
 
-#[cfg(windows)]
+#[cfg(all(test, windows))]
 fn runtime_ready(addr: std::net::SocketAddr) -> bool {
     waypoint_inference::ollama::http_request(addr, "GET", "/api/version", None, 1000)
         .ok()
@@ -76,7 +77,7 @@ fn runtime_ready(addr: std::net::SocketAddr) -> bool {
         })
 }
 
-#[cfg(windows)]
+#[cfg(all(test, windows))]
 fn classify_port(addr: std::net::SocketAddr) -> Result<bool, String> {
     if runtime_ready(addr) {
         return Ok(true);
@@ -90,7 +91,7 @@ fn classify_port(addr: std::net::SocketAddr) -> Result<bool, String> {
     Ok(false)
 }
 
-#[cfg(windows)]
+#[cfg(all(test, windows))]
 pub(crate) fn runtime_command(
     binary: &std::path::Path,
     addr: std::net::SocketAddr,
@@ -108,8 +109,6 @@ pub(crate) fn runtime_command(
         .create_no_window()
 }
 
-#[cfg(windows)]
-static OWNED: Mutex<Option<crate::owned_runtime::OwnedRuntime>> = Mutex::new(None);
 static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn check_shutting_down() -> Result<(), String> {
@@ -149,26 +148,12 @@ pub(crate) fn shutdown(deadline: Instant) -> Result<(), String> {
         .lock()
         .map_err(|_| "Runtime startup unavailable")?
         .take();
-    let result = task.map_or(Ok(()), |task| {
+    task.map_or(Ok(()), |task| {
         join_worker(task.worker, deadline, "Runtime startup")
-    });
-    #[cfg(windows)]
-    if let Some(mut owner) = OWNED
-        .lock()
-        .map_err(|_| "Runtime ownership is unavailable")?
-        .take()
-    {
-        if let Err(error) = owner.stop() {
-            return Err(match result {
-                Ok(()) => error,
-                Err(prior) => format!("{prior}. {error}"),
-            });
-        }
-    }
-    result
+    })
 }
 
-#[cfg(windows)]
+#[cfg(all(test, windows))]
 fn wait_for_runtime(
     addr: std::net::SocketAddr,
     child: &crate::owned_runtime::OwnedRuntime,
@@ -187,48 +172,7 @@ fn wait_for_runtime(
     Err("Runtime startup was not confirmed; its owned process will be stopped".into())
 }
 
-#[cfg(windows)]
-fn run() -> Result<Value, String> {
-    let addr = "127.0.0.1:11434"
-        .parse()
-        .map_err(|_| "Invalid local runtime address")?;
-    if classify_port(addr)? {
-        return Ok(json!({"already_running":true}));
-    }
-    let binary = installed_binary()
-        .map(Ok)
-        .unwrap_or_else(|| crate::runtime_setup::ensure(crate::runtime_setup::Tool::Ollama))?;
-    if SHUTTING_DOWN.load(std::sync::atomic::Ordering::Acquire) {
-        return Err("The application is shutting down".into());
-    }
-    let mut system = sysinfo::System::new().map_err(|_| "Cannot sample runtime memory")?;
-    system.refresh_memory();
-    let memory =
-        crate::owned_runtime::memory_budget(system.available_memory(), system.total_memory())?;
-    let mut child =
-        crate::owned_runtime::OwnedRuntime::spawn(runtime_command(&binary, addr), memory)?;
-    if let Err(error) = wait_for_runtime(addr, &child) {
-        return match child.stop() {
-            Ok(()) => Err(error),
-            Err(cleanup) => Err(format!("{error}; runtime cleanup failed: {cleanup}")),
-        };
-    }
-    let identity = child.identity();
-    let result = json!({"already_running":false,"owned_by_app":true,"pid":identity.pid(),"creation_token":identity.start_time(),"executable":identity.exe_name(),"parent_pid":identity.ppid(),"process_memory_limit":memory});
-    let mut owner = OWNED
-        .lock()
-        .map_err(|_| "Runtime ownership is unavailable")?;
-    if SHUTTING_DOWN.load(std::sync::atomic::Ordering::Acquire) {
-        child.stop()?;
-        return Err("The application stopped during runtime startup".into());
-    }
-    if let Some(mut previous) = owner.take() {
-        previous.stop()?;
-    }
-    *owner = Some(child);
-    Ok(result)
-}
-#[cfg(windows)]
+#[cfg(all(test, windows))]
 pub(crate) fn installed_binary() -> Option<std::path::PathBuf> {
     if let Some(path) = crate::runtime_setup::managed(crate::runtime_setup::Tool::Ollama) {
         return Some(path);
@@ -246,23 +190,7 @@ pub(crate) fn installed_binary() -> Option<std::path::PathBuf> {
     .into_iter()
     .find(|candidate| candidate.is_absolute() && candidate.is_file())
 }
-#[cfg(windows)]
-pub(crate) fn available() -> bool {
-    installed_binary().is_some()
-        || runtime_ready(std::net::SocketAddr::from(([127, 0, 0, 1], 11434)))
-}
-#[cfg(not(windows))]
-fn run() -> Result<Value, String> {
-    Err("Starting the local runtime is supported on Windows only".into())
-}
-
-/// Comparison model installation reuses the explicit comparison runtime lifecycle.
-pub(crate) fn ensure_started() -> Result<(), String> {
-    run().map(|_| ())
-}
-
 pub(crate) enum Action {
-    StartComparison,
     CheckNative(NativeConfiguration),
     SelectNative {
         revision: u64,
@@ -293,14 +221,13 @@ impl Action {
         })
     }
 
-    fn run(self, stop: Option<Arc<AtomicBool>>) -> Result<Outcome, String> {
-        let (receipt, checked) = match self {
-            Action::StartComparison => (run()?, None),
+    fn run(self, stop: Arc<AtomicBool>) -> Result<Outcome, String> {
+        let (receipt, model) = match self {
             Action::CheckNative(configuration) => {
                 #[cfg(windows)]
                 let result = crate::llama_cpp_runtime::check(
                     configuration.selection.clone(),
-                    native_guard(stop)?,
+                    native_guard(stop),
                 );
                 #[cfg(not(windows))]
                 let result = {
@@ -309,14 +236,14 @@ impl Action {
                         "The private llama.cpp runtime check is available on Windows".into(),
                     )
                 };
-                (result?, Some(CheckedModel::Current(configuration)))
+                (result?, CheckedModel::Current(configuration))
             }
             Action::SelectNative {
                 revision,
                 candidate,
             } => {
                 #[cfg(windows)]
-                let result = crate::llama_cpp_runtime::qualify(candidate, native_guard(stop)?);
+                let result = crate::llama_cpp_runtime::qualify(candidate, native_guard(stop));
                 #[cfg(not(windows))]
                 let result = {
                     let _ = (candidate, stop);
@@ -325,27 +252,25 @@ impl Action {
                     )
                 };
                 let (choice, receipt) = result?;
-                (receipt, Some(CheckedModel::Candidate { revision, choice }))
+                (receipt, CheckedModel::Candidate { revision, choice })
             }
         };
         Ok(Outcome {
             receipt,
-            native: checked.map(|model| (crate::now(), model)),
+            checked_at: crate::now(),
+            model,
         })
     }
 }
 
 #[cfg(windows)]
-fn native_guard(
-    stop: Option<Arc<AtomicBool>>,
-) -> Result<crate::visual_review::RequestGuard, String> {
-    let stop = stop.ok_or("Native model check lost its task control")?;
-    Ok(Arc::new(move || {
+fn native_guard(stop: Arc<AtomicBool>) -> crate::visual_review::RequestGuard {
+    Arc::new(move || {
         if stop.load(Ordering::Acquire) {
             return Err("Native model check stopped".into());
         }
         check_shutting_down()
-    }))
+    })
 }
 
 pub(crate) fn start(id: String, ws: &Workspace, action: Action) -> Result<(), String> {
@@ -355,8 +280,7 @@ pub(crate) fn start(id: String, ws: &Workspace, action: Action) -> Result<(), St
         return Err("Runtime startup is running or awaiting its result".into());
     }
     let lease = crate::doc_suggest::lease()?;
-    let stop =
-        (!matches!(action, Action::StartComparison)).then(|| Arc::new(AtomicBool::new(false)));
+    let stop = Arc::new(AtomicBool::new(false));
     let task_stop = stop.clone();
     let worker = thread::Builder::new()
         .name("runtime-startup".into())
@@ -386,14 +310,14 @@ pub(crate) fn native_check_pending(ws: &Workspace) -> Result<bool, String> {
         .lock()
         .map_err(|_| "Runtime startup unavailable")?
         .as_ref()
-        .is_some_and(|task| task.workspace == ws.db_path && task.stop.is_some()))
+        .is_some_and(|task| task.workspace == ws.db_path))
 }
 pub fn cancel(id: &str) -> Result<(), String> {
     let tasks = TASK.lock().map_err(|_| "Runtime startup unavailable")?;
     let stop = tasks
         .as_ref()
         .filter(|task| task.id == id)
-        .and_then(|task| task.stop.as_ref())
+        .map(|task| &task.stop)
         .ok_or("Native model check not found")?;
     stop.store(true, Ordering::Release);
     Ok(())
@@ -414,10 +338,7 @@ pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
             .ok_or_else(|| "Runtime startup not found".into());
     };
     if !task.worker.is_finished() {
-        let can_cancel = task
-            .stop
-            .as_ref()
-            .is_some_and(|stop| !stop.load(Ordering::Acquire));
+        let can_cancel = !task.stop.load(Ordering::Acquire);
         return Ok(json!({"status":"running","can_cancel":can_cancel}));
     }
     let task = tasks.take().expect("finished runtime startup task");
@@ -425,37 +346,31 @@ pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
         Err("Runtime startup stopped unexpectedly; check status before retrying".into())
     });
     let result = result.and_then(|mut outcome| {
-        if let Some((checked_at, checked)) = outcome.native {
-            if task
-                .stop
-                .as_ref()
-                .is_some_and(|stop| stop.load(Ordering::Acquire))
-            {
-                return Err("Native model check stopped".into());
-            }
-            check_shutting_down()?;
-            match checked {
-                CheckedModel::Current(configuration) => {
-                    model_preferences::record_check(
-                        ws,
-                        &configuration,
-                        &outcome.receipt,
-                        checked_at,
-                    )?;
-                }
-                CheckedModel::Candidate { revision, choice } => {
-                    let revision = model_preferences::save_checked_native(
-                        ws,
-                        revision,
-                        choice,
-                        &outcome.receipt,
-                        checked_at,
-                    )?;
-                    outcome.receipt["native_choice_revision"] = json!(revision);
-                }
-            }
-            outcome.receipt["checked_at"] = json!(checked_at);
+        if task.stop.load(Ordering::Acquire) {
+            return Err("Native model check stopped".into());
         }
+        check_shutting_down()?;
+        match outcome.model {
+            CheckedModel::Current(configuration) => {
+                model_preferences::record_check(
+                    ws,
+                    &configuration,
+                    &outcome.receipt,
+                    outcome.checked_at,
+                )?;
+            }
+            CheckedModel::Candidate { revision, choice } => {
+                let revision = model_preferences::save_checked_native(
+                    ws,
+                    revision,
+                    choice,
+                    &outcome.receipt,
+                    outcome.checked_at,
+                )?;
+                outcome.receipt["native_choice_revision"] = json!(revision);
+            }
+        }
+        outcome.receipt["checked_at"] = json!(outcome.checked_at);
         Ok(outcome.receipt)
     });
     let result = match result {
@@ -538,7 +453,6 @@ mod tests {
     #[test]
     #[ignore = "requires a running local Ollama service; does not start or stop it"]
     fn recognizes_existing_runtime_without_replacing_it() {
-        assert!(runtime_ready("127.0.0.1:11434".parse().unwrap()));
-        assert_eq!(run().unwrap()["already_running"], true);
+        assert!(classify_port("127.0.0.1:11434".parse().unwrap()).unwrap());
     }
 }

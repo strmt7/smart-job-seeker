@@ -1,6 +1,6 @@
 # Windows runtime setup
 
-Updated 2026-11-23. These mechanisms are implemented in the prototype; a clean
+Updated 2026-11-24. These mechanisms are implemented in the prototype. A clean
 Windows virtual-machine installation is still an acceptance gate.
 
 ## Runtime lifetime
@@ -73,17 +73,17 @@ and keeps the previous choice active.
 
 Keep the selected files available at their saved paths. Each launch verifies
 their size and fingerprints. A missing or wrong-size saved file is reported
-before the RAM check. **Use reviewed Qwen** restores the pinned default and
-preserves the comparison model selection.
+before the RAM check. **Use reviewed Qwen** restores the pinned default. Saved
+model storage paths are available for importing already downloaded Qwen files.
 [Native model selection evidence](g1/LLAMA_CPP_NATIVE_SELECTION_2026-11-23.md)
 
-## Comparison runtime
+## Existing installations
 
-The **Ollama comparison** section retains model inventory, status and the
-explicit runtime start for paired tests. It uses an existing local service
-when available. A service the app starts for comparison has its own Windows
-Job and closes with the app. Installed comparison models and choices remain
-available for migration and matched qualification. [Comparison lifecycle](g1/RUNTIME_OWNERSHIP_2026-11-11.md)
+The workspace keeps its previously saved model choice during an upgrade.
+If that choice requires a different model, select its local GGUF pair or
+explicitly choose **Use reviewed Qwen**. The native runtime checks the
+selected model in its own process and leaves other programs' model files,
+services and memory management under their own control.
 
 ## Default installation
 
@@ -139,8 +139,8 @@ Microsoft runtime license document is included. No system runtime is replaced.
 Redistribution remains subject to the included component licenses and Microsoft's
 [runtime terms](https://visualstudio.microsoft.com/license-terms/vs2026-ga-visualcpp-v14-redist-runtime/).
 
-Downloads and archive copies are streamed; large Ollama archives are not loaded
-into RAM. Archive extraction has size, entry-count and Windows-path checks.
+Downloads and archive copies stream to disk. Archive extraction has size,
+entry-count and Windows-path checks.
 Provisioning failures remain errors with diagnostic staging where appropriate;
 they never trigger a global repair or deletion of an existing installation.
 Network access, enough disk space and OS permission to execute the components
@@ -151,8 +151,7 @@ are required. Offline packaging accepts exact verified local archives, including
 
 Settings > **Local tools and setup > Set up tools** installs missing PDF tools,
 Chromium, LibreOffice and llama.cpp in the background. The selector can repair
-one private runtime or explicitly set up the comparison engine. Provisioning
-uses app-private Python and PDF tools.
+one private runtime. Provisioning uses app-private Python and PDF tools.
 
 Missing default tools can also be provisioned when checking a native model, opening a
 browser inspection, saving a [source-page copy](SOURCE_COPY_WORKFLOW.md) or converting a document. PDF operations can bootstrap their
@@ -187,12 +186,8 @@ content. Use a supported, up-to-date browser override for public-site inspection
 development must not interact with real application forms.
 Browser update/serviceability and clean-host compatibility remain open gates.
 
-Settings can set up the optional Ollama comparison runtime. Packaging it is
-explicit through `--with-ollama`, `--ollama-archive-dir` or
-`--ollama-from-package`. Model weights are separate and selected explicitly.
-Existing RAM/GPU admission and
-concurrency limits still apply. The application never unloads another workload's
-model to make space. Missing-runtime setup and the Settings repair action reuse
+Select and install model weights separately. Runtime setup and the Settings
+repair action reuse
 the same pinned distributions as packaging. Repair creates a new private version,
 verifies its complete file inventory and version command, then atomically changes
 its per-user pointer. Prior versions and unrelated installations are preserved.
@@ -203,10 +198,9 @@ Each setup worker is hidden and limited to 768 MiB of process-tree commit and
 20 minutes. Setup requires a reliable observation of at least three GiB of free
 host RAM and checks again before each component. This is a snapshot of free host
 RAM. The limit covers the setup worker and its children. Disk admission requires
-two GiB for browser setup, four for the converter or twelve for Ollama.
+two GiB for browser setup, four for the converter or one for llama.cpp.
 Downloads stream to disk, and
 archives retain their pinned size/hash, path, count and expansion checks.
-Ollama's two compressed runtime archives total about 1.8 GB; weights are separate.
 
 There is one automatic runtime installer at a time. Page reload can recover the
 in-process task. Terminal status can be polled repeatedly. Failed stages remain
@@ -267,7 +261,6 @@ restart cleanup, updater servicing and full application first-use recovery
 remain open. Rust/MSVC development-toolchain installation remains separate.
 
 `--no-libreoffice`, `--no-chromium` and `--no-llama-cpp` produce minimal
-development bundles. Existing scripts can still pass `--no-ollama` to select
-the default comparison-runtime policy. Development requires a Rust/MSVC compiler toolchain;
-the installed application does not. The build helper provisions its own verified
+development bundles. The development toolchain uses Rust and MSVC. The build
+helper provisions its own verified
 OpenSSL SDK when needed, without installing OpenSSL system-wide.

@@ -81,13 +81,11 @@ requires its own allocation and workflow evidence.
 
 ### Ollama retirement gate
 
-Keep the legacy implementation available for comparisons until the native
-workflows have transferred the behavior that users rely on. Build each migration
-checkpoint on `main` and bind the baseline to its source, artifacts and settings.
-For each remaining legacy entry point, record the replacement and the checks
-that cover its behavior. Before removing code or packaging, preserve an
-independently rerunnable baseline and verify migration of saved settings,
-reviewed model artifacts and in-progress records.
+The [24 November Settings cutover](../g1/NATIVE_SETTINGS_CUTOVER_2026-11-24.md)
+removed legacy execution, inventory and setup from the compiled app and the new
+Windows bundle. The reviewed model import and old-package inventory reader
+support upgrade. Keep the development comparison baseline bound to its source,
+artifacts and settings while qualifying the native workflow outcomes.
 
 | Coverage | Evidence required before removal |
 | --- | --- |
@@ -102,8 +100,8 @@ reviewed model artifacts and in-progress records.
 | Area | Current path and transfer check |
 | --- | --- |
 | Saved model choices and files | Workspace preferences retain the original model name, digest and storage path alongside the revisioned native selection. The reviewed Qwen pair already supports a resumable verified copy. Test a saved custom pair, missing projector, changed weights, source unavailability and interrupted copy on an upgraded workspace. Retain the original files and choice until the native selection is verified. Require an explicit compatible replacement for unsupported choices. [Settings migration](../g1/LLAMA_CPP_NATIVE_SELECTION_2026-11-23.md) · [Reviewed cache migration](../g1/LLAMA_CPP_CACHE_MIGRATION_2026-11-23.md) |
-| Settings and status | `/api/model-status` and the default startup request use native selection and owned-runtime checks. Settings retains a dated record of verified context, reasoning, text, vision and shutdown for the current revision. The same record can include host and process Job counters and an ownership-checked GPU memory sample. Confirm the new sample with the selected model in the next paired run. The model inventory, comparison status and adapter memory reads use cancellable workers separate from the workspace owner. Explicit Ollama startup remains available for qualification. [Routes](../../apps/web_app/src/main.rs) · [Native Settings evidence](../g1/NATIVE_SETTINGS_CHECK_2026-11-23.md) · [Process GPU memory evidence](../g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md) · [Deferred Settings checks](../g1/DEFERRED_SETTINGS_CHECKS_2026-11-23.md) |
-| Installation and repair | Use the current independent native package path to qualify a clean Windows install with a fresh model cache. Exercise the same installer, in-app repair, pause and resume, corrupt download refusal, and first launch after moving the application. Review the active runtime inventory, build scripts and dependency notices before removing the legacy distribution. [Package builder](../../apps/web_app/scripts/package-windows.py) · [Owned runtime setup](../g1/LLAMA_CPP_WINDOWS_SETUP_2026-11-22.md) |
+| Settings and status | `/api/model-status` exposes the last verified native model check for the current selection. The compiled current-host test verified 65,536 tokens, reasoning, text, vision, RAM and process Job counters, the GPU sample and shutdown. Repeat after a clean installation and after an upgrade with saved choices. [Routes](../../apps/web_app/src/main.rs) · [Native Settings cutover](../g1/NATIVE_SETTINGS_CUTOVER_2026-11-24.md) |
+| Installation and repair | Qualify a clean Windows installation of the native-only bundle with a fresh model cache. Exercise repair, pause and resume, corrupt download refusal, first launch after relocation, and upgrade from the previous bundle with workspace and model files retained. [Package builder](../../apps/web_app/scripts/package-windows.py) · [Owned runtime setup](../g1/LLAMA_CPP_WINDOWS_SETUP_2026-11-22.md) |
 | Workflow comparison | Use `tools/qualify_private_rehearsal.py` with explicit `--engine` on both runs and the same `--fixture`, `--corpus` and `--case-id`. Bind the candidate input and both model artifacts. Use the same production entry points for document, search, matching and duplicate-review comparisons. Keep complete-workflow scores and failures by case. [Paired rehearsal runner](../../tools/qualify_private_rehearsal.py) · [First paired result](../g1/LLAMA_CPP_SAVED_REHEARSAL_2026-11-22.md) |
 | Runtime ownership | The mixed workload passed with a completed and a stopped native rehearsal. In a forced exit with the model and browser active, the app verified their native exit, retained the first verified field and admitted a new preview after reopen. Exercise the same checks on the held-out cases, with different deadlines and clean installations. [Mixed and interrupted workflows](../g1/MIXED_NATIVE_REHEARSAL_2026-11-23.md) |
 

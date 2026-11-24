@@ -9,7 +9,7 @@ use std::{
     collections::BTreeMap,
     fs::{self, File, OpenOptions},
     io::{Read, Write},
-    net::{Ipv4Addr, SocketAddr, TcpListener},
+    net::{Ipv4Addr, TcpListener},
     os::windows::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -28,9 +28,7 @@ use crate::{
     },
     native_model_install,
     owned_runtime::OwnedRuntime,
-    private_inference::{
-        idle_shared_runtime_guarded, model_worker, model_worker_guarded, persist_session,
-    },
+    private_inference::{model_worker, model_worker_guarded, persist_session},
     runtime_setup::{self, Tool},
     visual_review::RequestGuard,
 };
@@ -506,8 +504,6 @@ fn with_server<T>(
 ) -> Result<(T, String, Option<crate::runtime_memory::RuntimeMemory>), RunFailure> {
     let profile = scratch.profile;
     let script = scratch.script;
-    let shared = SocketAddr::from((Ipv4Addr::LOCALHOST, 11434));
-    idle_shared_runtime_guarded(python, script, shared, check.as_ref())?;
     let device = device_probe(&bundle.binary, profile, check.as_ref())?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .map_err(|_| "Cannot reserve a native runtime port")?;

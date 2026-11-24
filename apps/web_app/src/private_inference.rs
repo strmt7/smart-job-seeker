@@ -241,19 +241,20 @@ mod windows {
     #[cfg(test)]
     use crate::{owned_runtime::OwnedRuntime, visual_review::RequestGuard};
     use processkit::{Command, OutputBufferPolicy, ProcessGroup, ProcessGroupOptions, Stdin};
-    use serde_json::{json, Value};
-    use std::{net::SocketAddr, path::Path, time::Duration};
+    #[cfg(test)]
+    use serde_json::json;
+    use serde_json::Value;
     #[cfg(test)]
     use std::{
-        net::{Ipv4Addr, TcpListener, TcpStream},
+        net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
         sync::{Arc, Mutex},
         time::Instant,
     };
+    use std::{path::Path, time::Duration};
     #[cfg(test)]
     use waypoint_inference::generation_profile::{GenerationProfile, OwnedRunnerOptions};
     #[cfg(test)]
-    use waypoint_inference::ollama::http_request;
-    use waypoint_inference::ollama::http_request_with_guard;
+    use waypoint_inference::ollama::{http_request, http_request_with_guard};
 
     #[cfg(test)]
     const DEFAULT: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::LOCALHOST), 11434);
@@ -317,7 +318,8 @@ mod windows {
         idle_shared_runtime_guarded(python, script, addr, &|| Ok(()))
     }
 
-    pub(crate) fn idle_shared_runtime_guarded(
+    #[cfg(test)]
+    fn idle_shared_runtime_guarded(
         python: &Path,
         script: &Path,
         addr: SocketAddr,
@@ -903,9 +905,7 @@ mod windows {
 }
 
 #[cfg(windows)]
-pub(crate) use windows::{
-    helper as model_worker, helper_guarded as model_worker_guarded, idle_shared_runtime_guarded,
-};
+pub(crate) use windows::{helper as model_worker, helper_guarded as model_worker_guarded};
 #[cfg(all(windows, test))]
 pub(crate) use windows::{AdmissionError, RuntimeBinding, Session};
 

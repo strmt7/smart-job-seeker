@@ -1,22 +1,29 @@
 //! Owned, cancellable Settings reads. These probes never load a model or write workspace state.
 use serde_json::Value;
+#[cfg(test)]
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
 use std::thread::JoinHandle;
+#[cfg(test)]
 use std::time::{Duration, Instant};
 
+#[cfg(test)]
 const INVENTORY_PATH: &str = "/api/model-inventory";
+#[cfg(test)]
 const COMPARISON_PATH: &str = "/api/model-comparison/status";
 const GPU_PATH: &str = "/api/gpu-status";
 const WAITERS: usize = 4;
+#[cfg(test)]
 const DEADLINE: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Probe {
+    #[cfg(test)]
     Inventory,
+    #[cfg(test)]
     Comparison,
     Gpu,
 }
@@ -26,7 +33,9 @@ pub fn select(method: &str, path: &str) -> Option<Probe> {
         return None;
     }
     match path {
+        #[cfg(test)]
         INVENTORY_PATH => Some(Probe::Inventory),
+        #[cfg(test)]
         COMPARISON_PATH => Some(Probe::Comparison),
         GPU_PATH => Some(Probe::Gpu),
         _ => None,
@@ -35,7 +44,7 @@ pub fn select(method: &str, path: &str) -> Option<Probe> {
 
 pub fn read_probe(
     probe: Probe,
-    address: SocketAddr,
+    #[cfg(test)] address: SocketAddr,
     cancelled: &AtomicBool,
 ) -> Result<Value, String> {
     let check = || {
@@ -46,11 +55,13 @@ pub fn read_probe(
         }
     };
     match probe {
+        #[cfg(test)]
         Probe::Inventory => {
             let snapshot = read(address, cancelled)?;
             check()?;
             Ok(crate::finish_model_inventory(snapshot, &check))
         }
+        #[cfg(test)]
         Probe::Comparison => {
             validate_address(address)?;
             let started = Instant::now();
@@ -76,11 +87,13 @@ pub fn read_probe(
 }
 
 #[derive(Debug)]
+#[cfg(test)]
 pub struct Snapshot {
     pub tags: Value,
     pub inventory: Value,
 }
 
+#[cfg(test)]
 fn read(address: SocketAddr, cancelled: &AtomicBool) -> Result<Snapshot, String> {
     validate_address(address)?;
     let started = Instant::now();
@@ -112,6 +125,7 @@ fn read(address: SocketAddr, cancelled: &AtomicBool) -> Result<Snapshot, String>
     Ok(Snapshot { tags, inventory })
 }
 
+#[cfg(test)]
 fn validate_address(address: SocketAddr) -> Result<(), String> {
     if address.ip() != IpAddr::V4(Ipv4Addr::LOCALHOST) || address.port() == 0 {
         return Err("Model inventory requires a literal local runtime address".into());
@@ -126,12 +140,15 @@ struct Job {
     worker: JoinHandle<Result<Value, String>>,
 }
 
+#[cfg_attr(not(test), derive(Default))]
 pub struct Pending {
+    #[cfg(test)]
     address: SocketAddr,
     jobs: Vec<Job>,
 }
 
 impl Pending {
+    #[cfg(test)]
     pub fn new(address: SocketAddr) -> Result<Self, String> {
         validate_address(address)?;
         Ok(Self {
@@ -156,10 +173,18 @@ impl Pending {
         }
         let cancelled = Arc::new(AtomicBool::new(false));
         let flag = cancelled.clone();
+        #[cfg(test)]
         let address = self.address;
         let worker = std::thread::Builder::new()
             .name("local-settings-check".into())
-            .spawn(move || read_probe(probe, address, &flag))
+            .spawn(move || {
+                read_probe(
+                    probe,
+                    #[cfg(test)]
+                    address,
+                    &flag,
+                )
+            })
             .map_err(|_| "The Settings check could not start")?;
         self.jobs.push(Job {
             probe,
@@ -545,7 +570,7 @@ mod tests {
         }
         let mut body = String::new();
         let start = Instant::now();
-        let mut control = request(port, "/api/model-preferences");
+        let mut control = request(port, "/api/native-model-preferences");
         body.clear();
         control.read_to_string(&mut body).unwrap();
         assert!(

@@ -10,10 +10,12 @@ mod advice_reuse;
 pub use advice_reuse::AdviceReuse;
 pub mod generation_profile;
 pub mod llama_cpp;
-/// Production inference adapter: Ollama over loopback-only HTTP, std-only.
+/// Historical comparison adapter used by opt-in qualification.
+#[cfg(any(test, feature = "legacy-comparison"))]
 pub mod ollama;
 mod runtime_http;
 mod schemas;
+#[cfg(any(test, feature = "legacy-comparison"))]
 pub use ollama::OllamaInference;
 
 /// What a backend reports about itself after a successful startup probe.
