@@ -304,11 +304,18 @@ function Assert-InstallerDirectory([string]$Directory) {
 
 function Test-InstallerPythonCache([string]$Path, [string]$Relative, $Expected) {
     $parent = [IO.Path]::GetDirectoryName($Relative)
+    if ([string]::IsNullOrEmpty($parent) -or [IO.Path]::GetFileName($Relative) -ne '__pycache__' -or
+        -not $Expected.ContainsKey($parent) -or -not $Expected[$parent]) {
+        return $false
+    }
+    $separator = [IO.Path]::DirectorySeparatorChar
     $python = [IO.Path]::Combine('dependencies', 'python')
     $library = [IO.Path]::Combine($python, 'Lib')
-    if ([string]::IsNullOrEmpty($parent) -or [IO.Path]::GetFileName($Relative) -ne '__pycache__' -or
-        ($parent -ne $library -and -not $parent.StartsWith(($library + [IO.Path]::DirectorySeparatorChar), [StringComparison]::OrdinalIgnoreCase)) -or
-        -not $Expected.ContainsKey($parent) -or -not $Expected[$parent]) {
+    $office = [IO.Path]::Combine('dependencies', 'libreoffice')
+    if ($parent.StartsWith(($office + $separator), [StringComparison]::OrdinalIgnoreCase)) {
+        # LibreOffice also imports modules from its bundled extensions.
+        $python = [IO.Path]::Combine($office, 'program')
+    } elseif ($parent -ne $library -and -not $parent.StartsWith(($library + $separator), [StringComparison]::OrdinalIgnoreCase)) {
         return $false
     }
     foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries($Path)) {
@@ -326,7 +333,29 @@ function Test-InstallerPythonCache([string]$Path, [string]$Relative, $Expected) 
     return $true
 }
 
-function Get-InstallerTree([string]$Directory, $Expected, [Collections.Generic.List[string]]$PythonCaches) {
+function Test-InstallerRuntimeCache([string]$Path, [string]$Relative, $Expected) {
+    $office = [IO.Path]::Combine('dependencies', 'libreoffice')
+    if ($Relative -ne [IO.Path]::Combine($office, 'share', 'uno_packages')) {
+        return (Test-InstallerPythonCache $Path $Relative $Expected)
+    }
+    $bootstrap = [IO.Path]::Combine($office, 'program', 'louno.ini')
+    if (-not $Expected.ContainsKey($bootstrap) -or $Expected[$bootstrap]) { return $false }
+    # The old conversion worker made an empty shared deployment cache.
+    $directory = $Path
+    foreach ($name in @('cache', 'uno_packages')) {
+        $entries = @([IO.Directory]::EnumerateFileSystemEntries($directory) | Select-Object -First 2)
+        if ($entries.Count -eq 0) { return $true }
+        if ($entries.Count -ne 1 -or [IO.Path]::GetFileName($entries[0]) -ne $name) { return $false }
+        $directory = $entries[0]
+        $attributes = [IO.File]::GetAttributes($directory)
+        if (-not ($attributes -band [IO.FileAttributes]::Directory) -or
+            ($attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+    }
+    $entry = [IO.Directory]::EnumerateFileSystemEntries($directory) | Select-Object -First 1
+    return ($null -eq $entry)
+}
+
+function Get-InstallerTree([string]$Directory, $Expected, [Collections.Generic.List[string]]$RuntimeCaches) {
     Assert-InstallerDirectory $Directory
     $prefix = $Directory.TrimEnd([char[]]'\/') + [IO.Path]::DirectorySeparatorChar
     $paths = [Collections.Generic.Dictionary[string,bool]]::new([StringComparer]::OrdinalIgnoreCase)
@@ -341,9 +370,9 @@ function Get-InstallerTree([string]$Directory, $Expected, [Collections.Generic.L
             $isDirectory = ($attributes -band [IO.FileAttributes]::Directory) -ne 0
             $relative = $path.Substring($prefix.Length)
             if ($null -ne $Expected -and (-not $Expected.ContainsKey($relative) -or $Expected[$relative] -ne $isDirectory)) {
-                if ($null -ne $PythonCaches -and $isDirectory -and -not $Expected.ContainsKey($relative) -and
-                    (Test-InstallerPythonCache $path $relative $Expected)) {
-                    $PythonCaches.Add($relative)
+                if ($null -ne $RuntimeCaches -and $isDirectory -and -not $Expected.ContainsKey($relative) -and
+                    (Test-InstallerRuntimeCache $path $relative $Expected)) {
+                    $RuntimeCaches.Add($relative)
                     continue
                 }
                 throw "A file or folder is outside this package inventory: $relative"
@@ -376,9 +405,9 @@ function Assert-OriginalFiles([string]$Directory, [string]$OriginalDirectory, $A
     }
 }
 
-function Assert-OriginalPackage([string]$Directory, $PackageTree, [string]$PackageHash, [string]$OriginalDirectory, [Collections.Generic.List[string]]$PythonCaches) {
+function Assert-OriginalPackage([string]$Directory, $PackageTree, [string]$PackageHash, [string]$OriginalDirectory, [Collections.Generic.List[string]]$RuntimeCaches) {
     Assert-OriginalPackageManifest $Directory $PackageHash
-    $actual = Get-InstallerTree $Directory $PackageTree $PythonCaches
+    $actual = Get-InstallerTree $Directory $PackageTree $RuntimeCaches
     if ($OriginalDirectory) {
         if ($actual.Count -ne $PackageTree.Count) {
             throw 'The previous installation is incomplete. Repair it with its original package before upgrading.'
@@ -415,19 +444,19 @@ function Move-InstallerDirectory([string]$Directory, [string]$Destination) {
     [IO.Directory]::Move($Directory, $Destination)
 }
 
-function Preserve-InstallerPythonCaches([string]$Directory, $PackageTree, [Collections.Generic.List[string]]$Caches, [string]$Destination) {
+function Preserve-InstallerRuntimeCaches([string]$Directory, $PackageTree, [Collections.Generic.List[string]]$Caches, [string]$Destination) {
     if ($Caches.Count -eq 0) { return }
     Assert-InstallerDirectory ([IO.Path]::GetDirectoryName($Destination))
     if (Test-Path -LiteralPath $Destination) { throw "The cache retention path already exists: $Destination" }
     [IO.Directory]::CreateDirectory($Destination) | Out-Null
     Assert-InstallerDirectory $Destination
-    Write-Host "Preserving older Python caches in $Destination."
+    Write-Host "Preserving older runtime caches in $Destination."
     foreach ($relative in $Caches) {
         $cache = Join-Path $Directory $relative
         $retained = Join-Path $Destination $relative
         Assert-InstallerDirectory $cache
-        if (-not (Test-InstallerPythonCache $cache $relative $PackageTree)) {
-            throw "An older Python cache changed during installation: $relative"
+        if (-not (Test-InstallerRuntimeCache $cache $relative $PackageTree)) {
+            throw "An older runtime cache changed during installation: $relative"
         }
         $parent = [IO.Path]::GetDirectoryName($retained)
         if (-not (Resolve-ProspectiveDirectory $parent).Equals($parent, [StringComparison]::OrdinalIgnoreCase)) {
@@ -457,20 +486,20 @@ function Remove-InstalledProgram([string]$Directory, [string]$RemovalDirectory, 
     }
     $workingDirectory = if ($installed) { $Directory } else { $RemovalDirectory }
     if (-not (Test-Path -LiteralPath $workingDirectory)) { return }
-    $pythonCaches = $null
+    $runtimeCaches = $null
     if ($installed) {
         Assert-OriginalPackageManifest $workingDirectory $OriginalHash
         Assert-InstallerIdle $Directory
-        $pythonCaches = [Collections.Generic.List[string]]::new()
+        $runtimeCaches = [Collections.Generic.List[string]]::new()
     }
-    $actual = Get-InstallerTree $workingDirectory $OriginalTree $pythonCaches
+    $actual = Get-InstallerTree $workingDirectory $OriginalTree $runtimeCaches
     if (-not $installed -and $actual.Count -gt 0) {
         Assert-OriginalPackageManifest $workingDirectory $OriginalHash
     }
     Assert-OriginalFiles $workingDirectory $OriginalDirectory $actual
     if ($installed) {
         $retained = Join-Path ([IO.Path]::GetDirectoryName($Directory)) ('.smart-jobseeker-python-cache-' + [guid]::NewGuid().ToString('N'))
-        Preserve-InstallerPythonCaches $Directory $OriginalTree $pythonCaches $retained
+        Preserve-InstallerRuntimeCaches $Directory $OriginalTree $runtimeCaches $retained
         Move-InstallerDirectory $Directory $RemovalDirectory
     }
 
@@ -603,8 +632,8 @@ if ($UpgradeFrom) {
     if ($rollbackHash -eq $manifestHash) { throw 'Both packages are the same. Use -Repair with the original package.' }
     Assert-InstallerApplication $upgradeSource $upgradeManifest
 }
-$pythonCaches = [Collections.Generic.List[string]]::new()
-if ($replacing) { Assert-OriginalPackage $InstallDirectory $rollbackTree $rollbackHash $null $pythonCaches }
+$runtimeCaches = [Collections.Generic.List[string]]::new()
+if ($replacing) { Assert-OriginalPackage $InstallDirectory $rollbackTree $rollbackHash $null $runtimeCaches }
 
 # Refuse to start a large copy when the destination cannot hold the package
 # plus a small reserve. Free space may still change after this check.
@@ -663,8 +692,8 @@ try {
         }
     }
     if ($replacing) {
-        $pythonCaches.Clear()
-        Assert-OriginalPackage $InstallDirectory $rollbackTree $rollbackHash $upgradeSource $pythonCaches
+        $runtimeCaches.Clear()
+        Assert-OriginalPackage $InstallDirectory $rollbackTree $rollbackHash $upgradeSource $runtimeCaches
         Assert-InstallerIdle $InstallDirectory
         $record = @{version=1; install_directory=$InstallDirectory; manifest_sha256=$rollbackHash}
         $bytes = [Text.Encoding]::UTF8.GetBytes(($record | ConvertTo-Json -Compress))
@@ -673,7 +702,7 @@ try {
             $stream.Write($bytes, 0, $bytes.Length)
             $stream.Flush($true)
         } finally { $stream.Dispose() }
-        Preserve-InstallerPythonCaches $InstallDirectory $rollbackTree $pythonCaches (Join-Path $transaction 'python-cache')
+        Preserve-InstallerRuntimeCaches $InstallDirectory $rollbackTree $runtimeCaches (Join-Path $transaction 'python-cache')
         Move-InstallerDirectory $InstallDirectory $previous
         $previousMoved = $true
     }

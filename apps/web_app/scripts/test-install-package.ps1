@@ -40,7 +40,11 @@ try {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install-package.ps1') -Destination $installer
     $app = Join-Path $testRoot 'app'
     $pythonMembers = @('dependencies/python/python.exe', 'dependencies/python/python315.dll', 'dependencies/python/Lib/fixture.py')
-    foreach ($name in (@('SmartJobseeker.exe', 'libcrypto-test.dll', 'dependencies/libreoffice/program/soffice.com', 'dependencies/libreoffice/LICENSE.html', 'dependencies/chromium/chrome.exe', 'dependencies/chromium/LICENSES.chromium.html', 'dependencies/ollama/ollama.exe', 'dependencies/ollama/LICENSE', 'dependencies/ollama/lib/ollama/LLAMA_CPP_LICENSE', 'dependencies/ollama/lib/ollama/vulkan/ggml-vulkan.dll', 'dependencies/ollama/lib/ollama/rocm_v7_1/ggml-hip.dll') + $pythonMembers)) {
+    $officeMembers = @('dependencies/libreoffice/program/soffice.com', 'dependencies/libreoffice/LICENSE.html',
+        'dependencies/libreoffice/program/python313.dll', 'dependencies/libreoffice/program/louno.ini',
+        'dependencies/libreoffice/program/uno.py',
+        'dependencies/libreoffice/share/extensions/dict-fixture/pythonpath/fixture.py')
+    foreach ($name in (@('SmartJobseeker.exe', 'libcrypto-test.dll', 'dependencies/chromium/chrome.exe', 'dependencies/chromium/LICENSES.chromium.html', 'dependencies/ollama/ollama.exe', 'dependencies/ollama/LICENSE', 'dependencies/ollama/lib/ollama/LLAMA_CPP_LICENSE', 'dependencies/ollama/lib/ollama/vulkan/ggml-vulkan.dll', 'dependencies/ollama/lib/ollama/rocm_v7_1/ggml-hip.dll') + $pythonMembers + $officeMembers)) {
         $file = Join-Path $app $name
         New-Item -ItemType Directory -Path (Split-Path -Parent $file) -Force | Out-Null
         [IO.File]::WriteAllText($file, "fictional fixture: $name")
@@ -54,12 +58,24 @@ try {
     function Hash([string]$name) { (Get-FileHash -LiteralPath (Join-Path $app $name) -Algorithm SHA256).Hash.ToLowerInvariant() }
     $pythonFiles = @{}
     foreach ($name in $pythonMembers) { $pythonFiles[$name] = Hash $name }
+    $officeFiles = @{'dependencies/libreoffice/program/hidden.dll' = (Hash 'dependencies/libreoffice/program/hidden.dll')}
+    foreach ($name in $officeMembers) { $officeFiles[$name] = Hash $name }
     $cacheMember = 'dependencies/python/Lib/__pycache__/fixture.cpython-315.pyc'
-    function Write-FixturePythonCache([string]$Destination) {
-        $file = Join-Path $Destination $cacheMember
+    $officeCaches = @('dependencies/libreoffice/program/__pycache__/uno.cpython-313.pyc',
+        'dependencies/libreoffice/share/extensions/dict-fixture/pythonpath/__pycache__/fixture.cpython-313.pyc')
+    $officeDeploymentCache = 'dependencies/libreoffice/share/uno_packages/cache/uno_packages'
+    function Write-FixturePythonCache([string]$Destination, [string]$Member = $cacheMember) {
+        $file = Join-Path $Destination $Member
         [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file)) | Out-Null
         [IO.File]::WriteAllText($file, 'fictional Python cache bytes')
         return $file
+    }
+    function Assert-InstallerRefusal([scriptblock]$Operation, [string]$Pattern) {
+        try { & $Operation } catch {
+            if ($_.Exception.Message -notmatch $Pattern) { throw }
+            return
+        }
+        throw "Expected installer refusal matching $Pattern"
     }
     $vcrtFiles = @{}
     $runtimeCatalog = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../windows-runtime-artifacts.json') -Raw | ConvertFrom-Json
@@ -84,11 +100,7 @@ try {
             'dependencies/ollama/lib/ollama/vulkan/ggml-vulkan.dll' = (Hash 'dependencies/ollama/lib/ollama/vulkan/ggml-vulkan.dll')
             'dependencies/ollama/lib/ollama/rocm_v7_1/ggml-hip.dll' = (Hash 'dependencies/ollama/lib/ollama/rocm_v7_1/ggml-hip.dll')
         }
-        libreoffice_files = @{
-            'dependencies/libreoffice/program/soffice.com' = (Hash 'dependencies/libreoffice/program/soffice.com')
-            'dependencies/libreoffice/program/hidden.dll' = (Hash 'dependencies/libreoffice/program/hidden.dll')
-            'dependencies/libreoffice/LICENSE.html' = (Hash 'dependencies/libreoffice/LICENSE.html')
-        }
+        libreoffice_files = $officeFiles
     }
     $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $app 'package-manifest.json') -Encoding UTF8
     $nested = Join-Path $app 'nested-install'
@@ -305,6 +317,24 @@ try {
     }
     [IO.File]::Delete($extraCache)
 
+    foreach ($member in $officeCaches) { $null = Write-FixturePythonCache $repairTarget $member }
+    $wrongOfficeCache = Write-FixturePythonCache $repairTarget ($officeCaches[1].Replace('cpython-313', 'cpython-315'))
+    Assert-InstallerRefusal { & $installer -InstallDirectory $repairTarget -NoShortcut -Repair } 'outside this package inventory'
+    if ([IO.File]::ReadAllText($wrongOfficeCache) -ne 'fictional Python cache bytes') {
+        throw 'Repair altered the LibreOffice cache tagged for another interpreter.'
+    }
+    [IO.File]::Delete($wrongOfficeCache)
+
+    $deploymentPath = Join-Path $repairTarget $officeDeploymentCache
+    [IO.Directory]::CreateDirectory($deploymentPath) | Out-Null
+    $unknownDeploymentEntry = Join-Path $deploymentPath 'unlisted.txt'
+    [IO.File]::WriteAllText($unknownDeploymentEntry, 'fictional extension data')
+    Assert-InstallerRefusal { & $installer -InstallDirectory $repairTarget -NoShortcut -Repair } 'outside this package inventory'
+    if ([IO.File]::ReadAllText($unknownDeploymentEntry) -ne 'fictional extension data') {
+        throw 'Repair altered a LibreOffice deployment cache containing unknown files.'
+    }
+    [IO.File]::Delete($unknownDeploymentEntry)
+
     # Simulate corruption after copying, before the installer reports success.
     function Copy-Item {
         [CmdletBinding()]
@@ -342,6 +372,18 @@ try {
         [IO.File]::ReadAllText((Join-Path (Join-Path $repairFolder 'python-cache') $cacheMember)) -ne 'fictional Python cache bytes' -or
         (Test-Path -LiteralPath $legacyCache) -or (Test-Path -LiteralPath (Join-Path (Join-Path $repairFolder 'previous') $cacheMember))) {
         throw 'Repair did not publish the verified files and retain the original.'
+    }
+    foreach ($member in $officeCaches) {
+        if ([IO.File]::ReadAllText((Join-Path (Join-Path $repairFolder 'python-cache') $member)) -ne 'fictional Python cache bytes' -or
+            (Test-Path -LiteralPath (Join-Path $repairTarget $member)) -or
+            (Test-Path -LiteralPath (Join-Path (Join-Path $repairFolder 'previous') $member))) {
+            throw 'Repair did not preserve LibreOffice cache bytes separately from both program trees.'
+        }
+    }
+    if (-not [IO.Directory]::Exists((Join-Path (Join-Path $repairFolder 'python-cache') $officeDeploymentCache)) -or
+        [IO.Directory]::Exists($deploymentPath) -or
+        [IO.Directory]::Exists((Join-Path (Join-Path $repairFolder 'previous') $officeDeploymentCache))) {
+        throw 'Repair did not separately preserve the empty LibreOffice deployment cache.'
     }
     $rejected = $false
     try { & $installer -InstallDirectory $repairTarget -NoShortcut -RestoreFrom $repairFolder } catch {
@@ -504,14 +546,6 @@ try {
         throw 'Successful upgrade did not publish and preserve the two package inventories.'
     }
 
-    function Assert-InstallerRefusal([scriptblock]$Operation, [string]$Pattern) {
-        try { & $Operation } catch {
-            if ($_.Exception.Message -notmatch $Pattern) { throw }
-            return
-        }
-        throw "Expected installer refusal matching $Pattern"
-    }
-
     $removeTarget = Join-Path $testRoot ('remove ' + [char]0x00E9)
     & $installer -InstallDirectory $removeTarget -NoShortcut
     $removeTarget = [WaypointInstallerPathV2]::ResolveDirectory($removeTarget)
@@ -547,6 +581,8 @@ try {
     [IO.Directory]::Delete($junction, $false)
 
     $null = Write-FixturePythonCache $removeTarget
+    foreach ($member in $officeCaches) { $null = Write-FixturePythonCache $removeTarget $member }
+    [IO.Directory]::CreateDirectory((Join-Path $removeTarget $officeDeploymentCache)) | Out-Null
     $moved = '        Move-InstallerDirectory $Directory $RemovalDirectory'
     $deleted = '            [IO.File]::Delete($file)'
     if ([regex]::Matches($script, [regex]::Escape($moved)).Count -ne 1 -or
@@ -566,6 +602,16 @@ try {
         [IO.File]::ReadAllText((Join-Path $cacheCopies[0].FullName $cacheMember)) -ne 'fictional Python cache bytes' -or
         (Test-Path -LiteralPath (Join-Path $pendingRemoval $cacheMember))) {
         throw 'Uninstall did not preserve older cache bytes outside the removal tree.'
+    }
+    foreach ($member in $officeCaches) {
+        if ([IO.File]::ReadAllText((Join-Path $cacheCopies[0].FullName $member)) -ne 'fictional Python cache bytes' -or
+            (Test-Path -LiteralPath (Join-Path $pendingRemoval $member))) {
+            throw 'Uninstall did not preserve LibreOffice cache bytes outside the removal tree.'
+        }
+    }
+    if (-not [IO.Directory]::Exists((Join-Path $cacheCopies[0].FullName $officeDeploymentCache)) -or
+        [IO.Directory]::Exists((Join-Path $pendingRemoval $officeDeploymentCache))) {
+        throw 'Uninstall did not separately preserve the empty LibreOffice deployment cache.'
     }
     Assert-InstallerRefusal { & $installer -InstallDirectory $removeTarget -NoShortcut } 'Finish the interrupted -Uninstall'
     if (Test-Path -LiteralPath $removeTarget) { throw 'Installation occupied a path with a pending removal.' }

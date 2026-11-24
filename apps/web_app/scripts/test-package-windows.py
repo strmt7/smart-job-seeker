@@ -353,13 +353,35 @@ with tempfile.TemporaryDirectory(prefix='waypoint-ollama-fixture-', dir=target) 
         raise AssertionError('An unreviewed runtime license was accepted')
     make_archive(rocm, [('lib/ollama/rocm_v7_1/ggml-hip.dll', b'rocm')])
     previous = root / 'previous.zip'
+    crt_member = 'dependencies/ollama/vcruntime140.dll'
+    crt_archive_member = 'app/' + crt_member
+    crt_old = b'fictional prior MSVC DLL'
+    crt_new = b'fictional newly provisioned MSVC DLL'
+    provisioned = {crt_member: hashlib.sha256(crt_new).hexdigest()}
     with zipfile.ZipFile(previous, 'w') as archive:
         inventory = packager.add_ollama_runtime(archive, root, specs=(archive_spec(base), archive_spec(rocm)))
+        archive.writestr(crt_archive_member, crt_old)
+        inventory[crt_member] = hashlib.sha256(crt_old).hexdigest()
         archive.writestr('app/package-manifest.json', __import__('json').dumps({'ollama_files': inventory}))
     previous_hash = hashlib.sha256(previous.read_bytes()).hexdigest()
     with zipfile.ZipFile(root / 'reused.zip', 'w') as archive:
         reused = packager.add_ollama_from_package(archive, previous, previous_hash)
     assert reused == inventory
+    refreshed = root / 'reused-with-current-crt.zip'
+    with zipfile.ZipFile(refreshed, 'w') as archive:
+        archive.writestr(crt_archive_member, crt_new)
+        reused = packager.add_ollama_from_package(archive, previous, previous_hash, provisioned_vcrt=provisioned)
+    assert reused == {name: digest for name, digest in inventory.items() if name != crt_member}
+    with zipfile.ZipFile(refreshed) as archive:
+        assert archive.namelist().count(crt_archive_member) == 1 and archive.read(crt_archive_member) == crt_new
+    try:
+        with zipfile.ZipFile(root / 'unowned-crt.zip', 'w') as archive:
+            archive.writestr(crt_archive_member, crt_new)
+            packager.add_ollama_from_package(archive, previous, previous_hash)
+    except ValueError as error:
+        assert 'overwrite' in str(error)
+    else:
+        raise AssertionError('Reuse accepted a collision without a provisioned replacement')
     try:
         with zipfile.ZipFile(root / 'wrong-source.zip', 'w') as archive:
             packager.add_ollama_from_package(archive, previous, '0' * 64)
@@ -425,4 +447,18 @@ with tempfile.TemporaryDirectory(prefix='waypoint-ollama-fixture-', dir=target) 
         assert 'does not match its inventory' in str(error)
     else:
         raise AssertionError('A damaged previous runtime was accepted')
+    corrupted_crt = root / 'corrupt-previous-crt.zip'
+    with zipfile.ZipFile(previous) as source, zipfile.ZipFile(corrupted_crt, 'w') as dest:
+        for entry in source.infolist():
+            content = b'altered' if entry.filename == crt_archive_member else source.read(entry)
+            dest.writestr(entry.filename, content)
+    try:
+        with zipfile.ZipFile(root / 'corrupt-crt-copy.zip', 'w') as archive:
+            archive.writestr(crt_archive_member, crt_new)
+            packager.add_ollama_from_package(archive, corrupted_crt, hashlib.sha256(corrupted_crt.read_bytes()).hexdigest(),
+                                            provisioned_vcrt=provisioned)
+    except ValueError as error:
+        assert 'does not match its inventory' in str(error)
+    else:
+        raise AssertionError('Reuse accepted damaged previous DLL bytes with a provisioned replacement')
 print('Fictional Ollama bundle integrity checks passed.')

@@ -80,6 +80,15 @@ pub fn set_office_path(control: &Path, value: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn bundled_office_path() -> Option<PathBuf> {
+    let executable = std::env::current_exe().ok()?;
+    Some(
+        executable
+            .parent()?
+            .join("dependencies/libreoffice/program/soffice.com"),
+    )
+}
+
 pub fn office_path() -> Option<PathBuf> {
     let mut candidates = Vec::new();
     if let Some(path) = std::env::var_os("WAYPOINT_SOFFICE") {
@@ -98,10 +107,8 @@ pub fn office_path() -> Option<PathBuf> {
             candidates.push(path);
         }
     }
-    if let Ok(executable) = std::env::current_exe() {
-        if let Some(root) = executable.parent() {
-            candidates.push(root.join("dependencies/libreoffice/program/soffice.com"));
-        }
+    if let Some(path) = bundled_office_path() {
+        candidates.push(path);
     }
     if let Some(paths) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&paths) {
@@ -337,7 +344,19 @@ fn office_to_pdf_using(
     let profile_url = url::Url::from_directory_path(&profile)
         .map_err(|_| "Could not create office profile URL")?;
     let mut command = Command::new(&office);
+    if bundled_office_path().as_deref() == Some(office.as_path())
+        || crate::runtime_setup::managed(crate::runtime_setup::Tool::Office).as_deref()
+            == Some(office.as_path())
+    {
+        let cache = temp.path().join("shared-extension-cache");
+        std::fs::create_dir(&cache).map_err(|e| e.to_string())?;
+        let cache_url = url::Url::from_directory_path(&cache)
+            .map_err(|_| "Could not create office extension cache URL")?;
+        command.arg(format!("-env:UNO_SHARED_PACKAGES_CACHE={cache_url}"));
+    }
     command
+        // LibreOffice's bundled extensions can import Python from the program tree.
+        .env("PYTHONDONTWRITEBYTECODE", "1")
         .arg(format!("-env:UserInstallation={profile_url}"))
         .args([
             "--headless",

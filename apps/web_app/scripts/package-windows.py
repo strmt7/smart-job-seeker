@@ -449,12 +449,13 @@ def add_ollama_runtime(archive, local_archives=None, *, specs=OLLAMA_ARCHIVES, l
     return hashes
 
 
-def add_ollama_from_package(archive, package_path, expected_hash):
-    """Reuse a caller-pinned package while rechecking every runtime file."""
+def add_ollama_from_package(archive, package_path, expected_hash, *, provisioned_vcrt=()):
+    """Reuse a caller-pinned runtime and keep the newly provisioned MSVC DLLs."""
     if not re.fullmatch(r'[a-fA-F0-9]{64}', expected_hash or ''):
         raise ValueError('A SHA-256 is required to reuse an Ollama package')
     package_path = Path(package_path)
     existing = {name.casefold() for name in archive.namelist()}
+    retained = {}
     with package_path.open('rb') as source:
         digest = hashlib.sha256()
         while chunk := source.read(1024 * 1024):
@@ -499,25 +500,32 @@ def add_ollama_from_package(archive, package_path, expected_hash):
             if sum(item.file_size for item in entries) > 6 * 1024**3:
                 raise ValueError('The previous Ollama runtime exceeds the size limit')
             for item, name in zip(entries, names):
-                if ('app/' + name).casefold() in existing:
+                destination = 'app/' + name
+                already_provisioned = destination.casefold() in existing
+                if already_provisioned and name not in provisioned_vcrt:
                     raise ValueError('Previous Ollama runtime would overwrite a bundled file')
-                existing.add(('app/' + name).casefold())
                 if item.flag_bits & 1 or ((item.external_attr >> 16) & 0o170000) == 0o120000:
                     raise ValueError('The previous Ollama runtime contains an unsupported entry')
-                sha = hashlib.sha256()
-                with previous.open(item) as src, archive.open('app/' + name, 'w', force_zip64=True) as dest:
-                    while chunk := src.read(1024 * 1024):
-                        sha.update(chunk)
-                        dest.write(chunk)
+                with previous.open(item) as src:
+                    if already_provisioned:
+                        sha = hashlib.file_digest(src, 'sha256')
+                    else:
+                        sha = hashlib.sha256()
+                        with archive.open(destination, 'w', force_zip64=True) as dest:
+                            while chunk := src.read(1024 * 1024):
+                                sha.update(chunk)
+                                dest.write(chunk)
                 if sha.hexdigest() != files[name].lower():
                     raise ValueError('A previous Ollama runtime file does not match its inventory')
+                if not already_provisioned:
+                    retained[name] = files[name]
         source.seek(0)
         final_digest = hashlib.sha256()
         while chunk := source.read(1024 * 1024):
             final_digest.update(chunk)
         if final_digest.hexdigest() != expected_hash.lower():
             raise ValueError('The previous package changed while it was being copied')
-        return files
+        return retained
 
 
 def dependency_license_files(root, package):
@@ -699,7 +707,8 @@ def main():
             if args.no_ollama:
                 ollama_hashes = {}
             elif args.ollama_from_package:
-                ollama_hashes = add_ollama_from_package(archive, args.ollama_from_package, args.ollama_package_sha256)
+                ollama_hashes = add_ollama_from_package(
+                    archive, args.ollama_from_package, args.ollama_package_sha256, provisioned_vcrt=vcrt_hashes)
             else:
                 ollama_hashes = add_ollama_runtime(archive, args.ollama_archive_dir)
             office_hashes.update({name: value for name, value in vcrt_hashes.items() if name.startswith('dependencies/libreoffice/')})
