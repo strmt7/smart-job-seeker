@@ -30,9 +30,14 @@ the controller's source, native artifact and process receipts alongside the
 grader output. The grader checks the complete source span, exact candidate
 fact, scoring version, weight, score and range. Unrecorded cases stay in the
 denominator. The panel requires complete reasoning traces and a recorded
-runtime shutdown before it qualifies.
+runtime shutdown before it qualifies. Each retained call must match the
+reported context, completion allowance and reasoning effort. A case with
+omitted diagnostic records cannot qualify. The runtime's verified completion
+count must reconcile with the case records.
 
 The three grader tests passed with synthetic outcomes. They cover the expected
 score relationships, false credential credit, a shortened requirement, a
 duplicate criterion, an incomplete run and a report with the wrong input hash.
-Live panel results and a matched comparison run remain open.
+Two further tests passed for omitted records, mismatched settings and an
+unreconciled completion count. Live panel results and a matched comparison run
+remain open.

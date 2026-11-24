@@ -126,6 +126,19 @@ def check_comparison(comparison, grades):
     return "passed" if passed else "failed"
 
 
+def native_call_matches_profile(call, runtime):
+    request = call.get("request", {})
+    decoding = request.get("requested_decoding", {})
+    return (
+        call.get("engine") == "llama.cpp" and call.get("done") is True
+        and call.get("done_reason") == "stop" and call.get("thinking_observed") is True
+        and call.get("response_truncated") is False
+        and decoding.get("num_ctx") == runtime["context_tokens"]
+        and decoding.get("num_predict") == runtime["completion_budget_tokens"]
+        and request.get("requested_thinking") == runtime["reasoning_effort"]
+    )
+
+
 def grade_report(by_id, oracle, report):
     if report.get("fixture_sha256") != oracle["fixture_sha256"]:
         raise ValueError("Native report was generated from different inputs")
@@ -133,36 +146,47 @@ def grade_report(by_id, oracle, report):
     observed = {row["id"]: row for row in rows}
     if len(observed) != len(rows) or not observed.keys() <= by_id.keys():
         raise ValueError("Native report contains duplicate or unexpected cases")
+    runtime = report.get("inference", {})
+    runtime_stopped = runtime.get("stopped") is True
+    profile_digest = runtime.get("profile_sha256")
+    context = runtime.get("context_tokens")
+    budget = runtime.get("completion_budget_tokens")
+    effort = runtime.get("reasoning_effort")
+    native_profile_recorded = (
+        runtime.get("engine") == "llama.cpp"
+        and type(context) is int and type(budget) is int and 0 < budget <= context
+        and isinstance(effort, str) and bool(effort.strip())
+        and isinstance(profile_digest, str) and len(profile_digest) == 64
+        and all(char in "0123456789abcdef" for char in profile_digest)
+    )
+    recorded_calls = 0
     grades = {}
     for case_id, case in by_id.items():
         row = observed.get(case_id, {})
         outcome = row.get("outcome", {})
         assessment = outcome.get("assessment")
-        trace = row.get("diagnostics", {}).get("records", [])
+        diagnostics = row.get("diagnostics", {})
+        trace = diagnostics.get("records", [])
+        recorded_calls += len(trace)
         if outcome.get("status") != "complete" or not isinstance(assessment, dict):
             grades[case_id] = {"passed": False, "reason": outcome.get("status", "unrecorded")}
             continue
         grades[case_id] = grade_assessment(
             case, oracle["cases"][case_id], assessment, oracle["scoring_version"],
         )
-        verified = bool(trace) and all(
-            call.get("done_reason") == "stop" and call.get("thinking_observed") is True
-            and call.get("response_truncated") is False for call in trace
+        omitted = diagnostics.get("omitted_records")
+        verified = (
+            native_profile_recorded and diagnostics.get("status") == "retained"
+            and type(omitted) is int and omitted == 0 and bool(trace)
+            and all(native_call_matches_profile(call, runtime) for call in trace)
         )
         grades[case_id]["reasoning_verified"] = verified
         grades[case_id]["passed"] &= verified
     comparisons = [
         {**rule, "result": check_comparison(rule, grades)} for rule in oracle["comparisons"]
     ]
-    runtime = report.get("inference", {})
-    runtime_stopped = runtime.get("stopped") is True
-    profile_digest = runtime.get("profile_sha256")
-    native_profile_recorded = (
-        runtime.get("engine") == "llama.cpp"
-        and type(runtime.get("context_tokens")) is int and runtime["context_tokens"] > 0
-        and isinstance(profile_digest, str) and len(profile_digest) == 64
-        and all(char in "0123456789abcdef" for char in profile_digest)
-    )
+    completions = runtime.get("verified_completions")
+    completion_count_reconciled = type(completions) is int and completions == recorded_calls > 0
     passed = sum(grade["passed"] for grade in grades.values())
     return {
         "planned": len(by_id),
@@ -170,7 +194,10 @@ def grade_report(by_id, oracle, report):
         "passed": passed,
         "runtime_stopped": runtime_stopped,
         "native_profile_recorded": native_profile_recorded,
-        "qualified": runtime_stopped and native_profile_recorded and passed == len(by_id)
+        "recorded_calls": recorded_calls,
+        "completion_count_reconciled": completion_count_reconciled,
+        "qualified": runtime_stopped and native_profile_recorded and completion_count_reconciled
+        and passed == len(by_id)
         and all(rule["result"] == "passed" for rule in comparisons),
         "cases": grades,
         "comparisons": comparisons,

@@ -17,7 +17,9 @@ class FitPanelTests(unittest.TestCase):
             "fixture_sha256": self.oracle["fixture_sha256"],
             "inference": {
                 "engine": "llama.cpp", "stopped": True,
-                "context_tokens": 65536, "profile_sha256": "a" * 64,
+                "context_tokens": 65536, "completion_budget_tokens": 8192,
+                "reasoning_effort": "xhigh", "profile_sha256": "a" * 64,
+                "verified_completions": len(self.cases),
             },
             "cases": [
                 {
@@ -35,9 +37,17 @@ class FitPanelTests(unittest.TestCase):
                             for item in items
                         ],
                     }},
-                    "diagnostics": {"records": [
-                        {"done_reason": "stop", "thinking_observed": True, "response_truncated": False}
-                    ]},
+                    "diagnostics": {
+                        "status": "retained", "omitted_records": 0,
+                        "records": [{
+                            "engine": "llama.cpp", "done": True, "done_reason": "stop",
+                            "thinking_observed": True, "response_truncated": False,
+                            "request": {
+                                "requested_thinking": "xhigh",
+                                "requested_decoding": {"num_ctx": 65536, "num_predict": 8192},
+                            },
+                        }],
+                    },
                 }
                 for case_id, items in self.oracle["cases"].items()
             ],
@@ -81,3 +91,26 @@ class FitPanelTests(unittest.TestCase):
         self.report["fixture_sha256"] = "b" * 64
         with self.assertRaisesRegex(ValueError, "different inputs"):
             self.grade()
+
+    def test_loss_and_profile_mismatches_cannot_qualify_correct_scores(self):
+        for defect in (
+            lambda trace: trace.update(omitted_records=1),
+            lambda trace: trace.pop("omitted_records"),
+            lambda trace: trace["records"][0]["request"].update(requested_thinking="high"),
+            lambda trace: trace["records"][0]["request"]["requested_decoding"].update(num_ctx=32768),
+            lambda trace: trace["records"][0]["request"]["requested_decoding"].update(num_predict=4096),
+        ):
+            report = copy.deepcopy(self.report)
+            defect(report["cases"][0]["diagnostics"])
+            grade = self.grade(report)
+            result = grade["cases"]["inventory-analyst"]
+            self.assertTrue(result["numeric_passed"])
+            self.assertFalse(result["reasoning_verified"])
+            self.assertFalse(grade["qualified"])
+
+    def test_runtime_completion_total_must_reconcile_with_case_records(self):
+        self.report["inference"]["verified_completions"] += 1
+        grade = self.grade()
+        self.assertEqual(grade["passed"], 5)
+        self.assertFalse(grade["completion_count_reconciled"])
+        self.assertFalse(grade["qualified"])
