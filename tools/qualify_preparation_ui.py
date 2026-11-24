@@ -148,9 +148,13 @@ def main():
     parser.add_argument("--playwright", type=Path, required=True, help="local playwright-core module")
     parser.add_argument("--model-directory", type=Path,
                         help="reviewed model cache pair for the complete fictional journey")
+    parser.add_argument("--interrupt", action="store_true",
+                        help="restart after interrupting the first verified model-driven entry")
     args = parser.parse_args()
     if os.name != "nt":
         parser.error("Windows native qualification only")
+    if args.interrupt and not args.model_directory:
+        parser.error("--interrupt requires a reviewed --model-directory")
     package, node, playwright = (value.resolve(strict=True) for value in
                                  (args.package, args.node, args.playwright))
     model_directory = args.model_directory.resolve(strict=True) if args.model_directory else None
@@ -166,7 +170,7 @@ def main():
         Path(__file__), REPO / "tools/qualify_model_preferences.py",
         REPO / "apps/web_app/scripts/qualify-preparation-ui.cjs"
     )}
-    scenario = "complete" if model_directory else "stop"
+    scenario = "interrupt" if args.interrupt else "complete" if model_directory else "stop"
     receipt = {"complete": False, "scenario": scenario, "sources": qualifier, "steps": []}
     try:
         browser = prepare_runtime(root, package, model_directory)
@@ -209,7 +213,7 @@ def main():
                 raise RuntimeError(f"{name} failed. See {root / (name + '.private.log')}")
         if sources != source_snapshot(REPO) or any(digest(REPO / path) != sha for path, sha in qualifier.items()):
             raise RuntimeError("Qualification sources changed during execution")
-        if model_directory:
+        if scenario == "complete":
             receipt["evaluation"] = grade_journey(root)
             receipt["terminal_sha256"] = digest(root / "terminal.private.json")
             if not receipt["evaluation"]["passed"]:

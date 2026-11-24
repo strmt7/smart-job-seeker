@@ -2327,7 +2327,7 @@ mod tests {
         fs::create_dir(&workspace).unwrap();
         let mut ws = Workspace::open_encrypted(&workspace).unwrap();
         let complete = match std::env::var("WAYPOINT_PREPARATION_UI_CASE").as_deref() {
-            Ok("complete") => true,
+            Ok("complete" | "interrupt") => true,
             Ok("stop") => false,
             _ => panic!("Select a fictional preparation scenario"),
         };

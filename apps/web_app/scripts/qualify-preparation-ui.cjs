@@ -4,6 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {spawn} = require('node:child_process');
+const {createHash} = require('node:crypto');
+const net = require('node:net');
 const {setTimeout: delay} = require('node:timers/promises');
 
 const [root, app, engine, playwright] = process.argv.slice(2);
@@ -12,7 +14,39 @@ assert.equal(process.env.WAYPOINT_WORKSPACE_DIR, path.join(root, 'workspace'));
 assert.equal(process.env.WAYPOINT_PREPARATION_UI_ROOT, root);
 const {chromium} = require(playwright);
 const fixture = JSON.parse(fs.readFileSync(path.join(root, 'fixture.private.json'), 'utf8'));
-const complete = process.env.WAYPOINT_PREPARATION_UI_CASE === 'complete';
+const scenario = process.env.WAYPOINT_PREPARATION_UI_CASE;
+const withModel = scenario !== 'stop';
+
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+
+function isListening(port) {
+  return new Promise((resolve, reject) => {
+    const socket = net.connect({host:'127.0.0.1',port});
+    socket.setTimeout(1500);
+    const done = (error, listening) => {
+      socket.destroy();
+      if (error) reject(error);
+      else resolve(listening);
+    };
+    socket.once('connect', () => done(null, true));
+    socket.once('timeout', () => done(new Error('The loopback listener could not be checked')));
+    socket.once('error', error => done(error.code === 'ECONNREFUSED' ? null : error, false));
+  });
+}
+
+function isRunning(pid) {
+  try { process.kill(pid, 0); return true; }
+  catch (error) {
+    if (error.code === 'ESRCH') return false;
+    throw error;
+  }
+}
+
+function readOwner(file) {
+  // Windows creation tokens are u64 values. Keep their exact JSON bytes.
+  return JSON.parse(fs.readFileSync(file,'utf8'),(key,value,context) =>
+    key === 'creation_token' ? context?.source : value);
+}
 
 async function within(promise, ms, label) {
   let timer;
@@ -53,7 +87,13 @@ async function launchWorkspace() {
     const url = await within(Promise.race([ready, exited.then(result => {
       throw new Error(`Compiled app exited during startup (${result.code}): ${errorTail}`);
     })]), 30000, 'The compiled app did not open its fictional workspace');
-    return {url, close};
+    const interrupt = async () => {
+      assert.equal(child.exitCode, null, 'The workspace already exited');
+      assert(child.kill('SIGKILL'), 'Could not terminate the owned workspace process');
+      const result = await within(exited, 20000, 'The interrupted workspace did not exit');
+      assert(result.code !== 0, 'The interrupted workspace exited normally');
+    };
+    return {url, close, interrupt, pid:child.pid};
   } catch (error) {
     await close();
     throw error;
@@ -103,7 +143,7 @@ async function qualify() {
 
     await openJob();
     await page.getByText('Prepare application',{exact:true}).click();
-    if (complete) await page.getByLabel('Use saved contact details',{exact:true}).check();
+    if (withModel) await page.getByLabel('Use saved contact details',{exact:true}).check();
     await page.getByText('Candidate PDFs',{exact:true}).click();
     await page.getByRole('button',{name:'Add PDF',exact:true}).click();
     await page.getByRole('combobox',{name:'Selected PDF',exact:true}).selectOption(fixture.pdf_id);
@@ -124,12 +164,93 @@ async function qualify() {
     }
     assert.equal(before.phase,'rehearsal');
     assert.equal(before.preparation.source_attempt_id,fixture.copy_id);
-    assert.equal(before.preparation.saved_contacts,complete);
+    assert.equal(before.preparation.saved_contacts,withModel);
     assert.deepEqual(before.preparation.documents,[{
       document_id:fixture.pdf_id,role:'cv',visual_attempt:fixture.check_id,
     }]);
 
-    if (complete) {
+    if (scenario === 'interrupt') {
+      const records = path.join(root,'workspace','application-records');
+      const recordDirectories = fs.readdirSync(records,{withFileTypes:true})
+        .filter(entry => entry.isDirectory() && entry.name.endsWith('-'+started.task_id));
+      assert.equal(recordDirectories.length,1,'Missing unique owned application record');
+      const record = path.join(records,recordDirectories[0].name);
+      const checkpoint = path.join(record,'answers','progress-entries-001.json');
+      const end = performance.now() + 1120000;
+      while (!fs.existsSync(checkpoint) && performance.now() < end) {
+        await delay(1500);
+        const result = await status();
+        assert.equal(result.status,'running','The workspace stopped before the first verified field');
+      }
+      const bytes = fs.readFileSync(checkpoint);
+      const progress = JSON.parse(bytes);
+      assert.equal(progress.scope,'partial_entry_checkpoint');
+      assert.equal(progress.final_review,false);
+      assert.equal(progress.fields.length,1);
+      const field = progress.fields[0];
+      assert.equal(field.status,'visually_matched');
+      assert.equal(field.native_verified,true);
+      assert.match(field.image,/^[0-9]{4}\.png$/);
+      assert.equal(sha(fs.readFileSync(path.join(record,'screenshots',field.image))),field.sha256);
+      const capture = readOwner(path.join(record,'capture-owner.json'));
+      const model = readOwner(path.join(record,'model-session.json'));
+      assert.equal(capture.parent_pid,workspace.pid);
+      assert.equal(capture.task_id,started.task_id);
+      assert.equal(model.parent_pid,capture.pid);
+      assert.equal(model.engine,'llama.cpp');
+      assert.equal(model.mode,'private');
+      assert.notEqual(model.session_state,'runtime_closed');
+      for (const owner of [capture,model]) {
+        assert(Number.isSafeInteger(owner.pid) && owner.pid > 0);
+        assert.match(owner.creation_token,/^[1-9][0-9]{0,19}$/);
+        assert(isRunning(owner.pid));
+      }
+      assert(Number.isSafeInteger(model.port) && model.port > 0 && model.port <= 65535);
+      assert(await isListening(model.port),'The owned native listener was unavailable before interruption');
+      const interrupted = {
+        task_id:started.task_id,workspace_pid:workspace.pid,capture,model,checkpoint_sha256:sha(bytes),
+      };
+      fs.writeFileSync(path.join(root,'interrupted-run.private.json'),JSON.stringify(interrupted,null,2));
+      await workspace.interrupt();
+      workspace = null;
+      await page.close();
+      workspace = await launchWorkspace();
+      page = await openPage(workspace);
+      await openJob();
+      const recoveryEnd = performance.now() + 45000;
+      let pending;
+      do {
+        pending = await api('/api/job-source/pending', {include_last:false});
+        if (!pending.cleanup) break;
+        assert.notEqual(pending.cleanup.status,'unverified',JSON.stringify(pending.cleanup));
+        await delay(500);
+      } while (performance.now() < recoveryEnd);
+      assert.equal(pending.active,false);
+      assert.equal(pending.cleanup,undefined);
+      const restored = await api('/api/job-source/status', {job_id:fixture.job_id});
+      assert.equal(restored.attempt_id,started.task_id);
+      assert.equal(restored.status,'interrupted');
+      assert.equal(restored.record_saved,false);
+      const original = await api('/api/job-source/status', {job_id:fixture.job_id,completed_copy:true});
+      assert.equal(original.attempt_id,fixture.copy_id);
+      assert.equal(original.status,'complete');
+      assert.equal(original.result.archive_inventory_sha256,fixture.archive_inventory_sha256);
+      assert.equal(sha(fs.readFileSync(checkpoint)),interrupted.checkpoint_sha256);
+      assert(!isRunning(capture.pid) && !isRunning(model.pid),'An interrupted worker remains active');
+      assert(!(await isListening(model.port)),'The interrupted model listener remains active');
+      assert(!fs.existsSync(path.join(record,'capture-scratch')));
+      assert(!fs.existsSync(path.join(record,'model-runtime')));
+      await page.waitForFunction(() => document.querySelector('.source-copy-status')?.textContent.includes('ended before'));
+      await page.locator('.source-copy').screenshot({path:path.join(root,'interrupted-preparation.private.png')});
+      assert.deepEqual(external,[]);
+      assert.deepEqual(errors,[]);
+      return {task_id:started.task_id,terminal:restored.status,original_source:original.attempt_id,
+        checkpoint_sha256:interrupted.checkpoint_sha256,workspace_reopened:true,
+        workers_exited:true,listener_closed:true,cleanup_pending:false,
+        rendered_external_requests:external.length,page_errors:errors.length};
+    }
+
+    if (scenario === 'complete') {
       const end = Date.now() + 1650000;
       let terminal = before;
       while (terminal.status === 'running' && Date.now() < end) {
@@ -223,8 +344,7 @@ async function qualify() {
 qualify().then(evidence => {
   evidence.app_closed = true;
   fs.writeFileSync(path.join(root,'recovery.private.json'),JSON.stringify(evidence,null,2));
-  console.log(complete ? 'Compiled preparation recorded, reopened, and exited.' :
-    'Compiled preparation recovered, stopped, recorded, and exited.');
+  console.log(`Compiled preparation ${scenario}: ${evidence.terminal}, workspace exited.`);
 }).catch(error => {
   console.error(String(error.stack || error).replace(/#[a-f0-9]{64}/gi,'#[redacted]'));
   process.exitCode = 1;

@@ -19,6 +19,9 @@ Consult the entries relevant to the code or workflow under review. The linked ch
   correctly and still fail at browser staging. Use the production filename
   even for a Stop-only fixture. Preserve the Windows profile folder mapping
   during AppContainer cleanup while redirecting the app's workspace and cache.
+  Keep native process creation tokens as exact 64-bit values or JSON source
+  strings. JavaScript numbers can round these Windows timestamps before a
+  restart test checks ownership.
 
 - A popup without its own replay attachment and a dedicated worker can both
   produce refusals on the main page's session and frame. Preserve the native
