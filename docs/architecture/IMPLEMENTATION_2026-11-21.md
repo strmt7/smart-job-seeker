@@ -79,6 +79,8 @@ requires its own allocation and workflow evidence.
 [Native runtime research](../g1/LLAMA_CPP_RUNTIME_REVIEW_2026-11-22.md)
 · [Verified reasoning controls](../g1/LLAMA_CPP_REASONING_CONTROLS_2026-11-23.md)
 
+<a id="ollama-retirement-gate"></a>
+
 ### Native runtime cutover
 
 The [24 November Settings cutover](../g1/NATIVE_SETTINGS_CUTOVER_2026-11-24.md)
@@ -120,6 +122,29 @@ workflow, record completion, correct abstention, error or manual review. Resolve
 each regression in legitimate completion or correctness before removal, including
 any new authorization or recovery failure. Bind the retained baseline to a Git
 commit and reviewed artifacts so it remains reproducible after the cutover.
+
+#### Remove the comparison adapter in verified batches
+
+1. Keep the current Windows bundle and the model file worker on llama.cpp.
+   Retain the read-only import of the reviewed GGUF files. Test direct install,
+   verified reuse and refusal of changed files through the native installer.
+2. Transfer the remaining distinct fixtures to the same owned model session
+   the app uses. The late-listing template check requires a literal DOCX
+   passage, complete listing coverage and verified model teardown. The rendered
+   form check keeps its independent expected values and separate scores before
+   and after DOM verification and focused visual review. Keep the original
+   sources and all unsuccessful runs referenced in the dated qualification notes.
+3. For each remaining use of the comparison feature, distinguish an ignored
+   backend experiment from an application contract test. Preserve the contract
+   tests with a native-protocol fixture when they exercise inference transport,
+   or the existing typed test inference when they exercise domain behavior.
+   Require a corresponding native workflow receipt before dropping a distinct
+   live case. Retain each unresolved quality or resource failure.
+4. Remove the old launcher, adapter feature and test-only worker once all
+   their callers have transferred. Verify normal app and test builds, native
+   model selection and upgrade, and the stopped-runtime and listener-release
+   checks. References to the historical runs should resolve to their original
+   Git revisions.
 
 ## 1. Review contracts and freeze the baseline
 

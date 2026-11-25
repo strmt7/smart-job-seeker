@@ -780,9 +780,9 @@ pub(crate) fn run_extended<T>(
 
 /// Drafting can make several independent requests for selection, rewriting and
 /// factual review. Each request uses the remaining time in the same workflow.
-pub(crate) fn run_document_draft<T>(
+pub(crate) fn run_document_workflow<T>(
     choice: Option<NativeSelection>,
-    operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
+    operation: impl FnOnce(&mut LlamaCppInference, Instant) -> Result<T, String>,
 ) -> Result<(T, Value), String> {
     const DRAFT_WORKFLOW_SECONDS: u64 = 3600;
     let deadline = Instant::now() + Duration::from_secs(DRAFT_WORKFLOW_SECONDS);
@@ -798,7 +798,7 @@ pub(crate) fn run_document_draft<T>(
             ..EXTENDED_COMPLETION
         },
         None,
-        operation,
+        |client| operation(client, deadline),
     )
     .map_err(RunFailure::message)
 }
@@ -913,9 +913,9 @@ fn run_requested<T>(
         .and_then(Path::parent)
         .map(|attempt| attempt.join("model-session.json"));
     let result = (|| -> Result<_, RunFailure> {
-        let script = profile.path().join("listener-inspection.py");
+        let script = profile.path().join("model-worker.py");
         fs::write(&script, include_bytes!("local_model_worker.py"))
-            .map_err(|_| "Cannot stage native listener inspection")?;
+            .map_err(|_| "Cannot stage the native model worker")?;
         let observe_gpu = !matches!(request, ModelRequest::Saved(_));
         let model = match request {
             ModelRequest::Saved(selection) | ModelRequest::Check(selection) => {

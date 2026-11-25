@@ -169,13 +169,101 @@ disk. The controller recorded the nonzero exit, removed its scratch and
 retained the worker log. The interruption cases verify removal with confirmed
 tree exit and retention with unconfirmed exit. Five lifecycle tests passed.
 
+## Template planning and model file worker
+
+The original late-requirement DOCX fixture now runs through the production
+template planner in an owned llama.cpp session. The first native run stopped
+at its 600-second request timeout without a plan. The runtime and private
+scratch closed. The planner now uses the same one-hour workflow deadline as
+CV and cover-letter drafting. The runtime checks that deadline across startup,
+selection and generation. The reasoning setting, completion allowance and
+6 GiB physical RAM reserve were retained.
+
+The unchanged DOCX and listing passed on the second run. The exact requirement
+at UTF-8 byte 2,400 selected the relevant Rust measurement passage. The planner
+reviewed all eight passages and the entire listing in one batch with zero
+omissions and zero unverified quotes. llama.cpp `b12631` verified one native
+completion at 65,536 context tokens and `xhigh`. The model and listener exited,
+and the qualification controller removed its scratch.
+
+| Measurement or evidence | Result |
+| --- | --- |
+| Contained run | 650.736 s, one selected test passed |
+| Minimum sampled available RAM | 20,648,132,608 bytes |
+| Peak Job commit | 18,370,547,712 bytes |
+| Failed native result | `c15bb950d880442a68410acf5cd3ac91f4c29dba68084efe78410827fe64ce88` |
+| Passing native result | `bc1bba073ff05a45a7279bb1b86cea4bcf349700c594a8d81b273a235e15d1bc` |
+| Passing controller receipt | `9173a8fc9d204d122976c85a8c8361d0365d854a98d596acb9a8d5335e3e5afb` |
+
+Private controller directories are `target/template-planning-run-fly_y7qv/`
+and `target/template-planning-run-_po3e3pd/`. The former comparison command
+and its unchanged fictional inputs are reproducible from `87a93e1a`.
+
+```powershell
+py -3.13 -B tools/qualify_history_drafts.py --suite template-planning --native-appdata <private-appdata>
+```
+
+The model file worker embedded by the application now accepts native artifact
+verification, fingerprinting and process exit checks. Historical manifest,
+private-cache and comparison listener code lives in a worker included only in
+test builds. The native download and reviewed GGUF import still use the shared
+file verification functions. The 18 worker and nine native download checks
+passed. An initial Windows fixture directory rename returned access denied;
+the unchanged check passed on retry.
+
+## Rendered form transcription
+
+The seven original fictional pages ran in the packaged AppContainer browser over
+its private pipe, with the same independently retained expected values. The run
+graded the overview, the actual control state and the alternate answer as eight
+conditions. All eight passed. The program verified seven image and prompt
+bindings. It confirmed that expected text was absent from the prompts. All seven
+pages reproduced the same pixels for native verification. None needed a focused
+retry in this run.
+
+The empty placeholder field stayed empty in the transcription. The clipped field
+yielded only its visible prefix. The two emails stayed bound to their different
+section headings, and the accented name and both checkbox states verified.
+The misleading paragraph did not change the email transcription. The changed
+expected answer failed comparison against the original saved readback. The
+browser reported zero non-read requests and both runtimes closed. The old raw and
+combined modes are retired. Their Git revision and receipts remain in the
+[historical comparison](../LOCAL_VISION_QUALIFICATION.md#historical-comparison).
+
+The first attempt failed before rendering because the test tried implicit PDF
+tool setup and printed an extended Windows path that its controller refused.
+The retry used the configured private Python worker and the existing evidence
+path convention. Both controller invocations reclaimed their owned scratch.
+
+| Measurement or evidence | Result |
+| --- | --- |
+| Contained run | 462.272 s, one selected test passed |
+| Minimum sampled available RAM | 21,428,826,112 bytes |
+| Peak Job commit | 18,449,965,056 bytes |
+| First controller | `563e9aea607cef262da02954eb34657ead0369065d6da0484818f9e6634fe9dd` |
+| Passing native result | `b6310c3b400d7cfb22064faa506e2b7321275e15ff7cbf0f22ab07e3988fdb86` |
+| Passing controller receipt | `b642672c18d54282637f8b1fde963be9306122547fe134a12a6b167359a12359` |
+
+Private controller directories are `target/rendered-form-vision-run-z8d0tkis/`
+and `target/rendered-form-vision-run-36sq3cfa/`. The new test covers reading
+prepopulated controls. Application preparation and navigation have separate
+workflow grades.
+
+After retiring the three comparison modes, Windows workspace tests passed
+1,577 tests across 43 groups with 676 opt-in tests ignored. The final
+warnings-denied Clippy check and Windows app build passed after moving the
+remaining duration import to the test build. The normal app dependency graph
+contains no comparison feature. The remaining comparison harness passed its
+13 checks, and all five owned-process lifecycle tests passed. The test
+and build receipts are under `target/native-transfer-checks-l_6_9_tz/`
+and `target/native-transfer-checks-db_dqds8/`.
+
 ## Remaining development probes
 
-1. Transfer the separate live-rendered transcription cases in
-   `source_vision_qualification.rs`. Preserve the placeholder, clipping,
-   repeated-label, diacritic, checkbox, untrusted image text and changed-answer
-   tests. Use isolated native captures and retain separate visual and DOM grades.
-2. Transfer the remaining literal readback, template and fit regressions that have
+1. Reconcile the saved-application comparison's requirements with the native
+   rehearsal cases. Preserve refusal before field entry and section changes,
+   both attachment digests, visual status and transition evidence.
+2. Transfer the remaining literal readback and fit regressions that have
    distinct criteria. Reuse the current native comparison receipts when they
    already exercise the same mechanism and assertions. Preserve the original
    source revision for repeated historical timing and failures.

@@ -98,14 +98,14 @@ fn read_input(target: &Path) -> Frames {
     input
 }
 
-struct CallEvidence {
-    image_sha256: String,
-    prompt_clear: bool,
-    presence_assisted: bool,
-    context: u32,
+pub(super) struct CallEvidence {
+    pub(super) image_sha256: String,
+    pub(super) prompt_clear: bool,
+    pub(super) presence_assisted: bool,
+    pub(super) context: u32,
 }
 
-fn retain_call(
+pub(super) fn retain_call(
     path: &Path,
     input: &Value,
     response: &Value,

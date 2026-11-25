@@ -1845,7 +1845,7 @@ fn phase(request: &Request, name: &str) -> Result<(), String> {
     .map_err(|_| "Cannot save capture progress".into())
 }
 #[cfg(windows)]
-fn inventory(root: &Path) -> Result<std::collections::BTreeMap<String, String>, String> {
+pub(crate) fn inventory(root: &Path) -> Result<std::collections::BTreeMap<String, String>, String> {
     use sha2::{Digest, Sha256};
     use std::io::Read;
     use std::os::windows::fs::MetadataExt;

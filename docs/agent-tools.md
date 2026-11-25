@@ -167,12 +167,11 @@ entrypoint refuses direct Windows execution. See [evidence](VISUAL_FOLLOWUP.md).
 
 ## Experimental browser qualification
 
-`tools/qualify_owned_answers.py --suite vision-system --browser <absolute-browser>
---ollama <absolute-ollama> --model-store <absolute-store> --digest <model-digest>`
-uses a separate owned model runtime and fictional browser-rendered controls.
-The `vision` suite preserves raw-model criteria separately. See
-[visual evidence and limits](LOCAL_VISION_QUALIFICATION.md) for exact inputs,
-cache budgets, native receipts and remaining linked checks.
+`python -B tools/qualify_history_drafts.py --suite rendered-form-vision
+--native-appdata <private-appdata> --browser-bundle <private-Chromium-directory>`
+uses an owned llama.cpp session and isolated fictional browser-rendered controls.
+The receipt preserves raw transcription and combined review scores separately.
+[Visual evidence and limits](LOCAL_VISION_QUALIFICATION.md)
 
 `python -B tools/qualify_document_journey.py --control <absolute-test-owned-runtime-directory-in-target> --flow signature`
 checks fixed-body profile signatures, PDF pagination and archived page geometry

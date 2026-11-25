@@ -1,4 +1,4 @@
-"""Qualify grounded drafts and recorded vision through the owned native model."""
+"""Qualify drafts, templates and form vision through the owned native model."""
 import argparse
 import json
 import os
@@ -24,10 +24,20 @@ SUITES = {
         'Grounded answer evidence',
         'Fictional supported, unsupported and adversarial answer requests',
     ),
+    'template-planning': (
+        'native_model_uses_requirements_late_in_the_listing',
+        'Template planning evidence',
+        'Fictional DOCX with a requirement late in the job listing',
+    ),
     'recorded-frame-vision': (
         'native_runtime_transcribes_recorded_frames',
         'Recorded vision evidence',
         'Blind readback of fictional frame images and scoped focused recovery',
+    ),
+    'rendered-form-vision': (
+        'native_runtime_verifies_rendered_form_values',
+        'Rendered form vision evidence',
+        'Blind readback and native verification of fictional rendered forms',
     ),
 }
 
@@ -76,6 +86,8 @@ def main():
     parser.add_argument('--frame-replay', type=Path, help='Original fictional frame replay result')
     parser.add_argument('--frame-focus', choices=('none', 'plain', 'verified'),
                         help='Also verify every independently bound control crop by default')
+    parser.add_argument('--browser-bundle', type=Path,
+                        help='Verified private Chromium engine directory for rendered-form-vision')
     args = parser.parse_args()
     shell = shutil.which('pwsh') or shutil.which('powershell')
     if os.name != 'nt' or not shell:
@@ -87,6 +99,16 @@ def main():
     frame_mode = args.suite == 'recorded-frame-vision'
     if frame_mode != bool(args.frame_replay) or (args.frame_focus and not frame_mode):
         parser.error('--frame-replay and --frame-focus are options for the recorded-frame-vision suite')
+    rendered_mode = args.suite == 'rendered-form-vision'
+    if rendered_mode != bool(args.browser_bundle):
+        parser.error('Select --browser-bundle only for rendered-form-vision')
+    if rendered_mode:
+        engine = args.browser_bundle.resolve(strict=True)
+        binary = engine / 'chrome-headless-shell.exe'
+        if (not engine.is_relative_to(REPO / 'target') or not engine.is_dir()
+                or args.browser_bundle.is_symlink() or args.browser_bundle.is_junction()
+                or binary.is_symlink() or not binary.is_file()):
+            parser.error('Select an ordinary packaged headless engine directory under target')
     frame_focus = args.frame_focus or 'verified'
     if frame_mode:
         frame_parser = REPO / 'tools/recorded_frame_vision.py'
@@ -120,11 +142,16 @@ def main():
             env.update(WAYPOINT_NATIVE_FRAME_VISION_INPUT=str(frames),
                        WAYPOINT_NATIVE_FRAME_VISION_SHA256=receipt['frame_input_sha256'],
                        WAYPOINT_NATIVE_FRAME_VISION_FOCUS=frame_focus)
+        if rendered_mode:
+            receipt['browser_sha256'] = digest(binary)
+            env.update(WAYPOINT_NATIVE_VISION_BROWSER=str(engine))
         log = folder / 'native.private.log'
         command = [shell, '-NoProfile', '-NonInteractive', '-File',
                    str(REPO / 'apps/web_app/scripts/build-windows.ps1'), '-Test', '-TestFilter',
                    test, '-Ignored', '-NoCapture']
-        run_with_private_scratch(command, env, log, receipt, 2100, budget, reserve)
+        # The template planner shares the document workflow's one-hour deadline.
+        seconds = 3930 if args.suite == 'template-planning' else 2100
+        run_with_private_scratch(command, env, log, receipt, seconds, budget, reserve)
         text = log.read_text(encoding='utf-8')
         matches = re.findall(rf'{re.escape(evidence)}: (.+)', text)
         if len(matches) != 1:
@@ -148,6 +175,8 @@ def main():
                            or recorded_frame_vision(args.frame_replay, frame_focus != 'none', frame_focus == 'verified')
                            != frame_input):
             raise RuntimeError('Recorded vision inputs changed during qualification')
+        if rendered_mode and digest(binary) != receipt['browser_sha256']:
+            raise RuntimeError('The selected headless engine changed during qualification')
         if (source_snapshot(REPO) != receipt['sources']
                 or digest(Path(__file__)) != receipt['launcher_sha256']):
             raise RuntimeError('Selected qualification source changed during the run')

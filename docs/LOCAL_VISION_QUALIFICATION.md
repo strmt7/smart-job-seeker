@@ -1,5 +1,22 @@
 # Local visual field-review qualification
 
+## Current native runner
+
+Run with the reviewed native model and private Chromium directory under
+`target/`.
+
+```powershell
+py -3.13 -B tools/qualify_history_drafts.py --suite rendered-form-vision --native-appdata <private-appdata> --browser-bundle <private-Chromium-directory>
+```
+
+The isolated browser renders the same seven fictional fixtures below. The
+runner retains whole-image transcription, exact same-page verification and
+any focused recovery separately. The alternate reviewed answer is compared
+with the baseline transcription without another model request.
+[Native result](g1/NATIVE_QUALIFICATION_CUTOVER_2026-11-25.md#rendered-form-transcription)
+
+## Historical comparison
+
 Reviewed 2026-11-10. This qualification uses the selected local 12B model and
 actual headless browser screenshots of fictional, script-free file fixtures.
 It does not fill employer forms or demonstrate application delivery.
@@ -13,7 +30,8 @@ It does not fill employer forms or demonstrate application delivery.
 executes the raw transcription criteria. `--suite vision-system` uses the same
 seven rendered images and eight answer conditions, then checks actual field
 state through the production DOM verifier and permits three focused recaptures.
-These two legacy suites require non-interactive Windows session 0 because their
+The legacy command and inputs are retained in Git at `87a93e1a`. Those suites
+require non-interactive Windows session 0 because their
 browser starts with a debugging listener. For desktop qualification use the
 isolated saved-copy workflow in [isolated rehearsal](ISOLATED_REHEARSAL.md).
 The runtime is separately owned and contained as described in

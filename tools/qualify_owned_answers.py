@@ -26,21 +26,12 @@ import uuid
 from urllib.request import Request, build_opener, ProxyHandler
 
 from qualify_history_ui import RamSamples
-from owned_process import available_physical_bytes, windows_session_id
+from owned_process import available_physical_bytes
 from qualify_rehearsal import run, ensure_host_reserve, test_denominator
 
 REPO = Path(__file__).resolve().parents[1]
-VISION_TEST = 'source_vision_qualification::private_runtime_transcribes_form_values_without_expected_answer_leakage'
 REHEARSAL_VISION_SUITE = 'vision-saved-rehearsal'
 REHEARSAL_VISION_TEST = 'recorded_preview::tests::owned_runtime_reviews_saved_copy_rehearsal'
-UNRESTRICTED_VISION_SUITES = ('vision', 'vision-system')
-UNRESTRICTED_VISION_REQUIRES_RUNNER = (
-    'The legacy vision suites require a non-interactive Windows session (session 0). '
-    'Use the saved-copy vision qualification on a desktop.'
-)
-TESTS = dict.fromkeys(UNRESTRICTED_VISION_SUITES, VISION_TEST)
-TESTS[REHEARSAL_VISION_SUITE] = REHEARSAL_VISION_TEST
-TESTS['templates'] = 'template_plan::tests::owned_model_uses_requirements_late_in_the_listing'
 GIB = 1024**3
 PROMPT_CACHE_MIB = 512
 CONTEXT_CHECKPOINTS = 1
@@ -80,7 +71,7 @@ def resident_models(origin):
 
 
 def model_inventory(store, model, expected):
-    worker = runpy.run_path(str(REPO / 'apps/web_app/src/local_model_worker.py'))
+    worker = runpy.run_path(str(REPO / 'apps/web_app/src/legacy_comparison_worker.py'))
     entries = worker['inventory'](worker['root'](str(store)), {'name':model, 'digest':expected})
     return {Path(path):item['sha256'] for path, item in entries.items()}, sum(item['size'] for item in entries.values())
 
@@ -226,10 +217,9 @@ def worker(config_path):
     if not kernel.IsProcessInJob(kernel.GetCurrentProcess(), None, ctypes.byref(contained)) or not contained.value:
         raise RuntimeError('Owned runtime requires Windows process-tree containment')
     folder = config_path.parent
-    suite = config.get('suite','answers')
-    if suite in UNRESTRICTED_VISION_SUITES and windows_session_id() != 0:
-        raise RuntimeError(UNRESTRICTED_VISION_REQUIRES_RUNNER)
-    test_name = TESTS[suite]
+    suite = config['suite']
+    if suite != REHEARSAL_VISION_SUITE:
+        raise RuntimeError('Unsupported historical comparison suite')
     runtime_log = folder / 'ollama.private.log'
     server = client = None
     observations = []
@@ -261,16 +251,12 @@ def worker(config_path):
             receipt['readiness_attempts']=wait_runtime_ready(server,origin,config,receipt['readiness_errors'])
             environment = {**os.environ, 'WAYPOINT_OWNED_OLLAMA_ORIGIN': origin,
                 'WAYPOINT_OWNED_OLLAMA_MODEL': config['model'],
-                'WAYPOINT_OWNED_ANSWER_REPORT': str(folder / 'answers.private.json'),
                 'WAYPOINT_OWNED_VISION_REPORT': str(folder / (suite + '.private.json')),
-                'WAYPOINT_OWNED_VISION_MODE': 'system' if suite == 'vision-system' else 'raw',
+                'WAYPOINT_OWNED_REHEARSAL_SHA256': config['rehearsal_input_sha256'],
                 'PATH':str(folder / 'test-runtime') + os.pathsep + os.environ.get('PATH','')}
-            if suite in UNRESTRICTED_VISION_SUITES: environment['WAYPOINT_BROWSER']=config['browser']
-            if suite == REHEARSAL_VISION_SUITE:
-                environment['WAYPOINT_OWNED_REHEARSAL_SHA256'] = config['rehearsal_input_sha256']
             client_log = folder / (suite + '.private.log')
             with client_log.open('xb') as log:
-                client = subprocess.Popen([config['test_binary'], test_name, '--ignored', '--exact', '--nocapture', '--test-threads=1'],
+                client = subprocess.Popen([config['test_binary'], REHEARSAL_VISION_TEST, '--ignored', '--exact', '--nocapture', '--test-threads=1'],
                     env=environment, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                     creationflags=subprocess.CREATE_NO_WINDOW)
                 deadline = time.monotonic() + 1100
@@ -315,27 +301,19 @@ def main():
     parser.add_argument('--digest', required=True)
     parser.add_argument('--job-memory-gib', type=int, default=10,
                         help='Aggregate job commit cap, subject to the host RAM reserve')
-    parser.add_argument('--suite', choices=sorted(TESTS), required=True)
-    parser.add_argument('--browser', type=Path)
-    parser.add_argument('--recorded-rehearsal-fixture', type=Path, help='Private saved-copy fixture configuration for vision-saved-rehearsal')
+    parser.add_argument('--suite', choices=(REHEARSAL_VISION_SUITE,), required=True)
+    parser.add_argument('--recorded-rehearsal-fixture', type=Path, required=True,
+                        help='Private saved-copy fixture configuration for vision-saved-rehearsal')
     args = parser.parse_args()
-    if os.name == 'nt' and args.suite in UNRESTRICTED_VISION_SUITES and windows_session_id() != 0:
-        parser.error(UNRESTRICTED_VISION_REQUIRES_RUNNER)
-    if (args.suite == REHEARSAL_VISION_SUITE) != (args.recorded_rehearsal_fixture is not None):
-        parser.error('A saved-copy fixture is required only for vision-saved-rehearsal')
-    rehearsal_input = None
-    if args.recorded_rehearsal_fixture:
-        fixture_path = regular(args.recorded_rehearsal_fixture).resolve(strict=True)
-        if not fixture_path.is_relative_to((REPO / 'target').resolve()) or fixture_path.stat().st_size > 128 * 1024:
-            parser.error('Use a bounded fictional saved-copy fixture under target')
-        rehearsal_input = fixture_path.read_bytes()
+    fixture_path = regular(args.recorded_rehearsal_fixture).resolve(strict=True)
+    if not fixture_path.is_relative_to((REPO / 'target').resolve()) or fixture_path.stat().st_size > 128 * 1024:
+        parser.error('Use a bounded fictional saved-copy fixture under target')
+    rehearsal_input = fixture_path.read_bytes()
     if os.name != 'nt' or not args.ollama.is_absolute() or not args.ollama.is_file():
         parser.error('Select an explicit existing Windows Ollama executable')
     job_budget = args.job_memory_gib * GIB
     if job_budget <= 0 or available_physical_bytes() < job_budget + 3 * GIB:
         parser.error('Available RAM cannot admit the requested job and 3 GiB host reserve')
-    if args.suite in UNRESTRICTED_VISION_SUITES and (not args.browser or not args.browser.is_absolute() or not args.browser.is_file()):
-        parser.error('Vision qualification requires an explicit headless-capable browser executable')
     shell = shutil.which('pwsh') or shutil.which('powershell')
     if not shell: parser.error('A Windows PowerShell runtime is required')
     if resident_models('http://127.0.0.1:11434'):
@@ -350,7 +328,6 @@ def main():
         'model_digest':args.digest,'model_bytes':total,'version':version,'ollama_sha256':digest(args.ollama),'suite':args.suite}
     receipt['configured_runner_cache'] = {'ram_limit_mib':PROMPT_CACHE_MIB,'context_checkpoints':CONTEXT_CHECKPOINTS,
         'scope':'owned child runtime only; inspect native logs for backend acceptance'}
-    if args.browser: receipt['browser_sha256']=digest(args.browser)
     paths = [Path(__file__), REPO / 'tools/owned_process.py', REPO / 'tools/qualify_rehearsal.py',
         REPO / 'apps/web_app/src/source_answer_qualification.rs', REPO / 'apps/web_app/src/answer_task.rs',
         REPO / 'apps/web_app/src/source_answer.rs', REPO / 'crates/waypoint_inference/src/ollama.rs',
@@ -360,18 +337,14 @@ def main():
         REPO / 'apps/web_app/scripts/build-windows.ps1', REPO / 'apps/web_app/src/visual_review.rs',
         REPO / 'apps/web_app/src/source_vision_qualification.rs', REPO / 'crates/waypoint_browser/src/lib.rs',
         REPO / 'apps/web_app/src/local_model_worker.py',
+        REPO / 'apps/web_app/src/legacy_comparison_worker.py',
         REPO / 'crates/waypoint_browser/src/cdp.rs']
-    if args.suite == 'templates':
-        paths.extend([REPO / 'apps/web_app/src/template_plan.rs',
-            REPO / 'apps/web_app/src/document_extract.rs', REPO / 'apps/web_app/src/docx_edit.rs',
-            REPO / 'crates/waypoint_inference/src/template_edit_plan.schema.json'])
-    if rehearsal_input is not None:
-        paths.extend([REPO / 'apps/web_app/src/recorded_preview.rs',
-            REPO / 'apps/web_app/src/rehearsal-sample.pdf',
-            REPO / 'crates/waypoint_browser/src/captured_frame.rs',
-            REPO / 'crates/waypoint_browser/src/rehearsal.rs',
-            REPO / 'crates/waypoint_browser/src/rehearsal_worker.py',
-            REPO / 'crates/waypoint_browser/src/rehearsal_replay.py'])
+    paths.extend([REPO / 'apps/web_app/src/recorded_preview.rs',
+        REPO / 'apps/web_app/src/rehearsal-sample.pdf',
+        REPO / 'crates/waypoint_browser/src/captured_frame.rs',
+        REPO / 'crates/waypoint_browser/src/rehearsal.rs',
+        REPO / 'crates/waypoint_browser/src/rehearsal_worker.py',
+        REPO / 'crates/waypoint_browser/src/rehearsal_replay.py'])
     hashes = lambda: {p.relative_to(REPO).as_posix(): digest(p) for p in paths}
     receipt['sources'] = hashes()
     memory = RamSamples(); memory.thread.start()
@@ -405,12 +378,11 @@ def main():
         receipt['test_binary_sha256'] = digest(binary)
         copy_model(store, folder / 'models', files)
         config = {'ollama':str(args.ollama), 'shell':shell, 'model':args.model, 'digest':args.digest, 'nonce':uuid.uuid4().hex,
-            'version':version, 'test_binary':str(binary),'suite':args.suite,'browser':str(args.browser) if args.browser else None}
-        if rehearsal_input is not None:
-            input_path = folder / 'recorded-rehearsal-input.private.json'
-            input_path.write_bytes(rehearsal_input)
-            config['rehearsal_input_sha256'] = digest(input_path)
-            receipt['rehearsal_input_sha256'] = config['rehearsal_input_sha256']
+            'version':version, 'test_binary':str(binary),'suite':args.suite}
+        input_path = folder / 'recorded-rehearsal-input.private.json'
+        input_path.write_bytes(rehearsal_input)
+        config['rehearsal_input_sha256'] = digest(input_path)
+        receipt['rehearsal_input_sha256'] = config['rehearsal_input_sha256']
         config_path = folder / 'runtime-config.private.json'
         config_path.write_text(json.dumps(config), encoding='utf-8')
         environment['WAYPOINT_OWNED_ANSWER_NONCE'] = config['nonce']

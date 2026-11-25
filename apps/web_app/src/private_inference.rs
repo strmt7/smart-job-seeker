@@ -358,6 +358,15 @@ mod windows {
     }
 
     #[cfg(test)]
+    fn stage_comparison_worker(script: &Path) -> std::io::Result<()> {
+        std::fs::write(
+            script.with_file_name("local_model_worker.py"),
+            include_bytes!("local_model_worker.py"),
+        )?;
+        std::fs::write(script, include_bytes!("legacy_comparison_worker.py"))
+    }
+
+    #[cfg(test)]
     fn get(addr: SocketAddr, path: &str) -> Result<Value, String> {
         let (code, bytes) = http_request(addr, "GET", path, None, 3000)?;
         if code != 200 {
@@ -378,7 +387,7 @@ mod windows {
             .tempdir_in(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"))
             .unwrap();
         let script = root.path().join("probe.py");
-        std::fs::write(&script, include_bytes!("local_model_worker.py")).unwrap();
+        stage_comparison_worker(&script).unwrap();
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let addr = listener.local_addr().unwrap();
         assert!(idle_shared_runtime_at(python, &script, addr)
@@ -443,7 +452,7 @@ mod windows {
                     .tempdir()
                     .map_err(|_| "Cannot create a model metadata worker folder")?;
                 let script = temporary.path().join("model-worker.py");
-                std::fs::write(&script, include_bytes!("local_model_worker.py"))
+                stage_comparison_worker(&script)
                     .map_err(|_| "Cannot stage model metadata worker")?;
                 let value = helper(
                     python,
@@ -536,8 +545,7 @@ mod windows {
                 .path()
                 .to_owned();
             let script = profile.join("model-worker.py");
-            std::fs::write(&script, include_bytes!("local_model_worker.py"))
-                .map_err(|_| "Cannot stage local model worker")?;
+            stage_comparison_worker(&script).map_err(|_| "Cannot stage local model worker")?;
             idle_shared_runtime_at(python, &script, DEFAULT)?;
             if !selection.cache_root.is_absolute() {
                 return Err("Private model cache must be absolute".into());

@@ -11,9 +11,17 @@ import unittest
 from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[2]
-SPEC = importlib.util.spec_from_file_location('sjs_local_model_worker', REPO / 'apps/web_app/src/local_model_worker.py')
-WORKER = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(WORKER)
+
+
+def model_worker(name):
+    spec = importlib.util.spec_from_file_location(name, REPO / f'apps/web_app/src/{name}.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+NATIVE = model_worker('local_model_worker')
+WORKER = model_worker('legacy_comparison_worker')
 
 
 class LocalModelWorkerTests(unittest.TestCase):
@@ -82,10 +90,23 @@ class LocalModelWorkerTests(unittest.TestCase):
         for path in (self.store / 'blobs').iterdir():
             raw = path.read_bytes()
             files.append({'path': str(path), 'size': len(raw), 'sha256': hashlib.sha256(raw).hexdigest()})
-        self.assertEqual(WORKER.verify_model_files({'files': files}), {'verified': 2})
+        self.assertEqual(NATIVE.verify_model_files({'files': files}), {'verified': 2})
         Path(files[1]['path']).write_bytes(b'x' * files[1]['size'])
         with self.assertRaisesRegex(ValueError, 'does not match'):
-            WORKER.verify_model_files({'files': files})
+            NATIVE.verify_model_files({'files': files})
+
+    def test_native_dispatch_rejects_comparison_operations(self):
+        cases = [
+            {'action': 'prepare', 'choice': self.choice, 'cache_root': str(self.cache)},
+            {'action': 'resolve', 'model': self.choice['name'], 'directory': str(self.store)},
+            {'action': 'listener', 'port': 1234, 'pid': os.getpid()},
+            {'action': 'endpoint', 'port': 1234},
+        ]
+        for request in cases:
+            with self.subTest(action=request['action']), self.assertRaisesRegex(
+                ValueError, 'Unsupported model worker action'
+            ):
+                NATIVE.dispatch(request)
         self.assertFalse(list(self.cache.iterdir()))
 
     def test_damaged_recognized_cache_is_preserved_and_replaced(self):
@@ -205,11 +226,11 @@ class LocalModelWorkerTests(unittest.TestCase):
             self.assertTrue(kernel.GetProcessTimes(handle,ctypes.byref(created),ctypes.byref(exited),ctypes.byref(kernel_time),ctypes.byref(user_time)))
             token=(created.dwHighDateTime<<32)|created.dwLowDateTime
             request={'pid':child.pid,'created':token}
-            self.assertFalse(WORKER.process_state(request)['exited'])
+            self.assertFalse(NATIVE.process_state(request)['exited'])
             child.kill();child.wait(timeout=5)
             # The inspection handle deliberately retains the process object.
             # Creation identity stays available, but the wait is signaled.
-            state=WORKER.process_state(request)
+            state=NATIVE.process_state(request)
             self.assertTrue(state['exited']);self.assertEqual(state['reason'],'signaled')
         finally:
             if child.poll() is None:child.kill()

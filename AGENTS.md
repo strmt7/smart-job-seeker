@@ -344,9 +344,9 @@ used by development tools and tests. Do not add WSL or Docker as product require
   to the owned runtime. Leave host firewall settings intact.
 - Run the unrestricted `cdp_live` suite on a dedicated runner. On a Windows
   desktop, use the build helper or owned qualification launcher. The build helper
-  requires an isolated browser for all test children. Use saved-copy or
-  recorded-frame vision checks on the desktop. The legacy `vision` and
-  `vision-system` suites require non-interactive session 0.
+  requires an isolated browser for all test children. Use saved-copy,
+  recorded-frame or [isolated rendered-form vision checks](docs/LOCAL_VISION_QUALIFICATION.md)
+  on the desktop.
   Use Playwright's existing pipe connection for interface and browser-zoom
   checks, including extension setup. Keep those checks in owned headless jobs.
 - Until script-triggered external writes are prevented and verified, do not
