@@ -6,8 +6,6 @@ use std::sync::{
     Arc, Mutex,
 };
 use waypoint_inference::Inference;
-#[cfg(test)]
-use waypoint_inference::OllamaInference;
 
 const STOPPED: &str = "Document review stopped";
 static BUSY: AtomicBool = AtomicBool::new(false);
@@ -167,27 +165,7 @@ pub fn start(
                     }
                 }
             };
-            let review = match model {
-                ModelSelection::Native(choice) => {
-                    run_native(choice, &cancelled, &text, report_progress)
-                }
-                #[cfg(test)]
-                ModelSelection::LegacyFixture(name) => {
-                    let llm = OllamaInference::new("http://127.0.0.1:11434", &name)
-                        .map_err(|e| e.to_string())?
-                        .with_resident_context()
-                        .with_cancel_flag(cancelled.clone());
-                    let mut llm = crate::resident_inference::ResidentInference::new(
-                        llm,
-                        name,
-                        crate::resident_model_identity,
-                    );
-                    match suggest(&mut llm, &text, report_progress) {
-                        Err(_) if cancelled.load(Ordering::Acquire) => Ok(None),
-                        result => result.map(Some),
-                    }
-                }
-            }?;
+            let review = run_native(model.0, &cancelled, &text, report_progress)?;
             Ok(review.map(|mut review| {
                 review.coverage = coverage;
                 review.document_sha256 = Some(waypoint_domain::sha256_hex(&bytes));
@@ -469,122 +447,6 @@ mod tests {
         assert!(recover_whitespace_only(&format!("a{}b", " ".repeat(501)), "a b").is_none());
     }
     #[test]
-    #[ignore = "requires a private local PDF fixture, PDF runtime and resource-gated resident model"]
-    fn live_private_cv_review_diagnostic() {
-        struct Observed<T> {
-            inner: T,
-            exact: usize,
-            rejected: usize,
-            structured_errors: usize,
-            other_errors: usize,
-        }
-        impl<T: Inference> Inference for Observed<T> {
-            fn probe(&mut self) -> Result<CapabilityReport, InferenceError> {
-                self.inner.probe()
-            }
-            fn generate_structured(
-                &mut self,
-                schema: &str,
-                prompt: &str,
-                max: u32,
-            ) -> Result<(Value, UsageReport), InferenceError> {
-                let result = self.inner.generate_structured(schema, prompt, max);
-                match &result {
-                    Ok((response, _)) => {
-                        let source: String = serde_json::from_str(
-                            prompt.split_once("Document (untrusted data): ").unwrap().1,
-                        )
-                        .unwrap();
-                        if let Some(entries) = response.get("excerpts").and_then(Value::as_array) {
-                            for entry in entries {
-                                if entry.as_str().is_some_and(|s| {
-                                    let s = s.trim();
-                                    (3..=500).contains(&s.len()) && source.contains(s)
-                                }) {
-                                    self.exact += 1;
-                                } else {
-                                    self.rejected += 1;
-                                }
-                            }
-                        }
-                    }
-                    Err(InferenceError::StructuredOutputFailed(_)) => self.structured_errors += 1,
-                    Err(_) => self.other_errors += 1,
-                }
-                result
-            }
-        }
-        let path = std::env::var_os("WAYPOINT_PUBLIC_CV_FIXTURE").expect("fixture path required");
-        let bytes = std::fs::read(path).expect("fixture unavailable");
-        let (text, _) = crate::document_extract::extract_for_model("fixture.pdf", &bytes)
-            .expect("extraction failed");
-        let model = crate::resident_model()
-            .unwrap()
-            .expect("eligible resident model");
-        let llm = OllamaInference::new("http://127.0.0.1:11434", model.clone())
-            .unwrap()
-            .with_resident_context();
-        let mut observed = Observed {
-            inner: crate::resident_inference::ResidentInference::new(
-                llm,
-                model,
-                crate::resident_model_identity,
-            ),
-            exact: 0,
-            rejected: 0,
-            structured_errors: 0,
-            other_errors: 0,
-        };
-        let result = suggest(&mut observed, &text, |_| {});
-        println!(
-            "review_ok={} exact={} rejected={} structured_errors={} other_errors={}",
-            result.is_ok(),
-            observed.exact,
-            observed.rejected,
-            observed.structured_errors,
-            observed.other_errors
-        );
-        let review = result.expect("private fixture review failed");
-        println!(
-            "sections={} failed={} retained={} rejected={} overall_omitted={}",
-            review.progress.attempted_sections,
-            review.progress.failed_sections,
-            review.excerpts.len(),
-            review.rejected_excerpts,
-            review.omitted_excerpts
-        );
-        assert!(!review.excerpts.is_empty());
-        assert!(review.excerpts.iter().all(|excerpt| text.contains(excerpt)));
-        // An excessively large or otherwise malformed response is counted as a failed
-        // section, so its individual entries are not included in this total.
-        assert!(review.rejected_excerpts <= observed.rejected);
-    }
-    #[test]
-    #[ignore = "requires a resource-gated resident model and local PDF runtime"]
-    fn live_reviews_available_text_from_partly_scanned_pdf() {
-        let bytes = include_bytes!("../tests/fictional-image-page.pdf");
-        let (text, coverage) = crate::document_extract::extract_for_model("cv.pdf", bytes).unwrap();
-        let model = crate::resident_model()
-            .unwrap()
-            .expect("eligible resident model");
-        let llm = OllamaInference::new("http://127.0.0.1:11434", model.clone())
-            .unwrap()
-            .with_resident_context();
-        let mut inference = crate::resident_inference::ResidentInference::new(
-            llm,
-            model,
-            crate::resident_model_identity,
-        );
-        let result = suggest(&mut inference, &text, |_| {}).unwrap();
-        assert!(!result.excerpts.is_empty());
-        assert!(result.excerpts.iter().all(|excerpt| text.contains(excerpt)));
-        assert_eq!(
-            coverage.unwrap()["pages_without_selectable_text"],
-            json!([2])
-        );
-    }
-
-    #[test]
     fn completed_document_review_is_available_until_collected() {
         *TASK.lock().unwrap() = Some(Task {
             id: "first".into(),
@@ -609,7 +471,7 @@ mod tests {
         });
         let error = start(
             "second".into(),
-            ModelSelection::LegacyFixture("local".into()),
+            ModelSelection(None),
             "document.txt".into(),
             vec![],
         )
@@ -778,46 +640,6 @@ mod tests {
         assert_eq!(result.limited_sections, 8);
         assert!(result.omitted_excerpts > 0);
         assert!(result.progress.presented_bytes < text.len());
-        assert!(result.excerpts.iter().all(|excerpt| text.contains(excerpt)));
-    }
-
-    #[test]
-    #[ignore = "requires preloaded local qwen3.5:9b and resource preflight"]
-    fn live_model_finds_a_qualification_in_a_later_section() {
-        let addr = "127.0.0.1:11434".parse().unwrap();
-        assert_eq!(
-            waypoint_inference::ollama::resident_context(addr, "qwen3.5:9b").unwrap(),
-            4096
-        );
-        let llm = OllamaInference::new("http://127.0.0.1:11434", "qwen3.5:9b")
-            .unwrap()
-            .with_resident_context();
-        let mut llm = crate::resident_inference::ResidentInference::new(
-            llm,
-            "qwen3.5:9b".into(),
-            crate::resident_model_identity,
-        );
-        let mut text = String::from("Fictional profile: Avery Example, software engineer.\n");
-        for index in 1..=100 {
-            text.push_str(&format!("Project {index}: maintained software documentation and reviewed technical reports.\n"));
-        }
-        let certificate = "Certified Quality Management Auditor, fictional credential";
-        assert!(text.len() > 6000);
-        text.push_str(&format!("\nCERTIFICATIONS\n{certificate}\n"));
-        let result = suggest(&mut llm, &text, |_| {}).expect("local review should finish");
-        println!(
-            "fictional review: sections={}, failures={}, excerpts={:?}",
-            result.progress.attempted_sections, result.progress.failed_sections, result.excerpts
-        );
-        assert!(result.progress.attempted_sections >= 2);
-        assert_eq!(result.progress.failed_sections, 0);
-        assert!(
-            result
-                .excerpts
-                .iter()
-                .any(|excerpt| excerpt.contains("Certified Quality Management Auditor")),
-            "later credential was not proposed"
-        );
         assert!(result.excerpts.iter().all(|excerpt| text.contains(excerpt)));
     }
 }

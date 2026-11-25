@@ -330,17 +330,17 @@ visible. Owned child start, cancellation and teardown are product behavior.
 Run longer context only when workflow and allocation evidence qualify it.
 Use the default Windows bundle with verified native tool files.
 
-| Current coupling | Transfer and removal step | Acceptance evidence |
+| Current scope | Implementation and remaining work | Acceptance evidence |
 | --- | --- | --- |
-| Standard packages now include llama.cpp. Comparison packaging is explicit. | Preserve native first launch and repair while transferring the remaining user-facing operations. | Verify the ordinary ZIP and private fresh install. Exercise native-only repair and upgrade against the previous package. |
-| Model preferences and install/start APIs still expose the legacy catalogue and execution | In `model_preferences.rs`, `model_install.rs`, `runtime_setup.rs` and `web/model-preferences.js`, converge product settings on reviewed downloads, explicit compatible GGUF selection and the native check. | First launch, interrupted download, custom selection and saved setting reopen work. The supported product routes have native media and context evidence. |
-| The native runtime calls the shutdown guard in `runtime_start.rs` | Move the shared shutdown signal to the workspace lifecycle, then remove the old process and API branches. | Exercise cancellation and exit while native work is active. Verify the listener is released and the process tree drains. |
-| The verified native import can still locate a saved legacy model store | Retain the read-only import of existing model artifacts with stable versioned workspace migration. Remove server-start, model-pull and inventory RPC dependencies when their supported functions have native equivalents. | The legacy directory, model files and source selection survive an upgrade. The native files open and pass the reviewed check with the prior service stopped. |
+| Package and repair | Standard packages provision llama.cpp. Exercise repair, interrupted recovery and upgrade on an ordinary clean Windows image. | Verify first launch from the ordinary ZIP and installed app, plus correct artifact reuse after repair and upgrade. |
+| Runtime selection | Model Settings uses reviewed downloads, compatible GGUF selection and the owned native check. Expand actual workflow qualification on the same profile. | Bind effective context, reasoning, media and tool outcomes on normal product routes. Verify re-open and first launch after relocation. |
+| Lifecycle | The adapter and comparison launchers are retired. Use the current runtime readiness, cancellation and authenticated transport controls as fast regressions. | Exercise cancellation and exit under active inference. Verify persisted stop, listener release and process-tree exit. |
+| Existing model files | Verified file-only import can locate an older model store. Preserve previously saved records and user-owned model files. | The directory, files and settings survive upgrade and the reviewed native check passes. |
 
-Keep the historical benchmark evidence and user-owned data. Verify the
-remaining capability transfers and matched workflow evidence at removal.
-Do product work on discovery, forms, documents and recovery in parallel.
-The retirement decision does not control their order.
+Keep the historical benchmark evidence and matched results tied to their
+exact source. Prioritize measured completion across unfamiliar forms while
+advancing independent discovery, document and recovery work. [Runtime cutover
+record](../g1/NATIVE_QUALIFICATION_CUTOVER_2026-11-25.md)
 
 ### 7. Prove the release scope with normal entry points
 

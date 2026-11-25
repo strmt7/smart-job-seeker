@@ -6,7 +6,7 @@
   "plan": "docs/STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md",
   "assessment": "docs/RELEASE_READINESS_REVIEW_2026-11-20.md",
   "form_intelligence_plan": "docs/FORM_INTELLIGENCE_RELEASE_PLAN.md",
-  "next_task": "R01",
+  "next_task": "R02",
   "architecture_review": {
     "baseline_source": "bc9609025153ca41999b9c8eaad47e1e4b82c68d",
     "line_review_status": "in_progress",
@@ -80,8 +80,8 @@
         "apps/web_app/src/attempt_record.rs",
         "crates/waypoint_store/src/source_runs.rs",
         "crates/waypoint_workspace/src/source_runs.rs",
-        "crates/waypoint_inference/src/ollama.rs",
         "crates/waypoint_inference/src/llama_cpp.rs",
+        "crates/waypoint_inference/src/runtime_http.rs",
         "apps/web_app/web/app.js",
         "apps/web_app/web/workspace-theme.css",
         "apps/web_app/src/form_task.rs"
@@ -187,7 +187,7 @@
         "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md",
         "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md"
       ],
-      "next_action": "The owned comparison server and worker are retired. Native form mapping and fit, form and Settings control checks passed. Verify the transferred long-listing DOCX-to-PDF case, then move any remaining unique standalone assertions to owned native or typed fixtures. Retire the comparison feature and old launcher using existing qualified evidence for equivalent mechanisms. Preserve read-only upgrade compatibility and all historical receipts. Continue R02 held-out layout coverage independently.",
+      "next_action": "Production and development inference use the owned llama.cpp backend. The workspace, native readiness, compiled missing-model fit and late-listing DOCX-to-PDF checks passed. All six paired scanned-PDF checks passed after the reading-order repair. Keep listener ownership, cancellation and clean-install evidence open by scope. Qualify the styled cover-letter UI through final PDF and visual review on the shared deadline. Keep read-only upgrade compatibility and historical receipts.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -311,7 +311,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "The frozen two-page held-out case verified five of five answers and both archived transitions, with the optional reference blank and zero false-ready results. The saved review now names unresolved required controls when a rehearsal stops. Add an independently frozen family that combines a custom choice, required attachment and scoped final review. Grade the entire compiled journey and include representative manual stops in panel accounting. Keep earlier failures and separate partitions.",
+      "next_action": "Run the staged fictional held-out case custom-selection-resume-review through the compiled app. Grade the portal combobox by its observed label and option identity, the resume by exact PDF bytes, and the final review by its recorded transition and three scoped rows. Keep the optional reference blank. Preserve the first result and include manual stops in panel accounting. Use separate development fixtures for corrections before running additional held-out families.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -468,8 +468,8 @@
         "apps/web_app/src/suggestions.rs",
         "crates/waypoint_applications/src/form_mapping.rs",
         "apps/web_app/src/visual_review.rs",
-        "apps/web_app/src/resident_inference.rs",
-        "crates/waypoint_inference/src/ollama.rs",
+        "apps/web_app/src/runtime_start.rs",
+        "crates/waypoint_inference/src/llama_cpp.rs",
         "crates/waypoint_research/src/lib.rs",
         "apps/web_app/src/form_research.rs",
         "crates/waypoint_research/src/tools.rs",

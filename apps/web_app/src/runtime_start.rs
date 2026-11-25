@@ -34,81 +34,6 @@ struct Task {
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
 
-#[cfg(test)]
-fn candidates(
-    executable: Option<&std::path::Path>,
-    local: Option<&std::path::Path>,
-    program_files: Option<&std::path::Path>,
-    path: Option<&std::ffi::OsStr>,
-) -> Vec<std::path::PathBuf> {
-    let mut items = Vec::new();
-    if let Some(parent) = executable.and_then(std::path::Path::parent) {
-        items.push(parent.join("dependencies/ollama/ollama.exe"));
-    }
-    if let Some(local) = local {
-        items.push(local.join("Programs/Ollama/ollama.exe"));
-    }
-    if let Some(program_files) = program_files {
-        items.push(program_files.join("Ollama/ollama.exe"));
-    }
-    if let Some(path) = path {
-        items.extend(
-            std::env::split_paths(path)
-                .filter(|part| part.is_absolute())
-                .map(|part| part.join("ollama.exe")),
-        );
-    }
-    items
-}
-
-#[cfg(all(test, windows))]
-fn runtime_ready(addr: std::net::SocketAddr) -> bool {
-    waypoint_inference::ollama::http_request(addr, "GET", "/api/version", None, 1000)
-        .ok()
-        .is_some_and(|(status, bytes)| {
-            status == 200
-                && serde_json::from_slice::<Value>(&bytes)
-                    .ok()
-                    .is_some_and(|body| {
-                        body["version"]
-                            .as_str()
-                            .is_some_and(|value| !value.is_empty() && value.len() <= 100)
-                    })
-        })
-}
-
-#[cfg(all(test, windows))]
-fn classify_port(addr: std::net::SocketAddr) -> Result<bool, String> {
-    if runtime_ready(addr) {
-        return Ok(true);
-    }
-    if std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(500)).is_ok() {
-        return Err(
-            "The local runtime port is occupied by an unrecognized service; it was left unchanged"
-                .into(),
-        );
-    }
-    Ok(false)
-}
-
-#[cfg(all(test, windows))]
-pub(crate) fn runtime_command(
-    binary: &std::path::Path,
-    addr: std::net::SocketAddr,
-) -> processkit::Command {
-    use processkit::{Command, Stdin, StdioMode};
-    Command::new(binary)
-        .arg("serve")
-        .env("OLLAMA_HOST", addr.to_string())
-        .env("OLLAMA_MAX_LOADED_MODELS", "1")
-        .env("OLLAMA_NUM_PARALLEL", "1")
-        .env("OLLAMA_NO_CLOUD", "1")
-        .stdin(Stdin::empty())
-        .stdout(StdioMode::Null)
-        .stderr(StdioMode::Null)
-        .create_no_window()
-}
-
 static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn check_shutting_down() -> Result<(), String> {
@@ -151,25 +76,6 @@ pub(crate) fn shutdown(deadline: Instant) -> Result<(), String> {
     task.map_or(Ok(()), |task| {
         join_worker(task.worker, deadline, "Runtime startup")
     })
-}
-
-#[cfg(all(test, windows))]
-fn wait_for_runtime(
-    addr: std::net::SocketAddr,
-    child: &crate::owned_runtime::OwnedRuntime,
-) -> Result<(), String> {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while Instant::now() < deadline {
-        check_shutting_down()?;
-        if !child.running()? {
-            return Err("The local runtime exited before it became available".into());
-        }
-        if runtime_ready(addr) && child.running()? {
-            return Ok(());
-        }
-        std::thread::sleep(Duration::from_millis(250));
-    }
-    Err("Runtime startup was not confirmed; its owned process will be stopped".into())
 }
 
 pub(crate) enum Action {
@@ -363,78 +269,4 @@ pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
         .lock()
         .map_err(|_| "Runtime startup unavailable")? = Some((id.into(), result.clone()));
     Ok(result)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn runtime_candidates_prioritize_bundled_then_standard_locations() {
-        let executable = std::path::Path::new("C:/fixture/waypoint_web.exe");
-        let local = std::path::Path::new("C:/fixture/local");
-        let program = std::path::Path::new("C:/fixture/program");
-        let items = candidates(Some(executable), Some(local), Some(program), None);
-        assert!(items[0].ends_with("dependencies/ollama/ollama.exe"));
-        assert!(items[1].ends_with("Programs/Ollama/ollama.exe"));
-        assert!(items[2].ends_with("Ollama/ollama.exe"));
-        assert!(candidates(None, None, None, None).is_empty());
-    }
-    #[cfg(windows)]
-    #[test]
-    fn occupied_non_runtime_port_is_not_replaced() {
-        use std::io::{Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut request = [0u8; 1024];
-            let _ = stream.read(&mut request).unwrap();
-            write!(
-                stream,
-                "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
-            )
-            .unwrap();
-            let _ = listener.accept().unwrap();
-        });
-        assert!(classify_port(addr).unwrap_err().contains("occupied"));
-        server.join().unwrap();
-    }
-    #[cfg(windows)]
-    #[test]
-    #[ignore = "starts an isolated local Ollama process without loading a model"]
-    fn launches_an_isolated_runtime_without_affecting_existing_service() {
-        let existing = crate::resident_model_status().unwrap();
-        let local = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from);
-        let binary = candidates(None, local.as_deref(), None, None)
-            .into_iter()
-            .find(|path| path.is_file())
-            .expect("installed Ollama binary");
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        drop(listener);
-        let directory = tempfile::Builder::new()
-            .prefix("runtime-test-")
-            .tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"))
-            .unwrap();
-        let mut child = crate::owned_runtime::OwnedRuntime::spawn(
-            runtime_command(&binary, addr).env("OLLAMA_MODELS", directory.path()),
-            1024 * 1024 * 1024,
-        )
-        .unwrap();
-        wait_for_runtime(addr, &child).unwrap();
-        let (status, body) =
-            waypoint_inference::ollama::http_request(addr, "GET", "/api/ps", None, 3000).unwrap();
-        assert_eq!(status, 200);
-        let body: Value = serde_json::from_slice(&body).unwrap();
-        assert!(body["models"].as_array().is_some_and(Vec::is_empty));
-        child.stop().unwrap();
-        assert!(!runtime_ready(addr));
-        assert_eq!(crate::resident_model_status().unwrap(), existing);
-    }
-    #[cfg(windows)]
-    #[test]
-    #[ignore = "requires a running local Ollama service; does not start or stop it"]
-    fn recognizes_existing_runtime_without_replacing_it() {
-        assert!(classify_port("127.0.0.1:11434".parse().unwrap()).unwrap());
-    }
 }

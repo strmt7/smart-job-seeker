@@ -725,6 +725,123 @@ fn output_error(message: &str) -> InferenceError {
 mod tests {
     use super::*;
 
+    #[test]
+    fn native_client_refuses_a_lost_owner_and_cancellation_before_connecting() {
+        let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        socket.set_nonblocking(true).unwrap();
+        let address = socket.local_addr().unwrap();
+        let limits = CompletionLimits {
+            tokens: 40,
+            timeout_ms: 500,
+        };
+        assert!(matches!(
+            LlamaCppInference::new(
+                ([127, 0, 0, 2], address.port()).into(),
+                "fixture".into(),
+                "fixture".into(),
+                100,
+                limits,
+                Arc::new(|| Ok(())),
+            ),
+            Err(InferenceError::NonLocalRuntime)
+        ));
+        let mut runtime = LlamaCppInference::new(
+            address,
+            "fixture".into(),
+            "fixture".into(),
+            100,
+            limits,
+            Arc::new(|| Err("Owned listener was replaced".into())),
+        )
+        .unwrap();
+        assert!(runtime
+            .check_ready()
+            .unwrap_err()
+            .to_string()
+            .contains("Owned listener was replaced"));
+        runtime.cancel().unwrap();
+        assert!(matches!(
+            runtime.check_ready(),
+            Err(InferenceError::Cancelled)
+        ));
+        assert_eq!(
+            socket.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+    }
+
+    #[test]
+    fn authenticated_health_reply_is_discarded_if_the_owner_changes() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Duration;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let owner = Arc::new(AtomicBool::new(true));
+        let changed = owner.clone();
+        let server = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(2);
+            let mut client = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        assert!(
+                            Instant::now() < deadline,
+                            "Native fixture was not contacted"
+                        );
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(error) => panic!("Native fixture accept: {error}"),
+                }
+            };
+            client
+                .set_read_timeout(Some(Duration::from_secs(1)))
+                .unwrap();
+            let mut bytes = Vec::new();
+            let mut chunk = [0; 512];
+            loop {
+                let count = client.read(&mut chunk).unwrap();
+                assert!(count > 0, "The readiness request ended before its headers");
+                bytes.extend_from_slice(&chunk[..count]);
+                assert!(bytes.len() <= 4096 && Instant::now() < deadline);
+                if bytes.windows(4).any(|part| part == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            assert!(bytes.starts_with(b"GET /health HTTP/1.1\r\n"));
+            assert!(bytes
+                .windows(b"Authorization: Bearer local-fixture\r\n".len())
+                .any(|part| part == b"Authorization: Bearer local-fixture\r\n"));
+            changed.store(false, Ordering::Release);
+            let _ = client.write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 15\r\nConnection: close\r\n\r\n{\"status\":\"ok\"}",
+            );
+        });
+        let runtime = LlamaCppInference::new(
+            address,
+            "local-fixture".into(),
+            "fixture".into(),
+            100,
+            CompletionLimits {
+                tokens: 40,
+                timeout_ms: 1000,
+            },
+            Arc::new(move || {
+                owner
+                    .load(Ordering::Acquire)
+                    .then_some(())
+                    .ok_or_else(|| "Owned listener was replaced".into())
+            }),
+        )
+        .unwrap();
+        let error = runtime.check_ready().unwrap_err();
+        server.join().unwrap();
+        assert!(error.to_string().contains("Owned listener was replaced"));
+    }
+
     fn example_reply() -> Value {
         json!({
             "model":"fixture",

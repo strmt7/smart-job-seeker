@@ -2,38 +2,9 @@
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-/// Blocking HTTP/1.1 over a fresh loopback connection. Supports
-/// Content-Length and chunked responses. std-only by design: the inference
-/// runtime is loopback, so no TLS stack is pulled into the supply chain.
-#[cfg(any(test, feature = "legacy-comparison"))]
-pub fn http_request(
-    addr: SocketAddr,
-    method: &str,
-    path: &str,
-    body: Option<&[u8]>,
-    timeout_ms: u64,
-) -> Result<(u16, Vec<u8>), String> {
-    http_request_guarded(addr, method, path, body, timeout_ms, None, None)
-}
-
-/// Issue a request while periodically rechecking a caller-supplied guard.
-/// A failed guard closes this connection; it does not unload the runtime model.
-#[cfg(any(test, feature = "legacy-comparison"))]
-pub fn http_request_with_guard(
-    addr: SocketAddr,
-    method: &str,
-    path: &str,
-    body: Option<&[u8]>,
-    timeout_ms: u64,
-    guard: &(dyn Fn() -> Result<(), String> + Send + Sync),
-) -> Result<(u16, Vec<u8>), String> {
-    http_request_guarded(addr, method, path, body, timeout_ms, None, Some(guard))
-}
-
-pub(crate) fn write_guarded(
+fn write_guarded(
     stream: &mut impl Write,
     mut bytes: &[u8],
     timeout: Duration,
@@ -65,30 +36,6 @@ pub(crate) fn write_guarded(
     Ok(())
 }
 
-#[cfg(any(test, feature = "legacy-comparison"))]
-pub(crate) fn http_request_guarded(
-    addr: SocketAddr,
-    method: &str,
-    path: &str,
-    body: Option<&[u8]>,
-    timeout_ms: u64,
-    cancel: Option<&AtomicBool>,
-    guard: Option<&(dyn Fn() -> Result<(), String> + Send + Sync)>,
-) -> Result<(u16, Vec<u8>), String> {
-    send(
-        addr,
-        method,
-        path,
-        body,
-        Options {
-            timeout_ms,
-            cancel,
-            guard,
-            bearer: None,
-        },
-    )
-}
-
 pub(crate) fn authenticated_request(
     addr: SocketAddr,
     method: &str,
@@ -109,49 +56,10 @@ pub(crate) fn authenticated_request(
     {
         return Err("Invalid inference bearer token".into());
     }
-    send(
-        addr,
-        method,
-        path,
-        body,
-        Options {
-            timeout_ms,
-            cancel: None,
-            guard: Some(guard),
-            bearer: Some(bearer),
-        },
-    )
-}
-
-struct Options<'a> {
-    timeout_ms: u64,
-    cancel: Option<&'a AtomicBool>,
-    guard: Option<&'a (dyn Fn() -> Result<(), String> + Send + Sync)>,
-    bearer: Option<&'a str>,
-}
-
-fn send(
-    addr: SocketAddr,
-    method: &str,
-    path: &str,
-    body: Option<&[u8]>,
-    options: Options<'_>,
-) -> Result<(u16, Vec<u8>), String> {
-    let Options {
-        timeout_ms,
-        cancel,
-        guard,
-        bearer,
-    } = options;
     let timeout = Duration::from_millis(timeout_ms);
     let started = Instant::now();
     let check = || -> Result<(), String> {
-        if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
-            return Err("request cancelled".into());
-        }
-        if let Some(guard) = guard {
-            guard()?;
-        }
+        guard()?;
         if started.elapsed() >= timeout {
             return Err("local runtime request deadline exceeded".into());
         }
@@ -168,9 +76,7 @@ fn send(
         .map_err(|e| e.to_string())?;
 
     let body_bytes = body.unwrap_or(&[]);
-    let authorization = bearer
-        .map(|key| format!("Authorization: Bearer {key}\r\n"))
-        .unwrap_or_default();
+    let authorization = format!("Authorization: Bearer {bearer}\r\n");
     let head = format!(
         "{method} {path} HTTP/1.1\r\nHost: {addr}\r\n{authorization}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body_bytes.len()
@@ -235,11 +141,11 @@ fn send(
     Ok((status, bytes))
 }
 
-pub(crate) fn find_headers_end(raw: &[u8]) -> Option<usize> {
+fn find_headers_end(raw: &[u8]) -> Option<usize> {
     raw.windows(4).position(|w| w == b"\r\n\r\n")
 }
 
-pub(crate) fn content_length(headers: &str) -> Option<usize> {
+fn content_length(headers: &str) -> Option<usize> {
     for line in headers.lines() {
         if let Some(v) = line.strip_prefix("content-length:") {
             return v.trim().parse().ok();
@@ -253,7 +159,7 @@ fn body_complete_chunked(body: &[u8]) -> bool {
 }
 
 /// Decodes a chunked body; returns None while incomplete/corrupt.
-pub(crate) fn decode_chunked(body: &[u8]) -> Option<Vec<u8>> {
+fn decode_chunked(body: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let mut pos = 0;
     loop {
@@ -278,5 +184,60 @@ pub(crate) fn decode_chunked(body: &[u8]) -> Option<Vec<u8>> {
         }
         out.extend_from_slice(body.get(pos..end)?);
         pos = next;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pressure_interrupts_a_partially_written_request() {
+        struct SlowWriter(usize);
+
+        impl Write for SlowWriter {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0 += 1;
+                if self.0 == 1 {
+                    Ok(bytes.len().min(2))
+                } else {
+                    Err(std::io::ErrorKind::TimedOut.into())
+                }
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let checks = std::cell::Cell::new(0);
+        let check = || {
+            checks.set(checks.get() + 1);
+            if checks.get() >= 3 {
+                Err("memory pressure".into())
+            } else {
+                Ok(())
+            }
+        };
+        let mut writer = SlowWriter(0);
+        assert_eq!(
+            write_guarded(&mut writer, b"abcdef", Duration::from_secs(10), &check).unwrap_err(),
+            "memory pressure"
+        );
+        assert_eq!(writer.0, 2);
+    }
+
+    #[test]
+    fn fragmented_chunks_require_the_terminator() {
+        let body = b"3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n";
+        for end in 0..body.len() {
+            assert!(
+                decode_chunked(&body[..end]).is_none(),
+                "prefix length {end}"
+            );
+        }
+        assert_eq!(decode_chunked(body).unwrap(), b"abcde");
+        assert!(decode_chunked(b"3\r\nabcXX0\r\n\r\n").is_none());
+        assert!(decode_chunked(b"ffffffffffffffff\r\n").is_none());
     }
 }

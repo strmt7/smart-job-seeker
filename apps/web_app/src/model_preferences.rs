@@ -371,15 +371,11 @@ pub(crate) fn save_checked_native(
         })
 }
 
-pub(crate) enum ModelSelection {
-    Native(Option<NativeSelection>),
-    #[cfg(test)]
-    LegacyFixture(String),
-}
+pub(crate) struct ModelSelection(pub(crate) Option<NativeSelection>);
 
 impl ModelSelection {
     pub(crate) fn configured(ws: &Workspace) -> Result<Self, String> {
-        Ok(Self::Native(for_native(ws)?))
+        Ok(Self(for_native(ws)?))
     }
 
     pub(crate) fn run_advisory<T>(
@@ -387,49 +383,27 @@ impl ModelSelection {
         check: crate::visual_review::RequestGuard,
         operation: impl FnOnce(&mut dyn waypoint_inference::Inference) -> Result<T, String>,
     ) -> Result<(T, Option<Value>), String> {
-        match self {
-            #[cfg(windows)]
-            Self::Native(choice) => {
-                let (result, receipt) =
-                    crate::llama_cpp_runtime::run_guarded(choice, check, |model| operation(model))?;
-                Ok((result, Some(receipt)))
-            }
-            #[cfg(not(windows))]
-            Self::Native(_) => {
-                let _ = (check, operation);
-                Err("Native model tasks are available on Windows".into())
-            }
-            #[cfg(test)]
-            Self::LegacyFixture(name) => {
-                use waypoint_inference::Inference;
-
-                check()?;
-                let llm = waypoint_inference::OllamaInference::new("http://127.0.0.1:11434", &name)
-                    .map_err(|error| error.to_string())?
-                    .with_resident_context();
-                let mut llm = crate::resident_inference::ResidentInference::new(
-                    llm,
-                    name,
-                    crate::resident_model_identity,
-                );
-                llm.set_request_guard(check);
-                Ok((operation(&mut llm)?, None))
-            }
+        #[cfg(windows)]
+        {
+            let (result, receipt) =
+                crate::llama_cpp_runtime::run_guarded(self.0, check, |model| operation(model))?;
+            Ok((result, Some(receipt)))
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (self, check, operation);
+            Err("Native model tasks are available on Windows".into())
         }
     }
 
     pub(crate) fn name(&self) -> &str {
-        match self {
-            Self::Native(choice) => choice.as_ref().map_or(
-                waypoint_inference::generation_profile::DEFAULT_MODEL,
-                |choice| match choice {
-                    NativeSelection::Reviewed(choice) => &choice.name,
-                    NativeSelection::Custom(choice) => &choice.name,
-                },
-            ),
-            #[cfg(test)]
-            Self::LegacyFixture(name) => name,
-        }
+        self.0.as_ref().map_or(
+            waypoint_inference::generation_profile::DEFAULT_MODEL,
+            |choice| match choice {
+                NativeSelection::Reviewed(choice) => &choice.name,
+                NativeSelection::Custom(choice) => &choice.name,
+            },
+        )
     }
 }
 
@@ -469,11 +443,6 @@ impl Choice {
             return Err("Model storage must use a local drive".into());
         }
         Ok(())
-    }
-
-    #[cfg(test)]
-    pub(crate) fn matches(&self, identity: &crate::resident_inference::ResidentIdentity) -> bool {
-        self.name == identity.name && self.digest.eq_ignore_ascii_case(&identity.digest)
     }
 }
 
@@ -561,14 +530,8 @@ mod tests {
         let mut invalid = good.clone();
         invalid.directory = Some("relative/models".into());
         assert!(invalid.validate().is_err());
-        let matching = crate::resident_inference::ResidentIdentity {
-            name: good.name.clone(),
-            digest: good.digest.clone(),
-        };
-        assert!(good.matches(&matching));
-        assert!(!good.matches(&crate::resident_inference::ResidentIdentity {
-            name: matching.name,
-            digest: "b".repeat(64)
-        }));
+        let mut invalid = good;
+        invalid.digest = "a".repeat(63);
+        assert!(invalid.validate().is_err());
     }
 }

@@ -229,7 +229,7 @@ fn native_rescan_rebinds_the_form_and_expires_uncollected_navigation() {
         false,
         None,
         profile,
-        (revision, vec![], ModelSource::Ready(Ok(None)))
+        (revision, vec![], ModelSource::WithoutModel(None))
     )
     .is_ok());
     let deadline = Instant::now() + Duration::from_secs(30);

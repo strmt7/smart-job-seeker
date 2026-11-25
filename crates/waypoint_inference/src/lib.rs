@@ -1,8 +1,8 @@
 //! Local inference boundary (T007 + T009, gate G1).
 //!
 //! The domain sees a trait-like interface only: capability probe, tokenize,
-//! budget estimate, structured generate, cancel, usage reporting. llama.cpp /
-//! managed-server specifics live behind adapters, never in prompts.
+//! budget estimate, structured generate, cancel, usage reporting. The native
+//! llama.cpp adapter owns the protocol details.
 
 use serde::{Deserialize, Serialize};
 
@@ -10,13 +10,8 @@ mod advice_reuse;
 pub use advice_reuse::AdviceReuse;
 pub mod generation_profile;
 pub mod llama_cpp;
-/// Historical comparison adapter used by opt-in qualification.
-#[cfg(any(test, feature = "legacy-comparison"))]
-pub mod ollama;
 mod runtime_http;
 mod schemas;
-#[cfg(any(test, feature = "legacy-comparison"))]
-pub use ollama::OllamaInference;
 
 /// What a backend reports about itself after a successful startup probe.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

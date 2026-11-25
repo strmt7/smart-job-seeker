@@ -1,7 +1,6 @@
 param(
     [string]$Output,
-    [string[]]$ExtraIdentifier = @(),
-    [switch]$CheckOllama
+    [string[]]$ExtraIdentifier = @()
 )
 # Read-only observations. Matching processes are candidates, not proof of staleness.
 $ErrorActionPreference = 'Stop'
@@ -21,7 +20,7 @@ $auditIdentifiers = @($auditRoot, $auditRoot.Replace('\','/')) + $ExtraIdentifie
 if (@($auditIdentifiers | Where-Object { $_.Length -lt 4 -or $_.Length -gt 1024 }).Count) { throw 'Invalid audit identifier.' }
 $auditPattern = ($auditIdentifiers | ForEach-Object { [regex]::Escape($_) }) -join '|'
 $auditErrors = [System.Collections.Generic.List[string]]::new()
-$audit = @{time=[datetime]::UtcNow.ToString('o'); processes=@();services=@();tasks=@();startup=@();resident_models=$null;model_state='not_assessed';available_ram_bytes=$null}
+$audit = @{time=[datetime]::UtcNow.ToString('o'); processes=@();services=@();tasks=@();startup=@();available_ram_bytes=$null}
 try {
     $audit.processes = @(Get-CimInstance Win32_Process -OperationTimeoutSec 5 | Where-Object {
         $_.ProcessId -ne $PID -and ($_.CommandLine -match $auditPattern -or $_.ExecutablePath -match $auditPattern)
@@ -51,18 +50,11 @@ foreach ($auditHive in @('HKCU','HKLM')) {
 try {
     $audit.startup += @(Get-CimInstance Win32_StartupCommand -OperationTimeoutSec 5 | Where-Object { $_.Command -match $auditPattern } | Select-Object Name,Location)
 } catch { $auditErrors.Add('Startup command inventory unavailable') }
-if ($CheckOllama) {
-    try {
-        $auditModels = Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/ps' -TimeoutSec 5
-        if (-not ($auditModels.models -is [array])) { throw 'Invalid resident-model response' }
-        $audit.resident_models = $auditModels.models.Count; $audit.model_state = 'observed'
-    } catch { $audit.model_state = 'unavailable'; $auditErrors.Add('Resident model inventory unavailable') }
-}
 try { $audit.available_ram_bytes = [uint64](Get-CimInstance Win32_OperatingSystem -OperationTimeoutSec 5).FreePhysicalMemory * 1024 }
 catch { $auditErrors.Add('Available RAM observation unavailable') }
 $audit.errors = @($auditErrors.ToArray())
 $auditBytes = [Text.UTF8Encoding]::new($false).GetBytes(($audit | ConvertTo-Json -Depth 6))
 $auditFile = [IO.File]::Open($auditOutput, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
 try { $auditFile.Write($auditBytes,0,$auditBytes.Length) } finally { $auditFile.Dispose() }
-@{snapshot=$auditOutput;processes=$audit.processes.Count;services=$audit.services.Count;tasks=$audit.tasks.Count;startup=$audit.startup.Count;resident_models=$audit.resident_models;model_state=$audit.model_state;available_ram_bytes=$audit.available_ram_bytes;errors=$audit.errors} | ConvertTo-Json -Depth 3
+@{snapshot=$auditOutput;processes=$audit.processes.Count;services=$audit.services.Count;tasks=$audit.tasks.Count;startup=$audit.startup.Count;available_ram_bytes=$audit.available_ram_bytes;errors=$audit.errors} | ConvertTo-Json -Depth 3
 if ($auditErrors.Count) { exit 1 }

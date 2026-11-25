@@ -156,7 +156,7 @@ def main():
     memory.thread.start()
     try:
         env = {key: value for key, value in os.environ.items()
-               if not key.upper().startswith(('WAYPOINT_', 'OLLAMA_', 'LLAMA_ARG_', 'GGML_'))}
+               if not key.upper().startswith(('WAYPOINT_', 'LLAMA_ARG_', 'GGML_'))}
         env.update(APPDATA=str(appdata), WAYPOINT_HISTORY_DRAFT_CONTAINED='1',
                    CARGO_BUILD_JOBS='2', RUST_TEST_THREADS='1',
                    CARGO_TERM_COLOR='never', PYTHONUTF8='1')

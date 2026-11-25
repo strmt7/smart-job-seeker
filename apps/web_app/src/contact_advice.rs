@@ -4,8 +4,6 @@ use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use waypoint_domain::{JobIdentityId, Sha256Digest};
 use waypoint_inference::Inference;
-#[cfg(test)]
-use waypoint_inference::OllamaInference;
 use waypoint_workspace::Workspace;
 
 struct Task {
@@ -445,24 +443,6 @@ mod tests {
         ws.import_job(original).unwrap();
         assert_eq!(poll("fixture-advice", &ws).unwrap()["status"], "failed");
         *COMPLETED.lock().unwrap() = None;
-    }
-
-    #[test]
-    #[ignore = "requires a resource-gated resident local model"]
-    fn live_model_classifies_fictional_email_contexts() {
-        let name = crate::resident_model().unwrap().unwrap();
-        let llm = OllamaInference::new("http://127.0.0.1:11434", &name)
-            .unwrap()
-            .with_resident_context();
-        let mut llm = crate::resident_inference::ResidentInference::new(
-            llm,
-            name,
-            crate::resident_model_identity,
-        );
-        let result = classify(&mut llm, &contacts()).unwrap();
-        println!("Fictional contact advice: {result}");
-        assert_eq!(result["items"][0]["purpose"], "application");
-        assert_eq!(result["items"][1]["purpose"], "other");
     }
 
     #[test]

@@ -1144,7 +1144,7 @@ mod tests {
             false,
             None,
             profile.clone(),
-            (0, vec![], ModelSource::Ready(Ok(None))),
+            (0, vec![], ModelSource::WithoutModel(None)),
             fixture_check
         )
         .is_ok());
@@ -1183,7 +1183,7 @@ mod tests {
             false,
             None,
             profile.clone(),
-            (0, vec![], ModelSource::Ready(Ok(None))),
+            (0, vec![], ModelSource::WithoutModel(None)),
             fixture_check
         )
         .is_ok());
@@ -1229,7 +1229,7 @@ mod tests {
             false,
             None,
             profile,
-            (0, vec![], ModelSource::Ready(Ok(None))),
+            (0, vec![], ModelSource::WithoutModel(None)),
             fixture_check
         )
         .is_ok());
@@ -1539,7 +1539,7 @@ mod tests {
             false,
             None,
             profile.clone(),
-            (0, vec![], ModelSource::Ready(Ok(None))),
+            (0, vec![], ModelSource::WithoutModel(None)),
             local_fixture_only
         )
         .is_ok());
@@ -1611,7 +1611,7 @@ mod tests {
             false,
             None,
             profile.clone(),
-            (0, vec![], ModelSource::Ready(Ok(None))),
+            (0, vec![], ModelSource::WithoutModel(None)),
             local_fixture_only
         )
         .is_ok());
@@ -1679,7 +1679,7 @@ mod tests {
             false,
             None,
             profile,
-            (0, vec![], ModelSource::Ready(Ok(None))),
+            (0, vec![], ModelSource::WithoutModel(None)),
             local_fixture_only
         )
         .is_ok());

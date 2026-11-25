@@ -179,25 +179,22 @@ retired launchers and their original criteria.
    complete workflows and abstentions. Independent form coverage and clean-host
    qualification remain separate release gates.
 
-#### Carry the remaining checks forward
+#### Current native qualification
 
-The comparison overrides in the document and fit handlers have been removed.
-The predecessor on `eb254838` retains the old launchers, request contracts and
-checks. The current application opens the configured native model through the
-ordinary document and fit handlers. Route new qualification through those
-handlers and preserve the existing recorded failures.
+The comparison adapter, feature and old launchers have been removed. The
+cutover record links the historical source and the native replacement checks.
+App and qualification runs use the same owned runtime. [Runtime cutover
+record](../g1/NATIVE_QUALIFICATION_CUTOVER_2026-11-25.md)
 
-| Order | Work | Evidence to retain |
-| --- | --- | --- |
-| 1 | Run the compiled fit workflow against the frozen district-heating listing. Compile within the controller, stage the reviewed model pair and exercise start, polling, save and reopen. | The [fixture bytes and independent truth](../../tools/tests/fixtures/fit/) have the same digest as the paired result. Record all four evidence judgments, score and range, effective model profile, and listener release after restart. The model-missing control must leave no saved score. |
-| 2 | Move the two remaining owned comparison cases in `template_plan.rs` and `suggestions.rs` to the native session. Reuse the existing contained launchers. | For template editing retain the complete long job ad, literal DOCX passage, exact job excerpt, preserved PDF and blind page readback. For form mapping retain the two-selector grammar, lesson association, grounded candidate value, and third-party abstention. Verify the native request profile and runtime exit. |
-| 3 | Replace test-only shared-server probes in `fit_control_tests.rs` and `inventory_read.rs` with held native readiness and controlled Settings observations. | Keep start and status responsive, reject unrelated cancellation, drain the owned request on cancellation and shutdown, and prevent external connections in the fixture. Continue to exercise the native transport's loopback and identity guards. |
-| 4 | Remove the comparison worker and its internal server support first. Review remaining opt-in probes against native qualification and the deterministic application tests. Retire the adapter, feature and obsolete launcher with references to their historical revision. | Keep historical artifacts and useful case inputs. Preserve runtime-independent product assertions in native or typed fixtures. Preserve read-only import and prior-settings compatibility. Verify active code and package contents after removal. |
-| 5 | Continue the held-out form panel and Windows serviceability gates independently of legacy cleanup. | Grade complete previews, manual stops and false-ready results. Save native source and profile receipts. Record failed and interrupted attempts and measure owned process teardown and host RAM. |
+| Workstream | Next evidence |
+| --- | --- |
+| Documents | Complete the styled cover-letter UI run through PDF export and visual review with the corrected shared deadline. Preserve exact original parts and inspect the exported page. Keep the successful late-listing DOCX-to-PDF receipt and the earlier timed-out run. |
+| Fit | Use the [compiled workflow runner](../../tools/qualify_fit_workflow.py) and [independent rubric](../../tools/tests/fixtures/fit/) for the retained four-criterion case. Grade the separate held-out panel before interpreting repeatability or coverage as a product metric. |
+| Forms | The independently frozen portal-combobox case has passed input staging. Run it through the compiled app with the selected native model. Grade all answer and file bytes, the recorded transition, and native visual evidence for the three final-review rows. Add manual stops to the same denominator and retain every false-ready outcome. |
+| Windows serviceability | Qualify an ordinary clean installation and upgrade, including native artifact reuse, selected-model verification, interruption and listener release. Preserve workspace data and keep a private lifecycle and RAM receipt. |
 
-Existing native document and fit results establish coverage for the retained
-cases. Use fresh native runs for changed behavior, remaining distinct checks
-and the clean-install gate.
+Compare changed behavior using the current native runner. Keep the old trials
+and their failure counts tied to the revisions that produced them.
 
 ## 1. Review contracts and freeze the baseline
 

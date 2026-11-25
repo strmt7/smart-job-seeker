@@ -320,42 +320,6 @@ fn review_native(
 }
 
 #[cfg(test)]
-fn review_legacy(
-    id: &str,
-    model: &str,
-    bytes: &[u8],
-    context: &str,
-    cancelled: &Arc<AtomicBool>,
-    record: &mut crate::attempt_record::AttemptRecord,
-) -> Result<Value, String> {
-    let prompt = visual_prompt(context);
-    let schema = serde_json::from_str(include_str!("document_visual.schema.json"))
-        .map_err(|_| "Document visual schema is invalid")?;
-    let addr = "127.0.0.1:11434".parse().expect("literal runtime address");
-    let mut guard = crate::visual_review::VisionIdentityGuard::new(model);
-    inspect_recorded_pdf(id, bytes, cancelled, record, |image| {
-        if crate::resident_model_identity_at(addr)?
-            .as_ref()
-            .map(|identity| identity.name.as_str())
-            != Some(model)
-        {
-            return Err("Resident model changed during visual review".into());
-        }
-        let value = guard.generate_with_schema(addr, image, &prompt, &schema)?;
-        let mut analysis = PageAnalysis::from_model(value)?;
-        let inference = waypoint_inference::OllamaInference::new(&format!("http://{addr}"), model)
-            .map_err(|error| error.to_string())?
-            .with_resident_context()
-            .with_cancel_flag(cancelled.clone());
-        let mut checker =
-            crate::resident_inference::ResidentInference::new(inference, model.into(), move || {
-                crate::resident_model_identity_at(addr)
-            });
-        adjudicate_content(&mut checker, &mut analysis, context);
-        Ok(analysis)
-    })
-}
-#[cfg(test)]
 fn inspect<F, G>(bytes: &[u8], render: F, mut analyze: G) -> Result<Value, String>
 where
     F: FnMut(&[u8], usize) -> Result<Value, String>,
@@ -555,14 +519,8 @@ pub fn start(
         let _lease = lease;
         // Partial archive writes are retained on panic; the outcome becomes an
         // error and no model work or page write is resumed with this record.
-        let mut outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match model {
-            ModelSelection::Native(choice) => {
-                review_native(&id, choice, &bytes, &context, &cancelled, &mut record)
-            }
-            #[cfg(test)]
-            ModelSelection::LegacyFixture(name) => {
-                review_legacy(&id, &name, &bytes, &context, &cancelled, &mut record)
-            }
+        let mut outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            review_native(&id, model.0, &bytes, &context, &cancelled, &mut record)
         }))
         .unwrap_or_else(|_| Err("Document visual review stopped unexpectedly".into()));
         if let Ok(report) = outcome.as_mut() {
@@ -985,51 +943,6 @@ mod tests {
             );
             assert_eq!(report["error"], "Vision unavailable");
         }
-    }
-    #[test]
-    #[ignore = "requires a resident local vision model and fictional two-page overlap PDF"]
-    fn live_model_detects_overlapping_document_text() {
-        let bytes = include_bytes!("../tests/fictional-document-overlap.pdf");
-        let model = std::env::var("WAYPOINT_VISION_BENCHMARK_MODEL").unwrap();
-        let prompt = visual_prompt("Fictional candidate document for a software engineering role.");
-        let report = inspect(bytes, crate::pdf_extract::render_page_for_review, |image| {
-            crate::visual_review::benchmark_vision(&model, image, &prompt)
-        })
-        .unwrap();
-        eprintln!("Visual qualification report: {report}");
-        assert_eq!(report["complete"], true);
-        assert_eq!(report["pages"], 2);
-        assert_eq!(
-            report["findings"][0]["text_geometry"]["overlapping_pairs"],
-            0
-        );
-        assert!(
-            report["findings"][1]["text_geometry"]["overlapping_pairs"]
-                .as_u64()
-                .unwrap()
-                > 0
-        );
-        assert!(needs_followup(&complete_review(report.clone())));
-        assert!(
-            report["findings"][1]["issues"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|issue| {
-                    let description = issue["description"].as_str().unwrap_or("").to_lowercase();
-                    matches!(issue["category"].as_str(), Some("layout" | "legibility"))
-                        && [
-                            "overlap",
-                            "overprint",
-                            "illegib",
-                            "unreadable",
-                            "superimpos",
-                        ]
-                        .iter()
-                        .any(|term| description.contains(term))
-                }),
-            "The model did not flag the overlapping text on page 2"
-        );
     }
     #[test]
     fn completed_partial_review_can_be_retrieved_again() {

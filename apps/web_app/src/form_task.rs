@@ -10,8 +10,6 @@ use waypoint_applications::driver::{BrowserDriver, LiveForm};
 use waypoint_domain::{JobIdentityId, Sha256Digest};
 #[cfg(any(windows, test))]
 use waypoint_inference::Inference;
-#[cfg(test)]
-use waypoint_inference::OllamaInference;
 use waypoint_workspace::form_experience::ExperienceMatch;
 
 // A narrow advisory for explicit instructions in untrusted page text. This is
@@ -760,7 +758,7 @@ pub fn start(
     job_id: JobIdentityId,
     url: String,
     profile: serde_json::Value,
-    model: Result<Option<String>, String>,
+    reason: Option<String>,
     visible: bool,
     review: (i64, Vec<ExperienceMatch>),
 ) -> Result<(), String> {
@@ -769,7 +767,7 @@ pub fn start(
         job_id,
         url,
         profile,
-        model,
+        reason,
         visible,
         (review.0, review.1, None),
     )
@@ -781,7 +779,7 @@ pub fn start_bound(
     job_id: JobIdentityId,
     url: String,
     profile: serde_json::Value,
-    model: Result<Option<String>, String>,
+    reason: Option<String>,
     visible: bool,
     review: (i64, Vec<ExperienceMatch>, Option<(String, String)>),
 ) -> Result<(), String> {
@@ -790,7 +788,7 @@ pub fn start_bound(
         job_id,
         url,
         profile,
-        ModelSource::Ready(model),
+        ModelSource::WithoutModel(reason),
         visible,
         review,
     )
@@ -799,16 +797,9 @@ pub fn start_bound(
 pub(crate) enum ModelSource {
     Native(Option<NativeSelection>),
     #[cfg(test)]
-    Ready(Result<Option<String>, String>),
+    WithoutModel(Option<String>),
     #[cfg(test)]
     ReadinessFixture(std::net::SocketAddr),
-}
-
-#[cfg(test)]
-struct SelectedModel {
-    runtime: std::net::SocketAddr,
-    identity: crate::resident_inference::ResidentIdentity,
-    context: u64,
 }
 
 pub(crate) fn check_cancel(cancelled: &AtomicBool) -> Result<(), String> {
@@ -816,75 +807,6 @@ pub(crate) fn check_cancel(cancelled: &AtomicBool) -> Result<(), String> {
         Err("Form inspection was stopped".into())
     } else {
         Ok(())
-    }
-}
-
-#[cfg(test)]
-fn guarded_model_status(
-    runtime: std::net::SocketAddr,
-    cancelled: &AtomicBool,
-) -> Result<serde_json::Value, String> {
-    let started = Instant::now();
-    let guard = || {
-        check_cancel(cancelled)?;
-        if started.elapsed() >= Duration::from_secs(6) {
-            Err("Local model check timed out".into())
-        } else {
-            Ok(())
-        }
-    };
-    guard()?;
-    #[cfg(windows)]
-    crate::check_inference_memory()?;
-    guard()?;
-    let status = crate::resident_model_status_at_guarded(runtime, &guard)?;
-    guard()?;
-    Ok(status)
-}
-
-#[cfg(test)]
-fn selected_model(
-    status: &serde_json::Value,
-    runtime: std::net::SocketAddr,
-) -> Result<Option<SelectedModel>, String> {
-    let Some(name) = crate::form_model_from_status(status)? else {
-        return Ok(None);
-    };
-    let digest = status["model_digest"]
-        .as_str()
-        .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-        .ok_or("Resident model digest is unavailable")?;
-    let context = status["context_length"]
-        .as_u64()
-        .filter(|n| *n > 0)
-        .ok_or("Resident model context is unavailable")?;
-    Ok(Some(SelectedModel {
-        runtime,
-        identity: crate::resident_inference::ResidentIdentity {
-            name,
-            digest: digest.into(),
-        },
-        context,
-    }))
-}
-
-#[cfg(test)]
-fn resolve_legacy_fixture(
-    model: Result<Option<String>, String>,
-    cancelled: &AtomicBool,
-) -> Result<Option<SelectedModel>, String> {
-    let Some(expected) = model? else {
-        return Ok(None);
-    };
-    let runtime = "127.0.0.1:11434".parse().expect("literal runtime address");
-    let selected = selected_model(&guarded_model_status(runtime, cancelled)?, runtime)?;
-    if selected
-        .as_ref()
-        .is_some_and(|model| model.identity.name == expected)
-    {
-        Ok(selected)
-    } else {
-        Err("The selected resident model changed".into())
     }
 }
 
@@ -979,39 +901,13 @@ pub(crate) fn prepare_mapping(
         #[cfg(test)]
         ModelSource::ReadinessFixture(_) => Err("Readiness fixture cannot map a form".into()),
         #[cfg(test)]
-        ModelSource::Ready(model) => {
-            let admission = resolve_legacy_fixture(model, flag);
+        ModelSource::WithoutModel(reason) => {
             check_cancel(flag)?;
-            let model = match admission {
-                Ok(Some(model)) => model,
-                Ok(None) => return without_model("No eligible local model is loaded"),
-                Err(error) => return without_model(&format!("Local model unavailable: {error}")),
-            };
-            let expected = model.identity.clone();
-            let context = model.context;
-            let address = model.runtime;
-            let resident_cancel = flag.clone();
-            let llm = OllamaInference::new(&format!("http://{address}"), expected.name.clone())
-                .map_err(|e| e.to_string())?
-                .with_resident_context()
-                .with_cancel_flag(flag.clone());
-            let identity = expected.clone();
-            let resident = move || {
-                let status = guarded_model_status(address, &resident_cancel)?;
-                let observed =
-                    selected_model(&status, address)?.ok_or("The resident model changed")?;
-                if observed.identity != expected || observed.context != context {
-                    return Err("The resident model or context changed".into());
-                }
-                Ok(Some(observed.identity))
-            };
-            let mut llm = crate::resident_inference::ResidentInference::new(
-                llm,
-                identity.name.clone(),
-                resident,
+            without_model(
+                reason
+                    .as_deref()
+                    .unwrap_or("No eligible local model is loaded"),
             )
-            .with_identity(identity)?;
-            suggest_with_lessons(&mut llm, live, profile, lessons)
         }
     }
 }
@@ -1312,34 +1208,6 @@ mod tests {
     };
 
     #[test]
-    fn admission_requires_model_digest_context_and_refuses_unknown_states() {
-        let runtime = "127.0.0.1:12345".parse().unwrap();
-        let status = serde_json::json!({"state":"ready","model":"fictional","model_digest":"a".repeat(64),"context_length":4096});
-        let selected = selected_model(&status, runtime).unwrap().unwrap();
-        assert_eq!(selected.identity.name, "fictional");
-        assert_eq!(selected.context, 4096);
-        for key in ["model", "model_digest", "context_length"] {
-            let mut missing = status.clone();
-            missing.as_object_mut().unwrap().remove(key);
-            assert!(selected_model(&missing, runtime).is_err());
-        }
-        for state in ["multiple_models", "over_budget", "not_fully_gpu", "unknown"] {
-            let mut invalid = status.clone();
-            invalid["state"] = state.into();
-            assert!(selected_model(&invalid, runtime).is_err());
-        }
-        assert!(
-            selected_model(&serde_json::json!({"state":"no_model"}), runtime)
-                .unwrap()
-                .is_none()
-        );
-        let cancelled = AtomicBool::new(true);
-        assert!(guarded_model_status(runtime, &cancelled)
-            .unwrap_err()
-            .contains("stopped"));
-    }
-
-    #[test]
     fn discovery_scroll_target_is_one_safe_same_page_anchor() {
         let base = "https://example.org/careers";
         assert_eq!(
@@ -1430,7 +1298,7 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
             JobIdentityId::new("fictional-notice-check").unwrap(),
             url,
             serde_json::json!({}),
-            Ok(None),
+            None,
             false,
             (0, vec![]),
         )
@@ -1571,93 +1439,6 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
         assert!(driver.trace.iter().all(|entry| !entry.contains("typed")
             && !entry.contains("clicked")
             && !entry.contains("submitted")));
-    }
-
-    #[test]
-    #[ignore = "starts a fictional browser and requires a resource-gated resident local model"]
-    fn live_model_preview_rechecks_controlled_form_change() {
-        use waypoint_applications::form_mapping::BrowserCommand;
-        use waypoint_inference::{CapabilityReport, Inference, InferenceError, UsageReport};
-        struct Counting<I> {
-            inner: I,
-            completed: usize,
-        }
-        impl<I: Inference> Inference for Counting<I> {
-            fn probe(&mut self) -> Result<CapabilityReport, InferenceError> {
-                self.inner.probe()
-            }
-            fn set_context_tags(&mut self, tags: &[&str]) {
-                self.inner.set_context_tags(tags);
-            }
-            fn generate_structured(
-                &mut self,
-                schema: &str,
-                prompt: &str,
-                max: u32,
-            ) -> Result<(serde_json::Value, UsageReport), InferenceError> {
-                let result = self.inner.generate_structured(schema, prompt, max)?;
-                self.completed += 1;
-                Ok(result)
-            }
-        }
-        let model = crate::resident_model()
-            .unwrap()
-            .expect("eligible resident model");
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/form-controlled-change.html")
-            .canonicalize()
-            .unwrap();
-        let url = url::Url::from_file_path(path).unwrap();
-        let mut driver = waypoint_browser::CdpDriver::launch(vec![]).unwrap();
-        let initial = driver.open(url.as_str()).unwrap();
-        assert!(!initial.walls.iter().any(|wall| wall == "captcha present"));
-        let original_walls = initial.walls.clone();
-        let llm = OllamaInference::new("http://127.0.0.1:11434", &model)
-            .unwrap()
-            .with_resident_context();
-        let mut llm = Counting {
-            inner: crate::resident_inference::ResidentInference::new(
-                llm,
-                model,
-                crate::resident_model_identity,
-            ),
-            completed: 0,
-        };
-        let profile = serde_json::json!({"first_name":"Avery","email":"avery@example.invalid"});
-        let mut preview = form_preview::suggest_for_live_form(initial, &mut llm, &profile).unwrap();
-        assert!(llm.completed > 0, "a local model response is required");
-        driver
-            .execute(&BrowserCommand::Click {
-                selector: "#change".into(),
-            })
-            .unwrap();
-        let fresh = driver.inspect_current().unwrap();
-        assert!(merge_final_inspection(&mut preview, &fresh, &profile, &original_walls).unwrap());
-        assert!(preview
-            .schema
-            .fields
-            .iter()
-            .any(|field| field.label == "Additional question"));
-        assert!(preview.suggestions.is_empty());
-        assert!(preview
-            .manual_review
-            .iter()
-            .any(|reason| reason == "captcha present"));
-        assert!(preview
-            .manual_review
-            .iter()
-            .any(|reason| reason == form_preview::CHANGED_INFORMATIONAL_PREVIEW));
-        for label in ["First name", "Email", "Additional question"] {
-            assert!(preview
-                .manual_review
-                .iter()
-                .any(|reason| reason == &format!("Required field needs review: {label}")));
-        }
-        assert!(!form_preview::same_reviewable_walls(&preview, &[]));
-        assert!(driver
-            .trace
-            .iter()
-            .all(|entry| !entry.contains("typed") && !entry.contains("submitted")));
     }
 
     #[test]
@@ -2066,279 +1847,6 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
         assert!(selected
             .iter()
             .any(|item| item.experience.note.as_deref() == Some("private context 6")));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    #[ignore = "loads a local model after the resource gate using fictional fields"]
-    fn local_model_maps_embedded_fields_with_unestablished_lesson_platform() {
-        use waypoint_applications::form_mapping::{
-            FormField, FormFieldType, FormSchema, PacketValue,
-        };
-        use waypoint_workspace::form_experience::{
-            Control, Experience, ExperienceMatch, Observation, Outcome, Platform, Response, Stage,
-        };
-        crate::experience_inference::tests::with_resource_gated_model(|| {
-            let field = |selector: &str, label: &str, kind| FormField {
-                context: Default::default(),
-                selector: selector.into(),
-                label: label.into(),
-                field_type: kind,
-                required: true,
-                sensitive: false,
-                editing_mode: None,
-                max_length_utf16: None,
-                min_length_utf16: None,
-                pattern: None,
-                autocomplete: None,
-            };
-            let schema = FormSchema {
-                origin: "https://jobs.lever.co".into(),
-                fields: vec![
-                    field("#given", "Your given name", FormFieldType::Text),
-                    field(
-                        "waypoint-frame:12:34:input[name=email]",
-                        "Email address",
-                        FormFieldType::Email,
-                    ),
-                    field(
-                        "#country",
-                        "Country",
-                        FormFieldType::Select {
-                            options: vec!["Germany".into(), "France".into()],
-                        },
-                    ),
-                ],
-                multi_step: false,
-                steps: 1,
-            };
-            let lesson = ExperienceMatch {
-                id: "00000000000000000000000000000001".into(),
-                revision: 1,
-                same_platform: false,
-                experience: Experience {
-                    version: 1,
-                    reviewed: true,
-                    enabled: true,
-                    observed_at: 1,
-                    platform: Some(Platform::Lever),
-                    stage: Stage::EnterInformation,
-                    control: Control::Text,
-                    observation: Observation::AmbiguousLabel,
-                    response: Response::InspectContext,
-                    outcome: Outcome::Unknown,
-                    note: None,
-                    use_note_in_model: false,
-                },
-            };
-            let mut choice_lesson = lesson.clone();
-            choice_lesson.id = "00000000000000000000000000000002".into();
-            choice_lesson.experience.control = Control::Choice;
-            let selected = relevant_experiences(&schema, &[lesson, choice_lesson]);
-            assert_eq!(selected.len(), 2);
-            assert!(!selected[0].same_platform);
-            assert!(selected[1].same_platform);
-            let model = crate::resident_model().unwrap().unwrap();
-            let llm = waypoint_inference::OllamaInference::new("http://127.0.0.1:11434", &model)
-                .unwrap()
-                .with_resident_context();
-            let mut llm = crate::resident_inference::ResidentInference::new(
-                llm,
-                model,
-                crate::resident_model_identity,
-            );
-            let mut experienced =
-                crate::experience_inference::ExperienceInference::new(&mut llm, &selected);
-            let (mappings, _, _) = crate::suggestions::suggest_with_review(
-                &mut experienced,
-                &schema,
-                &serde_json::json!({"first_name":"Avery","email":"avery@example.invalid","country":"Germany"}),
-            )
-            .unwrap();
-            assert!(experienced.attempted_with_hints());
-            assert!(mappings
-                .iter()
-                .any(|m| m.field_selector == "#given"
-                    && m.value == PacketValue::Text("Avery".into())));
-            assert!(mappings.iter().any(|m| m.field_selector
-                == "waypoint-frame:12:34:input[name=email]"
-                && m.value == PacketValue::Text("avery@example.invalid".into())));
-            assert!(mappings.iter().any(|m| m.field_selector == "#country"
-                && m.value == PacketValue::Text("Germany".into())));
-        });
-    }
-
-    #[cfg(windows)]
-    #[test]
-    #[ignore = "loads a local model after the resource gate using fictional fields"]
-    fn local_model_handles_lessons_on_unestablished_port() {
-        use waypoint_applications::form_mapping::{
-            FormField, FormFieldType, FormSchema, PacketValue,
-        };
-        use waypoint_workspace::form_experience::{
-            Control, Experience, ExperienceMatch, Observation, Outcome, Platform, Response, Stage,
-        };
-        crate::experience_inference::tests::with_resource_gated_model(|| {
-            let schema = FormSchema {
-                origin: "https://jobs.lever.co:8443".into(),
-                fields: vec![FormField {
-                    context: Default::default(),
-                    selector: "#email".into(),
-                    label: "Your email address".into(),
-                    field_type: FormFieldType::Email,
-                    required: true,
-                    sensitive: false,
-                    editing_mode: None,
-                    max_length_utf16: None,
-                    min_length_utf16: None,
-                    pattern: None,
-                    autocomplete: None,
-                }],
-                multi_step: false,
-                steps: 1,
-            };
-            let lesson = ExperienceMatch {
-                id: "00000000000000000000000000000001".into(),
-                revision: 1,
-                same_platform: false,
-                experience: Experience {
-                    version: 1,
-                    reviewed: true,
-                    enabled: true,
-                    observed_at: 1,
-                    platform: Some(Platform::Lever),
-                    stage: Stage::EnterInformation,
-                    control: Control::Text,
-                    observation: Observation::AmbiguousLabel,
-                    response: Response::InspectContext,
-                    outcome: Outcome::Unknown,
-                    note: None,
-                    use_note_in_model: false,
-                },
-            };
-            let selected = relevant_experiences(&schema, &[lesson]);
-            assert_eq!(selected.len(), 1);
-            assert!(!selected[0].same_platform);
-            let name = crate::resident_model().unwrap().unwrap();
-            let llm = waypoint_inference::OllamaInference::new("http://127.0.0.1:11434", &name)
-                .unwrap()
-                .with_resident_context();
-            let mut llm = crate::resident_inference::ResidentInference::new(
-                llm,
-                name,
-                crate::resident_model_identity,
-            );
-            let mut experienced =
-                crate::experience_inference::ExperienceInference::new(&mut llm, &selected);
-            let (mappings, _, _) = crate::suggestions::suggest_with_review(
-                &mut experienced,
-                &schema,
-                &serde_json::json!({"email":"fictional@example.invalid"}),
-            )
-            .unwrap();
-            assert!(experienced.attempted_with_hints());
-            assert!(mappings
-                .iter()
-                .any(|mapping| mapping.field_selector == "#email"
-                    && mapping.value == PacketValue::Text("fictional@example.invalid".into())));
-        });
-    }
-
-    #[cfg(all(windows, feature = "sqlcipher"))]
-    #[test]
-    #[ignore = "starts a fictional local browser and needs a preloaded local model and resource preflight"]
-    fn live_inspection_worker_with_reviewed_note() {
-        use waypoint_workspace::form_experience::{
-            Control, Experience, Observation, Outcome, Response, Stage,
-        };
-        let _guard = TEST_LOCK.lock().unwrap();
-        let model = crate::resident_model()
-            .unwrap()
-            .expect("eligible resident model");
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/form-ambiguous-contact.html");
-        let url = url::Url::from_file_path(path).unwrap().to_string();
-        let id = "00000000000000000000000000000001";
-        let dir = tempfile::tempdir().unwrap();
-        let workspace = waypoint_workspace::Workspace::open_encrypted(dir.path()).unwrap();
-        let experience = Experience {
-            version: 1,
-            reviewed: true,
-            enabled: true,
-            observed_at: 1,
-            platform: None,
-            stage: Stage::EnterInformation,
-            control: Control::Text,
-            observation: Observation::AmbiguousLabel,
-            response: Response::InspectContext,
-            outcome: Outcome::Helped,
-            note: Some("Review contact questions that do not name a specific channel".into()),
-            use_note_in_model: true,
-        };
-        assert_eq!(
-            workspace.save_form_experience(id, 0, &experience).unwrap(),
-            1
-        );
-        let experiences = workspace
-            .related_form_experiences(Stage::EnterInformation, Control::Text, None)
-            .unwrap();
-        assert_eq!(experiences.len(), 1);
-        assert_eq!(experiences[0].experience.note, experience.note);
-        start(
-            "fixture-note-inspection".into(),
-            JobIdentityId::new("fixture-job").unwrap(),
-            url,
-            serde_json::json!({"email":"alex@example.invalid"}),
-            Ok(Some(model)),
-            false,
-            (0, experiences),
-        )
-        .unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
-        loop {
-            if let Some(done) = poll("fixture-note-inspection").unwrap() {
-                assert_eq!(done.experience_revisions, vec![(id.to_owned(), 1)]);
-                let (driver, preview) = done.result.unwrap();
-                println!(
-                    "fictional note inspection warnings: {:?}, mappings: {:?}",
-                    preview.manual_review, preview.suggestions
-                );
-                assert!(preview.manual_review.iter().any(
-                    |reason| reason.contains("model mapping request included reviewed lessons")
-                ));
-                assert!(preview.manual_review.iter().any(|reason| reason.contains(
-                    "opted-in note inclusions prepared: 1; omitted by the context budget: 0"
-                )));
-                assert!(!preview
-                    .manual_review
-                    .iter()
-                    .any(|reason| reason
-                        .contains("only exact labels or standard autocomplete hints")));
-                assert!(preview
-                    .suggestions
-                    .iter()
-                    .any(|m| m.field_selector == "#email"));
-                assert!(!preview
-                    .suggestions
-                    .iter()
-                    .any(|m| m.field_selector == "#contact" || m.field_selector == "#reach"));
-                assert!(driver
-                    .trace
-                    .iter()
-                    .all(|entry| !entry.contains("submitted")));
-                assert!(workspace.revoke_form_experience(id, 1).unwrap());
-                assert!(workspace
-                    .related_form_experiences(Stage::EnterInformation, Control::Text, None)
-                    .unwrap()
-                    .is_empty());
-                break;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "inspection did not finish"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
     }
 
     #[cfg(windows)]
@@ -2937,7 +2445,7 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
             JobIdentityId::new("fixture-job").unwrap(),
             url,
             serde_json::json!({"country":"Germany"}),
-            Ok(Some("fictional-model".into())),
+            None,
             false,
             (0, vec![lesson]),
         )
@@ -3506,7 +3014,7 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
             JobIdentityId::new("fixture-job").unwrap(),
             url,
             serde_json::json!({"email":"alex@example.invalid"}),
-            Ok(None),
+            None,
             false,
             (0, vec![]),
         )
@@ -3523,97 +3031,6 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
                     .suggestions
                     .iter()
                     .any(|mapping| mapping.field_selector == "#email"));
-                assert!(driver
-                    .trace
-                    .iter()
-                    .all(|entry| !entry.contains("submitted")));
-                break;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "inspection did not finish"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-    }
-
-    #[test]
-    #[ignore = "starts one local browser and requires a preloaded local model and resource preflight"]
-    fn local_model_inspects_form_with_ambiguous_links() {
-        let _guard = TEST_LOCK.lock().unwrap();
-        let model = std::env::var("WAYPOINT_VISION_BENCHMARK_MODEL")
-            .unwrap_or_else(|_| "qwen3.5:9b".into());
-        assert_eq!(
-            crate::resident_model().unwrap().as_deref(),
-            Some(model.as_str())
-        );
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/form-ambiguous-contact.html");
-        let url = url::Url::from_file_path(path).unwrap().to_string();
-        start(
-            "model-ambiguous-fixture".into(),
-            JobIdentityId::new("fixture-job").unwrap(),
-            url,
-            serde_json::json!({"email":"alex@example.invalid"}),
-            Ok(Some(model)),
-            false,
-            (0, vec![]),
-        )
-        .unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
-        loop {
-            if let Some(done) = poll("model-ambiguous-fixture").unwrap() {
-                let (driver, preview) = done.result.unwrap();
-                println!(
-                    "fictional model inspection warnings: {:?}, mappings: {:?}",
-                    preview.manual_review, preview.suggestions
-                );
-                assert!(preview
-                    .manual_review
-                    .iter()
-                    .any(|reason| reason.contains("Application links are ambiguous")));
-                assert!(
-                    !preview.manual_review.iter().any(|reason| reason.contains(
-                        "only exact labels or standard autocomplete hints are suggested"
-                    )),
-                    "the model pass fell back to exact labels"
-                );
-                assert!(
-                    !preview
-                        .suggestions
-                        .iter()
-                        .any(|mapping| mapping.field_selector == "#contact"),
-                    "an ambiguous contact method must not be guessed"
-                );
-                assert!(
-                    preview
-                        .manual_review
-                        .iter()
-                        .any(|reason| reason
-                            .contains("Where should our recruiting team send updates?")),
-                    "the ambiguous field must be reported for review"
-                );
-                assert!(
-                    !preview
-                        .suggestions
-                        .iter()
-                        .any(|mapping| mapping.field_selector == "#reach"),
-                    "a second ambiguous contact field must not be guessed"
-                );
-                assert!(
-                    preview
-                        .manual_review
-                        .iter()
-                        .any(|reason| reason.contains("How can we reach you?")),
-                    "the second ambiguous field must be reported"
-                );
-                assert!(
-                    preview
-                        .suggestions
-                        .iter()
-                        .any(|mapping| mapping.field_selector == "#email"),
-                    "an explicitly identified email field should remain usable"
-                );
                 assert!(driver
                     .trace
                     .iter()
@@ -3648,227 +3065,6 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
             .all(|entry| !entry.contains("submitted")));
     }
     #[test]
-    #[ignore = "read-only public application worker inspection"]
-    fn live_public_worker_rechecks_before_presenting_review() {
-        public_worker_recheck(
-            Err("model intentionally not started".into()),
-            serde_json::json!({}),
-        );
-    }
-
-    fn public_worker_recheck(model: Result<Option<String>, String>, profile: serde_json::Value) {
-        let _guard = TEST_LOCK.lock().unwrap();
-        let expected_model = matches!(&model, Ok(Some(_)));
-        let expected_preferred = profile
-            .get("preferred_name")
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_owned);
-        let url =
-            std::env::var("WAYPOINT_PUBLIC_APPLICATION_URL").expect("set public application URL");
-        let parsed = url::Url::parse(&url).unwrap();
-        let source = crate::manual_job::source(parsed.host_str().unwrap());
-        crate::form_links::check_job_and_destination(
-            source,
-            &parsed.origin().ascii_serialization(),
-            waypoint_policy::Operation::Read,
-        )
-        .unwrap();
-        start(
-            "public-worker-fixture".into(),
-            JobIdentityId::new("fictional-job").unwrap(),
-            url,
-            profile,
-            model,
-            false,
-            (0, vec![]),
-        )
-        .unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(150);
-        loop {
-            if let Some(finished) = poll("public-worker-fixture").unwrap() {
-                match finished.result {
-                    Ok((driver, preview)) => {
-                        println!(
-                            "review returned: fields={} required={} suggestions={} warnings={} captcha={} informational={}",
-                            preview.schema.fields.len(),
-                            preview.schema.fields.iter().filter(|field| field.required).count(),
-                            preview.suggestions.len(),
-                            preview.manual_review.len(),
-                            preview
-                                .manual_review
-                                .iter()
-                                .any(|wall| wall == "captcha present"),
-                            preview
-                                .manual_review
-                                .iter()
-                                .any(|wall| wall == form_preview::CHANGED_INFORMATIONAL_PREVIEW)
-                        );
-                        println!("review warnings: {:?}", preview.manual_review);
-                        let mapping_blocked = preview.schema.fields.is_empty() || preview.manual_review.iter().any(|reason| {
-                            reason.starts_with("Field suggestions were not attempted because the page has a blocking inspection warning.")
-                        });
-                        if mapping_blocked {
-                            println!("No mapping evaluation: no fields or a blocking inspection warning prevented mapping.");
-                            assert!(preview.suggestions.is_empty());
-                        }
-                        if expected_model
-                            && !mapping_blocked
-                            && !preview
-                                .manual_review
-                                .iter()
-                                .any(|reason| reason == form_preview::CHANGED_INFORMATIONAL_PREVIEW)
-                        {
-                            assert!(
-                                !preview.suggestions.is_empty(),
-                                "no local-model mapping was returned"
-                            );
-                            assert!(!preview.manual_review.iter().any(|reason| reason.contains("only exact labels or standard autocomplete hints are suggested")), "mapping used the deterministic fallback");
-                        }
-                        for field in &preview.schema.fields {
-                            println!(
-                                "field: required={} sensitive={} label={:?}",
-                                field.required, field.sensitive, field.label
-                            );
-                        }
-                        for mapping in &preview.suggestions {
-                            let field = preview
-                                .schema
-                                .fields
-                                .iter()
-                                .find(|field| field.selector == mapping.field_selector)
-                                .expect("suggestion references a visible field");
-                            assert!(!field.sensitive, "sensitive field was suggested");
-                            println!("suggested field: {:?}", field.label);
-                            if expected_model {
-                                use waypoint_applications::form_mapping::PacketValue;
-                                let expected = if field.label.starts_with("Full name")
-                                    || field.label == "Full legal name"
-                                {
-                                    "Avery Example"
-                                } else if field.label.starts_with("First Name") {
-                                    "Avery"
-                                } else if field.label.starts_with("Last Name") {
-                                    "Example"
-                                } else if field.label.starts_with("Preferred name") {
-                                    expected_preferred
-                                        .as_deref()
-                                        .expect("preferred name must be provided")
-                                } else if field.label.starts_with("Email") {
-                                    "avery@example.invalid"
-                                } else if field.label.starts_with("Phone") {
-                                    "+1 202 555 0101"
-                                } else {
-                                    panic!("unexpected suggestion for {:?}", field.label);
-                                };
-                                assert_eq!(
-                                    mapping.value,
-                                    PacketValue::Text(expected.into()),
-                                    "incorrect fictional value for {:?}",
-                                    field.label
-                                );
-                            }
-                        }
-                        if expected_model
-                            && !mapping_blocked
-                            && !preview
-                                .manual_review
-                                .iter()
-                                .any(|reason| reason == form_preview::CHANGED_INFORMATIONAL_PREVIEW)
-                        {
-                            for label in ["First Name", "Last Name"] {
-                                if preview
-                                    .schema
-                                    .fields
-                                    .iter()
-                                    .any(|field| field.label == label)
-                                {
-                                    assert!(preview.suggestions.iter().any(|mapping| preview.schema.fields.iter().any(|field| field.label == label && field.selector == mapping.field_selector)), "{label} was not suggested despite an explicit fictional profile value");
-                                }
-                            }
-                        }
-                        if expected_preferred.is_some() && !mapping_blocked {
-                            assert!(
-                                preview.suggestions.iter().any(|mapping| preview
-                                    .schema
-                                    .fields
-                                    .iter()
-                                    .any(|field| field.selector == mapping.field_selector
-                                        && field.label.starts_with("Preferred name"))),
-                                "preferred name was not suggested"
-                            );
-                        }
-                        if preview
-                            .manual_review
-                            .iter()
-                            .any(|wall| wall == form_preview::CHANGED_INFORMATIONAL_PREVIEW)
-                        {
-                            assert!(preview.suggestions.is_empty());
-                            assert!(!form_preview::same_reviewable_walls(&preview, &[]));
-                        }
-                        assert!(driver.trace.iter().all(|entry| !entry.contains("typed")
-                            && !entry.contains("clicked")
-                            && !entry.contains("submitted")));
-                    }
-                    Err(error) => {
-                        println!("review not returned: {error}");
-                        assert!(
-                            error.contains("changed") || error.contains("Final form check failed"),
-                            "unexpected failure: {error}"
-                        );
-                    }
-                }
-                break;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "inspection did not finish"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-    }
-
-    #[cfg(windows)]
-    #[test]
-    #[ignore = "resource-gated local model and read-only public application"]
-    fn live_public_worker_with_resource_gated_model() {
-        let id = "fictional-public-model-evaluation";
-        crate::model_start::start(id.into(), "qwen3.5:9b".into()).unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(150);
-        let result = loop {
-            let result = crate::model_start::poll(id).unwrap();
-            if result["status"] != "running" {
-                break result;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "startup timed out; inspect runtime"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(250));
-        };
-        assert_eq!(result["status"], "complete", "{result}");
-        struct Unload(bool);
-        impl Drop for Unload {
-            fn drop(&mut self) {
-                if self.0 {
-                    let _ = waypoint_inference::ollama::http_request(
-                        "127.0.0.1:11434".parse().unwrap(),
-                        "POST",
-                        "/api/generate",
-                        Some(br#"{"model":"qwen3.5:9b","keep_alive":0}"#),
-                        10_000,
-                    );
-                }
-            }
-        }
-        let _unload = Unload(result["model"]["already_running"] != true);
-        let mut profile = serde_json::json!({"full_name":"Avery Example","first_name":"Avery","last_name":"Example","email":"avery@example.invalid","phone":"+1 202 555 0101","city":"Fictional City"});
-        if std::env::var("WAYPOINT_TEST_PREFERRED_NAME").as_deref() == Ok("1") {
-            profile["preferred_name"] = serde_json::json!("Ace");
-        }
-        public_worker_recheck(Ok(Some("qwen3.5:9b".into())), profile);
-    }
-
-    #[test]
     #[ignore = "starts one headless browser against a fictional local fixture"]
     fn background_inspection_returns_the_live_form_without_filling() {
         let _guard = TEST_LOCK.lock().unwrap();
@@ -3879,7 +3075,7 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
             JobIdentityId::new("fixture-job").unwrap(),
             url,
             serde_json::json!({}),
-            Err("fictional memory guard failure".into()),
+            Some("fictional memory guard failure".into()),
             false,
             (
                 0,
@@ -3932,7 +3128,7 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
             JobIdentityId::new("fictional-job").unwrap(),
             route,
             serde_json::json!({}),
-            Ok(None),
+            None,
             false,
             (0, vec![], Some(("ashby".into(), listing.clone()))),
         )
@@ -3956,206 +3152,5 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
         assert!(driver.trace.iter().all(|line| !line.contains("typed")
             && !line.contains("clicked")
             && !line.contains("submitted")));
-    }
-
-    #[test]
-    #[ignore = "visible live app-worker rescan after an operator-reviewed cookie dialog; never fills or submits"]
-    fn live_visible_inspection_and_rescan_after_review() {
-        use std::io::Write;
-        use waypoint_applications::driver::BrowserDriver;
-        let _guard = TEST_LOCK.lock().unwrap();
-        let url = std::env::var("WAYPOINT_LIVE_CHECK_URL").expect("reviewed public URL");
-        let ready = std::env::var_os("WAYPOINT_VISIBLE_READY").expect("new ready marker");
-        let resume = std::env::var_os("WAYPOINT_VISIBLE_RESUME").expect("new resume marker");
-        assert!(!std::path::Path::new(&ready).exists() && !std::path::Path::new(&resume).exists());
-        let parsed = url::Url::parse(&url).unwrap();
-        assert_eq!(parsed.scheme(), "https");
-        assert_eq!(parsed.host_str(), Some("apply.workable.com"));
-        crate::form_links::check_destination(&url, waypoint_policy::Operation::Read).unwrap();
-        waypoint_net::resolve_public(&waypoint_net::parse_url(&url).unwrap()).unwrap();
-        let profile = if std::env::var_os("WAYPOINT_DIAGNOSTIC_FICTIONAL_PROFILE").is_some() {
-            serde_json::json!({"first_name":"Avery","last_name":"Example","email":"avery@example.invalid","phone":"+12025550123"})
-        } else {
-            serde_json::json!({})
-        };
-        let job = JobIdentityId::new("fictional-live-review").unwrap();
-        start_bound(
-            "live-visible-inspection".into(),
-            job.clone(),
-            url.clone(),
-            profile.clone(),
-            Ok(None),
-            true,
-            (0, vec![], None),
-        )
-        .unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        let finished = loop {
-            if let Some(done) = poll("live-visible-inspection").unwrap() {
-                break done;
-            }
-            assert!(std::time::Instant::now() < deadline, "inspection timed out");
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        };
-        let (mut driver, preview) = finished.result.unwrap();
-        let initial = driver.inspect_current().unwrap();
-        assert!(initial
-            .walls
-            .iter()
-            .any(|w| w.contains("A dialog covers a form field")));
-        let initial_count = preview.schema.fields.len();
-        let mut session = crate::ReviewSession {
-            id: "fictional-session".into(),
-            job_id: job,
-            inspection_task_id: "live-visible-inspection".into(),
-            inspection_pending_revision: 0,
-            experience_revisions: vec![],
-            url: url.clone(),
-            route_binding: None,
-            profile_digest: finished.profile_digest,
-            preview,
-            driver,
-            created: std::time::Instant::now(),
-            ttl: std::time::Duration::from_secs(180),
-            filled: false,
-            fill_attempted: false,
-            completed_selectors: vec![],
-            prior_sections: vec![],
-            prior_sections_omitted: false,
-            selected_choices: vec![],
-            answer_drafts: Default::default(),
-            visible: true,
-            staged_files: vec![],
-            attachments: vec![],
-            pending_choice_visual: None,
-            last_visual_freshness_key: None,
-            record: None,
-        };
-        let mut marker = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&ready)
-            .unwrap();
-        marker.write_all(b"ready").unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
-        while !std::path::Path::new(&resume).exists() && std::time::Instant::now() < deadline {
-            std::thread::sleep(std::time::Duration::from_millis(250));
-        }
-        assert!(
-            std::path::Path::new(&resume).exists(),
-            "visible review timed out"
-        );
-        assert_eq!(session.driver.current_url().unwrap(), url);
-        crate::form_links::start(
-            "live-visible-rescan".into(),
-            session,
-            None,
-            false,
-            None,
-            profile,
-            (0, vec![], ModelSource::Ready(crate::resident_model())),
-        )
-        .unwrap_or_else(|(_, error)| panic!("rescan start: {error}"));
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        let session = loop {
-            if let Some(result) = crate::form_links::poll("live-visible-rescan").unwrap() {
-                break result
-                    .unwrap_or_else(|error| panic!("rescan: {}", error.reason))
-                    .session;
-            }
-            assert!(std::time::Instant::now() < deadline, "rescan timed out");
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        };
-        println!(
-            "App worker: initial {} fields; rescanned {} fields; {} suggestions; {} review reasons",
-            initial_count,
-            session.preview.schema.fields.len(),
-            session.preview.suggestions.len(),
-            session.preview.manual_review.len()
-        );
-        if std::env::var_os("WAYPOINT_DIAGNOSTIC_FICTIONAL_PROFILE").is_some() {
-            use waypoint_applications::form_mapping::PacketValue;
-            let expected = [
-                ("First name", "Avery"),
-                ("Last name", "Example"),
-                ("Email", "avery@example.invalid"),
-            ];
-            assert_eq!(session.preview.suggestions.len(), expected.len());
-            for mapping in &session.preview.suggestions {
-                let label = session
-                    .preview
-                    .schema
-                    .fields
-                    .iter()
-                    .find(|field| field.selector == mapping.field_selector)
-                    .map(|field| field.label.as_str())
-                    .unwrap_or("unknown field");
-                println!("Fictional suggestion: {label}: {:?}", mapping.value);
-                let value = expected
-                    .iter()
-                    .find(|(name, _)| *name == label)
-                    .expect("unexpected field suggestion")
-                    .1;
-                assert_eq!(
-                    mapping.value,
-                    PacketValue::Text(value.to_owned()),
-                    "incorrect fictional mapping for {label}"
-                );
-            }
-            for (label, _) in expected {
-                assert_eq!(
-                    session
-                        .preview
-                        .suggestions
-                        .iter()
-                        .filter(|mapping| session
-                            .preview
-                            .schema
-                            .fields
-                            .iter()
-                            .any(|field| field.selector == mapping.field_selector
-                                && field.label == label))
-                        .count(),
-                    1,
-                    "missing or duplicate fictional mapping for {label}"
-                );
-            }
-            let phone = session
-                .preview
-                .schema
-                .fields
-                .iter()
-                .find(|field| field.label == "Phone")
-                .expect("phone field");
-            assert!(session
-                .preview
-                .model_review_selectors
-                .contains(&phone.selector));
-            assert!(session
-                .preview
-                .manual_review
-                .iter()
-                .any(|reason| reason.contains("phone-country control")));
-        }
-        assert!(session.preview.schema.fields.len() > initial_count);
-        assert!(!session
-            .preview
-            .manual_review
-            .iter()
-            .any(|w| w.contains("A dialog covers a form field")));
-        assert!(session
-            .driver
-            .trace
-            .iter()
-            .all(|entry| !entry.contains("typed") && !entry.contains("submitted")));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    #[ignore = "resource-gated local-model rescan of a public form with fictional profile"]
-    fn resource_gated_live_visible_inspection_and_rescan_after_review() {
-        crate::experience_inference::tests::with_resource_gated_model(
-            live_visible_inspection_and_rescan_after_review,
-        );
     }
 }

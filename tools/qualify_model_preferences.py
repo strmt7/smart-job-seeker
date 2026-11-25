@@ -84,7 +84,7 @@ def check_settings(folder):
 
     fixture = json.loads((folder / 'fixture.private.json').read_bytes())
     env = {key: value for key, value in os.environ.items()
-           if not key.startswith(('WAYPOINT_', 'OLLAMA_'))}
+           if not key.startswith('WAYPOINT_')}
     for key, name in {'APPDATA': 'appdata', 'LOCALAPPDATA': 'localappdata',
                       'USERPROFILE': 'profile', 'TEMP': 'temp', 'TMP': 'temp'}.items():
         location = folder / name

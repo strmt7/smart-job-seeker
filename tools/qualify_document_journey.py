@@ -24,12 +24,14 @@ def private_directory(path):
     return resolved
 
 
-def office_and_pdf(control):
+def office_and_pdf(control, include_office):
     locations = {}
-    for filename, relative, binary in [
-        ('tool-office.json', 'runtime-tools', 'app/dependencies/libreoffice/program/soffice.com'),
-        ('pdf-runtime.json', 'pdf-runtimes', 'python.exe'),
-    ]:
+    runtimes = [('pdf-runtime.json', 'pdf-runtimes', 'python.exe')]
+    if include_office:
+        runtimes.append(
+            ('tool-office.json', 'runtime-tools', 'app/dependencies/libreoffice/program/soffice.com')
+        )
+    for filename, relative, binary in runtimes:
         identifier = json.loads((control / filename).read_bytes()).get('id', '')
         if not isinstance(identifier, str) or not re.fullmatch('[a-fA-F0-9]{32}', identifier):
             raise ValueError('Invalid managed runtime identity')
@@ -47,7 +49,7 @@ def main():
     parser.add_argument('--native-appdata', type=Path,
                         help='Test-owned APPDATA under target with the native runtime and verified model')
     parser.add_argument('--browser', type=Path)
-    parser.add_argument('--flow', choices=['documents', 'template', 'template-letter', 'late-template', 'signature'],
+    parser.add_argument('--flow', choices=['documents', 'template', 'template-letter', 'late-template', 'scanned-pdf', 'signature'],
                         default='documents')
     parser.add_argument('--kind', choices=['cv', 'cover_letter'],
                         help='Run one of the two drafts in the documents flow')
@@ -57,7 +59,7 @@ def main():
     if os.name != 'nt' or not shell:
         parser.error('Windows and PowerShell are required')
     with_model = args.flow != 'signature'
-    with_browser = with_model and args.flow != 'late-template'
+    with_browser = args.flow in {'documents', 'template', 'template-letter'}
     if with_model and not args.native_appdata:
         parser.error('The native workflow needs private --native-appdata')
     if with_browser and (not node or not args.browser or not args.browser.is_absolute()
@@ -69,7 +71,7 @@ def main():
         parser.error('--kind applies to the documents flow')
     control = private_directory(args.control)
     appdata = private_directory(args.native_appdata) if with_model else None
-    paths = office_and_pdf(control)
+    paths = office_and_pdf(control, include_office=args.flow != 'scanned-pdf')
     reserve = 6 * GIB
 
     folder = Path(tempfile.mkdtemp(prefix='document-journey-run-', dir=REPO / 'target'))
@@ -81,27 +83,35 @@ def main():
     if with_browser:
         selected.extend([args.browser, template])
     source = source_snapshot(REPO)
+    scope = {
+        'signature': 'Fictional signature, PDF pagination and text geometry',
+        'late-template': 'Fictional late listing and styled DOCX through rewrite, export and blind PDF readback',
+        'scanned-pdf': 'Literal readback of fictional full PDF pages and isolated regions',
+    }.get(args.flow, 'Fictional profile or template through drafting, PDF export and visual review')
     receipt = {
         'complete': False, 'sources': source, 'launcher_sha256': digest(Path(__file__)),
         'engine': 'llama.cpp' if with_model else None, 'flow': args.flow, 'kind': args.kind,
-        'scope': ('Fictional profile or template through drafting, PDF export and visual review'
-                  if with_model else 'Fictional signature, PDF pagination and text geometry'),
+        'scope': scope,
         'selected_files': {str(path): digest(path) for path in selected},
     }
     memory = RamSamples()
     memory.thread.start()
     try:
         env = {key: value for key, value in os.environ.items()
-               if not key.upper().startswith(('WAYPOINT_', 'OLLAMA_', 'LLAMA_ARG_', 'GGML_'))}
+               if not key.upper().startswith(('WAYPOINT_', 'LLAMA_ARG_', 'GGML_'))}
         env.update(WAYPOINT_DOCUMENT_UI_FLOW=args.flow, WAYPOINT_DOCUMENT_UI_KIND=args.kind or '',
                    APPDATA=str(appdata or folder / 'appdata'),
                    TEMP=str(scratch), TMP=str(scratch), WAYPOINT_DOCUMENT_UI_CONTAINED='1',
                    WAYPOINT_DOCUMENT_UI_NODE=node or '', WAYPOINT_DOCUMENT_UI_BROWSER=str(args.browser or ''),
                    WAYPOINT_DOCUMENT_UI_TEMPLATE=str(template), WAYPOINT_PDF_PYTHON=str(paths['pdf-runtime.json']),
-                   WAYPOINT_SOFFICE=str(paths['tool-office.json']), CARGO_BUILD_JOBS='2', RUST_TEST_THREADS='1',
+                   CARGO_BUILD_JOBS='2', RUST_TEST_THREADS='1',
                    PYTHONUTF8='1', CARGO_TERM_COLOR='never')
+        if 'tool-office.json' in paths:
+            env['WAYPOINT_SOFFICE'] = str(paths['tool-office.json'])
         if args.flow == 'late-template':
             test = 'owned_native_model_carries_late_job_excerpt_through_pdf'
+        elif args.flow == 'scanned-pdf':
+            test = 'native_transcription_keeps_literal_page_and_region_scopes'
         elif with_browser:
             test = 'resource_gated_rendered_document_pdf_journey'
         else:

@@ -29,7 +29,7 @@ Keep the active queue on the product goal and implementation work on `main`. The
 
 ## R01 — Responsive control and one effective model configuration
 
-**Implementation.** Use the existing connection and task abstractions in [http_server.rs](../apps/web_app/src/http_server.rs), [runtime_start.rs](../apps/web_app/src/runtime_start.rs), [owned_runtime.rs](../apps/web_app/src/owned_runtime.rs), [form_task.rs](../apps/web_app/src/form_task.rs) and [resident_inference.rs](../apps/web_app/src/resident_inference.rs).
+Use the existing connection and task abstractions in [http_server.rs](../apps/web_app/src/http_server.rs), [runtime_start.rs](../apps/web_app/src/runtime_start.rs), [owned_runtime.rs](../apps/web_app/src/owned_runtime.rs), [form_task.rs](../apps/web_app/src/form_task.rs) and [llama_cpp_runtime.rs](../apps/web_app/src/llama_cpp_runtime.rs).
 
 1. Inventory the request routes that perform SQLite, network, filesystem, native browser or inference work while serving a control response. Extract the saved-rehearsal start, status and stop contracts first and bind them to a durable run, input snapshot and owned worker lease. Keep old client contracts while qualifying the migration. Move other measured long handlers onto the proven lifecycle. Make a full queue show a recoverable busy result while Status and Stop remain available.
 2. Carry one remaining-time budget across queued work, model calls, document conversion, browser pumping and close. Attribute time to useful observation, inference or cleanup. Retire duplicate timers where the remaining-time check and progress tracking supply the same guarantee. Let early exit depend on state progress with named browser, safety or resource deadlines.

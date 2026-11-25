@@ -7,8 +7,6 @@ use waypoint_applications::driver::{BrowserDriver, PageLink};
 use waypoint_applications::form_mapping::FormSchema;
 use waypoint_domain::Sha256Digest;
 use waypoint_inference::Inference;
-#[cfg(test)]
-use waypoint_inference::OllamaInference;
 
 struct Task {
     id: String,
@@ -465,67 +463,6 @@ mod tests {
         assert_eq!(result.links.len(), 5);
         assert_eq!(result.links[0], links[0]);
         assert_eq!(result.links[1], links[5]);
-    }
-
-    #[test]
-    #[ignore = "requires a preloaded local qwen3.5:9b model and resource preflight"]
-    fn live_batched_link_ranking_on_fictional_page() {
-        let model = OllamaInference::new("http://127.0.0.1:11434", "qwen3.5:9b")
-            .unwrap()
-            .with_context_window(4096)
-            .unwrap();
-        let mut model = crate::resident_inference::ResidentInference::new(
-            model,
-            "qwen3.5:9b".into(),
-            crate::resident_model_identity,
-        );
-        let labels = [
-            "Company news",
-            "Continue your application",
-            "Investor relations",
-            "Privacy policy",
-            "Contact us",
-            "Our products",
-            "Media center",
-            "Events",
-            "Terms of use",
-            "Community",
-            "Candidate profile details",
-            "Office locations",
-        ];
-        let links: Vec<_> = labels
-            .iter()
-            .enumerate()
-            .map(|(index, label)| PageLink {
-                url: format!("https://example.org/page/{index}"),
-                label: (*label).into(),
-            })
-            .collect();
-        let context = PageContext {
-            origin: "https://example.org".into(),
-            field_labels: vec!["Name".into(), "Email".into()],
-            multi_step: true,
-        };
-        let result = rank_batched(&mut model, &links, &context).unwrap();
-        println!(
-            "fictional link ranking: examined {}/{}, failed {}, global {}, selected {:?}",
-            result.examined,
-            result.total,
-            result.failed_batches,
-            result.global_ranking,
-            result.links
-        );
-        assert_eq!(
-            (result.examined, result.total, result.failed_batches),
-            (12, 12, 0)
-        );
-        for label in ["Continue your application", "Candidate profile details"] {
-            assert!(
-                result.links.iter().any(|link| link.label == label),
-                "missing {label}: {:?}",
-                result.links
-            );
-        }
     }
 
     #[test]

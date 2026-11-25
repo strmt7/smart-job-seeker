@@ -1,12 +1,11 @@
 # Known limitations register (T050)
 
-The [17 November overview](docs/REPO_OVERVIEW_2026-11-17.md) and
-[detailed implementation plan](docs/IMPLEMENTATION_PLAN_2026-11-17.md) are current.
-Universal workflow completion, a unified Qwen runtime across all consumers,
-qualified 256k task accuracy, generic final review, clean-host installation and
-independent real-form no-send isolation remain open. No release readiness is
-claimed. Older dated results below are historical rather than current global
-acceptance.
+The [release readiness review](docs/RELEASE_READINESS_REVIEW_2026-11-20.md)
+and [architecture execution plan](docs/architecture/IMPLEMENTATION_2026-11-21.md)
+track current work. App inference and its qualification launchers use the
+owned llama.cpp runtime. Universal workflow completion, long-context task
+accuracy beyond the qualified scopes, unfamiliar final reviews, clean-host
+installation and independent real-form no-send isolation remain open.
 
 The [grounded-answer checkpoint](docs/g1/GROUNDED_ANSWERS_2026-11-17.md)
 verified the current employer and exact duration in the first managed Qwen

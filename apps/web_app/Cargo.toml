@@ -47,7 +47,6 @@ webbrowser = "1.2"
 
 [dev-dependencies]
 rusqlite = { workspace = true }
-waypoint_inference = { path = "../../crates/waypoint_inference", features = ["legacy-comparison"] }
 
 [lints]
 workspace = true

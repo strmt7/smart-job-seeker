@@ -29,10 +29,11 @@ repo up cold. Read this first, then `README.md`, then the references below.
   and tradeoffs. Production builds use the owned llama.cpp runtime. Keep
   historical comparisons reproducible and require native llama.cpp evidence for
   each workflow before closing migration qualification.
-- Keep the legacy inference adapter in the development-only comparison scope
-  until native workflows have matched qualification. Preserve user-owned model
-  files, stored selections, application records and historical evidence. The
-  existing-model import reads reviewed GGUF files without starting a service.
+- Use the owned native runtime for development qualification too. The
+  [runtime cutover record](docs/g1/NATIVE_QUALIFICATION_CUTOVER_2026-11-25.md)
+  identifies the Git revisions with historical comparison code and results.
+  Preserve user-owned model files, stored selections and application records.
+  The existing-model import reads reviewed GGUF files without starting a service.
 - Keep requested context capacity separate from effective native context and
   measured task quality. Larger windows/cache quantization need actual allocation,
   host-headroom and long-input outcome evidence. Keep cache, context, effort,
@@ -303,8 +304,8 @@ cargo test -p waypoint_connectors -- --ignored
 
 Qualify the current default model through the owned production path described in
 [local model qualification](.agents/skills/local-model-qualification/SKILL.md).
-The ignored `waypoint_inference` adapter probes name the legacy `qwen3.5:9b`
-explicitly. Select them only for that adapter regression scope.
+Select a specific owned native qualification case. Keep its declared
+denominator, independent expected results and actual runtime exit evidence.
 
 The browser command above matches the fixture-only CI selection. `--ignored`
 alone also selects public-navigation probes, a private-input qualification and a

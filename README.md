@@ -13,8 +13,8 @@ application page assessment and link ranking, initial and post-navigation form
 mapping, targeted control review, choice advice, whole-form visual review,
 saved-history field advice, answer and document drafting, template tailoring
 and PDF review. Saved-form rehearsals share one owned llama.cpp session for
-planning, screenshot inspection and final review. Legacy comparison fixtures
-remain available for development qualification.
+planning, screenshot inspection and final review. The runtime cutover record
+links the historical trial code and its results. [Cutover record](docs/g1/NATIVE_QUALIFICATION_CUTOVER_2026-11-25.md)
 The [application workflow checkpoint](docs/g1/UNMARKED_ARCHIVED_DROPDOWN_2026-11-20.md)
 records review outcomes and the scope of current verification.
 

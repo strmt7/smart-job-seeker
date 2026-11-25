@@ -387,7 +387,7 @@ def main():
             (root / "candidate.pdf").write_bytes(fictional_pdf())
         browser = prepare_runtime(root, package, model_directory)
         env = {key: value for key, value in os.environ.items()
-               if not key.upper().startswith(("WAYPOINT_", "OLLAMA_", "LLAMA_ARG_", "GGML_"))}
+               if not key.upper().startswith(("WAYPOINT_", "LLAMA_ARG_", "GGML_"))}
         env.update(CARGO_NET_OFFLINE="true", CARGO_BUILD_JOBS="2", CARGO_TERM_COLOR="never",
                    WAYPOINT_PREPARATION_UI_ROOT=str(root),
                    WAYPOINT_PREPARATION_UI_CASE=scenario,

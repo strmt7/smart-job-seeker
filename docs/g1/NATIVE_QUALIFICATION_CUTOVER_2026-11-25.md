@@ -408,7 +408,96 @@ Both workspace runs exited and released their listener. Receipts are in
 processes, scheduled tasks, services or startup entries, with
 29,407,473,664 bytes of available RAM and no new firewall event 2099.
 
-Standalone opt-in comparison probes still use the old adapter. Transfer useful
-product assertions to the native runner or typed fixtures and retain unrelated
-experimental data at its historical Git revision before removing the adapter
-and its Cargo feature. Keep read-only GGUF and settings upgrade compatibility.
+## Native-only runtime and development
+
+The late-listing case passed on `6243cafe`. The planner found the requirement
+at UTF-8 byte 3,171 of the saved listing. The rewrite's factual review
+completed with no unsupported claims. The case verified the original job ad,
+the edited PDF and its source evidence. Independent text extraction preserved
+the edited sentence and the unfinished-degree statement. The rendered page
+preserved its headings and bold passage text, with no overlapping text pairs.
+Blind native readback recovered the applicant name, the section heading and
+the exact revised sentence.
+
+The controller recorded five verified completions at 65,536 effective
+context tokens and `xhigh`, then verified runtime exit. It ran in 658.623
+seconds. Minimum available host RAM was 19,890,462,720 bytes and peak Job
+commit was 18,741,153,792 bytes. The private controller receipt under
+`target/document-journey-run-cp3mox7_/` has SHA-256
+`b6765e7965f2c680856bfa2aa01ceffd57323e882f7c7bf9dfcf48500612d41b`.
+The PDF hash is `5400bed9ad6ac758f50b2aa9694fb4a6fb7c211629a475a875a4fe81b0ee3ea2`.
+The separate styled cover-letter UI run still needs a complete trial with the
+corrected shared deadline.
+
+The repository retired the Ollama adapter, Cargo feature, shared-runtime
+inventory and start controls, and old qualification launchers. The old
+opt-in experiments and provider-specific unit tests can be inspected at
+`6243cafe`. The owned comparison launcher and worker before the earlier
+cutover are at `eb254838`. Existing data and historical failures stay tied to
+their original trial. Their outcomes do not add to the native denominator.
+
+| Contract | Native or typed check |
+| --- | --- |
+| Local authority and cancellation | The client rejects invalid ownership before dialing and discards an otherwise valid reply if ownership changes during the request. The fit and form readiness controls verify authenticated cancellation and listener teardown. The common transport retains the partial-write pressure and fragmented-chunk regressions. |
+| Form mapping and review | The existing native contact/referee case, archived two-row summary and saved mixed-input runs cover the current schema, factual grounding, manual abstention and per-field visual confirmation. |
+| Fit and job-source analysis | The compiled fit case retains its independent rubric and score assertions. The source-capture and fit suites keep listing identity, saved facts and unsupported judgments separate. |
+| PDF transcription | The six fictional full-page and region checks use the native PDF worker with their original files and independently verified text expectations. Select `--flow scanned-pdf` through the contained document launcher. |
+| Upgrade | The file-only import still verifies recognized GGUF bytes. Compatible settings and package metadata can identify an older installation during upgrade. No old inference service is opened. |
+
+The native-only Windows workspace passed 1,510 tests across 43 groups, with
+452 ignored and zero failures. Warnings-denied Clippy and the readiness
+and Settings controls passed. The private validation records are in
+`target/native-only-validation-a99udbvx/`. A fresh optimized SQLCipher build
+then exercised the compiled fit workflow with missing weights. It refused
+to persist a score, and both app launches exited with their listeners closed.
+The controller receipt under `target/native-fit-workflow-8q29jrnw/` has SHA-256
+`05226ad8bf28780f831f991884fab97964f6cdbe9de2b3b0edbbb3f176840408`.
+The final focused inference suite passed 12 tests, with one explicit native
+probe ignored, and its warnings-denied Clippy check passed. The scan prompt
+change received the separate native evaluation below.
+
+### Scanned PDF reading order
+
+The first native trial verified five of six scans. It read the second page
+and all four selected regions. The full scanned CV contained every expected
+line, but its transcript alternated between the Experience and Skills columns.
+The exact-sequence grader retained the failure. Visual inspection of the
+rendered page confirmed that these were distinct columns with separate
+headings. The production prompt now instructs the model to preserve sections
+within each column, keep rows together in actual tables, and flag ambiguous
+reading order. No fixture label or expected answer enters the prompt.
+
+The initial trial produced six verified completions and stopped the owned
+runtime. It took 383.194 seconds with a minimum of 21,404,884,992 bytes of
+available RAM and 18,589,757,440 bytes peak Job commit. Its private controller
+receipt under `target/document-journey-run-9d34i2ku/` has SHA-256
+`3ae53e5874688bafc3fface524b442ea6c7443f915efb44eb20cb2a61ae670a4`.
+
+The paired rerun passed all six checks against the same inputs and expected
+reading order. It recorded six verified completions at 65,536 tokens and
+`xhigh`, with confirmed runtime exit. It took 387.758 seconds and kept at
+least 21,775,589,376 bytes of available RAM. Peak Job commit was
+18,632,810,496 bytes. The private controller receipt under
+`target/document-journey-run-dd7ggpcf/` has SHA-256
+`6186c660cb23220b1b813d4f36f7798d075f62e6d3aac6dab90c58750306541c`.
+Expand the layout and language coverage with untouched scans before using
+this result to characterize general reading-order accuracy.
+
+### Next held-out form
+
+The staged `custom-selection-resume-review` fixture combines a portal
+combobox, required resume attachment, applicant email and optional reference.
+Its independent truth binds a recorded transition and three final-review
+rows to an immutable fictional archive. Candidate PDF and archive staging
+passed. The private archive manifest SHA-256 is
+`c71b97295efc1a34d5e596faa7cfe4977b9741b1a224f1b8612bcec6b638d972`.
+The independent truth SHA-256 is
+`943c47834665391d85d7b625fe8872f3c0dfb318f6717ed9ccd7ef2a25c988ef`.
+Staging establishes input custody. The compiled form and native model grade
+remain pending.
+
+The closing host audit recorded 31,428,874,240 bytes of available RAM and
+zero matching processes, services, scheduled tasks or startup entries. None
+of the four new firewall event 2099 records contained a repository executable
+or modifier path. The private audit is in
+`target/development-host-3387770e1a0a4d01a780fd49fe541f44.private.json`.
