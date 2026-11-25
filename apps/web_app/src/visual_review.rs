@@ -1973,16 +1973,9 @@ pub(crate) fn propose_recorded_qualifications(
 
 #[cfg(windows)]
 pub(crate) struct RecordedModel<'a> {
-    runtime: RecordedRuntime<'a>,
+    native: &'a mut waypoint_inference::llama_cpp::LlamaCppInference,
     guard: RequestGuard,
     advice_reuse: Option<waypoint_inference::AdviceReuse>,
-}
-
-#[cfg(windows)]
-enum RecordedRuntime<'a> {
-    Native(&'a mut waypoint_inference::llama_cpp::LlamaCppInference),
-    #[cfg(test)]
-    Legacy(std::net::SocketAddr, Box<VisionIdentityGuard>),
 }
 
 #[cfg(windows)]
@@ -1993,25 +1986,9 @@ impl<'a> RecordedModel<'a> {
     ) -> Self {
         waypoint_inference::Inference::set_request_guard(native, guard.clone());
         Self {
-            runtime: RecordedRuntime::Native(native),
+            native,
             guard,
             advice_reuse: Some(Default::default()),
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn legacy(
-        addr: std::net::SocketAddr,
-        identity: crate::resident_inference::ResidentIdentity,
-        guard: RequestGuard,
-        runner: Option<waypoint_inference::generation_profile::OwnedRunnerOptions>,
-    ) -> Self {
-        let model = VisionIdentityGuard::from_identity(identity)
-            .with_rehearsal_runtime(guard.clone(), runner);
-        Self {
-            runtime: RecordedRuntime::Legacy(addr, Box::new(model)),
-            guard,
-            advice_reuse: runner.is_some().then(Default::default),
         }
     }
 
@@ -2031,39 +2008,26 @@ impl<'a> RecordedModel<'a> {
         prompt: &str,
         format: VisionFormat<'_>,
     ) -> Result<Result<Value, String>, String> {
-        match &mut self.runtime {
-            RecordedRuntime::Native(native) => {
-                let schema = match format {
-                    VisionFormat::LiteralReadback(schema)
-                    | VisionFormat::Transcription(schema)
-                    | VisionFormat::Interpretation(Some(schema)) => schema,
-                    VisionFormat::Interpretation(None) => {
-                        return Err("Recorded image review requires an explicit schema".into());
-                    }
-                };
-                native.verify_session().map_err(|e| e.to_string())?;
-                let observation = native
-                    .generate_png_structured(prompt, image, schema, 1024)
-                    .map(|(value, _)| value)
-                    .map_err(|e| e.to_string());
-                native.verify_session().map_err(|e| e.to_string())?;
-                Ok(observation)
+        let schema = match format {
+            VisionFormat::LiteralReadback(schema)
+            | VisionFormat::Transcription(schema)
+            | VisionFormat::Interpretation(Some(schema)) => schema,
+            VisionFormat::Interpretation(None) => {
+                return Err("Recorded image review requires an explicit schema".into());
             }
-            #[cfg(test)]
-            RecordedRuntime::Legacy(addr, model) => {
-                let name = model.model.clone();
-                let guard = model.request_guard.clone();
-                let request = model.vision_request(guard.as_ref());
-                model.checked_with(
-                    || crate::resident_model_identity_at(*addr),
-                    || {
-                        Ok(generate_vision_with_format_guarded(
-                            *addr, &name, image, prompt, format, request,
-                        ))
-                    },
-                )
-            }
-        }
+        };
+        self.native
+            .verify_session()
+            .map_err(|error| error.to_string())?;
+        let observation = self
+            .native
+            .generate_png_structured(prompt, image, schema, 1024)
+            .map(|(value, _)| value)
+            .map_err(|error| error.to_string());
+        self.native
+            .verify_session()
+            .map_err(|error| error.to_string())?;
+        Ok(observation)
     }
 
     fn with_inference<T>(
@@ -2077,48 +2041,24 @@ impl<'a> RecordedModel<'a> {
         } else {
             None
         };
-        match &mut self.runtime {
-            RecordedRuntime::Native(native) => {
-                native.verify_session().map_err(|e| e.to_string())?;
-                let result = if let Some(observer) = capture.cloned() {
-                    native.with_generation_tracking(
-                        move |schema, response, request, context| {
-                            observer.observe_llama_cpp(schema, response, request, context);
-                        },
-                        reuse,
-                        |inference| operation(inference),
-                    )
-                } else {
-                    operation(*native)
-                };
-                native.verify_session().map_err(|e| e.to_string())?;
-                result
-            }
-            #[cfg(test)]
-            RecordedRuntime::Legacy(addr, model) => {
-                use waypoint_inference::{Inference, OllamaInference};
-                let inference =
-                    OllamaInference::new(&format!("http://{addr}"), model.model.clone())
-                        .map_err(|_| "The local mapping model is unavailable")?;
-                let mut inference = match model.runner {
-                    Some(runner) => inference.with_owned_runner(runner),
-                    None => inference.with_resident_context(),
-                };
-                inference.set_request_guard(self.guard.clone());
-                if let Some(reuse) = reuse {
-                    inference.set_advice_reuse(reuse);
-                }
-                if let Some(observer) = capture.cloned() {
-                    inference.set_generation_observer(move |schema, native, request| {
-                        observer.observe(schema, native, request);
-                    });
-                }
-                model.checked_with(
-                    || crate::resident_model_identity_at(*addr),
-                    || operation(&mut inference),
-                )
-            }
-        }
+        self.native
+            .verify_session()
+            .map_err(|error| error.to_string())?;
+        let result = if let Some(observer) = capture.cloned() {
+            self.native.with_generation_tracking(
+                move |schema, response, request, context| {
+                    observer.observe_llama_cpp(schema, response, request, context);
+                },
+                reuse,
+                |inference| operation(inference),
+            )
+        } else {
+            operation(self.native)
+        };
+        self.native
+            .verify_session()
+            .map_err(|error| error.to_string())?;
+        result
     }
 }
 

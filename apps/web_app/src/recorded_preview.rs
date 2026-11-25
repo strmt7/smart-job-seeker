@@ -210,12 +210,7 @@ pub(crate) fn render(
     let namespace = crate::private_inference::checked_namespace(attempt, task)?;
     let duration = std::time::Duration::from_secs(archive.config.seconds);
     let mut archive = Some(archive);
-    use crate::model_preferences::NativeSelection;
-    let model = selection
-        .native_choice
-        .clone()
-        .map(NativeSelection::Custom)
-        .or_else(|| selection.choice.clone().map(NativeSelection::Reviewed));
+    let model = selection.native_selection();
     let runtime = run_rehearsal(model, &namespace, duration, |native| {
         let prepared = archive.take().ok_or("Saved replay is unavailable")?;
         // Keep admission and browser outcomes separate. Once the actor starts,
@@ -335,65 +330,6 @@ fn prepare_archive(
         entry: entry.to_owned(),
         manifest_sha256,
     })
-}
-
-#[cfg(all(windows, test))]
-fn render_at(
-    source: &Source,
-    url: &str,
-    python: &Path,
-    config: waypoint_browser::rehearsal::RehearsalConfig,
-    screenshots: &Path,
-    vision_addr: std::net::SocketAddr,
-    selection: Option<&crate::private_inference::Selection>,
-) -> Result<Value, String> {
-    let prepared = prepare_archive(source, url, config, screenshots)?;
-    let model_session = if source.rehearse {
-        selection
-            .map(|selected| crate::private_inference::Session::admit(selected, python, screenshots))
-            .transpose()
-    } else {
-        Ok(None)
-    };
-    let (mut model_session, model_refusal) = match model_session {
-        Ok(session) => (session, None),
-        Err(crate::private_inference::AdmissionError::Unavailable(reason)) => {
-            (None, Some(bounded_text(&reason)))
-        }
-        Err(crate::private_inference::AdmissionError::CleanupFailed(reason)) => return Err(reason),
-    };
-    let vision_addr = model_session
-        .as_ref()
-        .map(|session| session.addr)
-        .unwrap_or(vision_addr);
-    let runtime = model_session
-        .as_ref()
-        .and_then(|session| session.runtime.clone());
-    let mut result = render_archive(source, python, screenshots, prepared, |deadline| {
-        RehearsalVision::new(
-            vision_addr,
-            selection.and_then(|value| value.choice.as_ref()),
-            runtime,
-            model_refusal.is_none(),
-            deadline,
-        )
-    });
-    if let (Ok(result), Some(reason)) = (&mut result, model_refusal) {
-        result["model_admission"] = json!({"mode":"unavailable","reason":reason});
-    }
-    if let Some(session) = model_session.as_mut() {
-        if let Err(cleanup) = session.stop() {
-            return Err(match result {
-                Ok(_) => cleanup,
-                Err(error) => format!("{error}; cleanup: {cleanup}"),
-            });
-        }
-        if let Ok(result) = &mut result {
-            result["model_admission"] = session.metadata.clone();
-            result["model_admission"]["session_closed"] = json!(true);
-        }
-    }
-    result
 }
 
 #[cfg(windows)]
@@ -1043,51 +979,6 @@ impl<'a> RehearsalVision<'a> {
         }
     }
 
-    #[cfg(test)]
-    fn new(
-        addr: std::net::SocketAddr,
-        choice: Option<&crate::model_preferences::Choice>,
-        runtime: Option<crate::private_inference::RuntimeBinding>,
-        allow_inference: bool,
-        deadline: std::time::Instant,
-    ) -> Self {
-        let memory = if runtime.is_some() {
-            crate::InferenceMemoryPolicy::Owned
-        } else {
-            crate::InferenceMemoryPolicy::Shared
-        };
-        let identity = if allow_inference {
-            memory
-                .check()
-                .ok()
-                .and_then(|()| crate::resident_model_identity_at(addr).ok().flatten())
-                .filter(|identity| choice.is_none_or(|choice| choice.matches(identity)))
-        } else {
-            None
-        };
-        let metadata = identity
-            .as_ref()
-            .map(|value| json!({"name":value.name,"digest":value.digest}));
-        let runner = runtime.as_ref().map(|runtime| runtime.runner);
-        let request_guard: crate::visual_review::RequestGuard = std::sync::Arc::new(move || {
-            if std::time::Instant::now() >= deadline {
-                return Err("The rehearsal time budget was reached".into());
-            }
-            runtime
-                .as_ref()
-                .map_or_else(|| memory.check(), |runtime| (runtime.guard)())
-        });
-        Self {
-            memory,
-            model: identity.map(|identity| {
-                crate::visual_review::RecordedModel::legacy(addr, identity, request_guard, runner)
-            }),
-            identity: metadata.unwrap_or(Value::Null),
-            targets: Vec::new(),
-            deadline,
-        }
-    }
-
     fn review_target(
         &mut self,
         evidence: &mut ScreenshotArchive<'_>,
@@ -1509,21 +1400,6 @@ struct Rehearsal<'a> {
 
 #[cfg(windows)]
 impl<'a> Rehearsal<'a> {
-    #[cfg(test)]
-    fn new(
-        addr: std::net::SocketAddr,
-        choice: Option<&crate::model_preferences::Choice>,
-        runtime: Option<crate::private_inference::RuntimeBinding>,
-        allow_inference: bool,
-        public_research: bool,
-        candidate: Option<(crate::rehearsal_candidate::Snapshot, String)>,
-        session: (std::time::Instant, std::time::Duration),
-    ) -> Self {
-        let (deadline, session_duration) = session;
-        let vision = RehearsalVision::new(addr, choice, runtime, allow_inference, deadline);
-        Self::with_vision(vision, public_research, candidate, session_duration)
-    }
-
     fn with_vision(
         vision: RehearsalVision<'a>,
         public_research: bool,
@@ -3273,6 +3149,7 @@ mod tests {
             .as_ref()
             .map(|files| files.files.clone())
             .unwrap_or_default();
+        let duration = std::time::Duration::from_secs(fixture.config.seconds);
         let (mut driver, ready) =
             CdpDriver::launch_rehearsal(&fixture.python, fixture.config).unwrap();
         driver.begin_recorded_call_timing().unwrap();
@@ -3452,43 +3329,39 @@ mod tests {
                         fs::create_dir(&attempt).map_err(|error| error.to_string())?;
                         fs::create_dir(&screenshots).map_err(|error| error.to_string())?;
                         crate::private_inference::create_namespace(&attempt, task)?;
-                        let mut session = crate::private_inference::Session::admit(
-                            selection,
-                            &fixture.python,
-                            &screenshots,
-                        )
-                        .map_err(|error| match error {
-                            crate::private_inference::AdmissionError::Unavailable(reason)
-                            | crate::private_inference::AdmissionError::CleanupFailed(reason) => {
-                                reason
-                            }
-                        })?;
-                        assert_eq!(session.metadata["mode"], "private");
-                        let mut vision = RehearsalVision::new(
-                            session.addr,
-                            selection.choice.as_ref(),
-                            session.runtime.clone(),
-                            true,
-                            std::time::Instant::now() + std::time::Duration::from_secs(150),
-                        );
-                        let report = crate::recorded_summary::inspect(
-                            &mut driver,
-                            &form,
-                            &image,
-                            summary,
-                            crate::recorded_summary::PreparedSummary {
-                                entries: &prepared,
-                                attachments: &summary_attachments,
-                                transitions: &[],
+                        let namespace =
+                            crate::private_inference::checked_namespace(&attempt, task)?;
+                        let deadline = std::time::Instant::now() + duration;
+                        let observed = crate::llama_cpp_runtime::run_rehearsal(
+                            selection.native_selection(),
+                            &namespace,
+                            duration,
+                            |client| {
+                                let mut vision = RehearsalVision::native(client, deadline);
+                                Ok(crate::recorded_summary::inspect(
+                                    &mut driver,
+                                    &form,
+                                    &image,
+                                    summary,
+                                    crate::recorded_summary::PreparedSummary {
+                                        entries: &prepared,
+                                        attachments: &summary_attachments,
+                                        transitions: &[],
+                                    },
+                                    |image| evidence.save(image),
+                                    |input| vision.read_summary(input),
+                                ))
                             },
-                            |image| evidence.save(image),
-                            |input| vision.read_summary(input),
                         );
-                        let stopped = session.stop();
                         let drained = crate::private_inference::cleanup_namespace(&attempt, task);
-                        model_admission = session.metadata.clone();
-                        stopped?;
+                        let (report, mut admission) = observed.map_err(|error| match error {
+                            crate::llama_cpp_runtime::RunFailure::Unavailable(message)
+                            | crate::llama_cpp_runtime::RunFailure::Cleanup(message) => message,
+                        })?;
                         drained?;
+                        admission["mode"] = json!("private");
+                        admission["session_closed"] = json!(true);
+                        model_admission = admission;
                         report
                     } else {
                         let mut details = qualification.test_detail_observations.iter();
@@ -3663,14 +3536,11 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn rehearsal_without_a_qualified_visual_model_stops_before_entry() {
-        let result = Rehearsal::new(
-            "127.0.0.1:0".parse().unwrap(),
-            None,
-            None,
-            true,
+        let result = Rehearsal::with_vision(
+            RehearsalVision::manual(std::time::Instant::now()),
             false,
             None,
-            (std::time::Instant::now(), std::time::Duration::ZERO),
+            std::time::Duration::ZERO,
         )
         .finish(0);
         assert_eq!(result["halted"], true);
@@ -3685,14 +3555,11 @@ mod tests {
     fn required_field_stop_halts_entry_across_saved_scopes() {
         use waypoint_browser::RecordedSectionStop;
 
-        let mut rehearsal = Rehearsal::new(
-            "127.0.0.1:0".parse().unwrap(),
-            None,
-            None,
-            true,
+        let mut rehearsal = Rehearsal::with_vision(
+            RehearsalVision::manual(std::time::Instant::now()),
             false,
             None,
-            (std::time::Instant::now(), std::time::Duration::ZERO),
+            std::time::Duration::ZERO,
         );
         rehearsal.halted = false;
         rehearsal.record_section_stop(1, RecordedSectionStop::NoForwardControl);
@@ -3740,42 +3607,51 @@ mod tests {
             .unwrap()
             .starts_with(&target));
         let folder = input.parent().unwrap();
-        let screenshots = folder.join("model-refusal-screenshots");
+        use crate::model_preferences::{ModelFile, NativeChoice};
+
+        let task = "model-refusal-qualification";
+        let attempt = folder.join(task);
+        let screenshots = attempt.join("screenshots");
+        fs::create_dir(&attempt).unwrap();
         fs::create_dir(&screenshots).unwrap();
-        let fallback = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        fallback.set_nonblocking(true).unwrap();
+        crate::private_inference::create_namespace(&attempt, task).unwrap();
+        let missing = |name| ModelFile {
+            path: attempt.join(name),
+            size: 1,
+            sha256: "a".repeat(64),
+        };
         let selected = crate::private_inference::Selection {
-            choice: Some(crate::model_preferences::Choice {
-                name: "invalid-fixture-selection".into(),
-                digest: String::new(),
-                size_bytes: 0,
-                directory: None,
+            choice: None,
+            native_choice: Some(NativeChoice {
+                name: "Unavailable fixture model".into(),
+                weights: missing("weights.gguf"),
+                projector: missing("vision.gguf"),
+                context_tokens: 65_536,
             }),
-            native_choice: None,
             cache_root: folder.join("unused-model-cache"),
         };
-        let result = render_at(
+        let result = render(
             &fixture.source,
             &fixture.url,
             &fixture.python,
             fixture.config,
             &screenshots,
-            fallback.local_addr().unwrap(),
             Some(&selected),
-        )
-        .unwrap();
-        assert_eq!(
-            result["model_admission"],
-            json!({"mode":"unavailable","reason":"Saved model settings are invalid"})
+            task,
         );
+        let drained = crate::private_inference::cleanup_namespace(&attempt, task);
+        let result = result.unwrap();
+        drained.unwrap();
+        assert_eq!(result["model_admission"]["mode"], "unavailable");
+        assert!(result["model_admission"]["reason"]
+            .as_str()
+            .unwrap()
+            .starts_with("Cannot use the saved GGUF pair"));
+        assert!(!attempt.join("model-session.json").exists());
         assert_eq!(result["rehearsal"]["halted"], true);
         assert_eq!(result["rehearsal"]["fields"], json!([]));
         assert_eq!(result["rehearsal"]["visual_gate"]["targets"], json!([]));
         assert_eq!(result["rehearsal"]["visual_gate"]["available"], false);
-        assert_eq!(
-            fallback.accept().unwrap_err().kind(),
-            std::io::ErrorKind::WouldBlock
-        );
         let view = &result["views"][0];
         assert!(view["field_count"].as_u64().unwrap() > 0);
         let png = read(

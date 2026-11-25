@@ -11,6 +11,18 @@ pub(crate) struct Selection {
     pub cache_root: PathBuf,
 }
 
+#[cfg(windows)]
+impl Selection {
+    pub(crate) fn native_selection(&self) -> Option<crate::model_preferences::NativeSelection> {
+        use crate::model_preferences::NativeSelection;
+
+        self.native_choice
+            .clone()
+            .map(NativeSelection::Custom)
+            .or_else(|| self.choice.clone().map(NativeSelection::Reviewed))
+    }
+}
+
 #[cfg(any(windows, test))]
 fn decode_worker_response(
     code: Option<i32>,

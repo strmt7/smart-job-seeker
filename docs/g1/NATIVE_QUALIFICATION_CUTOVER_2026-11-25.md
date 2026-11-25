@@ -310,16 +310,53 @@ under `target/recorded-visibility-qualification-jl_t4xf7/`.
 [Native rehearsal](LLAMA_CPP_SAVED_REHEARSAL_2026-11-22.md) ·
 [Compiled mixed inputs](COMPILED_MIXED_CANDIDATE_PREPARATION_2026-11-25.md)
 
+### Native admission refusal and terminal review
+
+The saved-form actor and its remaining opt-in paths now use the owned native
+runtime. The missing-GGUF test used the app's ordinary saved-form entry
+point and a verified saved copy. It retained a read-only screenshot before
+any field action and created no model session record. The browser drained
+with zero blocked requests and zero cached write responses.
+
+The terminal-review test used the original two-section fictional archive.
+The old fixture expected ungrouped labels. The passing fixture bound each
+unchanged value to its own authored heading and used the packaged headless
+engine and Python. Both final rows matched in one verified llama.cpp
+completion at 65,536 effective context tokens and `xhigh`. The review was
+independently revalidated, the delivery control was unchanged, and the
+isolated browser and model closed. The 112.718-second run sampled at least
+23,035,346,944 bytes of available RAM. The native Job peaked at
+18,183,270,400 bytes of commit.
+
+The initial test builds and fixture checks stopped before inference. The
+passing refusal check used the app's staged report and job identity. The
+passing terminal check used the original archive bytes and the scoped
+headings visible in its source.
+
+| Native check | Retained controller SHA-256 |
+| --- | --- |
+| Missing GGUF and read-only handoff | `363de16b0d749c2b7c8b48e65bb4c08357a3c19e641be758e7aa6acb8615629a` |
+| Final review with both original rows | `db1acdd18c01252bc0c91ff49d81316931f6f26a389cd5a99fafc387a5181183` |
+
+Private evidence is under `target/native-saved-refusal-oipi4wg1/` and
+`target/native-summary-transfer-ikvlvx_i/`.
+
+The final Windows workspace passed 1,579 tests across 43 groups, with 676
+opt-in tests ignored. Formatting, Clippy and the normal Windows build passed.
+The validation receipt is under `target/native-saved-transfer-validation-iamnegc1/`
+with SHA-256 `ee98c9700913bfdfeb2f837f26545732e36c7d2ad2e26b77e064bb6808cea449`.
+The closing audit found zero matching processes, services, startup entries
+or scheduled tasks and 32,047,759,360 bytes of available host RAM. Neither
+new firewall record matched the development executables. The snapshot is
+`target/development-host-bef4dc3224134de9ab1912680c5af226.private.json`.
+
 ## Remaining development probes
 
-1. Move the remaining private rehearsal probes to the normal native entry
-   point, including admission refusal, end-of-journey review and exact cleanup
-   evidence. Use the recorder and evaluator already used by compiled preparation.
-2. Transfer the remaining fit and document probes that have distinct criteria.
+1. Transfer the remaining fit and document probes that have distinct criteria.
    Reuse the current native comparison receipts when they
    already exercise the same mechanism and assertions. Preserve the original
    source revision for repeated historical timing and failures.
-3. Remove the comparison dependency feature, its test-only server and loopback
+2. Remove the comparison dependency feature, its test-only server and loopback
    hooks after coverage transfers. Keep the read-only GGUF import for existing
    installations and verify that packaging and repair continue to use the
    native catalogue.

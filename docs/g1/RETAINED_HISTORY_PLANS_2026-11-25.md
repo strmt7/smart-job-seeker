@@ -126,7 +126,7 @@ least one named month. Numeric-only, duplicated, mixed-status and year-month
 catalogues cannot qualify through this rule. Independent answer review and
 exact browser selection still apply. The focused regression uses the same
 year-month classification and resolves the exact checked month in a small
-localized list. The correction awaits a new full native journey grade.
+localized list. The full native repeat is recorded below.
 
 | Development repeat evidence | SHA-256 |
 | --- | --- |
@@ -134,6 +134,39 @@ localized list. The correction awaits a new full native journey grade.
 | Terminal result | `5ede96dc848c31a5cb8db2a7864cb58c4fcd3b3305b8da2e376f4efb2e7241b9` |
 
 Both are retained under `target/preparation-ui-lqz9j49q/`.
+
+## Verified final review after the month-list correction
+
+The next compiled repeat used production source `1dde0be5` and the same
+development archive, checked candidate and independent oracle. Both
+disclosures passed. The unchanged history plan was reused in 1.061 seconds
+with zero calls. The changed group received a complete new plan for both
+titles and the month, with no deferred choices. The browser selected
+`period-09` and independently read `September` from the control.
+
+The final review verified five of five answers under their own headings.
+The optional reference address stayed blank. The independent grade reported
+zero incorrect entries, zero false-ready results and a verified final review.
+The captured review was legible and included both role titles and the month.
+The app reopened its workspace and then closed. The browser recorded zero
+external requests and zero page errors.
+
+The UI stage took 2,026.742 seconds. The owned llama.cpp session verified 30
+completions at 65,536 tokens and `xhigh`. It stopped and released its listener.
+The minimum native RAM sample was 19,796,819,968 bytes. The outer Job peaked
+at 19,044,741,120 bytes of commit.
+
+| Verified evidence | SHA-256 |
+| --- | --- |
+| Controller and independent grade | `8257ee5d28e5ccd7e859c9b7c52b86e16878c79f6768b856d9115d3168d5cf29` |
+| Terminal record | `7de626a4519dddedd5ae0c69b1eeb42165a08acc8ab889577bd35ac11165ea92` |
+| Final review image | `8c30c5dfcfa8bd38e187cbb3319a4bbc2eaeb794adff24f4aa6521c790415f08` |
+| Separate compiled development panel | `618787b4b67dab70cf5baa5149057e126cfa3f505f2167a28eac04e81cbd1429` |
+
+The run is under `target/preparation-ui-1zwthhob/` and the panel under
+`target/compiled-panel-cee1fe8132154e5fa1e9997b88224bd7/`.
+Both earlier stops remain available. The repeat covers the tested development
+layout. The two-page held-out case below has its own qualification.
 
 ## Checkpoint verification
 
@@ -192,3 +225,12 @@ The held-out inputs are under `target/cross-document-contact-history-v32i9ein/fr
 The initial authoring draft used string row keys, which schema validation refused
 before any inference. The frozen version uses each rendered heading and row
 caption as separate identity components.
+
+The compiled preflight opened the first page and inspected the required
+applicant email and country plus the optional reference email. Both email
+labels remained under their own headings. With the model unavailable it
+retained a read-only view and requested review before any field action.
+Isolation and teardown passed. The preflight receipt SHA-256 is
+`397fd808277dcb947a10be4fdf0e2d58f56efa44502bfee4f4d12b88c480481d`
+under `target/preparation-ui-sedcaqky/`. A complete native journey for this
+held-out case is still pending.

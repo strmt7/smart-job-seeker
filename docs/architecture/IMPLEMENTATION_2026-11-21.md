@@ -153,12 +153,11 @@ includes the ten exact native readbacks and the embedded refusal checks.
 New runs use the owned native launchers. Keep one source revision for the
 retired launchers and their original criteria.
 
-1. Replace the remaining opt-in calls to `recorded_preview::render_at` with the
-   ordinary `render` admission and archived review. Bind each fixture to the
-   existing candidate snapshot and independent final rows. Exercise missing or
-   changed native model files before any action. Permit a manual preview and
-   verify the refusal leaves all controls untouched. Remove the legacy
-   `RehearsalVision` runtime path once these tests use the native actor.
+1. The remaining saved-form tests now use ordinary native admission and
+   archived review. The missing-file test retains an untouched read-only
+   view. The original two-row review verifies both employer captions through
+   the native actor. The old test-only render and rehearsal runtime paths
+   have been removed. [Saved-form cutover evidence](../g1/NATIVE_QUALIFICATION_CUTOVER_2026-11-25.md#native-admission-refusal-and-terminal-review)
 2. Route remaining document and fit qualification through the compiled
    endpoint and private native installation. Preserve the fit input digest,
    repeatability result, interrupted run, checked facts and expected rubric
