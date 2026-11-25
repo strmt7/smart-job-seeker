@@ -9,7 +9,7 @@ import tempfile
 from owned_process import available_physical_bytes
 from qualify_history_ui import RamSamples
 from qualify_private_rehearsal import digest, source_snapshot
-from qualify_rehearsal import run, test_denominator
+from qualify_rehearsal import QualificationInterrupted, run, test_denominator
 from recorded_frame_vision import recorded_frame_vision
 
 REPO = Path(__file__).resolve().parent.parent
@@ -30,6 +30,42 @@ SUITES = {
         'Blind readback of fictional frame images and scoped focused recovery',
     ),
 }
+
+
+def run_with_private_scratch(command, environment, log, receipt, seconds, budget, reserve):
+    """Release newly allocated scratch after the controller verifies tree exit."""
+    folder = log.parent.resolve(strict=True)
+    scratch = tempfile.TemporaryDirectory(prefix='scratch-', dir=folder, delete=False)
+    scratch_path = Path(scratch.name)
+    scratch_identity = scratch_path.stat()
+    scratch_status = {'directory': scratch_path.name, 'state': 'retained_unconfirmed'}
+    receipt['scratch'] = scratch_status
+    env = {**environment, 'TEMP': str(scratch_path), 'TMP': str(scratch_path)}
+    drained = False
+    try:
+        receipt['run'] = run(command, env, log, seconds, memory_limit_bytes=budget,
+                             host_reserve_bytes=reserve)
+        drained = True
+    except QualificationInterrupted as error:
+        if error.result is not None:
+            receipt['run'] = error.result
+            drained = error.result.get('interruption', {}).get('owned_tree_drained') is True
+        raise
+    finally:
+        if drained:
+            try:
+                resolved = scratch_path.resolve()
+                if resolved != scratch_path or resolved.parent != folder:
+                    raise RuntimeError('Qualification scratch path changed')
+                if os.path.lexists(scratch_path) and not os.path.samestat(scratch_identity, scratch_path.lstat()):
+                    raise RuntimeError('Qualification scratch ownership changed')
+                scratch.cleanup()
+                if os.path.lexists(scratch_path):
+                    raise RuntimeError('Qualification scratch still exists')
+            except (OSError, RuntimeError) as error:
+                scratch_status.update(state='cleanup_failed', error_type=type(error).__name__)
+                raise
+            scratch_status['state'] = 'removed'
 
 
 def main():
@@ -64,8 +100,6 @@ def main():
     test, evidence, scope = SUITES[args.suite]
     folder = Path(tempfile.mkdtemp(prefix=f'{args.suite}-run-', dir=REPO / 'target'))
     print('Draft qualification:', folder, flush=True)
-    scratch = folder / 'scratch'
-    scratch.mkdir()
     # Keep the controlled app environment and record the same build scope as rehearsal.
     receipt = {'complete': False, 'scope': scope, 'suite': args.suite,
                'engine': 'llama.cpp', 'sources': source_snapshot(REPO), 'launcher_sha256': digest(Path(__file__))}
@@ -74,8 +108,8 @@ def main():
     try:
         env = {key: value for key, value in os.environ.items()
                if not key.upper().startswith(('WAYPOINT_', 'OLLAMA_', 'LLAMA_ARG_', 'GGML_'))}
-        env.update(APPDATA=str(appdata), TEMP=str(scratch), TMP=str(scratch),
-                   WAYPOINT_HISTORY_DRAFT_CONTAINED='1', CARGO_BUILD_JOBS='2', RUST_TEST_THREADS='1',
+        env.update(APPDATA=str(appdata), WAYPOINT_HISTORY_DRAFT_CONTAINED='1',
+                   CARGO_BUILD_JOBS='2', RUST_TEST_THREADS='1',
                    CARGO_TERM_COLOR='never', PYTHONUTF8='1')
         if frame_mode:
             frames = folder / 'frame-vision-input.private.json'
@@ -90,8 +124,7 @@ def main():
         command = [shell, '-NoProfile', '-NonInteractive', '-File',
                    str(REPO / 'apps/web_app/scripts/build-windows.ps1'), '-Test', '-TestFilter',
                    test, '-Ignored', '-NoCapture']
-        receipt['run'] = run(command, env, log, 2100, memory_limit_bytes=budget,
-                             host_reserve_bytes=reserve)
+        run_with_private_scratch(command, env, log, receipt, 2100, budget, reserve)
         text = log.read_text(encoding='utf-8')
         matches = re.findall(rf'{re.escape(evidence)}: (.+)', text)
         if len(matches) != 1:

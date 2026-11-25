@@ -21,6 +21,7 @@ from unittest.mock import patch
 TOOLS = Path(__file__).resolve().parents[1]
 with patch.object(sys, 'path', [str(TOOLS), *sys.path]):
     from owned_process import ChildContainment, CREATE_SUSPENDED, admit_child_memory_bytes, resume_owned_child
+    import qualify_history_drafts
     import qualify_rehearsal
 
 
@@ -151,6 +152,55 @@ class NativeOwnedLifecycle(unittest.TestCase):
 
     def test_qualification_ram_interruption_drains_owned_descendants(self):
         self.exercise(abrupt=False, qualification=True)
+
+    def test_failed_qualification_child_releases_private_scratch_after_exit(self):
+        script = """
+import os
+from pathlib import Path
+scratch = Path(os.environ['TEMP'])
+assert scratch == Path(os.environ['TMP'])
+profile = scratch / 'fictional-runtime-profile'
+profile.mkdir()
+(profile / 'generated-test-data').write_text('test data')
+print('Created fictional scratch before forced exit', flush=True)
+os._exit(7)
+"""
+        with tempfile.TemporaryDirectory(prefix='sjs-native-scratch-') as temp:
+            folder = Path(temp)
+            receipt = {}
+            log = folder / 'native.log'
+            with patch.object(qualify_rehearsal, 'available_physical_bytes', return_value=8 * 1024**3):
+                qualify_history_drafts.run_with_private_scratch(
+                    [sys.executable, '-B', '-c', script], os.environ, log, receipt,
+                    seconds=10, budget=128 * 1024**2, reserve=6 * 1024**3,
+                )
+            self.assertEqual(receipt['run']['exit_code'], 7)
+            self.assertEqual(receipt['scratch']['state'], 'removed')
+            self.assertFalse((folder / receipt['scratch']['directory']).exists())
+            self.assertIn('Created fictional scratch before forced exit', log.read_text())
+
+    def test_interruption_releases_only_verified_drained_scratch(self):
+        for drained in (False, True):
+            with self.subTest(drained=drained), tempfile.TemporaryDirectory(prefix='sjs-native-scratch-') as temp:
+                folder = Path(temp)
+                receipt = {}
+                stopped = qualify_rehearsal.QualificationInterrupted('deadline', 'Test deadline')
+                stopped.result = {'interruption': {'owned_tree_drained': drained}}
+
+                def interrupt(command, environment, log, *args, **kwargs):
+                    (Path(environment['TEMP']) / 'fictional-profile').write_text('test data')
+                    raise stopped
+
+                with patch.object(qualify_history_drafts, 'run', side_effect=interrupt):
+                    with self.assertRaises(qualify_rehearsal.QualificationInterrupted) as error:
+                        qualify_history_drafts.run_with_private_scratch(
+                            [], {}, folder / 'native.log', receipt, seconds=10, budget=1, reserve=1,
+                        )
+                self.assertIs(error.exception, stopped)
+                self.assertEqual(receipt['run'], stopped.result)
+                status = receipt['scratch']
+                self.assertEqual(status['state'], 'removed' if drained else 'retained_unconfirmed')
+                self.assertEqual((folder / status['directory']).exists(), not drained)
 
 
 if __name__ == '__main__':

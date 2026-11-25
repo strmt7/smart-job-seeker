@@ -162,6 +162,13 @@ one temporary profile below
 review blocked removal of the profile and its two generated files. The
 controller had already drained the canceled process tree.
 
+The native qualification launcher now gives each invocation its own scratch
+directory and removes it after verified process-tree exit. A Windows child
+created a fictional nested profile and exited abruptly while leaving it on
+disk. The controller recorded the nonzero exit, removed its scratch and
+retained the worker log. The interruption cases verify removal with confirmed
+tree exit and retention with unconfirmed exit. Five lifecycle tests passed.
+
 ## Remaining development probes
 
 1. Transfer the separate live-rendered transcription cases in
