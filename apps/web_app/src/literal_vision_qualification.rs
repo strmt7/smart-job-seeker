@@ -133,7 +133,8 @@ fn compares_literal_and_deliberative_readback() {
             native.as_ref().is_ok_and(|call| {
                 call.prompt_clear
                     && !call.presence_assisted
-                    && row["image_base64_sha256"] == call.image_sha256
+                    && call.images_sha256.len() == 1
+                    && row["image_base64_sha256"] == call.images_sha256[0]
                     && receipt["context_tokens"] == call.context
             })
         });

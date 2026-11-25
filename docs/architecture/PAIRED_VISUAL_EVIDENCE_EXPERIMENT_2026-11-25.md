@@ -19,13 +19,15 @@ verify each action separately. [Measured runs](../g1/RECORDED_SELECT_ONLY_2026-1
 
 ## Proposed implementation
 
-1. Add an ordered overview and detail input to the existing owned
-   llama.cpp structured vision request. Keep the current single-image
-   caller working through the same serializer. Validate each local PNG
-   and the total encoded body against the existing 8 MiB request limit.
-   Record the starting model, loaded vision projector, effective context
-   and reasoning level. Exercise actual two-image readback before using
-   the path for form judgments. [Transport](../../crates/waypoint_inference/src/llama_cpp.rs#L359)
+The ordered transport passed on two distinct crops. Its first paired
+label read took 75.323 seconds, compared with 51.643 seconds for separate
+reads. Step 2 should test same-state overview and detail before any
+production use. [Transport evidence](../g1/ORDERED_IMAGE_TRANSPORT_2026-11-25.md)
+
+1. The owned llama.cpp client now accepts an ordered pair of PNGs through
+   the same serializer as a single image. The encoded request is still
+   limited to 8 MiB. Native receipts bind the model, projector, effective
+   context, reasoning level and observed image order. [Transport](../../crates/waypoint_inference/src/llama_cpp.rs#L359)
 2. Start with pre-entry controls whose native capture binds the control,
    visible label and all required captions in one current state. Retain
    the full overview and the existing separated regions with their

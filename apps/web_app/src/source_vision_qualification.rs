@@ -337,7 +337,7 @@ fn native_runtime_verifies_rendered_form_values() {
             .zip(&requests)
             .all(|(call, (hash, assist))| {
                 call.as_ref().is_ok_and(|call| {
-                    call.image_sha256 == *hash
+                    call.images_sha256.as_slice() == std::slice::from_ref(hash)
                         && call.presence_assisted == *assist
                         && call.prompt_clear
                         && call.context == 65_536

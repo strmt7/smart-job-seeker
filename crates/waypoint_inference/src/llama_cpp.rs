@@ -364,23 +364,32 @@ impl LlamaCppInference {
         schema: &Value,
         max_output_tokens: u32,
     ) -> Result<(Value, UsageReport), InferenceError> {
-        if image_base64.len() > MAX_REQUEST_BYTES {
-            return Err(InferenceError::BudgetExceeded);
-        }
-        if !image_base64.starts_with("iVBORw0KGgo")
-            || !image_base64
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'='))
-        {
-            return Err(output_error("Vision requires a local base64 PNG"));
-        }
+        self.generate_pngs_structured(prompt, &[image_base64], schema, max_output_tokens)
+    }
+
+    /// Deliver two local images in the caller's specified order to one
+    /// structured observation. The caller assigns and verifies their roles.
+    pub fn generate_png_pair_structured(
+        &mut self,
+        prompt: &str,
+        images_base64: [&str; 2],
+        schema: &Value,
+        max_output_tokens: u32,
+    ) -> Result<(Value, UsageReport), InferenceError> {
+        self.generate_pngs_structured(prompt, &images_base64, schema, max_output_tokens)
+    }
+
+    fn generate_pngs_structured(
+        &mut self,
+        prompt: &str,
+        images_base64: &[&str],
+        schema: &Value,
+        max_output_tokens: u32,
+    ) -> Result<(Value, UsageReport), InferenceError> {
+        let content = png_vision_content(prompt, images_base64)?;
         if !self.capabilities()?.vision {
             return Err(output_error("The owned model does not expose vision"));
         }
-        let content = json!([
-            {"type":"text","text":prompt},
-            {"type":"image_url","image_url":{"url":format!("data:image/png;base64,{image_base64}")}}
-        ]);
         self.complete_json(
             "visual_observation",
             content,
@@ -565,6 +574,29 @@ fn add_reasoning(request: &mut Value, thinking: bool, effort: Option<&str>) {
     }
 }
 
+fn png_vision_content(prompt: &str, images_base64: &[&str]) -> Result<Value, InferenceError> {
+    let mut remaining = MAX_REQUEST_BYTES;
+    for image in images_base64 {
+        remaining = remaining
+            .checked_sub(image.len())
+            .ok_or(InferenceError::BudgetExceeded)?;
+        if !image.starts_with("iVBORw0KGgo")
+            || !image
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'='))
+        {
+            return Err(output_error("Vision requires a local base64 PNG"));
+        }
+    }
+    // request() also checks the final encoded body, including the schema,
+    // prompt and data-URI overhead, against the same cap.
+    let mut content = vec![json!({"type":"text","text":prompt})];
+    for image in images_base64 {
+        content.push(json!({"type":"image_url","image_url":{"url":format!("data:image/png;base64,{image}")}}));
+    }
+    Ok(Value::Array(content))
+}
+
 fn reasoning_control(
     template: &Value,
     render: impl Fn(bool, Option<&str>) -> Result<String, InferenceError>,
@@ -724,6 +756,34 @@ fn output_error(message: &str) -> InferenceError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_vision_content_keeps_image_order_and_checks_each_png() {
+        let first = "iVBORw0KGgoAAAAA";
+        let second = "iVBORw0KGgoBBBBB";
+        let pair = png_vision_content("Describe both images", &[first, second]).unwrap();
+        assert_eq!(pair[0]["text"], "Describe both images");
+        assert_eq!(
+            pair[1]["image_url"]["url"],
+            format!("data:image/png;base64,{first}")
+        );
+        assert_eq!(
+            pair[2]["image_url"]["url"],
+            format!("data:image/png;base64,{second}")
+        );
+        assert_eq!(
+            png_vision_content("Describe one image", &[first]).unwrap()[1],
+            pair[1]
+        );
+        assert!(
+            png_vision_content("Inspect", &[first, "https://example.invalid/photo.png"]).is_err()
+        );
+        let large = format!("iVBORw0KGgo{}", "A".repeat(MAX_REQUEST_BYTES / 2));
+        assert!(matches!(
+            png_vision_content("Inspect", &[&large, &large]),
+            Err(InferenceError::BudgetExceeded)
+        ));
+    }
 
     #[test]
     fn native_client_refuses_a_lost_owner_and_cancellation_before_connecting() {

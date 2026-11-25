@@ -99,7 +99,7 @@ fn read_input(target: &Path) -> Frames {
 }
 
 pub(super) struct CallEvidence {
-    pub(super) image_sha256: String,
+    pub(super) images_sha256: Vec<String>,
     pub(super) prompt_clear: bool,
     pub(super) presence_assisted: bool,
     pub(super) context: u32,
@@ -112,22 +112,30 @@ pub(super) fn retain_call(
     context: u32,
     hidden: &[String],
 ) -> Result<CallEvidence, String> {
-    let content = &input["messages"][0]["content"];
+    let content = input["messages"][0]["content"]
+        .as_array()
+        .filter(|parts| (2..=3).contains(&parts.len()) && parts[0]["type"] == "text")
+        .ok_or("Unexpected native vision request")?;
     let prompt = content[0]["text"]
         .as_str()
         .ok_or("Missing native vision prompt")?;
-    let image = content[1]["image_url"]["url"]
-        .as_str()
-        .and_then(|url| url.strip_prefix("data:image/png;base64,"))
-        .ok_or("Missing native vision image")?;
-    if input["messages"].as_array().map(Vec::len) != Some(1)
-        || content.as_array().map(Vec::len) != Some(2)
-    {
+    if input["messages"].as_array().map(Vec::len) != Some(1) {
         return Err("Unexpected native vision request".into());
     }
-    let image_sha256 = sha256_hex(image.as_bytes());
     let mut request = input.clone();
-    request["messages"][0]["content"][1]["image_url"] = json!({"base64_sha256": image_sha256});
+    let mut images_sha256 = Vec::with_capacity(content.len() - 1);
+    for (index, part) in content.iter().enumerate().skip(1) {
+        if part["type"] != "image_url" {
+            return Err("Unexpected native vision content part".into());
+        }
+        let image = part["image_url"]["url"]
+            .as_str()
+            .and_then(|url| url.strip_prefix("data:image/png;base64,"))
+            .ok_or("Missing native vision image")?;
+        let digest = sha256_hex(image.as_bytes());
+        request["messages"][0]["content"][index]["image_url"] = json!({"base64_sha256": digest});
+        images_sha256.push(digest);
+    }
     let bytes = serde_json::to_vec_pretty(&json!({
         "context_tokens": context, "request": request, "response": response
     }))
@@ -137,7 +145,7 @@ pub(super) fn retain_call(
     }
     fs::write(path, bytes).map_err(|err| err.to_string())?;
     Ok(CallEvidence {
-        image_sha256,
+        images_sha256,
         prompt_clear: hidden.iter().all(|value| !prompt.contains(value)),
         presence_assisted: prompt.contains("Independent DOM readback confirmed"),
         context,
@@ -315,7 +323,7 @@ fn native_runtime_transcribes_recorded_frames() {
             .zip(&requests)
             .all(|(actual, (image, assist))| {
                 actual.as_ref().is_ok_and(|call: &CallEvidence| {
-                    call.image_sha256 == *image
+                    call.images_sha256.as_slice() == std::slice::from_ref(image)
                         && call.prompt_clear
                         && call.presence_assisted == *assist
                         && call.context == 65_536

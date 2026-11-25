@@ -305,7 +305,8 @@
         "docs/g1/RETAINED_HISTORY_PLANS_2026-11-25.md",
         "docs/g1/LLAMA_CPP_LOAD_RESIDENCY_2026-11-25.md",
         "docs/g1/HELD_OUT_PORTAL_COMBOBOX_2026-11-25.md",
-        "docs/g1/RECORDED_SELECT_ONLY_2026-11-25.md"
+        "docs/g1/RECORDED_SELECT_ONLY_2026-11-25.md",
+        "docs/g1/ORDERED_IMAGE_TRANSPORT_2026-11-25.md"
       ],
       "execution_batch": "B",
       "steps": [
@@ -314,7 +315,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Implement and qualify the ordered two-image request described in docs/architecture/PAIRED_VISUAL_EVIDENCE_EXPERIMENT_2026-11-25.md. The held-out same-caption case verified manual review and the delayed development case verified final review. Compare the current sequential reads with one request for the same action's overview and native-bound detail. Keep fresh image evidence, duplicate and conflict rejection, independent grading and maximum reasoning fixed. Opening and entry have different image fingerprints and native option states.",
+      "next_action": "Use the qualified ordered image transport to compare sequential and paired pre-entry judgments on the same action's frozen overview and native-bound detail. The simple paired label read passed but took 75.323 seconds against 51.643 seconds for separate reads. Transfer the existing comparison rules, retain raw and fallback outcomes separately, and test matched and untouched layouts before promoting any workflow change. See docs/architecture/PAIRED_VISUAL_EVIDENCE_EXPERIMENT_2026-11-25.md.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -359,7 +360,8 @@
         "2026-11-25: the unmounted mailing-country fixture verified the selected code after the list disappeared and associated the adjacent heading with its final review row. Wrong and duplicate backing values were refused. Its compiled Qwen run passed final review with one of one verified answers and ten completions at 65,536 tokens and xhigh in 867.084 seconds. Frozen profile and native archive preflight now rejects the earlier setup failures before model allocation.",
         "2026-11-25: the mixed byte-bearing model run stopped at the RAM reserve after the email and country selection were verified. The compiled recovery run displayed both saved entries at 1,150 and 390 pixels, kept the attempt interrupted and confirmed worker and listener exit.",
         "2026-11-25: the compiled mixed byte-bearing development case passed three of three verified fields, one untouched unknown, full final review and the exact résumé bytes. The owned Qwen runtime recorded 17 completions at 65,536 tokens and xhigh. All 28 manifest entries matched.",
-        "2026-11-25: the compiled held-out same-caption country case verified its residence answer, left citizenship blank and passed manual review in 468.139 seconds. The delayed development case verified exact CAD and final review in 1,938.927 seconds. Both used 65,536 tokens and xhigh. All 11 and 18 archived files matched respectively. The delayed pre-entry visual check took 851.984 seconds."
+        "2026-11-25: the compiled held-out same-caption country case verified its residence answer, left citizenship blank and passed manual review in 468.139 seconds. The delayed development case verified exact CAD and final review in 1,938.927 seconds. Both used 65,536 tokens and xhigh. All 11 and 18 archived files matched respectively. The delayed pre-entry visual check took 851.984 seconds.",
+        "2026-11-25: the ordered two-image llama.cpp transport verified two distinct labels in their input order at 65,536 tokens and xhigh. The paired and sequential modes passed both labels and closed their owned sessions. The paired read was slower in this sample. The pre-entry workflow comparison remains open."
       ],
       "start_requirements": [
         "Existing versioned input-binding/evaluation protocol is implemented; reviewed in tools/form_corpus.py and docs/FORM_EVALUATION.md."

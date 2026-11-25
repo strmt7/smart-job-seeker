@@ -91,6 +91,8 @@ mod native_model_install;
 mod native_month;
 #[cfg(windows)]
 mod owned_runtime;
+#[cfg(all(windows, test))]
+mod paired_image_qualification;
 mod pdf_extract;
 mod pdf_job;
 mod pdf_preview_task;

@@ -49,6 +49,11 @@ SUITES = {
         'Literal vision evidence',
         'Repeated blind readback of frozen fictional control images',
     ),
+    'paired-image-vision': (
+        'native_runtime_reads_ordered_image_pair',
+        'Paired image evidence',
+        'Blind label readback on two ordered fictional captures',
+    ),
 }
 
 
@@ -102,6 +107,8 @@ def main():
                         help='Frozen fictional image fixture for literal-vision')
     parser.add_argument('--literal-only', action='store_true',
                         help='Use the two literal reads from the retained comparison')
+    parser.add_argument('--paired-fixture', type=Path,
+                        help='Frozen capture pair and read mode for paired-image-vision')
     args = parser.parse_args()
     shell = shutil.which('pwsh') or shutil.which('powershell')
     if os.name != 'nt' or not shell:
@@ -141,6 +148,16 @@ def main():
         if (not isinstance(literal_input, dict) or 'cases' not in literal_input
                 or set(literal_input) - {'cases', 'python', 'selection', 'literal_only'}):
             parser.error('Unexpected literal image fixture schema')
+    paired_mode = args.suite == 'paired-image-vision'
+    if paired_mode != bool(args.paired_fixture):
+        parser.error('Select --paired-fixture only for paired-image-vision')
+    if paired_mode:
+        original_pair = args.paired_fixture.resolve(strict=True)
+        if (not original_pair.is_relative_to(REPO / 'target') or not original_pair.is_file()
+                or args.paired_fixture.is_symlink() or args.paired_fixture.is_junction()
+                or original_pair.stat().st_size > 128 * 1024):
+            parser.error('Select a bounded paired image fixture under target')
+        pair_bytes = original_pair.read_bytes()
     gib = 1024**3
     reserve = 6 * gib
     budget = min(22, (available_physical_bytes() - reserve) // gib) * gib
@@ -182,6 +199,12 @@ def main():
             receipt['literal_input_sha256'] = digest(literal)
             env.update(WAYPOINT_LITERAL_VISION_FIXTURE=str(literal),
                        WAYPOINT_LITERAL_VISION_FIXTURE_SHA256=receipt['literal_input_sha256'])
+        if paired_mode:
+            pair = folder / 'paired-vision-input.private.json'
+            pair.write_bytes(pair_bytes)
+            receipt['paired_fixture_sha256'] = digest(pair)
+            env.update(WAYPOINT_PAIRED_VISION_FIXTURE=str(pair),
+                       WAYPOINT_PAIRED_VISION_FIXTURE_SHA256=receipt['paired_fixture_sha256'])
         log = folder / 'native.private.log'
         command = [shell, '-NoProfile', '-NonInteractive', '-File',
                    str(REPO / 'apps/web_app/scripts/build-windows.ps1'), '-Test', '-TestFilter',
@@ -217,6 +240,9 @@ def main():
         if literal_mode and (original_literal.read_bytes() != literal_bytes
                              or digest(literal) != receipt['literal_input_sha256']):
             raise RuntimeError('Literal vision inputs changed during qualification')
+        if paired_mode and (original_pair.read_bytes() != pair_bytes
+                           or digest(pair) != receipt['paired_fixture_sha256']):
+            raise RuntimeError('Paired vision inputs changed during qualification')
         if (source_snapshot(REPO) != receipt['sources']
                 or digest(Path(__file__)) != receipt['launcher_sha256']):
             raise RuntimeError('Selected qualification source changed during the run')
