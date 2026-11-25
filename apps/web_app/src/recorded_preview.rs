@@ -1342,6 +1342,8 @@ fn archive_history(
     archive_candidate_answers(screenshots, "history", index, kind, value)
 }
 
+pub(crate) const MAX_ARCHIVED_ANSWER_BYTES: usize = 512 * 1024;
+
 #[cfg(windows)]
 fn archive_candidate_answers(
     screenshots: &Path,
@@ -1367,7 +1369,7 @@ fn archive_candidate_answers(
     }
     directory(&folder)?;
     let bytes = serde_json::to_vec(value).map_err(|_| "Cannot encode history answer evidence")?;
-    if bytes.len() > 512 * 1024 {
+    if bytes.len() > MAX_ARCHIVED_ANSWER_BYTES {
         return Err("History answer evidence exceeds its limit".into());
     }
     let name = format!("{category}-{kind}-{index:03}.json");
@@ -2532,8 +2534,7 @@ fn capture_view(
     Ok((view, image))
 }
 
-#[cfg(windows)]
-fn bounded_text(text: &str) -> String {
+pub(crate) fn bounded_text(text: &str) -> String {
     text.chars()
         .filter(|character| !character.is_control())
         .take(160)

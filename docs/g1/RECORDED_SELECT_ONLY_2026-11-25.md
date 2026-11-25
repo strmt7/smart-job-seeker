@@ -289,3 +289,52 @@ checks passed. Five opt-in web probes were ignored in that test slice.
 Warnings-denied Clippy passed for the web app and browser crate. The app
 check receipt SHA-256 is
 `5631749fde81f360ad3e5fff57d13d4cce26017e9bd3ffd953324ed966ee1c44`.
+
+### Comparing the pre-entry visual checks
+
+The two successful mailing-country checks reviewed different pixels. Their
+focused images both measure 422 by 278 pixels. The comparison found 31,178
+changed pixels within the control area at coordinates (24, 168) through
+(397, 253). The caption and label regions outside it remained identical.
+Matching coordinates, text and control identity therefore cannot justify
+reusing the earlier complete visual approval.
+
+Both overview transcriptions marked the intended control unobserved. Both
+subsequent focused transcriptions matched the native caption and control.
+The next comparison should vary the visual request while preserving the
+fresh native binding, image retention and duplicate or conflict veto.
+Compare the current sequential reads with a request that presents the
+overview and its native-bound detail together. Use matched and untouched
+layouts with repeated captions and misleading neighbors. Grade complete
+journeys and erroneous approvals before using elapsed time to decide.
+
+### Interrupted résumé rehearsal
+
+The compiled `custom-selection-resume-blob-review` run reached the
+6 GiB host reserve after 1,410.810 seconds. The enclosing Job peaked at
+18,994,139,136 committed bytes. At interruption, 6,096,179,200 bytes were free.
+The controller verified process-tree exit. The archive retained the applicant
+email and country selection, each with a visual match and native readback at
+capture. The PDF attachment and final review remain ungraded.
+
+The private controller under `target/preparation-ui-6upkibjx/` has SHA-256
+`f843eb2d0a1c54bb5655cb652525fc93fcf09491a50c13510ce7e6687d87f8c1`.
+The two entry files have SHA-256 values
+`9bc22000948653645d226cad88487be93ecb39e6386837a78220aec53af854fe` and
+`be55127a7ec51ebeb9f8293c917ed7703fdab355af4a7e944dd0082136e15070`.
+
+The answer history now displays these preserved checks separately from
+reviewed answers. It reads the local snapshots without starting the model.
+The attempt retained its interrupted status when a copy of that workspace
+was reopened. Both entries rendered at 1,150 and 390 pixels. The original
+page-copy digest and the entry and screenshot hashes matched, the process
+cleanup completed, and the UI recorded zero page errors or external browser
+requests. The two earlier UI attempts stopped on a missing managed Python
+runtime in the test setup and an unscoped label in the test locator.
+
+Thirty-nine application-record tests passed, with six opt-in cases ignored.
+Warnings-denied Clippy and both focused UI scripts passed. The compiled
+recovery controller and report under `target/recovered-preparation-ui-nx5h35zx/`
+have SHA-256 values
+`286f03601c6c7b09ee630a43363d2fd0ff29a2d5f91fc3237dc1d3bba54bf7fc` and
+`7448130931928eca3732da63a0b93b52e601c1aa640a2192eaf3ebc3a042f027`.

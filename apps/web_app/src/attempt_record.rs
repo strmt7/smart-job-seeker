@@ -651,6 +651,7 @@ pub(crate) fn matching_generated_evidence_in_index(
 
 const MAX_ANSWER_RECORD_BYTES: u64 = 8 * 1024 * 1024;
 const ANSWER_PAGE_TARGET_BYTES: u64 = 2 * 1024 * 1024;
+const ANSWER_PAGE_FILE_LIMIT: usize = 64;
 
 pub struct AttemptRecord {
     dir: PathBuf,
@@ -1583,6 +1584,64 @@ pub(crate) fn answer_profile_revision(profile: Option<&str>) -> Sha256Digest {
     Sha256Digest::of(&json!(profile).to_string())
 }
 
+#[derive(serde::Deserialize)]
+struct PreparationCheckpoint {
+    schema: u32,
+    scope: String,
+    final_review: bool,
+    entry_index: u32,
+    fields: [PreparationEntry; 1],
+}
+
+#[derive(serde::Deserialize)]
+struct PreparationEntry {
+    label: String,
+    status: String,
+    native_verified: Option<bool>,
+}
+
+/// Checkpoints may survive an interrupted rehearsal without a final report.
+/// Display their recorded observations without using them as final evidence.
+fn preparation_entries(mut files: Vec<(u32, PathBuf)>, mut unreadable: u32) -> Value {
+    use crate::recorded_preview::{bounded_text, read, MAX_ARCHIVED_ANSWER_BYTES};
+    files.sort_by_key(|(number, _)| *number);
+    let mut items = Vec::new();
+    let mut bytes_read = 0;
+    let mut truncated = false;
+    for (index, (number, path)) in files.into_iter().enumerate() {
+        if index >= ANSWER_PAGE_FILE_LIMIT
+            || bytes_read + MAX_ARCHIVED_ANSWER_BYTES > ANSWER_PAGE_TARGET_BYTES as usize
+        {
+            truncated = true;
+            break;
+        }
+        let Ok(data) = read(&path, MAX_ARCHIVED_ANSWER_BYTES) else {
+            unreadable += 1;
+            continue;
+        };
+        bytes_read += data.len();
+        let Ok(checkpoint) = serde_json::from_slice::<PreparationCheckpoint>(&data) else {
+            unreadable += 1;
+            continue;
+        };
+        if checkpoint.schema != 2
+            || checkpoint.scope != "partial_entry_checkpoint"
+            || checkpoint.final_review
+            || checkpoint.entry_index != number
+        {
+            unreadable += 1;
+            continue;
+        }
+        let [field] = checkpoint.fields;
+        items.push(json!({
+            "entry_index": number,
+            "label": bounded_text(&field.label),
+            "matched_at_capture": field.status == "visually_matched" && field.native_verified == Some(true),
+        }));
+    }
+    json!({"items":items,"unreadable":unreadable,"truncated":truncated})
+}
+
 /// Older records may lack answers. A candidate revision is used only when a
 /// historical answer needs to be compared with the current career record.
 pub(crate) fn answer_history_at(
@@ -1604,10 +1663,12 @@ pub(crate) fn answer_history_at(
         }
         Err(_) => return Err("Cannot inspect answer records".into()),
     };
-    if !meta.is_dir() || meta.file_type().is_symlink() {
+    if !meta.is_dir() || crate::recorded_preview::linked(&meta) {
         return Err("Invalid answer record directory".into());
     }
     let mut files = Vec::new();
+    let mut checkpoints = Vec::new();
+    let mut unreadable_checkpoints = 0;
     let mut truncated = false;
     let mut unreadable = 0;
     for (index, entry) in fs::read_dir(directory)
@@ -1623,6 +1684,22 @@ pub(crate) fn answer_history_at(
             continue;
         };
         let name = entry.file_name().to_string_lossy().into_owned();
+        if let Some(suffix) = name.strip_prefix("progress-entries-") {
+            if after == 0 {
+                match suffix
+                    .strip_suffix(".json")
+                    .and_then(|s| s.parse::<u32>().ok())
+                {
+                    Some(number)
+                        if number > 0 && name == format!("progress-entries-{number:03}.json") =>
+                    {
+                        checkpoints.push((number, entry.path()));
+                    }
+                    _ => unreadable_checkpoints += 1,
+                }
+            }
+            continue;
+        }
         let Some(number) = name
             .strip_suffix(".json")
             .filter(|s| !s.is_empty() && s.len() <= 10 && s.bytes().all(|b| b.is_ascii_digit()))
@@ -1647,7 +1724,7 @@ pub(crate) fn answer_history_at(
     let mut next_after = None;
     let mut last_processed = None;
     for (index, (number, name, path)) in files.into_iter().enumerate() {
-        if index >= 64 {
+        if index >= ANSWER_PAGE_FILE_LIMIT {
             next_after = last_processed;
             break;
         }
@@ -1738,10 +1815,11 @@ pub(crate) fn answer_history_at(
         }
         items.push(json!({"file":format!("answers/{name}"),"data":value}));
     }
-    Ok((
-        json!({"available":true,"items":items,"truncated":truncated,"unreadable":unreadable,"next_after":next_after}),
-        profile_revision,
-    ))
+    let mut history = json!({"available":true,"items":items,"truncated":truncated,"unreadable":unreadable,"next_after":next_after});
+    if !checkpoints.is_empty() || unreadable_checkpoints > 0 {
+        history["preparation"] = preparation_entries(checkpoints, unreadable_checkpoints);
+    }
+    Ok((history, profile_revision))
 }
 
 fn screenshot_number(name: &str) -> Option<u32> {
@@ -3842,6 +3920,99 @@ mod tests {
         let remainder = answer_history(&ws, &job, "large-fixture", cursor).unwrap();
         assert_eq!(remainder["items"][0]["data"]["number"], cursor + 1);
         assert!(remainder["next_after"].is_null());
+    }
+
+    #[test]
+    fn interrupted_rehearsal_entries_are_separate_from_reviewed_answers() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+        let directory = tempfile::tempdir_in(root).unwrap();
+        let mut ws = Workspace::open(directory.path()).unwrap();
+        let added = crate::manual_job::add(
+            &mut ws,
+            &json!({"url":"https://example.invalid/interrupted","title":"Fictional role","employer":"Fictional Co"}),
+            1,
+        )
+        .unwrap();
+        let job = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
+        let mut record = AttemptRecord::start(&ws, &job, "interrupted-fixture", 2)
+            .unwrap()
+            .unwrap();
+        record
+            .requested_answers(&json!({"type":"fields_requested","fields":[]}))
+            .unwrap();
+        let folder = record.dir.join("answers");
+        assert!(!record
+            .dir
+            .join("screenshots/recorded-preview.json")
+            .exists());
+        let save = |name, index, final_review, label, status, native_verified| {
+            let checkpoint = json!({
+                "schema": 2,
+                "scope": "partial_entry_checkpoint",
+                "entry_index": index,
+                "final_review": final_review,
+                "fields": [{"label":label,"status":status,"native_verified":native_verified,"intended_value":"fixture detail"}],
+            });
+            fs::write(folder.join(name), serde_json::to_vec(&checkpoint).unwrap()).unwrap();
+        };
+        save(
+            "progress-entries-002.json",
+            2,
+            false,
+            "Country",
+            "visually_matched",
+            false,
+        );
+        save(
+            "progress-entries-001.json",
+            1,
+            false,
+            "Email",
+            "visually_matched",
+            true,
+        );
+        save(
+            "progress-entries-003.json",
+            3,
+            true,
+            "False final",
+            "visually_matched",
+            true,
+        );
+        save(
+            "progress-entries-004.json",
+            5,
+            false,
+            "Wrong index",
+            "visually_matched",
+            true,
+        );
+        save(
+            "progress-entries-05.json",
+            5,
+            false,
+            "Wrong name",
+            "visually_matched",
+            true,
+        );
+
+        let first = answer_history(&ws, &job, "interrupted-fixture", 0).unwrap();
+        assert_eq!(first["items"][0]["data"]["type"], "fields_requested");
+        assert_eq!(first["unreadable"], 0);
+        assert_eq!(
+            first["preparation"],
+            json!({
+                "items": [
+                    {"entry_index":1,"label":"Email","matched_at_capture":true},
+                    {"entry_index":2,"label":"Country","matched_at_capture":false}
+                ],
+                "truncated": false,
+                "unreadable": 3
+            })
+        );
+        let later = answer_history(&ws, &job, "interrupted-fixture", 1).unwrap();
+        assert!(later.get("preparation").is_none());
+        assert_eq!(later["unreadable"], 0);
     }
 
     #[test]

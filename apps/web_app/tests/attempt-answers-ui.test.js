@@ -28,6 +28,17 @@ assert.match(text, /Legacy · immediate readback not recorded/);
 assert.match(text, /1 unreadable/);
 context.renderAttemptAnswers(panel, {available:false,items:[]});
 assert.ok(panel.children.some(item => item.text.includes('older attempt')));
+
+context.renderAttemptAnswers(panel, {available:true,items:[],preparation:{items:[
+  {entry_index:1,label:'Email',matched_at_capture:true},
+  {entry_index:2,label:'Country',matched_at_capture:false}
+],unreadable:1,truncated:false}});
+const preparation = panel.children.flatMap(item => [item.text, ...item.children.map(child => child.text)]).join('\n');
+assert.match(preparation, /Saved preparation entries/);
+assert.match(preparation, /Email · Visual and form checks matched at capture/);
+assert.match(preparation, /Country · Needs review at capture/);
+assert.match(preparation, /1 unreadable/);
+assert.doesNotMatch(preparation, /No answer snapshots/);
 console.log('Answer history UI checks passed.');
 
 assert.match(text, /Work authorization · required · sensitive or review required/);

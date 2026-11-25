@@ -86,7 +86,7 @@ function verifiedCheckpoint(record, file) {
   assert.equal(field.native_verified,true);
   assert.match(field.image,/^[0-9]{4}\.png$/);
   assert.equal(sha(fs.readFileSync(path.join(record,'screenshots',field.image))),field.sha256);
-  return {file,sha256:sha(bytes)};
+  return {file,sha256:sha(bytes),entry_index:progress.entry_index,label:field.label};
 }
 
 async function within(promise, ms, label) {
@@ -154,7 +154,8 @@ async function qualify() {
     const answers = path.join(record,'answers');
     const checkpoints = (fs.existsSync(answers) ? fs.readdirSync(answers) : [])
       .filter(file => /^progress-entries-[0-9]{3}\.json$/.test(file))
-      .map(file => verifiedCheckpoint(record,file));
+      .map(file => verifiedCheckpoint(record,file))
+      .sort((a,b) => a.entry_index - b.entry_index);
     interrupted = {task_id,record,checkpoints,
       capture:readOwner(path.join(record,'capture-owner.json')),
       model:readOwner(path.join(record,'model-session.json'))};
@@ -248,10 +249,27 @@ async function qualify() {
       assert(!fs.existsSync(path.join(record,'model-runtime')));
       await page.waitForFunction(() => document.querySelector('.source-copy-status')?.textContent.includes('ended before'));
       await page.locator('.source-copy').screenshot({path:path.join(display,'interrupted-preparation.private.png')});
+      if (checkpoints.length) {
+        await page.locator('#jobs summary').filter({hasText:/^Application records$/}).click();
+        const attempt = page.locator('.attempt-entry').filter({hasText:path.basename(record)});
+        const response = responseFor('/api/attempts/answers');
+        await attempt.getByRole('button',{name:'View answer history',exact:true}).click();
+        const history = await (await response).json();
+        assert.deepEqual(history.preparation.items,checkpoints.map(({entry_index,label}) => ({
+          entry_index,label,matched_at_capture:true,
+        })));
+        const heading = page.getByText('Saved preparation entries',{exact:true});
+        const entries = attempt.locator('.answer-history-entry').filter({has:heading});
+        await heading.waitFor({state:'visible'});
+        assert.equal(await entries.getByText(/Visual and form checks matched at capture/).count(),checkpoints.length);
+        await entries.screenshot({path:path.join(display,'saved-preparation-entries.private.png')});
+        await page.setViewportSize({width:390,height:844});
+        await entries.screenshot({path:path.join(display,'saved-preparation-entries-narrow.private.png')});
+      }
       assert.deepEqual(external,[]);
       assert.deepEqual(errors,[]);
       return {task_id,terminal:restored.status,original_source:original.attempt_id,
-        checkpoints,workspace_reopened:true,workers_exited:true,listener_closed:true,
+        checkpoints,displayed_entry_count:checkpoints.length,workspace_reopened:true,workers_exited:true,listener_closed:true,
         cleanup_pending:false,rendered_external_requests:external.length,page_errors:errors.length};
     };
 
