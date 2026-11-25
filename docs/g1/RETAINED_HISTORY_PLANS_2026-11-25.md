@@ -233,4 +233,61 @@ retained a read-only view and requested review before any field action.
 Isolation and teardown passed. The preflight receipt SHA-256 is
 `397fd808277dcb947a10be4fdf0e2d58f56efa44502bfee4f4d12b88c480481d`
 under `target/preparation-ui-sedcaqky/`. A complete native journey for this
-held-out case is still pending.
+held-out case follows below.
+
+## Held-out result across two documents
+
+The first native run used production source `5f5f220a` and the unchanged
+two-page archive. It verified both contact entries, left the optional
+reference blank, and bound the move to work history to the archived
+response and the browser's native loader. The fresh history plan covered
+all three role fields. The browser verified both titles in their separate
+sections and the displayed month with its opaque option code. The second
+archived response opened the final review.
+
+Independent grading and the saved final image matched five of five
+answers, with zero incorrect entries and zero false-ready results. Both
+employment headings and all five rows were legible in the image. The app
+reopened its workspace and drained. The browser reported zero external
+requests and zero page errors.
+
+The UI took 1,708.945 seconds. The owned llama.cpp runtime recorded 29
+verified completions with 65,536 effective context tokens and `xhigh`.
+It released its listener. The minimum native RAM sample was
+13,667,737,600 bytes and peak native Job commit was 18,716,692,480 bytes.
+This score covers the tested layout family.
+
+| Verified evidence | SHA-256 |
+| --- | --- |
+| Compiled controller | `347a50ce0920463f63f08d53b6d186e96ce9c87f6fcb7f10ab00b77a0b96f44b` |
+| Terminal record | `5be614224f1827a1667f702ab5c9b516d5b57513d21bc9bf663d9b689742fe23` |
+| Final review image | `071ab440cc67f236a0a7910c8f6a90bfac9a34a8b6b29b281b60852df2dfa8ac` |
+| Compiled held-out panel | `b314e3edb78c7c10b7aeb370f7b0d71386ddf6cd0473560e6c4f3b7d69604945` |
+
+The run is under `target/preparation-ui-3r2hsfan/` and the panel under
+`target/compiled-panel-113456eff93946d9b235037b9413d43d/`.
+
+## Required fields in manual review
+
+When a rehearsal stops for missing verified entries, its saved record
+includes the affected required fields from the observed form. The detail
+panel shows their labels in the stopped section. The list uses the same
+capture selectors as the browser's required-field check. Optional fields
+and candidate values stay out of the list.
+
+The source-copy UI regression passed. A contained headless render of the
+current scripts and styles showed the label only in the stopped section.
+The list fit at 320, 390 and 1,280 pixels with zero horizontal overflow or
+external requests. The 320-pixel capture was legible. The render receipt is
+`447a1979cc2d115263e888bf0621d76f69050c21b42b5f204b947ab5ae1c731e`
+under `target/required-fields-review-ui-ohpac4xk/`.
+
+The resulting Windows workspace passed 1,579 tests across 43 groups, with
+676 opt-in tests ignored. Formatting, Clippy and the Windows app build
+passed. The controller receipt is
+`82109009d1f70a555d6a44b6a5e035e3170559b8766856b22fb13b49c90d31df`
+under `target/heldout-review-validation-o3vc87rm/`. The closing host snapshot
+found zero matching processes, services, startup entries or scheduled tasks
+and 30,614,134,784 bytes of available RAM. Neither new firewall record matched
+the development executables. The private host snapshot is
+`target/development-host-64eae35470954c869965d8e1dac46fa6.private.json`.

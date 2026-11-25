@@ -129,6 +129,26 @@ planner, answer provenance, browser execution and replay receiver.
    applicable containment evidence is complete. Application delivery always
    requires its own exact approval and receipt.
 
+### Browser tooling review · 25 November 2026
+
+The upstream Playwright MCP form helper resolves an element target and
+dispatches through typed fill, check and option selection operations. The
+Stagehand SDK exposes separate observation, action and extraction methods.
+These interfaces support the current use of discrete tools over a freshly
+inspected form. Keep the native control identity and observed result tied
+to each action, particularly after crossing documents or changing options.
+[Playwright form tools](https://github.com/microsoft/playwright/blob/836f09fcd2cc33c8ccba6a1ca8e12ab0ed645086/packages/playwright-core/src/tools/backend/form.ts) ·
+[Stagehand SDK operations](https://github.com/browserbase/stagehand/blob/16e6c3a39f09a74b9ee8de005542cdb16e85ba94/packages/sdk-ts/src/stagehand.ts#L190-L423)
+
+Browser Use has a separate completion judge over the recorded trace and
+screenshots. Apply that separation through Smart Jobseeker's independent
+frozen answer key and deterministic checks of saved native values, scope,
+attachments and final rows. Preserve the complete application record when
+condensing model context, and use concise evidence-linked review reasons
+when the actor cannot continue. This source review supports the interface
+and evidence design. Comparative completion and resource use require
+matched runs. [Browser Use completion judge](https://github.com/browser-use/browser-use/blob/94784c1f7ecb6b0a5f565b7f9fba59e395b7e048/browser_use/agent/judge.py)
+
 **Exit evidence.** A complete result meets all per-step observations and the
 final-state oracle on the same bound run. Unknown authority, unresolved
 required facts, failed review and unavailable transitions produce a durable

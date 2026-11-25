@@ -733,7 +733,7 @@ fn record_scope(
                 return Ok(());
             }
             Ok(RecordedSectionOutcome::Stopped(reason)) => {
-                rehearsal.record_section_stop(view, reason);
+                rehearsal.record_section_stop(view, reason, &form.schema.fields);
                 return Ok(());
             }
             Err(_) => {
@@ -1491,7 +1491,12 @@ impl<'a> Rehearsal<'a> {
         Some((history, proof.clone()))
     }
 
-    fn record_section_stop(&mut self, view: usize, reason: waypoint_browser::RecordedSectionStop) {
+    fn record_section_stop(
+        &mut self,
+        view: usize,
+        reason: waypoint_browser::RecordedSectionStop,
+        fields: &[waypoint_applications::form_mapping::FormField],
+    ) {
         use waypoint_browser::RecordedSectionStop::*;
 
         if matches!(reason, FieldChanged) {
@@ -1519,8 +1524,23 @@ impl<'a> Rehearsal<'a> {
                 | NavigationNeedsReview
                 | UnsupportedControl
         );
-        self.sections
-            .push(json!({"view":view,"status":"stopped","reason":reason}));
+        let mut record = json!({"view":view,"status":"stopped","reason":reason});
+        if matches!(reason, RequiredFieldsUnverified) {
+            let labels: Vec<_> = fields
+                .iter()
+                .filter(|field| {
+                    field.required
+                        && !self.captures.iter().any(|(_, capture, _)| {
+                            capture.command_selector() == Some(field.selector.as_str())
+                        })
+                })
+                .map(|field| bounded_text(&field.label))
+                .collect();
+            if !labels.is_empty() {
+                record["unverified_required_fields"] = json!(labels);
+            }
+        }
+        self.sections.push(record);
     }
 
     fn stop_at_deadline(&mut self, view: usize) -> bool {
@@ -3553,6 +3573,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn required_field_stop_halts_entry_across_saved_scopes() {
+        use waypoint_applications::form_mapping::FormField;
         use waypoint_browser::RecordedSectionStop;
 
         let mut rehearsal = Rehearsal::with_vision(
@@ -3562,14 +3583,22 @@ mod tests {
             std::time::Duration::ZERO,
         );
         rehearsal.halted = false;
-        rehearsal.record_section_stop(1, RecordedSectionStop::NoForwardControl);
+        let fields: Vec<FormField> = serde_json::from_value(json!([
+            {"selector":"#period","label":"Earlier employment — End month",
+             "field_type":"text","required":true,"sensitive":false},
+            {"selector":"#reference","label":"Reference email",
+             "field_type":"text","required":false,"sensitive":false}
+        ]))
+        .unwrap();
+        rehearsal.record_section_stop(1, RecordedSectionStop::NoForwardControl, &fields);
         assert!(!rehearsal.halted);
-        rehearsal.record_section_stop(2, RecordedSectionStop::RequiredFieldsUnverified);
+        rehearsal.record_section_stop(2, RecordedSectionStop::RequiredFieldsUnverified, &fields);
         let report = rehearsal.finish(0);
         assert_eq!(report["halted"], true);
         assert_eq!(
             report["sections"][1],
-            json!({"view":2,"status":"stopped","reason":"required_fields_unverified"})
+            json!({"view":2,"status":"stopped","reason":"required_fields_unverified",
+                "unverified_required_fields":["Earlier employment — End month"]})
         );
     }
 

@@ -610,6 +610,18 @@ impl RecordedFieldCapture {
             .is_some_and(|binding| binding.field == *field)
     }
 
+    /// Selector recorded by the entry command. Native binding checks still
+    /// govern whether an entry can be retained or reused.
+    pub fn command_selector(&self) -> Option<&str> {
+        match &self.command {
+            BrowserCommand::Fill { selector, .. }
+            | BrowserCommand::SelectOption { selector, .. }
+            | BrowserCommand::SelectRadio { selector, .. }
+            | BrowserCommand::UploadFile { selector, .. } => Some(selector),
+            _ => None,
+        }
+    }
+
     pub fn detail_image(&self) -> Option<&str> {
         self.detail.image.as_deref()
     }
@@ -879,15 +891,7 @@ impl CdpDriver {
             .any(|field| {
                 !verified_fields
                     .iter()
-                    .any(|capture| match &capture.command {
-                        BrowserCommand::Fill { selector, .. }
-                        | BrowserCommand::SelectOption { selector, .. }
-                        | BrowserCommand::SelectRadio { selector, .. }
-                        | BrowserCommand::UploadFile { selector, .. } => {
-                            *selector == field.selector
-                        }
-                        _ => false,
-                    })
+                    .any(|capture| capture.command_selector() == Some(field.selector.as_str()))
             });
         let network_before = self.observed_non_read_requests()?;
         let replay_before = self.rehearsal_replay_report()?;

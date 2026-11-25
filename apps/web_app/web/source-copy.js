@@ -535,6 +535,15 @@
           details.append(el('p', reachedReview ? 'The saved form reached verified final review.'
             : reasons[transition.reason] || 'The next section needs review.',
             reachedReview || transition.reason === 'no_forward_control' ? 'footnote' : 'review-label'));
+          if (!reachedReview && transition.reason === 'required_fields_unverified'
+              && Array.isArray(transition.unverified_required_fields)) {
+            const labels = transition.unverified_required_fields.filter(label => typeof label === 'string' && label.length);
+            if (labels.length) {
+              const list = el('ul');
+              for (const label of labels) list.append(el('li', label.slice(0, 160)));
+              details.append(list);
+            }
+          }
           if (typeof transition.capture_reason === 'string') details.append(el('p', transition.capture_reason, 'footnote'));
           if (supportedView(observed) && observed.review_observation === true && observed.observed_after_view === viewNumber) {
             details.append(savedViewButton(reachedReview ? 'Open final review' : 'Open review view', reviewIndex));
