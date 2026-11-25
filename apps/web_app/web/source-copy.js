@@ -120,7 +120,10 @@
     const verifiedReview = verifiedReviewIndex(preview);
     const modelRefusal = preview?.model_admission?.mode === 'unavailable' && typeof preview.model_admission.reason === 'string'
       ? preview.model_admission.reason.slice(0, 500) : '';
-    const stopMessage = modelRefusal ? `Model startup stopped. ${modelRefusal}` : 'The rehearsal stopped for review.';
+    const memoryStopped = preview?.model_admission?.memory?.stop_reason === 'host_memory';
+    const stopMessage = memoryStopped
+      ? 'Preparation stopped because system memory ran low. Check the saved form before retrying.'
+      : modelRefusal ? `Model startup stopped. ${modelRefusal}` : 'The rehearsal stopped for review.';
     const stopNotice = rehearsal?.halted && verifiedReview < 0 ? el('p', stopMessage, 'review-label') : null;
     if (!options.inline) section.append(el('summary', rehearsal ? 'Saved-page autofill rehearsal' : 'Recorded page preview'));
     if (typeof preview?.source_page?.attempt_id === 'string') {
@@ -180,7 +183,7 @@
         ? 'This saved copy uses a snapshot of your contact details. Candidate documents have not been selected. Later steps and server validation still need review.'
         : 'Rehearsal uses fictional details in the saved copy. Other fields, later steps and server validation still need review.', 'footnote'));
       if (stopNotice) section.append(stopNotice);
-      if (rehearsal.visual_gate?.required && !rehearsal.visual_gate.available && !modelRefusal) {
+      if (rehearsal.visual_gate?.required && !rehearsal.visual_gate.available && !modelRefusal && !memoryStopped) {
         section.append(el('p', 'A loaded local vision model is required before autofill. Check the model settings.', 'review-label'));
       }
     }
@@ -274,7 +277,7 @@
       const verifiedSummary = Number(select.value) === verifiedReview;
       const summaryLabel = verifiedSummary ? 'Summary answers verified' : 'Summary needs review';
       if (stopNotice) {
-        stopNotice.textContent = summary ? summaryLabel
+        stopNotice.textContent = memoryStopped ? stopMessage : summary ? summaryLabel
           : reviewOnly ? 'The rehearsal stopped here. Inspect this saved view before continuing.' : stopMessage;
         stopNotice.className = verifiedSummary ? 'footnote' : 'review-label';
       }

@@ -14,6 +14,7 @@ const MAX_DOCUMENTS: usize = 16;
 const MAX_PDF_BYTES: usize = 10 * 1024 * 1024;
 const MAX_TOTAL_BYTES: usize = 64 * 1024 * 1024;
 const MAX_REVIEW_BYTES: usize = 512 * 1024;
+const CONTACT_ONLY_SCHEMA: u32 = 5;
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Snapshot {
@@ -205,8 +206,8 @@ pub(crate) fn stage_inputs(
         return Err("Invalid candidate job binding".into());
     }
     validate_selections(selections)?;
-    if selections.is_empty() && !use_history && !use_facts {
-        return Err("Select candidate PDFs or checked history before staging them".into());
+    if selections.is_empty() && !use_contacts && !use_history && !use_facts {
+        return Err("Select saved candidate information or candidate PDFs".into());
     }
     if (use_contacts || use_history || use_facts)
         && raw_profile.is_none_or(|raw| raw.len() > 256 * 1024)
@@ -321,6 +322,8 @@ pub(crate) fn stage_inputs(
                 4
             } else if use_history {
                 3
+            } else if documents.is_empty() {
+                CONTACT_ONLY_SCHEMA
             } else {
                 2
             },
@@ -352,6 +355,7 @@ fn ordinary(path: &Path, is_directory: bool) -> Result<(), String> {
     }
     Ok(())
 }
+#[cfg(test)]
 pub(crate) fn stage(directory: &Path, raw_profile: &str) -> Result<String, String> {
     ordinary(directory, true)?;
     if raw_profile.len() > 256 * 1024 {
@@ -413,14 +417,14 @@ pub(crate) fn load(directory: &Path, expected: &str) -> Result<Snapshot, String>
     if !profile_valid
         || !history_valid
         || !facts_valid
-        || !matches!(snapshot.schema, 1..=4)
+        || !matches!(snapshot.schema, 1..=CONTACT_ONLY_SCHEMA)
         || (snapshot.schema == 1
             && (bytes.len() > 48 * 1024
                 || snapshot.job_id.is_some()
                 || !snapshot.documents.is_empty()))
-        || (matches!(snapshot.schema, 2..=4)
-            && (snapshot.job_id.as_deref().is_none_or(|id| !document_id(id))
-                || (snapshot.schema == 2 && snapshot.documents.is_empty())))
+        || (snapshot.schema != 1 && snapshot.job_id.as_deref().is_none_or(|id| !document_id(id)))
+        || (snapshot.schema == 2 && snapshot.documents.is_empty())
+        || (snapshot.schema == CONTACT_ONLY_SCHEMA && !snapshot.documents.is_empty())
     {
         return Err("Candidate snapshot contains unsupported data".into());
     }
@@ -491,7 +495,7 @@ pub(crate) fn project_review_currency(
 impl Snapshot {
     pub(crate) fn metadata(&self, binding: &str) -> Value {
         let mut value = json!({"scope":"saved_candidate_contacts","snapshot_sha256":binding,"source_profile_sha256":self.source_profile_sha256,"profile_sha256":waypoint_domain::sha256_hex(self.contacts.to_string().as_bytes()),"documents":"not_selected"});
-        if matches!(self.schema, 2..=4) {
+        if matches!(self.schema, 2..=CONTACT_ONLY_SCHEMA) {
             value["scope"] = json!("saved_candidate_materials");
             value["contacts_selected"] = json!(self
                 .contacts
@@ -532,7 +536,7 @@ impl Snapshot {
             return Ok(None);
         }
         if self.job_id.as_deref() != Some(job) {
-            return Err("Candidate PDFs belong to a different job".into());
+            return Err("Candidate information belongs to a different job".into());
         }
         if self.documents.is_empty() {
             return Ok(None);
@@ -911,6 +915,53 @@ mod tests {
         fs::write(snapshots.join(NAME), &bytes).unwrap();
         assert!(load(&snapshots, &waypoint_domain::sha256_hex(&bytes)).is_err());
     }
+    #[test]
+    fn selected_contacts_bind_to_the_job_without_needing_other_materials() {
+        let ws = waypoint_workspace::Workspace::in_memory().unwrap();
+        let (_folder, snapshots) = folders();
+        let selection = InputSelection {
+            contacts: true,
+            ..Default::default()
+        };
+        let raw = r#"{"email":"person@example.invalid","work_authorization":"yes"}"#;
+        let binding = stage_inputs(
+            &ws,
+            &snapshots,
+            "selected-job",
+            Some(raw),
+            selection,
+            &[],
+            || Ok(()),
+        )
+        .unwrap();
+        let snapshot = load(&snapshots, &binding).unwrap();
+        assert_eq!(snapshot.schema, CONTACT_ONLY_SCHEMA);
+        assert_eq!(snapshot.contacts, json!({"email":"person@example.invalid"}));
+        let metadata = verify_staged_inputs(&snapshots, "selected-job", &binding, None).unwrap();
+        assert_eq!(metadata["contacts_selected"], true);
+        assert_eq!(metadata["documents"], json!([]));
+        assert!(verify_staged_inputs(&snapshots, "another-job", &binding, None).is_err());
+
+        let mut malformed = snapshot;
+        malformed.contacts = json!({});
+        let bytes = serde_json::to_vec(&malformed).unwrap();
+        fs::write(snapshots.join(NAME), &bytes).unwrap();
+        assert!(load(&snapshots, &waypoint_domain::sha256_hex(&bytes)).is_err());
+        let (_folder, empty) = folders();
+        assert!(stage_inputs(
+            &ws,
+            &empty,
+            "selected-job",
+            Some("{}"),
+            selection,
+            &[],
+            || Ok(())
+        )
+        .unwrap_err()
+        .contains("Add saved contact details"));
+        assert!(!empty.join(NAME).exists());
+    }
+
     #[test]
     fn contacts_are_explicit_bounded_and_never_replaced_by_demo_values() {
         let root = tempfile::tempdir().unwrap();

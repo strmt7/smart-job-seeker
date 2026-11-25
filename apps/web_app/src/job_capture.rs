@@ -785,24 +785,15 @@ fn prepare_capture(
             .parent()
             .ok_or("Candidate record is unavailable")?
             .join("screenshots");
-        source.candidate_snapshot_sha256 = Some(
-            if use_saved_history || use_reviewed_facts || !documents.is_empty() {
-                crate::rehearsal_candidate::stage_inputs(
-                    ws,
-                    &snapshots,
-                    job.as_str(),
-                    raw,
-                    inputs,
-                    documents,
-                    || control.check_running(),
-                )?
-            } else {
-                crate::rehearsal_candidate::stage(
-                    &snapshots,
-                    raw.ok_or("Saved contacts were not selected")?,
-                )?
-            },
-        );
+        source.candidate_snapshot_sha256 = Some(crate::rehearsal_candidate::stage_inputs(
+            ws,
+            &snapshots,
+            job.as_str(),
+            raw,
+            inputs,
+            documents,
+            || control.check_running(),
+        )?);
     }
     let scope = match &replay {
         Some(source) if source.rehearse => "recorded_autofill_rehearsal",
@@ -2314,11 +2305,12 @@ mod tests {
 
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
-        struct FrozenHistory {
+        struct FrozenCandidate {
             url: String,
             entry: String,
             files: std::collections::BTreeMap<String, String>,
-            history: Value,
+            history: Option<Value>,
+            contacts: Option<Value>,
         }
 
         let root = PathBuf::from(std::env::var_os("WAYPOINT_PREPARATION_UI_ROOT").unwrap())
@@ -2338,8 +2330,8 @@ mod tests {
         fs::create_dir(&workspace).unwrap();
         let mut ws = Workspace::open_encrypted(&workspace).unwrap();
         let scenario = std::env::var("WAYPOINT_PREPARATION_UI_CASE").unwrap();
-        let frozen: Option<FrozenHistory> = match scenario.as_str() {
-            "history" | "history-review" => Some(
+        let frozen: Option<FrozenCandidate> = match scenario.as_str() {
+            "history" | "history-review" | "contacts" | "contacts-review" => Some(
                 serde_json::from_slice(
                     &crate::recorded_preview::read(
                         &root.join("frozen-source.private.json"),
@@ -2360,10 +2352,20 @@ mod tests {
                         .host_str()
                         .is_some_and(|host| host.ends_with(".invalid"))
             }));
-            ws.save_candidate_profile(
-                &json!({"career_history":frozen.history.to_string()}).to_string(),
-            )
-            .unwrap();
+            let mut profile = if let Some(contacts) = &frozen.contacts {
+                let profile = crate::suggestions::contact_profile_snapshot(contacts).unwrap();
+                assert_eq!(&profile, contacts);
+                profile
+            } else {
+                json!({})
+            };
+            let with_history = matches!(scenario.as_str(), "history" | "history-review");
+            assert_eq!(frozen.history.is_some(), with_history);
+            assert_eq!(frozen.contacts.is_some(), !with_history);
+            if let Some(history) = &frozen.history {
+                profile["career_history"] = json!(history.to_string());
+            }
+            ws.save_candidate_profile(&profile.to_string()).unwrap();
         } else if complete {
             ws.save_candidate_profile(
                 r#"{"email":"avery.rowan@fixture.invalid","auto_assess_ai":"off"}"#,
@@ -2488,7 +2490,7 @@ mod tests {
             .unwrap());
         let mut published = json!({"job_id":job.as_str(),"copy_id":ID,"manifest_sha256":manifest_sha,
             "archive_inventory_sha256":Sha256Digest::of(&inventory).as_str()});
-        if frozen.is_some() {
+        if let Some(frozen) = &frozen {
             let frozen_candidate = root.join("frozen-candidate");
             let candidate = frozen_candidate.join("screenshots");
             fs::create_dir_all(&candidate).unwrap();
@@ -2500,7 +2502,8 @@ mod tests {
                 job.as_str(),
                 Some(&profile),
                 crate::rehearsal_candidate::InputSelection {
-                    history: true,
+                    history: frozen.history.is_some(),
+                    contacts: frozen.contacts.is_some(),
                     ..Default::default()
                 },
                 &[],

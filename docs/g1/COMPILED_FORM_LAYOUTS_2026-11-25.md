@@ -125,6 +125,28 @@ sample showed the WSL virtual machine with a 23.01 GiB working set. This
 round used native Windows workers. Four Windows firewall permission records
 appeared during the round, and zero matched the development runtimes.
 
+## Second retry at the 60-minute limit
+
+The compiled `5860f23e` app repeated the same frozen embedded career-date
+inputs under the 6 GiB host reserve. At 978.245 seconds, Windows reported
+6,361,645,056 available bytes against the reserve of 6,442,450,944 bytes.
+The controller stopped its owned tree and verified that it drained. Two
+entry checkpoints survived, and the run produced no terminal grade.
+
+Reopening the saved job verified both entry and image digests, displayed the
+interrupted state and retained the original page copy. The app checked that
+the recorded workers had exited and their native listener was closed. It
+removed the task's runtime scratch and exited 2.272 seconds into the recovery
+check.
+
+| Receipt | SHA-256 |
+| --- | --- |
+| Interrupted attempt | `f1b9149f15fbf77ccff2c34c9310b53ebf065465fe85dd0e8d212b8d9711e692` |
+| Recovery | `8c8d37d0db511ba74706ce3a2775df15fe7b170faf8d0064c2ff6b567250b2e0` |
+
+The retained data is under ignored `target/preparation-ui-2_n6sz_a/` and
+`target/source-recovery-wphwrddw/`. Final embedded review remains open.
+
 ## Next qualification
 
 1. Rerun the same embedded case when the owned model job and 6 GiB reserve

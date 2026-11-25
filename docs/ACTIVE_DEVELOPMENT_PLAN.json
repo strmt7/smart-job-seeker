@@ -297,7 +297,8 @@
         "docs/g1/EMBEDDED_REHEARSAL_RESOURCE_STOP_2026-11-24.md",
         "docs/g1/CLOSED_DIALOG_FORM_OWNERSHIP_2026-11-24.md",
         "docs/g1/TABBED_FORM_OWNERSHIP_2026-11-24.md",
-        "docs/g1/COMPILED_FORM_LAYOUTS_2026-11-25.md"
+        "docs/g1/COMPILED_FORM_LAYOUTS_2026-11-25.md",
+        "docs/g1/JOB_BOUND_CONTACT_PREPARATION_2026-11-25.md"
       ],
       "execution_batch": "B",
       "steps": [
@@ -306,7 +307,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "The frozen work-history-list-and-dialog case passed five of five fields through the compiled UI and recovered verified final review. The embedded-checked-career-dates case verified four of five before the former 45-minute deadline. The 60-minute retry preserved two answers before host-reserve interruption. Once the model and fixed host reserve can be admitted, grade the unchanged embedded journey through final review. Extend the panel beyond history forms and count distinct layouts, manual outcomes and resource interruptions separately.",
+      "next_action": "The frozen work-history-list-and-dialog case passed five of five fields through the compiled UI. The embedded career-date case verified four entries before its earlier deadline and retained two entries in each later RAM interruption. Contact-only rehearsal is job-bound and its compiled contact and credential fixtures have proven selection and recovery paths. Correlate native process physical RAM, GPU residency and available host memory under controlled headroom before another full retry. Grade the unchanged embedded and contact journeys through final review and verify the declared credential handoff. Keep interruption counts separate from scored outcomes.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",

@@ -30,7 +30,7 @@ def private_file(path):
     return resolved
 
 
-def stage_frozen_history(root, args):
+def stage_frozen_case(root, args):
     frozen = private_file(args.fixture)
     if frozen.stat().st_size > 128 * 1024:
         raise ValueError("Frozen case fixture exceeds its size limit")
@@ -45,15 +45,19 @@ def stage_frozen_history(root, args):
     entry_url = json.loads(manifest.read_bytes())["entry_url"]
     url = urlsplit(entry_url)
     original = json.loads(candidate.read_bytes())
+    contacts = original["contacts"]
+    history = fixture.get("checked_history")
+    history_only = original["schema"] == 3 and contacts == {} and isinstance(history, dict)
+    contacts_only = (original["schema"] == 5 and isinstance(contacts, dict) and bool(contacts)
+                     and history is None and "history" not in original)
     if (case["partition"] != "held_out" or case["source_kind"] != "fictional"
             or source.get("rehearse") is not True or source.get("public_research")
             or url.scheme != "https" or not (url.hostname or "").endswith(".invalid")
             or case["input_manifest_sha256"] != fixture["manifest_sha256"]
-            or not isinstance(fixture.get("checked_history"), dict)
             or fixture.get("include_fictional_contacts")
-            or original["schema"] != 3 or original["contacts"] != {}
+            or not (history_only or contacts_only)
             or "documents" in original or "facts" in original):
-        raise ValueError("Select a frozen, fictional checked-history case")
+        raise ValueError("Select a frozen fictional case with checked history or saved contacts")
 
     inventory_path = private_file(captured / "inventory.json")
     if inventory_path.stat().st_size > 128 * 1024:
@@ -81,18 +85,19 @@ def stage_frozen_history(root, args):
         shutil.copyfile(original_file, copied)
         if digest(copied) != expected:
             raise ValueError("Frozen archive file differs from its recorded bytes")
-    draft = {"url": entry_url, "entry": entry, "files": files, "history": fixture["checked_history"]}
+    draft = {"url": entry_url, "entry": entry, "files": files,
+             "history": history, "contacts": contacts if contacts_only else None}
     (root / "frozen-source.private.json").write_text(json.dumps(draft), encoding="utf-8")
     return binding, corpus, original
 
 
-def bind_seeded_history(root, frozen, corpus, original):
+def bind_seeded_case(root, frozen, corpus, original):
     fixture = json.loads((root / "fixture.private.json").read_bytes())
     candidate = root / "frozen-candidate/screenshots/rehearsal-candidate.json"
     expected = dict(original, job_id=fixture["job_id"])
     if (json.loads(candidate.read_bytes()) != expected
             or digest(candidate) != fixture["candidate_snapshot_sha256"]):
-        raise ValueError("The seeded history differs from the frozen candidate")
+        raise ValueError("The seeded candidate differs from the frozen snapshot")
     if digest(corpus) != frozen["corpus_sha256"]:
         raise ValueError("Original case truth changed during seeding")
     truth = json.loads(corpus.read_bytes())
@@ -121,7 +126,7 @@ def reviewed_model_matches(observed):
             and observed["verified_completions"] > 0)
 
 
-def grade_frozen_history(root, binding, terminal):
+def grade_frozen_case(root, binding, terminal):
     preview = terminal["result"]["preview"]
     record = archive_record(root, terminal["attempt_id"])
     evaluation = evaluate_saved_preview(binding, preview, evidence_root=record / "screenshots")
@@ -129,7 +134,7 @@ def grade_frozen_history(root, binding, terminal):
             "case": evaluation, "memory": preview["model_admission"].get("memory")}
 
 
-def grade_history_review(root, terminal):
+def grade_model_unavailable(root, terminal):
     preview = terminal["result"]["preview"]
     rehearsal, views = preview["rehearsal"], preview["views"]
     capture = archive_record(root, terminal["attempt_id"]) / "screenshots"
@@ -270,7 +275,7 @@ def main():
                         help="reviewed model cache pair for the complete fictional journey")
     parser.add_argument("--interrupt", action="store_true",
                         help="restart after interrupting the first verified model-driven entry")
-    parser.add_argument("--fixture", type=Path, help="private, frozen checked-history case")
+    parser.add_argument("--fixture", type=Path, help="private frozen checked-history or contact case")
     parser.add_argument("--corpus", type=Path, help="independent frozen truth for --fixture")
     parser.add_argument("--case-id", help="case to select from --corpus")
     parser.add_argument("--candidate-snapshot", type=Path,
@@ -282,7 +287,7 @@ def main():
         parser.error("--interrupt requires a reviewed --model-directory")
     frozen_inputs = (args.fixture, args.corpus, args.case_id, args.candidate_snapshot)
     if any(frozen_inputs) and (not all(frozen_inputs) or args.interrupt):
-        parser.error("Frozen history requires --fixture, --corpus, --case-id and --candidate-snapshot")
+        parser.error("A frozen case requires --fixture, --corpus, --case-id and --candidate-snapshot")
     package, node, playwright = (value.resolve(strict=True) for value in
                                  (args.package, args.node, args.playwright))
     model_directory = args.model_directory.resolve(strict=True) if args.model_directory else None
@@ -306,7 +311,10 @@ def main():
                "source_sha256": hashlib.sha256(json.dumps(sources, sort_keys=True).encode()).hexdigest()}
     try:
         if args.fixture:
-            frozen, corpus, original = stage_frozen_history(root, args)
+            frozen, corpus, original = stage_frozen_case(root, args)
+            if original["schema"] == 5:
+                scenario = "contacts" if model_directory else "contacts-review"
+                receipt["scenario"] = scenario
             receipt["original_case"] = {name: frozen["case"][name] for name in
                 ("id", "input_manifest_sha256", "profile_sha256", "candidate_snapshot_sha256")}
             receipt["original_case"]["corpus_sha256"] = frozen["corpus_sha256"]
@@ -334,20 +342,22 @@ def main():
             directory.mkdir(exist_ok=True)
             runtime_env[key] = str(directory)
         runtime_env["WAYPOINT_WORKSPACE_DIR"] = str(root / "workspace")
-        ui_seconds = 3930 if scenario == "history" else 1800 if model_directory else 150
+        ui_seconds = 3930 if args.fixture and model_directory else 1800 if model_directory else 150
         steps.append(("ui", [str(node), str(REPO / "apps/web_app/scripts/qualify-preparation-ui.cjs"),
                              str(root), str(app), str(browser), str(playwright)], runtime_env,
                       ui_seconds, 22 if model_directory else 6))
         for name, command, environment, seconds, gib in steps:
             reserve = 6 * 2**30
             memory_limit = gib * 2**30
-            if name == "ui" and scenario == "history":
-                # This archive peaked at 17.23 GiB with the native runner.
-                # Leave room for the compiled app and its separate UI browser.
+            if name == "ui" and args.fixture and model_directory:
+                # The reviewed model needs a 17 GiB native Job. The shorter
+                # contact flows can use a smaller enclosing Job with room for
+                # the app and its separate UI browser.
+                minimum_gib = 18 if scenario == "contacts" else 20
                 available_gib = (available_physical_bytes() - reserve) // 2**30
                 memory_limit = min(gib, available_gib) * 2**30
-                if memory_limit < 20 * 2**30:
-                    raise RuntimeError("The history run needs a 20 GiB job and 6 GiB host reserve")
+                if memory_limit < minimum_gib * 2**30:
+                    raise RuntimeError(f"The frozen-case run needs a {minimum_gib} GiB job and 6 GiB host reserve")
             try:
                 result = run(command, environment, root / f"{name}.private.log", seconds,
                              memory_limit, host_reserve_bytes=reserve)
@@ -359,7 +369,7 @@ def main():
             if result["exit_code"]:
                 raise RuntimeError(f"{name} failed. See {root / (name + '.private.log')}")
             if name == "seed" and args.fixture:
-                rebound = bind_seeded_history(root, frozen, corpus, original)
+                rebound = bind_seeded_case(root, frozen, corpus, original)
                 receipt["seeded_case"] = {name: rebound["case"][name] for name in
                     ("id", "input_manifest_sha256", "profile_sha256", "candidate_snapshot_sha256")}
                 receipt["seeded_case"]["corpus_sha256"] = rebound["corpus_sha256"]
@@ -372,8 +382,8 @@ def main():
                 receipt["evaluation"] = grade_journey(root)
             else:
                 retained = json.loads(terminal.read_bytes())
-                receipt["evaluation"] = (grade_frozen_history(root, rebound, retained)
-                                         if model_directory else grade_history_review(root, retained))
+                receipt["evaluation"] = (grade_frozen_case(root, rebound, retained)
+                                         if model_directory else grade_model_unavailable(root, retained))
             if not receipt["evaluation"]["passed"]:
                 raise RuntimeError("The fictional journey did not meet its independent outcome checks")
         receipt.update(

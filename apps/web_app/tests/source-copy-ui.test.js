@@ -395,6 +395,14 @@ function harness(api, onFinished, latest = () => null) {
   assert(find(modelStopped,node => node.textContent==='Model startup stopped. Saved model settings are invalid'));
   assert.equal(find(modelStopped,node => node.textContent==='The rehearsal stopped for review.'),undefined);
 
+  const memoryStopped = harness(async () => {}).preview({...preview,
+    model_admission:{mode:'private',memory:{stop_reason:'host_memory'}},
+    rehearsal:{scope:'saved_candidate_materials',halted:true,visual_gate:{required:true,available:false},fields:[]},
+  },{});
+  assert(find(memoryStopped,node => node.textContent==='Preparation stopped because system memory ran low. Check the saved form before retrying.'));
+  assert.equal(find(memoryStopped,node => node.textContent==='The rehearsal stopped for review.'),undefined);
+  assert.equal(find(memoryStopped,node => node.textContent==='A loaded local vision model is required before autofill. Check the model settings.'),undefined);
+
   const gated = harness(async () => {}).preview({...preview, rehearsal:{scope:'fictional_saved_form',halted:true,fields:[],visual_gate:{required:true,available:false,targets:[{view:1,phase:'before_entry',label:'Parent name',status:'visual_unobserved',image:'0020.png',sha256:digest}]}}},{});
   assert(find(gated,node=>node.textContent==='A loaded local vision model is required before autofill. Check the model settings.'));
   assert(find(gated,node=>node.textContent==='Before entry \u00b7 Parent name \u00b7 Visual inspection needs review'));

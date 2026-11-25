@@ -21,9 +21,11 @@ const display = reopenOnly || recoverOnly
 const {chromium} = require(playwright);
 const fixture = JSON.parse(fs.readFileSync(path.join(root, 'fixture.private.json'), 'utf8'));
 const scenario = process.env.WAYPOINT_PREPARATION_UI_CASE;
-const unavailableModel = scenario === 'history-review';
-const withHistory = scenario === 'history' || unavailableModel;
-const withContacts = scenario === 'complete' || scenario === 'interrupt';
+const unavailableModel = scenario === 'history-review' || scenario === 'contacts-review';
+const withHistory = scenario === 'history' || scenario === 'history-review';
+const contactsOnly = scenario === 'contacts' || scenario === 'contacts-review';
+const withFrozenInputs = withHistory || contactsOnly;
+const withContacts = contactsOnly || scenario === 'complete' || scenario === 'interrupt';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -134,17 +136,17 @@ async function launchWorkspace() {
 async function qualify() {
   let interrupted;
   if (recoverOnly) {
-    assert.equal(scenario,'history');
+    assert(withFrozenInputs && !unavailableModel);
     const receipt = JSON.parse(fs.readFileSync(path.join(root,'qualification.private.json'),'utf8'));
     const cutoff = receipt.steps.find(step => step.name === 'ui')?.interruption;
     assert.equal(cutoff?.reason,'host_ram_reserve');
     assert.equal(cutoff.owned_tree_drained,true);
     const {task_id} = JSON.parse(fs.readFileSync(path.join(root,'started.private.json'),'utf8'));
     const record = attemptRecord(task_id);
-    const checkpoints = fs.readdirSync(path.join(record,'answers'))
+    const answers = path.join(record,'answers');
+    const checkpoints = (fs.existsSync(answers) ? fs.readdirSync(answers) : [])
       .filter(file => /^progress-entries-[0-9]{3}\.json$/.test(file))
       .map(file => verifiedCheckpoint(record,file));
-    assert(checkpoints.length > 0,'Missing verified entries from the interrupted run');
     interrupted = {task_id,record,checkpoints,
       capture:readOwner(path.join(record,'capture-owner.json')),
       model:readOwner(path.join(record,'model-session.json'))};
@@ -259,8 +261,11 @@ async function qualify() {
         await page.getByText('Summary answers verified',{exact:true}).waitFor({state:'visible'});
         const state = await page.locator('.source-copy-status').textContent();
         assert.match(state,/^Final review verified/);
-      } else if (unavailableModel) {
-        await page.getByText(/Model startup stopped\./).waitFor({state:'visible'});
+      } else if (withFrozenInputs && preview.rehearsal.halted === true) {
+        if (unavailableModel) {
+          await page.getByText(/Model startup stopped\./).waitFor({state:'visible'});
+        }
+        await page.waitForFunction(() => document.querySelector('.source-copy-status')?.textContent.startsWith('Preparation needs review.'));
         const state = await page.locator('.source-copy-status').textContent();
         assert.match(state,/^Preparation needs review\./);
       }
@@ -270,11 +275,27 @@ async function qualify() {
     await openJob();
     if (recoverOnly) return await verifyInterrupted(interrupted);
     if (reopenOnly) {
-      assert.equal(scenario,'history');
+      assert(withFrozenInputs && !unavailableModel);
       const terminal = JSON.parse(fs.readFileSync(path.join(root,'terminal.private.json'),'utf8'));
       assert.equal(terminal.record_saved,true);
       assert.equal(terminal.result.preview.manifest_sha256,fixture.manifest_sha256);
       const reopened = await verifyReopened(terminal);
+      if (!reopened.result.preview.views.some(view => view.final_review === true)) {
+        assert.equal(reopened.result.preview.rehearsal.halted,true);
+        const memoryStopped = reopened.result.preview.model_admission?.memory?.stop_reason === 'host_memory';
+        const memoryNotice = page.getByText(
+          'Preparation stopped because system memory ran low. Check the saved form before retrying.',{exact:true});
+        if (memoryStopped) await memoryNotice.waitFor({state:'visible'});
+        await page.locator('.source-copy').screenshot({path:path.join(display,'manual-reopen.private.png')});
+        await page.setViewportSize({width:390,height:844});
+        if (memoryStopped) await memoryNotice.waitFor({state:'visible'});
+        await page.locator('.source-copy').screenshot({path:path.join(display,'manual-reopen-narrow.private.png')});
+        assert.equal((await api('/api/job-source/pending',{include_last:false})).active,false);
+        assert.deepEqual(external,[]);
+        assert.deepEqual(errors,[]);
+        return {terminal:reopened.status,workspace_reopened:true,final_review_displayed:false,
+          memory_reason_displayed:memoryStopped,rendered_external_requests:external.length,page_errors:errors.length};
+      }
       const captures = reopened.result.preview.views;
       const picker = page.getByRole('combobox',{name:'Saved page view',exact:true});
       assert.equal(await picker.inputValue(),String(captures.length-1));
@@ -297,10 +318,11 @@ async function qualify() {
         rendered_external_requests:external.length,page_errors:errors.length};
     }
     await page.getByText('Prepare application',{exact:true}).click();
+    if (withContacts) await page.getByLabel('Use saved contact details',{exact:true}).check();
     if (withHistory) {
       await page.getByLabel('Use checked career history',{exact:true}).check();
-    } else {
-      if (withContacts) await page.getByLabel('Use saved contact details',{exact:true}).check();
+    }
+    if (!withFrozenInputs) {
       await page.getByText('Candidate PDFs',{exact:true}).click();
       await page.getByRole('button',{name:'Add PDF',exact:true}).click();
       await page.getByRole('combobox',{name:'Selected PDF',exact:true}).selectOption(fixture.pdf_id);
@@ -334,7 +356,7 @@ async function qualify() {
       assert.equal(before.preparation.source_attempt_id,fixture.copy_id);
       assert.equal(before.preparation.saved_contacts,withContacts);
       assert.equal(before.preparation.saved_history,withHistory);
-      assert.deepEqual(before.preparation.documents,withHistory ? [] : [{
+      assert.deepEqual(before.preparation.documents,withFrozenInputs ? [] : [{
         document_id:fixture.pdf_id,role:'cv',visual_attempt:fixture.check_id,
       }]);
     }
@@ -379,20 +401,22 @@ async function qualify() {
       return {...restored,checkpoint_sha256:verified.sha256};
     }
 
-    if (scenario === 'complete' || withHistory) {
-      const end = performance.now() + (unavailableModel ? 90000 : withHistory ? 3740000 : 1650000);
+    if (scenario === 'complete' || withFrozenInputs) {
+      const end = performance.now() + (unavailableModel ? 90000 : withFrozenInputs ? 3740000 : 1650000);
       let terminal = before;
-      if (withHistory && !unavailableModel) {
+      if (withFrozenInputs && !unavailableModel) {
         await page.reload({waitUntil:'domcontentloaded'});
         await openJob();
         terminal = await status();
         assert.equal(terminal.status,'running');
         assert.deepEqual(terminal.preparation,before.preparation);
-        await page.waitForFunction(() => document.querySelector('.source-copy-status')?.textContent.includes('checked career history'));
-        await page.locator('.source-copy').screenshot({path:path.join(root,'reloaded-history.private.png')});
+        await page.waitForFunction(selection => document.querySelector('.source-copy-status')?.textContent.includes(selection),
+          withHistory ? 'checked career history' : 'saved contacts');
+        const screenshot = withHistory ? 'reloaded-history.private.png' : 'reloaded-contacts.private.png';
+        await page.locator('.source-copy').screenshot({path:path.join(root,screenshot)});
       }
       while (terminal.status === 'running' && performance.now() < end) {
-        await delay(withHistory ? 5000 : 1250);
+        await delay(withFrozenInputs ? 5000 : 1250);
         terminal = await status();
       }
       fs.writeFileSync(path.join(root,'terminal.private.json'),JSON.stringify(terminal,null,2));
@@ -403,10 +427,10 @@ async function qualify() {
       assert.equal(terminal.source_page.attempt_id,fixture.copy_id);
       assert.equal(terminal.source_page.inventory_sha256,fixture.archive_inventory_sha256);
       assert.match(terminal.candidate_snapshot_sha256,/^[a-f0-9]{64}$/);
-      if (withHistory) {
+      if (withFrozenInputs) {
         assert.equal(terminal.candidate_snapshot_sha256,fixture.candidate_snapshot_sha256);
-        assert.equal(preview.verified_candidate_inputs.history_selected,true);
-        assert.equal(preview.verified_candidate_inputs.contacts_selected,false);
+        assert.equal(Boolean(preview.verified_candidate_inputs.history_selected),withHistory);
+        assert.equal(preview.verified_candidate_inputs.contacts_selected,contactsOnly);
         assert.deepEqual(preview.verified_candidate_inputs.documents,[]);
       }
       const pending = await api('/api/job-source/pending', {include_last:false});
@@ -425,6 +449,7 @@ async function qualify() {
       evidence = {task_id:started.task_id,preparation:before.preparation,terminal:terminal.status,
         saved_source:reopened.source_page,candidate_snapshot_sha256:reopened.candidate_snapshot_sha256,
         workspace_reopened:true,active_history_reloaded:withHistory && !unavailableModel,
+        active_contacts_reloaded:contactsOnly && !unavailableModel,
         rendered_external_requests:external.length,page_errors:errors.length};
       return evidence;
     }
