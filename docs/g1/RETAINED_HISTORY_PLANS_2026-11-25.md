@@ -151,3 +151,44 @@ or startup entries and 30,582,034,432 bytes of free RAM. Six new firewall
 records had zero matches to the development executables. The app controller
 recorded zero external browser requests and zero page errors. The host
 snapshot is `target/development-host-f11a17213ab942a99ce9a680f13167e8.private.json`.
+
+## Compiled panel accounting
+
+The panel can now regrade saved desktop-controller receipts through
+`--compiled`. It counted the earlier four-field run as an unqualified journey
+and the mixed-input run as a verified final review. Each retained its original
+corpus, source and runtime identity. The two reports are separate panels.
+The regression verifies that a false-ready outcome remains visible, that an
+interruption receives its own count and that mismatched app or grade evidence
+is refused. The corpus suite passed 45 tests.
+
+| Regraded panel | SHA-256 |
+| --- | --- |
+| Four-field development result | `c4fdb1e5d09e4e917b70ca8ed5953df0eb5d31c47252663377cdccbd12249378` |
+| Mixed-input held-out result | `134f8bc32dd7c924d760bb2bdfdf1c65d608f3ea1137dd3ab816ff3dd0d19ea7` |
+
+Both reports are under `target/compiled-panel-3bfa61943f3240c7b67a54184ea40334/`.
+[Panel commands](../FORM_EVALUATION.md#compiled-windows-preparation)
+
+## Frozen two-page case
+
+The new fictional case separates contact and employment into two archived
+documents. The first displays the same email label for an applicant and a
+reference. Only the applicant's address is available. The second displays
+the recent role before the earlier role and uses an out-of-order partial
+month list with opaque option codes. The final review requires all five
+known answers under their own headings. The same checked candidate isolates
+the layout change. The staging check bound all six control selectors and
+verified the four archived files.
+
+| Frozen input | SHA-256 |
+| --- | --- |
+| Archive manifest | `8d2b70e7f49039d6247c328eb803fee9c937e6439bcc8483e3413361d482879c` |
+| Independent oracle | `52b0fc506afc0380c1dfcf4e517426efff652fcf9980656f85326895705111bc` |
+| Candidate snapshot | `6d308e29082bf3092d5054384a06e057402150c20afa85c81954a4402fc86894` |
+| Fixture | `acf5f72df38f3e47ee3043cceaac46a2ba9b609b180ce7e83efd66f985c4dc95` |
+
+The held-out inputs are under `target/cross-document-contact-history-v32i9ein/frozen/`.
+The initial authoring draft used string row keys, which schema validation refused
+before any inference. The frozen version uses each rendered heading and row
+caption as separate identity components.

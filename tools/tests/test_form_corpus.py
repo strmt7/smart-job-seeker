@@ -14,6 +14,7 @@ corpus=importlib.util.module_from_spec(spec);spec.loader.exec_module(corpus)
 
 with patch.object(sys, 'path', [str(TOOLS), *sys.path]):
     import summarize_form_panel as panel
+    from qualify_preparation_ui import CATALOGUE
 
 class CorpusTests(unittest.TestCase):
     def setUp(self):
@@ -508,6 +509,99 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.write(path.name, json.dumps(receipt))
         with self.assertRaisesRegex(ValueError, 'profile differs'):
             panel.summarize(self.root / 'corpus.json', [path], 'held_out', self.root)
+
+    def test_compiled_panel_counts_an_unqualified_run_separately_from_an_interruption(self):
+        attempt = '1' * 32
+        copy = '2' * 32
+        compiled = self.root / 'compiled'
+        records = compiled / 'workspace/application-records'
+        evidence = records / f'fixture-{attempt}' / 'screenshots'
+        evidence.mkdir(parents=True)
+        archive = records / f'fixture-{copy}' / 'source-page/archive'
+        archive.mkdir(parents=True)
+        manifest = archive / 'replay.json'
+        manifest.write_bytes(self.manifest.read_bytes())
+        for view in self.views:
+            image = view['image']
+            (evidence / image).write_bytes((self.root / image).read_bytes())
+
+        original = self.write('original.json', '{"job_id":"old","schema":3,"contacts":{},"history":"checked"}')
+        native = evidence / 'rehearsal-candidate.json'
+        native.write_bytes(original.read_bytes().replace(b'"old"', b'"seeded"'))
+        self.case['candidate_snapshot_sha256'] = corpus.sha(original)
+        other = dict(self.case, id='interrupted', family='other-layout', input_manifest_sha256='5' * 64)
+        path = self.write('corpus.json', json.dumps({
+            'schema': 6, 'corpus_id': 'compiled-panel', 'revision': 1, 'cases': [self.case, other],
+        }))
+        rebound = dict(self.case, candidate_snapshot_sha256=corpus.sha(native))
+        truth = self.write('compiled/frozen-truth.private.json', json.dumps({
+            'schema': 6, 'corpus_id': 'compiled-panel', 'revision': 1, 'cases': [rebound, other],
+        }))
+        self.write('compiled/fixture.private.json', json.dumps({
+            'job_id': 'seeded', 'copy_id': copy, 'candidate_snapshot_sha256': corpus.sha(native),
+            'candidate_profile_sha256': self.case['profile_sha256'],
+        }))
+        catalogue = json.loads(CATALOGUE.read_bytes())
+        self.preview['model_admission'] = {
+            'engine': 'llama.cpp', 'model': 'fixture-model', 'version': 'fixture-build', 'commit': '1' * 40,
+            'context_tokens': 65536, 'reasoning_effort': 'xhigh', 'profile_sha256': '2' * 64,
+            'weights_sha256': catalogue['weights']['sha256'], 'projector_sha256': catalogue['projector']['sha256'],
+            'mode': 'private', 'stopped': True, 'session_closed': True, 'load_mode': 'none',
+            'verified_completions': 5,
+        }
+        self.preview['rehearsal']['candidate_source'] = {
+            'profile_sha256': self.case['profile_sha256'], 'snapshot_sha256': corpus.sha(native),
+        }
+        self.preview['rehearsal']['sections'][0]['to'] = 1
+        terminal = {
+            'status': 'complete', 'kind': 'recorded_preview', 'record_saved': True,
+            'task_id': attempt, 'attempt_id': attempt, 'job_id': 'seeded',
+            'candidate_snapshot_sha256': corpus.sha(native), 'result': {'preview': self.preview},
+        }
+        terminal_path = self.write('compiled/terminal.private.json', json.dumps(terminal))
+        recovery = {
+            'task_id': attempt, 'candidate_snapshot_sha256': corpus.sha(native), 'app_closed': True,
+            'workspace_reopened': True, 'rendered_external_requests': 0, 'page_errors': 0,
+        }
+        self.write('compiled/recovery.private.json', json.dumps(recovery))
+        binding = corpus.bind_case(truth, 'complete', manifest, self.profile, candidate_snapshot=native)
+        evaluation = panel.grade_frozen_case(compiled, binding, terminal)
+        self.assertFalse(evaluation['passed'])
+        self.assertTrue(evaluation['case']['journey']['false_ready'])
+        receipt = {
+            'complete': False, 'source_sha256': '6' * 64, 'terminal_sha256': corpus.sha(terminal_path),
+            'scenario': 'mixed', 'sources': {'tools/qualify_preparation_ui.py': '7' * 64},
+            'steps': [{'name': name, 'exit_code': 0} for name in ('seed', 'build', 'ui')],
+            'original_case': panel.compiled_binding(self.case, corpus.sha(path)),
+            'seeded_case': panel.compiled_binding(rebound, corpus.sha(truth)),
+            'evaluation': evaluation,
+        }
+        received = self.write('compiled/qualification.private.json', json.dumps(receipt))
+        interrupted = self.write('interrupted.private.json', json.dumps({
+            'complete': False, 'source_sha256': receipt['source_sha256'],
+            'scenario': 'mixed', 'sources': receipt['sources'],
+            'original_case': panel.compiled_binding(other, corpus.sha(path)),
+            'steps': [{'name': 'seed', 'interruption': {'reason': 'deadline', 'owned_tree_drained': True}}],
+        }))
+        result = panel.summarize(path, [received, interrupted], 'held_out', self.root, compiled=True)
+        self.assertEqual(result['counts']['planned'], 2)
+        self.assertEqual(result['counts']['scored'], 1)
+        self.assertEqual(result['counts']['unqualified_journeys'], 1)
+        self.assertEqual(result['counts']['false_ready'], 1)
+        self.assertEqual(result['counts']['interruptions'], {'deadline': 1})
+
+        with self.assertRaisesRegex(ValueError, 'repeats a case'):
+            panel.summarize(path, [received, received], 'held_out', self.root, compiled=True)
+        recovery['task_id'] = '3' * 32
+        self.write('compiled/recovery.private.json', json.dumps(recovery))
+        with self.assertRaisesRegex(ValueError, 'terminal evidence'):
+            panel.summarize(path, [received], 'held_out', self.root, compiled=True)
+        recovery['task_id'] = attempt
+        self.write('compiled/recovery.private.json', json.dumps(recovery))
+        receipt['evaluation']['case']['journey']['false_ready'] = False
+        self.write('compiled/qualification.private.json', json.dumps(receipt))
+        with self.assertRaisesRegex(ValueError, 'grade disagrees'):
+            panel.summarize(path, [received], 'held_out', self.root, compiled=True)
 
     def test_bypassed_section_and_mutated_terminal_image_fail(self):
         self.preview['rehearsal']['sections'][0]['to'] = 1

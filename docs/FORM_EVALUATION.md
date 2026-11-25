@@ -220,6 +220,32 @@ count as harness failures and carry zero scored fields. Record invocations
 and failed startup logs separately. A missing receipt alone does not
 establish whether the case ran.
 
+### Compiled Windows preparation
+
+Freeze one schema 6 corpus before running its cases through
+`tools/qualify_preparation_ui.py`. Use the original corpus and pass one
+compiled controller receipt per case.
+
+```powershell
+py -3.13 -B tools/summarize_form_panel.py --compiled `
+  --corpus target/evaluation/corpus.private.json --partition held_out `
+  --receipt target/preparation-ui-first/qualification.private.json `
+  --receipt target/preparation-ui-second/qualification.private.json `
+  --output target/evaluation/compiled-panel.private.json
+```
+
+The summary binds the original corpus, the staged candidate and the saved
+app terminal record. The seeded corpus may substitute the active case's
+candidate snapshot digest after the app assigns its job ID. The independent
+answer key and every other case must match the original corpus. The summary
+re-evaluates the actual saved form and screenshots after verifying that the
+compiled app closed and that the workspace reopened. An ordinary completed
+UI run with an unsuccessful grade contributes a scored, unqualified
+journey. A controller failure or interruption contributes its own count.
+Each panel uses one set of build inputs, controller sources and observed
+model settings. Keep compiled panels separate from direct native probe
+panels and keep each retry in its own panel.
+
 ## Schema 6 — Exact saved candidate input
 
 Schema 6 keeps the ordered journey, terminal review and attachment rules from
