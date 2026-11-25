@@ -743,7 +743,7 @@
     Object.assign(state, { task: null, job, preview: Boolean(attempt), active: true, cancelling: false, phase: 'starting', preparation: null, result: null, error: null });
     publish();
     try {
-      const pending = await client('/api/job-source/pending', { include_last: false });
+      const pending = await readSourceState('/api/job-source/pending', { include_last: false });
       if (pending.active) { await follow(pending.task_id, pending.job_id, pending.preview === true); return; }
       const route = attempt ? '/api/job-source/preview-start' : '/api/job-source/start';
       const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -796,13 +796,12 @@
     const heading=value.result?.archive_written!==true?'Page copy incomplete. ':review?'Page copy saved with gaps. ':'Page copy saved. ';
     return `${heading}${counts} ${value.current_source === false ? 'The job URL changed; this copy belongs to the earlier source. ' : value.current_source!==true?'The current job URL could not be verified. ':''}${value.record_saved === false ? 'The record could not be finalized; check its folder. ' : ''}${value.review_flag_saved===false?'The job’s review flag could not be saved. ':''}Unopened sections and server checks are not verified.`;
   }
-  async function readStatus(selection) {
-    // The file worker has a five-second deadline. A different report can
-    // temporarily own it while this run's terminal evidence is being saved.
+  async function readSourceState(route, selection) {
+    // Recovery may hold the database, and another report can own the file worker.
     const deadline = performance.now() + 10_000;
     for (;;) {
       try {
-        return await client('/api/job-source/status', selection);
+        return await client(route, selection);
       } catch (error) {
         if (error.httpStatus !== 503 || performance.now() >= deadline) throw error;
         await new Promise(resolve => setTimeout(resolve, 1000));
@@ -815,7 +814,7 @@
     monitor = (async () => {
       try {
         for (;;) {
-          const result = await readStatus({ task_id: task });
+          const result = await readSourceState('/api/job-source/status', { task_id: task });
           if (result.job_id !== job || result.task_id !== task) throw new Error('Page-copy result does not match this job.');
           if (result.status !== 'running') {
             Object.assign(state, { result, phase: 'saved', cancelling: false, preparation: null, error: null }); publish();
@@ -838,7 +837,7 @@
   }
   function recover() {
     if (recovering || monitor) return;
-    recovering = client('/api/job-source/pending', { include_last: false }).then(value => {
+    recovering = readSourceState('/api/job-source/pending', { include_last: false }).then(value => {
       if (state.active || monitor) return;
       if (value.active) void follow(value.task_id, value.job_id, value.preview === true);
       else publish();
@@ -848,7 +847,7 @@
     if (!savedReads.has(job)) {
       const read = savedReadTail.then(() => {
         for (const [node, view] of views) {
-          if (node.isConnected && view.job === job) return readStatus({ job_id: job });
+          if (node.isConnected && view.job === job) return readSourceState('/api/job-source/status', { job_id: job });
         }
         return null;
       })
@@ -871,7 +870,7 @@
       notice.setAttribute('aria-live', 'polite');
       body.replaceChildren(notice);
       try {
-        const saved = await readStatus({ job_id: jobId, completed_copy: true });
+        const saved = await readSourceState('/api/job-source/status', { job_id: jobId, completed_copy: true });
         if (!current()) return;
         if (saved && saved.job_id !== jobId) throw new Error('The saved page belongs to a different job.');
         if (!saved) {

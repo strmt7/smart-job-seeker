@@ -5,6 +5,7 @@ use super::{
 };
 use crate::attempt_record::SourcePage;
 use crate::http_server::{Request, Response, Server};
+use crate::request_error::RequestError;
 use crate::source_answer::{self, Completion, DraftFile, DraftHistory};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -121,7 +122,7 @@ impl ResponsePlan {
     }
 }
 
-fn plan(ws: &Workspace, path: &str, bytes: &[u8]) -> Result<ResponsePlan, String> {
+fn plan(ws: &Workspace, path: &str, bytes: &[u8]) -> Result<ResponsePlan, RequestError> {
     let body: Value = serde_json::from_slice(bytes).map_err(|_| "invalid JSON")?;
     if matches!(path, "/api/job-source/pending" | "/api/job-source/status") {
         return match status(ws, StatusQuery::parse(path, &body)?)? {
@@ -144,9 +145,7 @@ fn plan(ws: &Workspace, path: &str, bytes: &[u8]) -> Result<ResponsePlan, String
         .as_str()
         .ok_or("Missing page-copy identity")?;
     if path == "/api/attempts/source-page-details" {
-        ws.job(&job)
-            .map_err(|error| error.to_string())?
-            .ok_or("Job not found")?;
+        ws.job(&job)?.ok_or("Job not found")?;
         let source = SourcePage::select(ws, &job, attempt)?;
         return Ok(ResponsePlan::deferred(
             DiskRequest {
@@ -377,7 +376,7 @@ impl Pending {
         ws: &Workspace,
         server: &mut Server,
         connection: usize,
-        plan: Result<ResponsePlan, String>,
+        plan: Result<ResponsePlan, RequestError>,
     ) {
         match plan {
             Ok(ResponsePlan::Immediate(value)) => respond(server, connection, Ok(value)),
@@ -468,7 +467,12 @@ impl Pending {
             eprintln!("{FILE_EXIT_UNCONFIRMED}");
         }
         for (id, reply) in reading.waiters {
-            self.deliver(ws, server, id, reply.finish(ws, result.result.clone()));
+            self.deliver(
+                ws,
+                server,
+                id,
+                reply.finish(ws, result.result.clone()).map_err(Into::into),
+            );
         }
     }
 }
@@ -496,10 +500,14 @@ impl Drop for Pending {
     }
 }
 
-fn respond(server: &mut Server, id: usize, result: Result<Value, String>) {
+fn respond(server: &mut Server, id: usize, result: Result<Value, RequestError>) {
+    let mut response = Response::default();
     match result {
-        Ok(value) => send(server, id, "200 OK", value),
-        Err(error) => send(server, id, "400 Bad Request", json!({"error":error})),
+        Ok(value) => crate::json_reply(&mut response, "200 OK", value),
+        Err(error) => error.reply(&mut response),
+    }
+    if let Err(error) = server.respond(id, response) {
+        eprintln!("Local report response failed: {error}");
     }
 }
 
@@ -557,6 +565,31 @@ pub(crate) fn worker_main() -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn contended_pending_source_status_is_retryable() {
+        let directory = tempfile::tempdir().unwrap();
+        let ws = Workspace::open(directory.path()).unwrap();
+        ws.set_store_busy_timeout(std::time::Duration::ZERO)
+            .unwrap();
+        let mut writer = rusqlite::Connection::open(ws.db_path.as_ref().unwrap()).unwrap();
+        let lock = writer
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Exclusive)
+            .unwrap();
+        let query = || plan(&ws, "/api/job-source/pending", br#"{"include_last":false}"#);
+        let Err(error @ RequestError::WorkspaceBusy) = query() else {
+            panic!("A contended source query must remain retryable");
+        };
+        let mut reply = Vec::new();
+        error.reply(&mut reply);
+        assert!(reply.starts_with(b"HTTP/1.1 503 Service Unavailable"));
+
+        lock.rollback().unwrap();
+        let ResponsePlan::Immediate(value) = query().unwrap() else {
+            panic!("An empty work area needs no report worker");
+        };
+        assert_eq!(value["active"], false);
+    }
 
     #[test]
     fn answer_archive_uses_current_revisions_at_acknowledgement() {

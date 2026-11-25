@@ -9,6 +9,8 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 pub const CAPTURE_RECOVERY_ID_ENV: &str = "WAYPOINT_REHEARSAL_CAPTURE_ID";
+/// Maximum duration accepted by the isolated browser protocol.
+pub const MAX_SESSION_SECONDS: u64 = 3600;
 #[cfg(windows)]
 const RECOVERY_EXECUTION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 #[cfg(windows)]
@@ -384,7 +386,7 @@ mod windows {
                     (1, false) | (2 | 3, true)
                 )
                 || (config.attachments.is_some() && config.schema != 2)
-                || !(5..=3600).contains(&config.seconds)
+                || !(5..=MAX_SESSION_SECONDS).contains(&config.seconds)
             {
                 return Err(CdpError("Invalid isolated-browser setup".into()));
             }

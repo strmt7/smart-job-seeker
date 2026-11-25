@@ -178,13 +178,14 @@
         "docs/g1/EMPLOYMENT_TABS_NATIVE_HOLDOUT_2026-11-25.md",
         "docs/g1/RECORDED_SECTION_NAVIGATION_2026-11-25.md",
         "docs/g1/COMPILED_HISTORY_PREPARATION_2026-11-25.md",
+        "docs/g1/COMPILED_FORM_LAYOUTS_2026-11-25.md",
         "docs/g1/COMPILED_PREPARATION_INTERRUPT_2026-11-24.md",
         "docs/g1/EMBEDDED_REHEARSAL_RESOURCE_STOP_2026-11-24.md",
         "docs/g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md",
         "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md",
         "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md"
       ],
-      "next_action": "The compiled selected-job history run now verifies five of five entries through final review and restores the exact record after an active reload and workspace reopen. Missing-model and Stop checks passed separately. Expand the same durable preparation and honest review behavior to the additional held-out layouts and reconcile remaining synchronous routes. Transfer the remaining development probes by useful coverage and use the native runner for new qualification.",
+      "next_action": "The compiled app verified final review for the tabbed history and scripted editor cases. It reopened the two verified checkpoints from a separate host-reserve interruption and confirmed native teardown. Source status and pending reads now recover from transient database contention. Extend durable preparation to additional layouts and reconcile the remaining synchronous routes. Transfer useful legacy probe assertions to native qualification.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -294,7 +295,8 @@
         "docs/g1/DYNAMIC_EMPLOYMENT_ROW_2026-11-23.md",
         "docs/g1/EMBEDDED_REHEARSAL_RESOURCE_STOP_2026-11-24.md",
         "docs/g1/CLOSED_DIALOG_FORM_OWNERSHIP_2026-11-24.md",
-        "docs/g1/TABBED_FORM_OWNERSHIP_2026-11-24.md"
+        "docs/g1/TABBED_FORM_OWNERSHIP_2026-11-24.md",
+        "docs/g1/COMPILED_FORM_LAYOUTS_2026-11-25.md"
       ],
       "execution_batch": "B",
       "steps": [
@@ -303,7 +305,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Run the independently bound work-history-list-and-dialog case with the owned native profile. Follow with embedded-checked-career-dates on its original held-out binding. The remounting-employment case passed both the native runner and compiled UI, covering one unique layout. Keep the earlier partial result. Report complete journeys, manual stops, backing option values, field accuracy and host peaks separately.",
+      "next_action": "The frozen work-history-list-and-dialog case passed five of five fields through the compiled UI and recovered verified final review. The embedded-checked-career-dates case verified four of five before the former 45-minute deadline. The 60-minute retry preserved two answers before host-reserve interruption. Once the model and fixed host reserve can be admitted, grade the unchanged embedded journey through final review. Extend the panel beyond history forms and count distinct layouts, manual outcomes and resource interruptions separately.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -546,7 +548,8 @@
         "docs/g1/DYNAMIC_EMPLOYMENT_ROW_2026-11-23.md",
         "docs/g1/EMBEDDED_REHEARSAL_RESOURCE_STOP_2026-11-24.md",
         "docs/g1/CLOSED_DIALOG_FORM_OWNERSHIP_2026-11-24.md",
-        "docs/g1/TABBED_FORM_OWNERSHIP_2026-11-24.md"
+        "docs/g1/TABBED_FORM_OWNERSHIP_2026-11-24.md",
+        "docs/g1/COMPILED_FORM_LAYOUTS_2026-11-25.md"
       ],
       "execution_batch": "C",
       "steps": [
@@ -561,7 +564,7 @@
         "Measure the local model on the frozen corpus; provide actionable review records rather than invented answers.",
         "Qualify native-supported inference profiles across roles, including the projector, renderer, parser and the highest advertised effort. Retain actual thinking, final-answer and tool observations and sufficient admitted budgets. Compare whole journeys before promoting a new model. Incorporate current primary-source research and the adapted catalog guidance."
       ],
-      "next_action": "The native 64K tabbed holdout reached independently verified final review after schema-bound navigation and focused tab verification. The two employer targets still took 527 and 352 seconds to verify. Compare complete native-associated crops with the current overview-first observation on the same targets, preserving independent group, control type, post-entry and final-summary checks. Exercise conflicting, duplicate and incomplete evidence. Extend owned-model coverage to the scripted closed-dialog and embedded career-date workflows. Integrate R05 before qualifying server-managed behavior.",
+      "next_action": "Compiled tabbed and scripted editor holdouts reached final review. The embedded case exposed a 930-second two-call history plan and a later pre-entry deadline stop. Compare scoped history inputs and complete native-associated crops with the retained current paths at 64K and maximum effort. Preserve the separate answer audit, group and control identity, post-entry readback and final review. Exercise conflicting, duplicate and incomplete evidence. Integrate R05 before qualifying server-managed behavior.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [
         "The frozen schema2 known-source initial-control case and native mutation fixture admit investigation of the observed actuator failure. This does not admit broad planner promotion; that still requires the varied held-out tranche and full workflow truth.",
@@ -1310,7 +1313,7 @@
   },
   "reviewed_source_scope": "Local implementation revision at the current assessment. Native reports bind separate effective source, fixture, model and runtime digests. Hosted results cover the recorded remote revision.",
   "immediate_sequence": [
-    "R02-R05: qualify the distinct frozen scripted-editor and embedded-date cases with independent journey truth and captured isolation evidence",
+    "R02-R05: repeat the distinct embedded-date case under the one-hour limit and retained host reserve, then qualify mixed documents and unfamiliar conditional layouts",
     "R01/R10/R12/R13: extend verified compiled preparation and restart to the additional layouts after their independent archived outcome checks",
     "R07/R08: raise verified employer route yield, consolidate duplicate identity and repair grounded fit on the frozen linked-action cases",
     "R06/R09/R10/R12: bind final reviewed PDFs, controlled correction reuse, form readbacks and the attempt record",

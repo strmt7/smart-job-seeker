@@ -10,11 +10,14 @@ const {setTimeout: delay} = require('node:timers/promises');
 
 const [root, app, engine, playwright, mode] = process.argv.slice(2);
 const reopenOnly = mode === '--reopen-only';
-assert(mode === undefined || reopenOnly);
+const recoverOnly = mode === '--recover-only';
+assert(mode === undefined || reopenOnly || recoverOnly);
 for (const file of [root, app, engine, playwright]) assert(path.isAbsolute(file));
 assert.equal(process.env.WAYPOINT_WORKSPACE_DIR, path.join(root, 'workspace'));
 assert.equal(process.env.WAYPOINT_PREPARATION_UI_ROOT, root);
-const display = reopenOnly ? fs.mkdtempSync(path.join(root, 'review-display-')) : root;
+const display = reopenOnly || recoverOnly
+  ? fs.mkdtempSync(path.join(root,reopenOnly ? 'review-display-' : 'interruption-recovery-'))
+  : root;
 const {chromium} = require(playwright);
 const fixture = JSON.parse(fs.readFileSync(path.join(root, 'fixture.private.json'), 'utf8'));
 const scenario = process.env.WAYPOINT_PREPARATION_UI_CASE;
@@ -51,6 +54,29 @@ function readOwner(file) {
   // Windows creation tokens are u64 values. Keep their exact JSON bytes.
   return JSON.parse(fs.readFileSync(file,'utf8'),(key,value,context) =>
     key === 'creation_token' ? context?.source : value);
+}
+
+function attemptRecord(task) {
+  assert.match(task,/^[a-f0-9]{32}$/);
+  const records = path.join(root,'workspace','application-records');
+  const matches = fs.readdirSync(records,{withFileTypes:true})
+    .filter(entry => entry.isDirectory() && entry.name.endsWith('-'+task));
+  assert.equal(matches.length,1,'Missing unique owned application record');
+  return path.join(records,matches[0].name);
+}
+
+function verifiedCheckpoint(record, file) {
+  const bytes = fs.readFileSync(path.join(record,'answers',file));
+  const progress = JSON.parse(bytes);
+  assert.equal(progress.scope,'partial_entry_checkpoint');
+  assert.equal(progress.final_review,false);
+  assert.equal(progress.fields.length,1);
+  const field = progress.fields[0];
+  assert.equal(field.status,'visually_matched');
+  assert.equal(field.native_verified,true);
+  assert.match(field.image,/^[0-9]{4}\.png$/);
+  assert.equal(sha(fs.readFileSync(path.join(record,'screenshots',field.image))),field.sha256);
+  return {file,sha256:sha(bytes)};
 }
 
 async function within(promise, ms, label) {
@@ -106,6 +132,23 @@ async function launchWorkspace() {
 }
 
 async function qualify() {
+  let interrupted;
+  if (recoverOnly) {
+    assert.equal(scenario,'history');
+    const receipt = JSON.parse(fs.readFileSync(path.join(root,'qualification.private.json'),'utf8'));
+    const cutoff = receipt.steps.find(step => step.name === 'ui')?.interruption;
+    assert.equal(cutoff?.reason,'host_ram_reserve');
+    assert.equal(cutoff.owned_tree_drained,true);
+    const {task_id} = JSON.parse(fs.readFileSync(path.join(root,'started.private.json'),'utf8'));
+    const record = attemptRecord(task_id);
+    const checkpoints = fs.readdirSync(path.join(record,'answers'))
+      .filter(file => /^progress-entries-[0-9]{3}\.json$/.test(file))
+      .map(file => verifiedCheckpoint(record,file));
+    assert(checkpoints.length > 0,'Missing verified entries from the interrupted run');
+    interrupted = {task_id,record,checkpoints,
+      capture:readOwner(path.join(record,'capture-owner.json')),
+      model:readOwner(path.join(record,'model-session.json'))};
+  }
   let workspace = await launchWorkspace();
   let browser, evidence;
   const external = [], errors = [];
@@ -129,22 +172,78 @@ async function qualify() {
       return page;
     };
     let page = await openPage(workspace);
-    const api = (route, data) => page.evaluate(async ({route,data,token}) => {
-      const response = await fetch(route, {
-        method:'POST',
-        headers:{'Content-Type':'application/json','X-Workspace-Token':token},
-        body:JSON.stringify(data),
-      });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error || 'Local workspace request failed');
-      return body;
-    }, {route,data,token:new URL(workspace.url).hash.slice(1)});
+    const api = async (route, data) => {
+      const result = await page.evaluate(async ({route,data,token}) => {
+        const response = await fetch(route, {
+          method:'POST',
+          headers:{'Content-Type':'application/json','X-Workspace-Token':token},
+          body:JSON.stringify(data),
+        });
+        return {ok:response.ok,status:response.status,body:await response.json()};
+      }, {route,data,token:new URL(workspace.url).hash.slice(1)});
+      if (!result.ok) {
+        throw Object.assign(new Error(result.body.error || 'Local workspace request failed'),
+          {httpStatus:result.status});
+      }
+      return result.body;
+    };
+    const readSourceState = async (route, selection, deadline) => {
+      for (;;) {
+        try {
+          return await api(route,selection);
+        } catch (error) {
+          if (error.httpStatus !== 503 || performance.now() >= deadline) throw error;
+          await delay(500);
+        }
+      }
+    };
     const openJob = async () => {
       await page.getByRole('heading',{name:'Fictional preparation role',level:2,exact:true}).waitFor();
       await page.getByText('Details and records',{exact:true}).click();
     };
     const responseFor = endpoint => page.waitForResponse(response =>
       response.request().method() === 'POST' && new URL(response.url()).pathname === endpoint);
+
+    const verifyInterrupted = async ({task_id,record,checkpoints,capture,model}) => {
+      assert.equal(capture.task_id,task_id);
+      assert.equal(model.parent_pid,capture.pid);
+      assert.equal(model.engine,'llama.cpp');
+      assert.equal(model.mode,'private');
+      assert(Number.isSafeInteger(model.port) && model.port > 0 && model.port <= 65535);
+      const recoveryEnd = performance.now() + 45000;
+      let pending;
+      do {
+        pending = await readSourceState('/api/job-source/pending',{include_last:false},recoveryEnd);
+        if (!pending.cleanup) break;
+        assert.notEqual(pending.cleanup.status,'unverified',JSON.stringify(pending.cleanup));
+        await delay(500);
+      } while (performance.now() < recoveryEnd);
+      assert.equal(pending.active,false);
+      assert.equal(pending.cleanup,undefined);
+      const restored = await readSourceState('/api/job-source/status',{job_id:fixture.job_id},recoveryEnd);
+      assert.equal(restored.attempt_id,task_id);
+      assert.equal(restored.status,'interrupted');
+      assert.equal(restored.record_saved,false);
+      const original = await readSourceState('/api/job-source/status',
+        {job_id:fixture.job_id,completed_copy:true},recoveryEnd);
+      assert.equal(original.attempt_id,fixture.copy_id);
+      assert.equal(original.status,'complete');
+      assert.equal(original.result.archive_inventory_sha256,fixture.archive_inventory_sha256);
+      for (const checkpoint of checkpoints) {
+        assert.deepEqual(verifiedCheckpoint(record,checkpoint.file),checkpoint);
+      }
+      assert(!isRunning(capture.pid) && !isRunning(model.pid),'An interrupted worker remains active');
+      assert(!(await isListening(model.port)),'The interrupted model listener remains active');
+      assert(!fs.existsSync(path.join(record,'capture-scratch')));
+      assert(!fs.existsSync(path.join(record,'model-runtime')));
+      await page.waitForFunction(() => document.querySelector('.source-copy-status')?.textContent.includes('ended before'));
+      await page.locator('.source-copy').screenshot({path:path.join(display,'interrupted-preparation.private.png')});
+      assert.deepEqual(external,[]);
+      assert.deepEqual(errors,[]);
+      return {task_id,terminal:restored.status,original_source:original.attempt_id,
+        checkpoints,workspace_reopened:true,workers_exited:true,listener_closed:true,
+        cleanup_pending:false,rendered_external_requests:external.length,page_errors:errors.length};
+    };
 
     const verifyReopened = async terminal => {
       const preview = terminal.result.preview;
@@ -169,6 +268,7 @@ async function qualify() {
     };
 
     await openJob();
+    if (recoverOnly) return await verifyInterrupted(interrupted);
     if (reopenOnly) {
       assert.equal(scenario,'history');
       const terminal = JSON.parse(fs.readFileSync(path.join(root,'terminal.private.json'),'utf8'));
@@ -240,28 +340,16 @@ async function qualify() {
     }
 
     if (scenario === 'interrupt') {
-      const records = path.join(root,'workspace','application-records');
-      const recordDirectories = fs.readdirSync(records,{withFileTypes:true})
-        .filter(entry => entry.isDirectory() && entry.name.endsWith('-'+started.task_id));
-      assert.equal(recordDirectories.length,1,'Missing unique owned application record');
-      const record = path.join(records,recordDirectories[0].name);
-      const checkpoint = path.join(record,'answers','progress-entries-001.json');
+      const record = attemptRecord(started.task_id);
+      const file = 'progress-entries-001.json';
+      const checkpoint = path.join(record,'answers',file);
       const end = performance.now() + 1120000;
       while (!fs.existsSync(checkpoint) && performance.now() < end) {
         await delay(1500);
         const result = await status();
         assert.equal(result.status,'running','The workspace stopped before the first verified field');
       }
-      const bytes = fs.readFileSync(checkpoint);
-      const progress = JSON.parse(bytes);
-      assert.equal(progress.scope,'partial_entry_checkpoint');
-      assert.equal(progress.final_review,false);
-      assert.equal(progress.fields.length,1);
-      const field = progress.fields[0];
-      assert.equal(field.status,'visually_matched');
-      assert.equal(field.native_verified,true);
-      assert.match(field.image,/^[0-9]{4}\.png$/);
-      assert.equal(sha(fs.readFileSync(path.join(record,'screenshots',field.image))),field.sha256);
+      const verified = verifiedCheckpoint(record,file);
       const capture = readOwner(path.join(record,'capture-owner.json'));
       const model = readOwner(path.join(record,'model-session.json'));
       assert.equal(capture.parent_pid,workspace.pid);
@@ -278,7 +366,7 @@ async function qualify() {
       assert(Number.isSafeInteger(model.port) && model.port > 0 && model.port <= 65535);
       assert(await isListening(model.port),'The owned native listener was unavailable before interruption');
       const interrupted = {
-        task_id:started.task_id,workspace_pid:workspace.pid,capture,model,checkpoint_sha256:sha(bytes),
+        task_id:started.task_id,workspace_pid:workspace.pid,capture,model,checkpoint_sha256:verified.sha256,
       };
       fs.writeFileSync(path.join(root,'interrupted-run.private.json'),JSON.stringify(interrupted,null,2));
       await workspace.interrupt();
@@ -287,37 +375,8 @@ async function qualify() {
       workspace = await launchWorkspace();
       page = await openPage(workspace);
       await openJob();
-      const recoveryEnd = performance.now() + 45000;
-      let pending;
-      do {
-        pending = await api('/api/job-source/pending', {include_last:false});
-        if (!pending.cleanup) break;
-        assert.notEqual(pending.cleanup.status,'unverified',JSON.stringify(pending.cleanup));
-        await delay(500);
-      } while (performance.now() < recoveryEnd);
-      assert.equal(pending.active,false);
-      assert.equal(pending.cleanup,undefined);
-      const restored = await api('/api/job-source/status', {job_id:fixture.job_id});
-      assert.equal(restored.attempt_id,started.task_id);
-      assert.equal(restored.status,'interrupted');
-      assert.equal(restored.record_saved,false);
-      const original = await api('/api/job-source/status', {job_id:fixture.job_id,completed_copy:true});
-      assert.equal(original.attempt_id,fixture.copy_id);
-      assert.equal(original.status,'complete');
-      assert.equal(original.result.archive_inventory_sha256,fixture.archive_inventory_sha256);
-      assert.equal(sha(fs.readFileSync(checkpoint)),interrupted.checkpoint_sha256);
-      assert(!isRunning(capture.pid) && !isRunning(model.pid),'An interrupted worker remains active');
-      assert(!(await isListening(model.port)),'The interrupted model listener remains active');
-      assert(!fs.existsSync(path.join(record,'capture-scratch')));
-      assert(!fs.existsSync(path.join(record,'model-runtime')));
-      await page.waitForFunction(() => document.querySelector('.source-copy-status')?.textContent.includes('ended before'));
-      await page.locator('.source-copy').screenshot({path:path.join(root,'interrupted-preparation.private.png')});
-      assert.deepEqual(external,[]);
-      assert.deepEqual(errors,[]);
-      return {task_id:started.task_id,terminal:restored.status,original_source:original.attempt_id,
-        checkpoint_sha256:interrupted.checkpoint_sha256,workspace_reopened:true,
-        workers_exited:true,listener_closed:true,cleanup_pending:false,
-        rendered_external_requests:external.length,page_errors:errors.length};
+      const restored = await verifyInterrupted({...interrupted,record,checkpoints:[verified]});
+      return {...restored,checkpoint_sha256:verified.sha256};
     }
 
     if (scenario === 'complete' || withHistory) {

@@ -613,12 +613,16 @@ function harness(api, onFinished, latest = () => null) {
     current_source: true, record_saved: true,
     result: { archive_written: true, needs_review: false, report: { recorded_resources: 2, requests: 3 } },
   });
-  let running = true, stopped = false, busy = false, pending = 0, releaseOld;
+  let running = true, stopped = false, busy = false, pendingBusy = true, pending = 0, releaseOld;
   const lookedUp = [];
   const h = harness(async (route, body) => {
     if (route.endsWith('/pending')) {
       pending++;
       assert.equal(body.include_last, false, 'The active check should bypass saved report reads');
+      if (pendingBusy) {
+        pendingBusy = false;
+        throw Object.assign(Error('Workspace database busy.'), {httpStatus:503});
+      }
       return running ? { active: true, job_id: 'b', task_id: 'run-b' }
         : { active: false, last: record('b', 'run-b') };
     }
@@ -654,6 +658,9 @@ function harness(api, onFinished, latest = () => null) {
   }
   toggle(true);
   await settle();
+  assert.equal(pending,1);
+  await h.tick();
+  assert.equal(pending,2);
   assert.deepEqual(lookedUp, ['a']);
   assert.match(status(panel).textContent, /Another job’s page copy is running.*Page copy saved/);
   assert(find(panel, node => node.textContent === 'Saved under application record record-a.'));

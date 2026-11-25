@@ -1,4 +1,5 @@
 //! Background public-page copies. No candidate-entry driver or delivery path.
+use crate::request_error::RequestError;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -1064,7 +1065,7 @@ impl<'a> StatusQuery<'a> {
     }
 }
 
-fn status(ws: &Workspace, query: StatusQuery<'_>) -> Result<Status, String> {
+fn status(ws: &Workspace, query: StatusQuery<'_>) -> Result<Status, RequestError> {
     let (run, pending) = match query {
         StatusQuery::Task(id) => {
             if !checked_id(id) {
@@ -1073,21 +1074,18 @@ fn status(ws: &Workspace, query: StatusQuery<'_>) -> Result<Status, String> {
             if let Some(value) = active_status(ws, Some(id))? {
                 return Ok(Status::Immediate(value));
             }
-            let run = ws
-                .source_run(id)
-                .map_err(|error| error.to_string())?
-                .ok_or("Page copy not found")?;
+            let run = ws.source_run(id)?.ok_or("Page copy not found")?;
             (run, false)
         }
         StatusQuery::Pending { include_last } => {
             if let Some(value) = active_status(ws, None)? {
                 return Ok(Status::Immediate(value));
             }
-            let Some(run) = ws.latest_source_run().map_err(|error| error.to_string())? else {
+            let Some(run) = ws.latest_source_run()? else {
                 return Ok(Status::Immediate(json!({"active":false})));
             };
             if !include_last {
-                return pending_status(ws, &run, None).map(Status::Immediate);
+                return Ok(Status::Immediate(pending_status(ws, &run, None)?));
             }
             (run, true)
         }
@@ -1095,10 +1093,7 @@ fn status(ws: &Workspace, query: StatusQuery<'_>) -> Result<Status, String> {
             job,
             completed_copy,
         } => {
-            let Some(run) = ws
-                .latest_finished_source_run(&job, completed_copy)
-                .map_err(|error| error.to_string())?
-            else {
+            let Some(run) = ws.latest_finished_source_run(&job, completed_copy)? else {
                 return Ok(Status::Immediate(Value::Null));
             };
             (run, false)
@@ -1108,7 +1103,9 @@ fn status(ws: &Workspace, query: StatusQuery<'_>) -> Result<Status, String> {
         return Ok(Status::Report(SelectedReport { run, pending }));
     }
     let value = saved_status(ws, &run)?;
-    status_envelope(ws, &run, pending, value).map(Status::Immediate)
+    Ok(Status::Immediate(status_envelope(
+        ws, &run, pending, value,
+    )?))
 }
 
 fn status_envelope(
@@ -1335,7 +1332,10 @@ fn read_progress_line(line: &str, task_id: &str) -> Option<&'static str> {
     .find(|phase| *phase == notice.phase)
 }
 #[cfg(any(not(windows), test))]
-pub(crate) fn status_from_disk(ws: &Workspace, query: StatusQuery<'_>) -> Result<Value, String> {
+pub(crate) fn status_from_disk(
+    ws: &Workspace,
+    query: StatusQuery<'_>,
+) -> Result<Value, RequestError> {
     match status(ws, query)? {
         Status::Immediate(value) => Ok(value),
         Status::Report(report) => {
@@ -1348,7 +1348,7 @@ pub(crate) fn status_from_disk(ws: &Workspace, query: StatusQuery<'_>) -> Result
                     crate::attempt_record::SourcePage::committed(&report.run).read(root)
                 })
                 .map(|(_, value)| value);
-            report.finish(ws, result)
+            Ok(report.finish(ws, result)?)
         }
     }
 }

@@ -533,10 +533,10 @@ thread_local! {
     static TEST_FIELD_MEMORY_REFUSALS: std::cell::RefCell<std::collections::BTreeSet<usize>> =
         const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
 }
-/// Shared by launch and accounting. Larger local reasoning models need enough
-/// time to complete mixed materials; RAM, cancellation and action guards remain.
+/// Share the isolated replay budget with the capture worker and local model.
+/// A checked-history holdout was still verifying required fields at 45 minutes.
 #[cfg(windows)]
-pub(crate) const REHEARSAL_SECONDS: u64 = 2700;
+pub(crate) const REHEARSAL_SECONDS: u64 = waypoint_browser::rehearsal::MAX_SESSION_SECONDS;
 const VIEW_FIELD_LIMIT: usize = 40;
 
 #[cfg(windows)]
