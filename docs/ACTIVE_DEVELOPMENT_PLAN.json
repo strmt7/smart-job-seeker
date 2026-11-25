@@ -6,7 +6,7 @@
   "plan": "docs/STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md",
   "assessment": "docs/RELEASE_READINESS_REVIEW_2026-11-20.md",
   "form_intelligence_plan": "docs/FORM_INTELLIGENCE_RELEASE_PLAN.md",
-  "next_task": "R01",
+  "next_task": "R02",
   "architecture_review": {
     "baseline_source": "bc9609025153ca41999b9c8eaad47e1e4b82c68d",
     "line_review_status": "in_progress",
@@ -177,13 +177,14 @@
         "docs/g1/COMPILED_PREPARATION_REVIEW_2026-11-24.md",
         "docs/g1/EMPLOYMENT_TABS_NATIVE_HOLDOUT_2026-11-25.md",
         "docs/g1/RECORDED_SECTION_NAVIGATION_2026-11-25.md",
+        "docs/g1/COMPILED_HISTORY_PREPARATION_2026-11-25.md",
         "docs/g1/COMPILED_PREPARATION_INTERRUPT_2026-11-24.md",
         "docs/g1/EMBEDDED_REHEARSAL_RESOURCE_STOP_2026-11-24.md",
         "docs/g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md",
         "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md",
         "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md"
       ],
-      "next_action": "The native archived employment holdout now verifies five of five required entries and all five scoped final review rows, with the optional reference field untouched. The app preview opened the same frozen archive using the inventoried alternate entry filename. Bind the unchanged fictional history to the selected-job snapshot in the compiled UI, and grade the resulting archive against the same independent truth. Check reopen and teardown. Transfer the remaining development probes by useful coverage and use the native runner for new qualification.",
+      "next_action": "The compiled selected-job history run now verifies five of five entries through final review and restores the exact record after an active reload and workspace reopen. Missing-model and Stop checks passed separately. Expand the same durable preparation and honest review behavior to the additional held-out layouts and reconcile remaining synchronous routes. Transfer the remaining development probes by useful coverage and use the native runner for new qualification.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -302,7 +303,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Retain both attempts on the one frozen remounting-employment case: the baseline verified two of five answers and the rerun verified five of five through final review. Preserve the candidate encoding correction and the exact backing month option. The scripted dialog and career-date cases need their own native holdout grades. Use frozen input and independent journey truth. Report complete journeys, manual stops, backing option values, field accuracy and host peaks separately.",
+      "next_action": "Run the independently bound work-history-list-and-dialog case with the owned native profile. Follow with embedded-checked-career-dates on its original held-out binding. The remounting-employment case passed both the native runner and compiled UI, covering one unique layout. Keep the earlier partial result. Report complete journeys, manual stops, backing option values, field accuracy and host peaks separately.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -1309,8 +1310,8 @@
   },
   "reviewed_source_scope": "Local implementation revision at the current assessment. Native reports bind separate effective source, fixture, model and runtime digests. Hosted results cover the recorded remote revision.",
   "immediate_sequence": [
-    "R01/R10/R12/R13: extend the verified compiled preparation and restart behavior from the contact-and-PDF workflow to the frozen employment-history holdout",
-    "R02-R05: prove candidate isolation and qualify an unseen archived journey through verified final review",
+    "R02-R05: qualify the distinct frozen scripted-editor and embedded-date cases with independent journey truth and captured isolation evidence",
+    "R01/R10/R12/R13: extend verified compiled preparation and restart to the additional layouts after their independent archived outcome checks",
     "R07/R08: raise verified employer route yield, consolidate duplicate identity and repair grounded fit on the frozen linked-action cases",
     "R06/R09/R10/R12: bind final reviewed PDFs, controlled correction reuse, form readbacks and the attempt record",
     "R01/R11: use the llama.cpp-only product runtime and qualify representative workflows and clean Windows serviceability independently of comparison fixture retirement",

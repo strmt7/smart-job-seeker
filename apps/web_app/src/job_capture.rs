@@ -2311,6 +2311,16 @@ mod tests {
     #[ignore = "seeds only the owned fictional compiled-UI qualification workspace"]
     fn seed_preparation_ui_workspace() {
         use std::fs;
+
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct FrozenHistory {
+            url: String,
+            entry: String,
+            files: std::collections::BTreeMap<String, String>,
+            history: Value,
+        }
+
         let root = PathBuf::from(std::env::var_os("WAYPOINT_PREPARATION_UI_ROOT").unwrap())
             .canonicalize()
             .unwrap();
@@ -2327,18 +2337,44 @@ mod tests {
         let workspace = root.join("workspace");
         fs::create_dir(&workspace).unwrap();
         let mut ws = Workspace::open_encrypted(&workspace).unwrap();
-        let complete = match std::env::var("WAYPOINT_PREPARATION_UI_CASE").as_deref() {
-            Ok("complete" | "interrupt") => true,
-            Ok("stop") => false,
+        let scenario = std::env::var("WAYPOINT_PREPARATION_UI_CASE").unwrap();
+        let frozen: Option<FrozenHistory> = match scenario.as_str() {
+            "history" | "history-review" => Some(
+                serde_json::from_slice(
+                    &crate::recorded_preview::read(
+                        &root.join("frozen-source.private.json"),
+                        256 * 1024,
+                    )
+                    .unwrap(),
+                )
+                .unwrap(),
+            ),
+            "complete" | "interrupt" | "stop" => None,
             _ => panic!("Select a fictional preparation scenario"),
         };
-        if complete {
+        let complete = matches!(scenario.as_str(), "complete" | "interrupt");
+        if let Some(frozen) = &frozen {
+            assert!(url::Url::parse(&frozen.url).is_ok_and(|url| {
+                url.scheme() == "https"
+                    && url
+                        .host_str()
+                        .is_some_and(|host| host.ends_with(".invalid"))
+            }));
+            ws.save_candidate_profile(
+                &json!({"career_history":frozen.history.to_string()}).to_string(),
+            )
+            .unwrap();
+        } else if complete {
             ws.save_candidate_profile(
                 r#"{"email":"avery.rowan@fixture.invalid","auto_assess_ai":"off"}"#,
             )
             .unwrap();
         }
-        let url = "https://example.org/fictional-preparation";
+        let url = frozen
+            .as_ref()
+            .map_or("https://example.org/fictional-preparation", |frozen| {
+                frozen.url.as_str()
+            });
         let added = crate::manual_job::add(
             &mut ws,
             &json!({"url":url,"title":"Fictional preparation role","employer":"Fixture employer",
@@ -2352,47 +2388,68 @@ mod tests {
             .unwrap();
         let source = record.source_capture_directory();
         let archive = source.join("archive");
-        fs::create_dir_all(&archive).unwrap();
-        // A bounded document-load delay gives the rendered app time to reopen
-        // the job and stop an active, isolated browser. The page sends nothing.
-        let delayed = b"<!doctype html><title>Fictional preparation fixture</title><script>const end = performance.now() + 12000; while (performance.now() < end) {}</script><h1>Fictional application</h1><label>Resume <input type=file></label>";
-        let pages: &[(&str, &str, &[u8])] = if complete {
-            &[
-                (
-                    url,
-                    "index.html",
-                    include_bytes!("../tests/fixtures/preparation/contact.html"),
-                ),
-                (
-                    "https://example.org/fictional-preparation-attachments",
-                    "attachments.html",
-                    include_bytes!("../tests/fixtures/preparation/attachments.html"),
-                ),
-                (
-                    "https://example.org/fictional-preparation-review",
-                    "review.html",
-                    include_bytes!("../tests/fixtures/preparation/review.html"),
-                ),
-            ]
+        let (entry, files, resources) = if let Some(frozen) = &frozen {
+            fs::create_dir_all(&source).unwrap();
+            fs::rename(root.join("frozen-archive"), &archive).unwrap();
+            let manifest_bytes =
+                crate::recorded_preview::read(&archive.join("replay.json"), 1024 * 1024).unwrap();
+            assert_eq!(
+                frozen.files.get("replay.json"),
+                Some(&waypoint_domain::sha256_hex(&manifest_bytes))
+            );
+            let manifest: Value = serde_json::from_slice(&manifest_bytes).unwrap();
+            assert_eq!(manifest["entry_url"], url);
+            (
+                frozen.entry.clone(),
+                frozen.files.clone(),
+                manifest["resources"].as_array().unwrap().len(),
+            )
         } else {
-            &[(url, "index.html", delayed)]
+            fs::create_dir_all(&archive).unwrap();
+            // The load delay gives the app time to reopen and stop the offline browser.
+            let delayed = b"<!doctype html><title>Fictional preparation fixture</title><script>const end = performance.now() + 12000; while (performance.now() < end) {}</script><h1>Fictional application</h1><label>Resume <input type=file></label>";
+            let pages: &[(&str, &str, &[u8])] = if complete {
+                &[
+                    (
+                        url,
+                        "index.html",
+                        include_bytes!("../tests/fixtures/preparation/contact.html"),
+                    ),
+                    (
+                        "https://example.org/fictional-preparation-attachments",
+                        "attachments.html",
+                        include_bytes!("../tests/fixtures/preparation/attachments.html"),
+                    ),
+                    (
+                        "https://example.org/fictional-preparation-review",
+                        "review.html",
+                        include_bytes!("../tests/fixtures/preparation/review.html"),
+                    ),
+                ]
+            } else {
+                &[(url, "index.html", delayed)]
+            };
+            let mut files = std::collections::BTreeMap::new();
+            let resources: Vec<_> = pages.iter().map(|(page_url, name, body)| {
+                fs::write(archive.join(name), body).unwrap();
+                let body_sha = waypoint_domain::sha256_hex(body);
+                files.insert((*name).to_owned(), body_sha.clone());
+                json!({"url":page_url,"method":"GET","request_body_sha256":waypoint_domain::sha256_hex(b""),
+                    "status":200,"headers":[{"name":"Content-Type","value":"text/html; charset=utf-8"}],
+                    "body_file":name,"body_sha256":body_sha})
+            }).collect();
+            let manifest = json!({"schema":1,"body_representation":"decoded_http","entry_url":url,
+                "resources":resources})
+            .to_string();
+            fs::write(archive.join("replay.json"), &manifest).unwrap();
+            files.insert(
+                "replay.json".into(),
+                waypoint_domain::sha256_hex(manifest.as_bytes()),
+            );
+            ("index.html".to_owned(), files, pages.len())
         };
-        let mut files = std::collections::BTreeMap::new();
-        let resources: Vec<_> = pages.iter().map(|(page_url, name, body)| {
-            fs::write(archive.join(name), body).unwrap();
-            let body_sha = waypoint_domain::sha256_hex(body);
-            files.insert(*name, body_sha.clone());
-            json!({"url":page_url,"method":"GET","request_body_sha256":waypoint_domain::sha256_hex(b""),
-                "status":200,"headers":[{"name":"Content-Type","value":"text/html; charset=utf-8"}],
-                "body_file":name,"body_sha256":body_sha})
-        }).collect();
-        let manifest = json!({"schema":1,"body_representation":"decoded_http","entry_url":url,
-            "resources":resources})
-        .to_string();
-        fs::write(archive.join("replay.json"), &manifest).unwrap();
-        let manifest_sha = Sha256Digest::of(&manifest);
-        files.insert("replay.json", manifest_sha.as_str().to_owned());
-        let inventory = json!({"schema":1,"task_id":ID,"files":files}).to_string();
+        let manifest_sha = files["replay.json"].clone();
+        let inventory = json!({"schema":1,"task_id":ID,"files":files,"entry":entry}).to_string();
         fs::write(source.join("inventory.json"), &inventory).unwrap();
         let mut copy = PreparedCapture {
             id: ID.into(),
@@ -2413,7 +2470,7 @@ mod tests {
         let request = copy.request_sha256.clone();
         let result = json!({"task_id":ID,"archive_written":true,
             "archive_inventory_sha256":Sha256Digest::of(&inventory).as_str(),
-            "needs_review":false,"report":{"recorded_resources":pages.len(),"requests":pages.len()}});
+            "needs_review":false,"report":{"recorded_resources":resources,"requests":resources}});
         let (value, receipt) = finalize(&ws, &mut copy, Ok(result), false, true, Some(&request));
         assert_eq!(value["status"], "complete");
         assert!(ws
@@ -2429,6 +2486,31 @@ mod tests {
                 12
             )
             .unwrap());
+        let mut published = json!({"job_id":job.as_str(),"copy_id":ID,"manifest_sha256":manifest_sha,
+            "archive_inventory_sha256":Sha256Digest::of(&inventory).as_str()});
+        if frozen.is_some() {
+            let frozen_candidate = root.join("frozen-candidate");
+            let candidate = frozen_candidate.join("screenshots");
+            fs::create_dir_all(&candidate).unwrap();
+            fs::create_dir(frozen_candidate.join("materials")).unwrap();
+            let profile = ws.candidate_profile().unwrap().unwrap();
+            let snapshot = crate::rehearsal_candidate::stage_inputs(
+                &ws,
+                &candidate,
+                job.as_str(),
+                Some(&profile),
+                crate::rehearsal_candidate::InputSelection {
+                    history: true,
+                    ..Default::default()
+                },
+                &[],
+                || Ok(()),
+            )
+            .unwrap();
+            published["candidate_snapshot_sha256"] = json!(snapshot);
+            fs::write(root.join("fixture.private.json"), published.to_string()).unwrap();
+            return;
+        }
         let pdf = fs::read(root.join("candidate.pdf")).unwrap();
         assert!(pdf.starts_with(b"%PDF-") && pdf.len() < 1024 * 1024);
         let document = "fixture-resume";
@@ -2444,14 +2526,11 @@ mod tests {
             "document_sha256":sha,"context_sha256":crate::document_visual_digest(&ws,&job).unwrap().as_str(),
             "report":{"complete":true,"document_sha256":sha,"pages":1,"pages_inspected":1,"findings":[]}
         })).unwrap();
-        fs::write(
-            root.join("fixture.private.json"),
-            json!({"job_id":job.as_str(),"copy_id":ID,"pdf_id":document,"pdf_name":name,
-                "pdf_sha256":sha,"check_id":check,"manifest_sha256":manifest_sha.as_str(),
-                "archive_inventory_sha256":Sha256Digest::of(&inventory).as_str()})
-            .to_string(),
-        )
-        .unwrap();
+        published["pdf_id"] = json!(document);
+        published["pdf_name"] = json!(name);
+        published["pdf_sha256"] = json!(sha);
+        published["check_id"] = json!(check);
+        fs::write(root.join("fixture.private.json"), published.to_string()).unwrap();
     }
 
     fn finalize_fixture(

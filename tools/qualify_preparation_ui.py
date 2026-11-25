@@ -6,16 +6,147 @@ import os
 from pathlib import Path
 import shutil
 import tempfile
+from urllib.parse import urlsplit
 
-from form_corpus import archived_transition_binds, image_bound, model_evidence
+from form_corpus import (archived_transition_binds, bind_case, case_passed,
+                         evaluate_saved_preview, image_bound, model_evidence)
 from qualify_model_preferences import CATALOGUE, stage_reviewed_model
 from qualify_private_rehearsal import source_snapshot
-from qualify_rehearsal import QualificationInterrupted, digest, fictional_pdf, run
+from qualify_rehearsal import (QualificationInterrupted, available_physical_bytes,
+                               digest, fictional_pdf, run)
 
 REPO = Path(__file__).resolve().parent.parent
 ENTRY = "https://example.org/fictional-preparation"
 EMAIL = "avery.rowan@fixture.invalid"
 REVIEW_ROWS = {"Applicant email address": EMAIL, "Resume": "resume.pdf"}
+PROFILE = REPO / "apps/web_app/data/rehearsal-profile.json"
+
+
+def private_file(path):
+    resolved = path.resolve(strict=True)
+    if (not resolved.is_relative_to(REPO / "target") or not resolved.is_file()
+            or path.is_symlink() or path.is_junction()):
+        raise ValueError("Frozen qualification inputs must be ordinary files under target")
+    return resolved
+
+
+def stage_frozen_history(root, args):
+    frozen = private_file(args.fixture)
+    if frozen.stat().st_size > 128 * 1024:
+        raise ValueError("Frozen case fixture exceeds its size limit")
+    fixture = json.loads(frozen.read_bytes())
+    source = fixture["source"]
+    captured = Path(source["directory"]).resolve(strict=True) / "source-page"
+    manifest = private_file(captured / "archive/replay.json")
+    corpus = private_file(args.corpus)
+    candidate = private_file(args.candidate_snapshot)
+    binding = bind_case(corpus, args.case_id, manifest, PROFILE, candidate_snapshot=candidate)
+    case = binding["case"]
+    entry_url = json.loads(manifest.read_bytes())["entry_url"]
+    url = urlsplit(entry_url)
+    original = json.loads(candidate.read_bytes())
+    if (case["partition"] != "held_out" or case["source_kind"] != "fictional"
+            or source.get("rehearse") is not True or source.get("public_research")
+            or url.scheme != "https" or not (url.hostname or "").endswith(".invalid")
+            or case["input_manifest_sha256"] != fixture["manifest_sha256"]
+            or not isinstance(fixture.get("checked_history"), dict)
+            or fixture.get("include_fictional_contacts")
+            or original["schema"] != 3 or original["contacts"] != {}
+            or "documents" in original or "facts" in original):
+        raise ValueError("Select a frozen, fictional checked-history case")
+
+    inventory_path = private_file(captured / "inventory.json")
+    if inventory_path.stat().st_size > 128 * 1024:
+        raise ValueError("Saved inventory exceeds its size limit")
+    inventory = json.loads(inventory_path.read_bytes())
+    entry = fixture["config"]["entry"]
+    files = inventory["files"]
+    if (inventory["schema"] != 1 or inventory["task_id"] != source["attempt_id"]
+            or inventory.get("entry", entry) != entry or len(files) > 516
+            or entry not in files or files.get("replay.json") != case["input_manifest_sha256"]):
+        raise ValueError("Frozen archive inventory differs from the selected case")
+    total = 0
+    for name, expected in files.items():
+        if (Path(name).is_absolute() or ":" in name or "\\" in name
+                or any(part in ("", ".", "..") for part in name.split("/"))):
+            raise ValueError("Invalid frozen archive filename")
+        original_file = manifest.parent / name
+        if private_file(original_file) != original_file:
+            raise ValueError("Redirected frozen archive file")
+        total += original_file.stat().st_size
+        if total > 64 * 2**20:
+            raise ValueError("Frozen archive exceeds its size limit")
+        copied = root / "frozen-archive" / name
+        copied.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(original_file, copied)
+        if digest(copied) != expected:
+            raise ValueError("Frozen archive file differs from its recorded bytes")
+    draft = {"url": entry_url, "entry": entry, "files": files, "history": fixture["checked_history"]}
+    (root / "frozen-source.private.json").write_text(json.dumps(draft), encoding="utf-8")
+    return binding, corpus, original
+
+
+def bind_seeded_history(root, frozen, corpus, original):
+    fixture = json.loads((root / "fixture.private.json").read_bytes())
+    candidate = root / "frozen-candidate/screenshots/rehearsal-candidate.json"
+    expected = dict(original, job_id=fixture["job_id"])
+    if (json.loads(candidate.read_bytes()) != expected
+            or digest(candidate) != fixture["candidate_snapshot_sha256"]):
+        raise ValueError("The seeded history differs from the frozen candidate")
+    if digest(corpus) != frozen["corpus_sha256"]:
+        raise ValueError("Original case truth changed during seeding")
+    truth = json.loads(corpus.read_bytes())
+    case_id = frozen["case"]["id"]
+    case = next(case for case in truth["cases"] if case["id"] == case_id)
+    case["candidate_snapshot_sha256"] = digest(candidate)
+    rebound = root / "frozen-truth.private.json"
+    rebound.write_text(json.dumps(truth), encoding="utf-8")
+    archive = archive_record(root, fixture["copy_id"]) / "source-page/archive/replay.json"
+    return bind_case(rebound, case_id, archive, PROFILE, candidate_snapshot=candidate)
+
+
+def archive_record(root, attempt):
+    if len(attempt) != 32 or any(char not in "0123456789abcdef" for char in attempt):
+        raise ValueError("Invalid attempt identity")
+    [record] = (root / "workspace/application-records").glob(f"*-{attempt}")
+    return record
+
+
+def reviewed_model_matches(observed):
+    catalogue = json.loads(CATALOGUE.read_bytes())
+    return (observed.get("model_engine") == "llama.cpp"
+            and observed["model_digest"] == catalogue["weights"]["sha256"]
+            and observed["projector_digest"] == catalogue["projector"]["sha256"]
+            and observed["context_length"] == 65_536 and observed["reasoning_effort"] == "xhigh"
+            and observed["verified_completions"] > 0)
+
+
+def grade_frozen_history(root, binding, terminal):
+    preview = terminal["result"]["preview"]
+    record = archive_record(root, terminal["attempt_id"])
+    evaluation = evaluate_saved_preview(binding, preview, evidence_root=record / "screenshots")
+    return {"passed": case_passed(evaluation) and reviewed_model_matches(evaluation),
+            "case": evaluation, "memory": preview["model_admission"].get("memory")}
+
+
+def grade_history_review(root, terminal):
+    preview = terminal["result"]["preview"]
+    rehearsal, views = preview["rehearsal"], preview["views"]
+    capture = archive_record(root, terminal["attempt_id"]) / "screenshots"
+    replay = preview["replay"]
+    checks = {
+        "model_unavailable": preview["model_admission"]["mode"] == "unavailable",
+        "awaiting_review": rehearsal["halted"] is True and rehearsal["fields"] == []
+            and rehearsal["visual_gate"]["available"] is False,
+        "retained_view": bool(views) and all(image_bound(view, capture) and not view.get("final_review")
+                                               for view in views),
+        "replay_isolated": replay["external_delivery"] == "not_performed_by_replay"
+            and replay["network_isolation"]["loopback_exempt"] is False
+            and all(replay[name] == 0 for name in
+                    ("cached_non_read_replies", "unmanaged_child_sessions", "unreplayed_transports")),
+    }
+    return {"passed": all(checks.values()), "scope": "unavailable-model manual review",
+            "checks": checks, "recorded_views": len(views)}
 
 
 def copy_runtime(package, inventory, prefix, destination):
@@ -68,11 +199,7 @@ def prepare_runtime(root, package, model_directory):
 def grade_journey(root):
     fixture = json.loads((root / "fixture.private.json").read_bytes())
     terminal = json.loads((root / "terminal.private.json").read_bytes())
-    archives = root / "workspace/application-records"
-    attempt = terminal["attempt_id"]
-    if len(attempt) != 32 or any(char not in "0123456789abcdef" for char in attempt):
-        raise ValueError("Invalid terminal attempt identity")
-    [record] = archives.glob(f"*-{attempt}")
+    record = archive_record(root, terminal["attempt_id"])
     screenshots = record / "screenshots"
     preview = terminal["result"]["preview"]
     rehearsal, views = preview["rehearsal"], preview["views"]
@@ -82,14 +209,7 @@ def grade_journey(root):
         observed = model_evidence(admission)
     except ValueError:
         observed = {}
-    catalogue = json.loads(CATALOGUE.read_bytes())
-    checks["owned_qwen"] = (
-        observed.get("model_engine") == "llama.cpp"
-        and observed["model_digest"] == catalogue["weights"]["sha256"]
-        and observed["projector_digest"] == catalogue["projector"]["sha256"]
-        and observed["context_length"] == 65_536 and observed["reasoning_effort"] == "xhigh"
-        and observed["verified_completions"] > 0
-    )
+    checks["owned_qwen"] = reviewed_model_matches(observed)
     inputs = preview.get("verified_candidate_inputs", {})
     documents = inputs.get("documents", [])
     checks["candidate_binding"] = (inputs.get("contacts_selected") is True and len(documents) == 1
@@ -150,11 +270,19 @@ def main():
                         help="reviewed model cache pair for the complete fictional journey")
     parser.add_argument("--interrupt", action="store_true",
                         help="restart after interrupting the first verified model-driven entry")
+    parser.add_argument("--fixture", type=Path, help="private, frozen checked-history case")
+    parser.add_argument("--corpus", type=Path, help="independent frozen truth for --fixture")
+    parser.add_argument("--case-id", help="case to select from --corpus")
+    parser.add_argument("--candidate-snapshot", type=Path,
+                        help="original frozen candidate for --fixture")
     args = parser.parse_args()
     if os.name != "nt":
         parser.error("Windows native qualification only")
     if args.interrupt and not args.model_directory:
         parser.error("--interrupt requires a reviewed --model-directory")
+    frozen_inputs = (args.fixture, args.corpus, args.case_id, args.candidate_snapshot)
+    if any(frozen_inputs) and (not all(frozen_inputs) or args.interrupt):
+        parser.error("Frozen history requires --fixture, --corpus, --case-id and --candidate-snapshot")
     package, node, playwright = (value.resolve(strict=True) for value in
                                  (args.package, args.node, args.playwright))
     model_directory = args.model_directory.resolve(strict=True) if args.model_directory else None
@@ -168,13 +296,23 @@ def main():
     sources = source_snapshot(REPO)
     qualifier = {str(path.relative_to(REPO)): digest(path) for path in (
         Path(__file__), REPO / "tools/qualify_model_preferences.py",
-        REPO / "apps/web_app/scripts/qualify-preparation-ui.cjs"
+        REPO / "tools/form_corpus.py", REPO / "apps/web_app/scripts/qualify-preparation-ui.cjs"
     )}
-    scenario = "interrupt" if args.interrupt else "complete" if model_directory else "stop"
-    receipt = {"complete": False, "scenario": scenario, "sources": qualifier, "steps": []}
+    if args.fixture:
+        scenario = "history" if model_directory else "history-review"
+    else:
+        scenario = "interrupt" if args.interrupt else "complete" if model_directory else "stop"
+    receipt = {"complete": False, "scenario": scenario, "sources": qualifier, "steps": [],
+               "source_sha256": hashlib.sha256(json.dumps(sources, sort_keys=True).encode()).hexdigest()}
     try:
+        if args.fixture:
+            frozen, corpus, original = stage_frozen_history(root, args)
+            receipt["original_case"] = {name: frozen["case"][name] for name in
+                ("id", "input_manifest_sha256", "profile_sha256", "candidate_snapshot_sha256")}
+            receipt["original_case"]["corpus_sha256"] = frozen["corpus_sha256"]
+        else:
+            (root / "candidate.pdf").write_bytes(fictional_pdf())
         browser = prepare_runtime(root, package, model_directory)
-        (root / "candidate.pdf").write_bytes(fictional_pdf())
         env = {key: value for key, value in os.environ.items()
                if not key.upper().startswith(("WAYPOINT_", "OLLAMA_", "LLAMA_ARG_", "GGML_"))}
         env.update(CARGO_NET_OFFLINE="true", CARGO_BUILD_JOBS="2", CARGO_TERM_COLOR="never",
@@ -196,14 +334,23 @@ def main():
             directory.mkdir(exist_ok=True)
             runtime_env[key] = str(directory)
         runtime_env["WAYPOINT_WORKSPACE_DIR"] = str(root / "workspace")
-        runtime_env["OLLAMA_MODELS"] = str(root / "absent-import-source")
+        ui_seconds = 3930 if scenario == "history" else 1800 if model_directory else 150
         steps.append(("ui", [str(node), str(REPO / "apps/web_app/scripts/qualify-preparation-ui.cjs"),
                              str(root), str(app), str(browser), str(playwright)], runtime_env,
-                      1800 if model_directory else 150, 22 if model_directory else 6))
+                      ui_seconds, 22 if model_directory else 6))
         for name, command, environment, seconds, gib in steps:
+            reserve = 6 * 2**30
+            memory_limit = gib * 2**30
+            if name == "ui" and scenario == "history":
+                # This archive peaked at 17.23 GiB with the native runner.
+                # Leave room for the compiled app and its separate UI browser.
+                available_gib = (available_physical_bytes() - reserve) // 2**30
+                memory_limit = min(gib, available_gib) * 2**30
+                if memory_limit < 20 * 2**30:
+                    raise RuntimeError("The history run needs a 20 GiB job and 6 GiB host reserve")
             try:
                 result = run(command, environment, root / f"{name}.private.log", seconds,
-                             gib * 2**30, host_reserve_bytes=6 * 2**30)
+                             memory_limit, host_reserve_bytes=reserve)
             except QualificationInterrupted as error:
                 receipt["steps"].append({"name": name, **error.result})
                 raise
@@ -211,16 +358,26 @@ def main():
             print(f"{name}: exit {result['exit_code']}, {result['seconds']:.2f}s", flush=True)
             if result["exit_code"]:
                 raise RuntimeError(f"{name} failed. See {root / (name + '.private.log')}")
+            if name == "seed" and args.fixture:
+                rebound = bind_seeded_history(root, frozen, corpus, original)
+                receipt["seeded_case"] = {name: rebound["case"][name] for name in
+                    ("id", "input_manifest_sha256", "profile_sha256", "candidate_snapshot_sha256")}
+                receipt["seeded_case"]["corpus_sha256"] = rebound["corpus_sha256"]
         if sources != source_snapshot(REPO) or any(digest(REPO / path) != sha for path, sha in qualifier.items()):
             raise RuntimeError("Qualification sources changed during execution")
-        if scenario == "complete":
-            receipt["evaluation"] = grade_journey(root)
-            receipt["terminal_sha256"] = digest(root / "terminal.private.json")
+        if scenario != "stop" and scenario != "interrupt":
+            terminal = root / "terminal.private.json"
+            receipt["terminal_sha256"] = digest(terminal)
+            if scenario == "complete":
+                receipt["evaluation"] = grade_journey(root)
+            else:
+                retained = json.loads(terminal.read_bytes())
+                receipt["evaluation"] = (grade_frozen_history(root, rebound, retained)
+                                         if model_directory else grade_history_review(root, retained))
             if not receipt["evaluation"]["passed"]:
                 raise RuntimeError("The fictional journey did not meet its independent outcome checks")
         receipt.update(
             complete=True,
-            source_sha256=hashlib.sha256(json.dumps(sources, sort_keys=True).encode()).hexdigest(),
             app_sha256=digest(app),
             browser_sha256=digest(browser),
             ui_sha256=digest(root / "recovery.private.json"),

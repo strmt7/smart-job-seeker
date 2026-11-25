@@ -8,14 +8,19 @@ const {createHash} = require('node:crypto');
 const net = require('node:net');
 const {setTimeout: delay} = require('node:timers/promises');
 
-const [root, app, engine, playwright] = process.argv.slice(2);
+const [root, app, engine, playwright, mode] = process.argv.slice(2);
+const reopenOnly = mode === '--reopen-only';
+assert(mode === undefined || reopenOnly);
 for (const file of [root, app, engine, playwright]) assert(path.isAbsolute(file));
 assert.equal(process.env.WAYPOINT_WORKSPACE_DIR, path.join(root, 'workspace'));
 assert.equal(process.env.WAYPOINT_PREPARATION_UI_ROOT, root);
+const display = reopenOnly ? fs.mkdtempSync(path.join(root, 'review-display-')) : root;
 const {chromium} = require(playwright);
 const fixture = JSON.parse(fs.readFileSync(path.join(root, 'fixture.private.json'), 'utf8'));
 const scenario = process.env.WAYPOINT_PREPARATION_UI_CASE;
-const withModel = scenario !== 'stop';
+const unavailableModel = scenario === 'history-review';
+const withHistory = scenario === 'history' || unavailableModel;
+const withContacts = scenario === 'complete' || scenario === 'interrupt';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -141,33 +146,98 @@ async function qualify() {
     const responseFor = endpoint => page.waitForResponse(response =>
       response.request().method() === 'POST' && new URL(response.url()).pathname === endpoint);
 
+    const verifyReopened = async terminal => {
+      const preview = terminal.result.preview;
+      const reopened = await api('/api/job-source/status', {job_id:fixture.job_id});
+      assert.equal(reopened.attempt_id,terminal.attempt_id);
+      assert.equal(reopened.status,'complete');
+      assert.deepEqual(reopened.source_page,terminal.source_page);
+      assert.equal(reopened.candidate_snapshot_sha256,terminal.candidate_snapshot_sha256);
+      assert.deepEqual(reopened.result.preview.verified_candidate_inputs,preview.verified_candidate_inputs);
+      assert.deepEqual(reopened.result.preview.views,preview.views);
+      assert.deepEqual(reopened.result.preview.rehearsal,preview.rehearsal);
+      if (preview.views.some(view => view.final_review === true)) {
+        await page.getByText('Summary answers verified',{exact:true}).waitFor({state:'visible'});
+        const state = await page.locator('.source-copy-status').textContent();
+        assert.match(state,/^Final review verified/);
+      } else if (unavailableModel) {
+        await page.getByText(/Model startup stopped\./).waitFor({state:'visible'});
+        const state = await page.locator('.source-copy-status').textContent();
+        assert.match(state,/^Preparation needs review\./);
+      }
+      return reopened;
+    };
+
     await openJob();
+    if (reopenOnly) {
+      assert.equal(scenario,'history');
+      const terminal = JSON.parse(fs.readFileSync(path.join(root,'terminal.private.json'),'utf8'));
+      assert.equal(terminal.record_saved,true);
+      assert.equal(terminal.result.preview.manifest_sha256,fixture.manifest_sha256);
+      const reopened = await verifyReopened(terminal);
+      const captures = reopened.result.preview.views;
+      const picker = page.getByRole('combobox',{name:'Saved page view',exact:true});
+      assert.equal(await picker.inputValue(),String(captures.length-1));
+      await picker.selectOption('0');
+      assert.equal(await page.getByText(/^0 contact suggestions/).count(),0);
+      await picker.selectOption(String(captures.length-1));
+      await page.locator('.source-copy').screenshot({path:path.join(display,'verified-reopen.private.png')});
+      await page.setViewportSize({width:390,height:844});
+      await page.getByText('Summary answers verified',{exact:true}).waitFor({state:'visible'});
+      await page.locator('.source-copy').screenshot({path:path.join(display,'verified-reopen-narrow.private.png')});
+      await page.getByRole('button',{name:'View overview image',exact:true}).click();
+      const image = page.locator('.source-copy-result img.inspectable-image');
+      await image.waitFor({state:'visible'});
+      await page.waitForFunction(() => document.querySelector('.source-copy-result img.inspectable-image')?.naturalWidth > 0);
+      await image.screenshot({path:path.join(display,'review-image-narrow.private.png')});
+      assert.equal((await api('/api/job-source/pending',{include_last:false})).active,false);
+      assert.deepEqual(external,[]);
+      assert.deepEqual(errors,[]);
+      return {terminal:reopened.status,workspace_reopened:true,final_review_displayed:true,narrow_image_loaded:true,
+        rendered_external_requests:external.length,page_errors:errors.length};
+    }
     await page.getByText('Prepare application',{exact:true}).click();
-    if (withModel) await page.getByLabel('Use saved contact details',{exact:true}).check();
-    await page.getByText('Candidate PDFs',{exact:true}).click();
-    await page.getByRole('button',{name:'Add PDF',exact:true}).click();
-    await page.getByRole('combobox',{name:'Selected PDF',exact:true}).selectOption(fixture.pdf_id);
-    await page.getByRole('button',{name:'Find saved visual check',exact:true}).click();
-    await page.getByRole('combobox',{name:'Saved visual check',exact:true}).selectOption(fixture.check_id);
+    if (withHistory) {
+      await page.getByLabel('Use checked career history',{exact:true}).check();
+    } else {
+      if (withContacts) await page.getByLabel('Use saved contact details',{exact:true}).check();
+      await page.getByText('Candidate PDFs',{exact:true}).click();
+      await page.getByRole('button',{name:'Add PDF',exact:true}).click();
+      await page.getByRole('combobox',{name:'Selected PDF',exact:true}).selectOption(fixture.pdf_id);
+      await page.getByRole('button',{name:'Find saved visual check',exact:true}).click();
+      await page.getByRole('combobox',{name:'Saved visual check',exact:true}).selectOption(fixture.check_id);
+    }
     const startReply = responseFor('/api/job-source/preview-start');
     await page.getByRole('button',{name:'Prepare offline for review',exact:true}).click();
-    const started = await (await startReply).json();
+    const reply = await startReply;
+    const selection = reply.request().postDataJSON();
+    assert.equal(selection.id,fixture.job_id);
+    assert.equal(selection.attempt_id,fixture.copy_id);
+    assert.equal(selection.rehearse,true);
+    assert.equal(Boolean(selection.public_research),false);
+    assert.equal(Boolean(selection.use_saved_history),withHistory);
+    assert.equal(Boolean(selection.use_saved_contacts),withContacts);
+    const started = await reply.json();
     assert.match(started.task_id, /^[a-f0-9]{32}$/, JSON.stringify(started));
     fs.writeFileSync(path.join(root,'started.private.json'),JSON.stringify({task_id:started.task_id}));
     const status = () => api('/api/job-source/status', {task_id:started.task_id});
     let before;
     for (let tries = 0; tries < 100; tries++) {
       before = await status();
+      if (unavailableModel && before.status === 'complete') break;
       assert.equal(before.status, 'running', JSON.stringify(before));
       if (before.phase === 'rehearsal') break;
       await delay(150);
     }
-    assert.equal(before.phase,'rehearsal');
-    assert.equal(before.preparation.source_attempt_id,fixture.copy_id);
-    assert.equal(before.preparation.saved_contacts,withModel);
-    assert.deepEqual(before.preparation.documents,[{
-      document_id:fixture.pdf_id,role:'cv',visual_attempt:fixture.check_id,
-    }]);
+    if (before.status === 'running') {
+      assert.equal(before.phase,'rehearsal');
+      assert.equal(before.preparation.source_attempt_id,fixture.copy_id);
+      assert.equal(before.preparation.saved_contacts,withContacts);
+      assert.equal(before.preparation.saved_history,withHistory);
+      assert.deepEqual(before.preparation.documents,withHistory ? [] : [{
+        document_id:fixture.pdf_id,role:'cv',visual_attempt:fixture.check_id,
+      }]);
+    }
 
     if (scenario === 'interrupt') {
       const records = path.join(root,'workspace','application-records');
@@ -250,11 +320,20 @@ async function qualify() {
         rendered_external_requests:external.length,page_errors:errors.length};
     }
 
-    if (scenario === 'complete') {
-      const end = Date.now() + 1650000;
+    if (scenario === 'complete' || withHistory) {
+      const end = performance.now() + (unavailableModel ? 90000 : withHistory ? 3740000 : 1650000);
       let terminal = before;
-      while (terminal.status === 'running' && Date.now() < end) {
-        await delay(1250);
+      if (withHistory && !unavailableModel) {
+        await page.reload({waitUntil:'domcontentloaded'});
+        await openJob();
+        terminal = await status();
+        assert.equal(terminal.status,'running');
+        assert.deepEqual(terminal.preparation,before.preparation);
+        await page.waitForFunction(() => document.querySelector('.source-copy-status')?.textContent.includes('checked career history'));
+        await page.locator('.source-copy').screenshot({path:path.join(root,'reloaded-history.private.png')});
+      }
+      while (terminal.status === 'running' && performance.now() < end) {
+        await delay(withHistory ? 5000 : 1250);
         terminal = await status();
       }
       fs.writeFileSync(path.join(root,'terminal.private.json'),JSON.stringify(terminal,null,2));
@@ -265,6 +344,12 @@ async function qualify() {
       assert.equal(terminal.source_page.attempt_id,fixture.copy_id);
       assert.equal(terminal.source_page.inventory_sha256,fixture.archive_inventory_sha256);
       assert.match(terminal.candidate_snapshot_sha256,/^[a-f0-9]{64}$/);
+      if (withHistory) {
+        assert.equal(terminal.candidate_snapshot_sha256,fixture.candidate_snapshot_sha256);
+        assert.equal(preview.verified_candidate_inputs.history_selected,true);
+        assert.equal(preview.verified_candidate_inputs.contacts_selected,false);
+        assert.deepEqual(preview.verified_candidate_inputs.documents,[]);
+      }
       const pending = await api('/api/job-source/pending', {include_last:false});
       assert.equal(pending.active,false);
       assert.equal(pending.cleanup,undefined);
@@ -274,19 +359,14 @@ async function qualify() {
       workspace = await launchWorkspace();
       page = await openPage(workspace);
       await openJob();
-      const reopened = await api('/api/job-source/status', {job_id:fixture.job_id});
-      assert.equal(reopened.attempt_id,terminal.attempt_id);
-      assert.equal(reopened.status,'complete');
-      assert.deepEqual(reopened.source_page,terminal.source_page);
-      assert.equal(reopened.candidate_snapshot_sha256,terminal.candidate_snapshot_sha256);
-      assert.deepEqual(reopened.result.preview.verified_candidate_inputs,preview.verified_candidate_inputs);
-      assert.deepEqual(reopened.result.preview.views,preview.views);
+      const reopened = await verifyReopened(terminal);
       await page.locator('.source-copy').screenshot({path:path.join(root,'reopened-preparation.private.png')});
       assert.deepEqual(external,[]);
       assert.deepEqual(errors,[]);
       evidence = {task_id:started.task_id,preparation:before.preparation,terminal:terminal.status,
         saved_source:reopened.source_page,candidate_snapshot_sha256:reopened.candidate_snapshot_sha256,
-        workspace_reopened:true,rendered_external_requests:external.length,page_errors:errors.length};
+        workspace_reopened:true,active_history_reloaded:withHistory && !unavailableModel,
+        rendered_external_requests:external.length,page_errors:errors.length};
       return evidence;
     }
 
@@ -343,7 +423,8 @@ async function qualify() {
 
 qualify().then(evidence => {
   evidence.app_closed = true;
-  fs.writeFileSync(path.join(root,'recovery.private.json'),JSON.stringify(evidence,null,2));
+  const file = reopenOnly ? 'reopened-verdict.private.json' : 'recovery.private.json';
+  fs.writeFileSync(path.join(display,file),JSON.stringify(evidence,null,2));
   console.log(`Compiled preparation ${scenario}: ${evidence.terminal}, workspace exited.`);
 }).catch(error => {
   console.error(String(error.stack || error).replace(/#[a-f0-9]{64}/gi,'#[redacted]'));

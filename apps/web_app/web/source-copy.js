@@ -12,6 +12,23 @@
     }
   }
   function count(value) { return Number.isSafeInteger(value) && value >= 0 ? value : null; }
+  function verifiedReviewIndex(preview) {
+    const replay = preview?.replay;
+    if (!Array.isArray(preview?.views) || preview.truncated !== false || preview.uninspected_frames !== 0
+        || replay?.external_delivery !== 'not_performed_by_replay' || replay.blocked !== 0
+        || replay.cached_non_read_replies !== 0 || replay.unmanaged_child_sessions !== 0
+        || replay.unreplayed_transports !== 0 || replay.network_isolation?.loopback_exempt !== false
+        || !preview.manifest_sha256 || replay.isolation_recheck?.manifest_sha256 !== preview.manifest_sha256) return -1;
+    const index = preview.views.length - 1;
+    const view = preview.views[index];
+    const summary = view?.final_summary;
+    if (!['page','frame'].includes(view?.kind) || view.review_observation !== true || view.final_review !== true
+        || summary?.scope !== 'offline_saved_summary' || summary.status !== 'answers_verified'
+        || summary.native_revalidated !== true || summary.native_incomplete !== false
+        || !(count(summary.expected_count) > 0) || summary.matched_count !== summary.expected_count
+        || preview.views.findIndex(view => view?.final_review === true) !== index) return -1;
+    return index;
+  }
   function questionPreparation(control, el, options) {
     const root=el('div','','source-question-preparation'), open=el('button','Prepare answer','button-secondary');
     open.type='button';root.append(open);
@@ -100,10 +117,11 @@
   function previewView(preview, el, options) {
     const section = el(options.inline ? 'div' : 'details', '', 'source-copy-result');
     const rehearsal = ['fictional_text_only', 'fictional_saved_form', 'saved_candidate_contacts', 'saved_candidate_materials'].includes(preview?.rehearsal?.scope) ? preview.rehearsal : null;
+    const verifiedReview = verifiedReviewIndex(preview);
     const modelRefusal = preview?.model_admission?.mode === 'unavailable' && typeof preview.model_admission.reason === 'string'
       ? preview.model_admission.reason.slice(0, 500) : '';
     const stopMessage = modelRefusal ? `Model startup stopped. ${modelRefusal}` : 'The rehearsal stopped for review.';
-    const stopNotice = rehearsal?.halted ? el('p', stopMessage, 'review-label') : null;
+    const stopNotice = rehearsal?.halted && verifiedReview < 0 ? el('p', stopMessage, 'review-label') : null;
     if (!options.inline) section.append(el('summary', rehearsal ? 'Saved-page autofill rehearsal' : 'Recorded page preview'));
     if (typeof preview?.source_page?.attempt_id === 'string') {
       section.append(el('p', `Source page record ${preview.source_page.attempt_id}.`, 'footnote'));
@@ -154,8 +172,10 @@
       if(rehearsal.candidate_source?.facts_selected===true)inputs.push('your reviewed qualifications');
       const hasPdfs=Array.isArray(rehearsal.candidate_source?.documents)&&rehearsal.candidate_source.documents.length>0;
       if(hasPdfs)inputs.push('explicitly selected PDFs');
+      const pendingReview = verifiedReview < 0
+        ? ` ${hasPdfs ? 'Document content, layout, later steps and server validation' : 'Answers, later steps and server validation'} still need review.` : '';
       section.append(el('p', rehearsal.scope === 'saved_candidate_materials'
-        ? `This saved copy uses ${inputs.length ? inputs.join(' and ') : 'a saved candidate snapshot'}. ${hasPdfs ? 'Document content, layout, later steps and server validation' : 'Answers, later steps and server validation'} still need review.`
+        ? `This saved copy uses ${inputs.length ? inputs.join(' and ') : 'a saved candidate snapshot'}.${pendingReview}`
         : rehearsal.scope === 'saved_candidate_contacts'
         ? 'This saved copy uses a snapshot of your contact details. Candidate documents have not been selected. Later steps and server validation still need review.'
         : 'Rehearsal uses fictional details in the saved copy. Other fields, later steps and server validation still need review.', 'footnote'));
@@ -251,7 +271,7 @@
       const reviewOnly = view.review_observation === true;
       const summary = reviewOnly && view.final_summary?.scope === 'offline_saved_summary' ? view.final_summary : null;
       show.textContent = summary ? 'View overview image' : 'View image';
-      const verifiedSummary = summary?.status === 'answers_verified' && view.final_review === true;
+      const verifiedSummary = Number(select.value) === verifiedReview;
       const summaryLabel = verifiedSummary ? 'Summary answers verified' : 'Summary needs review';
       if (stopNotice) {
         stopNotice.textContent = summary ? summaryLabel
@@ -373,7 +393,8 @@
             const button=el('button','View updated form','button-secondary');button.type='button';button.addEventListener('click',()=>{select.value=String(next-1);describeSelection();});details.append(button);
           }
         }
-        const factPlan = Array.isArray(rehearsal.fact_plans) ? rehearsal.fact_plans.find(plan => plan?.view === viewNumber) : null;
+        const factPlan = rehearsal.candidate_source?.contacts_selected !== false && Array.isArray(rehearsal.fact_plans)
+          ? rehearsal.fact_plans.find(plan => plan?.view === viewNumber) : null;
         if (factPlan?.status === 'needs_review') {
           details.append(el('p', 'Contact matching needs review; no contact fields were chosen automatically.', 'review-label'));
           if (typeof factPlan.reason === 'string') details.append(el('p', factPlan.reason.slice(0, 500), 'footnote'));
@@ -505,12 +526,15 @@
             repeated_item_route: 'The form returned to an earlier item. Review the saved entries before continuing.',
             section_capture_failed: 'The next section image could not be saved.',
           };
-          details.append(el('p', reasons[transition.reason] || 'The next section needs review.', transition.reason === 'no_forward_control' ? 'footnote' : 'review-label'));
-          if (typeof transition.capture_reason === 'string') details.append(el('p', transition.capture_reason, 'footnote'));
           const reviewIndex = count(transition.review_view) - 1;
           const observed = captures[reviewIndex];
+          const reachedReview = verifiedReview >= 0 && reviewIndex === verifiedReview;
+          details.append(el('p', reachedReview ? 'The saved form reached verified final review.'
+            : reasons[transition.reason] || 'The next section needs review.',
+            reachedReview || transition.reason === 'no_forward_control' ? 'footnote' : 'review-label'));
+          if (typeof transition.capture_reason === 'string') details.append(el('p', transition.capture_reason, 'footnote'));
           if (supportedView(observed) && observed.review_observation === true && observed.observed_after_view === viewNumber) {
-            details.append(savedViewButton('Open review view', reviewIndex));
+            details.append(savedViewButton(reachedReview ? 'Open final review' : 'Open review view', reviewIndex));
           }
         }
       }
@@ -538,7 +562,7 @@
         button.disabled = false;
       }
     }
-    select.value = String(firstView);
+    select.value = String(verifiedReview >= 0 ? verifiedReview : firstView);
     describeSelection();
     return section;
   }
@@ -748,9 +772,19 @@
     if (value.status !== 'complete') return value.error || 'The page copy could not finish. Available files remain in application records.';
     if (value.kind === 'recorded_preview') {
       if (!value.record_saved) return 'Check the application record folder for available images.';
-      const name = value.result?.preview?.rehearsal ? 'Saved-page autofill rehearsal' : 'Recorded preview';
-      const result = value.current_source === false ? `${name} saved for the earlier job link.` : `${name} saved in application records.`;
-      const source=value.result?.preview?.rehearsal?.candidate_source;
+      const preview = value.result?.preview;
+      const rehearsal = preview?.rehearsal;
+      const name = rehearsal ? 'Saved-page autofill rehearsal' : 'Recorded preview';
+      let result = value.current_source === false ? `${name} saved for the earlier job link.` : `${name} saved in application records.`;
+      if (verifiedReviewIndex(preview) >= 0) {
+        result = value.current_source === false
+          ? 'Final review verified for the earlier job link.' : 'Final review verified in the saved copy.';
+      } else if (rehearsal?.halted === true) {
+        result = value.current_source === false
+          ? 'Preparation needs review. This record belongs to the earlier job link.'
+          : 'Preparation needs review. Check the saved form below.';
+      }
+      const source = rehearsal?.candidate_source;
       const candidate=source?.scope==='saved_candidate_contacts'||source?.contacts_selected===true||source?.history_selected===true;
       return candidate && value.current_candidate_profile !== true
         ? `${result} ${value.current_candidate_profile === false ? 'Your saved candidate information has changed since this rehearsal.' : 'The current candidate information could not be verified.'}`
@@ -919,7 +953,11 @@
       if (state.error && (state.active || own || state.job === null)) messages.push(state.error);
       if (saved && !(own && state.active)) {
         messages.push(description(saved));
-        if (saved.status !== 'complete' || saved.result?.needs_review || saved.record_saved === false) status.classList.add('review-label');
+        const preview = saved.result?.preview;
+        const pending = preview?.rehearsal?.halted === true && verifiedReviewIndex(preview) < 0;
+        if (saved.status !== 'complete' || saved.result?.needs_review || pending || saved.record_saved === false) {
+          status.classList.add('review-label');
+        }
       }
       if (lookupError) messages.push(lookupError);
       status.textContent = messages.join(' ');

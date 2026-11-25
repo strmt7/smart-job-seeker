@@ -332,19 +332,38 @@ function harness(api, onFinished, latest = () => null) {
   const summaryRecord = {scope:'offline_saved_summary',status:'pending_manual_review',
     expected_count:2,matched_count:1,
     comparisons:[{key:{sections:['Contact'],label:'Email'},status:'native_value_differs'}]};
-  const summaryPreview = (final_review, final_summary, options = {}) => {
+  const isolatedReplay = {external_delivery:'not_performed_by_replay',blocked:0,
+    cached_non_read_replies:0,unmanaged_child_sessions:0,unreplayed_transports:0,
+    network_isolation:{loopback_exempt:false},isolation_recheck:{manifest_sha256:digest}};
+  const summaryPreview = (final_review, final_summary, options = {}, replay = isolatedReplay) => {
     const panel = harness(async () => {}).preview({views:[preview.views[0],{...terminal,final_review,final_summary}],
+      truncated:false,uninspected_frames:0,replay,manifest_sha256:digest,
       rehearsal:{scope:'fictional_saved_form',halted:true,sections:[{view:1,status:'stopped',reason:'no_editable_fields',review_view:2}]}},options);
-    button(panel,'Open review view').listeners.click();
+    button(panel,'Open review view')?.listeners.click();
     return panel;
   };
   const pendingSummary = summaryPreview(false, summaryRecord);
   assert(find(pendingSummary,node => node.textContent==='Summary needs review'));
   assert(find(pendingSummary,node => node.textContent==='1 of 2 prepared answers verified in the saved summary.'));
   assert(find(pendingSummary,node => node.textContent==='Contact · Email · Summary value differs'));
-  const checkedSummary = summaryPreview(true,{...summaryRecord,status:'answers_verified',matched_count:2,reason:undefined,comparisons:[]});
+  const verifiedRecord = {...summaryRecord,status:'answers_verified',matched_count:2,
+    native_revalidated:true,native_incomplete:false,comparisons:[]};
+  const checkedSummary = summaryPreview(true,verifiedRecord);
   assert(find(checkedSummary,node => node.textContent==='Summary answers verified'));
   assert(find(checkedSummary,node => node.textContent==='2 of 2 prepared answers verified in the saved summary.'));
+  const checkedSelect = find(checkedSummary,node => node.tag==='select');
+  assert.equal(checkedSelect.value,'1');
+  checkedSelect.value='0';
+  checkedSelect.listeners.change();
+  assert(button(checkedSummary,'Open final review'));
+  assert.equal(find(checkedSummary,node => node.textContent==='The rehearsal stopped for review.'),undefined);
+  for (const disputed of [
+    summaryPreview(true,{...verifiedRecord,native_revalidated:false}),
+    summaryPreview(true,verifiedRecord,{}, {...isolatedReplay,blocked:1}),
+  ]) {
+    assert(find(disputed,node => node.textContent==='Summary needs review'));
+    assert.equal(find(disputed,node => node.textContent==='Summary answers verified'),undefined);
+  }
   const checkedFiles = summaryPreview(false,{...summaryRecord,attachment_matched_count:1,
     comparisons:[{key:{sections:['Documents'],label:'Cover letter'},status:'attachment_content_unverified',
       attachment:{status:'different'}}]});
@@ -673,7 +692,8 @@ function harness(api, onFinished, latest = () => null) {
   const eligible = {job_id:job,task_id:copy,attempt_id:copy,status:'complete',
     record_saved:true,current_source:true,result:{archive_written:true,needs_review:true}};
   const prior = {job_id:job,task_id:run,attempt_id:run,status:'complete',kind:'recorded_preview',
-    record_saved:true,result:{preview:{views:[],source_page:{attempt_id:copy}}}};
+    record_saved:true,result:{preview:{views:[],source_page:{attempt_id:copy},
+      rehearsal:{scope:'saved_candidate_materials',halted:true}}}};
   let lookup = eligible, submitted, copyQueries = 0, starts = 0;
   const instance = harness(async (route, body) => {
     if (route === '/api/job-source/pending') return {active:false};
@@ -693,6 +713,8 @@ function harness(api, onFinished, latest = () => null) {
   const panel = instance.create(job, undefined, [{id:'cv-fixture',name:'Fictional CV.pdf',size:120}]);
   const preparation = disclosureWith(panel, 'Prepare application');
   await settle();
+  assert.match(status(panel).textContent, /^Preparation needs review\./);
+  assert.match(status(panel).className, /review-label/);
   assert.equal(copyQueries, 0, 'Completed-copy lookup waits until preparation opens');
   async function toggle(open) {
     preparation.open = open;

@@ -244,6 +244,27 @@ the display through the normal entry and final review evidence. It also
 requires the independently retained native selection to have the declared
 backing value. Cases using only `value` still compare the displayed label.
 
+### Checked-history cases in the compiled app
+
+`tools/qualify_preparation_ui.py` accepts the same frozen `--fixture`,
+`--corpus`, `--case-id` and `--candidate-snapshot` along with the verified
+Windows package, Node and Playwright. This path accepts fictional held-out
+checked-history cases. It retains the exact
+archive bytes and original truth. The production snapshot serializer binds
+the checked history to the job in a fresh encrypted workspace. The controller
+compares the staged candidate with the original before launching the app and
+updates only the candidate snapshot digest in its private grading copy.
+
+The headless UI selects the history from the job record, starts offline
+preparation, reloads the active view and reopens the workspace after the run.
+The controller verifies the archived candidate, source and final view with
+the same independent evaluator. It retains the seed, compiled controller,
+reopened status and grade in the private preparation qualification directory.
+Supply `--model-directory` for a complete native workflow grade. Without that
+argument the app runs with a missing local model. That separate check requires
+a visible review notice, an unchanged candidate record, no candidate entries
+and an isolated saved view after the workspace reopens.
+
 ## Failed-entry evidence
 
 An eligible recorded target can produce a read-only witness before an action.
