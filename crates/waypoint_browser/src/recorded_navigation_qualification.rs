@@ -310,7 +310,7 @@ document.getElementById('country').addEventListener('change', async () => {
             &folder.join(case),
             url,
             &html,
-            true,
+            Some((ARCHIVED_CITY_ENDPOINT, ARCHIVED_CITY_JSON)),
             None,
         );
         let before = driver.open(url).unwrap();
@@ -400,7 +400,7 @@ fn archived_review_reuse_requires_the_same_document_and_question() {
             &folder.join(case),
             url,
             html,
-            false,
+            None,
             host,
         );
         let before = driver.open(host.unwrap_or(url)).unwrap();
@@ -529,7 +529,7 @@ document.getElementById('country').addEventListener('change', async () => {
             &folder.join(case),
             url,
             &html,
-            true,
+            Some((ARCHIVED_CITY_ENDPOINT, ARCHIVED_CITY_JSON)),
             host,
         );
         let result = (|| -> Result<Value, DriverError> {
@@ -730,7 +730,7 @@ fn archived_choice_loading_refuses_missing_response_and_unfinished_update() {
             &folder.join(name),
             url,
             html,
-            serve_response,
+            serve_response.then_some((ARCHIVED_CITY_ENDPOINT, ARCHIVED_CITY_JSON)),
             None,
         );
         let result = (|| -> Result<Value, DriverError> {
@@ -819,7 +819,7 @@ fn launch_conditional_archive(
     root: &Path,
     url: &str,
     html: &str,
-    archived_response: bool,
+    archived_response: Option<(&str, &str)>,
     host: Option<&str>,
 ) -> CdpDriver {
     let mut builder =
@@ -841,12 +841,8 @@ fn launch_conditional_archive(
         );
     }
     add(url, "text/html; charset=utf-8", html);
-    if archived_response {
-        add(
-            ARCHIVED_CITY_ENDPOINT,
-            "application/json",
-            ARCHIVED_CITY_JSON,
-        );
+    if let Some((endpoint, body)) = archived_response {
+        add(endpoint, "application/json", body);
     }
     let snapshot = builder.finish().unwrap();
     config.schema = 2;
@@ -864,6 +860,182 @@ const DETACHED_OFFICE_FORM: &str =
     include_str!("../tests/fixtures/form-detached-office-choices.html");
 const DETACHED_OFFICE_URL: &str = "https://fictional-office.invalid/application";
 
+const LAZY_RESIDENCE_FORM: &str =
+    include_str!("../tests/fixtures/form-lazy-residence-choices.html");
+const RESIDENCE_URL: &str = "https://survey-placement.invalid/apply.html";
+const RESIDENCE_CHOICES_URL: &str = "https://survey-placement.invalid/residence-countries.json";
+const RESIDENCE_CHOICES: &str = include_str!("../tests/fixtures/form-lazy-residence-choices.json");
+
+#[test]
+#[ignore = "explicit isolated archive with choices loaded after opening"]
+fn recorded_late_dropdown_reaches_verified_review() {
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    let mut driver = launch_conditional_archive(
+        config,
+        &python,
+        &folder.join("late-residence"),
+        RESIDENCE_URL,
+        LAZY_RESIDENCE_FORM,
+        Some((RESIDENCE_CHOICES_URL, RESIDENCE_CHOICES)),
+        None,
+    );
+    let result = (|| -> Result<Value, DriverError> {
+        let before = driver.open(RESIDENCE_URL)?;
+        assert!(before.walls.is_empty(), "{:?}", before.walls);
+        let [field] = before.schema.fields.as_slice() else {
+            panic!("Expected a single deferred choice");
+        };
+        assert_eq!(field.field_type, FormFieldType::Select { options: vec![] });
+        assert_eq!(&field.label, "Postal address — Residence country");
+        let selector = &field.selector;
+        let before_clicks = driver
+            .trace
+            .iter()
+            .filter(|event| event.starts_with("clicked "))
+            .count();
+        assert!(driver
+            .inspect_recorded_dropdown_options(&before, selector, &[], |_| {
+                Err(DriverError("Fictional visual refusal".into()))
+            })
+            .is_err());
+        assert_eq!(driver.inspect_current()?, before);
+        assert_eq!(
+            driver
+                .trace
+                .iter()
+                .filter(|event| event.starts_with("clicked "))
+                .count(),
+            before_clicks
+        );
+        let form = driver
+            .inspect_recorded_dropdown_options(&before, selector, &[], |target| {
+                assert_eq!(target.kind(), "select");
+                assert_eq!(target.label(), "Postal address — Residence country");
+                assert!(!target.image().is_empty());
+                assert!(target.control().is_some());
+                Ok(())
+            })?
+            .expect("The dropdown must expose its choices");
+        assert_eq!(
+            form.schema.fields[0].field_type,
+            FormFieldType::Select {
+                options: vec!["Norway".into(), "Canada".into(), "Portugal".into()]
+            },
+        );
+        assert!(driver
+            .recorded_combobox_at(selector)?
+            .unwrap()
+            .selected()
+            .is_none());
+        let choice =
+            driver
+                .rehearse_recorded_field_progressive(&form, selector, "Canada", &[], |_| Ok(()))?;
+        let selection = choice.selected_option().expect("Native backing value");
+        assert_eq!(
+            (&*selection.label, &*selection.value, selection.index),
+            ("Canada", "CAD", 1)
+        );
+        driver.verify_recorded_field(&choice)?;
+        let mut reviewer = Reviewer {
+            label: "Review application",
+            intent: RecordedSectionIntent::Review,
+            inventory: Vec::new(),
+            visual_checks: 0,
+        };
+        let RecordedSectionOutcome::ReviewRequired {
+            reason: RecordedSectionStop::NoEditableFields,
+            form,
+            summary: Some(summary),
+            image,
+            ..
+        } = driver.advance_recorded_section_planned(&form, &[], &[&choice], true, &mut reviewer)?
+        else {
+            return Err(DriverError(
+                "The residence form did not reach its review".into(),
+            ));
+        };
+        let summary = summary?;
+        driver.verify_recorded_summary(&form, &summary)?;
+        let matches: Vec<_> = summary
+            .answers()
+            .map(|(answer, _)| (answer.key.label.as_str(), answer.value.as_str()))
+            .collect();
+        assert_eq!(matches, [("Residence country", "Canada")]);
+        assert_eq!(reviewer.visual_checks, 1);
+        crate::rehearsal_capture::write_new(
+            &folder,
+            "residence-review.base64.private.txt",
+            image.as_bytes(),
+        )
+        .map_err(DriverError)?;
+        Ok(json!({"option":selection, "review_verified":true, "visual_refusal_preserved":true}))
+    })();
+    let replay = driver.rehearsal_replay_report().unwrap();
+    driver.execute(&BrowserCommand::Close).unwrap();
+    let proof = result.unwrap();
+    let expected_url = waypoint_domain::sha256_hex(RESIDENCE_CHOICES_URL.as_bytes());
+    let expected_body = waypoint_domain::sha256_hex(RESIDENCE_CHOICES.as_bytes());
+    let receipts: Vec<_> = replay["archive_read_responses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["url_sha256"] == expected_url)
+        .collect();
+    assert_eq!(receipts.len(), 1);
+    assert_eq!(receipts[0]["body_sha256"], expected_body);
+    assert_eq!(receipts[0]["acknowledged"], true);
+    for name in [
+        "blocked",
+        "cached_non_read_replies",
+        "unmanaged_child_sessions",
+        "unreplayed_transports",
+    ] {
+        assert_eq!(replay[name], 0);
+    }
+    assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+    let report = json!({"native":proof,"browser_closed":true,"replay":replay});
+    crate::rehearsal_capture::write_new(
+        &folder,
+        "residence-review.private.json",
+        report.to_string().as_bytes(),
+    )
+    .unwrap();
+}
+
+#[test]
+#[ignore = "explicit isolated archive without the dropdown's response"]
+fn recorded_late_dropdown_stops_when_response_is_missing() {
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    let mut driver = launch_conditional_archive(
+        config,
+        &python,
+        &folder.join("late-residence-no-reply"),
+        RESIDENCE_URL,
+        LAZY_RESIDENCE_FORM,
+        None,
+        None,
+    );
+    let result = (|| -> Result<(), DriverError> {
+        let before = driver.open(RESIDENCE_URL)?;
+        let field = &before.schema.fields[0];
+        assert!(driver
+            .inspect_recorded_dropdown_options(&before, &field.selector, &[], |_| Ok(()))
+            .is_err_and(|error| error.0.contains("archived response could not be verified")));
+        assert!(driver
+            .recorded_combobox_at(&field.selector)?
+            .unwrap()
+            .selected()
+            .is_none());
+        Ok(())
+    })();
+    let replay = driver.rehearsal_replay_report().unwrap();
+    driver.execute(&BrowserCommand::Close).unwrap();
+    result.unwrap();
+    assert_eq!(replay["blocked"], 1);
+    assert_eq!(replay["cached_non_read_replies"], 0);
+    assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+}
+
 #[test]
 #[ignore = "explicit isolated archive with a detached select-only popup"]
 fn recorded_select_only_portal_reaches_verified_review() {
@@ -874,7 +1046,7 @@ fn recorded_select_only_portal_reaches_verified_review() {
         &folder.join("office-choice"),
         DETACHED_OFFICE_URL,
         DETACHED_OFFICE_FORM,
-        false,
+        None,
         None,
     );
     let result = (|| -> Result<(), DriverError> {
@@ -1007,7 +1179,7 @@ fn recorded_select_only_refuses_duplicate_or_replaced_choices() {
             &folder.join(case),
             DETACHED_OFFICE_URL,
             &html,
-            false,
+            None,
             None,
         );
         let form = driver.open(DETACHED_OFFICE_URL).unwrap();
@@ -1065,7 +1237,7 @@ fn refused_visual_review_preserves_embedded_form() {
         &folder.join("visual-refusal"),
         url,
         html,
-        false,
+        None,
         Some(host),
     );
     let result = (|| -> Result<(), DriverError> {
@@ -1118,7 +1290,7 @@ fn qualify_conditional_career(url: &str, html: &str, change: ConditionalCareerCh
         &folder.join("conditional-career"),
         url,
         html,
-        archives_options,
+        archives_options.then_some((ARCHIVED_CITY_ENDPOINT, ARCHIVED_CITY_JSON)),
         None,
     );
     let mut observed = json!({});

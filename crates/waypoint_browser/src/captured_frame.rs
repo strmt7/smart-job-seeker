@@ -318,7 +318,7 @@ struct RecordedCustomRadio {
 }
 
 /// Legacy native identity plus separate read-only structural evaluation identity.
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct RecordedControlIdentity {
     origin: String,
     selector: String,
@@ -335,7 +335,7 @@ impl RecordedControlIdentity {
     }
 }
 
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 struct LogicalControlIdentity {
     schema: u8,
     document_url: String,
@@ -343,7 +343,7 @@ struct LogicalControlIdentity {
     scopes: Vec<LogicalControlScope>,
 }
 
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(super) enum LogicalControlScope {
     Frame {
@@ -1546,6 +1546,116 @@ impl CdpDriver {
             },
             review_target,
         )
+    }
+
+    /// Expose uniquely owned choices that mount only on opening an archived
+    /// dropdown. No answer is selected. The next plan must use the new schema.
+    #[cfg(windows)]
+    pub fn inspect_recorded_dropdown_options(
+        &mut self,
+        form: &LiveForm,
+        selector: &str,
+        verified_fields: &[&RecordedFieldCapture],
+        review_target: impl FnOnce(&RecordedTargetCapture) -> Result<(), DriverError>,
+    ) -> Result<Option<LiveForm>, DriverError> {
+        use crate::recorded_combobox::review_combobox;
+        use waypoint_applications::form_mapping::FormFieldType;
+        self.require_recorded_frames()?;
+        let mut fields = form.schema.fields.iter().enumerate().filter(|(_, field)| {
+            field.selector == selector
+                && !field.sensitive
+                && matches!(&field.field_type, FormFieldType::Select { options } if options.is_empty())
+        });
+        let Some((index, field)) = fields.next() else {
+            return Ok(None);
+        };
+        if fields.next().is_some() || form.independent_field_entry_blocked() {
+            return Err(review_combobox());
+        }
+        let Some(original) = self.recorded_combobox_at(selector)? else {
+            return Ok(None);
+        };
+        if !original.needs_options() || self.inspect_current()? != *form {
+            return Err(review_combobox());
+        }
+        let document = self.recorded_view_document(form)?;
+        let frame = document.inline.as_ref().map_or(
+            document.container.frame.as_str(),
+            InlineRecordedScope::frame,
+        );
+        let backend = self.recorded_field_backend(selector)?;
+        let non_read_before = self.observed_non_read_requests()?;
+        let transport_before = self.verify_recorded_transport_activity(None)?;
+        let stable = |driver: &mut Self| -> Result<bool, DriverError> {
+            driver.stop_if_non_read_request_observed(non_read_before)?;
+            let report = driver.rehearsal_replay_report()?;
+            let after = Self::recorded_transport_observation(&report, Some(transport_before))?;
+            if after.blocked_requests != transport_before.blocked_requests
+                || after.omitted_archive_reads != transport_before.omitted_archive_reads
+            {
+                return Err(DriverError(
+                    "The saved dropdown's archived response could not be verified".into(),
+                ));
+            }
+            driver.verify_recorded_view_document(&document)?;
+            let reads = report["archive_read_responses"]
+                .as_array()
+                .and_then(|items| items.get(transport_before.archive_read_cursor..))
+                .ok_or_else(review_combobox)?;
+            Ok(reads
+                .iter()
+                .filter(|receipt| receipt["frame"].as_str() == Some(frame))
+                .all(|receipt| receipt["acknowledged"] == true))
+        };
+        self.scroll_field_into_view(selector)?;
+        let control = self.recorded_control_identity(form, selector)?;
+        review_target(&RecordedTargetCapture {
+            image: self.screenshot_field_context(selector)?,
+            detail: self.recorded_detail_context(selector, RecordedFieldKind::Select),
+            label: field.label.clone(),
+            kind: "select",
+            required_marker: required_marker_unambiguous(form, field),
+            file_group_label: None,
+            witness: Some(RecordedFieldWitness {
+                selector: selector.into(),
+                control: control.clone(),
+                schema: form.schema.clone(),
+                document: document.container.clone(),
+                network_before: non_read_before,
+                kind: RecordedFieldKind::Select,
+            }),
+        })?;
+        if self.inspect_current()? != *form {
+            return Err(review_combobox());
+        }
+        for capture in verified_fields {
+            self.verify_recorded_field(capture)?;
+        }
+        let options = self.load_recorded_combobox_options(
+            selector,
+            backend,
+            &original,
+            non_read_before,
+            stable,
+        )?;
+        let current = self.inspect_current()?;
+        let mut expected = form.schema.clone();
+        expected.fields[index].field_type = FormFieldType::Select { options };
+        if current.schema != expected
+            || current.walls != form.walls
+            || current.independent_field_entry_blocked()
+            || self.recorded_field_backend(selector)? != backend
+            || self.recorded_control_identity(&current, selector)? != control
+        {
+            return Err(review_combobox());
+        }
+        for capture in verified_fields {
+            self.verify_recorded_field(capture)?;
+        }
+        if !stable(self)? {
+            return Err(review_combobox());
+        }
+        Ok(Some(current))
     }
 
     /// Recheck the archived destination at the field-entry boundaries. Context

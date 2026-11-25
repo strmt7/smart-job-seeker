@@ -457,6 +457,12 @@ function harness(api, onFinished, latest = () => null) {
   assert(find(choiceNotes,node => node.textContent === choiceBarrier));
   assert.equal(find(choiceReview,node => node.tag === 'p' && node.textContent === choiceBarrier),undefined);
   assert(find(choiceReview,node => node.textContent === 'Review the saved notes'));
+  const unavailableChoices = harness(async () => {}).preview({views:[preview.views[0]],rehearsal:{
+    scope:'saved_candidate_materials',halted:true,sections:[{view:1,status:'stopped',
+      reason:'dropdown_options_unverified',capture_reason:"Residence country. The saved dropdown's archived response could not be verified"}],
+  }},{});
+  assert(find(unavailableChoices,node => node.textContent === 'The saved dropdown choices need review before continuing.'));
+  assert(find(unavailableChoices,node => node.textContent.includes("The saved dropdown's archived response could not be verified")));
   const staleChoiceReview = harness(async () => {}).preview({...stoppedOnChoice,
     rehearsal:{...stoppedOnChoice.rehearsal,sections:[...stoppedOnChoice.rehearsal.sections,
       {view:1,status:'stopped',reason:'time_budget_reached'}]},

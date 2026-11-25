@@ -2267,8 +2267,42 @@ impl<'a> Rehearsal<'a> {
         if self.halted {
             None
         } else {
-            continuation
+            continuation.or_else(|| self.inspect_deferred_dropdown(driver, evidence, view, form))
         }
+    }
+
+    fn inspect_deferred_dropdown(
+        &mut self,
+        driver: &mut waypoint_browser::CdpDriver,
+        evidence: &mut ScreenshotArchive<'_>,
+        view: usize,
+        form: &waypoint_applications::driver::LiveForm,
+    ) -> Option<waypoint_applications::driver::LiveForm> {
+        use waypoint_applications::form_mapping::FormFieldType;
+        for field in form.schema.fields.iter().filter(|field| {
+            !field.sensitive
+                && matches!(&field.field_type, FormFieldType::Select { options } if options.is_empty())
+        }) {
+            if self.stop_at_deadline(view) {
+                return None;
+            }
+            let verified: Vec<_> = self.captures.iter().map(|(_, capture, _)| capture).collect();
+            match driver.inspect_recorded_dropdown_options(form, &field.selector, &verified, |target| {
+                self.vision.review_target(evidence, view, "before_dropdown_open", target)
+            }) {
+                Ok(Some(next)) => return Some(next),
+                Ok(None) => {}
+                Err(error) => {
+                    self.halted = true;
+                    self.sections.push(json!({
+                        "view":view, "status":"stopped","reason":"dropdown_options_unverified",
+                        "capture_reason":bounded_text(&format!("{}. {}", field.label, error.0))
+                    }));
+                    return None;
+                }
+            }
+        }
+        None
     }
 
     fn resolve_dialog(

@@ -157,4 +157,35 @@ Canada backing value and its address summary row. Inputs passed staging under
 `target/lazy-country-development-6xk00syn/`. The manifest and truth SHA-256
 values are `5a03ee8e933615dfc43577befca5ff6741aa1652462391b41eb01a8c519fe857`
 and `d495a1eb9295bb0fcc4976b8a14ff64ec067a16b92229f7f4102d52ca09d993b`.
-Browser and model qualification remain open.
+
+A saved dropdown can now expose a pending list when its labelled button
+declares one unambiguous popup. The browser verifies the control image before
+opening, waits for the same owner and acknowledged archived reads, then
+closes the list. It checks that the displayed answer and verified entries
+stay intact. The reopened form plan uses the new choices only when the
+closed list retains their native labels and values. An unavailable response,
+changed control or discarded list stops this path for review.
+
+The isolated browser verified Canada with backing value `CAD` at index 1
+and matched the Postal address row on the review page. It acknowledged one
+archived choices response. Visual refusal left the closed dropdown untouched.
+The missing-response case reported one blocked request and preserved an
+unselected field. Both late-choice tests and both existing detached-dropdown
+tests passed. All four ran in 80.282 seconds including build, with a peak
+Job commit of 1,083,133,952 bytes. The positive case had zero blocked
+requests, cached write replies, unmanaged child sessions or unreplayed
+transports. The browser closed after review.
+
+Private results are in `target/late-options-native-87lyz4tu/`. The controller
+and positive review report have SHA-256 values
+`881b9bb949ee8f602af06908b5f03f48ef577509c736e72e6e5bbe6a4d8e4192`
+and `d2e7058fe76085fa9fb2136bea60fa218e91788f71b8e135c9dddd6bdefcdc67`.
+These checks used fixture-supplied review decisions. The compiled Qwen run
+and broader coverage of dropdowns that unmount when closed remain open.
+
+The Windows contact planner passed 61 tests, with five opt-in probes
+ignored. The affected test confirms it skips unloaded dropdowns and plans
+against the refreshed choices. The saved-form UI test confirmed that the
+missing-response stop shows the reason and the affected field. Warnings-denied
+Clippy passed for the web app and browser crate. The app-check controller
+SHA-256 is `252ddea05a6483150f2bf546bff60c9d49dc8248f7bdd0e80ab51eaa2fd7c6b7`.

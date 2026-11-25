@@ -25,6 +25,8 @@ pub(super) struct RecordedCombobox {
     popup: String,
     expanded: bool,
     display: String,
+    busy: bool,
+    list_visible: bool,
     options: Vec<RecordedComboboxOption>,
 }
 
@@ -36,6 +38,10 @@ struct RecordedComboboxOption {
 }
 
 impl RecordedCombobox {
+    pub(super) fn needs_options(&self) -> bool {
+        !self.expanded && !self.list_visible && self.options.is_empty()
+    }
+
     pub(super) fn labels(&self) -> Vec<String> {
         self.options
             .iter()
@@ -55,7 +61,7 @@ impl RecordedCombobox {
     }
 }
 
-fn review_combobox() -> DriverError {
+pub(super) fn review_combobox() -> DriverError {
     DriverError(
         "The saved dropdown or its selection could not be verified; review it manually".into(),
     )
@@ -86,12 +92,20 @@ impl CdpDriver {
                     || ![null, 'none'].includes(this.getAttribute('aria-autocomplete'))) return null;
                 const state = this.getAttribute('aria-expanded');
                 if (!['true', 'false'].includes(state)) return null;
-                const list = resolveChoiceList(this);
-                if (!list || list.closest('select') || list.matches('[aria-multiselectable="true" i]')) return null;
+                const expanded = state === 'true', list = resolveChoiceList(this);
                 const normalize = value => (value || '').trim().replace(/\s+/g, ' ');
                 const display = normalize(this.innerText);
+                if (display.length > 200) return null;
+                const loading = '[aria-busy="true" i]';
+                const busy = !!(this.closest(loading) || list?.closest(loading));
+                const related = singleChoiceListId(this);
+                if (!list) {
+                    if (!related || this.getRootNode().querySelectorAll('#' + CSS.escape(related)).length) return null;
+                    return {popup:related, expanded, display, busy, list_visible:false, options:[]};
+                }
+                if (list.closest('select') || list.matches('[aria-multiselectable="true" i]')) return null;
                 const items = list.querySelectorAll('[role="option"]');
-                if (!items.length || items.length > 300 || display.length > 200) return null;
+                if (items.length > 300 || (!items.length && related !== list.id)) return null;
                 const options = [], labels = new Set();
                 for (const [index, option] of items.entries()) {
                     const text = normalize(state === 'false' ? option.textContent : option.innerText);
@@ -104,7 +118,10 @@ impl CdpDriver {
                         disabled:option.matches(':disabled') || !!option.closest('[aria-disabled="true" i]'),
                         selected:option.matches('[aria-selected="true" i]')});
                 }
-                return {popup:list.id, expanded:state==='true', display, options};
+                const bounds = list.getBoundingClientRect(), style = getComputedStyle(list);
+                const list_visible = bounds.width > 0 && bounds.height > 0 && style.visibility === 'visible'
+                    && Number(style.opacity) > 0 && !list.closest('[aria-hidden="true" i],[hidden],[inert]');
+                return {popup:list.id, expanded, display, busy, list_visible, options};
             }"#.replace("/*CHOICE_LIST_RESOLVER*/", CHOICE_LIST_RESOLVER)
         }));
         let released = self
@@ -126,6 +143,87 @@ impl CdpDriver {
         self.read_recorded_combobox(node)
     }
 
+    #[cfg(windows)]
+    pub(super) fn load_recorded_combobox_options(
+        &mut self,
+        selector: &str,
+        backend: u64,
+        original: &RecordedCombobox,
+        non_read_before: u64,
+        mut stable: impl FnMut(&mut Self) -> Result<bool, DriverError>,
+    ) -> Result<Vec<String>, DriverError> {
+        self.require_recorded_frames()?;
+        let owner = |driver: &mut Self| {
+            let node = driver.node_id(selector)?.ok_or_else(review_combobox)?;
+            (driver.backend_node_id(node)? == backend)
+                .then_some(node)
+                .ok_or_else(review_combobox)
+        };
+        if !original.needs_options() || original.busy || !stable(self)? {
+            return Err(review_combobox());
+        }
+        let node = owner(self)?;
+        if self.read_recorded_combobox(node)?.as_ref() != Some(original) {
+            return Err(review_combobox());
+        }
+        let mut toggle =
+            |driver: &mut Self, expanded: bool| -> Result<RecordedCombobox, DriverError> {
+                let node = owner(driver)?;
+                driver.click_node_guarded(
+                    node,
+                    selector,
+                    ClickGuard::RecordedCombobox {
+                        popup: &original.popup,
+                        expanded: !expanded,
+                        non_read_before,
+                    },
+                )?;
+                let deadline = Instant::now() + driver.load_wait;
+                loop {
+                    let settled = stable(driver)?;
+                    let node = owner(driver)?;
+                    let current = driver
+                        .read_recorded_combobox(node)?
+                        .ok_or_else(review_combobox)?;
+                    if current.popup != original.popup
+                        || current.display != original.display
+                        || current.options.iter().any(|option| option.selected)
+                    {
+                        return Err(review_combobox());
+                    }
+                    if settled
+                        && !current.busy
+                        && current.expanded == expanded
+                        && current.list_visible == expanded
+                    {
+                        if current.options.iter().any(|option| !option.disabled) {
+                            return Ok(current);
+                        }
+                        if !expanded {
+                            return Err(review_combobox());
+                        }
+                    }
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        return Err(DriverError(
+                        "The saved dropdown did not finish loading or closing; review it manually"
+                            .into(),
+                    ));
+                    }
+                    driver
+                        .cdp
+                        .pump_checked(remaining.min(Duration::from_millis(100)))
+                        .map_err(derr)?;
+                }
+            };
+        let opened = toggle(self, true)?;
+        let closed = toggle(self, false)?;
+        if opened.options != closed.options {
+            return Err(review_combobox());
+        }
+        Ok(closed.labels())
+    }
+
     pub(super) fn enter_recorded_combobox(
         &mut self,
         selector: &str,
@@ -141,6 +239,7 @@ impl CdpDriver {
             .map(|option| &option.selection)
             .ok_or_else(review_combobox)?;
         if original.expanded
+            || original.busy
             || original.options.iter().any(|option| option.selected)
             || original
                 .options
@@ -156,6 +255,7 @@ impl CdpDriver {
             .recorded_combobox_at(selector)?
             .ok_or_else(review_combobox)?;
         if !opened.expanded
+            || opened.busy
             || opened.popup != original.popup
             || !opened
                 .options

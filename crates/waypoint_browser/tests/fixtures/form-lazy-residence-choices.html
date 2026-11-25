@@ -1,0 +1,71 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="icon" href="data:,">
+<title>Survey crew application</title>
+<style>
+body{font:18px system-ui,sans-serif;background:#f0f5f4;color:#183935;margin:32px}
+main{max-width:630px;margin:auto;background:white;padding:28px}
+legend{font-weight:640}fieldset{padding:18px;margin-bottom:22px;border:1px solid #78918d}
+label{display:block;margin-bottom:7px}button{font:inherit;padding:7px 14px}
+[role=listbox]{position:absolute;border:1px solid #78918d;background:#fff;padding:9px 28px;z-index:1}
+[role=option]{padding:6px 10px;cursor:pointer}
+</style></head><body><main><h1>Survey crew application</h1>
+<form id="candidate">
+<fieldset><legend>Postal address</legend><label id="country-label" for="country">Residence country</label>
+<button id="country" type="button" role="combobox" aria-labelledby="country-label"
+aria-controls="country-list" aria-expanded="false" aria-required="true">Choose a country</button></fieldset>
+<button id="review" type="button">Review application</button>
+</form></main><script>
+const owner=document.getElementById('country'), form=document.getElementById('candidate');
+let list, selected;
+async function show() {
+  if (!list) {
+    owner.setAttribute('aria-busy','true');
+    owner.setAttribute('aria-expanded','true');
+    try {
+      const response=await fetch('/residence-countries.json');
+      if (!response.ok) throw Error('Catalog unavailable');
+      const options=await response.json();
+      list=document.createElement('ul');
+      list.id='country-list'; list.setAttribute('role','listbox');
+      list.setAttribute('aria-labelledby','country-label');
+      for(const entry of options) {
+        const row=document.createElement('li');
+        row.setAttribute('role','option');
+        row.setAttribute('aria-selected','false');
+        row.dataset.value=entry.id; row.textContent=entry.label;
+        row.addEventListener('click',()=> {
+          for(const item of list.children) item.setAttribute('aria-selected',String(item===row));
+          selected=entry; owner.textContent=entry.label; close();
+        });
+        list.append(row);
+      }
+      document.body.append(list);
+    } catch(error) {
+      owner.setAttribute('aria-expanded','false');
+      return;
+    } finally {
+      owner.removeAttribute('aria-busy');
+    }
+  }
+  const bounds=owner.getBoundingClientRect();
+  list.style.left=(bounds.right+scrollX+12)+'px';
+  list.style.top=(bounds.top+scrollY-12)+'px';
+  list.hidden=false; owner.setAttribute('aria-expanded','true');
+}
+function close() {
+  if (list) list.hidden=true;
+  owner.setAttribute('aria-expanded','false');
+}
+owner.addEventListener('click',()=> owner.getAttribute('aria-expanded')==='true' ? close() : show());
+owner.addEventListener('keydown',event=>{if(event.key==='Escape') close();});
+form.addEventListener('submit',event=>event.preventDefault());
+document.getElementById('review').addEventListener('click',()=>{
+  if (!selected) return;
+  const heading=document.createElement('h1'), section=document.createElement('section');
+  const title=document.createElement('h2'), rows=document.createElement('dl');
+  const label=document.createElement('dt'), value=document.createElement('dd');
+  heading.textContent='Review your application'; title.textContent='Postal address';
+  label.textContent='Residence country'; value.textContent=selected.label;
+  rows.append(label,value); section.append(title,rows);
+  document.querySelector('main').replaceChildren(heading,section);
+});
+</script></body></html>

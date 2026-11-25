@@ -921,7 +921,10 @@ pub(crate) fn plan_contacts(
         .fields
         .iter()
         .filter(|field| {
-            !field.sensitive && !credential_autocomplete(field) && !scope.excludes(&field.selector)
+            !field.sensitive
+                && !credential_autocomplete(field)
+                && !scope.excludes(&field.selector)
+                && !matches!(&field.field_type, FormFieldType::Select { options } if options.is_empty())
         })
         .collect();
     let mut warnings = Vec::new();
@@ -2262,7 +2265,16 @@ mod tests {
         scope.verified.insert("#residence".into());
         let mut new_city = schema.fields[0].clone();
         new_city.selector = "#new-city".into();
-        schema.fields.push(new_city);
+        schema.fields.push(FormField {
+            field_type: FormFieldType::Select { options: vec![] },
+            ..new_city.clone()
+        });
+        inference.last_prompt.clear();
+        let unloaded = plan_contacts(&mut inference, &schema, &profile, &scope).unwrap();
+        assert!(inference.last_prompt.is_empty());
+        assert!(unloaded.suggestions.is_empty());
+        assert_eq!(unloaded.review_selectors, scope.deferred);
+        *schema.fields.last_mut().unwrap() = new_city;
         inference.response = json!({
             "mappings":[{"selector":"#new-city","profile_key":"city"}],
             "manual_review":[],

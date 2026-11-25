@@ -428,7 +428,13 @@ pub struct CustomRadioGroups {
 
 // All referenced IDs must resolve uniquely and exactly one must identify a
 // listbox. The same fixed resolver is used for observation and actions.
-const CHOICE_LIST_RESOLVER: &str = r#"const resolveChoiceList = owner => {
+const CHOICE_LIST_RESOLVER: &str = r#"const singleChoiceListId = owner => {
+    const controls = (owner.getAttribute('aria-controls') || '').trim();
+    const owns = (owner.getAttribute('aria-owns') || '').trim();
+    const id = controls || owns;
+    return id && id.length <= 256 && !/\s/.test(id) && (!controls || !owns || controls === owns) ? id : null;
+};
+const resolveChoiceList = owner => {
     const raw = owner.getAttribute('aria-controls') || owner.getAttribute('aria-owns') || '';
     if (!raw || raw.length > 256) return null;
     const ids = raw.trim().split(/\s+/).filter(Boolean);
@@ -461,6 +467,12 @@ enum ClickGuard<'a> {
         non_read_before: u64,
     },
     ClosedCombobox,
+    #[cfg(windows)]
+    RecordedCombobox {
+        popup: &'a str,
+        expanded: bool,
+        non_read_before: u64,
+    },
     RadioOption {
         label: &'a str,
         group_selector: &'a str,
@@ -5038,6 +5050,7 @@ impl CdpDriver {
                     }
                 }
                 if recorded_comboboxes.contains(&node) {
+                    let mut needs_options = false;
                     if allow_recorded_choices
                         && rendered
                         && available
@@ -5045,10 +5058,11 @@ impl CdpDriver {
                         && !dialog_obscured
                     {
                         if let Ok(Some(choice)) = self.read_recorded_combobox(node) {
+                            needs_options = choice.needs_options();
                             control.options = choice.labels();
                         }
                     }
-                    if control.options.is_empty() {
+                    if control.options.is_empty() && !needs_options {
                         let required = control
                             .attrs
                             .get("aria-required")
@@ -6883,6 +6897,10 @@ impl CdpDriver {
                 json!({"kind":"recorded-dialog","label":label,"dialog_selector":dialog_selector,"dialog_text":dialog_text})
             }
             ClickGuard::ClosedCombobox => json!({"kind":"combobox"}),
+            #[cfg(windows)]
+            ClickGuard::RecordedCombobox {
+                popup, expanded, ..
+            } => json!({"kind":"recorded-combobox","popup":popup,"expanded":expanded}),
             ClickGuard::RadioOption {
                 label,
                 group_selector,
@@ -6939,6 +6957,17 @@ impl CdpDriver {
                 if (!recordedSectionButton(this, guard.label, guard.inventory_limit)) return 'unsafe';
             }
             if (guard.kind === 'combobox' && ((this.getAttribute('role') || '').toLowerCase() !== 'combobox' || (this.getAttribute('aria-expanded') || '').toLowerCase() !== 'false')) return false;
+            if (guard.kind === 'recorded-combobox') {
+                /*CHOICE_LIST_RESOLVER*/
+                if (!this.matches('button[type="button" i][role="combobox" i]') || this.isContentEditable
+                    || this.closest('[inert],[aria-busy="true" i],[aria-readonly="true" i]')
+                    || this.hasAttribute('formaction') || this.hasAttribute('formmethod') || this.hasAttribute('formtarget')
+                    || this.getAttribute('aria-expanded') !== String(guard.expanded)
+                    || singleChoiceListId(this) !== guard.popup) return false;
+                const nodes = this.getRootNode().querySelectorAll('#' + CSS.escape(guard.popup));
+                if (nodes.length > 1 || (nodes.length === 1 && !resolveChoiceList(this))
+                    || (guard.expanded && nodes.length !== 1)) return false;
+            }
             if (guard.kind === 'radio') {
                 const root=this.getRootNode(), groups=root.querySelectorAll(guard.group_selector), group=this.closest('[role="radiogroup"]');
                 if (groups.length!==1 || groups[0]!==group || (this.getAttribute('role') || '').toLowerCase()!=='radio' || this.tagName==='INPUT' || this.closest('[aria-hidden="true" i], [aria-readonly="true" i]')) return false;
@@ -7049,6 +7078,9 @@ impl CdpDriver {
             non_read_before, ..
         }
         | ClickGuard::RecordedDialog {
+            non_read_before, ..
+        }
+        | ClickGuard::RecordedCombobox {
             non_read_before, ..
         } = guard
         {
