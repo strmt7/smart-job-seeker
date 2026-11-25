@@ -2193,7 +2193,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "starts one local browser and requires preloaded qwen3.5:9b and resource preflight"]
+    #[ignore = "requires the isolated browser and owned native model"]
     fn ambiguous_links_do_not_hide_the_current_fictional_form() {
         use std::io::{Read, Write};
         use std::sync::{
@@ -2263,7 +2263,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "starts one local browser and requires preloaded qwen3.5:9b and resource preflight"]
+    #[ignore = "requires the isolated browser and owned native model"]
     fn unfamiliar_link_is_suggested_without_opening_it() {
         use std::io::{Read, Write};
         use std::sync::{

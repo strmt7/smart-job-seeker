@@ -63,17 +63,17 @@ class NativeDownloadTests(unittest.TestCase):
         return FixtureSource([Response(self.weights, len(self.weights), 200),
                               Response(self.projector, len(self.projector), 200)])
 
-    def create_cache(self):
-        cache = self.root / 'existing'
-        blobs = cache / 'blobs'
-        blobs.mkdir(parents=True)
-        for role, content in [('weights', self.weights), ('projector', self.projector)]:
-            (blobs / ('sha256-' + self.catalogue[role]['sha256'])).write_bytes(content)
-        return cache
+    def create_local_pair(self):
+        weights = self.root / 'Local weights' / 'reviewed-model'
+        projector = self.root / 'Vision projectors' / 'reviewed-vision.gguf'
+        for path, content in [(weights, self.weights), (projector, self.projector)]:
+            path.parent.mkdir()
+            path.write_bytes(content)
+        return {'weights': str(weights), 'projector': str(projector)}
 
-    def copy(self, cache):
+    def copy(self, paths):
         with patch('urllib.request.build_opener', side_effect=AssertionError('Copy must use local files')):
-            return WORKER['install'](self.catalogue, self.root, lambda *parts: self.progress.append(parts), source=cache)
+            return WORKER['install'](self.catalogue, self.root, lambda *parts: self.progress.append(parts), source=paths)
 
     def test_complete_pair_publishes_and_readback_uses_no_network(self):
         self.assertFalse(self.install(self.source()))
@@ -84,38 +84,46 @@ class NativeDownloadTests(unittest.TestCase):
         self.assertTrue(self.install(FixtureSource([])))
 
     def test_local_copy_resumes_into_independent_files(self):
-        cache = self.create_cache()
+        paths = self.create_local_pair()
         (self.stage() / 'weights.gguf.partial').write_bytes(self.weights[:5])
-        self.assertFalse(self.copy(cache))
+        self.assertFalse(self.copy(paths))
         self.assertEqual(self.progress[0], ('copying', 5, len(self.weights + self.projector)))
         for role, expected in [('weights', self.weights), ('projector', self.projector)]:
             info = self.catalogue[role]
-            source = cache / 'blobs' / ('sha256-' + info['sha256'])
+            source = Path(paths[role])
             published = self.active / info['name']
             self.assertFalse(source.samefile(published))
             self.assertEqual(source.read_bytes(), expected)
             self.assertEqual(published.read_bytes(), expected)
-        self.assertTrue(self.copy(self.root / 'unavailable'))
+        self.assertTrue(self.copy(dict(paths, weights=str(self.root / 'unavailable'))))
 
-    def test_corrupt_source_never_publishes_or_changes_the_cache(self):
-        cache = self.create_cache()
-        source = cache / 'blobs' / ('sha256-' + self.catalogue['projector']['sha256'])
+    def test_corrupt_source_never_publishes_or_changes_the_original(self):
+        paths = self.create_local_pair()
+        source = Path(paths['projector'])
         bad = b'X' * len(self.projector)
         source.write_bytes(bad)
         with self.assertRaisesRegex(ValueError, 'local copy failed SHA-256'):
-            self.copy(cache)
+            self.copy(paths)
         self.assertFalse(self.active.exists())
         self.assertEqual(source.read_bytes(), bad)
         source.write_bytes(self.projector)
-        self.assertFalse(self.copy(cache))
+        self.assertFalse(self.copy(paths))
+
+    def test_missing_projector_refuses_copy_before_staging_weights(self):
+        paths = self.create_local_pair()
+        Path(paths['projector']).unlink()
+        with self.assertRaisesRegex(ValueError, 'could not be found'):
+            self.copy(paths)
+        self.assertFalse(self.active.exists())
+        self.assertEqual(self.progress, [])
 
     def test_copy_refuses_a_partial_linked_to_an_external_file(self):
-        cache = self.create_cache()
-        external = cache / 'unrelated'
+        paths = self.create_local_pair()
+        external = self.root / 'unrelated'
         external.write_bytes(b'preserve')
         os.link(external, self.stage() / 'weights.gguf.partial')
         with self.assertRaisesRegex(ValueError, 'partial model changed'):
-            self.copy(cache)
+            self.copy(paths)
         self.assertFalse(self.active.exists())
         self.assertEqual(external.read_bytes(), b'preserve')
 

@@ -275,11 +275,11 @@ try {
         $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $app 'package-manifest.json') -Encoding UTF8
     }
 
-    $retired = Join-Path $app 'dependencies/ollama'
+    $retired = Join-Path $app 'dependencies/retired-engine'
     $retiredDestination = Join-Path $testRoot 'retired-package'
     New-Item -ItemType Directory -Path $retired | Out-Null
     try {
-        Assert-InstallerRefusal { & $installer -InstallDirectory $retiredDestination -NoShortcut } 'retired model runtime'
+        Assert-InstallerRefusal { & $installer -InstallDirectory $retiredDestination -NoShortcut } 'unlisted dependency component'
         if (Test-Path -LiteralPath $retiredDestination) { throw 'A retired runtime reached the destination.' }
     } finally {
         [IO.Directory]::Delete($retired)
@@ -572,13 +572,13 @@ try {
 
     # A retired runtime can exist in the verified previous tree. The new
     # installer publishes the native tree and retains that previous tree.
-    $retiredMember = 'dependencies/ollama/ollama.exe'
+    $retiredMember = 'dependencies/retired-engine/engine.exe'
     $oldRuntime = Join-Path $oldApp $retiredMember
     [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($oldRuntime)) | Out-Null
     [IO.File]::WriteAllText($oldRuntime, 'fictional retired runtime')
     $retiredHash = [WaypointInstallerPathV2]::Sha256File($oldRuntime)
     $olderManifest = $oldManifest.Clone()
-    $olderManifest.ollama_files = @{$retiredMember = $retiredHash}
+    $olderManifest.retired_runtime_files = @{$retiredMember = $retiredHash}
     [IO.File]::WriteAllText($oldManifestPath, ($olderManifest | ConvertTo-Json -Depth 8))
     $upgradeFromRetired = Join-Path $testRoot 'upgrade-from-retired'
     Copy-Item -LiteralPath $oldApp -Destination $upgradeFromRetired -Recurse -Force

@@ -348,9 +348,10 @@ button.secondary-button { background: var(--surface); color: var(--accent); bord
 .form-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .form-actions button { margin: 0; }
 #model-install-actions { margin-block-start: 8px; }
+#model-install-source:not([hidden]) { display: grid; gap: 8px; min-width: 0; margin-block-start: 8px; }
 .native-model-settings { margin-block: 8px; }
 #native-model-form { display: grid; gap: 8px; min-width: 0; margin-block-start: 8px; }
-#native-model-form > label { display: grid; gap: 4px; min-width: 0; }
+#native-model-form > label, #model-install-source > label { display: grid; gap: 4px; min-width: 0; }
 #native-model-form > p { margin: 0; }
 
 #web-search-results .web-candidate > p:empty,

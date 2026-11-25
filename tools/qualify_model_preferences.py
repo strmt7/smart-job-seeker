@@ -131,8 +131,28 @@ def check_settings(folder):
                     status = page.locator('#native-runtime-info')
                     expect(status).to_contain_text('65,536 tokens requested')
                     assert page.locator('[data-runtime-start]').count() == 1
-                    assert page.locator('#model-install-choice option').evaluate_all(
+                    install_choice = page.locator('#model-install-choice')
+                    assert install_choice.locator('option').evaluate_all(
                         '(options) => options.map(option => option.value)') == ['native-qwen', 'native-qwen-import']
+                    local_files = page.locator('#model-install-source')
+                    expect(local_files).to_be_hidden()
+                    install_choice.select_option('native-qwen-import')
+                    expect(local_files).to_be_visible()
+                    if not fixture['gpu_check']:
+                        install = page.locator('#model-install')
+                        info = page.locator('#model-install-info')
+                        install.click()
+                        expect(info).to_contain_text('Enter paths for the weights and vision projector')
+                        for role in ('weights', 'projector'):
+                            path = folder / f'fictional {role}.gguf'
+                            path.write_bytes(b'GGUF fixture')
+                            page.locator(f'#model-install-{role}').fill(str(path))
+                        install.click()
+                        expect(info).to_contain_text('differs from its reviewed size', timeout=20_000)
+                        for role in ('weights', 'projector'):
+                            assert (folder / f'fictional {role}.gguf').read_bytes() == b'GGUF fixture'
+                            page.locator(f'#model-install-{role}').clear()
+                        report['explicit_import_rejected_unreviewed_files'] = True
                     if fixture['gpu_check']:
                         page.locator('#runtime-start').click()
                         message = page.locator('#runtime-start-info')
@@ -153,6 +173,8 @@ def check_settings(folder):
                         assert status.evaluate('e => e.scrollWidth <= e.clientWidth + 1')
                         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
                         status.screenshot(path=folder / f'settings-{width}.private.png', animations='disabled')
+                        assert local_files.evaluate('e => e.scrollWidth <= e.clientWidth + 1')
+                        local_files.screenshot(path=folder / f'import-{width}.private.png', animations='disabled')
                         report['widths'].append(width)
                     assert report['errors'] == []
                     context.close()

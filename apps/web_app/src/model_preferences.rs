@@ -151,6 +151,10 @@ fn native_paths(
     if !matches!(context_tokens, 32_768 | DEFAULT_CONTEXT_TOKENS) {
         return Err("Choose the available 32K or 64K context profile".into());
     }
+    validate_pair_paths(weights, projector)
+}
+
+pub(crate) fn validate_pair_paths(weights: &Path, projector: &Path) -> Result<(), String> {
     if weights == projector {
         return Err("Choose separate GGUF weights and vision projector files".into());
     }
@@ -261,15 +265,13 @@ pub(crate) fn current_native(ws: &Workspace) -> Result<NativeConfiguration, Stri
     };
     let selection = if let Some(choice) = choice {
         Some(NativeSelection::Custom(choice))
-    } else {
+    } else if revision == 0 {
         let (comparison_revision, legacy) = read(ws)?;
-        // An explicit default keeps a reviewed Qwen source override and leaves
-        // other saved choices available for comparison.
-        let reviewed = legacy.filter(|choice| {
-            revision == 0 || crate::model_install::validate_default(choice).is_ok()
-        });
-        binding.comparison_revision = reviewed.as_ref().map(|_| comparison_revision);
-        reviewed.map(NativeSelection::Reviewed)
+        // Preserve the warning for an unacknowledged earlier model choice.
+        binding.comparison_revision = legacy.as_ref().map(|_| comparison_revision);
+        legacy.map(NativeSelection::Reviewed)
+    } else {
+        None
     };
     Ok(NativeConfiguration { binding, selection })
 }

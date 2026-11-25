@@ -1,8 +1,10 @@
 //! Own resumable installation of the reviewed native model pair.
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 #[cfg(windows)]
 use std::thread;
 use std::{
+    path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
@@ -47,24 +49,32 @@ pub(crate) fn progress(id: &str, phase: &str, completed: Option<u64>, total: Opt
     }
 }
 
-pub(crate) const NATIVE_IMPORT: &str = "native-qwen-import";
+#[cfg(windows)]
+const NATIVE_IMPORT: &str = "native-qwen-import";
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LocalPair {
+    pub weights: PathBuf,
+    pub projector: PathBuf,
+}
 
 #[cfg(windows)]
-pub fn start(
-    id: String,
-    name: &str,
-    preferred_store: Option<std::path::PathBuf>,
-) -> Result<(), String> {
+pub fn start(id: String, name: &str, source: Option<LocalPair>) -> Result<(), String> {
     check_shutting_down()?;
-    if !matches!(name, "native-qwen" | NATIVE_IMPORT) {
-        return Err("Choose a supported local model".into());
+    match (name, &source) {
+        ("native-qwen", None) => {}
+        (NATIVE_IMPORT, Some(pair)) => {
+            crate::model_preferences::validate_pair_paths(&pair.weights, &pair.projector)?;
+        }
+        (NATIVE_IMPORT, None) => {
+            return Err("Choose the local Qwen weights and vision projector files".into());
+        }
+        _ => return Err("Choose a supported model installation method".into()),
     }
     if !cfg!(target_arch = "x86_64") {
         return Err("Native model installation is available on Windows x64".into());
     }
-    let source = (name == NATIVE_IMPORT)
-        .then(|| crate::native_model_install::existing_store(preferred_store.as_deref()))
-        .transpose()?;
     let mut task = TASK.lock().map_err(|_| "Model installation unavailable")?;
     if task.is_some() {
         return Err("A model installation is running or awaiting its result".into());
@@ -93,11 +103,7 @@ pub fn start(
 }
 
 #[cfg(not(windows))]
-pub fn start(
-    _id: String,
-    _name: &str,
-    _preferred_store: Option<std::path::PathBuf>,
-) -> Result<(), String> {
+pub fn start(_id: String, _name: &str, _source: Option<LocalPair>) -> Result<(), String> {
     Err("Native model installation is available on Windows x64".into())
 }
 

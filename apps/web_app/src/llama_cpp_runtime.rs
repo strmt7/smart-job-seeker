@@ -189,7 +189,6 @@ pub(crate) fn verified_runtime() -> Result<VerifiedRuntime, String> {
 #[derive(Clone, Copy)]
 enum ModelSource {
     Managed,
-    Reviewed,
     Custom,
 }
 
@@ -231,7 +230,7 @@ impl Model {
     }
 
     fn installed(selection: Option<NativeSelection>) -> Result<Self, String> {
-        let legacy = match selection {
+        match selection {
             Some(NativeSelection::Custom(choice)) => {
                 return Self::hold(choice, ModelSource::Custom)
             }
@@ -240,51 +239,27 @@ impl Model {
                 crate::model_install::validate_default(&choice).map_err(|_| {
                     "Choose a native GGUF pair or the reviewed Qwen model in Settings"
                 })?;
-                Some(choice)
             }
-            None => None,
-        };
+            None => {}
+        }
         let catalogue = native_model_install::catalogue()?;
-        let (weights, projector, source) =
-            if let Some(directory) = native_model_install::installed(&catalogue)? {
-                (
-                    directory.join(&catalogue.weights.name),
-                    directory.join(&catalogue.projector.name),
-                    ModelSource::Managed,
-                )
-            } else {
-                let store = native_model_install::existing_store(
-                    legacy
-                        .as_ref()
-                        .and_then(|choice| choice.directory.as_deref()),
-                )?;
-                let blobs = store.join("blobs");
-                (
-                    blobs.join(format!("sha256-{}", catalogue.weights.sha256)),
-                    blobs.join(format!("sha256-{}", catalogue.projector.sha256)),
-                    ModelSource::Reviewed,
-                )
-            };
+        let directory = native_model_install::installed(&catalogue)?
+            .ok_or("Install the reviewed Qwen files or select a local GGUF pair in Settings")?;
         let choice = NativeChoice {
             name: DEFAULT_MODEL.into(),
             weights: ModelFile {
-                path: weights,
+                path: directory.join(&catalogue.weights.name),
                 size: catalogue.weights.size,
                 sha256: catalogue.weights.sha256,
             },
             projector: ModelFile {
-                path: projector,
+                path: directory.join(&catalogue.projector.name),
                 size: catalogue.projector.size,
                 sha256: catalogue.projector.sha256,
             },
             context_tokens: DEFAULT_CONTEXT_TOKENS,
         };
-        Self::hold(choice, source).map_err(|error| match source {
-            ModelSource::Reviewed => {
-                format!("{error}. Install the native Qwen model from Settings")
-            }
-            _ => error,
-        })
+        Self::hold(choice, ModelSource::Managed)
     }
 
     fn fingerprint(
@@ -977,7 +952,6 @@ fn run_requested<T>(
     }
     receipt["model_source"] = json!(match model.source {
         ModelSource::Managed => "managed_gguf",
-        ModelSource::Reviewed => "reviewed_existing_files",
         ModelSource::Custom => "selected_gguf",
     });
     receipt["stopped"] = json!(true);

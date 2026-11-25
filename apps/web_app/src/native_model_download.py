@@ -126,11 +126,7 @@ def stream_part(opener, url, stream, part, deadline, progress, directory):
             progress(offset)
 
 
-def copy_part(cache, stream, part, deadline, report, directory):
-    try:
-        path = FILES['under'](cache, 'blobs/sha256-' + part['sha256'])
-    except FileNotFoundError:
-        raise ValueError('The existing store is missing a reviewed Qwen file. Use the download option to install it') from None
+def copy_part(path, stream, part, deadline, report, directory):
     offset = stream.seek(0, os.SEEK_END)
     next_space_check = offset
     report('copying', offset)
@@ -258,6 +254,11 @@ def stage_part(opener, catalogue, part, stage, deadline, report, source):
 
 def install(catalogue, directory, progress, opener=None, *, source=None):
     parts = catalogue_parts(catalogue)
+    roles = ('weights', 'projector')
+    if source is not None and (
+            not isinstance(source, dict) or set(source) != set(roles)
+            or any(not isinstance(value, str) or not value for value in source.values())):
+        raise ValueError('Choose the weights and vision projector files')
     root = FILES['root'](directory)
     deadline = time.monotonic() + TRANSFER_TIMEOUT
     total = sum(part['size'] for part in parts)
@@ -271,18 +272,24 @@ def install(catalogue, directory, progress, opener=None, *, source=None):
             if not all(verify(FILES['under'](final, part['name']), part, deadline) for part in parts):
                 raise ValueError('The installed model failed verification and was preserved')
             return True
+        inputs = {}
         if source is not None:
             try:
-                source = FILES['root'](source)
+                for role, part in zip(roles, parts):
+                    path = Path(source[role])
+                    path = FILES['under'](FILES['root'](path.parent), path.name)
+                    if path.stat().st_size != part['size']:
+                        raise ValueError('A selected Qwen file differs from its reviewed size')
+                    inputs[role] = path
             except FileNotFoundError:
-                raise ValueError('The existing model store is unavailable. Use the download option to install Qwen') from None
+                raise ValueError('A selected Qwen file could not be found') from None
         else:
             opener = opener or urllib.request.build_opener(urllib.request.ProxyHandler({}), ArtifactRedirect())
         stage = prepare_stage(root, catalogue)
         check_inventory(stage, parts, True)
         sizes = [staged_size(stage, part) for part in parts]
         check_space(root, total - sum(sizes))
-        for index, part in enumerate(parts):
+        for index, (role, part) in enumerate(zip(roles, parts)):
             verified_bytes = sum(candidate['size'] for candidate in parts[:index])
             ahead = sum(sizes[index + 1:])
             last_report = -PROGRESS_BYTES
@@ -295,7 +302,7 @@ def install(catalogue, directory, progress, opener=None, *, source=None):
                     progress(phase, count, total)
                     last_report, reported_phase = count, phase
 
-            stage_part(opener, catalogue, part, stage, deadline, report, source)
+            stage_part(opener, catalogue, part, stage, deadline, report, inputs.get(role))
         progress('verifying', total, total)
         check_inventory(stage, parts, False)
         if os.path.lexists(final):
@@ -310,8 +317,7 @@ def main():
         if not raw or len(raw) > 16384:
             raise ValueError('The model installer request exceeds its bounds')
         request = json.loads(raw)
-        if (not isinstance(request, dict) or set(request) != {'catalogue', 'directory', 'source'}
-                or request['source'] is not None and not isinstance(request['source'], str)):
+        if not isinstance(request, dict) or set(request) != {'catalogue', 'directory', 'source'}:
             raise ValueError('The model installer request is invalid')
         def progress(phase, completed, total):
             print(json.dumps({'phase': phase, 'completed': completed, 'total': total}), flush=True)

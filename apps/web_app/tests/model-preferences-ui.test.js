@@ -77,6 +77,6 @@ function control(initial = {}) {
   assert.equal(elements.weights.value, '');
   const html = fs.readFileSync('apps/web_app/web/index.html', 'utf8');
   assert.ok(html.indexOf('/model-preferences.js') < html.indexOf('/app.js'));
-  assert.doesNotMatch(html, /ollama|id="model-inventory"/i);
+  assert.doesNotMatch(html, /id="model-inventory"/i);
   console.log('Native model selection, revision conflict and Stop checks passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

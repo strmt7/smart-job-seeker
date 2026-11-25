@@ -182,12 +182,14 @@ py -3.13 -B tools/qualify_private_rehearsal.py `
   --corpus target/evaluation/corpus.private.json --case-id <id>
 ```
 
-The retained comparison results use the same saved-form grading rules. The
-[original paired run](g1/LLAMA_CPP_SAVED_REHEARSAL_2026-11-22.md) records its
-source and model inputs. The current launcher runs the owned native adapter
-and keeps the raw result when an assertion or outcome fails. If a
-fixture's browser bundle has moved, pass `--browser-bundle` with its current
-directory. The isolated worker still verifies the fixture's original inventory.
+The current launcher and panel grader require owned llama.cpp receipts and
+retain the raw result when an assertion or outcome fails. Historical reports
+can be regraded with the scripts at `a51fa3b7`. The original paired run
+records its source and model inputs.
+[Paired run](g1/LLAMA_CPP_SAVED_REHEARSAL_2026-11-22.md)
+
+If a fixture's browser bundle has moved, pass `--browser-bundle` with its current
+directory. The isolated worker verifies the fixture's original inventory.
 
 ## Score a frozen partition
 

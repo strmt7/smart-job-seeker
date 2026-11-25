@@ -196,12 +196,6 @@ if ($officeFiles.Count -gt 0) {
         }
     }
 }
-# Only the current package is installed by this script. -UpgradeFrom
-# independently verifies and retains the complete previous package.
-if (($null -ne $manifest.ollama_files -and @($manifest.ollama_files.PSObject.Properties).Count -gt 0) -or
-    (Test-Path -LiteralPath (Join-Path $source 'dependencies/ollama'))) {
-    throw 'This package contains a retired model runtime. Extract the native llama.cpp package.'
-}
 $llamaFiles = @()
 if ($null -ne $manifest.llama_cpp_files) { $llamaFiles = @($manifest.llama_cpp_files.PSObject.Properties) }
 $llamaRoot = Join-Path $source 'dependencies/llama-cpp'
@@ -533,6 +527,13 @@ function Remove-InstallerShortcut([string]$Directory, [string]$ProgramsDirectory
 
 $shortcutDescription = 'Smart Jobseeker local workspace'
 $packageTree = Get-InstallerTree $source
+# The previous package has its own verified tree and is retained for rollback.
+$dependencyRoots = @('python', 'libreoffice', 'llama-cpp', 'chromium')
+foreach ($component in @(Get-ChildItem -LiteralPath (Join-Path $source 'dependencies') -Force -ErrorAction Stop)) {
+    if (-not $component.PSIsContainer -or $component.Name -notin $dependencyRoots) {
+        throw "The package contains an unlisted dependency component: $($component.Name). Extract the complete current package."
+    }
+}
 $destinationParent = [IO.Path]::GetDirectoryName($InstallDirectory)
 $removalDirectory = Get-InstallerRemovalDirectory $InstallDirectory
 if ($Uninstall) {

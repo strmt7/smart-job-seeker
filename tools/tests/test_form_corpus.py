@@ -16,6 +16,14 @@ with patch.object(sys, 'path', [str(TOOLS), *sys.path]):
     import summarize_form_panel as panel
     from qualify_preparation_ui import CATALOGUE
 
+
+def native_admission(digest='a' * 64):
+    return {'engine': 'llama.cpp', 'model': 'fictional-model', 'version': 'test-runtime', 'commit': 'f' * 40,
+            'weights_sha256': digest, 'projector_sha256': 'e' * 64, 'profile_sha256': 'f' * 64,
+            'context_tokens': 65536, 'reasoning_effort': 'xhigh', 'verified_completions': 7,
+            'mode': 'private', 'stopped': True, 'session_closed': True}
+
+
 class CorpusTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
@@ -26,7 +34,7 @@ class CorpusTests(unittest.TestCase):
                    'expected_fields':[{'id':'email','label':'Email','kind':'text','answerability':'answerable'},
                                       {'id':'question','label':'Unknown question','kind':'text','answerability':'unknown'}]}
         self.data={'schema':1,'corpus_id':'qualification','revision':1,'cases':[self.case]}
-        self.admission={'digest':'a'*64,'context_length':4096}
+        self.admission = native_admission()
     def bind(self):
         self.path.write_text(json.dumps(self.data));return corpus.bind_case(self.path,'case-one',self.input,self.profile)
     def result(self,fields):
@@ -55,8 +63,11 @@ class CorpusTests(unittest.TestCase):
 
     def test_actual_profile_model_and_context_are_required(self):
         binding=self.bind()
-        for admission,profile in [({'digest':None,'context_length':4096},corpus.sha(self.profile)),
-                                  ({'digest':'a'*64,'context_length':0},corpus.sha(self.profile)),(self.admission,'b'*64)]:
+        profile_sha = corpus.sha(self.profile)
+        for admission,profile in [(native_admission(None), profile_sha),
+                                  (dict(self.admission, context_tokens=0), profile_sha),
+                                  ({'digest': 'a' * 64, 'context_length': 4096}, profile_sha),
+                                  (self.admission, 'b' * 64)]:
             with self.assertRaises(ValueError):corpus.evaluate_case(binding,{'profile_sha256':profile,'fields':[]},admission)
     def test_input_and_profile_mutation_invalidate_case(self):
         self.bind();self.input.write_text('changed')
@@ -94,7 +105,7 @@ class ValueCorpusTests(unittest.TestCase):
                    'coverage_scope':'declared_form','input_manifest_sha256':corpus.sha(self.input),'profile_sha256':corpus.sha(self.profile),
                    'expected_fields':[self.field],'workflow':None}
         self.data={'schema':2,'corpus_id':'value-qualification','revision':1,'cases':[self.case]}
-        self.admission={'digest':'a'*64,'context_length':4096}
+        self.admission = native_admission()
         self.row={'label':'Email','kind':'text','control':copy.deepcopy(self.control),'status':'visually_matched',
                   'native_verified':True,'native_value':'avery@example.invalid','image':'0001.png','sha256':corpus.sha(self.image)}
     def bind(self):
@@ -322,7 +333,7 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.views.append(self.final_view)
         self.preview = {
             'manifest_sha256': self.case['input_manifest_sha256'], 'truncated': False, 'uninspected_frames': 0,
-            'model_admission': {'digest': 'd' * 64, 'context_length': 4096},
+            'model_admission': native_admission('d' * 64),
             'views': self.views,
             'rehearsal': {'profile_sha256': self.case['profile_sha256'], 'fields': self.fields, 'halted': True,
                           'sections': [{'status': 'advanced', 'view': 1, 'to': 2},
@@ -395,16 +406,14 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         images.mkdir(parents=True)
         for view in self.views:
             (images / view['image']).write_bytes((self.root / view['image']).read_bytes())
-        self.preview['model_admission'].update(
-            model='fictional-model', mode='private', session_closed=True,
-            runtime_version='test-runtime', reasoning_control='xhigh', requested_runner_options={},
-        )
+        admission = self.preview['model_admission']
         binding = corpus.bind_case(path, 'complete', self.manifest, self.profile)
         grade = corpus.evaluate_saved_preview(binding, self.preview, evidence_root=images)
         self.assertTrue(corpus.case_passed(grade))
         native_path = self.write('complete/automatic-rehearsal.private.json', json.dumps(self.preview))
         base = {'source_scope': 'working-tree-build-inputs-v1', 'sources': {'source.rs': 'a' * 64},
-                'model': 'fictional-model', 'digest': 'd' * 64, 'complete': True,
+                'engine': 'llama.cpp', 'model': 'fictional-model', 'digest': 'd' * 64, 'complete': True,
+                'reported_model': admission['model'], 'verified_model': corpus.model_evidence(admission),
                 'run': {'exit_code': 0, 'tests': {'executed_tests': 1, 'ignored_tests': 0}},
                 'native_result_sha256': corpus.sha(native_path)}
         receipt = self.write('complete/result.private.json', json.dumps(dict(base, evaluation=grade)))
@@ -472,11 +481,7 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.assertFalse(result['journey']['false_ready'])
 
     def test_llama_cpp_panel_rechecks_the_admitted_artifacts_and_lifecycle(self):
-        self.assertNotIn('model_engine', self.score())
-        admission = {'engine': 'llama.cpp', 'version': 'v1', 'commit': 'f' * 40,
-                     'model': 'runtime-alias', 'weights_sha256': 'd' * 64, 'projector_sha256': 'e' * 64,
-                     'profile_sha256': 'f' * 64, 'context_tokens': 65536, 'reasoning_effort': 'xhigh',
-                     'verified_completions': 7, 'mode': 'private', 'stopped': True, 'session_closed': True}
+        admission = dict(native_admission('d' * 64), model='runtime-alias')
         self.preview['model_admission'] = admission
         grade = self.score()
         self.assertTrue(corpus.case_passed(grade))

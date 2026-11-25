@@ -2871,15 +2871,14 @@ fn serve_request(
         }
         "/api/model-install/start" => {
             let model = body["model"].as_str().ok_or("missing model")?;
-            let preferred_store = if model == model_install::NATIVE_IMPORT {
-                model_preferences::read(ws)?
-                    .1
-                    .and_then(|choice| choice.directory)
-            } else {
-                None
-            };
+            let source = body
+                .get("source")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|_| "Choose both local model files")?;
             let id = random_id()?;
-            model_install::start(id.clone(), model, preferred_store)?;
+            model_install::start(id.clone(), model, source)?;
             json_reply(stream, "200 OK", json!({"task_id":id}));
         }
         "/api/model-install/status" => {

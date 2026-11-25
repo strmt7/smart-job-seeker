@@ -33,7 +33,7 @@ repo up cold. Read this first, then `README.md`, then the references below.
   [runtime cutover record](docs/g1/NATIVE_QUALIFICATION_CUTOVER_2026-11-25.md)
   identifies the Git revisions with historical comparison code and results.
   Preserve user-owned model files, stored selections and application records.
-  The existing-model import reads reviewed GGUF files without starting a service.
+  The reviewed-model import copies explicitly selected GGUF files without starting a service.
 - Keep requested context capacity separate from effective native context and
   measured task quality. Larger windows/cache quantization need actual allocation,
   host-headroom and long-input outcome evidence. Keep cache, context, effort,

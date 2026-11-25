@@ -1,6 +1,6 @@
 # Windows runtime setup
 
-Updated 2026-11-24. These mechanisms are implemented in the prototype. A clean
+Updated 2026-11-25. These mechanisms are implemented in the prototype. A clean
 Windows virtual-machine installation is still an acceptance gate.
 
 ## Runtime lifetime
@@ -20,11 +20,11 @@ checks. [Mixed workload and recovery evidence](g1/MIXED_NATIVE_REHEARSAL_2026-11
 ## Native model installation
 
 In Settings, select **Qwen3.8 27B · llama.cpp** to download the model and
-vision projector. Select **Reuse existing Qwen files** to copy the reviewed
-files from a local model store without downloading the weights again. Choose
-**Install selected model** to begin. The copy uses the saved model storage
-folder, `OLLAMA_MODELS`, or the default `.ollama/models` folder under your
-Windows profile, in that order.
+vision projector. Select **Copy local Qwen files** to reuse the reviewed
+bytes from disk. Enter the full paths to the weights and vision projector,
+then choose **Install selected model**. The files can be in separate folders
+and may have different names from those in the catalogue.
+[Reviewed file sizes and hashes](../apps/web_app/native-model.json)
 
 Both options check the size and SHA-256 of both files before activating them
 together in the private app cache. Allow for the remaining bytes plus 2 GiB
@@ -32,7 +32,7 @@ of free disk space. **Pause setup** retains partial files. Repeat setup to
 resume, including after restarting the app. The copy preserves the source
 files and the saved model selection.
 [Native model installation evidence](g1/LLAMA_CPP_GGUF_INSTALL_2026-11-22.md)
-[Local copy qualification](g1/LLAMA_CPP_CACHE_MIGRATION_2026-11-23.md)
+[Runtime cutover and file reuse](g1/NATIVE_QUALIFICATION_CUTOVER_2026-11-25.md)
 
 **Check native model** verifies the selected pair and starts the pinned Vulkan
 server inside an app-owned Windows Job. It checks the actual context, a
@@ -73,17 +73,17 @@ and keeps the previous choice active.
 
 Keep the selected files available at their saved paths. Each launch verifies
 their size and fingerprints. A missing or wrong-size saved file is reported
-before the RAM check. **Use reviewed Qwen** restores the pinned default. Saved
-model storage paths are available for importing already downloaded Qwen files.
+before the RAM check. **Use reviewed Qwen** selects the pinned pair in the
+app's private model cache.
 [Native model selection evidence](g1/LLAMA_CPP_NATIVE_SELECTION_2026-11-23.md)
 
 ## Existing installations
 
 The workspace keeps its previously saved model choice during an upgrade.
 If that choice requires a different model, select its local GGUF pair or
-explicitly choose **Use reviewed Qwen**. The native runtime checks the
-selected model in its own process and leaves other programs' model files,
-services and memory management under their own control.
+explicitly choose **Use reviewed Qwen**. Install or copy the reviewed pair if
+the app's native model cache is empty. The native runtime verifies the selected
+model in its own process.
 
 ## Default installation
 
@@ -258,10 +258,12 @@ pointer traversal, incomplete versions, prior-pointer preservation, missing
 files, RAM boundaries and retryable status. Ordinary Rust tests cannot implicitly
 download a missing dependency. The existing package checks also passed.
 
-Subsequent [live converter/Ollama qualification](RUNTIME_REPAIR_QUALIFICATION.md)
-passed actual private downloads, DOCX/PDF conversion and a model-free private
-server. It also fixed a first-use worker-lease conflict and isolated version-probe
-profiles. Clean-Windows installation, installer-service failure schedules,
+Historical private repair trials exercised real downloads, DOCX/PDF conversion
+and isolated version probes. They also exposed a first-use worker-lease conflict
+that was fixed before the native cutover.
+[Repair evidence](RUNTIME_REPAIR_QUALIFICATION.md)
+
+Clean-Windows installation, installer-service failure schedules,
 restart cleanup, updater servicing and full application first-use recovery
 remain open. Rust/MSVC development-toolchain installation remains separate.
 

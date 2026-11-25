@@ -1347,6 +1347,13 @@ void recoverRuntimeStart();
 let modelInstallFollowing=false;
 let followedModelInstall=null;
 const modelInstallKey='waypoint-model-install';
+const modelInstallChoice=document.querySelector('#model-install-choice');
+const modelInstallSource=document.querySelector('#model-install-source');
+function showModelInstallSource(){
+  modelInstallSource.hidden=modelInstallChoice.value!=='native-qwen-import';
+}
+modelInstallChoice.addEventListener('change',showModelInstallSource);
+showModelInstallSource();
 async function followModelInstall(task){
   if(modelInstallFollowing)return;
   modelInstallFollowing=true;
@@ -1400,8 +1407,15 @@ document.querySelector('#model-install').addEventListener('click',async()=>{
   try{
     let task=sessionStorage.getItem(modelInstallKey);
     if(!task){
+      const request={model:modelInstallChoice.value};
+      if(request.model==='native-qwen-import'){
+        const weights=document.querySelector('#model-install-weights').value.trim();
+        const projector=document.querySelector('#model-install-projector').value.trim();
+        if(!weights || !projector)throw new Error('Enter paths for the weights and vision projector.');
+        request.source={weights,projector};
+      }
       info.textContent='Preparing model setup…';
-      task=(await api('/api/model-install/start',{model:document.querySelector('#model-install-choice').value})).task_id;
+      task=(await api('/api/model-install/start',request)).task_id;
       if(!task)throw new Error('Model setup did not return a task identity');
       sessionStorage.setItem(modelInstallKey,task);
     }

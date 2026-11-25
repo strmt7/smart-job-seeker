@@ -1,4 +1,4 @@
-//! Provision the reviewed GGUF pair independently of inference and legacy model storage.
+//! Provision the reviewed GGUF pair from a pinned download or selected files.
 use processkit::{
     prelude::StreamExt, Command, OutputBufferPolicy, ProcessGroup, ProcessGroupOptions, Stdin,
     StdioMode,
@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use std::{
     fs,
     io::ErrorKind,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
@@ -51,18 +51,6 @@ fn root() -> Result<PathBuf, String> {
     Ok(crate::storage_settings::control_dir()?.join("native-models"))
 }
 
-pub(crate) fn existing_store(directory: Option<&Path>) -> Result<PathBuf, String> {
-    directory
-        .map(Path::to_path_buf)
-        .or_else(|| std::env::var_os("OLLAMA_MODELS").map(PathBuf::from))
-        .or_else(|| {
-            std::env::var_os("USERPROFILE").map(|path| PathBuf::from(path).join(".ollama/models"))
-        })
-        .ok_or_else(|| {
-            "The existing model store was not found. Install native Qwen from Settings".into()
-        })
-}
-
 pub(crate) fn installed(catalogue: &Catalogue) -> Result<Option<PathBuf>, String> {
     let root = root()?;
     let path = root.join(&catalogue.revision);
@@ -95,7 +83,11 @@ fn cancelled(stop: &AtomicBool) -> bool {
     stop.load(Ordering::Acquire) || crate::runtime_start::check_shutting_down().is_err()
 }
 
-pub(crate) fn run(id: &str, stop: &AtomicBool, source: Option<PathBuf>) -> Result<Value, String> {
+pub(crate) fn run(
+    id: &str,
+    stop: &AtomicBool,
+    source: Option<crate::model_install::LocalPair>,
+) -> Result<Value, String> {
     if cancelled(stop) {
         return Err(PAUSED.into());
     }

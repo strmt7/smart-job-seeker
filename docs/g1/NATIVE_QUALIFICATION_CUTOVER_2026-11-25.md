@@ -501,3 +501,32 @@ zero matching processes, services, scheduled tasks or startup entries. None
 of the four new firewall event 2099 records contained a repository executable
 or modifier path. The private audit is in
 `target/development-host-3387770e1a0a4d01a780fd49fe541f44.private.json`.
+
+## Final runtime cleanup
+
+The active runtime reads the verified managed Qwen pair or the user's
+explicitly selected GGUF pair. **Copy local Qwen files** accepts full paths to
+the two reviewed files, verifies both hashes and activates them together.
+Copying can be resumed and preserves the originals and saved selections.
+The default remains Qwen 3.8 27B at 65,536 tokens. The installer refuses
+unknown dependency components and preserves the verified prior package for
+rollback.
+
+Active form qualification requires explicit llama.cpp evidence. The earlier
+grading scripts are available at `a51fa3b7` for archived comparisons. Earlier
+results and storage records retain their original identities.
+
+Fifty-eight file-copy, worker and grading tests, 170 UI scripts, and the
+Windows installer lifecycle fixture passed. The Windows app built and passed
+both focused model preference tests and Clippy. In the compiled Settings
+check, the app refused missing paths and rejected fictional files of the
+wrong size without changing the originals. The fields displayed at 320 and
+1,360 pixels, and the headless workspace closed its listener with exit code
+zero. The report under `target/native-cutover-9hz8qtot/` has SHA-256
+`31d3ee97c7ad2c63f747bd7d46a871a892c464b854a45248796b55d47b13d929`.
+This check exercised setup without running inference.
+
+The closing audit found no matching development processes, services, tasks or
+startup entries and recorded 21,106,356,224 bytes of available RAM. None of
+the four firewall event 2099 records since record 60769 matched the workspace
+or its browser or model executable.

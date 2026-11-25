@@ -329,38 +329,33 @@ def bind_case(path, case_id, input_manifest, profile, *, candidate_snapshot=None
 
 
 def model_evidence(admission):
-    """Read native and retained baseline identities without treating them as interchangeable."""
+    """Bind an active qualification report to the owned native runtime."""
     if not isinstance(admission, dict):
         raise ValueError('Missing actual model evidence')
-    engine = admission.get('engine', 'ollama')
-    if engine == 'llama.cpp':
-        digest = admission.get('weights_sha256')
-        context = admission.get('context_tokens')
-        projector = admission.get('projector_sha256')
-        profile = admission.get('profile_sha256')
-        effort = admission.get('reasoning_effort')
-        completions = admission.get('verified_completions')
-        if (any(not isinstance(value, str) or not SHA.fullmatch(value) for value in (projector, profile))
-                or not isinstance(effort, str) or not re.fullmatch(r'[a-z][a-z0-9-]{0,23}', effort)
-                or effort in {'off', 'none', 'default'}
-                or type(completions) is not int or completions < 0 or admission.get('mode') != 'private'
-                or admission.get('stopped') is not True or admission.get('session_closed') is not True):
-            raise ValueError('Missing verified llama.cpp profile or lifecycle evidence')
-        extra = {'model_engine': engine, 'projector_digest': projector, 'runtime_profile_digest': profile,
-                 'reasoning_effort': effort, 'verified_completions': completions}
-        if 'load_mode' in admission:
-            if admission['load_mode'] not in ('auto', 'none'):
-                raise ValueError('Invalid reported llama.cpp loading mode')
-            extra['model_load_mode'] = admission['load_mode']
-    elif engine == 'ollama':
-        digest = admission.get('digest')
-        context = admission.get('context_length')
-        extra = {}
-    else:
-        raise ValueError('Unknown saved rehearsal model engine')
+    if admission.get('engine') != 'llama.cpp':
+        raise ValueError('Saved rehearsal scoring requires llama.cpp evidence')
+    digest = admission.get('weights_sha256')
+    context = admission.get('context_tokens')
     if not isinstance(digest, str) or not SHA.fullmatch(digest) or type(context) is not int or context <= 0:
         raise ValueError('Missing actual model digest or context evidence')
-    return {'model_digest': digest, 'context_length': context, **extra}
+    projector = admission.get('projector_sha256')
+    profile = admission.get('profile_sha256')
+    effort = admission.get('reasoning_effort')
+    completions = admission.get('verified_completions')
+    if (any(not isinstance(value, str) or not SHA.fullmatch(value) for value in (projector, profile))
+            or not isinstance(effort, str) or not re.fullmatch(r'[a-z][a-z0-9-]{0,23}', effort)
+            or effort in {'off', 'none', 'default'}
+            or type(completions) is not int or completions < 0 or admission.get('mode') != 'private'
+            or admission.get('stopped') is not True or admission.get('session_closed') is not True):
+        raise ValueError('Missing verified llama.cpp profile or lifecycle evidence')
+    evidence = {'model_digest': digest, 'context_length': context, 'model_engine': 'llama.cpp',
+                'projector_digest': projector, 'runtime_profile_digest': profile,
+                'reasoning_effort': effort, 'verified_completions': completions}
+    if 'load_mode' in admission:
+        if admission['load_mode'] not in ('auto', 'none'):
+            raise ValueError('Invalid reported llama.cpp loading mode')
+        evidence['model_load_mode'] = admission['load_mode']
+    return evidence
 
 
 def evaluate_case(binding, rehearsal, admission, *, evidence_root=None):

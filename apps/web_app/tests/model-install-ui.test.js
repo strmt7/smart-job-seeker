@@ -15,11 +15,16 @@ function button(hidden) {
 
 const install = button(false);
 const pause = button(true);
-const choice = {value: 'native-qwen'};
+const choice = Object.assign(button(false), {value: 'native-qwen'});
 const info = {textContent: ''};
+const local = {hidden: false};
+const weights = {value: 'C:/Models/reviewed weights'};
+const projector = {value: ''};
 const elements = new Map([
   ['#model-install', install], ['#model-install-pause', pause],
   ['#model-install-choice', choice], ['#model-install-info', info],
+  ['#model-install-source', local], ['#model-install-weights', weights],
+  ['#model-install-projector', projector],
 ]);
 const store = new Map([['waypoint-model-install', 'fixture-task']]);
 const calls = [];
@@ -40,6 +45,7 @@ const context = {
 (async () => {
   const follow = vm.runInNewContext(source.slice(start, end).replace('void recoverModelInstall();', '')+'; followModelInstall', context);
   await follow('fixture-task');
+  assert.equal(local.hidden, true);
   assert.equal(calls[0][0], '/api/model-install/status');
   assert.equal(store.size, 0);
   assert.equal(install.disabled, false);
@@ -79,12 +85,22 @@ const context = {
   };
   await install.click();
   assert.equal(calls.at(-2)[1].model, 'native-qwen');
+  assert.equal(calls.at(-2)[1].source, undefined);
   assert.match(info.textContent, /Qwen 3\.8 27B is verified/);
   assert.equal(store.size, 0);
   assert.equal(install.disabled, false);
   choice.value = 'native-qwen-import';
+  choice.click();
+  assert.equal(local.hidden, false);
+  const countBeforeMissingPath = calls.length;
+  await install.click();
+  assert.equal(calls.length, countBeforeMissingPath);
+  assert.match(info.textContent, /Enter paths/);
+  projector.value = 'D:/Vision/projector.gguf';
   await install.click();
   assert.equal(calls.at(-2)[1].model, 'native-qwen-import');
+  assert.equal(calls.at(-2)[1].source.weights, weights.value);
+  assert.equal(calls.at(-2)[1].source.projector, projector.value);
   assert.match(info.textContent, /Qwen 3\.8 27B is verified/);
   assert.equal(pause.hidden, true);
   console.log('Model installation UI checks passed.');
@@ -92,6 +108,6 @@ const context = {
 
 const html = fs.readFileSync('apps/web_app/web/index.html', 'utf8');
 assert.match(html, /<select id="model-install-choice"><option value="native-qwen">/);
-assert.match(html, /<option value="native-qwen-import">Reuse existing Qwen files<\/option>/);
+assert.match(html, /<option value="native-qwen-import">Copy local Qwen files<\/option>/);
 const installChoices = html.match(/<select id="model-install-choice">([^<]*(?:<option[^>]+>[^<]*<\/option>)*)<\/select>/);
 assert.equal(installChoices?.[1].match(/<option /g).length, 2);

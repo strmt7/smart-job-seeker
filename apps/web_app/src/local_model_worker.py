@@ -37,7 +37,10 @@ def root(path):
     if os.name == 'nt' and not path.drive.startswith('\\\\?\\'):
         path = Path('\\\\?\\' + str(path))
     plain(path, True)
-    return path.resolve(strict=True)
+    resolved = path.resolve(strict=True)
+    if os.name == 'nt' and not re.fullmatch(r'[A-Za-z]:', resolved.drive.removeprefix('\\\\?\\')):
+        raise ValueError('Model storage must resolve to a local drive')
+    return resolved
 
 
 def under(base: Path, relative: str):
