@@ -338,3 +338,17 @@ recovery controller and report under `target/recovered-preparation-ui-nx5h35zx/`
 have SHA-256 values
 `286f03601c6c7b09ee630a43363d2fd0ff29a2d5f91fc3237dc1d3bba54bf7fc` and
 `7448130931928eca3732da63a0b93b52e601c1aa640a2192eaf3ebc3a042f027`.
+
+### Held-out country rehearsal admission
+
+At source `a631a42e`, the corrected `scoped-country-and-citizenship` archive
+and profile passed staging. The compiled seed and build exited successfully
+in 2.520 and 13.540 seconds. By the time those steps completed, free RAM
+could no longer admit an 18 GiB enclosing Job plus the 6 GiB reserve. The
+UI and model were never started. The independent grade remains pending.
+
+The private controller at
+`target/preparation-ui-qirva59f/qualification.private.json` has SHA-256
+`c8c5c46e8cf85ad78478a5e7d427035884c372ace6283f1fde9324ac51a9b5c8`.
+The closing host audit found zero matching processes, services, tasks or
+startup entries.
