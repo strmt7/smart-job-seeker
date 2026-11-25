@@ -472,6 +472,7 @@ enum ClickGuard<'a> {
 }
 
 const RECORDED_SECTION_BUTTON: &str = include_str!("recorded_section_control.js");
+const RECORDED_TAB_SCOPE: &str = include_str!("recorded_tab_scope.js");
 
 /// Turn a protocol failure into a driver failure, keeping the text.
 fn derr(e: CdpError) -> DriverError {
@@ -3242,42 +3243,7 @@ impl CdpDriver {
             if (!this.isConnected) return null;
             const visibleNode = this instanceof HTMLInputElement && this.type === 'file' ? this.parentElement : this;
             if (!visibleNode) return null;
-            function inactiveTabPanel(panel) {
-                const root = Node.prototype.getRootNode.call(panel);
-                const unique = id => {
-                    if (!id || id.length > 512 || /[\s\0]/.test(id)) return null;
-                    const nodes = root.querySelectorAll('#' + CSS.escape(id));
-                    return nodes.length === 1 ? nodes[0] : null;
-                };
-                const renders = node => {
-                    if (node.closest('[hidden], [inert], [aria-hidden="true" i]') ||
-                        !node.getClientRects().length || getComputedStyle(node).visibility !== 'visible') return false;
-                    for (let ancestor = node, depth = 0; ancestor; ancestor = ancestor.parentElement) {
-                        if (++depth > 64 || Number(getComputedStyle(ancestor).opacity) === 0) return false;
-                    }
-                    return true;
-                };
-                const tab = unique(panel.getAttribute('aria-labelledby')?.trim());
-                if (!tab?.matches('[role="tab" i]') || tab.getAttribute('aria-selected') !== 'false' ||
-                    unique(tab.getAttribute('aria-controls')?.trim()) !== panel || !renders(tab)) return false;
-                const list = tab.closest('[role="tablist" i]');
-                const mode = list?.getAttribute('aria-multiselectable');
-                if (!list || list.hasAttribute('aria-owns') || (mode !== null && mode !== 'false')) return false;
-                const candidates = list.querySelectorAll('[role="tab" i]');
-                if (candidates.length > inventoryLimit) return false;
-                let selected = null;
-                for (const candidate of candidates) {
-                    if (candidate.closest('[role="tablist" i]') !== list) continue;
-                    const state = candidate.getAttribute('aria-selected');
-                    if (state === 'false') continue;
-                    if (state !== 'true' || selected) return false;
-                    selected = candidate;
-                }
-                if (!selected || unique(selected.id) !== selected || !renders(selected)) return false;
-                const active = unique(selected.getAttribute('aria-controls')?.trim());
-                return !!active && active !== panel && active.matches('[role="tabpanel" i]') &&
-                    unique(active.getAttribute('aria-labelledby')?.trim()) === selected && renders(active);
-            }
+            /*RECORDED_TAB_SCOPE*/
             const style = getComputedStyle(visibleNode);
             let needsReview = false, outsideScrollArea = false, dialogObscured = false;
             const rect = visibleNode.getBoundingClientRect();
@@ -3289,7 +3255,7 @@ impl CdpDriver {
                 const ancestorStyle = getComputedStyle(node);
                 if (form && ancestorStyle.display === 'none' && node.contains(form)) {
                     const inactive = node instanceof HTMLDialogElement ? !node.open :
-                        node.matches('[role="tabpanel" i]') && inactiveTabPanel(node);
+                        node.matches('[role="tabpanel" i]') && recordedInactiveTabPanel(node, inventoryLimit);
                     if (inactive) inactiveContainer = node;
                 }
                 if (Number(ancestorStyle.opacity) === 0) needsReview = true;
@@ -3351,7 +3317,8 @@ impl CdpDriver {
                 }
             }
             return path.length <= 4096 ? {visible, path, available, needsReview, dialogObscured, inactiveForm} : null;
-        }"#,"arguments":[{"value":inspect_inactive_container},{"value":FORM_CONTROL_INSPECTION_LIMIT}],"returnByValue":true}));
+        }"#.replace("/*RECORDED_TAB_SCOPE*/", RECORDED_TAB_SCOPE),
+        "arguments":[{"value":inspect_inactive_container},{"value":FORM_CONTROL_INSPECTION_LIMIT}],"returnByValue":true}));
         let released = self
             .cdp
             .call("Runtime.releaseObject", json!({"objectId":object}));
@@ -6848,7 +6815,7 @@ impl CdpDriver {
             ClickGuard::NonSubmit => json!({"kind":"non-submit"}),
             #[cfg(windows)]
             ClickGuard::RecordedSection { label, .. } => {
-                json!({"kind":"recorded-section","label":label})
+                json!({"kind":"recorded-section","label":label,"inventory_limit":FORM_CONTROL_INSPECTION_LIMIT})
             }
             #[cfg(windows)]
             ClickGuard::RecordedDialog {
@@ -6909,8 +6876,9 @@ impl CdpDriver {
             };
             if (guard.kind !== 'ordinary' && unsafeTarget(this)) return 'unsafe';
             if (guard.kind === 'recorded-section') {
+                /*RECORDED_TAB_SCOPE*/
                 /*RECORDED_SECTION_BUTTON*/
-                if (!recordedSectionButton(this, guard.label)) return 'unsafe';
+                if (!recordedSectionButton(this, guard.label, guard.inventory_limit)) return 'unsafe';
             }
             if (guard.kind === 'combobox' && ((this.getAttribute('role') || '').toLowerCase() !== 'combobox' || (this.getAttribute('aria-expanded') || '').toLowerCase() !== 'false')) return false;
             if (guard.kind === 'radio') {
@@ -6964,7 +6932,10 @@ impl CdpDriver {
                 view = view.parent;
             }
             return false;
-        }"#.replace("/*CHOICE_LIST_RESOLVER*/", CHOICE_LIST_RESOLVER).replace("/*RECORDED_SECTION_BUTTON*/", RECORDED_SECTION_BUTTON), "arguments":[{"value":guard_value}], "returnByValue":true}));
+        }"#.replace("/*CHOICE_LIST_RESOLVER*/", CHOICE_LIST_RESOLVER)
+            .replace("/*RECORDED_TAB_SCOPE*/", RECORDED_TAB_SCOPE)
+            .replace("/*RECORDED_SECTION_BUTTON*/", RECORDED_SECTION_BUTTON),
+            "arguments":[{"value":guard_value}], "returnByValue":true}));
         let released = self
             .cdp
             .call("Runtime.releaseObject", json!({"objectId":object}));

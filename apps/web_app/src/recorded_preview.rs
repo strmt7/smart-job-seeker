@@ -9,6 +9,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[cfg(all(test, windows))]
+#[path = "recorded_section_qualification.rs"]
+mod section_qualification;
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Source {

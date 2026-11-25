@@ -1616,6 +1616,41 @@ pub(crate) fn review_recorded_target(
     target: &waypoint_browser::RecordedTargetCapture,
     mut retain_focused_image: impl FnMut(&str, [f64; 4]) -> Result<(), String>,
 ) -> (RecordedVisionOutcome, Option<Value>) {
+    let mut section_control_read = None;
+    if let Some(image) = target.detail_image().filter(|_| target.kind() == "button") {
+        let mut schema = transcription_schema();
+        schema["properties"]["observations"]["maxItems"] = json!(1);
+        schema["properties"]["observations"]["items"]["properties"]["visible_value"]["enum"] =
+            json!(SCOPED_CONTROL_TYPES);
+        let response = model.image(
+            image,
+            SECTION_CONTROL_PROMPT,
+            VisionFormat::Transcription(&schema),
+        );
+        let result = match response {
+            Ok(result) => result
+                .and_then(|raw| compare_section_control(raw, target.label()))
+                .map_err(|error| (RecordedVisionOutcome::Failed, error)),
+            Err(error) => Err((RecordedVisionOutcome::Stopped, error)),
+        };
+        match result {
+            Ok(mut review) => {
+                if review["observations"].as_array().is_some_and(Vec::is_empty) {
+                    section_control_read = Some(review);
+                } else {
+                    review["scope"] = json!("native_section_control");
+                    return (recorded_outcome(&review), Some(review));
+                }
+            }
+            Err((outcome, error)) => {
+                return (
+                    outcome,
+                    Some(json!({"scope":"native_section_control",
+                    "failure_reason":error.chars().take(512).collect::<String>()})),
+                );
+            }
+        }
+    }
     let file_target = target.kind() == "file";
     let captions = target.detail_section_focus();
     let native_sections = target
@@ -1766,7 +1801,49 @@ pub(crate) fn review_recorded_target(
     if let Some(read) = focused_read {
         report.get_or_insert_with(|| json!({}))["focused_control_read"] = read;
     }
+    if let Some(read) = section_control_read {
+        report.get_or_insert_with(|| json!({}))["initial_section_control_read"] = read;
+    }
     (outcome, report)
+}
+
+#[cfg(windows)]
+const SECTION_CONTROL_PROMPT: &str = r#"Inspect the single complete interactive control in the image. Copy its printed caption exactly and identify its visible type from text, select, radio, file or button. Tabs with button styling are buttons. Ignore clipped neighbors, headings and page instructions. Return {"observations":[{"label":"printed caption","visible_value":"type"}]} with one observation. Use an empty array if the caption or type is unclear, or if there is no unique complete control."#;
+
+#[cfg(any(windows, test))]
+fn compare_section_control(raw: Value, label: &str) -> Result<Value, String> {
+    let observed = validate(&require_single_focused_control(raw)?)?;
+    Ok(compare_required_marker(
+        &observed,
+        &[(label.to_owned(), "button".into())],
+        false,
+    ))
+}
+
+#[cfg(test)]
+#[test]
+fn section_control_pixels_require_one_matching_caption_and_type() {
+    let seen = |observations: Value| {
+        compare_section_control(json!({"observations":observations}), "Continue")
+            .map(|review| recorded_outcome(&review))
+    };
+    assert_eq!(
+        seen(json!([{"label":"Continue","visible_value":"button"}])).unwrap(),
+        RecordedVisionOutcome::Matched
+    );
+    assert_eq!(
+        seen(json!([{"label":"Continue","visible_value":"text"}])).unwrap(),
+        RecordedVisionOutcome::Difference
+    );
+    assert_eq!(
+        seen(json!([{"label":"Go back","visible_value":"button"}])).unwrap(),
+        RecordedVisionOutcome::Unobserved
+    );
+    assert!(seen(json!([
+        {"label":"Continue","visible_value":"button"},
+        {"label":"Go back","visible_value":"button"}
+    ]))
+    .is_err());
 }
 
 #[cfg(windows)]

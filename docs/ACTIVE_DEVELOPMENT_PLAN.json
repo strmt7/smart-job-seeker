@@ -176,13 +176,14 @@
         "docs/g1/ACTIVE_PREPARATION_STOP_2026-11-24.md",
         "docs/g1/COMPILED_PREPARATION_REVIEW_2026-11-24.md",
         "docs/g1/EMPLOYMENT_TABS_NATIVE_HOLDOUT_2026-11-25.md",
+        "docs/g1/RECORDED_SECTION_NAVIGATION_2026-11-25.md",
         "docs/g1/COMPILED_PREPARATION_INTERRUPT_2026-11-24.md",
         "docs/g1/EMBEDDED_REHEARSAL_RESOURCE_STOP_2026-11-24.md",
         "docs/g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md",
         "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md",
         "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md"
       ],
-      "next_action": "The remounting employment holdout verified two of five required fields and stopped in visual review of the first former-employment field. Isolate and compare advisory versus schema-bound navigation on the same archived tab state and native model. Measure the 7,980-token navigation completion, visual control review and two-call former-history plan against independent truth at the same effort. Use the new stage timings on the next full pass. Verify the native and visual gates, exact month backing value and final review before running the case through the selected-job UI. Transfer the remaining development probes by useful coverage and use the native runner for new qualification.",
+      "next_action": "The native archived employment holdout now verifies five of five required entries and all five scoped final review rows, with the optional reference field untouched. The same case previously stopped at two of five. Resolve the source-copy entry from the verified archive representation, bind the unchanged fictional history to the selected-job snapshot in the compiled UI, and grade the resulting archive against the same independent truth. Check reopen and teardown. Transfer the remaining development probes by useful coverage and use the native runner for new qualification.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -301,7 +302,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Retain the shared-panel holdout's failed completion and candidate encoding correction. The dataset has one attempted native case with two of five verified fields and no false-ready result. Retain the earlier scripted dialog and tabbed results with their separate scope. Use the same frozen facts, archive, truth and workflow deadline when evaluating changes. Report complete journeys, manual stops, backing option values, field accuracy and host peaks as separate outcomes.",
+      "next_action": "Retain both attempts on the one frozen remounting-employment case: the baseline verified two of five answers and the rerun verified five of five through final review. Preserve the candidate encoding correction and the exact backing month option. The scripted dialog and career-date cases need their own native holdout grades. Use frozen input and independent journey truth. Report complete journeys, manual stops, backing option values, field accuracy and host peaks separately.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -559,7 +560,7 @@
         "Measure the local model on the frozen corpus; provide actionable review records rather than invented answers.",
         "Qualify native-supported inference profiles across roles, including the projector, renderer, parser and the highest advertised effort. Retain actual thinking, final-answer and tool observations and sufficient admitted budgets. Compare whole journeys before promoting a new model. Incorporate current primary-source research and the adapted catalog guidance."
       ],
-      "next_action": "Resolve the deadline failure of the owned 64K tabbed holdout after the verified remount and former-role planning. Test current-state control and history reasoning separately before repeating the full case at the 6 GiB reserve. Preserve independent scoring of supported entries, optional blanks, backing option identities and scoped final review rows. Extend owned-model coverage to the scripted closed-dialog and embedded career-date workflows. Integrate R05 before qualifying server-managed behavior.",
+      "next_action": "The native 64K tabbed holdout reached independently verified final review after schema-bound navigation and focused tab verification. The two employer targets still took 527 and 352 seconds to verify. Compare complete native-associated crops with the current overview-first observation on the same targets, preserving independent group, control type, post-entry and final-summary checks. Exercise conflicting, duplicate and incomplete evidence. Extend owned-model coverage to the scripted closed-dialog and embedded career-date workflows. Integrate R05 before qualifying server-managed behavior.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [
         "The frozen schema2 known-source initial-control case and native mutation fixture admit investigation of the observed actuator failure. This does not admit broad planner promotion; that still requires the varied held-out tranche and full workflow truth.",

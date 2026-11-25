@@ -1028,9 +1028,30 @@ impl CdpDriver {
         }
         self.scroll_field_into_view(&target.selector)?;
         let image = self.screenshot_field_context(&target.selector)?;
+        let detail = if let Some(expected) = backend {
+            let focused = self.screenshot_control(&target.selector);
+            if self.recorded_document()? != document {
+                return Ok(Stopped(DocumentChanged));
+            }
+            if self.recorded_section_option_backend(target)? != Some(expected) {
+                return Ok(Stopped(ControlChanged));
+            }
+            match focused {
+                Ok(image) => RecordedDetailCapture {
+                    image: Some(image),
+                    ..Default::default()
+                },
+                Err(error) => RecordedDetailCapture {
+                    error: Some(error.to_string()),
+                    ..Default::default()
+                },
+            }
+        } else {
+            RecordedDetailCapture::default()
+        };
         let screenshot = RecordedTargetCapture {
             witness: None,
-            detail: RecordedDetailCapture::default(),
+            detail,
             image,
             label: target.label.clone(),
             required_marker: false,
@@ -1418,8 +1439,10 @@ impl CdpDriver {
             .and_then(Value::as_str)
             .ok_or_else(review)?;
         let checked = self.cdp.call("Runtime.callFunctionOn", json!({
-            "objectId":object,"functionDeclaration":format!("function(label) {{ {RECORDED_SECTION_BUTTON} return recordedSectionButton(this, label); }}"),
-            "arguments":[{"value":control.label}],"returnByValue":true}));
+            "objectId":object,
+            "functionDeclaration":format!("function(label, limit) {{ {RECORDED_TAB_SCOPE} {RECORDED_SECTION_BUTTON} return recordedSectionButton(this, label, limit); }}"),
+            "arguments":[{"value":control.label},{"value":FORM_CONTROL_INSPECTION_LIMIT}],
+            "returnByValue":true}));
         let released = self
             .cdp
             .call("Runtime.releaseObject", json!({"objectId":object}));

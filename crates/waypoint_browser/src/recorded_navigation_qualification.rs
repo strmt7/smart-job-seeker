@@ -3186,6 +3186,8 @@ fn inactive_tab_panel_forms_enable_review_without_hiding_active_requirements() {
             true,
             &mut reviewer,
         )?;
+        assert!(reviewer.inventory.contains(&("Active role".into(), false)));
+        assert!(reviewer.inventory.contains(&("Prior role".into(), true)));
         let RecordedSectionOutcome::Advanced {
             form: prior,
             document_transition: None,
