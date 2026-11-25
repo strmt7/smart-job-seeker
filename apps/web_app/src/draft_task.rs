@@ -317,13 +317,12 @@ pub fn start(id: String, model: ModelSelection, input: Inputs) -> Result<(), Str
 
 #[cfg(windows)]
 fn run_native(choice: Option<NativeSelection>, input: &Inputs) -> Result<Value, String> {
-    let (mut draft, inference) =
-        crate::llama_cpp_runtime::run_extended(choice, std::sync::Arc::new(|| Ok(())), |model| {
-            let template = prepare_template(input, |bytes, page| {
-                transcribe_scanned_template(bytes, page, model)
-            })?;
-            draft_from_template(model, input, template)
+    let (mut draft, inference) = crate::llama_cpp_runtime::run_document_draft(choice, |model| {
+        let template = prepare_template(input, |bytes, page| {
+            transcribe_scanned_template(bytes, page, model)
         })?;
+        draft_from_template(model, input, template)
+    })?;
     draft["inference"] = inference;
     Ok(draft)
 }

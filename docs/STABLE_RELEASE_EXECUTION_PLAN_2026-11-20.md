@@ -184,6 +184,7 @@ py -3.13 -B crates/waypoint_browser/tests/test_rehearsal_replay.py -q
 py -3.13 -B tools/qualify_replay_receivers.py --help
 py -3.13 -B tools/qualify_private_rehearsal.py --help
 py -3.13 -B tools/qualify_history_drafts.py --help
+py -3.13 -B tools/qualify_document_journey.py --help
 py -3.13 -B tools/qualify_preparation_ui.py --help
 py -3.13 -B tools/qualify_runtime_setup.py --help
 py -3.13 -B tools/qualify_layout.py --help
@@ -192,10 +193,11 @@ py -3.13 -B tools/qualify_layout.py --help
 
 Pass the frozen fixture, workspace, native llama.cpp model and projector digests, and resource configuration required by each controller. Preserve historical comparator receipts with their original profile. Use the fixture-only browser selection in [AGENTS.md](../AGENTS.md) for the dedicated runner and the isolated Windows launchers for desktop rehearsals. Run all `*-ui.test.js` after startup or script-global changes. The release evidence needs actual installed and native results from these controllers.
 
-The older `qualify_document_journey.py` and `qualify_owned_answers.py`
-controllers still carry comparator inputs and distinct assertions. Transfer
-their document, prompt, evidence and recovery assertions to the native
-qualification paths before removing their adapter and launchers.
+Use `qualify_history_drafts.py --suite grounded-answers` for the three frozen
+answer cases. The document qualification uses the native runtime for its
+fictional PDF and DOCX journeys. Transfer the remaining blind image,
+focused-recapture and saved-form comparison checks to the native qualification
+paths, retaining their independent criteria and historical receipts.
 
 ### Evidence required for each checkpoint
 

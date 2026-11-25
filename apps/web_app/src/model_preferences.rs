@@ -441,14 +441,6 @@ pub(crate) fn for_documents(ws: &Workspace) -> Result<ModelSelection, String> {
             .map(|identity| ModelSelection::LegacyFixture(identity.name))
             .ok_or_else(|| "The owned document fixture model is unavailable".into());
     }
-    // The old document journey runner supplies a separately owned Ollama
-    // runtime. Keep the same controlled baseline for paired qualification.
-    #[cfg(test)]
-    if std::env::var("WAYPOINT_DOCUMENT_UI_CONTAINED").as_deref() == Ok("1") {
-        return crate::resident_model()?
-            .map(ModelSelection::LegacyFixture)
-            .ok_or_else(|| "No eligible legacy fixture model is available".into());
-    }
     ModelSelection::configured(ws)
 }
 

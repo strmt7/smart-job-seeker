@@ -179,13 +179,14 @@
         "docs/g1/RECORDED_SECTION_NAVIGATION_2026-11-25.md",
         "docs/g1/COMPILED_HISTORY_PREPARATION_2026-11-25.md",
         "docs/g1/COMPILED_FORM_LAYOUTS_2026-11-25.md",
+        "docs/g1/NATIVE_QUALIFICATION_CUTOVER_2026-11-25.md",
         "docs/g1/COMPILED_PREPARATION_INTERRUPT_2026-11-24.md",
         "docs/g1/EMBEDDED_REHEARSAL_RESOURCE_STOP_2026-11-24.md",
         "docs/g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md",
         "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md",
         "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md"
       ],
-      "next_action": "The compiled app verified final review for the tabbed history and scripted editor cases. It reopened the two verified checkpoints from a separate host-reserve interruption and confirmed native teardown. Source status and pending reads now recover from transient database contention. Extend durable preparation to additional layouts and reconcile the remaining synchronous routes. Transfer useful legacy probe assertions to native qualification.",
+      "next_action": "The compiled app verified final review for the tabbed history and scripted editor cases and reopened two verified checkpoints after a host-reserve interruption. The three grounded-answer cases and the fictional CV draft, PDF export and native visual review passed through llama.cpp. Native artifact checks replaced the old registry downloader. Transfer the remaining blind visual and focused-recapture criteria with their original truth and prompts before retiring the comparison adapter. Continue durable preparation across additional layouts and reconcile the remaining synchronous routes.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",

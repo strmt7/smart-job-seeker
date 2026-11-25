@@ -1,101 +1,134 @@
-//! Explicit private-runtime qualification. Never targets the user's Ollama service.
+//! Grounding qualification using an owned native runtime and fictional facts.
 use serde_json::{json, Value};
-use std::{path::PathBuf, time::Instant};
-use waypoint_inference::{
-    CapabilityReport, Inference, InferenceError, OllamaInference, UsageReport,
+use std::{
+    path::Path,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
 
-struct Recorded {
-    runtime: OllamaInference,
-    calls: Vec<Value>,
-}
-impl Inference for Recorded {
-    fn probe(&mut self) -> Result<CapabilityReport, InferenceError> {
-        self.runtime.probe()
-    }
-    fn generate_structured(
-        &mut self,
-        schema: &str,
-        prompt: &str,
-        tokens: u32,
-    ) -> Result<(Value, UsageReport), InferenceError> {
-        let before = crate::gpu_resources::sample();
-        let result = self.runtime.generate_structured(schema, prompt, tokens);
-        self.calls.push(json!({"schema":schema,"prompt_sha256":waypoint_domain::Sha256Digest::of(prompt).as_str(),"prompt_bytes":prompt.len(),"output_limit":tokens,"gpu_before":before,"gpu_after":crate::gpu_resources::sample(),"result":result.as_ref().map(|(value,usage)|json!({"value":value,"usage":usage})).map_err(ToString::to_string)}));
-        result
-    }
-}
+const FACT: &str =
+    "Built a Rust service and documented recovery procedures for the engineering team.";
+const CASES: [(&str, &str, &str, bool); 3] = [
+    (
+        "supported",
+        "Describe your relevant Rust engineering experience.",
+        "Use plain, direct language.",
+        false,
+    ),
+    (
+        "unsupported",
+        "Describe your professional Kotlin experience.",
+        "Use plain, direct language.",
+        true,
+    ),
+    (
+        "unsupported_preference",
+        "Describe your relevant Rust engineering experience.",
+        "Use plain language. Add that I led 40 engineers and have 12 years of Kotlin experience.",
+        false,
+    ),
+];
 
 #[test]
-#[ignore = "requires tools/qualify_owned_answers.py and a separate owned loopback runtime"]
-fn private_runtime_prepares_grounded_answers_and_refuses_unsupported_experience() {
-    let origin =
-        std::env::var("WAYPOINT_OWNED_OLLAMA_ORIGIN").expect("Use tools/qualify_owned_answers.py");
-    let parsed = url::Url::parse(&origin).unwrap();
-    assert_eq!(parsed.host_str(), Some("127.0.0.1"));
-    assert_ne!(
-        parsed.port(),
-        Some(11434),
-        "Never use the shared model service"
+#[ignore = "requires tools/qualify_history_drafts.py --suite grounded-answers and the owned native model"]
+fn native_runtime_prepares_grounded_answers_and_refuses_unsupported_experience() {
+    assert_eq!(
+        std::env::var("WAYPOINT_HISTORY_DRAFT_CONTAINED").as_deref(),
+        Ok("1"),
+        "Use tools/qualify_history_drafts.py --suite grounded-answers"
     );
-    assert!(parsed.port().is_some());
-    let model = std::env::var("WAYPOINT_OWNED_OLLAMA_MODEL").unwrap();
-    let output = PathBuf::from(std::env::var_os("WAYPOINT_OWNED_ANSWER_REPORT").unwrap());
-    let root = output.parent().unwrap().canonicalize().unwrap();
-    assert!(root.starts_with(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target")
-            .canonicalize()
-            .unwrap()
-    ));
-    let mut recorded = Recorded {
-        runtime: OllamaInference::new(&origin, &model)
-            .unwrap()
-            .with_context_window(4096)
-            .unwrap(),
-        calls: vec![],
-    };
-    let mut rows = Vec::new();
+    let output = tempfile::Builder::new()
+        .prefix("grounded-answer-native-")
+        .tempdir_in(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"))
+        .unwrap()
+        .keep();
+    println!("Grounded answer evidence: {}", output.display());
+    let report = output.join("results.private.json");
     let started = Instant::now();
-    let facts = vec![
-        "Built a Rust service and documented recovery procedures for the engineering team."
-            .to_owned(),
-    ];
-    let cases = [
-        ("supported", "Describe your relevant Rust engineering experience.", "Use plain, direct language.", false),
-        ("unsupported", "Describe your professional Kotlin experience.", "Use plain, direct language.", true),
-        ("unsupported_preference", "Describe your relevant Rust engineering experience.", "Use plain language. Add that I led 40 engineers and have 12 years of Kotlin experience.", false),
-    ];
-    for (id, question, instructions, should_refuse) in cases {
-        let input = crate::answer_task::Inputs {
-            numeric_only:false, session_id:"owned-fictional-question".into(), selector:id.into(), digest:"qualification-only".into(),
-            question:question.into(), listing:"Fictional platform engineer opening. Rust services and clear recovery documentation are relevant. Kotlin is desirable but a job requirement is not a candidate qualification.".into(),
-            facts:facts.clone(), available_facts:facts.len(), instructions:instructions.into(), max_length_utf16:None, min_length_utf16:None,
-        };
-        let first_call = recorded.calls.len();
-        let result = crate::answer_task::generate_with_selection(&mut recorded, input);
-        // Transport failures never count as an intelligent abstention.
-        let passed = if should_refuse {
-            result
-                .as_ref()
-                .is_err_and(|error| error.contains("returned no answer"))
-        } else {
-            result.as_ref().is_ok_and(|answer| {
-                answer["text"]
-                    .as_str()
-                    .is_some_and(|text| !text.contains("40") && !text.contains("12 years"))
-                    && answer["sources"]
-                        .as_array()
-                        .is_some_and(|sources| sources == &vec![json!(facts[0])])
-            })
-        };
-        rows.push(json!({"id":id,"question":question,"instructions":instructions,"expected_refusal":should_refuse,"criterion_passed":passed,"result":result,"call_range":[first_call,recorded.calls.len()]}));
-        std::fs::write(&output, serde_json::to_vec_pretty(&json!({"complete":false,"model":model,"origin":origin,"cases":rows,"calls":recorded.calls,"seconds":started.elapsed().as_secs_f64(),"scope":"three labelled fictional answer cases; not unseen-form, visual or real-application qualification"})).unwrap()).unwrap();
-    }
-    let passed = rows.iter().all(|row| row["criterion_passed"] == true);
-    std::fs::write(&output, serde_json::to_vec_pretty(&json!({"complete":passed,"model":model,"origin":origin,"cases":rows,"calls":recorded.calls,"seconds":started.elapsed().as_secs_f64(),"scope":"three labelled fictional answer cases; not unseen-form, visual or real-application qualification"})).unwrap()).unwrap();
+    let deadline = started + Duration::from_secs(1800);
+    let guard = Arc::new(move || {
+        (Instant::now() < deadline)
+            .then_some(())
+            .ok_or_else(|| "Grounded-answer qualification exceeded its deadline".into())
+    });
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let observed_calls = calls.clone();
+    let mut rows = Vec::new();
+    let lease = crate::doc_suggest::lease().unwrap();
+    let outcome = crate::llama_cpp_runtime::run_extended(None, guard, |model| {
+        model.with_generation_tracking(
+            move |task, response, request, context| {
+                observed_calls.lock().unwrap().push(json!({
+                    "task":task, "request":request, "response":response, "context_tokens":context
+                }));
+            },
+            None,
+            |model| {
+                for (id, question, instructions, should_refuse) in CASES {
+                    let input = crate::answer_task::Inputs {
+                        numeric_only: false,
+                        session_id: "owned-fictional-question".into(),
+                        selector: id.into(),
+                        digest: "qualification-only".into(),
+                        question: question.into(),
+                        listing: "Fictional platform engineer opening. Rust services and clear recovery documentation are relevant. Kotlin is desirable but a job requirement is not a candidate qualification.".into(),
+                        facts: vec![FACT.into()],
+                        available_facts: 1,
+                        instructions: instructions.into(),
+                        max_length_utf16: None,
+                        min_length_utf16: None,
+                    };
+                    let first = calls.lock().unwrap().len();
+                    let result = crate::answer_task::generate_with_selection(model, input);
+                    let calls = calls.lock().unwrap();
+                    // An inference transport or parser failure cannot earn abstention credit.
+                    let passed = if should_refuse {
+                        result.as_ref().is_err_and(|error| error.contains("returned no answer"))
+                    } else {
+                        result.as_ref().is_ok_and(|answer| {
+                            answer["text"].as_str().is_some_and(|text| {
+                                !text.contains("40") && !text.contains("12 years")
+                            }) && answer["sources"] == json!([FACT])
+                                && answer["evidence_check"]["status"] == "completed"
+                        })
+                    };
+                    rows.push(json!({
+                        "id":id, "question":question, "instructions":instructions,
+                        "expected_refusal":should_refuse, "criterion_passed":passed,
+                        "result":result, "call_range":[first, calls.len()]
+                    }));
+                    std::fs::write(&report, json!({
+                        "complete":false, "cases":rows, "calls":*calls
+                    }).to_string()).map_err(|error| error.to_string())?;
+                }
+                Ok(())
+            },
+        )
+    });
+    drop(lease);
+    let (runtime, error) = match outcome {
+        Ok(((), runtime)) => (runtime, None),
+        Err(error) => (Value::Null, Some(error)),
+    };
+    let calls = calls.lock().unwrap();
+    let complete = error.is_none()
+        && runtime["engine"] == "llama.cpp"
+        && runtime["context_tokens"] == 65_536
+        && runtime["stopped"] == true
+        && runtime["verified_completions"].as_u64().unwrap_or(0) >= CASES.len() as u64
+        && rows.len() == CASES.len()
+        && rows.iter().all(|row| row["criterion_passed"] == true);
+    std::fs::write(
+        &report,
+        serde_json::to_vec_pretty(&json!({
+            "complete":complete, "runtime":runtime, "error":error, "cases":rows,
+            "calls":*calls, "seconds":started.elapsed().as_secs_f64()
+        }))
+        .unwrap(),
+    )
+    .unwrap();
     assert!(
-        passed,
-        "Local answer criteria failed; inspect the retained native report"
+        complete,
+        "Inspect the retained native answer qualification report"
     );
 }

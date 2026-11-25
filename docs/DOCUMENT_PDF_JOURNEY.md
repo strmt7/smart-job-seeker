@@ -123,16 +123,16 @@ denominator.
 ## Reproduction and remaining gates
 
 ```powershell
-py -3.13 -X utf8 -B tools/qualify_document_journey.py --control <test-owned-runtime-folder-under-target> --browser <absolute-Chromium-executable>
+py -3.13 -X utf8 -B tools/qualify_document_journey.py --control <test-owned-runtime-folder-under-target> --native-appdata <private-native-appdata-under-target> --browser <absolute-headless-Chromium-executable>
 ```
 
-The development command requires Node, the selected installed local model and
+The development command requires Node, the installed native runtime and reviewed model, and
 an explicit private qualification folder containing `tool-office.json`,
 `pdf-runtime.json` and `fictional.docx`. Those are test-owned runtime controls,
 not paths shipped in product configuration. It uses a disposable application
 data directory, literal-loopback client requests, a hidden browser and an API
 allowlist that refuses form actions and email preparation/sending. The original
-template and selected executable bytes are fingerprinted. This invocation reused
+template and selected executable bytes are fingerprinted. The historical run above reused
 private LibreOffice 26.8.2.2 and PDF tools; it does not prove first-use setup or
 clean Windows installation. See [automatic setup and repair](RUNTIME_SETUP.md)
 for the distinct runtime mechanisms and their qualification limits.

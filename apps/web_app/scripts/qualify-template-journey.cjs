@@ -8,7 +8,7 @@ const templateName=config.template_kind==='cover_letter'?'Fictional-styled-cover
 let browser,context;
 async function request(route,body,extra={}){return fetch(origin+route,{method:body?'POST':'GET',headers:{'X-Workspace-Token':token,...(body?{'Content-Type':'application/json'}:{}),...extra.headers},body:body?JSON.stringify(body):undefined,...extra});}
 async function api(route,body){const response=await request(route,body),value=await response.json();assert(response.ok,value.error||route);return value;}
-async function until(check,ms=240000){const deadline=Date.now()+ms;while(Date.now()<deadline){const value=await check();if(value)return value;await new Promise(resolve=>setTimeout(resolve,200));}throw Error('Template state timed out');}
+async function until(check,ms=900000){const deadline=Date.now()+ms;while(Date.now()<deadline){const value=await check();if(value)return value;await new Promise(resolve=>setTimeout(resolve,200));}throw Error('Template state timed out');}
 (async()=>{try{
  const bytes=fs.readFileSync(config.template),upload=await fetch(origin+'/api/documents/upload',{method:'POST',headers:{'X-Workspace-Token':token,'X-Document-Name':templateName},body:bytes});
  const doc=await upload.json();assert(upload.ok,JSON.stringify(doc));evidence.original_template_sha256=crypto.createHash('sha256').update(bytes).digest('hex');
@@ -17,7 +17,7 @@ async function until(check,ms=240000){const deadline=Date.now()+ms;while(Date.no
  await api('/api/profile',profile);
  const job=await api('/api/jobs/add',{url:'https://example.org/fictional-template-journey',title:'Research software engineer',employer:'Fictional Research Centre',description:'Build measurement tools in Rust, maintain software and write clear operating guides.'});
  await api('/api/shortlist',{id:job.id});evidence.job_id=job.id;
- browser=await chromium.launch({headless:true,executablePath:config.browser});evidence.browser_version=browser.version();
+ browser=await chromium.launch({headless:true,executablePath:config.browser,args:config.browser_args});evidence.browser_version=browser.version();
  context=await browser.newContext({viewport:{width:1440,height:1100}});
  await context.route('**/*',route=>{if(new URL(route.request().url()).origin!==origin){evidence.blocked.push('External browser request');return route.abort();}return route.continue();});
  const page=await context.newPage(),pending=new Set();page.on('pageerror',error=>evidence.errors.push(error.message));

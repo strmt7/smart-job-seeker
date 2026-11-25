@@ -31,7 +31,6 @@ from owned_process import available_physical_bytes, windows_session_id
 from qualify_rehearsal import run, ensure_host_reserve, test_denominator
 
 REPO = Path(__file__).resolve().parents[1]
-TEST = 'source_answer_qualification::private_runtime_prepares_grounded_answers_and_refuses_unsupported_experience'
 VISION_TEST = 'source_vision_qualification::private_runtime_transcribes_form_values_without_expected_answer_leakage'
 FRAME_VISION_TEST = 'source_vision_qualification::private_runtime_reviews_recorded_frame_captures'
 REHEARSAL_VISION_SUITE = 'vision-saved-rehearsal'
@@ -42,7 +41,7 @@ UNRESTRICTED_VISION_REQUIRES_RUNNER = (
     'The legacy vision suites require a non-interactive Windows session (session 0). '
     'Use the saved-copy vision qualification on a desktop.'
 )
-TESTS = {'answers': TEST, **dict.fromkeys(UNRESTRICTED_VISION_SUITES, VISION_TEST),
+TESTS = {**dict.fromkeys(UNRESTRICTED_VISION_SUITES, VISION_TEST),
          **dict.fromkeys(FRAME_VISION_SUITES, FRAME_VISION_TEST)}
 TESTS[REHEARSAL_VISION_SUITE] = REHEARSAL_VISION_TEST
 TESTS['templates'] = 'template_plan::tests::owned_model_uses_requirements_late_in_the_listing'
@@ -412,7 +411,7 @@ def main():
     parser.add_argument('--digest', required=True)
     parser.add_argument('--job-memory-gib', type=int, default=10,
                         help='Aggregate job commit cap, subject to the host RAM reserve')
-    parser.add_argument('--suite', choices=sorted(TESTS), default='answers')
+    parser.add_argument('--suite', choices=sorted(TESTS), required=True)
     parser.add_argument('--browser', type=Path)
     parser.add_argument('--replay-result', type=Path, help='Retained fictional --frame-controls result for vision-frames')
     parser.add_argument('--recorded-rehearsal-fixture', type=Path, help='Private saved-copy fixture configuration for vision-saved-rehearsal')

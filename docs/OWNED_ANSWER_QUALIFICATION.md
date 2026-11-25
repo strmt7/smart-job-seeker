@@ -1,5 +1,15 @@
 # Owned local-model answer qualification
 
+The grounded-answer checks run through the app's owned llama.cpp session. They
+retain the same three fictional inputs and evaluate the native completion and
+teardown receipts along with the answers.
+
+```powershell
+py -3.13 -B tools/qualify_history_drafts.py --suite grounded-answers --native-appdata '<private native APPDATA directory under target>'
+```
+
+## Historical comparison
+
 Reviewed 2026-11-10. The answer workflow now has an explicit private-runtime
 qualification controller. It tests the production answer generator with
 fictional facts; it does not interact with employer pages or send applications.
@@ -113,7 +123,8 @@ refusal with a transport failure. That error-classification change was checked
 with the existing template regression; the unchanged successful model prompts
 and cases were not rerun solely for that classification adjustment.
 
-For another controlled run, use explicit local paths and the selected digest:
+To reproduce the historical comparison, use the launcher from Git revision
+`bea4687e` with the original local paths and selected digest.
 
 ```powershell
 python -B tools/qualify_owned_answers.py --ollama '<ollama.exe>' --model-store '<model directory>' --model gemma4:12b-it-q4_K_M --digest 6114515d63c17436a7c0417d82820ac65ad643e2806c5a3c89cb62846436ed0b

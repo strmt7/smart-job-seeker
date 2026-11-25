@@ -12,7 +12,7 @@ async function response(route, body, extra = {}) {
   return r;
 }
 async function api(route, body) { const r = await response(route, body), value = await r.json(); assert(r.ok, value.error || route); return value; }
-async function until(check, milliseconds = 180000) { const end = Date.now() + milliseconds; while (Date.now() < end) { const value = await check(); if (value) return value; await new Promise(resolve=>setTimeout(resolve,200)); } throw Error('Expected document state timed out'); }
+async function until(check, milliseconds = 900000) { const end = Date.now() + milliseconds; while (Date.now() < end) { const value = await check(); if (value) return value; await new Promise(resolve=>setTimeout(resolve,200)); } throw Error('Expected document state timed out'); }
 (async()=>{
   try {
     const templateBytes = fs.readFileSync(config.template);
@@ -25,7 +25,7 @@ async function until(check, milliseconds = 180000) { const end = Date.now() + mi
     const job = await api('/api/jobs/add',{url:'https://example.org/fictional-document-journey',title:'Research software engineer',employer:'Fictional Research Centre',description:'Build measurement tools in Rust, maintain reliable software and write operating guides.'});
     await api('/api/shortlist',{id:job.id});
     evidence.job_id=job.id;
-    browser = await chromium.launch({headless:true,executablePath:config.browser});
+    browser = await chromium.launch({headless:true,executablePath:config.browser,args:config.browser_args});
     evidence.browser_version=browser.version();
     context = await browser.newContext({viewport:{width:1440,height:1100}});
     await context.route('**/*',route=>{if(new URL(route.request().url()).origin!==origin){evidence.blocked.push('External browser request');return route.abort();}return route.continue();});
@@ -37,16 +37,20 @@ async function until(check, milliseconds = 180000) { const end = Date.now() + mi
       pending.add(task);task.catch(error=>evidence.errors.push(error.message)).finally(()=>pending.delete(task));
     });
     assert.equal(crypto.createHash('sha256').update(await (await response('/app.js')).text()).digest('hex'),config.app_sha256);
-    for(const kind of ['cv','cover_letter']) {
+    for(const kind of config.kinds) {
       delete evidence['/api/draft/status'];
       await page.goto(config.url,{waitUntil:'networkidle'});
+      const draftStarted = performance.now();
       await page.getByRole('button',{name:kind==='cv'?'Draft CV':'Draft cover letter',exact:true}).click();
       const panel = page.locator('#packet'), label=kind==='cv'?'CV':'Cover letter';
-      await until(async()=>{const terminal=evidence['/api/draft/status'];if(terminal?.status==='failed')throw Error('Draft failed: '+terminal.error);return panel.getByRole('textbox',{name:`Editable ${label} draft`,exact:true}).isVisible();});
+      await until(async()=>{const terminal=evidence['/api/draft/status'];if(terminal?.status==='failed')throw Error('Draft failed: '+terminal.error);return terminal?.status==='complete'&&panel.getByRole('textbox',{name:`Editable ${label} draft`,exact:true}).isVisible();}, 3600000);
+      const draftElapsedMs = Math.round(performance.now() - draftStarted);
       assert.equal(await panel.locator('.draft-source-text').count()>=2,true);
       const reviewed = await panel.getByRole('textbox',{name:`Editable ${label} draft`,exact:true}).inputValue();
+      await Promise.all([...pending]);
+      const draft=evidence['/api/draft/status']?.draft;
+      assert(draft?.inference,'The draft must include its owned runtime receipt');
       if(kind==='cover_letter'){
-        const draft=evidence['/api/draft/status']?.draft;
         const framing=draft?.framing;
         const name=`${profile.first_name} ${profile.last_name}`;
         assert(framing?.opening&&framing?.closing,'Cover-letter opening and closing must be present');
@@ -64,11 +68,11 @@ async function until(check, milliseconds = 180000) { const end = Date.now() + mi
       const exported = evidence['/api/letter/export-status'];
       assert.equal(exported.kind,kind);assert.equal(exported.record_saved,true);assert.equal(exported.draft_provenance_saved,true);assert.equal(exported.text_check.status,'matches');
       const pdf = await response('/api/documents/download',{id:exported.id});assert(pdf.ok);const bytes=Buffer.from(await pdf.arrayBuffer());assert(bytes.subarray(0,5).equals(Buffer.from('%PDF-')));
-      const item={id:exported.id,kind,name:exported.name,sha256:crypto.createHash('sha256').update(bytes).digest('hex'),reviewed};
+      const item={id:exported.id,kind,name:exported.name,sha256:crypto.createHash('sha256').update(bytes).digest('hex'),reviewed,draft_elapsed_ms:draftElapsedMs,draft_inference:draft.inference};
       fs.writeFileSync(path.join(folder,`${kind}.reviewed.txt`),reviewed);
       await panel.getByRole('button',{name:'Review PDF visually',exact:true}).click();
       await panel.getByRole('button',{name:'Review PDF pages with local vision',exact:true}).click();
-      const visual = await until(async()=>{const found=evidence['/api/documents/visual-review-status'];return found?.report?.document_sha256===item.sha256&&found;},180000);
+      const visual = await until(async()=>{const found=evidence['/api/documents/visual-review-status'];if(found?.status==='failed')throw Error('PDF review failed: '+found.error);return found?.report?.document_sha256===item.sha256&&found;});
       assert.equal(visual.record_saved,true);assert.equal(visual.report.complete,true);assert(visual.report.pages>=1);assert.equal(visual.report.pages_inspected,visual.report.pages);
       assert(visual.report.findings.every(row=>row.image_capture?.sha256?.length===64 && row.image_capture?.bytes>0),'Exact model page images must be archived');
       const currentReview=await api('/api/documents/job-check-review',{job_id:job.id,document_id:item.id,attempt_id:visual.attempt_id});assert.equal(currentReview.context_current,true);
@@ -84,7 +88,7 @@ async function until(check, milliseconds = 180000) { const end = Date.now() + mi
       evidence.documents.push(item);
       fs.writeFileSync(path.join(folder,'progress.private.json'),JSON.stringify(evidence,null,2));
     }
-    const saved=await api('/api/draft/list',{id:job.id});assert.equal(saved.drafts.length,2);
+    const saved=await api('/api/draft/list',{id:job.id});assert.equal(saved.drafts.length,config.kinds.length);
     const before=await api('/api/draft/read',{id:job.id,draft_id:saved.drafts[0].id});assert.equal(before.current,true);
     const current=await api('/api/state');history.employment[0].description='Corrected fictional history.';history.employment[0].reviewed=false;
     await api('/api/profile',{...profile,career_history:JSON.stringify(history),_expected_profile_revision:current.profile_revision});
@@ -92,7 +96,7 @@ async function until(check, milliseconds = 180000) { const end = Date.now() + mi
     for(const item of evidence.documents){const staleReview=await api('/api/documents/job-check-review',{job_id:job.id,document_id:item.id,attempt_id:item.visual.attempt_id});assert.equal(staleReview.context_current,false);}
     const refusal=await response('/api/letter/export-start',{id:job.id,kind:before.result.kind,text:evidence.documents.find(d=>d.kind===before.result.kind).reviewed,context_digest:before.result.digest,draft_id:saved.drafts[0].id,reviewed:true});assert.equal(refusal.status,400);evidence.stale_refusal=await refusal.json();
     const unchanged=await response('/api/documents/download',{id:uploaded.id});assert(Buffer.from(await unchanged.arrayBuffer()).equals(templateBytes),'Original template changed');
-    evidence.history=await api('/api/attempts/list',{id:job.id});assert(evidence.history.attempts.length>=4);
+    evidence.history=await api('/api/attempts/list',{id:job.id});assert(evidence.history.attempts.length>=config.kinds.length*2);
     const final=await api('/api/state');assert.equal(final.jobs.find(row=>row.job.id===job.id).job.state,'shortlisted');
     await Promise.all([...pending]);assert.deepEqual(evidence.errors,[]);assert.deepEqual(evidence.blocked,[]);
     evidence.complete=true;

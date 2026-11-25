@@ -764,6 +764,31 @@ pub(crate) fn run_extended<T>(
         .map_err(RunFailure::message)
 }
 
+/// Drafting can make several independent requests for selection, rewriting and
+/// factual review. Each request uses the remaining time in the same workflow.
+pub(crate) fn run_document_draft<T>(
+    choice: Option<NativeSelection>,
+    operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
+) -> Result<(T, Value), String> {
+    const DRAFT_WORKFLOW_SECONDS: u64 = 3600;
+    let deadline = Instant::now() + Duration::from_secs(DRAFT_WORKFLOW_SECONDS);
+    run_with_budget(
+        choice,
+        Arc::new(move || {
+            (Instant::now() < deadline)
+                .then_some(())
+                .ok_or_else(|| "The document drafting time budget was reached".into())
+        }),
+        CompletionLimits {
+            timeout_ms: DRAFT_WORKFLOW_SECONDS * 1000,
+            ..EXTENDED_COMPLETION
+        },
+        None,
+        operation,
+    )
+    .map_err(RunFailure::message)
+}
+
 pub(crate) fn run_fit<T>(
     choice: Option<NativeSelection>,
     task_check: RequestGuard,

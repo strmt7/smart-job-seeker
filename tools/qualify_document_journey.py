@@ -1,88 +1,144 @@
-"""Actual fictional profile/template-to-PDF UI journey with gated local inference."""
+"""Run fictional document and PDF checks through the owned native runtime."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import shutil
 import tempfile
+
+from owned_process import available_physical_bytes
 from qualify_history_ui import RamSamples
+from qualify_private_rehearsal import digest, source_snapshot
 from qualify_rehearsal import run, test_denominator
 
 REPO = Path(__file__).resolve().parent.parent
+GIB = 1024**3
+
+
+def private_directory(path):
+    resolved = path.resolve(strict=True)
+    if (not resolved.is_relative_to((REPO / 'target').resolve(strict=True))
+            or not resolved.is_dir() or path.is_symlink() or path.is_junction()):
+        raise ValueError('Use an ordinary test-owned directory under target')
+    return resolved
+
+
+def office_and_pdf(control):
+    locations = {}
+    for filename, relative, binary in [
+        ('tool-office.json', 'runtime-tools', 'app/dependencies/libreoffice/program/soffice.com'),
+        ('pdf-runtime.json', 'pdf-runtimes', 'python.exe'),
+    ]:
+        identifier = json.loads((control / filename).read_bytes()).get('id', '')
+        if not isinstance(identifier, str) or not re.fullmatch('[a-fA-F0-9]{32}', identifier):
+            raise ValueError('Invalid managed runtime identity')
+        path = (control / relative / identifier / binary).resolve(strict=True)
+        if not path.is_relative_to(control) or not path.is_file():
+            raise ValueError('Managed runtime executable escaped its test-owned directory')
+        locations[filename] = path
+    return locations
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--control', type=Path, required=True, help='Test-owned private Office/PDF runtime directory in target')
+    parser.add_argument('--control', type=Path, required=True,
+                        help='Test-owned private Office/PDF runtime directory under target')
+    parser.add_argument('--native-appdata', type=Path,
+                        help='Test-owned APPDATA under target with the native runtime and verified model')
     parser.add_argument('--browser', type=Path)
-    parser.add_argument('--model', default='gemma4:12b-it-q4_K_M')
-    parser.add_argument('--flow', choices=['documents','template','template-letter','signature'], default='documents')
+    parser.add_argument('--flow', choices=['documents', 'template', 'template-letter', 'signature'],
+                        default='documents')
+    parser.add_argument('--kind', choices=['cv', 'cover_letter'],
+                        help='Run one of the two drafts in the documents flow')
     args = parser.parse_args()
-    control = args.control.resolve(strict=True)
-    if os.name != 'nt' or not control.is_relative_to((REPO / 'target').resolve(strict=True)):
-        parser.error('Windows and an explicit test-owned target runtime are required')
-    node, shell = shutil.which('node'), shutil.which('pwsh') or shutil.which('powershell')
-    if not shell or (args.flow != 'signature' and (not node or not args.browser or not args.browser.is_absolute() or not args.browser.is_file())):
-        parser.error('Node, PowerShell and an explicit Chromium executable are required')
-    paths = {}
-    for filename, relative, binary in [('tool-office.json','runtime-tools','app/dependencies/libreoffice/program/soffice.com'),('pdf-runtime.json','pdf-runtimes','python.exe')]:
-        value = json.loads((control / filename).read_text(encoding='utf-8'))
-        if not re.fullmatch('[a-fA-F0-9]{32}',value.get('id','')):
-            raise ValueError('Invalid managed runtime identity')
-        paths[filename] = (control / relative / value['id'] / binary).resolve(strict=True)
+    shell = shutil.which('pwsh') or shutil.which('powershell')
+    node = shutil.which('node')
+    if os.name != 'nt' or not shell:
+        parser.error('Windows and PowerShell are required')
+    with_model = args.flow != 'signature'
+    if with_model and (not args.native_appdata or not node or not args.browser
+                       or not args.browser.is_absolute() or not args.browser.is_file()):
+        parser.error('Use a private --native-appdata, Node, and an explicit headless Chromium executable')
+    if not with_model and args.native_appdata:
+        parser.error('The deterministic signature check does not use --native-appdata')
+    if args.kind and args.flow != 'documents':
+        parser.error('--kind applies to the documents flow')
+    control = private_directory(args.control)
+    appdata = private_directory(args.native_appdata) if with_model else None
+    paths = office_and_pdf(control)
+    reserve = 6 * GIB
+
     folder = Path(tempfile.mkdtemp(prefix='document-journey-run-', dir=REPO / 'target'))
-    sources = [Path(__file__), *[REPO / path for path in [
-        'apps/web_app/src/main.rs','apps/web_app/src/document_ui_qualification.rs',
-        'apps/web_app/scripts/qualify-document-journey.cjs','apps/web_app/src/draft_task.rs',
-        'apps/web_app/src/draft_history.rs','apps/web_app/src/draft_identity.rs','apps/web_app/src/document_visual.rs',
-        'apps/web_app/src/document_visual.schema.json','apps/web_app/src/template_plan.rs',
-        'apps/web_app/src/template_suggest.rs','apps/web_app/src/answer_task.rs','apps/web_app/src/fit_task.rs','apps/web_app/src/doc_suggest.rs','apps/web_app/src/docx_edit.rs','apps/web_app/src/docx_edit_task.rs',
-        'crates/waypoint_inference/src/template_edit_plan.schema.json','apps/web_app/scripts/qualify-template-journey.cjs',
-        'apps/web_app/src/letter_export.rs','apps/web_app/src/document_convert.rs',
-        'apps/web_app/src/history_record_choice.rs','apps/web_app/src/candidate_history.rs',
-        'apps/web_app/src/pdf_extract.rs','apps/web_app/src/pdf_extract.py','apps/web_app/src/pdf_render.py','apps/web_app/src/pdf_text_geometry.py',
-        'apps/web_app/src/pdf_visual_guard.py','apps/web_app/src/pdf_job.rs',
-        'apps/web_app/src/document_extract.rs','apps/web_app/src/attempt_record.rs',
-        'apps/web_app/src/document_job_check.rs','apps/web_app/src/ats_check.rs',
-        'apps/web_app/src/resident_inference.rs','apps/web_app/src/experience_inference.rs',
-        'apps/web_app/src/model_start.rs','apps/web_app/src/gpu_resources.rs','apps/web_app/src/visual_review.rs',
-        'tools/qualify_history_ui.py',
-        'apps/web_app/web/app.js','apps/web_app/web/workspace-theme.css',
-        'crates/waypoint_inference/src/ollama.rs','crates/waypoint_inference/src/document_draft.schema.json',
-        'tools/qualify_rehearsal.py','tools/owned_process.py']]]
-    hashes = lambda: {p.relative_to(REPO).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in sources}
-    receipt = {'complete':False,'sources':hashes(),'model':None if args.flow == 'signature' else args.model,'flow':args.flow,'scope':'Fixed fictional bodies, profile signatures, canonical text, PDF export/pagination and rendered geometry; no inference or forms' if args.flow == 'signature' else 'Actual fictional profile/template, drafting, PDF export, text/visual checks and stale-source refusal; no employer forms'}
-    selected = [paths['pdf-runtime.json'],paths['tool-office.json']]
-    if args.flow != 'signature': selected.extend([args.browser,control/'fictional.docx'])
-    receipt['selected_files']={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in selected}
-    memory = RamSamples(); memory.thread.start()
+    print('Document journey qualification:', folder, flush=True)
+    scratch = folder / 'scratch'
+    scratch.mkdir()
+    template = control / 'fictional.docx'
+    selected = list(paths.values())
+    if with_model:
+        selected.extend([args.browser, template])
+    source = source_snapshot(REPO)
+    receipt = {
+        'complete': False, 'sources': source, 'launcher_sha256': digest(Path(__file__)),
+        'engine': 'llama.cpp' if with_model else None, 'flow': args.flow, 'kind': args.kind,
+        'scope': ('Fictional profile or template through drafting, PDF export and visual review'
+                  if with_model else 'Fictional signature, PDF pagination and text geometry'),
+        'selected_files': {str(path): digest(path) for path in selected},
+    }
+    memory = RamSamples()
+    memory.thread.start()
     try:
-        env = os.environ.copy()
-        env.update(WAYPOINT_DOCUMENT_UI_FLOW=args.flow,APPDATA=str(folder/'appdata'),WAYPOINT_DOCUMENT_UI_CONTAINED='1',WAYPOINT_DOCUMENT_UI_NODE=node,
-            WAYPOINT_DOCUMENT_UI_BROWSER=str(args.browser or ''),WAYPOINT_DOCUMENT_UI_TEMPLATE=str(control/'fictional.docx'),
-            WAYPOINT_PDF_PYTHON=str(paths['pdf-runtime.json']),WAYPOINT_SOFFICE=str(paths['tool-office.json']),
-            WAYPOINT_VISION_BENCHMARK_MODEL=args.model,CARGO_BUILD_JOBS='1',PYTHONUTF8='1')
-        log = folder/'native.private.log'
-        test = 'contained_profile_signature_pdf_journey' if args.flow == 'signature' else 'resource_gated_rendered_document_pdf_journey'
-        receipt['run'] = run([shell,'-NoProfile','-File',str(REPO/'apps/web_app/scripts/build-windows.ps1'),'-Test','-TestFilter',test,'-Ignored','-NoCapture'],env,log,600)
-        text = log.read_text(encoding='utf-8'); matches = re.findall(r'Document journey evidence: (.+)',text)
-        if len(matches)==1:
-            native=Path(matches[0].strip()).resolve(strict=True)
-            if not native.is_relative_to((REPO/'target').resolve(strict=True)):raise RuntimeError('Evidence escaped target')
-            receipt['native']=str(native)
-            result=native/'result.private.json'
-            if result.is_file():receipt['native_sha256']=hashlib.sha256(result.read_bytes()).hexdigest()
-        if receipt['run']['exit_code']:raise RuntimeError('Document journey failed; inspect '+str(log))
-        if len(matches)!=1:raise RuntimeError('Missing native evidence')
-        receipt['tests']=test_denominator(text,'rust',1)
-        if hashes()!=receipt['sources']:raise RuntimeError('Selected source changed during the run')
-        receipt['complete']=True
+        env = {key: value for key, value in os.environ.items()
+               if not key.upper().startswith(('WAYPOINT_', 'OLLAMA_', 'LLAMA_ARG_', 'GGML_'))}
+        env.update(WAYPOINT_DOCUMENT_UI_FLOW=args.flow, WAYPOINT_DOCUMENT_UI_KIND=args.kind or '',
+                   APPDATA=str(appdata or folder / 'appdata'),
+                   TEMP=str(scratch), TMP=str(scratch), WAYPOINT_DOCUMENT_UI_CONTAINED='1',
+                   WAYPOINT_DOCUMENT_UI_NODE=node or '', WAYPOINT_DOCUMENT_UI_BROWSER=str(args.browser or ''),
+                   WAYPOINT_DOCUMENT_UI_TEMPLATE=str(template), WAYPOINT_PDF_PYTHON=str(paths['pdf-runtime.json']),
+                   WAYPOINT_SOFFICE=str(paths['tool-office.json']), CARGO_BUILD_JOBS='2', RUST_TEST_THREADS='1',
+                   PYTHONUTF8='1', CARGO_TERM_COLOR='never')
+        test = ('resource_gated_rendered_document_pdf_journey' if with_model
+                else 'contained_profile_signature_pdf_journey')
+        log = folder / 'native.private.log'
+        command = [shell, '-NoProfile', '-NonInteractive', '-File',
+                   str(REPO / 'apps/web_app/scripts/build-windows.ps1'), '-Test', '-TestFilter',
+                   test, '-Ignored', '-NoCapture']
+        available = available_physical_bytes()
+        # Source and fixture hashing can consume time. Admit against a fresh
+        # sample and leave room for small changes before the controller rechecks.
+        budget = min(22, (available - reserve) // GIB) * GIB if with_model else 8 * GIB
+        if with_model and budget < 17 * GIB:
+            raise RuntimeError('The reviewed native profile needs 17 GiB of job capacity in addition to the 6 GiB reserve')
+        receipt['job_budget_bytes'] = budget
+        receipt['run'] = run(command, env, log, 3900 if with_model else 600,
+                             memory_limit_bytes=budget, host_reserve_bytes=reserve)
+        text = log.read_text(encoding='utf-8')
+        matches = re.findall(r'Document journey evidence: (.+)', text)
+        if receipt['run']['exit_code'] and not matches:
+            raise RuntimeError('Document qualification failed before producing evidence; inspect ' + str(log))
+        if len(matches) != 1:
+            raise RuntimeError('Missing or ambiguous document evidence directory')
+        native = Path(matches[0].strip()).resolve(strict=True)
+        if not native.is_relative_to((REPO / 'target').resolve(strict=True)):
+            raise RuntimeError('Evidence escaped target')
+        receipt['native'] = str(native)
+        result = native / 'result.private.json'
+        if result.is_file():
+            receipt['native_sha256'] = digest(result)
+        if receipt['run']['exit_code']:
+            raise RuntimeError('Document journey failed; inspect ' + str(log))
+        receipt['tests'] = test_denominator(text, 'rust', 1)
+        if not result.is_file() or json.loads(result.read_bytes())['complete'] is not True:
+            raise RuntimeError('Missing or incomplete end-to-end document evidence')
+        if (source_snapshot(REPO) != source or digest(Path(__file__)) != receipt['launcher_sha256']
+                or any(digest(Path(path)) != expected
+                       for path, expected in receipt['selected_files'].items())):
+            raise RuntimeError('Selected qualification inputs changed during the run')
+        receipt['complete'] = True
     finally:
-        receipt['memory']=memory.finish()
-        (folder/'result.private.json').write_text(json.dumps(receipt,indent=2),encoding='utf-8')
-        print('Document journey qualification:',folder)
+        receipt['memory'] = memory.finish()
+        (folder / 'result.private.json').write_text(json.dumps(receipt, indent=2), encoding='utf-8')
 
 
-if __name__=='__main__':main()
+if __name__ == '__main__':
+    main()

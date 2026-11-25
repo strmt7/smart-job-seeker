@@ -413,8 +413,96 @@ fn run_owned_comparison(workflow: Workflow, variable: &str, output: &str) {
     assert!(status.success(), "Client failed in {}", root.display());
 }
 
+fn check_document_model(expected: &Value, actual: &Value) {
+    assert_eq!(actual["engine"], "llama.cpp");
+    assert_eq!(actual["stopped"], true);
+    assert!(actual["verified_completions"]
+        .as_u64()
+        .is_some_and(|count| count > 0));
+    for key in [
+        "model",
+        "version",
+        "commit",
+        "weights_sha256",
+        "projector_sha256",
+        "context_tokens",
+        "reasoning_effort",
+    ] {
+        assert_eq!(actual[key], expected[key], "Document model changed: {key}");
+    }
+}
+
+fn qualify_document_model(root: &Path, template_flow: bool, deadline: Instant) -> Value {
+    let lease = crate::doc_suggest::lease().unwrap();
+    let guard = std::sync::Arc::new(move || {
+        (Instant::now() < deadline)
+            .then_some(())
+            .ok_or_else(|| "Document qualification exceeded its deadline".into())
+    });
+    let (probe, identity) = crate::llama_cpp_runtime::run_extended(None, guard, |model| {
+        if template_flow {
+            return Ok(crate::document_visual::qualify_content_review(model));
+        }
+        let facts = vec!["Built measurement tools in Rust.".into()];
+        let invalid = json!({"paragraphs":[{"text":"I managed 200 people while building measurement tools in Rust.","facts":[99]}]});
+        let (repaired, audit) =
+            draft_task::validated_document_output(model, invalid.clone(), &facts)?;
+        let check = draft_task::check_document_evidence(model, &repaired, &facts);
+        Ok(json!({"original":invalid,"facts":facts,"repaired":repaired,"audit":audit,"evidence_check":check}))
+    }).unwrap();
+    drop(lease);
+    let filename = if template_flow {
+        "content-probe.private.json"
+    } else {
+        "repair.private.json"
+    };
+    std::fs::write(root.join(filename), probe.to_string()).unwrap();
+    std::fs::write(
+        root.join("model-preflight.private.json"),
+        identity.to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        identity["context_tokens"],
+        crate::model_preferences::DEFAULT_CONTEXT_TOKENS
+    );
+    check_document_model(&identity, &identity);
+    if template_flow {
+        assert_eq!(
+            probe["issues"].as_array().unwrap().len(),
+            1,
+            "A real contradiction must remain; differing employer names alone are not a defect"
+        );
+        assert_eq!(
+            probe["issues"][0]["description"],
+            probe["original"]["issues"][1]["description"]
+        );
+        assert_eq!(
+            probe["suggestions"],
+            json!(["Add a portfolio link if the candidate has one."])
+        );
+        assert_eq!(probe["audit"]["unsupported_changes"], 1);
+    } else {
+        assert_eq!(probe["audit"]["performed"], true);
+        assert_eq!(probe["evidence_check"]["status"], "completed");
+        assert!(
+            probe["evidence_check"]["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|item| item["status"] == "supported"),
+            "Actual model did not ground repaired claims"
+        );
+        assert!(
+            !probe["repaired"].to_string().contains("200"),
+            "Unsupported staffing claim survived repair"
+        );
+    }
+    identity
+}
+
 #[test]
-#[ignore = "contained fictional HTTP/UI drafting, PDF conversion and local vision; explicit private runtimes"]
+#[ignore = "contained fictional HTTP/UI drafting, PDF conversion and local vision; owned native runtime"]
 fn resource_gated_rendered_document_pdf_journey() {
     assert_eq!(
         std::env::var("WAYPOINT_DOCUMENT_UI_CONTAINED").as_deref(),
@@ -429,7 +517,6 @@ fn resource_gated_rendered_document_pdf_journey() {
     let node = selected("WAYPOINT_DOCUMENT_UI_NODE");
     let browser = selected("WAYPOINT_DOCUMENT_UI_BROWSER");
     let template = selected("WAYPOINT_DOCUMENT_UI_TEMPLATE");
-    let model = std::env::var("WAYPOINT_VISION_BENCHMARK_MODEL").expect("explicit model");
     let root = tempfile::Builder::new()
         .prefix("document-journey-native-")
         .tempdir_in(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"))
@@ -437,6 +524,12 @@ fn resource_gated_rendered_document_pdf_journey() {
         .keep();
     let flow = std::env::var("WAYPOINT_DOCUMENT_UI_FLOW").unwrap_or_else(|_| "documents".into());
     let template_flow = matches!(flow.as_str(), "template" | "template-letter");
+    let kinds = match std::env::var("WAYPOINT_DOCUMENT_UI_KIND").as_deref() {
+        Ok("cv") if !template_flow => &["cv"][..],
+        Ok("cover_letter") if !template_flow => &["cover_letter"][..],
+        Ok("") | Err(_) => &["cv", "cover_letter"][..],
+        _ => panic!("Invalid document qualification kind"),
+    };
     let template = if template_flow {
         let path = root.join("fictional-styled-template.docx");
         std::fs::write(
@@ -453,178 +546,150 @@ fn resource_gated_rendered_document_pdf_journey() {
         template
     };
     println!("Document journey evidence: {}", root.display());
-    crate::experience_inference::tests::with_resource_gated_named_model(&model, || {
-        let identity = resident_model_identity().unwrap().unwrap();
-        assert_eq!(identity.name, model);
-        use waypoint_inference::OllamaInference;
-        let inference = OllamaInference::new("http://127.0.0.1:11434", &model)
-            .unwrap()
-            .with_resident_context();
-        let mut repair_model = resident_inference::ResidentInference::new(
-            inference,
-            model.clone(),
-            resident_model_identity,
-        );
-        if !template_flow {
-            let facts = vec!["Built measurement tools in Rust.".into()];
-            let invalid = json!({"paragraphs":[{"text":"I managed 200 people while building measurement tools in Rust.","facts":[99]}]});
-            let (repaired, audit) =
-                draft_task::validated_document_output(&mut repair_model, invalid.clone(), &facts)
-                    .unwrap();
-            let check = draft_task::check_document_evidence(&mut repair_model, &repaired, &facts);
-            std::fs::write(root.join("repair.private.json"),json!({"original":invalid,"facts":facts,"repaired":repaired,"audit":audit,"evidence_check":check}).to_string()).unwrap();
-            assert_eq!(audit["performed"], true);
-            assert_eq!(check["status"], "completed");
-            assert!(
-                check["items"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .all(|v| v["status"] == "supported"),
-                "Actual model did not ground repaired claims"
-            );
-            assert!(
-                !repaired.to_string().contains("200"),
-                "Unsupported staffing claim survived repair"
-            );
-        }
-        if template_flow {
-            let review = crate::document_visual::qualify_content_review(&mut repair_model);
-            std::fs::write(root.join("content-probe.private.json"), review.to_string()).unwrap();
-            assert_eq!(
-                review["issues"].as_array().unwrap().len(),
-                1,
-                "A real contradiction must remain; differing employer names alone are not a defect"
-            );
-            assert_eq!(
-                review["issues"][0]["description"],
-                review["original"]["issues"][1]["description"]
-            );
-            assert_eq!(
-                review["suggestions"],
-                json!(["Add a portfolio link if the candidate has one."])
-            );
-            assert_eq!(review["audit"]["unsupported_changes"], 1);
-        }
-        let mut ws = Workspace::open(&root.join("workspace")).unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let token = "5".repeat(64);
-        let config = root.join("client.private.json");
-        std::fs::write(&config, json!({"url":format!("http://127.0.0.1:{port}/#{token}"),
+    let deadline = Instant::now() + Duration::from_secs(3600);
+    let identity = qualify_document_model(&root, template_flow, deadline);
+    let mut ws = Workspace::open(&root.join("workspace")).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let token = random_id().unwrap() + &random_id().unwrap();
+    let config = root.join("client.private.json");
+    std::fs::write(&config, json!({"url":format!("http://127.0.0.1:{port}/#{token}"),
             "browser":browser,"template":template,"output":root,
-            "model":model,"model_identity":{"name":identity.name,"digest":identity.digest},"template_kind":if flow=="template-letter"{"cover_letter"}else{"cv"},"app_sha256":waypoint_domain::sha256_hex(include_bytes!("../web/app.js"))}).to_string()).unwrap();
-        use std::os::windows::process::CommandExt;
-        let log = std::fs::File::create(root.join("client.private.log")).unwrap();
-        let mut child = Command::new(node)
-            .arg(
-                Path::new(env!("CARGO_MANIFEST_DIR")).join(if template_flow {
-                    "scripts/qualify-template-journey.cjs"
-                } else {
-                    "scripts/qualify-document-journey.cjs"
-                }),
-            )
-            .arg(&config)
-            .creation_flags(0x08000000)
-            .stdin(Stdio::null())
-            .stdout(Stdio::from(log.try_clone().unwrap()))
-            .stderr(Stdio::from(log))
-            .spawn()
-            .unwrap();
-        let (status, denied) = serve_fixture_client(
-            &mut child,
-            &listener,
-            &mut ws,
-            &token,
-            Workflow::Documents,
-            Duration::from_secs(360),
-        );
-        std::fs::write(root.join("server.private.json"),json!({"client_exit_code":status.code(),"denied":denied,"model":format!("{:?}",resident_model_identity().unwrap())}).to_string()).unwrap();
-        assert!(
-            status.success(),
-            "Client failed; inspect {}",
-            root.join("client.private.log").display()
-        );
-        assert!(denied.is_empty(), "Unexpected document client mutations");
-        let report: Value =
-            serde_json::from_slice(&std::fs::read(root.join("result.private.json")).unwrap())
-                .unwrap();
-        assert_eq!(report["complete"], true);
-        assert_eq!(
-            resident_model_identity().unwrap().unwrap(),
-            identity,
-            "The resident model changed during document qualification"
-        );
-        assert_eq!(report["model_identity"]["digest"], identity.digest);
+        "model_identity":identity,"kinds":kinds,"browser_args":["--disable-background-networking","--disable-component-update","--no-first-run","--no-default-browser-check","--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],"template_kind":if flow=="template-letter"{"cover_letter"}else{"cv"},"app_sha256":waypoint_domain::sha256_hex(include_bytes!("../web/app.js"))}).to_string()).unwrap();
+    use std::os::windows::process::CommandExt;
+    let log = std::fs::File::create(root.join("client.private.log")).unwrap();
+    let mut child = Command::new(node)
+        .arg(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join(if template_flow {
+                "scripts/qualify-template-journey.cjs"
+            } else {
+                "scripts/qualify-document-journey.cjs"
+            }),
+        )
+        .arg(&config)
+        .creation_flags(0x08000000)
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(log.try_clone().unwrap()))
+        .stderr(Stdio::from(log))
+        .spawn()
+        .unwrap();
+    let (status, denied) = serve_fixture_client(
+        &mut child,
+        &listener,
+        &mut ws,
+        &token,
+        Workflow::Documents,
+        deadline.saturating_duration_since(Instant::now()),
+    );
+    std::fs::write(
+        root.join("server.private.json"),
+        json!({"client_exit_code":status.code(),"denied":denied,"preflight_model":identity})
+            .to_string(),
+    )
+    .unwrap();
+    assert!(
+        status.success(),
+        "Client failed; inspect {}",
+        root.join("client.private.log").display()
+    );
+    assert!(denied.is_empty(), "Unexpected document client mutations");
+    let report: Value =
+        serde_json::from_slice(&std::fs::read(root.join("result.private.json")).unwrap()).unwrap();
+    assert_eq!(report["complete"], true);
+    assert_eq!(report["model_identity"], identity);
 
-        if template_flow {
-            use std::io::Read;
-            let original = std::fs::read(&template).unwrap();
-            let edited = ws
-                .document_content(report["edited"]["docx_id"].as_str().unwrap())
-                .unwrap()
-                .unwrap();
-            std::fs::write(root.join("edited-template.docx"), &edited).unwrap();
-            let mut before = zip::ZipArchive::new(std::io::Cursor::new(original)).unwrap();
-            let mut after = zip::ZipArchive::new(std::io::Cursor::new(edited)).unwrap();
-            assert_eq!(before.len(), after.len());
-            for index in 0..before.len() {
-                let mut part = before.by_index(index).unwrap();
-                let name = part.name().unwrap().into_owned();
-                let mut old = Vec::new();
-                part.read_to_end(&mut old).unwrap();
-                let mut new = Vec::new();
-                after.by_name(&name).unwrap().read_to_end(&mut new).unwrap();
-                if name == "word/document.xml" {
-                    assert_ne!(old, new, "Expected a meaningful actual-model edit");
-                } else {
-                    assert_eq!(
-                        old, new,
-                        "Unchanged package part must retain exact bytes: {name}"
-                    );
-                }
+    if template_flow {
+        let responses = report["responses"].as_array().unwrap();
+        let plan = responses
+            .iter()
+            .find(|row| {
+                row["route"] == "/api/documents/template-plan-status"
+                    && row["value"]["status"] == "complete"
+            })
+            .expect("The accepted template plan must be retained");
+        check_document_model(&identity, &plan["value"]["plan"]["inference"]);
+        for suggestion in responses.iter().filter(|row| {
+            row["route"] == "/api/documents/template-suggest-status"
+                && row["value"]["status"] == "complete"
+        }) {
+            check_document_model(&identity, &suggestion["value"]["suggestion"]["inference"]);
+        }
+    }
+
+    if template_flow {
+        use std::io::Read;
+        let original = std::fs::read(&template).unwrap();
+        let edited = ws
+            .document_content(report["edited"]["docx_id"].as_str().unwrap())
+            .unwrap()
+            .unwrap();
+        std::fs::write(root.join("edited-template.docx"), &edited).unwrap();
+        let mut before = zip::ZipArchive::new(std::io::Cursor::new(original)).unwrap();
+        let mut after = zip::ZipArchive::new(std::io::Cursor::new(edited)).unwrap();
+        assert_eq!(before.len(), after.len());
+        for index in 0..before.len() {
+            let mut part = before.by_index(index).unwrap();
+            let name = part.name().unwrap().into_owned();
+            let mut old = Vec::new();
+            part.read_to_end(&mut old).unwrap();
+            let mut new = Vec::new();
+            after.by_name(&name).unwrap().read_to_end(&mut new).unwrap();
+            if name == "word/document.xml" {
+                assert_ne!(old, new, "Expected a meaningful actual-model edit");
+            } else {
+                assert_eq!(
+                    old, new,
+                    "Unchanged package part must retain exact bytes: {name}"
+                );
             }
         }
-        for item in report["documents"].as_array().unwrap() {
-            let bytes = ws
-                .document_content(item["id"].as_str().unwrap())
-                .unwrap()
-                .unwrap();
-            assert!(bytes.starts_with(b"%PDF-"));
-            assert_eq!(waypoint_domain::sha256_hex(&bytes), item["sha256"]);
+    }
+    let documents = report["documents"].as_array().unwrap();
+    assert_eq!(documents.len(), if template_flow { 1 } else { kinds.len() });
+    for item in documents {
+        if !template_flow {
+            check_document_model(&identity, &item["draft_inference"]);
+            assert_eq!(item["draft_inference"]["completion_timeout_ms"], 3_600_000);
+        }
+        check_document_model(&identity, &item["visual"]["report"]["inference"]);
+        let bytes = ws
+            .document_content(item["id"].as_str().unwrap())
+            .unwrap()
+            .unwrap();
+        assert!(bytes.starts_with(b"%PDF-"));
+        assert_eq!(waypoint_domain::sha256_hex(&bytes), item["sha256"]);
+        std::fs::write(
+            root.join(format!("{}.pdf", item["kind"].as_str().unwrap())),
+            bytes,
+        )
+        .unwrap();
+        let attempt = item["visual"]["attempt_id"].as_str().unwrap();
+        let history = report["history"]["attempts"].as_array().unwrap();
+        let row = history.iter().find(|r| r["attempt_id"] == attempt).unwrap();
+        let material_root = PathBuf::from(row["folder"].as_str().unwrap())
+            .join("materials")
+            .canonicalize()
+            .unwrap();
+        assert!(material_root.starts_with(root.canonicalize().unwrap()));
+        for finding in item["visual"]["report"]["findings"].as_array().unwrap() {
+            let capture = &finding["image_capture"];
+            let file = capture["file"].as_str().unwrap();
+            assert!(Path::new(file)
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_))));
+            let image = std::fs::read(material_root.join(file)).unwrap();
+            assert_eq!(waypoint_domain::sha256_hex(&image), capture["sha256"]);
+            assert_eq!(image.len() as u64, capture["bytes"].as_u64().unwrap());
             std::fs::write(
-                root.join(format!("{}.pdf", item["kind"].as_str().unwrap())),
-                bytes,
+                root.join(format!(
+                    "{}-page-{}.png",
+                    item["kind"].as_str().unwrap(),
+                    capture["page"].as_u64().unwrap()
+                )),
+                image,
             )
             .unwrap();
-            let attempt = item["visual"]["attempt_id"].as_str().unwrap();
-            let history = report["history"]["attempts"].as_array().unwrap();
-            let row = history.iter().find(|r| r["attempt_id"] == attempt).unwrap();
-            let material_root = PathBuf::from(row["folder"].as_str().unwrap())
-                .join("materials")
-                .canonicalize()
-                .unwrap();
-            assert!(material_root.starts_with(root.canonicalize().unwrap()));
-            for finding in item["visual"]["report"]["findings"].as_array().unwrap() {
-                let capture = &finding["image_capture"];
-                let file = capture["file"].as_str().unwrap();
-                assert!(Path::new(file)
-                    .components()
-                    .all(|c| matches!(c, std::path::Component::Normal(_))));
-                let image = std::fs::read(material_root.join(file)).unwrap();
-                assert_eq!(waypoint_domain::sha256_hex(&image), capture["sha256"]);
-                assert_eq!(image.len() as u64, capture["bytes"].as_u64().unwrap());
-                std::fs::write(
-                    root.join(format!(
-                        "{}-page-{}.png",
-                        item["kind"].as_str().unwrap(),
-                        capture["page"].as_u64().unwrap()
-                    )),
-                    image,
-                )
-                .unwrap();
-            }
         }
-    });
+    }
 }
