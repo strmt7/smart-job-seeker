@@ -3112,17 +3112,52 @@ mod tests {
     #[test]
     #[ignore = "explicit hashed fictional replay and owned headless browser"]
     fn recorded_terminal_view_is_saved_for_manual_review() {
-        use waypoint_applications::{driver::BrowserDriver, form_mapping::BrowserCommand};
-        use waypoint_browser::{
-            rehearsal::RehearsalConfig, CdpDriver, RecordedSectionOutcome, RecordedSectionStop,
+        use waypoint_applications::{
+            driver::{BrowserDriver, DriverError, LiveForm},
+            form_mapping::BrowserCommand,
         };
+        use waypoint_browser::{
+            rehearsal::RehearsalConfig, CdpDriver, RecordedSectionChoice, RecordedSectionIntent,
+            RecordedSectionOption, RecordedSectionOutcome, RecordedSectionReviewer,
+            RecordedSectionStop, RecordedTargetCapture,
+        };
+
+        struct FixtureNavigation<'a> {
+            label: &'a str,
+            intent: RecordedSectionIntent,
+        }
+
+        impl RecordedSectionReviewer for FixtureNavigation<'_> {
+            fn choose(
+                &mut self,
+                _: &LiveForm,
+                options: &[RecordedSectionOption],
+            ) -> Result<Option<RecordedSectionChoice>, DriverError> {
+                let mut matching = options
+                    .iter()
+                    .filter(|option| option.eligible && option.label == self.label);
+                let target = matching.next().filter(|_| matching.next().is_none());
+                Ok(target.map(|option| RecordedSectionChoice {
+                    control: option.id,
+                    intent: self.intent,
+                }))
+            }
+
+            fn verify(&mut self, target: &RecordedTargetCapture) -> Result<(), DriverError> {
+                assert_eq!(target.label(), self.label);
+                assert_eq!(target.kind(), "button");
+                Ok(())
+            }
+        }
 
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Fixture {
             python: PathBuf,
             config: RehearsalConfig,
-            sections: Vec<Vec<(String, String)>>,
+            sections: Vec<Vec<(String, Option<String>)>>,
+            #[serde(default)]
+            navigation_labels: Vec<String>,
             #[serde(default)]
             measure_first_section: bool,
             #[serde(default)]
@@ -3161,6 +3196,10 @@ mod tests {
             std::env::var("WAYPOINT_REVIEW_VIEW_FIXTURE_SHA256").unwrap()
         );
         let fixture: Fixture = serde_json::from_slice(&bytes).unwrap();
+        assert!(
+            fixture.navigation_labels.is_empty()
+                || fixture.navigation_labels.len() == fixture.sections.len()
+        );
         assert_eq!(fixture.config.schema, 2);
         assert!(fixture.config.replay_manifest.is_some());
         assert!(fixture
@@ -3200,13 +3239,21 @@ mod tests {
             }
             let mut prior = Vec::new();
             let mut verified_entries = 0;
+            let mut untouched_entries = 0;
             let mut prepared = Vec::new();
             let mut summary_attachments = std::collections::BTreeMap::new();
+            let mut transitions = Vec::new();
             for (index, expected) in fixture.sections.iter().enumerate() {
                 assert_eq!(form.schema.fields.len(), expected.len());
                 let mut entries = Vec::new();
+                let mut untouched = Vec::new();
                 for (field, (label, value)) in form.schema.fields.iter().zip(expected) {
                     assert_eq!(&field.label, label);
+                    let Some(value) = value else {
+                        assert!(!field.required);
+                        untouched.push(field.selector.as_str());
+                        continue;
+                    };
                     let previous: Vec<_> = entries.iter().collect();
                     let entry_started = std::time::Instant::now();
                     let entry = driver.rehearse_recorded_field_progressive(
@@ -3223,6 +3270,9 @@ mod tests {
                         "seconds":entry_started.elapsed().as_secs_f64(),"verified":entry.is_ok()}));
                     let entry = entry.map_err(|error| error.to_string())?;
                     assert_eq!(entry.observed_value(), value);
+                    if let Some(selection) = entry.selected_option() {
+                        entry_timings.last_mut().unwrap()["selection"] = json!(selection);
+                    }
                     assert!(entry.continuation().is_none());
                     if fixture.summary.is_some() {
                         let key = waypoint_browser::SummaryKey::from_field(field);
@@ -3245,6 +3295,12 @@ mod tests {
                     entries.push(entry);
                     verified_entries += 1;
                 }
+                for selector in untouched {
+                    driver
+                        .verify_text_value(selector, "")
+                        .map_err(|error| error.to_string())?;
+                    untouched_entries += 1;
+                }
                 eprintln!(
                     "Verified all {} fields in fictional section {} after {:.1}s",
                     entries.len(),
@@ -3252,15 +3308,40 @@ mod tests {
                     started.elapsed().as_secs_f64(),
                 );
                 let fields: Vec<_> = entries.iter().collect();
-                let outcome = driver
-                    .advance_recorded_section_reviewed(&form, &prior, &fields, true, |target| {
-                        assert_eq!(target.label(), "Continue");
-                        assert_eq!(target.kind(), "button");
-                        Ok(())
-                    })
-                    .map_err(|error| error.to_string())?;
+                let outcome = if let Some(label) = fixture.navigation_labels.get(index) {
+                    let intent = if index + 1 == fixture.sections.len() {
+                        RecordedSectionIntent::Review
+                    } else {
+                        RecordedSectionIntent::Continue
+                    };
+                    driver.advance_recorded_section_planned(
+                        &form,
+                        &prior,
+                        &fields,
+                        true,
+                        &mut FixtureNavigation { label, intent },
+                    )
+                } else {
+                    driver.advance_recorded_section_reviewed(
+                        &form,
+                        &prior,
+                        &fields,
+                        true,
+                        |target| {
+                            assert_eq!(target.label(), "Continue");
+                            assert_eq!(target.kind(), "button");
+                            Ok(())
+                        },
+                    )
+                }
+                .map_err(|error| error.to_string())?;
                 if index + 1 < fixture.sections.len() {
-                    let RecordedSectionOutcome::Advanced { form: next, .. } = outcome else {
+                    let RecordedSectionOutcome::Advanced {
+                        form: next,
+                        document_transition,
+                        ..
+                    } = outcome
+                    else {
                         return Err(format!(
                             "The replay did not advance from section {}",
                             index + 1
@@ -3271,6 +3352,7 @@ mod tests {
                             json!({"scope":"first_section_only","entry_fields":verified_entries,"sections":1,"advanced":true}),
                         );
                     }
+                    transitions.extend(document_transition);
                     prior.push(form);
                     form = next;
                     continue;
@@ -3280,11 +3362,13 @@ mod tests {
                     form,
                     image,
                     summary,
+                    document_transition,
                     ..
                 } = outcome
                 else {
                     return Err("The terminal observation was unavailable".into());
                 };
+                transitions.extend(document_transition);
                 let controls = driver.page_controls().map_err(|error| error.to_string())?;
                 assert!(!controls.incomplete);
                 assert_eq!(controls.controls.len(), 1);
@@ -3374,7 +3458,7 @@ mod tests {
                                     crate::recorded_summary::PreparedSummary {
                                         entries: &prepared,
                                         attachments: &summary_attachments,
-                                        transitions: &[],
+                                        transitions: &transitions,
                                     },
                                     |image| evidence.save(image),
                                     |input| vision.read_summary(input),
@@ -3401,7 +3485,7 @@ mod tests {
                             crate::recorded_summary::PreparedSummary {
                                 entries: &prepared,
                                 attachments: &summary_attachments,
-                                transitions: &[],
+                                transitions: &transitions,
                             },
                             |image| evidence.save(image),
                             |input| match input {
@@ -3455,7 +3539,8 @@ mod tests {
                         .map_err(|error| error.to_string())?;
                 }
                 return Ok(
-                    json!({"entry_fields":verified_entries,"sections":index+1,"view":view,"replay":replay,
+                    json!({"entry_fields":verified_entries,"untouched_blank_fields":untouched_entries,
+                        "sections":index+1,"document_transitions":transitions,"view":view,"replay":replay,
                         "delivery_control_unchanged":true,"summary_scroll_events":summary_scroll_events,"panel_scroll":panel_scroll,
                         "model_admission":model_admission}),
                 );
@@ -3502,9 +3587,13 @@ mod tests {
                     .collect();
                 assert_eq!(statuses, expected);
                 let mut verified = 0;
-                for (check, (_, filename)) in
-                    comparisons.iter().zip(fixture.sections.iter().flatten())
-                {
+                for (check, filename) in comparisons.iter().zip(
+                    fixture
+                        .sections
+                        .iter()
+                        .flatten()
+                        .filter_map(|(_, value)| value.as_ref()),
+                ) {
                     if check["attachment"]["status"] == "retained" {
                         verified += 1;
                         assert_eq!(check["attachment"]["sha256"], attachment_manifest[filename]);

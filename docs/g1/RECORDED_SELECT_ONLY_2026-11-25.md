@@ -120,3 +120,41 @@ SHA-256 values are
 and `5d25e436972e041541cd759be29ab339a207e107769a438d37119b03f3a20067`.
 Use it to qualify complete review with byte readback. Preserve the
 filename-only run as its separate manual-review counterpart.
+
+### Byte-bearing review
+
+The isolated browser exercised the staged byte-bearing archive with
+fixture-supplied visual observations. It verified three entries, including
+Canada with backing code `CA`, and confirmed that the optional reference
+stayed blank. The archived review transition was acknowledged and all three
+summary rows matched. Native readback recovered the exact retained PDF bytes
+from the summary's blob link. The browser closed with the delivery control
+untouched and with zero blocked requests, cached write replies, unmanaged
+child sessions or unreplayed transports.
+
+The controller and report are under `target/blob-choice-native-vz2tknam/`.
+Their SHA-256 values are
+`982632ce7f4d9700bf5884c1a50c5fb6333a630bdfdacf7788cee7d7c58c579d`
+and `cb1774165c8fc114ac26b53ce2e4c3f41522ebefbe767128475108f5fdb36a1e`.
+The archived review transition body has SHA-256
+`70c3ccb87bc1b00055a213744370052bdb3a3ac524c7f50dbef3b6e2e1451ff3`.
+This establishes native attachment and transition behavior for the fixture.
+
+The separate compiled Qwen run stopped at the host RAM reserve after 240.642
+seconds. The supervisor observed 6,282,211,328 bytes available against the
+6,442,450,944-byte reserve and verified the owned process tree exited. The
+controller receipt is `target/preparation-ui-uf4ggaqk/qualification.private.json`
+with SHA-256
+`df20fae54d8dbb7dd4cc66cd12f2c3c84d4baab8d6834247626b69dec6d0ad50`.
+The run produced no terminal model grade. Retry the same case when the host
+can admit the model and the reserve together.
+
+### Options loaded after opening
+
+The separate frozen development fixture `lazy-residence-address` mounts its
+detached list only after the archived choices response. It tests the exact
+Canada backing value and its address summary row. Inputs passed staging under
+`target/lazy-country-development-6xk00syn/`. The manifest and truth SHA-256
+values are `5a03ee8e933615dfc43577befca5ff6741aa1652462391b41eb01a8c519fe857`
+and `d495a1eb9295bb0fcc4976b8a14ff64ec067a16b92229f7f4102d52ca09d993b`.
+Browser and model qualification remain open.
