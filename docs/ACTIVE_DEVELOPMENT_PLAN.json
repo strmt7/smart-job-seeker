@@ -183,7 +183,7 @@
         "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md",
         "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md"
       ],
-      "next_action": "The native archived employment holdout now verifies five of five required entries and all five scoped final review rows, with the optional reference field untouched. The same case previously stopped at two of five. Resolve the source-copy entry from the verified archive representation, bind the unchanged fictional history to the selected-job snapshot in the compiled UI, and grade the resulting archive against the same independent truth. Check reopen and teardown. Transfer the remaining development probes by useful coverage and use the native runner for new qualification.",
+      "next_action": "The native archived employment holdout now verifies five of five required entries and all five scoped final review rows, with the optional reference field untouched. The app preview opened the same frozen archive using the inventoried alternate entry filename. Bind the unchanged fictional history to the selected-job snapshot in the compiled UI, and grade the resulting archive against the same independent truth. Check reopen and teardown. Transfer the remaining development probes by useful coverage and use the native runner for new qualification.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",

@@ -61,6 +61,7 @@ pub(crate) fn inventory_digest(capture: &Path) -> Result<String, String> {
     if inventory.schema != 1 || inventory.task_id.is_empty() || inventory.files.len() > 516 {
         return Err("Invalid saved page inventory".into());
     }
+    inventory.declared_entry()?;
     let archive = capture.join("archive");
     directory(&archive)?;
     let manifest = read(&archive.join("replay.json"), 1024 * 1024)?;
@@ -167,6 +168,18 @@ struct Inventory {
     schema: u32,
     task_id: String,
     files: std::collections::BTreeMap<String, String>,
+    // Older captures used the entry supplied by their caller.
+    entry: Option<String>,
+}
+
+impl Inventory {
+    fn declared_entry(&self) -> Result<Option<&str>, String> {
+        let entry = self.entry.as_deref();
+        if entry.is_some_and(|name| !self.files.contains_key(name)) {
+            return Err("Saved page entry is missing from its inventory".into());
+        }
+        Ok(entry)
+    }
 }
 
 #[cfg(windows)]
@@ -296,6 +309,9 @@ fn prepare_archive(
     }
     config.schema = 2;
     config.content_root = archive;
+    if let Some(entry) = inventory.declared_entry()? {
+        config.entry = entry.to_owned();
+    }
     config.content_files = inventory.files;
     config.replay_manifest = Some("replay.json".into());
     let candidate = source
@@ -2646,6 +2662,29 @@ fn save_field_images(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn inventory_entry_requires_a_retained_body_and_accepts_legacy_records() {
+        use super::Inventory;
+        use serde_json::json;
+
+        let mut encoded = json!({
+            "schema": 1,
+            "task_id": "fictional",
+            "files": {"career.html": "0".repeat(64)}
+        });
+        let parse = |encoded| serde_json::from_value::<Inventory>(encoded).unwrap();
+        assert_eq!(parse(encoded.clone()).declared_entry(), Ok(None));
+
+        encoded["entry"] = json!("career.html");
+        assert_eq!(
+            parse(encoded.clone()).declared_entry(),
+            Ok(Some("career.html"))
+        );
+
+        encoded["entry"] = json!("index.html");
+        assert!(parse(encoded).declared_entry().is_err());
+    }
+
     #[cfg(windows)]
     #[test]
     fn checked_history_periods_reach_only_their_native_control_type() {

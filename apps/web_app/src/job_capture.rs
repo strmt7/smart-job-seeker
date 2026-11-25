@@ -2051,7 +2051,8 @@ fn worker(request: Request) -> Result<Value, String> {
             .map_err(|_| "Cannot save capture inventory")?;
         serde_json::to_writer_pretty(
             &mut file,
-            &json!({"schema":1,"task_id":request.task_id,"files":archive.snapshot.files}),
+            &json!({"schema":1,"task_id":request.task_id,"files":archive.snapshot.files,
+                "entry":archive.snapshot.entry}),
         )
         .map_err(|_| "Cannot save capture inventory")?;
         std::io::Write::flush(&mut file).map_err(|_| "Cannot save capture inventory")?;

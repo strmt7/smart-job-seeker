@@ -133,6 +133,25 @@ profile and isolated browser. Grade a complete journey separately with
 `tools/qualify_private_rehearsal.py` and the frozen case, candidate snapshot
 and independent truth bundle.
 
+## Entry binding in the app
+
+Source capture now records the entry body filename in its digest-bound
+inventory. The app passes that declared name to the existing replay worker,
+which requires the matching retained initial HTML response. Older captures
+can supply their original entry through the caller. A declared filename
+missing from the inventory is rejected.
+
+The next source checkpoint exercised the unchanged held-out manifest with
+`career.html` declared in the inventory while the caller still requested
+`index.html`. The app retained the expected two-control first view in the
+isolated browser. The screenshot matched the current-employment panel, no
+candidate values were entered and the replay recorded no delivery. The
+Windows app suite passed 1,010 tests with 440 opt-in tests ignored, and
+warnings-denied app Clippy passed. The closing audit showed no matching
+processes, services, scheduled tasks or startup entries, with 28.82 GiB free.
+No new firewall permission requests appeared. The combined source, archive
+and test receipt is `6fb265378cf2dae849d3af62d208c46299632028ed612236f844e602cca740ca`.
+
 ## Follow-through
 
 1. Qualify focused pre-entry review on the two employer controls. The existing
@@ -145,13 +164,11 @@ and independent truth bundle.
    readback and the verified-action and final-summary checks. Compare the same
    controls and reasoning profile using the existing path and focused path.
 2. Bind the selected-job UI check to the frozen archive through its original
-   URL, manifest and inventory. Resolve the archive entry independently of the
-   body filename, using the browser worker's verified initial response and
-   retaining explicit entry checks for pinned fixtures. Test alternate filenames,
-   ambiguous representations and unbound files. Stage the unchanged fictional
-   history in a separate encrypted workspace, select it in the app, and bind
-   the resulting candidate snapshot before model execution. Use the independent
-   case grade and verify the same archived record after reopening the workspace.
+   URL and manifest, and the inventory with its verified entry. Stage the
+   unchanged fictional history in a separate encrypted workspace, select it
+   in the app, and bind the resulting candidate snapshot before model
+   execution. Use the independent case grade and verify the same archived
+   record after reopening the workspace.
 3. Extend the held-out panel to independent form families. Use the existing
    dialog and career-date cases to cover different transitions and control
    representations. Report complete journeys, wrong and unknown entries,
