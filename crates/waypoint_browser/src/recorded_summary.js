@@ -89,7 +89,19 @@
       }
       if (titles.length === 1) sectionNodes.push(titles[0]);
     }
-    return sectionNodes.reverse();
+    sectionNodes.reverse();
+    // An adjacent subheading can identify a list in a flat review layout.
+    // Require rendered order and retain explicit ancestor headings only once.
+    const list = label.matches(term) ? label.closest('dl, [role="list"]') : null;
+    const heading = list?.previousElementSibling;
+    if (heading?.matches(headings) && !heading.matches('legend, [aria-level="1"]')
+        && visible(heading) && !sectionNodes.includes(heading)) {
+      const title = heading.getBoundingClientRect();
+      const body = list.getBoundingClientRect();
+      if (title.width > 0 && title.height > 0 && title.bottom <= body.top
+          && title.left < body.right && title.right > body.left) sectionNodes.push(heading);
+    }
+    return sectionNodes;
   }
 
   function outputLabel(value) {

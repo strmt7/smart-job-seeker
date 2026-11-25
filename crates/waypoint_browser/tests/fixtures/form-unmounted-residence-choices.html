@@ -1,0 +1,86 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Fictional mailing address form</title>
+<style>
+  body { margin: 0; font: 18px system-ui; color: #222; background: #f5f1e9; }
+  main { margin: 32px auto; padding: 26px; width: 720px; background: white; }
+  fieldset { padding: 20px; margin-bottom: 20px; }
+  label { display: block; padding-bottom: 6px; }
+  button, input { font: inherit; padding: 7px 12px; }
+  #mailing-country::after { content: " ▾"; }
+  #menu { position: absolute; background: white; border: 1px solid #888; margin: 0; padding: 4px; list-style: none; }
+  #menu li { padding: 7px 12px; cursor: pointer; }
+</style>
+<main id="main">
+  <h1>Mailing details</h1>
+  <form id="details">
+    <fieldset>
+      <legend>Contact address</legend>
+      <label id="country-caption" for="mailing-country">Mailing country</label>
+      <button id="mailing-country" name="mailing_country" type="button" role="combobox"
+        aria-labelledby="country-caption" aria-controls="menu" aria-expanded="false" aria-required="true">Choose a country</button>
+      <input id="mailing-value" name="mailing_country" type="hidden" value="">
+    </fieldset>
+    <button id="review" type="button">Review application</button>
+  </form>
+</main>
+<script>
+  const owner = document.getElementById('mailing-country');
+  const backing = document.getElementById('mailing-value');
+  const form = owner.form;
+  const variant = new URL(location.href).searchParams.get('backing');
+  if (variant === 'ambiguous') {
+    const duplicate = backing.cloneNode();
+    duplicate.removeAttribute('id');
+    form.append(duplicate);
+  }
+  let label, list;
+  function close() {
+    list?.remove();
+    list = undefined;
+    owner.setAttribute('aria-expanded', 'false');
+  }
+  owner.addEventListener('click', async () => {
+    if (owner.getAttribute('aria-expanded') === 'true') {
+      close();
+      return;
+    }
+    owner.setAttribute('aria-expanded', 'true');
+    owner.setAttribute('aria-busy', 'true');
+    try {
+      const response = await fetch('/residence-countries.json');
+      if (!response.ok) return close();
+      list = document.createElement('ul');
+      list.id = 'menu';
+      list.setAttribute('role', 'listbox');
+      for (const entry of await response.json()) {
+        const row = document.createElement('li');
+        row.setAttribute('role', 'option');
+        row.setAttribute('aria-selected', 'false');
+        row.dataset.value = entry.id;
+        row.textContent = entry.label;
+        row.addEventListener('click', () => {
+          label = entry.label;
+          owner.textContent = label;
+          backing.value = variant === 'wrong' ? 'PT' : entry.id;
+          close();
+        });
+        list.append(row);
+      }
+      const bounds = owner.getBoundingClientRect();
+      list.style.left = (bounds.right + scrollX + 12) + 'px';
+      list.style.top = (bounds.top + scrollY) + 'px';
+      document.body.append(list);
+    } finally {
+      owner.removeAttribute('aria-busy');
+    }
+  });
+  form.addEventListener('submit', event => event.preventDefault());
+  document.getElementById('review').addEventListener('click', () => {
+    if (!backing.value) return;
+    const main = document.getElementById('main');
+    main.innerHTML = '<h1>Review your application</h1><h2>Contact address</h2><dl><dt>Mailing country</dt><dd></dd></dl>';
+    main.querySelector('dd').textContent = label;
+  });
+</script>

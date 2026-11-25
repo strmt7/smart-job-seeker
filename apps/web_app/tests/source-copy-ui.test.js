@@ -463,6 +463,12 @@ function harness(api, onFinished, latest = () => null) {
   }},{});
   assert(find(unavailableChoices,node => node.textContent === 'The saved dropdown choices need review before continuing.'));
   assert(find(unavailableChoices,node => node.textContent.includes("The saved dropdown's archived response could not be verified")));
+  const unansweredDropdown = harness(async () => {}).preview({views:[preview.views[0]],rehearsal:{
+    scope:'saved_candidate_materials',halted:true,sections:[{view:1,status:'stopped',
+      reason:'dropdown_answer_unverified',capture_reason:'Mailing country'}],
+  }},{});
+  assert(find(unansweredDropdown,node => node.textContent === 'A verified answer is needed for the open dropdown.'));
+  assert(find(unansweredDropdown,node => node.textContent === 'Mailing country'));
   const staleChoiceReview = harness(async () => {}).preview({...stoppedOnChoice,
     rehearsal:{...stoppedOnChoice.rehearsal,sections:[...stoppedOnChoice.rehearsal.sections,
       {view:1,status:'stopped',reason:'time_budget_reached'}]},

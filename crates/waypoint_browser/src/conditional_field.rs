@@ -212,9 +212,18 @@ impl CdpDriver {
         before: &LiveForm,
         after: &LiveForm,
         choice: &RecordedChoiceState<'_>,
+        backed_dropdown: Option<&str>,
     ) -> bool {
         conditional_recorded_form(before, after, &choice.empty_optional_text, |field| {
             let selector = field.selector.as_str();
+            if backed_dropdown == Some(selector) && after.schema.fields.iter().any(|field| {
+                field.selector == selector
+                    && matches!(&field.field_type, FormFieldType::Select { options } if options.is_empty())
+            }) {
+                // The edited dropdown replaced its mounted catalog with a
+                // closed control whose selected code was read back separately.
+                return true;
+            }
             choice.empty_selects.get(selector).is_some_and(|initial| {
                 self.recorded_empty_select(selector).is_ok_and(|current| {
                     // This branch is only for a changed catalog on the same

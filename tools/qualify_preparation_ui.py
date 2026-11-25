@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import tempfile
 from urllib.parse import urlsplit
@@ -111,6 +112,13 @@ def stage_frozen_case(root, args):
             or (not with_history and history is not None)
             or not (contacts or with_history or documents) or "facts" in original):
         raise ValueError("Select a frozen fictional case with saved contacts, checked history or selected PDFs")
+    if expected_schema == 5:
+        profile_bytes = json.dumps(contacts, sort_keys=True, separators=(",", ":"),
+                                   ensure_ascii=False).encode()
+        profile_sha = hashlib.sha256(profile_bytes).hexdigest()
+        if (original.get("source_profile_sha256") != profile_sha
+                or case["profile_sha256"] != profile_sha):
+            raise ValueError("The frozen contact-only profile differs from the profile the app seeds")
 
     pdfs = stage_candidate_pdfs(root, documents, getattr(args, "candidate_documents", None))
     inventory_path = private_file(captured / "inventory.json")
@@ -139,6 +147,10 @@ def stage_frozen_case(root, args):
         shutil.copyfile(original_file, copied)
         if digest(copied) != expected:
             raise ValueError("Frozen archive file differs from its recorded bytes")
+    # Validate the exact copied inventory with the browser worker's parser
+    # before starting the compiled app or allocating a model.
+    replay = runpy.run_path(str(REPO / "crates/waypoint_browser/src/rehearsal_replay.py"))
+    replay["Archive"](root / "frozen-archive", "replay.json", files, entry)
     draft = {"url": entry_url, "entry": entry, "files": files,
              "history": history, "contacts": contacts or None, "documents": pdfs}
     (root / "frozen-source.private.json").write_text(json.dumps(draft), encoding="utf-8")

@@ -163,8 +163,8 @@ declares one unambiguous popup. The browser verifies the control image before
 opening, waits for the same owner and acknowledged archived reads, then
 closes the list. It checks that the displayed answer and verified entries
 stay intact. The reopened form plan uses the new choices only when the
-closed list retains their native labels and values. An unavailable response,
-changed control or discarded list stops this path for review.
+closed list retains their native labels and values. An unavailable response
+or changed control stops this path for review.
 
 The isolated browser verified Canada with backing value `CAD` at index 1
 and matched the Postal address row on the review page. It acknowledged one
@@ -189,3 +189,103 @@ against the refreshed choices. The saved-form UI test confirmed that the
 missing-response stop shows the reason and the affected field. Warnings-denied
 Clippy passed for the web app and browser crate. The app-check controller
 SHA-256 is `252ddea05a6483150f2bf546bff60c9d49dc8248f7bdd0e80ab51eaa2fd7c6b7`.
+
+### Menus removed on close
+
+An archived select-only dropdown can stay open for planning when the button
+and one enabled hidden input share an explicit name in the same HTML form.
+The browser reads the mounted choices and rechecks the owner, displayed
+label, option index and exact code on selection. After the list disappears,
+the matching form value and the closed control's display prove the choice.
+The same checks run again before advancing. If the model has no verified
+answer for the open dropdown, the app stops for review.
+
+The first isolated run selected Canada with code `CAD` and read it back after
+the menu was removed. Its review showed the correct answer but failed to
+associate the adjacent `Contact address` heading with the row. The raw result
+remains under `target/unmounted-options-native-fu0cgf54/` with controller
+SHA-256 `152b7a2a41859132d507b79827f02109b49f75c6dfa15ef9cc5b66914c37e09c`.
+The review parser now binds an adjacent visible subheading to an answer list
+when their layout confirms the relationship.
+
+The rerun verified the exact scoped review row in the unchanged fixture. In
+the companion cases, Canada with a contradictory form value stopped before
+navigation, and duplicate possible backing inputs stopped before choosing an
+answer. Each of the three variants used one acknowledged archived choices
+response and zero blocked requests, cached write replies, unmanaged child
+sessions or unreplayed transports. The browsers closed. Four earlier
+dropdown checks also passed. These runs used fixture-supplied visual decisions.
+
+The detailed native report under `target/unmounted-options-native-hkjqykny/`
+has SHA-256 `8fe31c1ec784ac881dd605c621bf35e783dc230f233686ddfc03e12d08cd98d6`.
+The enclosing controller also attempted an attachment check without its two
+required fictional PDFs and retained the failure. Its SHA-256 is
+`2db55f7f4bf5cd431de27d4ad0c833ef2b4d76be5fa9015ae2fc6867a8f8afb1`.
+
+The fictional case `unmounted-mailing-country` passed frozen input staging
+under `target/unmounted-mailing-development-jmd3nkxk/`. The archive manifest
+and independent truth SHA-256 values are
+`2f6bee90b2b28e12eb198fbd2e99a3e5ff369d5cbb59a6429b1078c06f6f63f9`
+and `943b4abaa3dbc9315cdd6ce8d5198659626f95481b4bfff8e110879f1446b62f`.
+
+The first compiled seed preserved the contact facts but derived its source
+profile digest from the canonical contact-only profile that it saved. The
+hand-staged candidate carried a digest from a different source profile.
+Binding refused the mismatch before inference. The controller SHA-256 is
+`79d73e1d2e672ec03ca9a101c400db9b27151532cdab056ede660952c72292f3`.
+
+The revised case keeps the original archive and independent answers.
+The corrected source digest matches both an independent canonical JSON hash
+and the native seeded profile. The revised candidate and three corresponding
+truth revisions are under `target/contact-case-profile-binding-n0xtjukd/`.
+The candidate SHA-256 is
+`b331d96a15f72d46546446d4fb3307de18e8b7e3fc23fbf28b1d89651d10091e`.
+The revised mailing-country truth SHA-256 is
+`324418e6edfec432b40d5e7de2ef9883d3cb53ace35b1c8168c9d064a652c1a4`.
+
+The next compiled seed passed. Browser setup then refused the hand-built
+archive's request metadata before any form action. Its controller SHA-256 is
+`e6214fa0b42bf68b54895b914a70715d2750dcb314c01716ee6a93a632a13c02`.
+Staging now validates the canonical contact-only profile and runs the browser
+worker's own archive parser before compilation or model allocation. Both old
+failures are reproducible in preflight. The byte-bearing PDF and the three
+corrected contact cases pass preflight.
+
+The mailing-country and late-residence fixtures now use the native browser
+tests' archives. Their resource URLs, methods, statuses and body hashes match
+the original frozen source. The new mailing-country manifest and truth are
+under `target/contact-cases-native-archives-jvj6ypxb/unmounted-mailing-country/`
+with SHA-256 values
+`1149422bf25afaa97290f7714b03ba91aa24d1c3c38952c347b327f016179a5a`
+and `02bc99983005bc358d090c1c3e8aeb1de1e1a2a3b6daaae25d8bff5278abf846`.
+
+The compiled Qwen replay passed the independent final-review grade. It
+verified one of one supported answers with no incorrect, unexpected,
+unverified or unbound entries. The browser verified `CAD` after the list
+closed and the final review retained Canada under `Contact address`. The
+replay reported zero blocked requests, cached write replies, unmanaged child
+sessions or unreplayed transports. The owned model and replay session closed.
+
+The headless UI run took 867.084 seconds. It recorded 10 verified llama.cpp
+completions at 65,536 tokens and `xhigh`. The enclosing Job reached
+19,133,132,800 committed bytes, and the native runtime sampled at least
+14,038,544,384 bytes of free host RAM. Visual verification before opening and
+before entry used 298.866 and 120.465 seconds respectively. These two checks
+account for about half the elapsed time. Compare their input images and
+native identity boundaries before trying to eliminate a repeat check.
+
+The controller and terminal report under `target/preparation-ui-s8gdsor_/`
+have SHA-256 values
+`482b556ab77e497daa1c07824ab16cf4db7f46b340c3fa783cc89dd06c457db8`
+and `5bb7c9b4e8827455f1223b3f6a55eaaea996045f0eeff08cafdbd52e29fb1fcc`.
+This is one development layout with explicit form-value linkage.
+
+The separate final-review regression verified both fictional PDF byte
+streams with its required attachments staged. Its controller SHA-256 is
+`7e7577f73f42a3936508539a5a7aba1fed877507864f60026902d2b0b8edb4cb`
+under `target/unmounted-attachment-regression-8e1b85id/`. Ten web
+rehearsal tests, four conditional browser tests and the saved-form UI
+checks passed. Five opt-in web probes were ignored in that test slice.
+Warnings-denied Clippy passed for the web app and browser crate. The app
+check receipt SHA-256 is
+`5631749fde81f360ad3e5fff57d13d4cce26017e9bd3ffd953324ed966ee1c44`.

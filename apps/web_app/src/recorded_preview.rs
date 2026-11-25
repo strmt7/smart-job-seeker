@@ -502,6 +502,7 @@ fn record_scope(
         rehearsal.captures.clear();
         rehearsal.contact_review = None;
         rehearsal.previous_history = None;
+        rehearsal.open_dropdown = None;
     }
     loop {
         let view = views.len() + 1;
@@ -595,6 +596,20 @@ fn record_scope(
             prior.push(form);
             form = next;
             continue;
+        }
+        if let Some(selector) = rehearsal.open_dropdown.take() {
+            let label = form
+                .schema
+                .fields
+                .iter()
+                .find(|field| field.selector == selector)
+                .map(|field| bounded_text(&field.label));
+            rehearsal
+                .sections
+                .push(json!({"view":view,"status":"stopped",
+                "reason":"dropdown_answer_unverified","capture_reason":label}));
+            rehearsal.halted = true;
+            return Ok(());
         }
         if rehearsal.stop_at_deadline(view) {
             return Ok(());
@@ -1383,6 +1398,7 @@ struct Rehearsal<'a> {
     navigation_plans: Vec<Value>,
     dialogs: Vec<Value>,
     conditionals: usize,
+    open_dropdown: Option<String>,
     session_duration: std::time::Duration,
     profile: Result<Value, String>,
     contact_review: Option<(String, waypoint_browser::RecordedReviewBinding)>,
@@ -1457,6 +1473,7 @@ impl<'a> Rehearsal<'a> {
             navigation_plans: Vec::new(),
             dialogs: Vec::new(),
             conditionals: 0,
+            open_dropdown: None,
             session_duration,
             profile,
             contact_review: None,
@@ -1956,7 +1973,24 @@ impl<'a> Rehearsal<'a> {
         let mut captures = Vec::new();
         let mut continuation = None;
         let mut settled_form = form.clone();
-        for field in &form.schema.fields {
+        let open = self.open_dropdown.clone();
+        let fields = &form.schema.fields;
+        let is_open = |field: &&waypoint_applications::form_mapping::FormField| {
+            open.as_deref() == Some(field.selector.as_str())
+        };
+        for field in fields
+            .iter()
+            .find(is_open)
+            .into_iter()
+            .chain(fields.iter().filter(|field| !is_open(field)))
+        {
+            if self
+                .open_dropdown
+                .as_ref()
+                .is_some_and(|selector| *selector != field.selector)
+            {
+                break;
+            }
             if self
                 .captures
                 .iter()
@@ -2070,6 +2104,9 @@ impl<'a> Rehearsal<'a> {
             };
             match entry {
                 Ok(mut capture) => {
+                    if self.open_dropdown.as_ref() == Some(&field.selector) {
+                        self.open_dropdown = None;
+                    }
                     if let Some(next) = capture.continuation() {
                         result["caused_reinspection"] = json!(true);
                         settled_form = next.clone();
@@ -2264,7 +2301,7 @@ impl<'a> Rehearsal<'a> {
                 self.halted = true;
             }
         }
-        if self.halted {
+        if self.halted || self.open_dropdown.is_some() {
             None
         } else {
             continuation.or_else(|| self.inspect_deferred_dropdown(driver, evidence, view, form))
@@ -2283,6 +2320,9 @@ impl<'a> Rehearsal<'a> {
             !field.sensitive
                 && matches!(&field.field_type, FormFieldType::Select { options } if options.is_empty())
         }) {
+            if self.captures.iter().any(|(_, capture, _)| capture.matches_field(field)) {
+                continue;
+            }
             if self.stop_at_deadline(view) {
                 return None;
             }
@@ -2290,7 +2330,10 @@ impl<'a> Rehearsal<'a> {
             match driver.inspect_recorded_dropdown_options(form, &field.selector, &verified, |target| {
                 self.vision.review_target(evidence, view, "before_dropdown_open", target)
             }) {
-                Ok(Some(next)) => return Some(next),
+                Ok(Some(next)) => {
+                    self.open_dropdown = next.open.then(|| field.selector.clone());
+                    return Some(next.form);
+                }
                 Ok(None) => {}
                 Err(error) => {
                     self.halted = true;

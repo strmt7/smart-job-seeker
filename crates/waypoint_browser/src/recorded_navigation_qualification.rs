@@ -907,7 +907,7 @@ fn recorded_late_dropdown_reaches_verified_review() {
                 .count(),
             before_clicks
         );
-        let form = driver
+        let inspected = driver
             .inspect_recorded_dropdown_options(&before, selector, &[], |target| {
                 assert_eq!(target.kind(), "select");
                 assert_eq!(target.label(), "Postal address — Residence country");
@@ -916,6 +916,8 @@ fn recorded_late_dropdown_reaches_verified_review() {
                 Ok(())
             })?
             .expect("The dropdown must expose its choices");
+        assert!(!inspected.open);
+        let form = inspected.form;
         assert_eq!(
             form.schema.fields[0].field_type,
             FormFieldType::Select {
@@ -1034,6 +1036,171 @@ fn recorded_late_dropdown_stops_when_response_is_missing() {
     assert_eq!(replay["blocked"], 1);
     assert_eq!(replay["cached_non_read_replies"], 0);
     assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+}
+
+#[test]
+#[ignore = "explicit isolated archive with a menu removed on close"]
+fn recorded_unmounted_dropdown_requires_the_exact_named_form_value() {
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    let fixture = include_str!("../tests/fixtures/form-unmounted-residence-choices.html");
+    let mut cases = Vec::new();
+    for kind in ["correct", "wrong", "ambiguous"] {
+        let url = format!("https://survey-placement.invalid/postal-options.html?backing={kind}");
+        let mut driver = launch_conditional_archive(
+            config.clone(),
+            &python,
+            &folder.join(format!("unmounted-{kind}")),
+            &url,
+            fixture,
+            Some((RESIDENCE_CHOICES_URL, RESIDENCE_CHOICES)),
+            None,
+        );
+        let result = (|| -> Result<Value, DriverError> {
+            let before = driver.open(&url)?;
+            assert!(before.walls.is_empty(), "{:?}", before.walls);
+            let [field] = before.schema.fields.as_slice() else {
+                panic!("Expected exactly one deferred dropdown");
+            };
+            assert_eq!(&field.label, "Contact address — Mailing country");
+            assert_eq!(field.field_type, FormFieldType::Select { options: vec![] });
+            let selector = &field.selector;
+            let discovered =
+                driver.inspect_recorded_dropdown_options(&before, selector, &[], |target| {
+                    assert_eq!(target.kind(), "select");
+                    assert_eq!(target.label(), &field.label);
+                    assert!(target.control().is_some());
+                    Ok(())
+                });
+            let mut reviewer = Reviewer {
+                label: "Review application",
+                intent: RecordedSectionIntent::Review,
+                inventory: Vec::new(),
+                visual_checks: 0,
+            };
+            if kind == "ambiguous" {
+                assert!(discovered.is_err());
+                assert_eq!(driver.inspect_current()?, before);
+                return Ok(json!({"outcome":"ambiguous_backing_refused"}));
+            }
+            let discovered = discovered?.expect("The backed menu must stay open");
+            assert!(discovered.open);
+            let entry = driver.rehearse_recorded_field_progressive(
+                &discovered.form,
+                selector,
+                "Canada",
+                &[],
+                |target| {
+                    assert_eq!(target.label(), &field.label);
+                    assert_eq!(target.kind(), "select");
+                    Ok(())
+                },
+            );
+            if kind == "wrong" {
+                assert!(entry.is_err_and(|error| error
+                    .0
+                    .contains("form value differs from the selected option")));
+                let current = driver.inspect_current()?;
+                assert_eq!(current, before);
+                assert!(matches!(
+                    driver.advance_recorded_section_planned(
+                        &current,
+                        &[],
+                        &[],
+                        true,
+                        &mut reviewer
+                    )?,
+                    RecordedSectionOutcome::Stopped(RecordedSectionStop::RequiredFieldsUnverified)
+                ));
+                assert_eq!(reviewer.visual_checks, 0);
+                return Ok(json!({"outcome":"wrong_backing_refused","review_reached":false}));
+            }
+            let entry = entry?;
+            assert!(!entry.image().is_empty());
+            let option = entry.selected_option().expect("Exact backing selection");
+            assert_eq!(
+                (&*option.label, &*option.value, option.index),
+                ("Canada", "CAD", 1)
+            );
+            let closed = entry
+                .continuation()
+                .expect("A fresh closed form is required");
+            assert_eq!(closed, &before);
+            assert!(entry.matches_field(&closed.schema.fields[0]));
+            driver.verify_recorded_field(&entry)?;
+            let RecordedSectionOutcome::ReviewRequired {
+                reason: RecordedSectionStop::NoEditableFields,
+                form,
+                summary: Some(summary),
+                image,
+                ..
+            } = driver.advance_recorded_section_planned(
+                closed,
+                &[],
+                &[&entry],
+                true,
+                &mut reviewer,
+            )?
+            else {
+                return Err(DriverError("The saved address did not reach review".into()));
+            };
+            let summary = summary?;
+            driver.verify_recorded_summary(&form, &summary)?;
+            let rows: Vec<_> = summary
+                .answers()
+                .map(|(answer, _)| {
+                    (
+                        answer.key.label.as_str(),
+                        answer.key.sections.as_slice(),
+                        answer.value.as_str(),
+                    )
+                })
+                .collect();
+            assert_eq!(
+                rows,
+                [(
+                    "Mailing country",
+                    &["Contact address".to_owned()][..],
+                    "Canada"
+                )]
+            );
+            assert_eq!(reviewer.visual_checks, 1);
+            crate::rehearsal_capture::write_new(
+                &folder,
+                "unmounted-review.base64.private.txt",
+                image.as_bytes(),
+            )
+            .map_err(DriverError)?;
+            Ok(json!({"outcome":"review_verified","selected_option":option}))
+        })();
+        let replay = driver.rehearsal_replay_report().unwrap();
+        driver.execute(&BrowserCommand::Close).unwrap();
+        let proof = result.unwrap_or_else(|error| panic!("{kind}: {error}"));
+        let url_sha256 = waypoint_domain::sha256_hex(RESIDENCE_CHOICES_URL.as_bytes());
+        let reads: Vec<_> = replay["archive_read_responses"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|entry| entry["url_sha256"] == url_sha256)
+            .collect();
+        assert_eq!(reads.len(), 1);
+        assert_eq!(reads[0]["acknowledged"], true);
+        for count in [
+            "blocked",
+            "cached_non_read_replies",
+            "unmanaged_child_sessions",
+            "unreplayed_transports",
+        ] {
+            assert_eq!(replay[count], 0);
+        }
+        assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+        cases.push(json!({"case":kind,"native":proof,"replay":replay,"browser_closed":true}));
+    }
+    crate::rehearsal_capture::write_new(
+        &folder,
+        "unmounted-review.private.json",
+        json!(cases).to_string().as_bytes(),
+    )
+    .unwrap();
 }
 
 #[test]

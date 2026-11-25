@@ -27,7 +27,49 @@ pub(super) struct RecordedCombobox {
     display: String,
     busy: bool,
     list_visible: bool,
+    backing: Option<ComboboxBacking>,
     options: Vec<RecordedComboboxOption>,
+}
+
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+struct ComboboxBacking {
+    name: String,
+    value: String,
+}
+
+pub(super) struct RecordedComboboxSelection {
+    pub(super) option: SelectSnapshot,
+    backend: u64,
+    popup: String,
+    backing_name: Option<String>,
+}
+
+impl RecordedComboboxSelection {
+    pub(super) fn has_backing(&self) -> bool {
+        self.backing_name.is_some()
+    }
+
+    fn matches(&self, choice: &RecordedCombobox) -> bool {
+        if choice.busy
+            || choice.expanded
+            || choice.popup != self.popup
+            || choice.display != self.option.label
+        {
+            return false;
+        }
+        self.backing_matches(choice)
+            && (choice.selected() == Some(&self.option)
+                || (self.has_backing() && choice.needs_options()))
+    }
+
+    fn backing_matches(&self, choice: &RecordedCombobox) -> bool {
+        self.backing_name.as_ref().is_none_or(|name| {
+            choice
+                .backing
+                .as_ref()
+                .is_some_and(|backing| &backing.name == name && backing.value == self.option.value)
+        })
+    }
 }
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
@@ -56,8 +98,14 @@ impl RecordedCombobox {
         }
         let mut selected = self.options.iter().filter(|option| option.selected);
         let option = selected.next()?;
-        (selected.next().is_none() && !option.disabled && option.selection.label == self.display)
-            .then_some(&option.selection)
+        (selected.next().is_none()
+            && !option.disabled
+            && option.selection.label == self.display
+            && self
+                .backing
+                .as_ref()
+                .is_none_or(|backing| backing.value == option.selection.value))
+        .then_some(&option.selection)
     }
 }
 
@@ -96,12 +144,23 @@ impl CdpDriver {
                 const normalize = value => (value || '').trim().replace(/\s+/g, ' ');
                 const display = normalize(this.innerText);
                 if (display.length > 200) return null;
+                // A same-form name explicitly links the select-only button
+                // to one successful hidden input. A label match alone could
+                // bind an unrelated value, especially with repeated questions.
+                const owner = this.form, name = this.name;
+                const named = owner && name && name.length <= 160 ? owner.elements.namedItem(name) : null;
+                const peers = named instanceof RadioNodeList
+                    ? Array.from(named).filter(peer => peer !== this && peer.name === name) : [];
+                const input = peers.length === 1 ? peers[0] : null;
+                const backing = input instanceof HTMLInputElement && input.type === 'hidden'
+                    && input.form === owner && !input.matches(':disabled') && input.value.length <= 500
+                    ? {name, value:input.value} : null;
                 const loading = '[aria-busy="true" i]';
                 const busy = !!(this.closest(loading) || list?.closest(loading));
                 const related = singleChoiceListId(this);
                 if (!list) {
                     if (!related || this.getRootNode().querySelectorAll('#' + CSS.escape(related)).length) return null;
-                    return {popup:related, expanded, display, busy, list_visible:false, options:[]};
+                    return {popup:related, expanded, display, busy, list_visible:false, backing, options:[]};
                 }
                 if (list.closest('select') || list.matches('[aria-multiselectable="true" i]')) return null;
                 const items = list.querySelectorAll('[role="option"]');
@@ -121,7 +180,7 @@ impl CdpDriver {
                 const bounds = list.getBoundingClientRect(), style = getComputedStyle(list);
                 const list_visible = bounds.width > 0 && bounds.height > 0 && style.visibility === 'visible'
                     && Number(style.opacity) > 0 && !list.closest('[aria-hidden="true" i],[hidden],[inert]');
-                return {popup:list.id, expanded, display, busy, list_visible, options};
+                return {popup:list.id, expanded, display, busy, list_visible, backing, options};
             }"#.replace("/*CHOICE_LIST_RESOLVER*/", CHOICE_LIST_RESOLVER)
         }));
         let released = self
@@ -151,7 +210,7 @@ impl CdpDriver {
         original: &RecordedCombobox,
         non_read_before: u64,
         mut stable: impl FnMut(&mut Self) -> Result<bool, DriverError>,
-    ) -> Result<Vec<String>, DriverError> {
+    ) -> Result<(Vec<String>, bool), DriverError> {
         self.require_recorded_frames()?;
         let owner = |driver: &mut Self| {
             let node = driver.node_id(selector)?.ok_or_else(review_combobox)?;
@@ -187,6 +246,7 @@ impl CdpDriver {
                         .ok_or_else(review_combobox)?;
                     if current.popup != original.popup
                         || current.display != original.display
+                        || current.backing != original.backing
                         || current.options.iter().any(|option| option.selected)
                     {
                         return Err(review_combobox());
@@ -217,11 +277,18 @@ impl CdpDriver {
                 }
             };
         let opened = toggle(self, true)?;
+        if original
+            .backing
+            .as_ref()
+            .is_some_and(|backing| backing.value.is_empty())
+        {
+            return Ok((opened.labels(), true));
+        }
         let closed = toggle(self, false)?;
         if opened.options != closed.options {
             return Err(review_combobox());
         }
-        Ok(closed.labels())
+        Ok((closed.labels(), false))
     }
 
     pub(super) fn enter_recorded_combobox(
@@ -230,7 +297,7 @@ impl CdpDriver {
         label: &str,
         original: &RecordedCombobox,
         mut check: impl FnMut(&mut Self, bool) -> Result<(), DriverError>,
-    ) -> Result<(), DriverError> {
+    ) -> Result<RecordedComboboxSelection, DriverError> {
         self.require_recorded_frames()?;
         let wanted = original
             .options
@@ -238,7 +305,17 @@ impl CdpDriver {
             .find(|option| !option.disabled && option.selection.label == label)
             .map(|option| &option.selection)
             .ok_or_else(review_combobox)?;
-        if original.expanded
+        let backing = original.backing.as_ref();
+        if (original.expanded && (backing.is_none() || !original.list_visible))
+            || backing.is_some_and(|control| {
+                !control.value.is_empty()
+                    || original
+                        .options
+                        .iter()
+                        .filter(|option| !option.disabled && option.selection.value == wanted.value)
+                        .count()
+                        != 1
+            })
             || original.busy
             || original.options.iter().any(|option| option.selected)
             || original
@@ -249,7 +326,10 @@ impl CdpDriver {
         {
             return Err(review_combobox());
         }
-        self.open_custom_choice(selector)?;
+        let backend = self.recorded_field_backend(selector)?;
+        if !original.expanded {
+            self.open_custom_choice(selector)?;
+        }
         check(self, true)?;
         let opened = self
             .recorded_combobox_at(selector)?
@@ -257,6 +337,7 @@ impl CdpDriver {
         if !opened.expanded
             || opened.busy
             || opened.popup != original.popup
+            || opened.backing != original.backing
             || !opened
                 .options
                 .get(wanted.index)
@@ -278,22 +359,52 @@ impl CdpDriver {
                 recorded_selection: Some(wanted),
             },
         )?;
+        let proof = RecordedComboboxSelection {
+            option: wanted.clone(),
+            backend,
+            popup,
+            backing_name: backing.map(|control| control.name.clone()),
+        };
         let deadline = Instant::now() + self.load_wait;
         loop {
             check(self, false)?;
             let Some(after) = self.recorded_combobox_at(selector)? else {
                 return Err(review_combobox());
             };
-            if after.selected() == Some(wanted) && after.popup == popup {
-                return Ok(());
+            if proof.matches(&after) {
+                return Ok(proof);
+            }
+            if !after.expanded && !after.busy && !proof.backing_matches(&after) {
+                return Err(DriverError(
+                    "The saved dropdown's form value differs from the selected option. Review it manually".into(),
+                ));
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
-            if !after.expanded || after.popup != popup || remaining.is_zero() {
+            if (!after.expanded && !after.busy) || after.popup != proof.popup || remaining.is_zero()
+            {
                 return Err(review_combobox());
             }
             self.cdp
                 .pump_checked(remaining.min(Duration::from_millis(100)))
                 .map_err(derr)?;
+        }
+    }
+
+    pub(super) fn require_recorded_combobox_selection(
+        &mut self,
+        selector: &str,
+        proof: &RecordedComboboxSelection,
+    ) -> Result<(), DriverError> {
+        let node = self.node_id(selector)?.ok_or_else(review_combobox)?;
+        if self.backend_node_id(node)? == proof.backend
+            && self.control_visibility_and_path(node)?.0
+            && self
+                .read_recorded_combobox(node)?
+                .is_some_and(|choice| proof.matches(&choice))
+        {
+            Ok(())
+        } else {
+            Err(review_combobox())
         }
     }
 }

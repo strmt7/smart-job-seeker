@@ -269,12 +269,32 @@ pub struct RecordedFieldCapture {
     document: RecordedDocument,
     control: RecordedControlIdentity,
     observed_value: String,
-    selected_option: Option<SelectSnapshot>,
+    selection: Option<RecordedSelection>,
     value_comparison: &'static str,
     file_group_label: Option<String>,
     file_group_context: Option<waypoint_applications::form_mapping::FormFieldContext>,
     binding: Option<RecordedFieldBinding>,
     continuation: Option<LiveForm>,
+}
+
+enum RecordedSelection {
+    Snapshot(SelectSnapshot),
+    Combobox(crate::recorded_combobox::RecordedComboboxSelection),
+}
+
+impl RecordedSelection {
+    fn option(&self) -> &SelectSnapshot {
+        match self {
+            Self::Snapshot(option) => option,
+            Self::Combobox(proof) => &proof.option,
+        }
+    }
+}
+
+#[cfg(windows)]
+pub struct RecordedDropdownInspection {
+    pub form: LiveForm,
+    pub open: bool,
 }
 
 struct RecordedFieldBinding {
@@ -648,7 +668,7 @@ impl RecordedFieldCapture {
         &self.observed_value
     }
     pub fn selected_option(&self) -> Option<&SelectSnapshot> {
-        self.selected_option.as_ref()
+        self.selection.as_ref().map(RecordedSelection::option)
     }
     pub fn value_comparison(&self) -> &'static str {
         self.value_comparison
@@ -1557,7 +1577,7 @@ impl CdpDriver {
         selector: &str,
         verified_fields: &[&RecordedFieldCapture],
         review_target: impl FnOnce(&RecordedTargetCapture) -> Result<(), DriverError>,
-    ) -> Result<Option<LiveForm>, DriverError> {
+    ) -> Result<Option<RecordedDropdownInspection>, DriverError> {
         use crate::recorded_combobox::review_combobox;
         use waypoint_applications::form_mapping::FormFieldType;
         self.require_recorded_frames()?;
@@ -1631,7 +1651,7 @@ impl CdpDriver {
         for capture in verified_fields {
             self.verify_recorded_field(capture)?;
         }
-        let options = self.load_recorded_combobox_options(
+        let (options, open) = self.load_recorded_combobox_options(
             selector,
             backend,
             &original,
@@ -1655,7 +1675,10 @@ impl CdpDriver {
         if !stable(self)? {
             return Err(review_combobox());
         }
-        Ok(Some(current))
+        Ok(Some(RecordedDropdownInspection {
+            form: current,
+            open,
+        }))
     }
 
     /// Recheck the archived destination at the field-entry boundaries. Context
@@ -1969,6 +1992,7 @@ impl CdpDriver {
         #[cfg(windows)]
         self.verify_recorded_transport_activity(Some(transport_before))?;
         let mut choice_state = crate::conditional_field::RecordedChoiceState::default();
+        let mut selection = None;
         match kind {
             RecordedFieldKind::Text | RecordedFieldKind::Number => {
                 self.ensure_text_replaceable(selector, value)?;
@@ -2063,7 +2087,7 @@ impl CdpDriver {
                             },
                         )?;
                     } else if let Some(choice) = combobox.as_ref() {
-                        self.enter_recorded_combobox(selector, value, choice, |driver, before_selection| {
+                        let proof = self.enter_recorded_combobox(selector, value, choice, |driver, before_selection| {
                             driver.stop_if_non_read_request_observed(network_before)?;
                             if driver.recorded_document()? != document
                                 || Some(driver.recorded_field_backend(selector)?) != backend
@@ -2083,6 +2107,7 @@ impl CdpDriver {
                             }
                             Ok(())
                         })?;
+                        selection = Some(RecordedSelection::Combobox(proof));
                     } else {
                         self.ensure_choice_replaceable(&command)?;
                         self.execute(&command)?;
@@ -2109,13 +2134,15 @@ impl CdpDriver {
         self.stop_if_non_read_request_observed(network_before)?;
         #[cfg(windows)]
         self.verify_recorded_transport_activity(Some(transport_before))?;
-        self.verify_recorded_command(&command)?;
+        if selection.is_none() && matches!(kind, RecordedFieldKind::Select) {
+            selection = Some(RecordedSelection::Snapshot(
+                self.recorded_selection_snapshot(selector)?,
+            ));
+        }
+        self.verify_recorded_command(&command, selection.as_ref())?;
         let text_before = kind
             .reads_native_input()
             .then(|| self.native_text_snapshot(selector))
-            .transpose()?;
-        let selected_option = matches!(kind, RecordedFieldKind::Select)
-            .then(|| self.recorded_selection_snapshot(selector))
             .transpose()?;
         let observed_value = text_before
             .as_ref()
@@ -2155,7 +2182,13 @@ impl CdpDriver {
             if let Some(verify) = scope.verify_document {
                 verify(self)?;
             }
-            if current != *form && !self.recorded_conditional_form(form, &current, &choice_state) {
+            let backed_dropdown = match &selection {
+                Some(RecordedSelection::Combobox(proof)) if proof.has_backing() => Some(selector),
+                _ => None,
+            };
+            if current != *form
+                && !self.recorded_conditional_form(form, &current, &choice_state, backed_dropdown)
+            {
                 return Err(DriverError(format!(
                     "The saved form changed during entry and the conditional transition could not be verified (fields: {} to {}, schema changed: {}, review notes changed: {}, same native scope: {}).",
                     form.schema.fields.len(), current.schema.fields.len(), current.schema != form.schema,
@@ -2175,10 +2208,7 @@ impl CdpDriver {
             check_scope(self, "after field entry")?;
             None
         };
-        self.verify_recorded_command(&command)?;
-        if let Some(selection) = &selected_option {
-            self.require_recorded_selection(selector, selection)?;
-        }
+        self.verify_recorded_command(&command, selection.as_ref())?;
         self.observed_non_read_requests()?;
         self.stop_if_non_read_request_observed(network_before)?;
         let file_group_label = unique_file_group_label(form, field);
@@ -2188,7 +2218,13 @@ impl CdpDriver {
             .cloned();
         let binding = match (backend, post_form) {
             (Some(backend), Some(form)) => Some(RecordedFieldBinding {
-                field: (*field).clone(),
+                field: form
+                    .schema
+                    .fields
+                    .iter()
+                    .find(|field| field.selector == selector)
+                    .ok_or_else(review)?
+                    .clone(),
                 backend,
                 form,
             }),
@@ -2202,7 +2238,7 @@ impl CdpDriver {
             file_group_context: file_group_label.as_ref().map(|_| field.context.clone()),
             file_group_label,
             observed_value,
-            selected_option,
+            selection,
             value_comparison,
             control,
             image,
@@ -2546,13 +2582,7 @@ impl CdpDriver {
         &mut self,
         capture: &RecordedFieldCapture,
     ) -> Result<bool, DriverError> {
-        self.verify_recorded_command(&capture.command)?;
-        if let Some(selection) = &capture.selected_option {
-            let BrowserCommand::SelectOption { selector, .. } = &capture.command else {
-                return Err(review());
-            };
-            self.require_recorded_selection(selector, selection)?;
-        }
+        self.verify_recorded_command(&capture.command, capture.selection.as_ref())?;
         let native_text_without_placeholder = if capture.kind.reads_native_input() {
             let BrowserCommand::Fill { selector, .. } = &capture.command else {
                 return Err(review());
@@ -2673,7 +2703,11 @@ impl CdpDriver {
         }
     }
 
-    fn verify_recorded_command(&mut self, command: &BrowserCommand) -> Result<(), DriverError> {
+    fn verify_recorded_command(
+        &mut self,
+        command: &BrowserCommand,
+        selection: Option<&RecordedSelection>,
+    ) -> Result<(), DriverError> {
         match command {
             BrowserCommand::Fill {
                 selector,
@@ -2701,18 +2735,26 @@ impl CdpDriver {
                 }
             }
             BrowserCommand::SelectOption { selector, label } => {
+                if let Some(RecordedSelection::Combobox(proof)) = selection {
+                    if &proof.option.label != label {
+                        return Err(review());
+                    }
+                    return self.require_recorded_combobox_selection(selector, proof);
+                }
                 if let Some(choice) = self.recorded_combobox_at(selector)? {
                     if choice
                         .selected()
-                        .is_some_and(|option| &option.label == label)
+                        .is_none_or(|option| &option.label != label)
                     {
-                        Ok(())
-                    } else {
-                        Err(review())
+                        return Err(review());
                     }
                 } else {
-                    self.verify_choice(command)
+                    self.verify_choice(command)?;
                 }
+                let Some(RecordedSelection::Snapshot(option)) = selection else {
+                    return Err(review());
+                };
+                self.require_recorded_selection(selector, option)
             }
             _ => self.verify_choice(command),
         }

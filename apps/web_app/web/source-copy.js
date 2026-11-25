@@ -523,6 +523,7 @@
             unsupported_control: 'The forward control could not be used safely in rehearsal.',
             required_fields_unverified: 'Required fields need review before continuing.',
             dropdown_options_unverified: 'The saved dropdown choices need review before continuing.',
+            dropdown_answer_unverified: 'A verified answer is needed for the open dropdown.',
             limit_reached: 'The rehearsal reached its section or field limit.',
             time_budget_reached: 'The rehearsal used its available session time.',
             control_changed: 'The forward control changed during inspection.',
