@@ -350,13 +350,65 @@ or scheduled tasks and 32,047,759,360 bytes of available host RAM. Neither
 new firewall record matched the development executables. The snapshot is
 `target/development-host-bef4dc3224134de9ab1912680c5af226.private.json`.
 
-## Remaining development probes
+## Document and fit runner cutover
 
-1. Transfer the remaining fit and document probes that have distinct criteria.
-   Reuse the current native comparison receipts when they
-   already exercise the same mechanism and assertions. Preserve the original
-   source revision for repeated historical timing and failures.
-2. Remove the comparison dependency feature, its test-only server and loopback
-   hooks after coverage transfers. Keep the read-only GGUF import for existing
-   installations and verify that packaging and repair continue to use the
-   native catalogue.
+The document and fit handlers now use their normal native settings in the
+qualification routes. The former comparison launchers and owner overrides can
+be reproduced from `eb254838`. The [compiled fit workflow](../../tools/qualify_fit_workflow.py)
+uses the unchanged district-heating input and independent rubric from the
+[paired fit evaluation](PAIRED_FIT_RUNTIMES_2026-11-24.md). Its checked
+receipt must account for all four criteria, the score and range, the active
+native profile, and persistence after process restart. An installation with a
+missing model must leave no score. The earlier accepted native receipt scored
+55% with a 40–70% range. The new grader accepted it and rejected controls for
+an incorrect score, missing or duplicate criterion, and unsupported evidence.
+
+The headless styled cover-letter run passed the independent content probe and
+produced a two-passage plan with verified native receipts. Its test client
+ended at its 900-second wait while the first rewrite was still active. It
+generated zero PDFs and observed zero external browser requests. The
+controller took 1,577.429 seconds and sampled a minimum of 19,007,598,592
+available RAM bytes. Peak Job commit was 18,646,212,608 bytes. The client now
+uses the remaining shared workflow time for planning, rewriting and review.
+The completed DOCX-to-PDF and visual-review outcome remains open for this
+case. The preserved controller receipt under
+`target/document-journey-run-_cwc8ccd/` has SHA-256
+`829b69e698397d3b7eeac2298087721c5c917af23a298d437d51c4965ada250d`.
+
+The late-listing DOCX case now uses the owned native model for the plan,
+rewrite and blind PDF readback. The form-mapping grammar case now captures
+the native schema, effective context, actual reasoning and third-party
+abstention. The test-owned comparison server and its Python worker were
+removed. Historical comparison results and user files remain available.
+
+The native mapping run verified the exact two-selector schema and considered
+the supplied lesson without exposing the candidate value in its prompt. It
+mapped the grounded applicant name and left the referee's name for review.
+It recorded one verified completion at 65,536 tokens and `xhigh`. The
+controller took 70.683 seconds, including startup and teardown, with
+20,376,182,784 bytes minimum available RAM. The owned runtime closed and the
+controller removed its scratch. The private receipt is under
+`target/form-mapping-grammar-run-phabu42l/`, SHA-256
+`03d33bafcb6f64f21c41537e59e3c7da5ff6650293391a51e014216bf1a43f7b`.
+
+The focused fit and form controls hold an authenticated native readiness
+request. They exercise the existing workspace handlers, cancellation guards
+and owner teardown against a fictional listener. The Settings saturation
+test now holds an observation from the production GPU status route. It
+checks the bounded waiter limit and concurrent model status, active check
+and cancellation responses. These controls have no model weights or browser.
+
+Both readiness controls and the Settings control passed. The workspace
+passed 1,575 tests across 43 groups, with 670 opt-in tests ignored. Formatting
+and warnings-denied Clippy passed. The source-bound release build passed and
+the compiled fit workflow refused to persist a score with missing weights.
+Both workspace runs exited and released their listener. Receipts are in
+`target/retirement-validation-gdpwcfas/` and
+`target/native-fit-workflow-e9yfwgcs/`. The closing audit found no matching
+processes, scheduled tasks, services or startup entries, with
+29,407,473,664 bytes of available RAM and no new firewall event 2099.
+
+Standalone opt-in comparison probes still use the old adapter. Transfer useful
+product assertions to the native runner or typed fixtures and retain unrelated
+experimental data at its historical Git revision before removing the adapter
+and its Cargo feature. Keep read-only GGUF and settings upgrade compatibility.

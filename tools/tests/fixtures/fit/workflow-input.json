@@ -1,0 +1,15 @@
+{
+  "facts": [
+    "I have a total of 18 months of experience commissioning district heating networks.",
+    "Rédaction en français de rapports de mise en service pour des réseaux de chauffage urbain.",
+    "I investigated discrepancies between calibrated meter readings and figures entered on signed acceptance-test sheets, then reconciled the two using source logs.",
+    "I completed a Category B road-safety course for passenger cars.",
+    "I trained new staff to coordinate inventory counts in a spare-parts warehouse."
+  ],
+  "job": {
+    "url": "https://district-heating.example.invalid/commissioning",
+    "title": "District Heating Commissioning Engineer",
+    "employer": "Fictional Heat Grid Services",
+    "description": "Requirements:\n- At least 36 months of experience commissioning district heating networks.\n- Experience writing commissioning reports in either German or French.\n- A current Category C driving licence.\nPreferred:\n- Experience reconciling discrepancies between sensor readings and signed acceptance-test records."
+  }
+}

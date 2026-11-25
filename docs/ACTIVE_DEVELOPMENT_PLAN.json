@@ -6,7 +6,7 @@
   "plan": "docs/STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md",
   "assessment": "docs/RELEASE_READINESS_REVIEW_2026-11-20.md",
   "form_intelligence_plan": "docs/FORM_INTELLIGENCE_RELEASE_PLAN.md",
-  "next_task": "R02",
+  "next_task": "R01",
   "architecture_review": {
     "baseline_source": "bc9609025153ca41999b9c8eaad47e1e4b82c68d",
     "line_review_status": "in_progress",
@@ -57,6 +57,7 @@
         "apps/web_app/src/capture_recovery.rs",
         "apps/web_app/src/source_report_read.rs",
         "apps/web_app/src/source_answer.rs",
+        "tools/qualify_fit_workflow.py",
         "apps/web_app/src/private_inference.rs",
         "apps/web_app/src/llama_cpp_runtime.rs",
         "apps/web_app/src/model_listener.rs",
@@ -186,7 +187,7 @@
         "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md",
         "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md"
       ],
-      "next_action": "The saved-form actor, its verified missing-GGUF handoff and the original two-row terminal test now use the owned native runtime. Move the remaining document and fit probes to native entry points, preserving distinct application assertions and recorded comparisons. Then remove the older dependency feature and test-only server hooks. Continue durable preparation across additional layouts and reconcile the remaining synchronous routes.",
+      "next_action": "The owned comparison server and worker are retired. Native form mapping and fit, form and Settings control checks passed. Verify the transferred long-listing DOCX-to-PDF case, then move any remaining unique standalone assertions to owned native or typed fixtures. Retire the comparison feature and old launcher using existing qualified evidence for equivalent mechanisms. Preserve read-only upgrade compatibility and all historical receipts. Continue R02 held-out layout coverage independently.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",

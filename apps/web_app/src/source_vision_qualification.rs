@@ -27,24 +27,6 @@ fn native_report_directory() -> Result<Option<PathBuf>, String> {
     Ok(Some(root))
 }
 
-pub(crate) fn native_stderr_path() -> Result<Option<PathBuf>, String> {
-    if std::env::var_os("WAYPOINT_OWNED_RUNTIME_TRACE").as_deref()
-        != Some(std::ffi::OsStr::new("1"))
-    {
-        return Ok(None);
-    }
-    let Some(root) = native_report_directory()? else {
-        return Ok(None);
-    };
-    let path = root.join("ollama-native.private.log");
-    match std::fs::symlink_metadata(&path) {
-        Ok(_) => return Err("The native model log already exists".into()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.to_string()),
-    }
-    Ok(Some(path))
-}
-
 /// Test-only evidence: retain actual completion/usage even when production
 /// correctly refuses a truncated response. No hook exists in product builds.
 pub(crate) fn retain_native_response(request: &Value, response: &Value) -> Result<(), String> {

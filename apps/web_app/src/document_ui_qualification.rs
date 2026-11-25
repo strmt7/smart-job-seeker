@@ -1,60 +1,9 @@
-//! Fictional document and fit journeys through production handlers.
+//! Fictional document journeys through production handlers.
 use super::*;
 use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
-
-#[derive(Clone)]
-pub(crate) struct OwnedComparisonRuntime {
-    pub(crate) address: std::net::SocketAddr,
-    pub(crate) binding: crate::private_inference::RuntimeBinding,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Workflow {
-    Documents,
-    Fit,
-}
-
-static OWNED_COMPARISON_RUNTIME: std::sync::Mutex<Option<(Workflow, OwnedComparisonRuntime)>> =
-    std::sync::Mutex::new(None);
-
-fn owned_runtime(workflow: Workflow) -> Result<Option<OwnedComparisonRuntime>, String> {
-    OWNED_COMPARISON_RUNTIME
-        .lock()
-        .map(|runtime| {
-            runtime
-                .as_ref()
-                .filter(|(active, _)| *active == workflow)
-                .map(|(_, runtime)| runtime.clone())
-        })
-        .map_err(|_| "Owned fixture runtime is unavailable".into())
-}
-
-pub(crate) fn owned_document_runtime() -> Result<Option<OwnedComparisonRuntime>, String> {
-    owned_runtime(Workflow::Documents)
-}
-
-pub(crate) fn owned_fit_runtime() -> Result<Option<OwnedComparisonRuntime>, String> {
-    owned_runtime(Workflow::Fit)
-}
-
-fn allowed_mutation(workflow: Workflow, path: &str) -> bool {
-    match workflow {
-        Workflow::Documents => allowed_document_mutation(path),
-        Workflow::Fit => matches!(
-            path,
-            "/api/facts"
-                | "/api/jobs/add"
-                | "/api/fit/start"
-                | "/api/fit/status"
-                | "/api/fit/read"
-                | "/api/fit/pending"
-                | "/api/fit/cancel"
-        ),
-    }
-}
 
 fn allowed_document_mutation(path: &str) -> bool {
     matches!(
@@ -116,7 +65,6 @@ fn serve_fixture_client(
     listener: &TcpListener,
     ws: &mut Workspace,
     token: &str,
-    workflow: Workflow,
     allowance: Duration,
 ) -> (std::process::ExitStatus, Vec<String>) {
     struct OwnedChild<'a>(&'a mut std::process::Child);
@@ -166,7 +114,7 @@ fn serve_fixture_client(
                 let mut request = first.split_whitespace();
                 let method = request.next().unwrap_or("");
                 let path = request.next().unwrap_or("");
-                if method != "GET" && !allowed_mutation(workflow, path) {
+                if method != "GET" && !allowed_document_mutation(path) {
                     denied.push(path.to_owned());
                     json_reply(
                         &mut stream,
@@ -203,214 +151,13 @@ fn document_qualification_refuses_all_application_and_email_actions() {
         "/api/gmail/send",
         "/api/model-start/start",
     ] {
-        assert!(!allowed_mutation(Workflow::Documents, path), "{path}");
-        assert!(!allowed_mutation(Workflow::Fit, path), "{path}");
+        assert!(!allowed_document_mutation(path), "{path}");
     }
     assert!(allowed_document_mutation("/api/letter/export-start"));
     assert!(allowed_document_mutation(
         "/api/documents/visual-review-start"
     ));
-    assert!(allowed_mutation(Workflow::Fit, "/api/fit/start"));
-    assert!(!allowed_mutation(Workflow::Fit, "/api/letter/export-start"));
-    assert!(!allowed_mutation(Workflow::Documents, "/api/fit/start"));
-}
-
-#[test]
-#[ignore = "paired fictional documents with an owned comparison runtime"]
-fn owned_document_comparison_uses_production_handlers() {
-    run_owned_comparison(
-        Workflow::Documents,
-        "WAYPOINT_DOCUMENT_COMPARISON",
-        "document",
-    );
-}
-
-#[test]
-#[ignore = "paired fictional fit with an owned comparison runtime"]
-fn owned_fit_comparison_uses_production_handlers() {
-    run_owned_comparison(Workflow::Fit, "WAYPOINT_FIT_COMPARISON", "fit");
-}
-
-fn record_admission_failure(
-    root: &std::path::Path,
-    attempt: &std::path::Path,
-    task: &str,
-    error: crate::private_inference::AdmissionError,
-) -> String {
-    use crate::private_inference::AdmissionError;
-    let (message, closed) = match error {
-        AdmissionError::Unavailable(message) => (message, true),
-        AdmissionError::CleanupFailed(message) => (message, false),
-    };
-    // Admission confirms process-tree exit before returning Unavailable.
-    // Keep the namespace available for diagnosis if exit was unverified.
-    let cleanup = closed.then(|| crate::private_inference::cleanup_namespace(attempt, task));
-    std::fs::write(
-        root.join("runtime.private.json"),
-        json!({"admitted":false,"closed":closed,"worker_drained":true,
-            "namespace_removed":matches!(cleanup,Some(Ok(()))),
-            "error":message,"namespace_error":cleanup.and_then(Result::err)})
-        .to_string(),
-    )
-    .unwrap();
-    message
-}
-
-#[test]
-fn declined_comparison_cleans_only_verified_namespaces() {
-    use crate::private_inference::AdmissionError;
-    const TASK: &str = "fea25cd897b04e2da8f8933bea616668";
-    for closed in [true, false] {
-        let root = tempfile::tempdir().unwrap();
-        let attempt = root.path().join(TASK);
-        std::fs::create_dir(&attempt).unwrap();
-        crate::private_inference::create_namespace(&attempt, TASK).unwrap();
-        let error = if closed {
-            AdmissionError::Unavailable("Headroom was unavailable".into())
-        } else {
-            AdmissionError::CleanupFailed("Exit could not be confirmed".into())
-        };
-        record_admission_failure(root.path(), &attempt, TASK, error);
-        let report: Value = serde_json::from_slice(
-            &std::fs::read(root.path().join("runtime.private.json")).unwrap(),
-        )
-        .unwrap();
-        assert_eq!(report["admitted"], false);
-        assert_eq!(report["closed"], closed);
-        assert_eq!(report["namespace_removed"], closed);
-        assert_eq!(attempt.join("model-runtime").exists(), !closed);
-    }
-}
-
-fn run_owned_comparison(workflow: Workflow, variable: &str, output: &str) {
-    #[derive(serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Fixture {
-        choice: crate::model_preferences::Choice,
-        cache: PathBuf,
-        client: PathBuf,
-        python: PathBuf,
-    }
-
-    let target = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target")
-        .canonicalize()
-        .unwrap();
-    let path = PathBuf::from(std::env::var_os(format!("{variable}_FIXTURE")).unwrap())
-        .canonicalize()
-        .unwrap();
-    assert!(path.starts_with(&target));
-    let bytes = std::fs::read(&path).unwrap();
-    assert!(bytes.len() <= 64 * 1024);
-    assert_eq!(
-        waypoint_domain::sha256_hex(&bytes),
-        std::env::var(format!("{variable}_SHA256")).unwrap()
-    );
-    let fixture: Fixture = serde_json::from_slice(&bytes).unwrap();
-    let root = path.parent().unwrap();
-    let cache = fixture.cache.canonicalize().unwrap();
-    let client = fixture.client.canonicalize().unwrap();
-    assert!(cache.starts_with(&target) && cache.is_dir());
-    assert!(client.starts_with(&target) && client.is_file());
-    assert!(fixture.python.is_absolute() && fixture.python.is_file());
-    assert!(fixture.choice.directory.as_ref().is_some_and(|directory| {
-        directory
-            .canonicalize()
-            .is_ok_and(|directory| directory.starts_with(&target))
-    }));
-    const TASK: &str = "fea25cd897b04e2da8f8933bea616668";
-    let attempt = root.join(TASK);
-    let screenshots = attempt.join("screenshots");
-    std::fs::create_dir_all(&screenshots).unwrap();
-    crate::private_inference::create_namespace(&attempt, TASK).unwrap();
-    let selection = crate::private_inference::Selection {
-        choice: Some(fixture.choice),
-        native_choice: None,
-        cache_root: cache,
-    };
-    let mut model =
-        match crate::private_inference::Session::admit(&selection, &fixture.python, &screenshots) {
-            Ok(model) => model,
-            Err(error) => {
-                let message = record_admission_failure(root, &attempt, TASK, error);
-                panic!("The owned comparison could not start: {message}");
-            }
-        };
-    assert_eq!(model.metadata["mode"], "private");
-    let runtime = OwnedComparisonRuntime {
-        address: model.addr,
-        binding: model.runtime.as_ref().unwrap().clone(),
-    };
-    struct FixtureScope;
-    impl Drop for FixtureScope {
-        fn drop(&mut self) {
-            OWNED_COMPARISON_RUNTIME.lock().unwrap().take();
-        }
-    }
-    assert!(OWNED_COMPARISON_RUNTIME
-        .lock()
-        .unwrap()
-        .replace((workflow, runtime))
-        .is_none());
-    let scope = FixtureScope;
-    let workspace = root.join("workspace");
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        use std::os::windows::process::CommandExt;
-        let mut ws = Workspace::open(&workspace).unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let token = random_id().unwrap() + &random_id().unwrap();
-        let config = root.join("client.private.json");
-        std::fs::write(
-            &config,
-            json!({"address":format!("http://127.0.0.1:{port}/#{token}"),
-            "engine":"ollama","folder":root.join(output),"workspace":workspace,
-            "python":fixture.python})
-            .to_string(),
-        )
-        .unwrap();
-        let log = std::fs::File::create(root.join("client.private.log")).unwrap();
-        let mut child = Command::new(&fixture.python)
-            .args(["-I", "-B"])
-            .arg(&client)
-            .arg(&config)
-            .creation_flags(0x08000000)
-            .stdin(Stdio::null())
-            .stdout(Stdio::from(log.try_clone().unwrap()))
-            .stderr(Stdio::from(log))
-            .spawn()
-            .unwrap();
-        serve_fixture_client(
-            &mut child,
-            &listener,
-            &mut ws,
-            &token,
-            workflow,
-            Duration::from_secs(2850),
-        )
-    }));
-    let drained = if workflow == Workflow::Fit {
-        crate::fit_task::shutdown()
-    } else {
-        Ok(())
-    };
-    drop(scope);
-    let stopped = model.stop();
-    let cleaned = crate::private_inference::cleanup_namespace(&attempt, TASK);
-    std::fs::write(
-        root.join("runtime.private.json"),
-        json!({"metadata":model.metadata,
-        "closed":stopped.is_ok(),"namespace_removed":cleaned.is_ok(),"worker_drained":drained.is_ok()})
-        .to_string(),
-    )
-    .unwrap();
-    stopped.unwrap();
-    cleaned.unwrap();
-    drained.unwrap();
-    let (status, denied) = outcome.unwrap();
-    assert!(denied.is_empty(), "Unexpected client mutations");
-    assert!(status.success(), "Client failed in {}", root.display());
+    assert!(!allowed_document_mutation("/api/fit/start"));
 }
 
 fn check_document_model(expected: &Value, actual: &Value) {
@@ -554,9 +301,28 @@ fn resource_gated_rendered_document_pdf_journey() {
     let port = listener.local_addr().unwrap().port();
     let token = random_id().unwrap() + &random_id().unwrap();
     let config = root.join("client.private.json");
-    std::fs::write(&config, json!({"url":format!("http://127.0.0.1:{port}/#{token}"),
-            "browser":browser,"template":template,"output":root,
-        "model_identity":identity,"kinds":kinds,"browser_args":["--disable-background-networking","--disable-component-update","--no-first-run","--no-default-browser-check","--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],"template_kind":if flow=="template-letter"{"cover_letter"}else{"cv"},"app_sha256":waypoint_domain::sha256_hex(include_bytes!("../web/app.js"))}).to_string()).unwrap();
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    std::fs::write(
+        &config,
+        json!({
+            "url": format!("http://127.0.0.1:{port}/#{token}"),
+            "browser": browser,
+            "template": template,
+            "output": root,
+            "model_identity": identity,
+            "kinds": kinds,
+            "browser_args": [
+                "--disable-background-networking", "--disable-component-update",
+                "--no-first-run", "--no-default-browser-check",
+                "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"
+            ],
+            "template_kind": if flow == "template-letter" { "cover_letter" } else { "cv" },
+            "remaining_workflow_ms": remaining.as_millis(),
+            "app_sha256": waypoint_domain::sha256_hex(include_bytes!("../web/app.js")),
+        })
+        .to_string(),
+    )
+    .unwrap();
     use std::os::windows::process::CommandExt;
     let log = std::fs::File::create(root.join("client.private.log")).unwrap();
     let mut child = Command::new(node)
@@ -579,7 +345,6 @@ fn resource_gated_rendered_document_pdf_journey() {
         &listener,
         &mut ws,
         &token,
-        Workflow::Documents,
         deadline.saturating_duration_since(Instant::now()),
     );
     std::fs::write(

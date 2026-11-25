@@ -24,6 +24,11 @@ SUITES = {
         'Grounded answer evidence',
         'Fictional supported, unsupported and adversarial answer requests',
     ),
+    'form-mapping-grammar': (
+        'native_model_keeps_guarded_form_mapping_grammar',
+        'Form mapping grammar evidence',
+        'Fictional applicant and referee controls with native schema and lesson verification',
+    ),
     'template-planning': (
         'native_model_uses_requirements_late_in_the_listing',
         'Template planning evidence',

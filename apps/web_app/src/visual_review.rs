@@ -2317,16 +2317,6 @@ impl VisionIdentityGuard {
     }
 
     #[cfg(windows)]
-    pub(crate) fn with_rehearsal_runtime(
-        mut self,
-        guard: RequestGuard,
-        runner: Option<waypoint_inference::generation_profile::OwnedRunnerOptions>,
-    ) -> Self {
-        self.request_guard = Some(guard);
-        self.runner = runner;
-        self
-    }
-
     #[cfg(windows)]
     fn vision_request<'a>(&self, guard: Option<&'a RequestGuard>) -> VisionRequest<'a> {
         VisionRequest {
@@ -2450,25 +2440,6 @@ pub(crate) fn generate_vision(
     prompt: &str,
 ) -> Result<Value, String> {
     VisionIdentityGuard::new(model).generate(addr, image, prompt)
-}
-
-#[cfg(all(windows, test))]
-pub(crate) fn transcribe_owned_document_page(
-    session: &crate::private_inference::Session,
-    identity: crate::resident_inference::ResidentIdentity,
-    image: &str,
-    prompt: &str,
-    schema: &Value,
-) -> Result<Value, String> {
-    let runtime = session.runtime.as_ref().ok_or("Missing private runtime")?;
-    let mut model = VisionIdentityGuard::from_identity(identity)
-        .with_rehearsal_runtime(runtime.guard.clone(), Some(runtime.runner));
-    model.generate_owned(
-        session.addr,
-        image,
-        prompt,
-        VisionFormat::Transcription(schema),
-    )
 }
 
 #[cfg(test)]

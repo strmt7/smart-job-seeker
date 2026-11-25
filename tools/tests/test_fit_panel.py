@@ -8,6 +8,36 @@ from unittest.mock import patch
 
 with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]):
     import grade_fit_panel as panel
+    import qualify_fit_workflow as workflow
+
+
+class FitWorkflowTests(unittest.TestCase):
+    def test_frozen_workflow_requires_per_criterion_evidence_and_unique_coverage(self):
+        data, truth, _ = workflow.frozen_case()
+        assessment = {
+            "score": truth["score"], "score_range": truth["range"],
+            "scoring_version": truth["scoring_version"], "scoring_basis": truth["basis"],
+            "rubric": [
+                {
+                    "source": "listing", "excerpt": item["text"],
+                    "importance": item["importance"], "status": item["status"],
+                    "qualification": item["fact"], "weight": panel.WEIGHTS[item["importance"]],
+                }
+                for item in truth["items"]
+            ],
+        }
+        listing = data["job"]["description"]
+        self.assertTrue(workflow.grade(assessment, truth, listing)["passed"])
+        for defect in (
+            lambda rubric: rubric[2].pop("qualification"),
+            lambda rubric: rubric[1].update(qualification=data["facts"][0]),
+            lambda rubric: rubric.append(copy.deepcopy(rubric[0])),
+        ):
+            invalid = copy.deepcopy(assessment)
+            defect(invalid["rubric"])
+            grade = workflow.grade(invalid, truth, listing)
+            self.assertTrue(grade["numeric"])
+            self.assertFalse(grade["passed"])
 
 
 class FitPanelTests(unittest.TestCase):

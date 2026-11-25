@@ -8,6 +8,33 @@ use std::sync::{
 };
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+use waypoint_inference::llama_cpp::{CompletionLimits, LlamaCppInference};
+
+/// The same authenticated readiness request used by an owned native model.
+/// This test-only gate exercises cancellation with a bounded held connection.
+pub(crate) fn held_native_readiness<T>(
+    address: SocketAddr,
+    cancelled: Arc<AtomicBool>,
+    check_cancel: fn(&AtomicBool) -> Result<(), String>,
+) -> Result<T, String> {
+    let flag = cancelled.clone();
+    let client = LlamaCppInference::new(
+        address,
+        "fictional-control-only".into(),
+        "fictional-readiness".into(),
+        4_096,
+        CompletionLimits {
+            tokens: 256,
+            timeout_ms: 1_000,
+        },
+        Arc::new(move || check_cancel(&flag)),
+    )
+    .map_err(|error| error.to_string())?;
+    let readiness = client.check_ready();
+    check_cancel(&cancelled)?;
+    readiness.map_err(|error| error.to_string())?;
+    Err("A held native readiness fixture must not complete".into())
+}
 
 struct RuntimeHold {
     address: SocketAddr,
@@ -56,7 +83,9 @@ impl RuntimeHold {
                         request.extend_from_slice(&bytes[..n]);
                         assert!(request.len() <= 8192);
                         if request.windows(4).any(|b| b == b"\r\n\r\n") {
-                            assert!(request.starts_with(b"GET /api/ps "));
+                            assert!(request.starts_with(b"GET /health "));
+                            assert!(String::from_utf8_lossy(&request)
+                                .contains("\r\nAuthorization: Bearer fictional-control-only\r\n"));
                             sender.send(()).unwrap();
                             notified = true;
                         }
@@ -160,18 +189,19 @@ fn fit_preflight_remains_responsive_and_drains_on_cancel_or_shutdown() {
         let mut ws = waypoint_workspace::Workspace::in_memory().unwrap();
         ws.save_candidate_profile(&json!({"instructions":"Fictional Rust role"}).to_string())
             .unwrap();
-        let job = crate::manual_job::add(&mut ws, &json!({"url":"https://example.org/fictional-fit","title":"Engineer","employer":"Fictional"}), 1).unwrap();
+        let job = crate::manual_job::add(&mut ws, &json!({"url":"https://fictional.invalid/fit","title":"Engineer","employer":"Fictional"}), 1).unwrap();
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let address = runtime.address;
         let worker = std::thread::spawn(move || {
-            crate::serve_loop_with_runtime(
+            crate::serve_loop_with_fixtures(
                 ws,
                 listener,
                 "fictional-fit-control".into(),
                 port,
                 flag,
-                address,
+                Some(address),
+                crate::inventory_read::Pending::default(),
             )
         });
         let mut owner = Owner {
@@ -257,18 +287,19 @@ fn form_preflight_remains_responsive_and_drains_before_browser_launch() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let mut ws = waypoint_workspace::Workspace::in_memory().unwrap();
-        let job=crate::manual_job::add(&mut ws,&json!({"url":"https://boards.greenhouse.io/fictional-control/jobs/12345","title":"Fictional Engineer","employer":"Fictional"}),1).unwrap();
+        let job=crate::manual_job::add(&mut ws,&json!({"url":"https://fictional.invalid/form","title":"Fictional Engineer","employer":"Fictional"}),1).unwrap();
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let address = runtime.address;
         let worker = std::thread::spawn(move || {
-            crate::serve_loop_with_runtime(
+            crate::serve_loop_with_fixtures(
                 ws,
                 listener,
                 "fictional-fit-control".into(),
                 port,
                 flag,
-                address,
+                Some(address),
+                crate::inventory_read::Pending::default(),
             )
         });
         let mut owner = Owner {

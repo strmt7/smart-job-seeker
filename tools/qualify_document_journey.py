@@ -47,7 +47,7 @@ def main():
     parser.add_argument('--native-appdata', type=Path,
                         help='Test-owned APPDATA under target with the native runtime and verified model')
     parser.add_argument('--browser', type=Path)
-    parser.add_argument('--flow', choices=['documents', 'template', 'template-letter', 'signature'],
+    parser.add_argument('--flow', choices=['documents', 'template', 'template-letter', 'late-template', 'signature'],
                         default='documents')
     parser.add_argument('--kind', choices=['cv', 'cover_letter'],
                         help='Run one of the two drafts in the documents flow')
@@ -57,9 +57,12 @@ def main():
     if os.name != 'nt' or not shell:
         parser.error('Windows and PowerShell are required')
     with_model = args.flow != 'signature'
-    if with_model and (not args.native_appdata or not node or not args.browser
-                       or not args.browser.is_absolute() or not args.browser.is_file()):
-        parser.error('Use a private --native-appdata, Node, and an explicit headless Chromium executable')
+    with_browser = with_model and args.flow != 'late-template'
+    if with_model and not args.native_appdata:
+        parser.error('The native workflow needs private --native-appdata')
+    if with_browser and (not node or not args.browser or not args.browser.is_absolute()
+                         or not args.browser.is_file()):
+        parser.error('Use Node and an explicit headless Chromium executable')
     if not with_model and args.native_appdata:
         parser.error('The deterministic signature check does not use --native-appdata')
     if args.kind and args.flow != 'documents':
@@ -75,7 +78,7 @@ def main():
     scratch.mkdir()
     template = control / 'fictional.docx'
     selected = list(paths.values())
-    if with_model:
+    if with_browser:
         selected.extend([args.browser, template])
     source = source_snapshot(REPO)
     receipt = {
@@ -97,8 +100,12 @@ def main():
                    WAYPOINT_DOCUMENT_UI_TEMPLATE=str(template), WAYPOINT_PDF_PYTHON=str(paths['pdf-runtime.json']),
                    WAYPOINT_SOFFICE=str(paths['tool-office.json']), CARGO_BUILD_JOBS='2', RUST_TEST_THREADS='1',
                    PYTHONUTF8='1', CARGO_TERM_COLOR='never')
-        test = ('resource_gated_rendered_document_pdf_journey' if with_model
-                else 'contained_profile_signature_pdf_journey')
+        if args.flow == 'late-template':
+            test = 'owned_native_model_carries_late_job_excerpt_through_pdf'
+        elif with_browser:
+            test = 'resource_gated_rendered_document_pdf_journey'
+        else:
+            test = 'contained_profile_signature_pdf_journey'
         log = folder / 'native.private.log'
         command = [shell, '-NoProfile', '-NonInteractive', '-File',
                    str(REPO / 'apps/web_app/scripts/build-windows.ps1'), '-Test', '-TestFilter',

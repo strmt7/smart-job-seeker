@@ -433,17 +433,6 @@ impl ModelSelection {
     }
 }
 
-pub(crate) fn for_documents(ws: &Workspace) -> Result<ModelSelection, String> {
-    #[cfg(all(test, windows))]
-    if let Some(runtime) = crate::document_ui_qualification::owned_document_runtime()? {
-        (runtime.binding.guard)()?;
-        return crate::resident_model_identity_at(runtime.address)?
-            .map(|identity| ModelSelection::LegacyFixture(identity.name))
-            .ok_or_else(|| "The owned document fixture model is unavailable".into());
-    }
-    ModelSelection::configured(ws)
-}
-
 impl Choice {
     pub(crate) fn validate(&self) -> Result<(), String> {
         let safe_parts = self.name.rsplit_once(':').is_some_and(|(name, tag)| {

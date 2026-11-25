@@ -104,9 +104,8 @@ mod tests {
             }))
             .unwrap(),
         };
-        let runtime = ([127, 0, 0, 1], 11434).into();
         let mut reply = Vec::new();
-        let error = crate::serve_request(&mut reply, request(), &mut workspace, &mut None, runtime)
+        let error = crate::serve_request(&mut reply, request(), &mut workspace, &mut None, None)
             .unwrap_err();
         assert!(reply.is_empty());
         error.reply(&mut reply);
@@ -119,7 +118,7 @@ mod tests {
 
         lock.rollback().unwrap();
         let mut reply = Vec::new();
-        crate::serve_request(&mut reply, request(), &mut workspace, &mut None, runtime).unwrap();
+        crate::serve_request(&mut reply, request(), &mut workspace, &mut None, None).unwrap();
         assert!(reply.starts_with(b"HTTP/1.1 200 OK"));
         assert!(workspace.job_id_by_canonical_url(url).unwrap().is_some());
     }

@@ -1,52 +1,24 @@
-//! Owned, cancellable Settings reads. These probes never load a model or write workspace state.
+//! Owned, cancellable GPU observations for Settings.
 use serde_json::Value;
-#[cfg(test)]
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
 use std::thread::JoinHandle;
-#[cfg(test)]
-use std::time::{Duration, Instant};
 
-#[cfg(test)]
-const INVENTORY_PATH: &str = "/api/model-inventory";
-#[cfg(test)]
-const COMPARISON_PATH: &str = "/api/model-comparison/status";
 const GPU_PATH: &str = "/api/gpu-status";
 const WAITERS: usize = 4;
-#[cfg(test)]
-const DEADLINE: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Probe {
-    #[cfg(test)]
-    Inventory,
-    #[cfg(test)]
-    Comparison,
     Gpu,
 }
 
 pub fn select(method: &str, path: &str) -> Option<Probe> {
-    if method != "GET" {
-        return None;
-    }
-    match path {
-        #[cfg(test)]
-        INVENTORY_PATH => Some(Probe::Inventory),
-        #[cfg(test)]
-        COMPARISON_PATH => Some(Probe::Comparison),
-        GPU_PATH => Some(Probe::Gpu),
-        _ => None,
-    }
+    (method == "GET" && path == GPU_PATH).then_some(Probe::Gpu)
 }
 
-pub fn read_probe(
-    probe: Probe,
-    #[cfg(test)] address: SocketAddr,
-    cancelled: &AtomicBool,
-) -> Result<Value, String> {
+pub fn read_probe(probe: Probe, cancelled: &AtomicBool) -> Result<Value, String> {
     let check = || {
         if cancelled.load(Ordering::Acquire) {
             Err("The Settings check was stopped".into())
@@ -55,82 +27,8 @@ pub fn read_probe(
         }
     };
     match probe {
-        #[cfg(test)]
-        Probe::Inventory => {
-            let snapshot = read(address, cancelled)?;
-            check()?;
-            Ok(crate::finish_model_inventory(snapshot, &check))
-        }
-        #[cfg(test)]
-        Probe::Comparison => {
-            validate_address(address)?;
-            let started = Instant::now();
-            let guard = || {
-                check()?;
-                if started.elapsed() >= DEADLINE {
-                    Err("Local model comparison timed out. Check the runtime and try again.".into())
-                } else {
-                    Ok(())
-                }
-            };
-            Ok(
-                match crate::model_status_with_capabilities_guarded(address, &guard) {
-                    Ok(status) => status,
-                    Err(error) => {
-                        serde_json::json!({"model":null,"state":"unreachable","error":error})
-                    }
-                },
-            )
-        }
         Probe::Gpu => Ok(crate::gpu_resources::probe_status(&check)),
     }
-}
-
-#[derive(Debug)]
-#[cfg(test)]
-pub struct Snapshot {
-    pub tags: Value,
-    pub inventory: Value,
-}
-
-#[cfg(test)]
-fn read(address: SocketAddr, cancelled: &AtomicBool) -> Result<Snapshot, String> {
-    validate_address(address)?;
-    let started = Instant::now();
-    let guard = || {
-        if cancelled.load(Ordering::Acquire) {
-            Err("Local model inventory read was stopped".into())
-        } else if started.elapsed() >= DEADLINE {
-            Err("Local model inventory timed out. Check the runtime and try again.".into())
-        } else {
-            Ok(())
-        }
-    };
-    let (status, bytes) = waypoint_inference::ollama::http_request_with_guard(
-        address,
-        "GET",
-        "/api/tags",
-        None,
-        DEADLINE.as_millis() as u64,
-        &guard,
-    )?;
-    if status != 200 {
-        return Err(format!("Ollama returned HTTP {status}"));
-    }
-    guard()?;
-    let tags: Value =
-        serde_json::from_slice(&bytes).map_err(|_| "Invalid local model inventory")?;
-    let inventory = crate::installed_model_inventory(&tags)?;
-    guard()?;
-    Ok(Snapshot { tags, inventory })
-}
-
-#[cfg(test)]
-fn validate_address(address: SocketAddr) -> Result<(), String> {
-    if address.ip() != IpAddr::V4(Ipv4Addr::LOCALHOST) || address.port() == 0 {
-        return Err("Model inventory requires a literal local runtime address".into());
-    }
-    Ok(())
 }
 
 struct Job {
@@ -140,21 +38,23 @@ struct Job {
     worker: JoinHandle<Result<Value, String>>,
 }
 
-#[cfg_attr(not(test), derive(Default))]
+#[cfg(test)]
+type TestReader = Arc<dyn Fn(&AtomicBool) -> Result<Value, String> + Send + Sync>;
+
+#[derive(Default)]
 pub struct Pending {
     #[cfg(test)]
-    address: SocketAddr,
+    reader: Option<TestReader>,
     jobs: Vec<Job>,
 }
 
 impl Pending {
     #[cfg(test)]
-    pub fn new(address: SocketAddr) -> Result<Self, String> {
-        validate_address(address)?;
-        Ok(Self {
-            address,
+    fn with_reader(reader: TestReader) -> Self {
+        Self {
+            reader: Some(reader),
             jobs: Vec::new(),
-        })
+        }
     }
 
     pub fn request(&mut self, probe: Probe, connection: usize) -> Result<(), String> {
@@ -174,16 +74,15 @@ impl Pending {
         let cancelled = Arc::new(AtomicBool::new(false));
         let flag = cancelled.clone();
         #[cfg(test)]
-        let address = self.address;
+        let reader = self.reader.clone();
         let worker = std::thread::Builder::new()
             .name("local-settings-check".into())
             .spawn(move || {
-                read_probe(
-                    probe,
-                    #[cfg(test)]
-                    address,
-                    &flag,
-                )
+                #[cfg(test)]
+                if let Some(reader) = reader {
+                    return reader(&flag);
+                }
+                read_probe(probe, &flag)
             })
             .map_err(|_| "The Settings check could not start")?;
         self.jobs.push(Job {
@@ -231,20 +130,13 @@ impl Drop for Pending {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_http::{HttpFixture, Response};
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::sync::{atomic::AtomicUsize, mpsc};
+    use std::time::{Duration, Instant};
 
-    const MODELS: &str = r#"{"models":[{"name":"fictional:12b","size":8000000000,"digest":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","details":{"format":"gguf"}}]}"#;
+    const DEVICE: &str = "Fictional GPU";
 
-    fn address(fixture: &HttpFixture) -> SocketAddr {
-        fixture
-            .origin
-            .trim_start_matches("http://")
-            .parse()
-            .unwrap()
-    }
     fn collect(pending: &mut Pending) -> (Vec<usize>, Result<Value, String>) {
         let end = Instant::now() + Duration::from_secs(5);
         loop {
@@ -253,7 +145,7 @@ mod tests {
             }
             assert!(
                 Instant::now() < end,
-                "Inventory completion deadline exceeded"
+                "GPU observation completion deadline exceeded"
             );
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -266,96 +158,48 @@ mod tests {
     }
 
     #[test]
-    fn inventory_reads_require_literal_local_address_and_honor_cancellation() {
-        for addr in ["127.0.0.2:1", "[::1]:1", "192.0.2.1:11434", "127.0.0.1:0"] {
-            assert!(Pending::new(addr.parse().unwrap()).is_err());
-        }
-        assert!(read("127.0.0.1:1".parse().unwrap(), &AtomicBool::new(true))
-            .unwrap_err()
-            .contains("stopped"));
+    fn failed_gpu_observation_is_not_an_empty_success() {
+        let mut pending =
+            Pending::with_reader(Arc::new(|_| Err("Fictional GPU unavailable".into())));
+        pending.request(Probe::Gpu, 1).unwrap();
+        let (waiters, outcome) = collect(&mut pending);
+        assert_eq!(waiters, [1]);
+        assert_eq!(outcome.unwrap_err(), "Fictional GPU unavailable");
     }
 
     #[test]
-    fn inventory_errors_are_not_an_empty_success() {
-        for (status, body, expected) in [
-            (503, "{}", "HTTP 503"),
-            (200, "invalid", "Invalid local model inventory"),
-            (200, r#"{"models":null}"#, "did not report"),
-        ] {
-            let fixture = HttpFixture::start_routes(vec![(
-                "/api/tags",
-                Response {
-                    status,
-                    location: None,
-                    body: body.into(),
-                },
-            )]);
-            let error = read(address(&fixture), &AtomicBool::new(false)).unwrap_err();
-            assert!(error.contains(expected), "{error}");
-        }
-    }
-
-    #[test]
-    fn comparison_uses_one_deadline_for_residence_and_binding() {
-        let mut resident: Value = serde_json::from_str(MODELS).unwrap();
-        resident["models"][0]["size_vram"] = resident["models"][0]["size"].clone();
-        let binding_requested = Arc::new(AtomicBool::new(false));
-        let seen = binding_requested.clone();
-        let fixture = HttpFixture::start_with_observer(resident.to_string(), move |path| {
-            match path {
-                "/api/ps" => {}
-                "/api/tags" => seen.store(true, Ordering::Release),
-                _ => panic!("Unexpected comparison request to {path}"),
-            }
-            std::thread::sleep(DEADLINE / 2 + Duration::from_millis(200));
-            Ok(())
-        });
-        let started = Instant::now();
-        let result = read_probe(
-            Probe::Comparison,
-            address(&fixture),
-            &AtomicBool::new(false),
-        )
-        .unwrap();
-        assert!(binding_requested.load(Ordering::Acquire));
-        assert!(started.elapsed() < DEADLINE + Duration::from_secs(1));
-        assert_eq!(result["state"], "unreachable");
-        assert!(result["model"].is_null());
-        assert!(result["error"].as_str().unwrap().contains("timed out"));
-    }
-
-    #[test]
-    fn one_inventory_read_serves_bounded_waiters_without_caching_later_reads() {
+    fn one_gpu_observation_serves_bounded_waiters_without_caching_later_reads() {
         let calls = Arc::new(AtomicUsize::new(0));
         let count = calls.clone();
         let release = Arc::new(AtomicBool::new(false));
         let flag = release.clone();
         let (started, ready) = mpsc::channel();
-        let fixture = HttpFixture::start_with_observer(MODELS, move |path| {
-            assert_eq!(path, "/api/tags");
+        let mut pending = Pending::with_reader(Arc::new(move |cancelled| {
             count.fetch_add(1, Ordering::AcqRel);
             let _ = started.send(());
             let end = Instant::now() + Duration::from_secs(2);
-            while !flag.load(Ordering::Acquire) && Instant::now() < end {
+            while !flag.load(Ordering::Acquire)
+                && !cancelled.load(Ordering::Acquire)
+                && Instant::now() < end
+            {
                 std::thread::sleep(Duration::from_millis(5));
             }
-            Ok(())
-        });
+            Ok(serde_json::json!({"device": DEVICE}))
+        }));
         let _release = Release(release.clone());
-        let mut pending = Pending::new(address(&fixture)).unwrap();
-        pending.request(Probe::Inventory, 1).unwrap();
+        pending.request(Probe::Gpu, 1).unwrap();
         ready.recv_timeout(Duration::from_secs(1)).unwrap();
-        pending.request(Probe::Inventory, 1).unwrap();
+        pending.request(Probe::Gpu, 1).unwrap();
         for id in 2..=WAITERS {
-            pending.request(Probe::Inventory, id).unwrap();
+            pending.request(Probe::Gpu, id).unwrap();
         }
-        assert!(pending.request(Probe::Inventory, WAITERS + 1).is_err());
+        assert!(pending.request(Probe::Gpu, WAITERS + 1).is_err());
         assert_eq!(calls.load(Ordering::Acquire), 1);
         release.store(true, Ordering::Release);
         let (waiters, result) = collect(&mut pending);
         assert_eq!(waiters, vec![1, 2, 3, 4]);
-        assert_eq!(result.unwrap()["models"][0]["name"], "fictional:12b");
-        pending.request(Probe::Inventory, 9).unwrap();
+        assert_eq!(result.unwrap()["device"], DEVICE);
+        pending.request(Probe::Gpu, 9).unwrap();
         assert_eq!(collect(&mut pending).0, vec![9]);
         assert_eq!(
             calls.load(Ordering::Acquire),
@@ -365,78 +209,24 @@ mod tests {
     }
 
     #[test]
-    fn dropping_inventory_owner_cancels_joins_and_closes_the_reader() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        listener.set_nonblocking(true).unwrap();
-        std::thread::scope(|scope| {
-            let (started, ready) = mpsc::channel();
-            let server = scope.spawn(move || {
-                let deadline = Instant::now() + Duration::from_secs(4);
-                let mut stream = loop {
-                    assert!(
-                        Instant::now() < deadline,
-                        "Runtime accept deadline exceeded"
-                    );
-                    match listener.accept() {
-                        Ok((stream, _)) => break stream,
-                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                            std::thread::sleep(Duration::from_millis(5))
-                        }
-                        Err(error) => panic!("Runtime accept failed: {error}"),
-                    }
-                };
-                stream
-                    .set_read_timeout(Some(Duration::from_millis(100)))
-                    .unwrap();
-                let mut request = Vec::new();
-                let mut buffer = [0; 1024];
-                let mut notified = false;
-                loop {
-                    assert!(Instant::now() < deadline, "Cancelled reader did not close");
-                    match stream.read(&mut buffer) {
-                        Ok(0) => return notified,
-                        Ok(n) => {
-                            request.extend_from_slice(&buffer[..n]);
-                            assert!(request.len() <= 8192);
-                            if !notified && request.windows(4).any(|s| s == b"\r\n\r\n") {
-                                assert!(request.starts_with(b"GET /api/tags "));
-                                started.send(()).unwrap();
-                                notified = true;
-                            }
-                        }
-                        Err(error)
-                            if matches!(
-                                error.kind(),
-                                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
-                            ) => {}
-                        Err(error)
-                            if matches!(
-                                error.kind(),
-                                std::io::ErrorKind::ConnectionReset
-                                    | std::io::ErrorKind::ConnectionAborted
-                            ) =>
-                        {
-                            return notified
-                        }
-                        Err(error) => panic!("Runtime read failed: {error}"),
-                    }
-                }
-            });
-            let mut pending = Pending::new(addr).unwrap();
-            pending.request(Probe::Inventory, 1).unwrap();
-            ready.recv_timeout(Duration::from_secs(1)).unwrap();
-            let start = Instant::now();
-            drop(pending);
-            assert!(
-                start.elapsed() < Duration::from_secs(2),
-                "Shutdown waited for the full inventory deadline"
-            );
-            assert!(
-                server.join().unwrap(),
-                "Runtime never saw the inventory read"
-            );
-        });
+    fn dropping_settings_owner_cancels_and_joins_the_reader() {
+        let (started, ready) = mpsc::channel();
+        let (stopped, observed) = mpsc::channel();
+        let mut pending = Pending::with_reader(Arc::new(move |cancelled| {
+            started.send(()).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(4);
+            while !cancelled.load(Ordering::Acquire) && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            stopped.send(cancelled.load(Ordering::Acquire)).unwrap();
+            Err("Settings observation stopped".into())
+        }));
+        pending.request(Probe::Gpu, 1).unwrap();
+        ready.recv_timeout(Duration::from_secs(1)).unwrap();
+        let start = Instant::now();
+        drop(pending);
+        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(observed.try_recv().unwrap());
     }
 
     struct Owner {
@@ -484,20 +274,21 @@ mod tests {
         stream
     }
 
-    fn owner(runtime: SocketAddr, release: Arc<AtomicBool>) -> (u16, Owner) {
+    fn owner(pending: Pending, release: Arc<AtomicBool>) -> (u16, Owner) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let ws = waypoint_workspace::Workspace::in_memory().unwrap();
         let stop = Arc::new(AtomicBool::new(false));
         let worker_stop = stop.clone();
         let worker = std::thread::spawn(move || {
-            crate::serve_loop_with_runtime(
+            crate::serve_loop_with_fixtures(
                 ws,
                 listener,
                 "fictional-control-token".into(),
                 port,
                 worker_stop,
-                runtime,
+                None,
+                pending,
             )
         });
         (
@@ -511,26 +302,29 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "isolated full owner loop and fictional local runtime; no model or browser"]
-    fn deferred_inventory_keeps_real_control_requests_responsive() {
+    #[ignore = "isolated full owner loop and held GPU observation; no model or browser"]
+    fn deferred_gpu_check_keeps_real_control_requests_responsive() {
         let release = Arc::new(AtomicBool::new(false));
         let flag = release.clone();
         let (started, ready) = mpsc::channel();
-        let fixture = HttpFixture::start_with_observer(MODELS, move |_| {
+        let pending = Pending::with_reader(Arc::new(move |cancelled| {
             let _ = started.send(());
-            let end = Instant::now() + Duration::from_secs(5);
-            while !flag.load(Ordering::Acquire) && Instant::now() < end {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !flag.load(Ordering::Acquire)
+                && !cancelled.load(Ordering::Acquire)
+                && Instant::now() < deadline
+            {
                 std::thread::sleep(Duration::from_millis(5));
             }
-            Ok(())
-        });
-        let (port, _owner) = owner(address(&fixture), release.clone());
-        let mut inventories = vec![request(port, INVENTORY_PATH)];
+            Ok(serde_json::json!({"device": DEVICE}))
+        }));
+        let (port, _owner) = owner(pending, release.clone());
+        let mut inventories = vec![request(port, GPU_PATH)];
         ready.recv_timeout(Duration::from_secs(2)).unwrap();
         for _ in 1..WAITERS {
-            inventories.push(request(port, INVENTORY_PATH));
+            inventories.push(request(port, GPU_PATH));
         }
-        inventories.push(request(port, INVENTORY_PATH));
+        inventories.push(request(port, GPU_PATH));
         for stream in &inventories {
             stream.set_nonblocking(true).unwrap();
         }
@@ -540,7 +334,7 @@ mod tests {
         let (index, first) = loop {
             assert!(
                 Instant::now() < deadline,
-                "Inventory saturation did not return a response"
+                "GPU observation saturation did not return a response"
             );
             let mut found = None;
             for (i, stream) in inventories.iter_mut().enumerate() {
@@ -550,9 +344,9 @@ mod tests {
                         found = Some((i, byte[0]));
                         break;
                     }
-                    Ok(_) => panic!("Inventory connection closed without a refusal"),
+                    Ok(_) => panic!("GPU observation connection closed without a refusal"),
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => (),
-                    Err(error) => panic!("Inventory read failed: {error}"),
+                    Err(error) => panic!("GPU observation read failed: {error}"),
                 }
             }
             if let Some(found) = found {
@@ -569,15 +363,36 @@ mod tests {
             stream.set_nonblocking(false).unwrap();
         }
         let mut body = String::new();
-        let start = Instant::now();
-        let mut control = request(port, "/api/native-model-preferences");
-        body.clear();
-        control.read_to_string(&mut body).unwrap();
-        assert!(
-            start.elapsed() < Duration::from_millis(500),
-            "Control waited behind the inventory read"
-        );
-        assert!(body.starts_with("HTTP/1.1 200"));
+        for (path, expected_status, payload, expected_body) in [
+            ("/api/model-status", "200", None, "requested_context_tokens"),
+            (
+                "/api/runtime-start/active",
+                "200",
+                None,
+                r#""task_id":null"#,
+            ),
+            (
+                "/api/runtime-start/cancel",
+                "400",
+                Some(r#"{"task_id":"fictional-stopped-task"}"#),
+                "Native model check not found",
+            ),
+        ] {
+            let start = Instant::now();
+            body.clear();
+            request_with_body(port, path, payload)
+                .read_to_string(&mut body)
+                .unwrap();
+            assert!(
+                start.elapsed() < Duration::from_millis(500),
+                "{path} waited for the GPU read"
+            );
+            assert!(
+                body.starts_with(&format!("HTTP/1.1 {expected_status}"))
+                    && body.contains(expected_body),
+                "Unexpected response at {path}: {body}"
+            );
+        }
         assert!(!release.load(Ordering::Acquire));
         inventories[0].set_nonblocking(true).unwrap();
         assert!(
@@ -589,63 +404,7 @@ mod tests {
             body.clear();
             inventory.read_to_string(&mut body).unwrap();
             assert!(body.starts_with("HTTP/1.1 200"));
-            assert!(body.contains("fictional:12b"));
+            assert!(body.contains(DEVICE));
         }
-    }
-
-    #[test]
-    #[ignore = "isolated full owner loop and fictional local runtime; no model or browser"]
-    fn deferred_comparison_keeps_inventory_status_and_stop_responsive() {
-        let release = Arc::new(AtomicBool::new(false));
-        let flag = release.clone();
-        let (started, ready) = mpsc::channel();
-        let fixture = HttpFixture::start_with_observer(MODELS, move |path| {
-            if path == "/api/ps" {
-                let _ = started.send(());
-                let end = Instant::now() + Duration::from_secs(5);
-                while !flag.load(Ordering::Acquire) && Instant::now() < end {
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-            }
-            Ok(())
-        });
-        let (port, _owner) = owner(address(&fixture), release.clone());
-        let mut comparison = request(port, COMPARISON_PATH);
-        ready.recv_timeout(Duration::from_secs(2)).unwrap();
-        for (path, expected_status, payload, expected_body) in [
-            (INVENTORY_PATH, "200", None, "fictional:12b"),
-            ("/api/runtime-start/active", "200", None, "\"task_id\":null"),
-            (
-                "/api/runtime-start/cancel",
-                "400",
-                Some(r#"{"task_id":"fictional-stopped-task"}"#),
-                "Native model check not found",
-            ),
-        ] {
-            let start = Instant::now();
-            let mut result = String::new();
-            request_with_body(port, path, payload)
-                .read_to_string(&mut result)
-                .unwrap();
-            assert!(
-                start.elapsed() < Duration::from_millis(500),
-                "{path} waited behind the comparison read"
-            );
-            assert!(
-                result.starts_with(&format!("HTTP/1.1 {expected_status}"))
-                    && result.contains(expected_body),
-                "Unexpected response at {path}: {result}"
-            );
-        }
-        comparison.set_nonblocking(true).unwrap();
-        assert!(
-            matches!(comparison.read(&mut [0; 1]), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock)
-        );
-        comparison.set_nonblocking(false).unwrap();
-        release.store(true, Ordering::Release);
-        let mut result = String::new();
-        comparison.read_to_string(&mut result).unwrap();
-        assert!(result.starts_with("HTTP/1.1 200"));
-        assert!(result.contains("\"state\":\"not_fully_gpu\""));
     }
 }

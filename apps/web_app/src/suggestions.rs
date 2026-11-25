@@ -2083,126 +2083,96 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    #[ignore = "requires a hash-bound private model fixture and an owned process job"]
-    fn owned_model_keeps_guarded_form_mapping_grammar() {
-        use std::path::{Path, PathBuf};
+    #[ignore = "requires tools/qualify_history_drafts.py --suite form-mapping-grammar"]
+    fn native_model_keeps_guarded_form_mapping_grammar() {
         use std::sync::{Arc, Mutex};
-        #[derive(serde::Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Fixture {
-            selection: crate::private_inference::Selection,
-            python: PathBuf,
-        }
-        let path = PathBuf::from(std::env::var_os("WAYPOINT_FORM_MAPPING_QUALIFICATION").unwrap())
-            .canonicalize()
-            .unwrap();
-        let target = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target")
-            .canonicalize()
-            .unwrap();
-        assert!(path.starts_with(&target));
-        let bytes = crate::recorded_preview::read(&path, 16 * 1024).unwrap();
-        let digest = waypoint_domain::sha256_hex(&bytes);
+
         assert_eq!(
-            digest,
-            std::env::var("WAYPOINT_FORM_MAPPING_QUALIFICATION_SHA256").unwrap()
+            std::env::var("WAYPOINT_HISTORY_DRAFT_CONTAINED").as_deref(),
+            Ok("1"),
+            "Use the contained native form-mapping qualification"
         );
-        let fixture: Fixture = serde_json::from_slice(&bytes).unwrap();
         let attempt = tempfile::Builder::new()
-            .prefix("mapping-model-")
-            .tempdir_in(path.parent().unwrap())
+            .prefix("form-mapping-native-")
+            .tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target"))
             .unwrap()
             .keep();
-        let task = attempt.file_name().unwrap().to_str().unwrap();
-        crate::private_inference::create_namespace(&attempt, task).unwrap();
-        let screenshots = attempt.join("screenshots");
-        std::fs::create_dir(&screenshots).unwrap();
-        let mut session = crate::private_inference::Session::admit(
-            &fixture.selection,
-            &fixture.python,
-            &screenshots,
-        )
-        .unwrap();
+        println!("Form mapping grammar evidence: {}", attempt.display());
         let (form, profile, lesson) = contact_schema_fixture();
-        let native = Arc::new(Mutex::new(Vec::new()));
-        let model_name = fixture.selection.choice.as_ref().unwrap().name.clone();
-        let result = (|| {
-            if session.metadata["mode"] != "private" {
-                return Err("Qualification requires a private runtime".into());
-            }
-            let runtime = session
-                .runtime
-                .as_ref()
-                .ok_or("Missing private runtime binding")?;
-            let address = session.addr;
-            let mut engine =
-                waypoint_inference::OllamaInference::new(&format!("http://{address}"), &model_name)
-                    .map_err(|error| error.to_string())?
-                    .with_owned_runner(runtime.runner);
-            let trace = native.clone();
-            engine.set_generation_observer(move |task, response, request| {
-                trace.lock().unwrap().push(json!({
-                    "task":task,"format":request["format"],"think":request["think"],
-                    "context":request["options"]["num_ctx"],"truncate":request["truncate"],"shift":request["shift"],
-                    "candidate_value_in_prompt":request["prompt"].as_str().is_some_and(|prompt|prompt.contains("Fictional Applicant")),
-                    "lesson_in_prompt":request["prompt"].as_str().is_some_and(|prompt|prompt.contains("ambiguous_label")),
-                    "prompt_tokens":response["prompt_eval_count"],"output_tokens":response["eval_count"],
-                    "has_thinking":response["thinking"].as_str().is_some_and(|text|!text.trim().is_empty()),
-                    "done_reason":response["done_reason"],"response":response["response"]
-                }));
-            });
-            let expected = crate::resident_model_identity_at(address)?
-                .ok_or("Private model is unavailable")?;
-            let mut resident = crate::resident_inference::ResidentInference::new(
-                engine,
-                model_name.clone(),
-                || crate::resident_model_identity_at(address),
+        let input_sha256 = waypoint_domain::sha256_hex(
+            &serde_json::to_vec(&json!({"form":form,"profile":profile,"lesson":lesson})).unwrap(),
+        );
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let observed = requests.clone();
+        let outcome = crate::llama_cpp_runtime::run_extended(None, Arc::new(|| Ok(())), |client| {
+            client.with_generation_tracking(
+                move |task, response, request, context| {
+                    let prompt = request["messages"][0]["content"]
+                        .as_str()
+                        .unwrap_or_default();
+                    let reasoning = response["choices"][0]["message"]["reasoning_content"]
+                        .as_str()
+                        .is_some_and(|text| !text.trim().is_empty());
+                    observed.lock().unwrap().push(json!({
+                        "task": task,
+                        "schema": request["response_format"]["json_schema"]["schema"],
+                        "thinking_requested": request["chat_template_kwargs"]["enable_thinking"],
+                        "effort": request["reasoning_effort"],
+                        "context": context,
+                        "has_thinking": reasoning,
+                        "finish_reason": response["choices"][0]["finish_reason"],
+                        "usage": response["usage"],
+                        "candidate_value_in_prompt": prompt.contains("Fictional Applicant"),
+                        "lesson_in_prompt": prompt.contains("ambiguous_label"),
+                    }));
+                },
+                None,
+                |model| {
+                    let mut guarded =
+                        crate::experience_inference::ExperienceInference::new(model, &[lesson]);
+                    suggest_with_review(&mut guarded, &form, &profile)
+                },
             )
-            .with_identity(expected)?;
-            let mut model =
-                crate::experience_inference::ExperienceInference::new(&mut resident, &[lesson]);
-            model.set_request_guard(runtime.guard.clone());
-            suggest_with_review(&mut model, &form, &profile)
-        })();
-        let stop = session.stop();
-        let cleanup = crate::private_inference::cleanup_namespace(&attempt, task);
-        let receipt = json!({"input_sha256":digest,"model":session.metadata,"requests":*native.lock().unwrap(),"result":result,"stop":stop,"cleanup":cleanup});
+        });
+        let rows = requests.lock().unwrap();
+        let complete = outcome
+            .as_ref()
+            .is_ok_and(|((mappings, _, review), receipt)| {
+                let Some(mapping) = rows.iter().find(|row| row["task"] == "form_mapping") else {
+                    return false;
+                };
+                let decisions = &mapping["schema"]["properties"]["decisions"];
+                mappings.len() == 1
+                    && mappings[0].field_selector == "#candidate"
+                    && mappings[0].value == PacketValue::Text("Fictional Applicant".into())
+                    && review.contains("#referee")
+                    && decisions["minItems"] == 2
+                    && decisions["maxItems"] == 2
+                    && decisions["items"]["properties"]["selector"]["enum"]
+                        == json!(["#candidate", "#referee"])
+                    && mapping["lesson_in_prompt"] == true
+                    && rows.iter().all(|row| {
+                        row["candidate_value_in_prompt"] == false
+                            && row["context"] == 65_536
+                            && row["effort"] == "xhigh"
+                            && row["thinking_requested"] == true
+                            && row["has_thinking"] == true
+                            && row["finish_reason"] == "stop"
+                    })
+                    && receipt["engine"] == "llama.cpp"
+                    && receipt["context_tokens"] == 65_536
+                    && receipt["reasoning_effort"] == "xhigh"
+                    && receipt["stopped"] == true
+                    && receipt["verified_completions"] == json!(rows.len())
+            });
         std::fs::write(
-            path.with_file_name("form-mapping.private.json"),
-            receipt.to_string(),
-        )
-        .unwrap();
-        assert!(stop.is_ok() && cleanup.is_ok());
-        let (mappings, _, review) = result.unwrap();
-        assert_eq!(mappings.len(), 1);
-        assert_eq!(mappings[0].field_selector, "#candidate");
-        assert_eq!(
-            mappings[0].value,
-            PacketValue::Text("Fictional Applicant".into())
+            attempt.join("results.private.json"),
+            json!({"complete":complete,"input_sha256":input_sha256,"requests":*rows,"outcome":outcome}).to_string(),
+        ).unwrap();
+        assert!(
+            complete,
+            "Grounded native mapping criteria failed; inspect the private receipt"
         );
-        assert!(review.contains("#referee"));
-        let rows = native.lock().unwrap();
-        let mapping = rows
-            .iter()
-            .find(|row| row["task"] == "form_mapping")
-            .unwrap();
-        let decisions = &mapping["format"]["properties"]["decisions"];
-        assert_eq!(decisions["minItems"], 2);
-        assert_eq!(decisions["maxItems"], 2);
-        assert_eq!(
-            decisions["items"]["properties"]["selector"]["enum"],
-            json!(["#candidate", "#referee"])
-        );
-        assert_eq!(mapping["lesson_in_prompt"], true);
-        assert!(rows
-            .iter()
-            .all(|row| row["candidate_value_in_prompt"] == false
-                && row["truncate"] == false
-                && row["shift"] == false));
-        if model_name == waypoint_inference::generation_profile::DEFAULT_MODEL {
-            assert!(rows.iter().all(|row| row["think"] == "xhigh"));
-            assert_eq!(mapping["has_thinking"], true);
-        }
     }
 
     #[test]

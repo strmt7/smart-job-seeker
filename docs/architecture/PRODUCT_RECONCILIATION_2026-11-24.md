@@ -58,6 +58,38 @@ independently from the browser agent's report. The application panel needs
 its own held-out layouts and authorization checks.
 [WebArena paper](https://arxiv.org/abs/2307.13854)
 
+### 25 November design verification
+
+- StillOpen documents discovery across company career pages and boards, an
+  openness check, repost detection and local tailoring. These are baseline
+  capabilities for discovery. Smart Jobseeker should expose listing freshness
+  and verified application-route availability as separate observations with
+  independent timestamps. [StillOpen](https://github.com/Druvo/stillopen)
+- Simplify's Autopilot documentation describes automated delivery on supported
+  jobs and a manual recovery flow after failure. The completion criterion here
+  is an independently verified final review with correct answers, matched
+  attachment bytes and a reason for every unresolved step. Record manual
+  stops and uncertain delivery separately, including in the denominator.
+  [Simplify Autopilot](https://help.simplify.jobs/en/help/articles/1784339-get-started-with-autopilot)
+- Google's publisher guidance treats expired metadata, page removal and an
+  expired application destination as distinct signals. The listing reader
+  already extracts `validThrough`. Before changing ranking, freeze cases for
+  a removed posting, a live posting with a dead or changed apply URL, and a
+  live anonymous listing with an authentication wall at the destination.
+  Keep the exact source response, resolved route, observation time and
+  independent expected state for each. [Google JobPosting guidelines](https://developers.google.com/search/docs/appearance/structured-data/job-posting)
+
+The next discovery evaluation should report unique qualified roles, verified
+application routes and stale or ambiguous destinations by source family. The
+next application evaluation should report complete verified previews, manual
+stops and false-ready outcomes by held-out layout. These measures test the
+combination of broad discovery and inspectable preparation on a local model.
+The vendors' public documentation does not provide matched outcome rates.
+
+The three pages returned HTTP 200 and passed extraction and content checks.
+Captures are private under `target/native-retirement/`. JobAgent returned HTTP
+404 through both the project page and repository API and was excluded.
+
 ## Reconciliation at the current source
 
 | Area | Evidence now | Product gap |

@@ -2532,29 +2532,6 @@ fn model_inventory_memory_snapshot(
 }
 
 #[cfg(test)]
-fn finish_model_inventory(
-    snapshot: inventory_read::Snapshot,
-    check: &dyn Fn() -> Result<(), String>,
-) -> Value {
-    #[allow(unused_mut)]
-    let mut inventory = snapshot.inventory;
-    #[cfg(windows)]
-    if let Ok(mut system) = sysinfo::System::new() {
-        system.refresh_memory();
-        let gpu = gpu_resources::probe_status(check);
-        model_inventory_memory_snapshot(
-            &mut inventory,
-            &snapshot.tags,
-            system.available_memory(),
-            &gpu,
-        );
-    }
-    #[cfg(not(windows))]
-    let _ = (snapshot.tags, check);
-    inventory
-}
-
-#[cfg(test)]
 fn model_diagnostics(data: &Value) -> Result<Value, String> {
     let eligible = eligible_resident_model(data)?;
     let models = data["models"]
@@ -2861,20 +2838,10 @@ fn serve(
     let request = http_server::read_test_request(stream, &access)?;
     let mut response = http_server::Response::default();
     if let Some(probe) = inventory_read::select(&request.method, &request.path) {
-        let result = inventory_read::read_probe(
-            probe,
-            std::net::SocketAddr::from(([127, 0, 0, 1], 11434)),
-            &std::sync::atomic::AtomicBool::new(false),
-        )?;
+        let result = inventory_read::read_probe(probe, &std::sync::atomic::AtomicBool::new(false))?;
         json_reply(&mut response, "200 OK", result);
     } else {
-        serve_request(
-            &mut response,
-            request,
-            ws,
-            session,
-            std::net::SocketAddr::from(([127, 0, 0, 1], 11434)),
-        )?;
+        serve_request(&mut response, request, ws, session, None)?;
     }
     http_server::write_test_response(stream, response)
 }
@@ -2884,7 +2851,7 @@ fn serve_request(
     request: http_server::Request,
     ws: &mut Workspace,
     session: &mut Option<ReviewSession>,
-    #[cfg(test)] runtime: std::net::SocketAddr,
+    #[cfg(test)] readiness_fixture: Option<std::net::SocketAddr>,
 ) -> Result<(), request_error::RequestError> {
     #[cfg(any(test, not(windows)))]
     if request.method == "POST" && request.path == workspace_upload::PATH {
@@ -4295,16 +4262,8 @@ fn serve_request(
             let choice = model_preferences::for_native(ws)?;
             let fit_runtime = fit_task::Runtime::Native(choice);
             #[cfg(test)]
-            let fit_runtime = if std::env::var("WAYPOINT_FIT_TEST_ISOLATED").as_deref() == Ok("1") {
-                fit_task::Runtime::LegacyFixture(runtime)
-            } else {
-                fit_runtime
-            };
-            #[cfg(all(test, windows))]
-            let fit_runtime = match document_ui_qualification::owned_fit_runtime()? {
-                Some(owned) => fit_task::Runtime::LegacyFixture(owned.address),
-                None => fit_runtime,
-            };
+            let fit_runtime =
+                readiness_fixture.map_or(fit_runtime, fit_task::Runtime::ReadinessFixture);
             fit_task::start(
                 task_id.clone(),
                 fit_runtime,
@@ -4844,7 +4803,7 @@ fn serve_request(
             let job = JobIdentityId::new(body["job_id"].as_str().ok_or("Missing job")?)
                 .map_err(|e| e.to_string())?;
             let input = template_plan_inputs(ws, document, &job)?;
-            let model = model_preferences::for_documents(ws)?;
+            let model = model_preferences::ModelSelection::configured(ws)?;
             let task = random_id()?;
             template_plan::start(task.clone(), model, input)?;
             json_reply(stream, "200 OK", json!({"task_id":task}));
@@ -4884,7 +4843,7 @@ fn serve_request(
                         .with_surrounding_sentence(&input.listing, 0),
                 );
             }
-            let model = model_preferences::for_documents(ws)?;
+            let model = model_preferences::ModelSelection::configured(ws)?;
             let task_id = random_id()?;
             template_suggest::start(task_id.clone(), model, input)?;
             json_reply(stream, "200 OK", json!({"task_id":task_id}));
@@ -5012,7 +4971,7 @@ fn serve_request(
                 .document_content(id)
                 .map_err(|e| e.to_string())?
                 .ok_or("Document not found")?;
-            let model = model_preferences::for_documents(ws)?;
+            let model = model_preferences::ModelSelection::configured(ws)?;
             let task_id = random_id()?;
             pdf_transcribe::start(
                 task_id.clone(),
@@ -5077,7 +5036,7 @@ fn serve_request(
                 .document_content(id)
                 .map_err(|e| e.to_string())?
                 .ok_or("Document not found")?;
-            let model = model_preferences::for_documents(ws)?;
+            let model = model_preferences::ModelSelection::configured(ws)?;
             let task_id = random_id()?;
             // Visual model output is advisory, including when every page is processed.
             // Record the need for human review before starting the background worker,
@@ -5213,7 +5172,7 @@ fn serve_request(
                 .document_content(id)
                 .map_err(|e| e.to_string())?
                 .ok_or("document not found")?;
-            let model = model_preferences::for_documents(ws)?;
+            let model = model_preferences::ModelSelection::configured(ws)?;
             let task_id = random_id()?;
             doc_suggest::start(task_id.clone(), model, info.name, bytes)?;
             json_reply(stream, "200 OK", json!({"task_id":task_id}));
@@ -5396,11 +5355,13 @@ fn serve_request(
                 }
                 None => json!({}),
             };
-            let model = model_preferences::for_native(ws)?;
+            let model = form_task::ModelSource::Native(model_preferences::for_native(ws)?);
+            #[cfg(test)]
+            let model = readiness_fixture.map_or(model, form_task::ModelSource::ReadinessFixture);
             interrupt_session(ws, session, "Another application was opened")?;
             let task_id = random_id()?;
             let pending_revision = form_task::begin_pending(ws, &id, &task_id, now())?;
-            if let Err(error) = form_task::start_selected(
+            if let Err(error) = form_task::start_with_source(
                 task_id.clone(),
                 id.clone(),
                 url,
@@ -9111,7 +9072,7 @@ fn serve_request(
                 job.title, job.employer, job.location, description
             );
             let facts = fit_semantic_pool(&all_facts, &selection_listing);
-            let model = model_preferences::for_documents(ws)?;
+            let model = model_preferences::ModelSelection::configured(ws)?;
             let task_id = match draft_request_id(&body["request_id"])? {
                 Some(id) => id,
                 None => random_id()?,
@@ -9469,7 +9430,9 @@ fn run(headless: bool) -> Result<(), Box<dyn std::error::Error>> {
                     server,
                     worker_stop,
                     #[cfg(test)]
-                    std::net::SocketAddr::from(([127, 0, 0, 1], 11434)),
+                    None,
+                    #[cfg(test)]
+                    inventory_read::Pending::default(),
                 );
             }
         })?;
@@ -9524,28 +9487,36 @@ fn serve_loop(
     port: u16,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) {
-    serve_loop_with_runtime(
+    serve_loop_with_fixtures(
         ws,
         listener,
         token,
         port,
         stop,
-        std::net::SocketAddr::from(([127, 0, 0, 1], 11434)),
+        None,
+        inventory_read::Pending::default(),
     );
 }
 
 #[cfg(test)]
-fn serve_loop_with_runtime(
+fn serve_loop_with_fixtures(
     ws: Workspace,
     listener: TcpListener,
     token: String,
     port: u16,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    runtime: std::net::SocketAddr,
+    readiness_fixture: Option<std::net::SocketAddr>,
+    settings_reads: inventory_read::Pending,
 ) {
     let access = http_server::Access::new(port, token, |path| public_asset(path).is_some());
     let server = http_server::Server::new(listener, access).expect("test transport must bind");
-    serve_open_workspace(workspace_start::prepare_indexer(ws), server, stop, runtime);
+    serve_open_workspace(
+        workspace_start::prepare_indexer(ws),
+        server,
+        stop,
+        readiness_fixture,
+        settings_reads,
+    );
 }
 
 fn serve_open_workspace(
@@ -9555,19 +9526,11 @@ fn serve_open_workspace(
     }: workspace_start::Opened,
     mut transport: http_server::Server,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    #[cfg(test)] runtime: std::net::SocketAddr,
+    #[cfg(test)] readiness_fixture: Option<std::net::SocketAddr>,
+    #[cfg(test)] mut settings_reads: inventory_read::Pending,
 ) {
     #[cfg(not(test))]
     let mut settings_reads = inventory_read::Pending::default();
-    #[cfg(test)]
-    let mut settings_reads = match inventory_read::Pending::new(runtime) {
-        Ok(reads) => reads,
-        Err(error) => {
-            eprintln!("Local Settings checks unavailable: {error}");
-            stop.store(true, std::sync::atomic::Ordering::Release);
-            return;
-        }
-    };
     #[cfg(windows)]
     let mut report_reads = job_capture::report_read::Pending::default();
     #[cfg(windows)]
@@ -9761,7 +9724,7 @@ fn serve_open_workspace(
                         &mut ws,
                         &mut session,
                         #[cfg(test)]
-                        runtime,
+                        readiness_fixture,
                     ) {
                         response = transport.response_buffer(id);
                         error.reply(&mut response);
@@ -10781,41 +10744,6 @@ mod tests {
             .contains("intervening text"));
     }
 
-    #[test]
-    #[ignore = "queries the existing local Ollama inventory without loading a model"]
-    fn model_inventory_http_reads_local_ollama() {
-        use std::io::{Read, Write};
-        use std::net::{TcpListener, TcpStream};
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        write!(client, "GET /api/model-inventory HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\n\r\n").unwrap();
-        let (mut server, _) = listener.accept().unwrap();
-        let mut ws = Workspace::in_memory().unwrap();
-        serve(&mut server, &mut ws, &mut None, "fixture-token", port).unwrap();
-        drop(server);
-        let mut response = String::new();
-        client.read_to_string(&mut response).unwrap();
-        let result: Value =
-            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
-        assert!(result["reported_count"].as_u64().is_some());
-        let models = result["models"].as_array().unwrap();
-        #[cfg(windows)]
-        for model in models {
-            assert!(matches!(
-                model["memory_check"]["state"].as_str(),
-                Some("fits_snapshot" | "not_ready")
-            ));
-            if matches!(
-                model["name"].as_str(),
-                Some("gemma4:12b-it-qat" | "qwen3.5:9b")
-            ) {
-                println!("{}: {}", model["name"], model["memory_check"]);
-            }
-        }
-        #[cfg(not(windows))]
-        let _ = models;
-    }
     #[test]
     fn model_inventory_memory_checks_share_the_startup_gate() {
         let gib = 1024_u64 * 1024 * 1024;

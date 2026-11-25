@@ -14,13 +14,7 @@ fn api(ws: &mut Workspace, session: &mut Option<ReviewSession>, route: &str, bod
         filename: String::new(),
         body: body.to_string().into_bytes(),
     };
-    if let Err(error) = crate::serve_request(
-        &mut response,
-        request,
-        ws,
-        session,
-        "127.0.0.1:11434".parse().unwrap(),
-    ) {
+    if let Err(error) = crate::serve_request(&mut response, request, ws, session, None) {
         return json!({"error":error.to_string()});
     }
     let offset = response

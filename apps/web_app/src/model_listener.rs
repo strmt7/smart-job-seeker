@@ -174,4 +174,21 @@ mod tests {
         words[0] = 2;
         assert!(matching_rows(&words, &IPV6, port).is_err());
     }
+
+    #[test]
+    fn wildcard_ipv4_listener_is_present_without_proving_loopback_ownership() {
+        let port: u16 = 42421;
+        let mut words = vec![0; IPV4.start + IPV4.width];
+        words[0] = 1;
+        words[IPV4.start + IPV4.port] = u32::from(port.to_be());
+        words[IPV4.start + IPV4.state] = MIB_TCP_STATE_LISTEN as u32;
+        words[IPV4.start + IPV4.pid] = 123;
+        assert_eq!(
+            matching_rows(&words, &IPV4, port).unwrap(),
+            [ListenerOwner {
+                pid: 123,
+                ipv4_loopback: false,
+            }]
+        );
+    }
 }

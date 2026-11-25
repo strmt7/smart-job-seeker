@@ -1,0 +1,62 @@
+{
+  "items": [
+    {
+      "id": "duration",
+      "text": "At least 36 months of experience commissioning district heating networks.",
+      "markers": [
+        "36 months",
+        "district heating"
+      ],
+      "importance": "required",
+      "status": "contradicted",
+      "fact": "I have a total of 18 months of experience commissioning district heating networks."
+    },
+    {
+      "id": "alternative-language",
+      "text": "Experience writing commissioning reports in either German or French.",
+      "markers": [
+        "commissioning reports",
+        "german",
+        "or french"
+      ],
+      "importance": "required",
+      "status": "supported",
+      "fact": "Rédaction en français de rapports de mise en service pour des réseaux de chauffage urbain."
+    },
+    {
+      "id": "licence",
+      "text": "A current Category C driving licence.",
+      "markers": [
+        "category c",
+        "licence"
+      ],
+      "importance": "required",
+      "status": "unknown",
+      "fact": null
+    },
+    {
+      "id": "reconciliation",
+      "text": "Experience reconciling discrepancies between sensor readings and signed acceptance-test records.",
+      "markers": [
+        "reconciling discrepancies",
+        "sensor readings",
+        "acceptance-test records"
+      ],
+      "importance": "preferred",
+      "status": "supported",
+      "fact": "I investigated discrepancies between calibrated meter readings and figures entered on signed acceptance-test sheets, then reconciled the two using source logs."
+    }
+  ],
+  "score": 55,
+  "range": {
+    "lower": 40,
+    "upper": 70
+  },
+  "basis": {
+    "supported_weight": 4,
+    "unknown_weight": 3,
+    "contradicted_weight": 3,
+    "total_weight": 10
+  },
+  "scoring_version": "criteria-v2"
+}

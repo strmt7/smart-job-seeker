@@ -796,30 +796,12 @@ pub fn start_bound(
     )
 }
 
-pub fn start_selected(
-    id: String,
-    job_id: JobIdentityId,
-    url: String,
-    profile: serde_json::Value,
-    choice: Option<NativeSelection>,
-    visible: bool,
-    review: (i64, Vec<ExperienceMatch>, Option<(String, String)>),
-) -> Result<(), String> {
-    start_with_source(
-        id,
-        job_id,
-        url,
-        profile,
-        ModelSource::Native(choice),
-        visible,
-        review,
-    )
-}
-
 pub(crate) enum ModelSource {
     Native(Option<NativeSelection>),
     #[cfg(test)]
     Ready(Result<Option<String>, String>),
+    #[cfg(test)]
+    ReadinessFixture(std::net::SocketAddr),
 }
 
 #[cfg(test)]
@@ -995,6 +977,8 @@ pub(crate) fn prepare_mapping(
             without_model("The native form mapping model is available on Windows")
         }
         #[cfg(test)]
+        ModelSource::ReadinessFixture(_) => Err("Readiness fixture cannot map a form".into()),
+        #[cfg(test)]
         ModelSource::Ready(model) => {
             let admission = resolve_legacy_fixture(model, flag);
             check_cancel(flag)?;
@@ -1032,7 +1016,7 @@ pub(crate) fn prepare_mapping(
     }
 }
 
-fn start_with_source(
+pub(crate) fn start_with_source(
     id: String,
     job_id: JobIdentityId,
     url: String,
@@ -1071,6 +1055,10 @@ fn start_with_source(
         let mut inference = None;
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<_, String> {
             check_cancel(&flag)?;
+            #[cfg(test)]
+            if let ModelSource::ReadinessFixture(address) = &source {
+                return crate::fit_control_tests::held_native_readiness(*address, flag.clone(), check_cancel);
+            }
             worker_phase.store(1, Ordering::Release);
             let mut driver = crate::runtime_setup::launch_browser(vec![], visible)
                 .map_err(|e| e.to_string())?;

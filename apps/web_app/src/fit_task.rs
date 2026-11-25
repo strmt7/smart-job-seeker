@@ -13,8 +13,6 @@ use std::sync::{
 };
 use std::thread::JoinHandle;
 #[cfg(test)]
-use std::time::{Duration, Instant};
-#[cfg(test)]
 use waypoint_inference::OllamaInference;
 use waypoint_inference::{Inference, InferenceError};
 
@@ -47,7 +45,7 @@ pub struct FitListing {
 pub(crate) enum Runtime {
     Native(Option<crate::model_preferences::NativeSelection>),
     #[cfg(test)]
-    LegacyFixture(std::net::SocketAddr),
+    ReadinessFixture(std::net::SocketAddr),
 }
 
 #[derive(Clone)]
@@ -79,19 +77,6 @@ impl Task {
         }
     }
 }
-#[cfg(test)]
-fn same_model_snapshot(
-    status: &Value,
-    name: &str,
-    digest: Option<&str>,
-    context: Option<u64>,
-) -> bool {
-    status["model"].as_str() == Some(name)
-        && digest.is_some_and(|value| status["model_digest"].as_str() == Some(value))
-        && context
-            .is_some_and(|value| value > 0 && status["context_length"].as_u64() == Some(value))
-}
-
 /// Compare two consecutive assessments only when their saved input digest,
 /// model identity, context and scoring version agree. The runtime may still
 /// change between snapshots; this is an observation, not a guarantee.
@@ -292,8 +277,8 @@ pub fn start(
                     run_native(&id, choice, &flag, pool, instructions, listing, &progress)
                 }
                 #[cfg(test)]
-                Runtime::LegacyFixture(addr) => {
-                    run_legacy(&id, addr, &flag, pool, instructions, listing, &progress)
+                Runtime::ReadinessFixture(addr) => {
+                    crate::fit_control_tests::held_native_readiness(addr, flag, check_cancel)
                 }
             })
             .unwrap_or_else(|_| Err("Assessment stopped unexpectedly".into()));
@@ -318,71 +303,6 @@ fn check_cancel(cancelled: &AtomicBool) -> Result<(), String> {
     } else {
         Ok(())
     }
-}
-
-#[cfg(test)]
-fn runtime_status(runtime: std::net::SocketAddr, cancelled: &AtomicBool) -> Result<Value, String> {
-    let started = Instant::now();
-    #[cfg(windows)]
-    let owned = crate::document_ui_qualification::owned_fit_runtime()?;
-    let guard = || {
-        check_cancel(cancelled)?;
-        if started.elapsed() >= Duration::from_secs(6) {
-            return Err("Local model check timed out".into());
-        }
-        #[cfg(windows)]
-        if let Some(owned) = &owned {
-            if owned.address != runtime {
-                return Err("Fit runtime does not match the owned fixture".into());
-            }
-            (owned.binding.guard)()?;
-        }
-        Ok(())
-    };
-    crate::resident_model_status_at_guarded(runtime, &guard)
-}
-
-#[cfg(test)]
-fn selected_model(status: &Value) -> Result<FitModel, String> {
-    let name = status["model"]
-        .as_str()
-        .filter(|name| !name.is_empty())
-        .ok_or("No single Ollama model is available within the GPU and system-memory budgets")?;
-    let digest = status["model_digest"]
-        .as_str()
-        .filter(|digest| digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()))
-        .ok_or("The resident model digest is unavailable")?;
-    let context = status["context_length"]
-        .as_u64()
-        .filter(|n| *n > 0)
-        .ok_or("The resident context is unavailable")?;
-    Ok(FitModel {
-        name: name.into(),
-        digest: Some(digest.into()),
-        context_length: Some(context),
-    })
-}
-
-#[cfg(test)]
-fn model_identity(
-    status: &Value,
-    expected: &FitModel,
-) -> Result<crate::resident_inference::ResidentIdentity, String> {
-    if !same_model_snapshot(
-        status,
-        &expected.name,
-        expected.digest.as_deref(),
-        expected.context_length,
-    ) {
-        return Err("The assessment model or context changed".into());
-    }
-    Ok(crate::resident_inference::ResidentIdentity {
-        name: expected.name.clone(),
-        digest: expected
-            .digest
-            .clone()
-            .ok_or("The model digest is unavailable")?,
-    })
 }
 
 fn record_model(id: &str, cancelled: &AtomicBool, model: FitModel) -> Result<(), String> {
@@ -478,84 +398,6 @@ fn run_native(
     _progress: &Arc<Progress>,
 ) -> Result<Value, String> {
     Err("Native job-fit assessment is available on Windows".into())
-}
-
-#[cfg(test)]
-fn run_legacy(
-    id: &str,
-    runtime: std::net::SocketAddr,
-    cancelled: &Arc<AtomicBool>,
-    pool: FactPool,
-    instructions: String,
-    listing: FitListing,
-    progress: &Progress,
-) -> Result<Value, String> {
-    if runtime.ip() != std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST) || runtime.port() == 0 {
-        return Err("Fit assessment requires a literal local runtime address".into());
-    }
-    let status = runtime_status(runtime, cancelled)?;
-    check_cancel(cancelled)?;
-    let selected_model = selected_model(&status)?;
-    record_model(id, cancelled, selected_model.clone())?;
-    let llm = OllamaInference::new(&format!("http://{runtime}"), selected_model.name.clone())
-        .map_err(|e| e.to_string())?
-        .with_resident_context()
-        .with_cancel_flag(cancelled.clone());
-    #[cfg(windows)]
-    let owned = crate::document_ui_qualification::owned_fit_runtime()?;
-    #[cfg(windows)]
-    let llm = match &owned {
-        Some(owned) => llm.with_owned_runner(owned.binding.runner),
-        None => llm,
-    };
-    let expected = selected_model.clone();
-    let flag = cancelled.clone();
-    let resident = move || {
-        let status = runtime_status(runtime, &flag)?;
-        model_identity(&status, &expected).map(Some)
-    };
-    let identity = crate::resident_inference::ResidentIdentity {
-        name: selected_model.name.clone(),
-        digest: selected_model
-            .digest
-            .clone()
-            .ok_or("The model digest is unavailable")?,
-    };
-    let mut model = crate::resident_inference::ResidentInference::new(
-        llm,
-        selected_model.name.clone(),
-        resident,
-    )
-    .with_identity(identity)?;
-    #[cfg(windows)]
-    if let Some(owned) = owned {
-        model.set_request_guard(owned.binding.guard);
-    }
-    progress.phase("selecting_evidence");
-    let mut result = assess_fit(
-        &mut ObservedModel {
-            model: &mut model,
-            progress,
-        },
-        cancelled,
-        pool,
-        &instructions,
-        &listing,
-    )?;
-    progress.phase("finishing_assessment");
-    let identity_same = runtime_status(runtime, cancelled)
-        .ok()
-        .is_some_and(|status| {
-            same_model_snapshot(
-                &status,
-                &selected_model.name,
-                selected_model.digest.as_deref(),
-                selected_model.context_length,
-            )
-        });
-    check_cancel(cancelled)?;
-    result["model_identity_verified"] = json!(identity_same);
-    Ok(result)
 }
 
 fn assess_fit(
@@ -5471,132 +5313,6 @@ mod tests {
         assert!(!rubric.iter().any(|item| item["excerpt"]
             .as_str()
             .is_some_and(|text| text.to_lowercase().contains("hours"))));
-    }
-
-    #[test]
-    fn model_snapshot_must_have_matching_digest_and_context() {
-        let status = json!({"model":"local","model_digest":"abc","context_length":4096});
-        assert!(same_model_snapshot(
-            &status,
-            "local",
-            Some("abc"),
-            Some(4096)
-        ));
-        assert!(!same_model_snapshot(
-            &status,
-            "local",
-            Some("other"),
-            Some(4096)
-        ));
-        assert!(!same_model_snapshot(&status, "local", None, Some(4096)));
-        assert!(!same_model_snapshot(
-            &status,
-            "local",
-            Some("abc"),
-            Some(8192)
-        ));
-        assert!(!same_model_snapshot(&status, "local", Some("abc"), None));
-        assert!(!same_model_snapshot(
-            &status,
-            "other",
-            Some("abc"),
-            Some(4096)
-        ));
-    }
-
-    #[test]
-    fn model_admission_and_live_identity_require_complete_unchanged_metadata() {
-        let status =
-            json!({"model":"fictional","model_digest":"a".repeat(64),"context_length":4096});
-        let expected = selected_model(&status).unwrap();
-        assert!(model_identity(&status, &expected).is_ok());
-        for key in ["model", "model_digest", "context_length"] {
-            let mut missing = status.clone();
-            missing.as_object_mut().unwrap().remove(key);
-            assert!(selected_model(&missing).is_err(), "{key}");
-            assert!(model_identity(&missing, &expected).is_err(), "{key}");
-        }
-        for (key, value) in [
-            ("model", json!("other")),
-            ("model_digest", json!("b".repeat(64))),
-            ("context_length", json!(8192)),
-        ] {
-            let mut changed = status.clone();
-            changed[key] = value;
-            assert!(model_identity(&changed, &expected)
-                .unwrap_err()
-                .contains("changed"));
-        }
-        for invalid in [json!(0), json!(null), json!("4096")] {
-            let mut invalid_status = status.clone();
-            invalid_status["context_length"] = invalid;
-            assert!(selected_model(&invalid_status).is_err());
-        }
-    }
-
-    #[test]
-    #[ignore = "requires a resource-gated resident local model"]
-    fn live_fit_worker_compares_reported_model_identity() {
-        let _guard = TEST_LOCK.lock().unwrap();
-        let status = crate::resident_model_status().unwrap();
-        let name = status["model"].as_str().unwrap().to_owned();
-        let digest = status["model_digest"].as_str().unwrap().to_owned();
-        let context = status["context_length"].as_u64().unwrap();
-        let listing = "Fictional role. Required: Rust programming experience.";
-        let mut results = Vec::new();
-        for index in 0..2 {
-            let id = format!("fictional-live-fit-{index}");
-            start(
-                id.clone(),
-                Runtime::LegacyFixture("127.0.0.1:11434".parse().unwrap()),
-                "fictional-job".into(),
-                "fictional-input".into(),
-                FactPool {
-                    facts: vec!["Built software using Rust".into()],
-                    available: 1,
-                },
-                String::new(),
-                FitListing {
-                    model_text: listing.into(),
-                    verification_text: Some(listing.into()),
-                },
-            )
-            .unwrap();
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(240);
-            let result = loop {
-                let result = poll(&id).unwrap();
-                if result["status"] != "running" {
-                    break result;
-                }
-                assert!(
-                    std::time::Instant::now() < deadline,
-                    "Live fit worker timed out"
-                );
-                std::thread::sleep(std::time::Duration::from_millis(250));
-            };
-            assert_eq!(result["status"], "complete", "{result}");
-            assert_eq!(result["model_digest"], digest);
-            assert_eq!(result["context_length"], context);
-            assert_eq!(result["assessment"]["model_identity_verified"], true);
-            complete(&id, result.clone()).unwrap();
-            results.push(result);
-        }
-        let comparison = repeatability_comparison(&results[0], &results[1])
-            .expect("matching identity permits a comparison");
-        println!("Fictional live worker comparison: {comparison}");
-        assert_eq!(comparison["identity_basis"], "digest_context_snapshots");
-        // Startup now selects the runtime identity inside the owned worker.
-        // The same production fence must reject stale expected metadata.
-        let stale = FitModel {
-            name,
-            digest: Some("0".repeat(64)),
-            context_length: Some(context),
-        };
-        assert!(
-            model_identity(&crate::resident_model_status().unwrap(), &stale)
-                .unwrap_err()
-                .contains("changed")
-        );
     }
 
     #[test]

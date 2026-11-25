@@ -172,21 +172,6 @@ fn wait_for_runtime(
     Err("Runtime startup was not confirmed; its owned process will be stopped".into())
 }
 
-#[cfg(all(test, windows))]
-pub(crate) fn installed_binary() -> Option<std::path::PathBuf> {
-    let executable = std::env::current_exe().ok();
-    let local = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from);
-    let program = std::env::var_os("ProgramFiles").map(std::path::PathBuf::from);
-    let path = std::env::var_os("PATH");
-    candidates(
-        executable.as_deref(),
-        local.as_deref(),
-        program.as_deref(),
-        path.as_deref(),
-    )
-    .into_iter()
-    .find(|candidate| candidate.is_absolute() && candidate.is_file())
-}
 pub(crate) enum Action {
     CheckNative(NativeConfiguration),
     SelectNative {
