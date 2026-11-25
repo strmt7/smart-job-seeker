@@ -2343,6 +2343,10 @@ mod literal_qualification;
 #[path = "form_visual_qualification.rs"]
 mod native_qualification;
 
+#[cfg(all(test, windows))]
+#[path = "paired_image_qualification.rs"]
+mod paired_image_qualification;
+
 #[cfg(test)]
 mod tests {
     #[cfg(windows)]

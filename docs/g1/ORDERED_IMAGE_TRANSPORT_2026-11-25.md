@@ -22,9 +22,7 @@ The native receipts verified image order, effective 65,536-token context and
 `e300919cc704ddde3a8a8346a8714f57eeeee71b`. The code, model weights,
 projector and runtime profile matched across both runs. The paired sample
 used 110 more completion tokens and took 23.680 seconds longer. This
-comparison covers one label-reading pair. Full form judgments and any
-workflow time gain remain unqualified. The app keeps its sequential
-form reviews.
+comparison covers one label-reading pair.
 
 The enclosing Jobs peaked at 18,198,765,568 and 18,502,823,936 committed
 bytes respectively. The minimum native free RAM samples were 15,778,803,712
@@ -44,8 +42,45 @@ test was ignored in the unit run.
 | Sequential controller | `ef83090f19614c7d4d78f5f86ad40d3996932884ee2836fbd89b056c4367ac2d` |
 | `target/paired-vision-research-fe8563f1/llama-server.native.json` | `92462e451a04ecf17e76a19a4e7c18e1668223dec74f33764a262142264c3f28` |
 
-The qualification launcher accepts `--suite paired-image-vision` and a
-`--paired-fixture` whose private JSON binds two image paths, hashes,
-printed labels and the read mode. The next comparison should apply the
-existing pre-entry comparison rules to the saved overview and detail from
-the same action. [Experiment plan](../architecture/PAIRED_VISUAL_EVIDENCE_EXPERIMENT_2026-11-25.md)
+## Same-state pre-entry comparison
+
+The same launcher accepts a private `--paired-fixture` with a scoped
+`pre_entry` target in place of two unrelated expected labels. Both modes
+read the frozen overview and the separately captured caption, printed label
+and widget regions for the required country selector in the delayed-residence
+rehearsal. The saved native record and independent control key bind the
+section, type and expected label. The three native prompts passed the check
+for excluded expected text. Each mode used its own owned session with the
+same model, projector, build, 65,536 effective context tokens and `xhigh`.
+[Original rehearsal](RECORDED_SELECT_ONLY_2026-11-25.md)
+
+| Mode | Correct observations | Pre-entry result | Native requests | Request time | Prompt tokens | Completion tokens |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| Separate reads | 2 of 2 | Matched | 2 | 296.337 s | 809 | 1,378 |
+| One ordered pair | 2 of 2 | Matched | 1 | 451.639 s | 812 | 2,171 |
+
+Both modes passed the app's existing comparison for the control type and
+enclosing caption. The focused regression also verified the vetoes for a
+contradictory overview and a mismatched caption. Windows app Clippy passed.
+The paired request used 793 more completion tokens and took 155.302 seconds
+longer. The scope ends at one saved pre-entry judgment. Entry, final review
+and accuracy on unseen layouts require full-journey qualification. Use
+separate reads for the next journeys. [Experiment plan](../architecture/PAIRED_VISUAL_EVIDENCE_EXPERIMENT_2026-11-25.md)
+
+The sequential and paired controllers took 341.516 and 482.083 seconds.
+Peak Job commit was 18,388,164,608 and 18,212,507,648 bytes. Minimum sampled
+available host RAM was 14,836,850,688 and 14,565,171,200 bytes with a 6 GiB
+reserve. Both owned runtimes closed. The closing audit recorded
+29,711,798,272 bytes of available RAM and zero matching processes, services,
+tasks or startup entries. No new firewall event 2099 was recorded.
+
+| Private evidence | SHA-256 |
+| --- | --- |
+| Original terminal record | `7b38547db08bc41c3105fea786a50846c3624773da8efa83462ee5a32dfc767f` |
+| Independent control truth | `39d128aed7e74318934a94ee2febd8de28e6f3c1bbb0dd2ca66c4fb772d55ee4` |
+| Overview PNG | `89bc1c76d6adfb33bcca301c8df96e0247fd289f9c66f24bda0f0dc0b9907c82` |
+| Separated detail PNG | `057421f2ce7a38850a3704ce7e63aaa332e395b257d90da3503ca4a55674d674` |
+| `target/paired-image-vision-run-9i7efrrx/results.private.json` | `ac4da667e4fc9b8fd21a3b9f4343307fbec6da5ad6c7f9d0008c852f498de5b4` |
+| Sequential controller | `c85aea97f4dc54decea90565f73c0ad5e687c8a0201b56f1016b071be17767df` |
+| `target/paired-image-vision-run-klxoszkt/results.private.json` | `e7831c60856e362e864fa9730e63c31e6c04a39a520b76f8cd472b0230f56d30` |
+| Paired controller | `36da7536276d70f125ca1666bdbe65c76847f3636097827e6a93d6f655b0dd03` |

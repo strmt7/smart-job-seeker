@@ -6,10 +6,9 @@ the app's control code at its existing workflow and ownership boundaries.
 Move consequential authority into a small, auditable executor and carry the
 same evidence from discovery through preparation, rehearsal and review.
 
-This is the design for subsequent implementation. The [current map](CURRENT_ARCHITECTURE_2026-11-21.md)
-describes what exists. The [implementation sequence](IMPLEMENTATION_2026-11-21.md)
-defines migration and proof. Development and qualification remain headless and
-application delivery stays disabled during that work.
+The November 21 source map shows the starting point. The implementation
+sequence tracks migration and qualification. Development and qualification
+remain headless, with application delivery disabled. [November 21 source map](CURRENT_ARCHITECTURE_2026-11-21.md) · [Implementation sequence](IMPLEMENTATION_2026-11-21.md)
 
 ## Components and permitted information flow
 
@@ -171,9 +170,10 @@ rich model gets the same public tools and typed observations as a weaker one.
 Blocking document converters, browsers and inference services need owned
 processes with verifiable teardown. A Tokio blocking task cannot in general
 be aborted after it starts. Admission and cancellation must cover that
-underlying work. Borrowed runtimes keep their owner's state. Use native
-Ollama allocation and offload evidence, along with measured quality, when
-selecting context. [Tokio blocking task lifecycle](https://docs.rs/tokio/latest/tokio/task/fn.spawn_blocking.html) · [Ollama context and offload](https://docs.ollama.com/context-length)
+underlying work. The app starts a private llama.cpp process under a Windows
+Job, verifies the listener owner and waits for listener release at shutdown.
+Use measured llama.cpp context allocation, host and GPU memory observations,
+and workflow quality when selecting context. [Windows runtime lifecycle](../RUNTIME_SETUP.md#runtime-lifetime) · [Tokio blocking task lifecycle](https://docs.rs/tokio/latest/tokio/task/fn.spawn_blocking.html)
 
 ## Finding, preparing and completing applications
 

@@ -21,8 +21,10 @@ verify each action separately. [Measured runs](../g1/RECORDED_SELECT_ONLY_2026-1
 
 The ordered transport passed on two distinct crops. Its first paired
 label read took 75.323 seconds, compared with 51.643 seconds for separate
-reads. Step 2 should test same-state overview and detail before any
-production use. [Transport evidence](../g1/ORDERED_IMAGE_TRANSPORT_2026-11-25.md)
+reads. The same-state comparison then verified both observations in each
+mode. Separate reads took 296.337 seconds and the combined request took
+451.639 seconds on the same model and input images. Use separate reads
+for the next full-journey tests. [Native comparison](../g1/ORDERED_IMAGE_TRANSPORT_2026-11-25.md#same-state-pre-entry-comparison)
 
 1. The owned llama.cpp client now accepts an ordered pair of PNGs through
    the same serializer as a single image. The encoded request is still
@@ -74,6 +76,10 @@ flowchart LR
   duplicate captions, a misleading nearby control and incomplete detail.
   Freeze the untouched layout partition before tuning. Treat fallback
   outcomes separately from the raw paired decision.
+- Score each image role against its own visible evidence. Include an
+  overview that clips a caption visible in the detail and a detail that
+  omits information visible in the overview. Revisit combined requests
+  when they offer a plausible correctness or completion gain.
 - Grade native scope, exact choice and text values, unknown abstention,
   visual disagreement and final-review outcome from the independent key.
   Reject new wrong or unbound entries and any false-ready outcome.

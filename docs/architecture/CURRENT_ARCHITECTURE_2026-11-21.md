@@ -1,8 +1,11 @@
-# Current Smart Jobseeker architecture
+# Smart Jobseeker architecture at the November 21 checkpoint
 
 This map describes local `main` at `bc9609025153ca41999b9c8eaad47e1e4b82c68d`.
 Arrows represent observed code paths. Qualification scope and the remaining
 source review are recorded separately. [Source and assumptions audit](SOURCE_AUDIT_2026-11-21.md)
+
+Smart Jobseeker now uses an owned llama.cpp session for local inference. The
+current setup and lifecycle are documented separately. [Windows runtime setup](../RUNTIME_SETUP.md#runtime-lifetime)
 
 ## System context
 

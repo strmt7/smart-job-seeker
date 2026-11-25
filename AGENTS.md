@@ -113,10 +113,11 @@ repo up cold. Read this first, then `README.md`, then the references below.
 - Use the [release readiness review](docs/RELEASE_READINESS_REVIEW_2026-11-20.md),
   [stable release execution plan](docs/STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md) and
   `docs/ACTIVE_DEVELOPMENT_PLAN.json` as current development entry points.
-  The [current architecture](docs/architecture/CURRENT_ARCHITECTURE_2026-11-21.md),
-  [source audit](docs/architecture/SOURCE_AUDIT_2026-11-21.md) and
-  [architecture implementation plan](docs/architecture/IMPLEMENTATION_2026-11-21.md)
-  describe the current runtime and the revised migration and review order.
+  Use the [architecture implementation plan](docs/architecture/IMPLEMENTATION_2026-11-21.md)
+  for migration and review order and the [runtime setup](docs/RUNTIME_SETUP.md)
+  for the current inference lifecycle. The [November 21 source map](docs/architecture/CURRENT_ARCHITECTURE_2026-11-21.md)
+  and [source audit](docs/architecture/SOURCE_AUDIT_2026-11-21.md) bind the
+  architecture review to its original revision.
   Preserve dated evidence separately instead of repeatedly prepending historical
   checkpoints to every status document. Keep R01–R14 identities stable.
 - Prefer substantial local development batches and reviewable local commits.
