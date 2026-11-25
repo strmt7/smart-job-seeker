@@ -21,11 +21,19 @@ const display = reopenOnly || recoverOnly
 const {chromium} = require(playwright);
 const fixture = JSON.parse(fs.readFileSync(path.join(root, 'fixture.private.json'), 'utf8'));
 const scenario = process.env.WAYPOINT_PREPARATION_UI_CASE;
-const unavailableModel = scenario === 'history-review' || scenario === 'contacts-review';
-const withHistory = scenario === 'history' || scenario === 'history-review';
+const unavailableModel = ['history-review','contacts-review','mixed-review'].includes(scenario);
+const historyOnly = scenario === 'history' || scenario === 'history-review';
 const contactsOnly = scenario === 'contacts' || scenario === 'contacts-review';
-const withFrozenInputs = withHistory || contactsOnly;
-const withContacts = contactsOnly || scenario === 'complete' || scenario === 'interrupt';
+const mixed = scenario === 'mixed' || scenario === 'mixed-review';
+const withFrozenInputs = historyOnly || contactsOnly || mixed;
+const frozenInputs = fixture.candidate_inputs;
+if (mixed) assert(frozenInputs, 'Missing seeded mixed candidate inputs');
+const withHistory = frozenInputs?.history ?? historyOnly;
+const withContacts = frozenInputs?.contacts ?? (contactsOnly || scenario === 'complete' || scenario === 'interrupt');
+const frozenDocuments = frozenInputs?.documents ?? [];
+const documentSelections = withFrozenInputs ? frozenDocuments.map(document => document.selection) : [{
+  document_id:fixture.pdf_id, role:'cv', purpose:'', visual_attempt:fixture.check_id,
+}];
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -322,12 +330,21 @@ async function qualify() {
     if (withHistory) {
       await page.getByLabel('Use checked career history',{exact:true}).check();
     }
-    if (!withFrozenInputs) {
+    if (documentSelections.length) {
       await page.getByText('Candidate PDFs',{exact:true}).click();
-      await page.getByRole('button',{name:'Add PDF',exact:true}).click();
-      await page.getByRole('combobox',{name:'Selected PDF',exact:true}).selectOption(fixture.pdf_id);
-      await page.getByRole('button',{name:'Find saved visual check',exact:true}).click();
-      await page.getByRole('combobox',{name:'Saved visual check',exact:true}).selectOption(fixture.check_id);
+      for (const [index, document] of documentSelections.entries()) {
+        await page.getByRole('button',{name:'Add PDF',exact:true}).click();
+        const row = page.locator('.source-document-row').nth(index);
+        await row.getByRole('combobox',{name:'Document purpose',exact:true}).selectOption(document.role);
+        await row.getByRole('combobox',{name:'Selected PDF',exact:true}).selectOption(document.document_id);
+        if (document.role === 'supporting') {
+          await row.getByLabel('Supporting document purpose',{exact:true}).fill(document.purpose);
+        }
+        if (document.visual_attempt) {
+          await row.getByRole('button',{name:'Find saved visual check',exact:true}).click();
+          await row.getByRole('combobox',{name:'Saved visual check',exact:true}).selectOption(document.visual_attempt);
+        }
+      }
     }
     const startReply = responseFor('/api/job-source/preview-start');
     await page.getByRole('button',{name:'Prepare offline for review',exact:true}).click();
@@ -339,6 +356,7 @@ async function qualify() {
     assert.equal(Boolean(selection.public_research),false);
     assert.equal(Boolean(selection.use_saved_history),withHistory);
     assert.equal(Boolean(selection.use_saved_contacts),withContacts);
+    assert.deepEqual(selection.selected_documents ?? [], documentSelections);
     const started = await reply.json();
     assert.match(started.task_id, /^[a-f0-9]{32}$/, JSON.stringify(started));
     fs.writeFileSync(path.join(root,'started.private.json'),JSON.stringify({task_id:started.task_id}));
@@ -356,9 +374,9 @@ async function qualify() {
       assert.equal(before.preparation.source_attempt_id,fixture.copy_id);
       assert.equal(before.preparation.saved_contacts,withContacts);
       assert.equal(before.preparation.saved_history,withHistory);
-      assert.deepEqual(before.preparation.documents,withFrozenInputs ? [] : [{
-        document_id:fixture.pdf_id,role:'cv',visual_attempt:fixture.check_id,
-      }]);
+      assert.deepEqual(before.preparation.documents,documentSelections.map(document => ({
+        document_id:document.document_id,role:document.role,visual_attempt:document.visual_attempt ?? null,
+      })));
     }
 
     if (scenario === 'interrupt') {
@@ -410,9 +428,13 @@ async function qualify() {
         terminal = await status();
         assert.equal(terminal.status,'running');
         assert.deepEqual(terminal.preparation,before.preparation);
-        await page.waitForFunction(selection => document.querySelector('.source-copy-status')?.textContent.includes(selection),
-          withHistory ? 'checked career history' : 'saved contacts');
-        const screenshot = withHistory ? 'reloaded-history.private.png' : 'reloaded-contacts.private.png';
+        const labels = [
+          ...(withHistory ? ['checked career history'] : []),
+          ...(withContacts ? ['saved contacts'] : []),
+          ...(frozenDocuments.length ? ['Selected PDFs'] : []),
+        ];
+        await page.waitForFunction(labels => labels.every(label => document.querySelector('.source-copy-status')?.textContent.includes(label)),labels);
+        const screenshot = mixed ? 'reloaded-mixed.private.png' : withHistory ? 'reloaded-history.private.png' : 'reloaded-contacts.private.png';
         await page.locator('.source-copy').screenshot({path:path.join(root,screenshot)});
       }
       while (terminal.status === 'running' && performance.now() < end) {
@@ -430,8 +452,8 @@ async function qualify() {
       if (withFrozenInputs) {
         assert.equal(terminal.candidate_snapshot_sha256,fixture.candidate_snapshot_sha256);
         assert.equal(Boolean(preview.verified_candidate_inputs.history_selected),withHistory);
-        assert.equal(preview.verified_candidate_inputs.contacts_selected,contactsOnly);
-        assert.deepEqual(preview.verified_candidate_inputs.documents,[]);
+        assert.equal(preview.verified_candidate_inputs.contacts_selected,withContacts);
+        assert.deepEqual(preview.verified_candidate_inputs.documents,frozenDocuments);
       }
       const pending = await api('/api/job-source/pending', {include_last:false});
       assert.equal(pending.active,false);
@@ -449,7 +471,8 @@ async function qualify() {
       evidence = {task_id:started.task_id,preparation:before.preparation,terminal:terminal.status,
         saved_source:reopened.source_page,candidate_snapshot_sha256:reopened.candidate_snapshot_sha256,
         workspace_reopened:true,active_history_reloaded:withHistory && !unavailableModel,
-        active_contacts_reloaded:contactsOnly && !unavailableModel,
+        active_contacts_reloaded:withContacts && withFrozenInputs && !unavailableModel,
+        active_documents_reloaded:frozenDocuments.length > 0 && !unavailableModel,
         rendered_external_requests:external.length,page_errors:errors.length};
       return evidence;
     }

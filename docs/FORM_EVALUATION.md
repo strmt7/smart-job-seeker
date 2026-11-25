@@ -249,14 +249,19 @@ backing value and the same label as the entry readback. Cases using only
 
 `tools/qualify_preparation_ui.py` accepts the same frozen `--fixture`,
 `--corpus`, `--case-id` and `--candidate-snapshot` along with the verified
-Windows package, Node and Playwright. This path accepts frozen fictional
-development and held-out cases using saved contacts alone or checked
-history alone. The receipt retains the declared partition and tuning status.
-It preserves the exact archive bytes and original truth. The production
-snapshot serializer binds the selected candidate information to the job in a fresh encrypted
-workspace. The controller compares the staged candidate with the original
-before launching the app and updates only the candidate snapshot digest in
-its private grading copy.
+Windows package, Node and Playwright. Frozen fictional development and held-out
+cases can combine saved contacts, checked career history and selected PDFs.
+Use `--candidate-documents` to supply the original numbered PDF slots declared
+by the snapshot. The controller checks each file's name, purpose, byte count
+and digest before staging it. A saved document review belongs to its original
+job and must be performed again for a new qualification workspace.
+
+The receipt retains the declared partition and tuning status. The production
+snapshot serializer binds the selected candidate information to the job in a
+fresh encrypted workspace. The controller compares the complete staged
+candidate with the original before launching the app and updates only the
+candidate snapshot digest in its private grading copy. The archive and independent
+answer criteria retain their original bytes.
 
 The headless UI selects the saved inputs from the job record, starts offline
 preparation, reloads the active view and reopens the workspace after the run.

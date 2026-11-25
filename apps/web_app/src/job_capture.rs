@@ -2305,12 +2305,23 @@ mod tests {
 
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
+        struct FrozenPdf {
+            selection: crate::rehearsal_candidate::DocumentSelection,
+            filename: String,
+            sha256: String,
+            size: usize,
+        }
+
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
         struct FrozenCandidate {
             url: String,
             entry: String,
             files: std::collections::BTreeMap<String, String>,
             history: Option<Value>,
             contacts: Option<Value>,
+            #[serde(default)]
+            documents: Vec<FrozenPdf>,
         }
 
         let root = PathBuf::from(std::env::var_os("WAYPOINT_PREPARATION_UI_ROOT").unwrap())
@@ -2331,7 +2342,8 @@ mod tests {
         let mut ws = Workspace::open_encrypted(&workspace).unwrap();
         let scenario = std::env::var("WAYPOINT_PREPARATION_UI_CASE").unwrap();
         let frozen: Option<FrozenCandidate> = match scenario.as_str() {
-            "history" | "history-review" | "contacts" | "contacts-review" => Some(
+            "history" | "history-review" | "contacts" | "contacts-review" | "mixed"
+            | "mixed-review" => Some(
                 serde_json::from_slice(
                     &crate::recorded_preview::read(
                         &root.join("frozen-source.private.json"),
@@ -2359,13 +2371,12 @@ mod tests {
             } else {
                 json!({})
             };
-            let with_history = matches!(scenario.as_str(), "history" | "history-review");
-            assert_eq!(frozen.history.is_some(), with_history);
-            assert_eq!(frozen.contacts.is_some(), !with_history);
             if let Some(history) = &frozen.history {
                 profile["career_history"] = json!(history.to_string());
             }
-            ws.save_candidate_profile(&profile.to_string()).unwrap();
+            if frozen.contacts.is_some() || frozen.history.is_some() {
+                ws.save_candidate_profile(&profile.to_string()).unwrap();
+            }
         } else if complete {
             ws.save_candidate_profile(
                 r#"{"email":"avery.rowan@fixture.invalid","auto_assess_ai":"off"}"#,
@@ -2491,25 +2502,69 @@ mod tests {
         let mut published = json!({"job_id":job.as_str(),"copy_id":ID,"manifest_sha256":manifest_sha,
             "archive_inventory_sha256":Sha256Digest::of(&inventory).as_str()});
         if let Some(frozen) = &frozen {
+            let selections: Vec<_> = frozen
+                .documents
+                .iter()
+                .map(|pdf| pdf.selection.clone())
+                .collect();
+            crate::rehearsal_candidate::validate_selections(&selections).unwrap();
+            if !selections.is_empty() {
+                let pdf_root = root.join("frozen-pdfs");
+                crate::recorded_preview::directory(&pdf_root).unwrap();
+                let mut total = 0usize;
+                for pdf in &frozen.documents {
+                    let name = Path::new(&pdf.filename);
+                    assert_eq!(
+                        name.file_name().and_then(|part| part.to_str()),
+                        Some(pdf.filename.as_str())
+                    );
+                    assert!(
+                        pdf.filename.ends_with(".pdf") && pdf.selection.visual_attempt.is_none()
+                    );
+                    assert!((1..=10 * 1024 * 1024).contains(&pdf.size));
+                    total += pdf.size;
+                    assert!(total <= 64 * 1024 * 1024);
+                    let bytes =
+                        crate::recorded_preview::read(&pdf_root.join(name), pdf.size).unwrap();
+                    assert_eq!(bytes.len(), pdf.size);
+                    assert!(bytes.starts_with(b"%PDF-"));
+                    assert_eq!(waypoint_domain::sha256_hex(&bytes), pdf.sha256);
+                    ws.add_document(&pdf.selection.document_id, &pdf.filename, &bytes, 13)
+                        .unwrap();
+                }
+            }
             let frozen_candidate = root.join("frozen-candidate");
             let candidate = frozen_candidate.join("screenshots");
             fs::create_dir_all(&candidate).unwrap();
             fs::create_dir(frozen_candidate.join("materials")).unwrap();
-            let profile = ws.candidate_profile().unwrap().unwrap();
+            let profile = ws.candidate_profile().unwrap();
+            let selection = crate::rehearsal_candidate::InputSelection {
+                history: frozen.history.is_some(),
+                contacts: frozen.contacts.is_some(),
+                ..Default::default()
+            };
             let snapshot = crate::rehearsal_candidate::stage_inputs(
                 &ws,
                 &candidate,
                 job.as_str(),
-                Some(&profile),
-                crate::rehearsal_candidate::InputSelection {
-                    history: frozen.history.is_some(),
-                    contacts: frozen.contacts.is_some(),
-                    ..Default::default()
-                },
-                &[],
+                profile.as_deref(),
+                selection,
+                &selections,
                 || Ok(()),
             )
             .unwrap();
+            let verified = crate::rehearsal_candidate::verify_staged_inputs(
+                &candidate,
+                job.as_str(),
+                &snapshot,
+                None,
+            )
+            .unwrap();
+            published["candidate_inputs"] = json!({
+                "history": selection.history,
+                "contacts": selection.contacts,
+                "documents": verified["documents"],
+            });
             published["candidate_snapshot_sha256"] = json!(snapshot);
             fs::write(root.join("fixture.private.json"), published.to_string()).unwrap();
             return;

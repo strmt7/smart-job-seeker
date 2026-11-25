@@ -30,6 +30,56 @@ def private_file(path):
     return resolved
 
 
+def stage_candidate_pdfs(root, documents, directory):
+    """Stage only the exact bytes in the frozen candidate snapshot."""
+    if not documents:
+        if directory is not None:
+            raise ValueError("The frozen candidate does not select any PDFs")
+        return []
+    if directory is None:
+        raise ValueError("Frozen PDF selections require --candidate-documents")
+    source = directory.resolve(strict=True)
+    if (not source.is_relative_to(REPO / "target") or not source.is_dir()
+            or directory.is_symlink() or directory.is_junction()):
+        raise ValueError("Frozen candidate PDFs must be in an ordinary directory under target")
+    if len(documents) > 16:
+        raise ValueError("The frozen candidate selects more than 16 PDFs")
+
+    staged = root / "frozen-pdfs"
+    staged.mkdir()
+    result = []
+    names = set()
+    total = 0
+    for document in documents:
+        if (not isinstance(document, dict)
+                or not {"selection", "filename", "sha256", "size"} <= document.keys()
+                or not isinstance(document["selection"], dict)):
+            raise ValueError("Invalid frozen candidate PDF selection")
+        name, size = document["filename"], document["size"]
+        selection = document["selection"]
+        if (name not in ("resume.pdf", "cover-letter.pdf", f"supporting-{len(result)}.pdf")
+                or name in names or type(size) is not int or not 0 < size <= 10 * 2**20):
+            raise ValueError("Invalid frozen candidate PDF identity or size")
+        if "visual_review" in document or selection.get("visual_attempt") is not None:
+            raise ValueError("Frozen PDF inputs need a new check to link a visual review to the seeded job")
+        names.add(name)
+        total += size
+        if total > 64 * 2**20:
+            raise ValueError("Frozen candidate PDFs exceed the total size limit")
+        path = private_file(source / name)
+        if path != source / name:
+            raise ValueError("Redirected frozen candidate PDF")
+        with path.open("rb") as file:
+            data = file.read(size + 1)
+        if (len(data) != size or not data.startswith(b"%PDF-")
+                or hashlib.sha256(data).hexdigest() != document["sha256"]):
+            raise ValueError("Frozen candidate PDF bytes differ from the selected document")
+        with (staged / name).open("xb") as file:
+            file.write(data)
+        result.append({key: document[key] for key in ("selection", "filename", "sha256", "size")})
+    return result
+
+
 def stage_frozen_case(root, args):
     frozen = private_file(args.fixture)
     if frozen.stat().st_size > 128 * 1024:
@@ -47,18 +97,22 @@ def stage_frozen_case(root, args):
     original = json.loads(candidate.read_bytes())
     contacts = original["contacts"]
     history = fixture.get("checked_history")
-    history_only = original["schema"] == 3 and contacts == {} and isinstance(history, dict)
-    contacts_only = (original["schema"] == 5 and isinstance(contacts, dict) and bool(contacts)
-                     and history is None and "history" not in original)
+    documents = original.get("documents", [])
+    with_history = "history" in original
+    expected_schema = 3 if with_history else 2 if documents else 5
     if (case["source_kind"] != "fictional"
             or source.get("rehearse") is not True or source.get("public_research")
             or url.scheme != "https" or not (url.hostname or "").endswith(".invalid")
             or case["input_manifest_sha256"] != fixture["manifest_sha256"]
             or fixture.get("include_fictional_contacts")
-            or not (history_only or contacts_only)
-            or "documents" in original or "facts" in original):
-        raise ValueError("Select a frozen fictional case with checked history or saved contacts")
+            or not isinstance(contacts, dict) or not isinstance(documents, list)
+            or original["schema"] != expected_schema
+            or (with_history and (not isinstance(history, dict) or not isinstance(original["history"], str)))
+            or (not with_history and history is not None)
+            or not (contacts or with_history or documents) or "facts" in original):
+        raise ValueError("Select a frozen fictional case with saved contacts, checked history or selected PDFs")
 
+    pdfs = stage_candidate_pdfs(root, documents, getattr(args, "candidate_documents", None))
     inventory_path = private_file(captured / "inventory.json")
     if inventory_path.stat().st_size > 128 * 1024:
         raise ValueError("Saved inventory exceeds its size limit")
@@ -86,7 +140,7 @@ def stage_frozen_case(root, args):
         if digest(copied) != expected:
             raise ValueError("Frozen archive file differs from its recorded bytes")
     draft = {"url": entry_url, "entry": entry, "files": files,
-             "history": history, "contacts": contacts if contacts_only else None}
+             "history": history, "contacts": contacts or None, "documents": pdfs}
     (root / "frozen-source.private.json").write_text(json.dumps(draft), encoding="utf-8")
     return binding, corpus, original
 
@@ -276,11 +330,13 @@ def main():
                         help="reviewed model cache pair for the complete fictional journey")
     parser.add_argument("--interrupt", action="store_true",
                         help="restart after interrupting the first verified model-driven entry")
-    parser.add_argument("--fixture", type=Path, help="private frozen checked-history or contact case")
+    parser.add_argument("--fixture", type=Path, help="private frozen fictional preparation case")
     parser.add_argument("--corpus", type=Path, help="independent frozen truth for --fixture")
     parser.add_argument("--case-id", help="case to select from --corpus")
     parser.add_argument("--candidate-snapshot", type=Path,
                         help="original frozen candidate for --fixture")
+    parser.add_argument("--candidate-documents", type=Path,
+                        help="private directory of PDFs bound by the frozen candidate snapshot")
     args = parser.parse_args()
     if os.name != "nt":
         parser.error("Windows native qualification only")
@@ -289,6 +345,8 @@ def main():
     frozen_inputs = (args.fixture, args.corpus, args.case_id, args.candidate_snapshot)
     if any(frozen_inputs) and (not all(frozen_inputs) or args.interrupt):
         parser.error("A frozen case requires --fixture, --corpus, --case-id and --candidate-snapshot")
+    if args.candidate_documents and not all(frozen_inputs):
+        parser.error("--candidate-documents requires a frozen case")
     package, node, playwright = (value.resolve(strict=True) for value in
                                  (args.package, args.node, args.playwright))
     model_directory = args.model_directory.resolve(strict=True) if args.model_directory else None
@@ -313,7 +371,10 @@ def main():
     try:
         if args.fixture:
             frozen, corpus, original = stage_frozen_case(root, args)
-            if original["schema"] == 5:
+            if original.get("documents") or (original.get("contacts") and "history" in original):
+                scenario = "mixed" if model_directory else "mixed-review"
+                receipt["scenario"] = scenario
+            elif original["schema"] == 5:
                 scenario = "contacts" if model_directory else "contacts-review"
                 receipt["scenario"] = scenario
             receipt["original_case"] = {name: frozen["case"][name] for name in
