@@ -303,7 +303,8 @@
         "docs/g1/COMPILED_MIXED_CANDIDATE_PREPARATION_2026-11-25.md",
         "docs/g1/RETAINED_HISTORY_PLANS_2026-11-25.md",
         "docs/g1/LLAMA_CPP_LOAD_RESIDENCY_2026-11-25.md",
-        "docs/g1/HELD_OUT_PORTAL_COMBOBOX_2026-11-25.md"
+        "docs/g1/HELD_OUT_PORTAL_COMBOBOX_2026-11-25.md",
+        "docs/g1/RECORDED_SELECT_ONLY_2026-11-25.md"
       ],
       "execution_batch": "B",
       "steps": [
@@ -312,7 +313,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Implement an isolated recorded select-only combobox operation using the existing native owner and option guards. Bind it to the saved document, frame, checked candidate fact and reported option state. Require native and visual post-selection evidence before continuing. The compiled custom-selection-resume-review case verified two of three supported entries after a separate separator-only regrade and stopped at the required country control. Preserve the first grade and this true workflow failure. Develop on separate fixtures for detached, duplicate and replaced options, then grade an untouched family.",
+      "next_action": "Run the staged byte-bearing development archive custom-selection-resume-blob-review and verify the recorded transition, all three scoped rows and the final PDF digest. The filename-only paired replay now verified three of three entries, including the custom dropdown with native and focused visual proof, and safely stopped at the resume row in review. Then grade the separately frozen scoped-country-and-citizenship case for owner separation and abstention. Preserve the earlier grades and start a separate development case for late-mounted options after the mapped select-only path is qualified.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -350,7 +351,8 @@
         "2026-11-23: the frozen clipped-history layout verified one supported answer and the required manual stop on both engines after correcting the oracle's contact-profile provenance using the already-frozen snapshot. The initial embedded archive supplied only a filename at review and receives no successful final-review credit. On the separate byte-bearing development variant, llama.cpp verified both entries, the conditional inventory, the enclosing route and both review rows including the exact PDF digest. The original failures and absence of external delivery are retained.",
         "2026-11-25: two paired native vision comparisons measured 20.02 GiB peak sampled working set with automatic mapping and 9.18 GiB without mapping. Both compiled frozen contact cases preserved 64K and xhigh, verified three of three supported answers and left two unknowns blank. One reached declared final review and one reached declared manual review. Minimum sampled free RAM across both was 18.22 GiB. All owned sessions closed.",
         "2026-11-25: the unchanged embedded archive and candidate completed both forms and the final summary in the compiled app. The pre-existing development key verified five of five entries, one untouched unknown, both transitions and final review. The original held-out grade remains four of five because it compared the numeric dropdown code with its visible label. The controller now admits both fictional partitions under the same isolation rules and records their identity. Forty-four grader tests and staging with both frozen keys passed.",
-        "2026-11-25: the portal combobox held-out case stopped before final review. The companion regrade verified the email and exact PDF bytes, left one unknown untouched and retained the original composite-label mismatch. The required custom choice remained manual. The revised review pane exposes the blocking note at 251 and 380 pixels in a headless render of the retained report."
+        "2026-11-25: the portal combobox held-out case stopped before final review. The companion regrade verified the email and exact PDF bytes, left one unknown untouched and retained the original composite-label mismatch. The required custom choice remained manual. The revised review pane exposes the blocking note at 251 and 380 pixels in a headless render of the retained report.",
+        "2026-11-25: isolated native select-only support reached review in an independent detached-list fixture and refused duplicate or replaced options. The paired compiled case selected the exact country code, then exposed a distracting clipped neighbor in visual readback. Separate caption, label and value regions repaired the overlap. The rerun verified three of three entries and reached the archived review with one unverified filename-only attachment and zero false-ready outcomes. A byte-bearing development variant and separate same-caption held-out case are staged."
       ],
       "start_requirements": [
         "Existing versioned input-binding/evaluation protocol is implemented; reviewed in tools/form_corpus.py and docs/FORM_EVALUATION.md."

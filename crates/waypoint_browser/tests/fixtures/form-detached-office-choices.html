@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Fictional office assignment</title>
+<style>
+body { font: 20px sans-serif; margin: 32px; }
+input, button { font: inherit; padding: 8px; margin: 6px 0; }
+label, #office-label { display: block; }
+#office-menu { position: absolute; top: 200px; left: 260px; background: white;
+  border: 1px solid; padding: 12px 32px; }
+li { padding: 12px; }
+dt { font-weight: bold; }
+</style>
+<main>
+  <h1>Application details</h1>
+  <form id="application">
+    <label for="applicant">Applicant name</label>
+    <input id="applicant" required>
+    <span id="office-label">Preferred office</span>
+    <button type="button" id="office" role="combobox" aria-labelledby="office-label"
+      aria-controls="office-menu" aria-expanded="false" aria-required="true"
+      data-mutation="none">Choose an office</button>
+    <div><button id="continue" type="button">Review application</button></div>
+  </form>
+</main>
+<ul id="office-menu" role="listbox" aria-labelledby="office-label" hidden>
+  <li role="option" data-value="harbor-01" aria-selected="false">Harbor Depot</li>
+  <li role="option" data-value="east-02" aria-selected="false">East Yard</li>
+</ul>
+<script>
+const office = document.getElementById('office');
+const list = document.getElementById('office-menu');
+office.addEventListener('click', () => {
+  if (office.dataset.mutation === 'replace') {
+    const item = list.firstElementChild.cloneNode(true);
+    item.dataset.value = 'replaced-value';
+    list.firstElementChild.replaceWith(item);
+  }
+  list.hidden = !list.hidden;
+  office.setAttribute('aria-expanded', String(!list.hidden));
+});
+list.addEventListener('click', event => {
+  const option = event.target.closest('[role="option"]');
+  if (!option) return;
+  for (const item of list.children) item.setAttribute('aria-selected', String(item === option));
+  office.textContent = option.textContent;
+  office.setAttribute('aria-expanded', 'false');
+  list.hidden = true;
+});
+document.getElementById('application').addEventListener('submit', event => event.preventDefault());
+document.getElementById('continue').addEventListener('click', () => {
+  const name = document.getElementById('applicant').value;
+  const selected = list.querySelector('[aria-selected="true"]');
+  if (!name || !selected) return;
+  const main = document.querySelector('main');
+  const heading = document.createElement('h1');
+  heading.textContent = 'Review your application';
+  const rows = document.createElement('dl');
+  for (const [key, value] of [['Applicant name', name], ['Preferred office', selected.textContent]]) {
+    const title = document.createElement('dt'), answer = document.createElement('dd');
+    title.textContent = key;
+    answer.textContent = value;
+    rows.append(title, answer);
+  }
+  main.replaceChildren(heading, rows);
+});
+</script>
+</html>

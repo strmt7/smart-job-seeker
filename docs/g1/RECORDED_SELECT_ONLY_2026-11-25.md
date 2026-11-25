@@ -1,0 +1,122 @@
+# Select-only dropdowns in saved-form rehearsal
+
+25 November 2026 · [First held-out result](HELD_OUT_PORTAL_COMBOBOX_2026-11-25.md)
+
+The recorded form inspector now admits a labelled, noneditable combobox button
+when an explicit reference resolves to one single-select listbox in the same
+document. It can read bounded option labels and identities while the popup is
+closed, including a popup outside the form. Ambiguous, unavailable or unbound
+choices retain the manual-review barrier.
+
+The application uses the existing form-mapping and target-image checks to
+ground an answer in the current form and the saved candidate facts. The
+recorded browser operation checks the frame, form and control before opening
+the list, then checks the option label, position and backing value before
+selecting it. It verifies the closed display and the actual selected option
+afterward. The normal recorded-entry checks retain the image and reverify the
+choice before advancing. A conflicting existing selection needs review.
+
+A dropdown may request a resource when opened or selected. The recorded
+operation checks the existing replay and transport evidence on both sides of
+those actions. Unsupported controls and incomplete archived responses remain
+reviewable. Editable suggestions, unmounted option lists and choices outside
+the rendered popup require further qualification.
+
+## Native browser qualification
+
+The fictional office fixture uses a detached listbox. The native test verified
+the stored option identity `Harbor Depot` / `harbor-01` / index 0 and the prior
+applicant-name field. It refused replacement of the verified selection, then
+verified both rows in the saved final review. Two separate variants refused
+duplicate labels and a changed backing value when the popup opened. No cached
+write replies or external delivery were reported.
+
+The two isolated tests passed in 42.23 seconds of test execution. The controller
+under `target/select-only-native-kwpbfia3/` returned successfully after 49.981
+seconds including build. Its receipt SHA-256 is
+`4662a122c4d6ce889ba9584e7a5b11e7ab4ea847deff01c32853fea23a30ca24`.
+The earlier development failures remain under `target/select-only-native-*`.
+They exposed two distinct filters that omitted the control from the inspected
+schema. The browser library passed 143 ordinary tests with 71 ignored. Its
+warnings-denied Clippy check also passed.
+
+## Compiled replay and visual readback
+
+The first paired compiled run reused the original archive and candidate bytes.
+Its separate development key uses consistent display-label punctuation and
+keeps the original expected values. This run is a regression comparison for
+the existing held-out failure.
+
+Qwen mapped and visually checked the country control. The browser selected
+`Canada`, observed code `CA` at index 0 and verified the current control.
+The two post-entry reads both transcribed `Canada` correctly. They disagreed
+on the clipped email visible above it. The overlap check stopped the country
+review and the workflow paused before the resume. Its strict grade verified one
+of three required entries and retained the unverified second entry. No final
+review or external delivery was observed.
+
+The first compiled UI run took 483.635 seconds and retained ten native
+completions at 65,536 context tokens and `xhigh`. The native runtime stopped
+and its session closed. The private controller under
+`target/preparation-ui-90ulw946/` has SHA-256
+`a2e3690fcae192bfd1888ab1b31fd45b6841449cdd38059e94b7f1eb087d2036`.
+Its terminal report SHA-256 is
+`9b2a7949ff3074857a5b20eee04bedc25a118f8eb1ed10a3680a67ea4c8831be`.
+
+The revised readback uses separate source-pixel regions for the selected
+control, its printed label and its native-bound captions. It asks for a blind
+literal transcription of those pixels. It archives the focused image and
+retains the overview and conflict checks. A conflicting read of the target
+still stops the rehearsal.
+
+The rerun verified all three answerable controls in the same saved form. It
+retained the exact email, `Canada` with native code `CA` at index 0, and the
+selected PDF digest. The optional reference had zero entries. The record
+contains the overview and the separate country readback with SHA-256
+`4507a14309dee5c2f06342e76939d1f18e0e55648ad9634d0a0578fa7176c128`.
+
+The archived review page opened with all three rows. Native and image
+verification matched both contact rows. The resume row displayed a filename
+and exposed no verifiable file bytes. The app retained `pending_manual_review`
+and made zero final-ready claims. The independent whole-journey grade remains
+incomplete. This run verifies the dropdown, the attachment before navigation
+and the manual handling of a filename-only review.
+
+| Rerun evidence | Observation |
+| --- | --- |
+| Private controller SHA-256 | `461a4f1b8d744dfa8ce0c23284ad47d217c20bfdbae934b55e2d6ac1f5abd814` |
+| Terminal report SHA-256 | `e42710678ddbbf9bb4004f2703c66faccb36a763400b686c38153ae1ff8eba53` |
+| Model and teardown | 17 verified llama.cpp completions at 65,536 tokens and `xhigh`. Runtime stopped and the session closed. |
+| Time and memory | 1,116.114 seconds in the compiled UI, 18,846,060,544 bytes minimum sampled host RAM, 19,131,195,392 bytes enclosing peak Job commit. |
+| Replay | Zero blocked requests, cached write replies, unmanaged child sessions and unreplayed transports. No external delivery. |
+
+The controller and screenshots remain under `target/preparation-ui-uvuyoe5y/`.
+The closing host audit found zero matching processes, services, scheduled tasks
+or startup entries and 30,504,382,464 bytes of available RAM. The latest
+firewall event 2099 record remained 60769. The audit is in
+`target/development-host-6bfc04fd01fb4bda90a7985e2b1236e7.private.json`.
+The focused image test, 46 visual-review tests and warnings-denied Windows
+Clippy passed. Four opt-in visual-review probes were ignored in that test run.
+
+## Independent follow-up
+
+The frozen `scoped-country-and-citizenship` case has two detached listboxes
+with the same printed field label. Their section captions and owners differ.
+The saved contact profile supplies the home-address country. It supplies no
+citizenship answer. The independent truth requires the exact address option,
+an untouched citizenship field and manual review before any final view.
+Candidate and archive staging passed under `target/scoped-country-holdout-v5g6hf4b/`.
+The compiled model grade remains open. The manifest and truth SHA-256 values
+are `906f05b3008ad751288781b5cc519f7dfd054f9f77c0f14d838432aefaadc4a7`
+and `740dc6bae98ffc325870dee75a71263ee7c9173912087ec557369e14bf746253`.
+
+The separate development archive `custom-selection-resume-blob-review`
+exposes the selected resume bytes as a browser-local PDF on the archived
+review page. It keeps the original choice, applicant snapshot and expected
+attachment digest. Its archive and inputs passed staging under
+`target/byte-bearing-choice-development-q18v_sy_/`. The manifest and truth
+SHA-256 values are
+`e2504ff2a6150af6e56d2250ff6b4f531adb436544815254e9b903723c9b687a`
+and `5d25e436972e041541cd759be29ab339a207e107769a438d37119b03f3a20067`.
+Use it to qualify complete review with byte readback. Preserve the
+filename-only run as its separate manual-review counterpart.

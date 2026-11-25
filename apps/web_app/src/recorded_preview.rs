@@ -1066,13 +1066,15 @@ impl<'a> RehearsalVision<'a> {
     fn review_field(
         &mut self,
         capture: &waypoint_browser::RecordedFieldCapture,
+        retain_focused_image: impl FnMut(&str, [f64; 4]) -> Result<(), String>,
     ) -> Result<(&'static str, Option<Value>), String> {
         self.memory.check()?;
         let model = self
             .model
             .as_mut()
             .ok_or("Local vision model unavailable")?;
-        let (outcome, transcription) = crate::visual_review::review_recorded_field(model, capture)?;
+        let (outcome, transcription) =
+            crate::visual_review::review_recorded_field(model, capture, retain_focused_image)?;
         Ok((recorded_vision_status(outcome), transcription))
     }
 
@@ -1155,7 +1157,13 @@ impl<'a> RehearsalVision<'a> {
             }
         }
         let started = std::time::Instant::now();
-        match self.review_field(capture) {
+        let review = self.review_field(capture, |image, label_bounds| {
+            let (name, sha256) = evidence.save(image)?;
+            result["focused_image"] =
+                json!({"image":name,"sha256":sha256,"label_bounds":label_bounds});
+            Ok(())
+        });
+        match review {
             Ok((status, transcription)) => {
                 result["status"] = json!(status);
                 if let Some(transcription) = transcription {

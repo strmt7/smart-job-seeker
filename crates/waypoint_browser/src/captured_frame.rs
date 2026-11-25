@@ -635,6 +635,10 @@ impl RecordedFieldCapture {
     pub fn detail_focus(&self) -> Option<[f64; 4]> {
         self.detail.focus
     }
+    /// The associated printed label in the same detail image as the value.
+    pub fn detail_label_focus(&self) -> Option<[f64; 4]> {
+        self.detail.label_focus
+    }
     /// Stable rendered fieldset captions, outermost first, in detail coordinates.
     pub fn detail_section_focus(&self) -> &[[f64; 4]] {
         &self.detail.section_focus
@@ -1799,7 +1803,12 @@ impl CdpDriver {
             RecordedFieldKind::Month => self.check_recorded_month_candidate(selector, value)?,
             _ => (),
         }
-        let backend = progressive
+        let combobox = if matches!(kind, RecordedFieldKind::Select) {
+            self.recorded_combobox_at(selector)?
+        } else {
+            None
+        };
+        let backend = (progressive || combobox.is_some())
             .then(|| self.recorded_field_backend(selector))
             .transpose()?;
         let network_before = self.observed_non_read_requests()?;
@@ -1882,7 +1891,7 @@ impl CdpDriver {
                 };
                 let custom_radio = if matches!(kind, RecordedFieldKind::Radio) {
                     self.recorded_custom_radio(selector, value, false)?
-                } else {
+                } else if combobox.is_none() {
                     let node = self.node_id(selector)?.ok_or_else(review)?;
                     let described = self
                         .cdp
@@ -1892,11 +1901,19 @@ impl CdpDriver {
                         return Err(review());
                     }
                     None
+                } else {
+                    None
                 };
-                let selected = custom_radio.as_ref().map_or_else(
-                    || self.verify_choice(&command).is_ok(),
-                    |radio| radio.selected,
-                );
+                let selected = if let Some(choice) = combobox.as_ref() {
+                    choice
+                        .selected()
+                        .is_some_and(|option| option.label == value)
+                } else {
+                    custom_radio.as_ref().map_or_else(
+                        || self.verify_choice(&command).is_ok(),
+                        |radio| radio.selected,
+                    )
+                };
                 if !selected {
                     #[cfg(windows)]
                     if progressive && self.recorded_choice_loading(backend.ok_or_else(review)?)? {
@@ -1906,7 +1923,7 @@ impl CdpDriver {
                         ));
                     }
                     #[cfg(windows)]
-                    let choice_document = if progressive {
+                    let choice_document = if progressive || combobox.is_some() {
                         Some(RecordedViewDocument {
                             container: document.clone(),
                             inline: self.recorded_inline_control_scope(selector)?,
@@ -1916,7 +1933,7 @@ impl CdpDriver {
                         None
                     };
                     #[cfg(windows)]
-                    let choice_transport = if progressive {
+                    let choice_transport = if progressive || combobox.is_some() {
                         let checked =
                             self.verify_recorded_transport_activity(Some(transport_before))?;
                         if checked.blocked_requests != transport_before.blocked_requests {
@@ -1935,6 +1952,27 @@ impl CdpDriver {
                                 group_selector: &radio.group_path,
                             },
                         )?;
+                    } else if let Some(choice) = combobox.as_ref() {
+                        self.enter_recorded_combobox(selector, value, choice, |driver, before_selection| {
+                            driver.stop_if_non_read_request_observed(network_before)?;
+                            if driver.recorded_document()? != document
+                                || Some(driver.recorded_field_backend(selector)?) != backend
+                            {
+                                return Err(review());
+                            }
+                            #[cfg(windows)]
+                            {
+                                driver.verify_recorded_view_document(choice_document.as_ref().ok_or_else(review)?)?;
+                                let observed = driver.verify_recorded_transport_activity(Some(choice_transport))?;
+                                if observed.blocked_requests != choice_transport.blocked_requests {
+                                    return Err(DriverError("The saved dropdown needed a request without an approved archived response".into()));
+                                }
+                            }
+                            if before_selection {
+                                check_scope(driver, "while opening the saved dropdown")?;
+                            }
+                            Ok(())
+                        })?;
                     } else {
                         self.ensure_choice_replaceable(&command)?;
                         self.execute(&command)?;
@@ -1967,7 +2005,7 @@ impl CdpDriver {
             .then(|| self.native_text_snapshot(selector))
             .transpose()?;
         let selected_option = matches!(kind, RecordedFieldKind::Select)
-            .then(|| self.selected_option_snapshot(selector))
+            .then(|| self.recorded_selection_snapshot(selector))
             .transpose()?;
         let observed_value = text_before
             .as_ref()
@@ -2509,10 +2547,20 @@ impl CdpDriver {
         selector: &str,
         expected: &SelectSnapshot,
     ) -> Result<(), DriverError> {
-        if self.selected_option_snapshot(selector)? != *expected {
+        if self.recorded_selection_snapshot(selector)? != *expected {
             return Err(DriverError("The saved choice changed after entry".into()));
         }
         Ok(())
+    }
+
+    fn recorded_selection_snapshot(
+        &mut self,
+        selector: &str,
+    ) -> Result<SelectSnapshot, DriverError> {
+        match self.recorded_combobox_at(selector)? {
+            Some(choice) => choice.selected().cloned().ok_or_else(review),
+            None => self.selected_option_snapshot(selector),
+        }
     }
 
     fn verify_recorded_command(&mut self, command: &BrowserCommand) -> Result<(), DriverError> {
@@ -2538,6 +2586,20 @@ impl CdpDriver {
             BrowserCommand::SelectRadio { selector, label } => {
                 if self.recorded_custom_radio(selector, label, true)?.is_some() {
                     Ok(())
+                } else {
+                    self.verify_choice(command)
+                }
+            }
+            BrowserCommand::SelectOption { selector, label } => {
+                if let Some(choice) = self.recorded_combobox_at(selector)? {
+                    if choice
+                        .selected()
+                        .is_some_and(|option| &option.label == label)
+                    {
+                        Ok(())
+                    } else {
+                        Err(review())
+                    }
                 } else {
                     self.verify_choice(command)
                 }

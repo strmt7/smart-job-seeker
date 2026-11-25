@@ -93,7 +93,7 @@ pub(crate) fn separate(
     label: [f64; 4],
     control: [f64; 4],
 ) -> Result<Option<String>, String> {
-    if !(1..=16).contains(&captions.len()) {
+    if captions.len() > 16 {
         return Err("Focused image needs bounded caption regions".into());
     }
     let (pixels, info) = read_image(source)?;
@@ -188,5 +188,10 @@ mod tests {
             .is_none());
         assert!(separate(&image, &parts[..2], [f64::NAN; 4], parts[3]).is_err());
         assert!(separate("not a PNG", &parts[..2], parts[2], parts[3]).is_err());
+        let ungrouped = separate(&image, &[], parts[2], parts[3]).unwrap().unwrap();
+        let (pixels, info) = read_image(&ungrouped).unwrap();
+        assert_eq!(info.height as usize, 2 + 3 * GUTTER);
+        let value_start = (2 * GUTTER + 1) * info.line_size + 3 * GUTTER;
+        assert_eq!(&pixels[value_start..value_start + 24], &source[96..120]);
     }
 }

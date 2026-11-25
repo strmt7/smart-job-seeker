@@ -22,6 +22,7 @@
 
 mod captured_frame;
 mod file_readback;
+mod recorded_combobox;
 use file_readback::{FileExpectation, FileInspection, FileSelectionReadback};
 mod conditional_field;
 #[cfg(all(test, windows))]
@@ -468,6 +469,7 @@ enum ClickGuard<'a> {
         label: &'a str,
         list_id: &'a str,
         owner_selector: &'a str,
+        recorded_selection: Option<&'a waypoint_applications::driver::SelectSnapshot>,
     },
 }
 
@@ -1653,6 +1655,7 @@ impl CdpDriver {
                 label,
                 list_id: &list_id,
                 owner_selector: selector,
+                recorded_selection: None,
             },
         )?;
         for _ in 0..4 {
@@ -4188,6 +4191,7 @@ impl CdpDriver {
         let mut hidden_required = Vec::new();
         let mut has_inactive_container_candidate = false;
         let mut recorded_radios = HashSet::new();
+        let mut recorded_comboboxes = HashSet::new();
         #[cfg(windows)]
         let owned_rehearsal = matches!(self.browser, BrowserOwner::Rehearsal(_));
         #[cfg(not(windows))]
@@ -4210,6 +4214,12 @@ impl CdpDriver {
         let mut wall_flags: Vec<String> = vec![];
         let mut reviews = Vec::new();
         let mut custom_nodes = Vec::new();
+        let custom_label = |attrs: &HashMap<String, String>| {
+            attrs
+                .get("aria-label")
+                .map(|value| value.split_whitespace().collect::<Vec<_>>().join(" "))
+                .filter(|value| !value.is_empty() && value.len() <= 160)
+        };
         let mut next_nodes = Vec::new();
         let mut next_references = Vec::new();
         let mut frame_nodes = Vec::new();
@@ -4398,12 +4408,15 @@ impl CdpDriver {
                 return !matches!(tag.as_str(), "script" | "style" | "noscript" | "template");
             }
             let plain_editor = supported_editing_host(&tag, &attrs);
+            let recorded_combobox =
+                owned_rehearsal && recorded_combobox::select_only_combobox(&tag, &attrs);
             // Typing into an editable choice widget does not establish that a
             // site-side option was selected, even if the text is retained.
-            let dynamic_choice = !(tag == "input"
-                && attrs
-                    .get("type")
-                    .is_some_and(|kind| kind.eq_ignore_ascii_case("password")))
+            let dynamic_choice = !recorded_combobox
+                && !(tag == "input"
+                    && attrs
+                        .get("type")
+                        .is_some_and(|kind| kind.eq_ignore_ascii_case("password")))
                 && ((tag != "select"
                     && attrs
                         .get("role")
@@ -4469,6 +4482,7 @@ impl CdpDriver {
                     || (required_custom && custom_radio_group && !recorded_radio)
                     || required_custom
                         && !plain_editor
+                        && !recorded_combobox
                         && (attrs.get("contenteditable").is_some_and(|value| {
                             matches!(
                                 value.to_ascii_lowercase().as_str(),
@@ -4492,10 +4506,7 @@ impl CdpDriver {
                         })))
             {
                 if let Some(id) = node.get("nodeId").and_then(Value::as_u64) {
-                    let label = attrs
-                        .get("aria-label")
-                        .map(|value| value.split_whitespace().collect::<Vec<_>>().join(" "))
-                        .filter(|value| !value.is_empty() && value.len() <= 160);
+                    let label = custom_label(&attrs);
                     let references = attrs.get("aria-labelledby").cloned();
                     custom_nodes.push((id, label, references, required_custom));
                 } else {
@@ -4741,9 +4752,12 @@ impl CdpDriver {
                                 && (matches!(child_tag.as_str(), "input" | "textarea" | "select")
                                     || supported_editing_host(&child_tag, &attributes(child))
                                     || (owned_rehearsal
-                                        && attributes(child).get("role").is_some_and(|role| {
+                                        && (attributes(child).get("role").is_some_and(|role| {
                                             role.eq_ignore_ascii_case("radiogroup")
-                                        })))
+                                        }) || recorded_combobox::select_only_combobox(
+                                            &child_tag,
+                                            &attributes(child),
+                                        ))))
                             {
                                 if let Some(id) = child.get("nodeId").and_then(Value::as_u64) {
                                     let groups = field_containers.entry(id).or_default();
@@ -4780,7 +4794,8 @@ impl CdpDriver {
             }
             if (matches!(tag.as_str(), "input" | "textarea" | "select")
                 || plain_editor
-                || recorded_radio)
+                || recorded_radio
+                || recorded_combobox)
                 && !in_control
             {
                 if node.get("nodeId").and_then(|v| v.as_u64()).is_some() {
@@ -4796,7 +4811,7 @@ impl CdpDriver {
                             .unwrap_or_default(),
                         tag: tag.clone(),
                         attrs: attrs.clone(),
-                        options: if recorded_radio {
+                        options: if recorded_radio || recorded_combobox {
                             Vec::new()
                         } else if tag == "input" {
                             native_datalist_options(&attrs, &datalists)
@@ -4814,6 +4829,9 @@ impl CdpDriver {
                     } else {
                         if recorded_radio {
                             recorded_radios.insert(control.node_id);
+                        }
+                        if recorded_combobox {
+                            recorded_comboboxes.insert(control.node_id);
                         }
                         controls.push(control);
                     }
@@ -4906,12 +4924,13 @@ impl CdpDriver {
         // Determine rendered visibility and a unique structural selector from
         // the live page. Bound both the count and the total inspection time.
         controls.retain(|control| {
-            let ignored = control.attrs.get("type").is_some_and(|kind| {
-                matches!(
-                    kind.to_ascii_lowercase().as_str(),
-                    "hidden" | "submit" | "button" | "reset" | "image"
-                )
-            });
+            let ignored = !recorded_comboboxes.contains(&control.node_id)
+                && control.attrs.get("type").is_some_and(|kind| {
+                    matches!(
+                        kind.to_ascii_lowercase().as_str(),
+                        "hidden" | "submit" | "button" | "reset" | "image"
+                    )
+                });
             if ignored {
                 add_hidden_selectors(&mut hidden_selectors, control);
             }
@@ -4934,8 +4953,9 @@ impl CdpDriver {
         let start = Instant::now();
         let previous_timeout = self.cdp.timeout;
         self.cdp.timeout = Duration::from_secs(1);
-        let allow_recorded_radios =
-            !recorded_radios.is_empty() && self.require_recorded_frames().is_ok();
+        let allow_recorded_choices = (!recorded_radios.is_empty()
+            || !recorded_comboboxes.is_empty())
+            && self.require_recorded_frames().is_ok();
         let checked = (|| -> Result<Vec<Control>, DriverError> {
             let mut visible = Vec::new();
             let candidates = hidden_required.into_iter().map(|node| (node, None)).chain(
@@ -4984,7 +5004,7 @@ impl CdpDriver {
                     continue;
                 }
                 if recorded_radios.contains(&control.node_id) {
-                    let group = if allow_recorded_radios
+                    let group = if allow_recorded_choices
                         && rendered
                         && available
                         && !needs_review
@@ -5014,6 +5034,31 @@ impl CdpDriver {
                                 },
                             ),
                         );
+                        continue;
+                    }
+                }
+                if recorded_comboboxes.contains(&node) {
+                    if allow_recorded_choices
+                        && rendered
+                        && available
+                        && !needs_review
+                        && !dialog_obscured
+                    {
+                        if let Ok(Some(choice)) = self.read_recorded_combobox(node) {
+                            control.options = choice.labels();
+                        }
+                    }
+                    if control.options.is_empty() {
+                        let required = control
+                            .attrs
+                            .get("aria-required")
+                            .is_some_and(|value| value.eq_ignore_ascii_case("true"));
+                        custom_nodes.push((
+                            node,
+                            custom_label(&control.attrs),
+                            control.attrs.get("aria-labelledby").cloned(),
+                            required,
+                        ));
                         continue;
                     }
                 }
@@ -5265,6 +5310,7 @@ impl CdpDriver {
             let selector = if hidden_selectors.contains(&selector)
                 || supported_editing_host(&control.tag, &control.attrs)
                 || recorded_radios.contains(&control.node_id)
+                || recorded_comboboxes.contains(&control.node_id)
                 || (!control
                     .attrs
                     .get("type")
@@ -5290,10 +5336,12 @@ impl CdpDriver {
                     }
                 })
                 .to_ascii_lowercase();
-            if matches!(
-                input_type.as_str(),
-                "hidden" | "submit" | "button" | "reset" | "image"
-            ) {
+            if !recorded_comboboxes.contains(&control.node_id)
+                && matches!(
+                    input_type.as_str(),
+                    "hidden" | "submit" | "button" | "reset" | "image"
+                )
+            {
                 continue;
             }
             let id = control.attrs.get("id").cloned().unwrap_or_default();
@@ -5904,6 +5952,9 @@ impl CdpDriver {
                 );
             }
             let field_type = match (control.tag.as_str(), input_type.as_str()) {
+                _ if recorded_comboboxes.contains(&control.node_id) => FormFieldType::Select {
+                    options: control.options.clone(),
+                },
                 _ if recorded_radios.contains(&control.node_id) => FormFieldType::Radio {
                     options: control.options.clone(),
                 },
@@ -6840,8 +6891,10 @@ impl CdpDriver {
                 label,
                 list_id,
                 owner_selector,
+                recorded_selection,
             } => {
-                json!({"kind":"option","label":label,"list_id":list_id,"owner_selector":owner_selector})
+                json!({"kind":"option","label":label,"list_id":list_id,"owner_selector":owner_selector,
+                    "recorded_selection":recorded_selection})
             }
         };
         let mut guard_value = guard_value;
@@ -6911,6 +6964,14 @@ impl CdpDriver {
                 let matches = 0;
                 for (const option of options) if ((option.getAttribute('aria-label') || option.innerText || '').trim().replace(/\s+/g,' ') === guard.label) matches++;
                 if (matches !== 1) return false;
+                if (guard.recorded_selection) {
+                    const expected = guard.recorded_selection, owner = owners[0];
+                    const value = this.getAttribute('data-value') ?? this.getAttribute('value') ?? label;
+                    if (!owner.matches('button[type="button" i]') || owner.isContentEditable
+                        || owner.matches(':disabled') || owner.closest('[aria-disabled="true" i], [aria-readonly="true" i]')
+                        || (this.innerText || '').trim().replace(/\s+/g, ' ') !== expected.label
+                        || options[expected.index] !== this || value !== expected.value) return false;
+                }
             }
             const rect = this.getBoundingClientRect();
             const x = (rect.left + rect.right) / 2, y = (rect.top + rect.bottom) / 2;

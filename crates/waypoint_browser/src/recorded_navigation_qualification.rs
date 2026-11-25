@@ -860,6 +860,196 @@ fn launch_conditional_archive(
     driver
 }
 
+const DETACHED_OFFICE_FORM: &str =
+    include_str!("../tests/fixtures/form-detached-office-choices.html");
+const DETACHED_OFFICE_URL: &str = "https://fictional-office.invalid/application";
+
+#[test]
+#[ignore = "explicit isolated archive with a detached select-only popup"]
+fn recorded_select_only_portal_reaches_verified_review() {
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    let mut driver = launch_conditional_archive(
+        config,
+        &python,
+        &folder.join("office-choice"),
+        DETACHED_OFFICE_URL,
+        DETACHED_OFFICE_FORM,
+        false,
+        None,
+    );
+    let result = (|| -> Result<(), DriverError> {
+        let form = driver.open(DETACHED_OFFICE_URL)?;
+        assert!(
+            form.walls.is_empty(),
+            "{:?}; native dropdown: {:?}",
+            form.walls,
+            driver.recorded_combobox_at("#office")
+        );
+        let office = form
+            .schema
+            .fields
+            .iter()
+            .find(|field| field.label == "Preferred office")
+            .unwrap_or_else(|| panic!("Missing dropdown in {:?}", form.schema.fields));
+        assert!(office.required);
+        assert_eq!(
+            office.field_type,
+            FormFieldType::Select {
+                options: vec!["Harbor Depot".into(), "East Yard".into()]
+            }
+        );
+        let name = driver.rehearse_recorded_field_progressive(
+            &form,
+            "#applicant",
+            "Jordan Sample",
+            &[],
+            |_| Ok(()),
+        )?;
+        let choice = driver.rehearse_recorded_field_progressive(
+            &form,
+            &office.selector,
+            "Harbor Depot",
+            &[&name],
+            |target| {
+                assert_eq!(target.label(), "Preferred office");
+                assert_eq!(target.kind(), "select");
+                assert!(!target.image().is_empty());
+                Ok(())
+            },
+        )?;
+        let selected = choice.selected_option().expect("Native option receipt");
+        assert_eq!(
+            (&*selected.label, &*selected.value, selected.index),
+            ("Harbor Depot", "harbor-01", 0)
+        );
+        assert!(!choice.image().is_empty());
+        assert!(driver
+            .rehearse_recorded_field_progressive(
+                &form,
+                &office.selector,
+                "East Yard",
+                &[&name],
+                |_| Ok(())
+            )
+            .is_err());
+        driver.verify_recorded_field(&choice)?;
+        let mut reviewer = Reviewer {
+            label: "Review application",
+            intent: RecordedSectionIntent::Review,
+            inventory: Vec::new(),
+            visual_checks: 0,
+        };
+        let RecordedSectionOutcome::ReviewRequired {
+            reason: RecordedSectionStop::NoEditableFields,
+            form,
+            summary: Some(summary),
+            image,
+            ..
+        } = driver.advance_recorded_section_planned(
+            &form,
+            &[],
+            &[&name, &choice],
+            true,
+            &mut reviewer,
+        )?
+        else {
+            return Err(DriverError(
+                "The saved office form did not reach its review".into(),
+            ));
+        };
+        let summary = summary?;
+        driver.verify_recorded_summary(&form, &summary)?;
+        assert_eq!(
+            summary
+                .answers()
+                .map(|(answer, _)| (answer.key.label.as_str(), answer.value.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("Applicant name", "Jordan Sample"),
+                ("Preferred office", "Harbor Depot")
+            ]
+        );
+        assert_eq!(reviewer.visual_checks, 1);
+        crate::rehearsal_capture::write_new(
+            &folder,
+            "office-review.base64.private.txt",
+            image.as_bytes(),
+        )
+        .map_err(DriverError)?;
+        Ok(())
+    })();
+    let replay = driver.rehearsal_replay_report().unwrap();
+    driver.execute(&BrowserCommand::Close).unwrap();
+    assert_eq!(replay["blocked"], 0);
+    assert_eq!(replay["cached_non_read_replies"], 0);
+    assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+    result.unwrap();
+}
+
+#[test]
+#[ignore = "explicit isolated archive with ambiguous and replaced select-only options"]
+fn recorded_select_only_refuses_duplicate_or_replaced_choices() {
+    for (case, html) in [
+        (
+            "duplicate",
+            DETACHED_OFFICE_FORM.replace(">East Yard</li>", ">Harbor Depot</li>"),
+        ),
+        (
+            "replaced",
+            DETACHED_OFFICE_FORM.replace("data-mutation=\"none\"", "data-mutation=\"replace\""),
+        ),
+    ] {
+        let (config, folder, python) =
+            crate::capture_session::qualification::qualification_config();
+        let mut driver = launch_conditional_archive(
+            config,
+            &python,
+            &folder.join(case),
+            DETACHED_OFFICE_URL,
+            &html,
+            false,
+            None,
+        );
+        let form = driver.open(DETACHED_OFFICE_URL).unwrap();
+        let office = form
+            .schema
+            .fields
+            .iter()
+            .find(|field| field.label == "Preferred office");
+        if case == "duplicate" {
+            assert!(office.is_none());
+            assert!(
+                form.walls
+                    .iter()
+                    .any(|wall| wall.ends_with("Preferred office")),
+                "{:?}; {:?}",
+                form.walls,
+                driver.recorded_combobox_at("#office")
+            );
+        } else {
+            let selector = &office.unwrap().selector;
+            let refused = driver.rehearse_recorded_field_progressive(
+                &form,
+                selector,
+                "Harbor Depot",
+                &[],
+                |_| Ok(()),
+            );
+            assert!(refused.is_err());
+            assert!(driver
+                .recorded_combobox_at(selector)
+                .unwrap()
+                .unwrap()
+                .selected()
+                .is_none());
+        }
+        let replay = driver.rehearsal_replay_report().unwrap();
+        driver.execute(&BrowserCommand::Close).unwrap();
+        assert_eq!(replay["blocked"], 0);
+        assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+    }
+}
+
 #[test]
 #[ignore = "explicit isolated fictional archive; visual refusal before form actions"]
 fn refused_visual_review_preserves_embedded_form() {
