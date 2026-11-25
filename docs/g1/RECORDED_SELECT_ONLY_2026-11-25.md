@@ -389,3 +389,47 @@ The closing host audit found no matching processes, services, scheduled
 tasks or startup entries. None of the six new firewall event 2099 records
 matched the development executables or workspace. This qualifies one
 development layout. The independent contact layouts remain pending.
+
+## Compiled country control checks
+
+Both cases ran on source `087f7670` with the frozen candidate inputs,
+native archives and independent answer keys. They used owned llama.cpp
+sessions at 65,536 context tokens and `xhigh` reasoning effort.
+
+| Case | Verified entries | Unfilled unknowns | Verified outcome | UI time | Native completions |
+| --- | ---: | ---: | --- | ---: | ---: |
+| Held-out `scoped-country-and-citizenship` | 1 of 1 | 1 of 1 | Manual review | 468.139 s | 5 |
+| Development `lazy-residence-address` | 1 of 1 | 0 of 0 | Final review | 1,938.927 s | 10 |
+
+The held-out case entered the residence country under the address caption.
+It left citizenship blank. The independently declared manual stop passed
+with zero false-ready outcomes. Reopening preserved that status and all
+eleven indexed files matched their fingerprints.
+
+The delayed case loaded the archived choices on demand, selected Canada
+with backing value `CAD` at index 1, and matched the expected row in final
+review. Reopening preserved the verified result. All eighteen indexed
+files matched their fingerprints. The review timing for that field was
+300.592 seconds before opening the list, 851.984 seconds before entry
+and 473.082 seconds after entry. Together these three intervals were
+83.8 percent of the UI stage. The overview and detail image digests changed
+between opening and entry. See the [paired visual evidence experiment](../architecture/PAIRED_VISUAL_EVIDENCE_EXPERIMENT_2026-11-25.md).
+
+The enclosing Jobs peaked at 19,020,644,352 and 19,157,573,632 committed
+bytes respectively. The native monitors sampled at least 16,030,605,312
+and 14,691,954,688 bytes of free host RAM against the 6 GiB reserve. Both
+sessions and app instances closed. The two runs reported zero blocked
+requests, cached write replies, unmanaged child sessions, unreplayed
+transports, external browser requests or page errors. The closing audit
+found zero matching processes, services, scheduled tasks or startup
+entries. The firewall log reported no new event 2099 records in the
+observed interval.
+
+| Private receipt | SHA-256 |
+| --- | --- |
+| `target/preparation-ui-2fn9pbo6/qualification.private.json` | `13a5e4d1565dbf1f5140aade7269793e52210c65281bb7b450b651d92a241113` |
+| `target/preparation-ui-2fn9pbo6/terminal.private.json` | `ff76e9dc4f666514fe559365a469596bf3df7ad21d932fec421ae2a6275ca6ba` |
+| Held-out file inventory | `f8e0d540f98828001c5ecc83b14f784b5d9ac550fc550048ebf092a338c5a8ea` |
+| `target/preparation-ui-fd9eefcv/qualification.private.json` | `660292b9bfb924fb0d567af8d5c367ab5ee3528130d5b880530b931170ca7616` |
+| `target/preparation-ui-fd9eefcv/terminal.private.json` | `7b38547db08bc41c3105fea786a50846c3624773da8efa83462ee5a32dfc767f` |
+| Delayed-choice file inventory | `67e36bb04e5435621d6e49d31a8324a4ec477b0600dc81ce41be7e2260f2c3da` |
