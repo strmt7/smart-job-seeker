@@ -40,7 +40,8 @@ mod recorded_navigation_qualification;
 mod recorded_number_qualification;
 pub use captured_frame::{
     CapturedFrame, CapturedFrames, RecordedControlIdentity, RecordedFieldCapture,
-    RecordedFieldKind, RecordedFieldObservation, RecordedFieldWitness, RecordedTargetCapture,
+    RecordedFieldKind, RecordedFieldObservation, RecordedFieldWitness, RecordedInputPanes,
+    RecordedTargetCapture,
 };
 #[cfg(windows)]
 pub use captured_frame::{DialogChoice, DialogDescription, RecordedDialog, RecordedDialogOutcome};
@@ -694,6 +695,16 @@ pub struct CdpDriver {
 struct NativeTextSnapshot {
     value: String,
     entered_without_placeholder: bool,
+    viewport: Option<NativeInputViewport>,
+}
+
+#[derive(Clone, Copy, serde::Deserialize, PartialEq)]
+struct NativeInputViewport {
+    left: f64,
+    extent: u32,
+    width: u32,
+    focused: bool,
+    horizontal_ltr: bool,
 }
 
 impl CdpDriver {
@@ -7220,6 +7231,14 @@ fn retain_loading_observations(previous: LiveForm, next: &mut LiveForm) {
 
 impl CdpDriver {
     fn native_text_snapshot(&mut self, selector: &str) -> Result<NativeTextSnapshot, DriverError> {
+        self.native_text_snapshot_at(selector, None)
+    }
+
+    fn native_text_snapshot_at(
+        &mut self,
+        selector: &str,
+        scroll_left: Option<f64>,
+    ) -> Result<NativeTextSnapshot, DriverError> {
         let node = self
             .node_id(selector)?
             .ok_or_else(|| DriverError("Field is no longer present".into()))?;
@@ -7231,18 +7250,33 @@ impl CdpDriver {
             .pointer("/object/objectId")
             .and_then(Value::as_str)
             .ok_or_else(|| DriverError("Existing text cannot be inspected".into()))?;
-        let result = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":r#"function() {
+        let result = self.cdp.call("Runtime.callFunctionOn", json!({"objectId":object,"functionDeclaration":r#"function(scrollLeft) {
             if (!this.isConnected || this.closest('[aria-disabled="true" i], [aria-readonly="true" i]')) return null;
             const editable = (this.getAttribute('contenteditable')?.toLowerCase() === 'plaintext-only' || (['','true'].includes(this.getAttribute('contenteditable')?.toLowerCase()) && this.getAttribute('role')?.toLowerCase() === 'textbox' && (this.getAttribute('aria-label')?.trim() || this.getAttribute('aria-labelledby')?.trim()))) && this.isContentEditable && !this.querySelector('input,textarea,select,button,[contenteditable]');
             let value;
             if (editable) value = this.innerText;
             else if ((this instanceof HTMLTextAreaElement || (this instanceof HTMLInputElement && ['text','email','tel','url','search','number','date','month','time','datetime-local'].includes(this.type))) && !this.matches(':disabled') && !this.readOnly && !this.hasAttribute('list') && this.getAttribute('role')?.toLowerCase() !== 'combobox' && !['list','both','inline'].includes(this.getAttribute('aria-autocomplete')?.toLowerCase())) value = this.value;
             else return null;
-            return typeof value === 'string' && value.length <= 4000 ? {
+            if (typeof value !== 'string' || value.length > 4000) return null;
+            const singleLine = this instanceof HTMLInputElement &&
+                ['text','email','tel','url','search'].includes(this.type);
+            const style = singleLine ? this.ownerDocument.defaultView.getComputedStyle(this) : null;
+            const horizontalLtr = style?.direction === 'ltr' && style.writingMode === 'horizontal-tb';
+            if (scrollLeft !== null) {
+                if (!horizontalLtr || !Number.isFinite(scrollLeft) || scrollLeft < 0 ||
+                    scrollLeft > this.scrollWidth - this.clientWidth) return null;
+                this.scrollLeft = scrollLeft;
+            }
+            return {
                 value,
-                enteredWithoutPlaceholder: !editable && value.trim().length > 0 && !this.matches(':placeholder-shown')
-            } : null;
-        }"#,"returnByValue":true}));
+                enteredWithoutPlaceholder: !editable && value.trim().length > 0 && !this.matches(':placeholder-shown'),
+                viewport: singleLine ? {
+                    left: this.scrollLeft, extent: Math.max(0, this.scrollWidth - this.clientWidth),
+                    width: this.clientWidth, focused: this.getRootNode().activeElement === this,
+                    horizontal_ltr: horizontalLtr
+                } : null
+            };
+        }"#,"arguments":[{"value":scroll_left}],"returnByValue":true}));
         let released = self
             .cdp
             .call("Runtime.releaseObject", json!({"objectId":object}));
@@ -7261,8 +7295,16 @@ impl CdpDriver {
                         .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
             })
             .ok_or_else(|| DriverError("Existing text cannot be displayed".into()))?;
+        let viewport = serde_json::from_value(
+            result
+                .pointer("/result/value/viewport")
+                .cloned()
+                .unwrap_or(Value::Null),
+        )
+        .map_err(|_| DriverError("Text viewport could not be inspected".into()))?;
         Ok(NativeTextSnapshot {
             value: value.to_owned(),
+            viewport,
             entered_without_placeholder: result
                 .pointer("/result/value/enteredWithoutPlaceholder")
                 .and_then(Value::as_bool)

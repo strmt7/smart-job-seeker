@@ -2707,7 +2707,12 @@ fn save_field_images(
         .ok_or("Invalid field evidence record")?;
     field.insert("image".into(), json!(name));
     field.insert("sha256".into(), json!(digest));
-    for key in ["detail_image", "detail_sha256", "detail_capture_error"] {
+    for key in [
+        "detail_image",
+        "detail_sha256",
+        "detail_capture_error",
+        "horizontal_input",
+    ] {
         field.remove(key);
     }
     if let Some(reason) = capture.detail_error() {
@@ -2717,6 +2722,19 @@ fn save_field_images(
         let (name, digest) = evidence.save(image)?;
         field.insert("detail_image".into(), json!(name));
         field.insert("detail_sha256".into(), json!(digest));
+    }
+    if let Some(captured) = capture.horizontal_input_images() {
+        let record = match captured {
+            Ok(panes) => {
+                let (start, start_hash) = evidence.save(&panes.start)?;
+                let (end, end_hash) = evidence.save(&panes.end)?;
+                json!({"start":{"image":start,"sha256":start_hash,"scroll_left":0},
+                       "end":{"image":end,"sha256":end_hash,"scroll_left":panes.extent},
+                       "viewport_width":panes.width})
+            }
+            Err(reason) => json!({"capture_error":bounded_text(reason)}),
+        };
+        field.insert("horizontal_input".into(), record);
     }
     Ok(())
 }
@@ -3246,6 +3264,7 @@ mod tests {
             navigation_labels: Vec<String>,
             #[serde(default)]
             measure_first_section: bool,
+            expected_horizontal_input: Option<String>,
             #[serde(default)]
             embedded: bool,
             summary: Option<SummaryQualification>,
@@ -3308,6 +3327,7 @@ mod tests {
         driver.begin_recorded_call_timing().unwrap();
         let started = std::time::Instant::now();
         let mut entry_timings = Vec::new();
+        let mut saved_horizontal_input = false;
         let observed = (|| -> Result<Value, String> {
             let mut form = driver
                 .open(&ready.entry_url)
@@ -3356,6 +3376,25 @@ mod tests {
                         "seconds":entry_started.elapsed().as_secs_f64(),"verified":entry.is_ok()}));
                     let entry = entry.map_err(|error| error.to_string())?;
                     assert_eq!(entry.observed_value(), value);
+                    if fixture.expected_horizontal_input.as_ref() == Some(label) {
+                        let panes = entry
+                            .horizontal_input_images()
+                            .ok_or("Expected captured text viewports")?
+                            .map_err(str::to_owned)?;
+                        assert!(panes.extent > 0 && panes.extent < panes.width);
+                        assert_ne!(panes.start, panes.end);
+                        let images = output.join("horizontal-input");
+                        fs::create_dir(&images).map_err(|error| error.to_string())?;
+                        let mut evidence = ScreenshotArchive::new(&images);
+                        let mut report = json!({});
+                        save_field_images(&mut evidence, &entry, &mut report)?;
+                        fs::write(
+                            images.join("capture.private.json"),
+                            serde_json::to_vec_pretty(&report).unwrap(),
+                        )
+                        .map_err(|error| error.to_string())?;
+                        saved_horizontal_input = true;
+                    }
                     if let Some(selection) = entry.selected_option() {
                         entry_timings.last_mut().unwrap()["selection"] = json!(selection);
                     }
@@ -3434,6 +3473,10 @@ mod tests {
                         ));
                     };
                     if fixture.measure_first_section {
+                        assert_eq!(
+                            saved_horizontal_input,
+                            fixture.expected_horizontal_input.is_some()
+                        );
                         return Ok(
                             json!({"scope":"first_section_only","entry_fields":verified_entries,"sections":1,"advanced":true}),
                         );

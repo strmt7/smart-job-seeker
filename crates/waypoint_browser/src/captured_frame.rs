@@ -260,6 +260,7 @@ fn section_fields(form: &LiveForm) -> std::collections::BTreeSet<Vec<String>> {
 pub struct RecordedFieldCapture {
     image: String,
     detail: RecordedDetailCapture,
+    input_panes: Option<Result<RecordedInputPanes, String>>,
     native_text_without_placeholder: bool,
     label: String,
     kind: RecordedFieldKind,
@@ -275,6 +276,13 @@ pub struct RecordedFieldCapture {
     file_group_context: Option<waypoint_applications::form_mapping::FormFieldContext>,
     binding: Option<RecordedFieldBinding>,
     continuation: Option<LiveForm>,
+}
+
+pub struct RecordedInputPanes {
+    pub start: String,
+    pub end: String,
+    pub extent: u32,
+    pub width: u32,
 }
 
 enum RecordedSelection {
@@ -599,6 +607,7 @@ impl RecordedFieldCapture {
     pub fn release_archived_pixels(&mut self) {
         self.image = String::new();
         self.detail.image = None;
+        self.input_panes = None;
     }
 
     pub fn associated_label_detail(&self) -> bool {
@@ -647,6 +656,13 @@ impl RecordedFieldCapture {
     }
     pub fn detail_error(&self) -> Option<&str> {
         self.detail.error.as_deref()
+    }
+    /// Two views of the same native input at the start and end of its scroll range.
+    /// Presence of an error means the original view clipped entered characters.
+    pub fn horizontal_input_images(&self) -> Option<Result<&RecordedInputPanes, &str>> {
+        self.input_panes
+            .as_ref()
+            .map(|panes| panes.as_ref().map_err(String::as_str))
     }
     pub fn file_group_label(&self) -> Option<&str> {
         self.file_group_label.as_deref()
@@ -2163,14 +2179,16 @@ impl CdpDriver {
             self.screenshot_field_feedback(selector)?
         };
         let detail = self.recorded_detail_context(selector, kind);
-        let native_text_without_placeholder = if let Some(before) = text_before {
+        let (native_text_without_placeholder, input_panes) = if let Some(before) = text_before {
             let after = self.native_text_snapshot(selector)?;
             if after.value != observed_value {
                 return Err(review());
             }
-            before.entered_without_placeholder && after.entered_without_placeholder
+            let entered = before.entered_without_placeholder && after.entered_without_placeholder;
+            let panes = self.recorded_input_panes(selector, &document, &detail, &after)?;
+            (entered, panes)
         } else {
-            false
+            (false, None)
         };
         let post_form = if progressive {
             let current = self.inspect_current()?;
@@ -2211,6 +2229,10 @@ impl CdpDriver {
         self.verify_recorded_command(&command, selection.as_ref())?;
         self.observed_non_read_requests()?;
         self.stop_if_non_read_request_observed(network_before)?;
+        #[cfg(windows)]
+        if input_panes.is_some() {
+            self.verify_recorded_transport_activity(Some(transport_before))?;
+        }
         let file_group_label = unique_file_group_label(form, field);
         let continuation = post_form
             .as_ref()
@@ -2232,6 +2254,7 @@ impl CdpDriver {
         };
         Ok(RecordedFieldCapture {
             detail,
+            input_panes,
             native_text_without_placeholder,
             binding,
             continuation,
@@ -2249,6 +2272,87 @@ impl CdpDriver {
             network_before,
             document,
         })
+    }
+
+    fn recorded_input_panes(
+        &mut self,
+        selector: &str,
+        document: &RecordedDocument,
+        detail: &RecordedDetailCapture,
+        original: &super::NativeTextSnapshot,
+    ) -> Result<Option<Result<RecordedInputPanes, String>>, DriverError> {
+        let Some(viewport) = original.viewport.filter(|view| view.extent > 0) else {
+            return Ok(None);
+        };
+        if !original.entered_without_placeholder
+            || !viewport.horizontal_ltr
+            || viewport.extent >= viewport.width
+            || detail.focus.is_none()
+            || detail.label_focus.is_none()
+        {
+            return Ok(Some(Err(
+                "The clipped text needs overlapping, bound pixel captures".into(),
+            )));
+        }
+        let backend = self.recorded_field_backend(selector)?;
+        let check_identity = |driver: &mut Self| -> Result<(), DriverError> {
+            if driver.recorded_document()? != *document
+                || driver.recorded_field_backend(selector)? != backend
+            {
+                return Err(DriverError(
+                    "The clipped input changed while inspecting its viewport".into(),
+                ));
+            }
+            Ok(())
+        };
+        let check_view = |shown: super::NativeTextSnapshot, left: f64| -> Result<(), DriverError> {
+            if shown.value != original.value
+                || !shown.entered_without_placeholder
+                || shown.viewport != Some(super::NativeInputViewport { left, ..viewport })
+            {
+                return Err(DriverError(
+                    "The clipped input value or viewport changed during capture".into(),
+                ));
+            }
+            Ok(())
+        };
+        let mut capture = |left| -> Result<String, DriverError> {
+            check_identity(self)?;
+            check_view(self.native_text_snapshot_at(selector, Some(left))?, left)?;
+            let pane = self.recorded_detail_context(selector, RecordedFieldKind::Text);
+            check_identity(self)?;
+            check_view(self.native_text_snapshot(selector)?, left)?;
+            if pane.focus != detail.focus
+                || pane.label_focus != detail.label_focus
+                || pane.section_focus != detail.section_focus
+            {
+                return Err(DriverError(
+                    "The clipped input's visible label or geometry moved during capture".into(),
+                ));
+            }
+            pane.image.ok_or_else(|| {
+                DriverError(
+                    pane.error
+                        .unwrap_or_else(|| "Cannot capture the clipped input".into()),
+                )
+            })
+        };
+        let panes = (|| {
+            let start = capture(0.0)?;
+            let end = capture(f64::from(viewport.extent))?;
+            Ok::<_, DriverError>(RecordedInputPanes {
+                start,
+                end,
+                extent: viewport.extent,
+                width: viewport.width,
+            })
+        })();
+        check_identity(self)?;
+        check_view(
+            self.native_text_snapshot_at(selector, Some(viewport.left))?,
+            viewport.left,
+        )?;
+        Ok(Some(panes.map_err(|error| error.to_string())))
     }
 
     // Both phases use the same bounded native rectangle without focus changes.
@@ -2678,6 +2782,11 @@ impl CdpDriver {
         }
         capture.image = image;
         capture.detail = detail;
+        if capture.input_panes.is_some() {
+            capture.input_panes = Some(Err(
+                "Clipped text requires a new bound viewport capture".into()
+            ));
+        }
         capture.native_text_without_placeholder = text_before && text_after;
         Ok(())
     }

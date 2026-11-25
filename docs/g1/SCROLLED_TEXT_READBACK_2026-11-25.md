@@ -1,0 +1,87 @@
+# Verifying text in a horizontally scrolled form control
+
+The fictional `split-contact-and-documents` case freezes three documents,
+four supported answers and one optional reference with no supported answer.
+Its independent key requires the exact email and country code, distinct
+résumé and cover-letter hashes, two archived transitions, and all four rows
+on the final review. The HTML, PDF bytes and key were frozen before inference.
+The earlier portal regression already verified entry and the expected
+filename-only review stop. [Portal regression](RECORDED_SELECT_ONLY_2026-11-25.md#compiled-replay-and-visual-readback)
+
+## Held-out result
+
+On `8a505379`, the app typed the exact email and confirmed the full value
+natively. The narrow input scrolled to its right edge. Qwen read the suffix
+visible in the retained image and recorded a visual difference. The
+independent grade counted one unverified entry, zero wrong entries and no
+false-ready outcome. The other three supported answers, both document
+transitions and final review were unqualified in this trial.
+
+The UI stage ran for 774.110 seconds and closed the owned llama.cpp session
+after four completions at 65,536 effective context tokens and `xhigh`.
+Minimum sampled host RAM was 14,347,063,296 bytes against a 6 GiB reserve.
+Peak Job commit was 18,421,805,056 bytes. The replay recorded zero blocked
+requests, cached write replies, unmanaged child sessions and unreplayed
+transports. The earlier setup attempt detected a bundle without Chromium
+before it started the app or model. The measured run used the verified
+full package.
+
+| Private evidence | SHA-256 |
+| --- | --- |
+| Authored replay manifest | `1492aa6482236a1d2d65c1a628fd789795f3b1cf673c7fa9601e154c6525ddbd` |
+| Held-out key | `e2e73e420661045d4711b598c038e9bd99a54589e1920a5a9557c0346600aeac` |
+| Candidate snapshot | `17760a8616f764b22d857ef75d2301b26dad0e3b6a26a6d590a95a6e03a7d251` |
+| `target/preparation-ui-bfpid44s/qualification.private.json` | `33fb0ebad7eb03b1bc4d6f41cf0ee8ef6d2d50a909cee3f10e72faf190cc92b4` |
+| `target/preparation-ui-bfpid44s/terminal.private.json` | `ce3e18cea61e762cc68cf9c1f8c1e30d21b0fd453de1c36310698f98cc0c4e10` |
+| Clipped input detail | `4ea38655349f8f1fbed99f579e574f51817c8d32aed6bfc1caacd7440aabc51d` |
+
+## Bound viewport evidence
+
+A separate headless probe of the same input measured a CSS client width of
+196 pixels and a scroll width of 210 pixels. Moving between offsets 0 and
+14 preserved focus and the entered value. The saved images show
+complementary parts of the address. Its observations and images are under
+`target/overflow-visual-probe-cd_cpzzk/`. Observation SHA-256
+`b5a6fe20f45630bccc158e5b6e91ebc8e2a1fb941772129f0f7cac8e76d671b8`.
+
+The recorded browser field capture retains the original image and takes
+two bound screenshots only for an overflowing single-line input with
+overlapping horizontal viewports. It checks the same native node, document,
+value, focus and caption geometry, then restores the original offset. The
+replay checks revalidate transport and the field before progression.
+
+The visual check reads each viewport separately. Both observations must
+identify the same printed label and section. Their literal fragments must
+corroborate the exact native value through a matching prefix, suffix and
+overlap. A missing region, conflicting fragment or unrestored viewport
+stops the rehearsal. The archive retains both screenshots and their
+digests. Inputs that need more than two overlapping views or a different
+writing direction still require review.
+
+The original held-out result remains in the corpus. The companion
+development key preserves the same independent answers when rerunning the
+case after the repair. Companion key SHA-256
+`b56fec96ec0433f25e6364027d7f134095c14bfe2e591f0894abc47f837ba6c0`.
+
+The compiled isolated-browser regression captured offsets 0 and 14 for
+the email field, restored its original native state, verified the country
+entry and advanced to the documents page. Its right-edge capture has the
+same SHA-256 as the clipped detail in the first held-out run. The test used
+fixture-supplied visual decisions for progression. The compiled Windows
+visual review suite passed 47 checks, with four opt-in probes ignored.
+The new comparison test covered exact overlap, an incorrect prefix and
+suffix, a gap, a missing fragment and an implausible full-value response.
+Warnings-denied Windows app Clippy passed.
+
+| Private regression evidence | SHA-256 |
+| --- | --- |
+| `target/bound-horizontal-input-ue5d11zo/controller.private.json` | `fc85420b49b5b59ff6a0ff845820a35876f3821a7308d175a121767c691ff4f8` |
+| `review-observation/horizontal-input/capture.private.json` | `14ba98cd7b29d0b4b4cc8d0594f09faff28d24c955956d4450acc2635f782f4e` |
+| Left-edge detail | `b53a1c9a382a56ea2ebccedf980bd99c1bf3f042a06a434587be13e85c3d0909` |
+
+The compiled app's Qwen rerun saved a native and visual match for the
+email using those exact two image hashes. Both literal reads captured
+only the visible characters and their overlapping fragments matched
+the complete address. This visual check took 210.335 seconds. The answer
+checkpoint under `target/preparation-ui-3cqt4z0e/` has SHA-256
+`35396969f264bf6952907ed90a8534938c0fe91d3463101d4646bd54c74c267b`.
