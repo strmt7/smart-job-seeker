@@ -70,7 +70,7 @@ def expected_value_matches(field, row):
     expected = field['expected']
     if 'option_value' in expected:
         choice = row.get('native_choice')
-        if (not isinstance(choice, dict) or not bounded_value(choice.get('label'))
+        if (not isinstance(choice, dict) or choice.get('label') != actual
                 or type(choice.get('index')) is not int or not 0 <= choice['index'] < 1000
                 or choice.get('value') != expected['option_value']):
             return False

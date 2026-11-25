@@ -457,9 +457,11 @@ These are distinct scopes, not universal model or resource guarantees.
    profile reduced physical residency and passed separate compiled
    contact-confirmation and credential-handoff cases. The tabbed history list
    and scripted editor reached final review. The embedded career-date
-   workflow still needs a full run on the revised loading profile. Additional
-   document variants, scoped research and broad held-out workflow comparisons
-   remain open. [Compiled form evidence](docs/g1/COMPILED_FORM_LAYOUTS_2026-11-25.md) · [Windows memory evidence](docs/g1/LLAMA_CPP_LOAD_RESIDENCY_2026-11-25.md)
+   development case also reached final review with all five answers verified.
+   Its earlier held-out answer key records a separate failed grade on the
+   dropdown's display and backing value. Additional document variants,
+   scoped research and broad held-out workflow comparisons remain open.
+   [Compiled form evidence](docs/g1/COMPILED_FORM_LAYOUTS_2026-11-25.md) · [Windows memory evidence](docs/g1/LLAMA_CPP_LOAD_RESIDENCY_2026-11-25.md)
 3. **Accessibility observation incomplete (T006).** Keyboard navigation is implemented; Narrator/NVDA announcement quality, IME composition, 125–200% DPI and multi-monitor behavior have NOT been observed and recorded. Gate G1 stays partially open for this reason.
 4. **No code signing / installer.** The release binary builds; signing certificates and MSIX/NSIS packaging are not produced. Until signed, users must verify hashes manually.
 5. **No update channel.** Update metadata/signing blocked on T044 signing; store-level migration rollback is implemented and tested.

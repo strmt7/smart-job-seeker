@@ -50,7 +50,7 @@ def stage_frozen_case(root, args):
     history_only = original["schema"] == 3 and contacts == {} and isinstance(history, dict)
     contacts_only = (original["schema"] == 5 and isinstance(contacts, dict) and bool(contacts)
                      and history is None and "history" not in original)
-    if (case["partition"] != "held_out" or case["source_kind"] != "fictional"
+    if (case["source_kind"] != "fictional"
             or source.get("rehearse") is not True or source.get("public_research")
             or url.scheme != "https" or not (url.hostname or "").endswith(".invalid")
             or case["input_manifest_sha256"] != fixture["manifest_sha256"]
@@ -317,7 +317,8 @@ def main():
                 scenario = "contacts" if model_directory else "contacts-review"
                 receipt["scenario"] = scenario
             receipt["original_case"] = {name: frozen["case"][name] for name in
-                ("id", "input_manifest_sha256", "profile_sha256", "candidate_snapshot_sha256")}
+                ("id", "partition", "used_for_tuning", "input_manifest_sha256",
+                 "profile_sha256", "candidate_snapshot_sha256")}
             receipt["original_case"]["corpus_sha256"] = frozen["corpus_sha256"]
         else:
             (root / "candidate.pdf").write_bytes(fictional_pdf())
@@ -372,7 +373,8 @@ def main():
             if name == "seed" and args.fixture:
                 rebound = bind_seeded_case(root, frozen, corpus, original)
                 receipt["seeded_case"] = {name: rebound["case"][name] for name in
-                    ("id", "input_manifest_sha256", "profile_sha256", "candidate_snapshot_sha256")}
+                    ("id", "partition", "used_for_tuning", "input_manifest_sha256",
+                     "profile_sha256", "candidate_snapshot_sha256")}
                 receipt["seeded_case"]["corpus_sha256"] = rebound["corpus_sha256"]
         if sources != source_snapshot(REPO) or any(digest(REPO / path) != sha for path, sha in qualifier.items()):
             raise RuntimeError("Qualification sources changed during execution")

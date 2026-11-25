@@ -147,6 +147,68 @@ check.
 The retained data is under ignored `target/preparation-ui-2_n6sz_a/` and
 `target/source-recovery-wphwrddw/`. Final embedded review remains open.
 
+## Embedded final review with the revised model loading profile
+
+The compiled app completed both embedded forms through archived navigation
+and reached final review. Native and visual inspection verified the title
+and end year for each role, the earlier role's dropdown and the five final
+review rows. The optional unknown month stayed blank. The saved summary
+reopened with the selected job and source after the workspace restarted.
+
+The first grade used the original held-out answer key. Its month expectation
+compared the backing code `06` against the visible label `June`, yielding
+four verified answers and a false-ready flag. The retained native selection
+contains the label `June`, backing value `06` and selected index 6. The
+development answer key frozen on 23 November already requires both the display
+and backing value. It binds the identical candidate and archive bytes and the
+same terminal rows. The independent regrade verified all five answers and the
+declared final review, with zero false-ready results. The original failed
+grade remains attached to the original answer key.
+[Frozen development comparison](HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md#first-development-replay)
+
+| Development regrade and runtime | Observation |
+| --- | --- |
+| Verified answers and final review | 5 of 5, with all five summary rows matched |
+| Unknown fields entered | 0 of 1 |
+| Incorrect, unexpected or unverified entries | 0 |
+| Archived transitions | 2, including the transition between the embedded forms |
+| Replay effects | 10 served archived requests, 0 blocked, 0 cached non-read replies and 0 external deliveries |
+| Context and effort | 65,536 effective context tokens, `xhigh`, 31 verified completions |
+| History plans | 284.447 s and 800.164 s, each with two calls |
+| Compiled UI stage and teardown | 3,021.436 s |
+| Minimum sampled available host RAM | 18,584,850,432 bytes against the 6 GiB reserve |
+| Peak native Job commit | 18,528,354,304 bytes |
+| Peak whole-stage Job commit | 19,042,177,024 bytes |
+
+The controller verified the build sources before scoring and closed its
+workspace. The native receipt records the runtime exit. The model used the
+reviewed loading mode without file mapping.
+[Windows memory evidence](LLAMA_CPP_LOAD_RESIDENCY_2026-11-25.md)
+
+The compiled qualifier now accepts both frozen fictional partitions and
+records the partition and tuning status. A select expectation that supplies
+a backing value requires the selection's label to agree with its native
+entry readback. Both original keys passed input staging. The retained
+development run passed the stricter grade. Its older held-out score and
+partition remain separate. Forty-four grading tests passed.
+
+| Private evidence | SHA-256 |
+| --- | --- |
+| Compiled source snapshot | `fe19bb1eb02afabc2f27393f859b6dd764deb32db6645a9f8e352a733b9b377a` |
+| Original qualification and grade | `82f8af8b0508739636889f36c8b5c5e77dd9339b3f012f45defb8fcd73fa0e8a` |
+| Terminal job record | `31d4590c3d01566d289961635ca13bb49c285436153979a2f60c41191c145df6` |
+| Frozen development answer key | `046d1ca10474a294268add07958369b74e854b49677896c3e6b61d7fcc9873b9` |
+| Development regrade | `22b9bfeab242867cca370a37f8444be67eb5a3f36de103989d513437d6d3a313` |
+
+The controlled run and separate regrade are under ignored
+`target/preparation-ui-up4ejn8u/` and `target/embedded-development-regrade-p_757a58/`.
+
+The closing host snapshot recorded 32,456,404,992 bytes of free physical
+RAM and zero matching processes, startup entries, scheduled tasks or
+services. The six firewall entries after the opening checkpoint contained
+zero matching runtime paths. The snapshot is
+`target/development-host-72af6c09d9384aa680ae959fb17476c9.private.json`.
+
 ## Next qualification
 
 1. Rerun the same embedded case when the owned model job and 6 GiB reserve

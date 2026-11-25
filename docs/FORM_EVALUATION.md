@@ -242,16 +242,18 @@ backing HTML option value. For a visible month backed by a numeric code,
 use `"expected": {"value": "June", "option_value": "06"}`. The grader checks
 the display through the normal entry and final review evidence. It also
 requires the independently retained native selection to have the declared
-backing value. Cases using only `value` still compare the displayed label.
+backing value and the same label as the entry readback. Cases using only
+`value` still compare the displayed label.
 
 ### Saved candidate cases in the compiled app
 
 `tools/qualify_preparation_ui.py` accepts the same frozen `--fixture`,
 `--corpus`, `--case-id` and `--candidate-snapshot` along with the verified
-Windows package, Node and Playwright. This path accepts fictional held-out
-cases using saved contacts alone or checked history alone. It retains the
-exact archive bytes and original truth. The production snapshot serializer
-binds the selected candidate information to the job in a fresh encrypted
+Windows package, Node and Playwright. This path accepts frozen fictional
+development and held-out cases using saved contacts alone or checked
+history alone. The receipt retains the declared partition and tuning status.
+It preserves the exact archive bytes and original truth. The production
+snapshot serializer binds the selected candidate information to the job in a fresh encrypted
 workspace. The controller compares the staged candidate with the original
 before launching the app and updates only the candidate snapshot digest in
 its private grading copy.

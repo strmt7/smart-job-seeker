@@ -607,6 +607,9 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.fields[0]['native_choice'] = {'index': 6, 'label': 'June', 'value': '07'}
         self.assertFalse(evaluate()['field_gate_passed'])
         self.fields[0]['native_choice']['value'] = '06'
+        self.fields[0]['native_choice']['label'] = 'July'
+        self.assertFalse(evaluate()['field_gate_passed'])
+        self.fields[0]['native_choice']['label'] = 'June'
         self.assertTrue(corpus.case_passed(evaluate()))
 
         field['kind'] = 'text'
