@@ -33,6 +33,39 @@ function harness(api, onFinished, latest = () => null) {
   };
 }
 (async () => {
+  let recovering = true, pendingReads = 0, savedReads = 0;
+  const h = harness(async route => {
+    assert.equal(route, '/api/job-source/pending');
+    pendingReads++;
+    return recovering ? {active:false,cleanup:{status:'recovering'}} : {active:false};
+  }, undefined, job_id => {
+    assert(!recovering, 'Read the interrupted record after the recovery commit');
+    savedReads++;
+    return {job_id,status:'interrupted',kind:'recorded_preview',record_saved:false,
+      error:'The previous session ended before this attempt finished.',
+      retained_preparation:{status:'saved'}};
+  });
+  const row = new Node('details');
+  row.open = true;
+  const panel = h.create('interrupted', row);
+  await settle();
+  assert.match(status(panel).textContent, /Recovering the previous attempt/);
+  assert.equal(savedReads, 0);
+  row.open = false;
+  row.listeners.toggle();
+  await h.tick();
+  assert.equal(pendingReads, 1, 'Closed panels stop recovery polling');
+
+  row.open = true;
+  row.listeners.toggle();
+  await settle();
+  recovering = false;
+  await h.tick();
+  assert.equal(savedReads, 1);
+  assert.match(status(panel).textContent, /Retained files are listed/);
+  assert.equal(button(panel, 'Save page copy').disabled, false);
+})().catch(error => { console.error(error); process.exitCode = 1; });
+(async () => {
   const pendingDetails = [];
   const archived = harness((route, body) => {
     assert.equal(route, '/api/attempts/source-page-details');

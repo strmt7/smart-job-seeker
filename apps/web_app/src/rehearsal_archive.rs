@@ -1,4 +1,4 @@
-//! File inventory for a finalized saved-form rehearsal.
+//! File inventories for saved-form rehearsals.
 use crate::recorded_preview::{directory, read, MAX_ARCHIVED_ANSWER_BYTES};
 use crate::rehearsal_candidate::{
     self, MAX_PDF_BYTES, MAX_REVIEW_BYTES, SNAPSHOT_BYTES, SNAPSHOT_FILE,
@@ -6,9 +6,11 @@ use crate::rehearsal_candidate::{
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, fs, io::Write, path::Path};
-use waypoint_domain::sha256_hex;
+use waypoint_domain::{sha256_hex, Sha256Digest};
+use waypoint_store::source_runs::{SourceRun, SourceRunReceipt};
 
 const NAME: &str = "preparation-manifest.json";
+const INTERRUPTED_NAME: &str = "interrupted-preparation-manifest.json";
 const MAX_MANIFEST_BYTES: usize = 512 * 1024;
 const MAX_POSTING_BYTES: usize = 2 * 1024 * 1024;
 const MAX_FILES: usize = 2000;
@@ -51,7 +53,63 @@ impl Inventory<'_> {
         );
         Ok(())
     }
+
+    fn optional_file(&mut self, path: &str, limit: usize) -> Result<(), String> {
+        match fs::symlink_metadata(self.root.join(path)) {
+            Ok(_) => self.add(path, limit, None),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(_) => Err(format!("Cannot inspect saved file {path}")),
+        }
+    }
+
+    fn collect(
+        &mut self,
+        folder: &str,
+        limit_for: impl Fn(&str) -> Option<usize>,
+        required: bool,
+    ) -> Result<(), String> {
+        let path = self.root.join(folder);
+        if !required
+            && fs::symlink_metadata(&path)
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+        {
+            return Ok(());
+        }
+        directory(&path)?;
+        for (index, entry) in fs::read_dir(&path)
+            .map_err(|_| format!("Cannot inspect {folder}"))?
+            .enumerate()
+        {
+            if index >= MAX_FILES {
+                return Err(format!("The {folder} folder exceeds its inventory budget"));
+            }
+            let name = entry
+                .map_err(|_| format!("Cannot inspect a file in {folder}"))?
+                .file_name();
+            if let Some((name, limit)) = name
+                .to_str()
+                .and_then(|name| limit_for(name).map(|limit| (name, limit)))
+            {
+                self.add(&format!("{folder}/{name}"), limit, None)?;
+            }
+        }
+        Ok(())
+    }
 }
+
+fn answer_limit(name: &str) -> Option<usize> {
+    name.strip_suffix(".json")
+        .filter(|stem| {
+            !stem.is_empty() && stem.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+        .map(|_| MAX_ARCHIVED_ANSWER_BYTES)
+}
+
+const POSTING: [&str; 2] = ["original-job.json", "original-job.txt"];
+const POSTING_SOURCE: [&str; 2] = [
+    "original-job-source-metadata.json",
+    "original-job-source-text.txt",
+];
 
 pub(crate) fn publish(
     root: &Path,
@@ -61,26 +119,17 @@ pub(crate) fn publish(
 ) -> Result<Value, String> {
     directory(root)?;
     let screenshots = root.join("screenshots");
-    let answers = root.join("answers");
-    directory(&answers)?;
     let snapshot = rehearsal_candidate::load(&screenshots, candidate_sha256)?;
     let mut inventory = Inventory {
         root,
         files: BTreeMap::new(),
         total: 0,
     };
-    for path in ["original-job.json", "original-job.txt"] {
+    for path in POSTING {
         inventory.add(path, MAX_POSTING_BYTES, None)?;
     }
-    for path in [
-        "original-job-source-metadata.json",
-        "original-job-source-text.txt",
-    ] {
-        match fs::symlink_metadata(root.join(path)) {
-            Ok(_) => inventory.add(path, MAX_POSTING_BYTES, None)?,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => return Err(format!("Cannot inspect saved file {path}")),
-        }
+    for path in POSTING_SOURCE {
+        inventory.optional_file(path, MAX_POSTING_BYTES)?;
     }
     inventory.add(
         &format!("screenshots/{SNAPSHOT_FILE}"),
@@ -121,26 +170,7 @@ pub(crate) fn publish(
             Some(digest),
         )?;
     }
-    for (index, entry) in fs::read_dir(&answers)
-        .map_err(|_| "Cannot inspect the saved answers folder")?
-        .enumerate()
-    {
-        if index >= MAX_FILES {
-            return Err("The saved answers folder exceeds its inventory budget".into());
-        }
-        let name = entry
-            .map_err(|_| "Cannot inspect saved answer file")?
-            .file_name();
-        let Some(name) = name.to_str() else { continue };
-        if name.strip_suffix(".json").is_some_and(|stem| {
-            !stem.is_empty()
-                && stem
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-        }) {
-            inventory.add(&format!("answers/{name}"), MAX_ARCHIVED_ANSWER_BYTES, None)?;
-        }
-    }
+    inventory.collect("answers", answer_limit, true)?;
     let preview = &report["result"]["preview"];
     if let Some(checkpoints) = preview["rehearsal"]["progress_checkpoints"].as_array() {
         for checkpoint in checkpoints.iter().filter(|item| item.get("file").is_some()) {
@@ -166,21 +196,115 @@ pub(crate) fn publish(
         "final_review_recorded": preview["views"].as_array().is_some_and(|views| views.iter().any(|view| view["final_review"] == true)),
         "files": inventory.files,
     });
-    let bytes = serde_json::to_vec_pretty(&manifest)
+    let receipt = preserve(root, NAME, &manifest)?;
+    Ok(
+        json!({"status":"saved","name":NAME,"sha256":receipt.sha256,"bytes":receipt.bytes,"files":inventory.files.len()}),
+    )
+}
+
+/// Only called after the previous browser and model have been reconciled.
+/// These hashes describe the files seen at recovery, without inferring entry
+/// verification or adopting an uncommitted final report.
+pub(crate) fn recover(root: &Path, run: &SourceRun) -> Result<SourceRunReceipt, String> {
+    directory(root)?;
+    let mut inventory = Inventory {
+        root,
+        files: BTreeMap::new(),
+        total: 0,
+    };
+    for path in POSTING.into_iter().chain(POSTING_SOURCE) {
+        inventory.optional_file(path, MAX_POSTING_BYTES)?;
+    }
+    inventory.collect("answers", answer_limit, false)?;
+    inventory.collect(
+        "screenshots",
+        |name| {
+            if crate::attempt_record::screenshot_number(name).is_some() {
+                Some(crate::recorded_preview::MAX_SCREENSHOT_BYTES)
+            } else if name == SNAPSHOT_FILE {
+                Some(SNAPSHOT_BYTES)
+            } else if name.starts_with("candidate-")
+                && name.ends_with(".pdf.review.json")
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.'))
+            {
+                Some(MAX_REVIEW_BYTES)
+            } else {
+                None
+            }
+        },
+        false,
+    )?;
+    let materials = root.join("materials");
+    if !fs::symlink_metadata(&materials)
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    {
+        directory(&materials)?;
+        inventory.collect(
+            "materials/rehearsal-documents",
+            |name| {
+                name.strip_suffix(".pdf")
+                    .filter(|stem| {
+                        !stem.is_empty()
+                            && stem.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                    })
+                    .map(|_| MAX_PDF_BYTES)
+            },
+            false,
+        )?;
+    }
+    preserve(
+        root,
+        INTERRUPTED_NAME,
+        &json!({
+            "schema": 1,
+            "scope": "retained_files_at_recovery",
+            "job_id": run.job_id,
+            "attempt_id": run.task_id,
+            "request_sha256": run.request_sha256,
+            "run_status": "interrupted",
+            "final_review_recorded": false,
+            "files": inventory.files,
+        }),
+    )
+}
+
+fn preserve(root: &Path, name: &str, manifest: &Value) -> Result<SourceRunReceipt, String> {
+    let bytes = serde_json::to_vec_pretty(manifest)
         .map_err(|_| "Cannot encode the preparation manifest")?;
     if bytes.len() > MAX_MANIFEST_BYTES {
         return Err("The preparation manifest exceeds its size limit".into());
     }
-    let mut file = tempfile::NamedTempFile::new_in(root)
-        .map_err(|_| "Cannot stage the preparation manifest")?;
-    file.write_all(&bytes)
-        .and_then(|_| file.as_file().sync_all())
-        .map_err(|_| "Cannot save the preparation manifest")?;
-    file.persist_noclobber(root.join(NAME))
-        .map_err(|_| "Cannot preserve the preparation manifest")?;
-    Ok(
-        json!({"status":"saved","name":NAME,"sha256":sha256_hex(&bytes),"bytes":bytes.len(),"files":inventory.files.len()}),
-    )
+    let path = root.join(name);
+    match fs::symlink_metadata(&path) {
+        Ok(_) => {
+            // A retry can find the file after an interruption before the
+            // ledger commit. Reuse only the exact same bytes.
+            if !read(&path, bytes.len()).is_ok_and(|retained| retained == bytes) {
+                return Err(
+                    "The existing preparation manifest differs from recovered files".into(),
+                );
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let mut file = tempfile::NamedTempFile::new_in(root)
+                .map_err(|_| "Cannot stage the preparation manifest")?;
+            file.write_all(&bytes)
+                .and_then(|_| file.as_file().sync_all())
+                .map_err(|_| "Cannot save the preparation manifest")?;
+            file.persist_noclobber(&path)
+                .map_err(|_| "Cannot preserve the preparation manifest")?;
+        }
+        Err(_) => {
+            return Err("Cannot preserve the preparation manifest".into());
+        }
+    }
+    Ok(SourceRunReceipt {
+        sha256: Sha256Digest::new(sha256_hex(&bytes))
+            .map_err(|_| "Cannot fingerprint the preparation manifest")?,
+        bytes: bytes.len(),
+    })
 }
 
 pub(crate) fn verify(root: &Path, reference: &Value) -> Result<(), String> {
@@ -197,4 +321,37 @@ pub(crate) fn verify(root: &Path, reference: &Value) -> Result<(), String> {
         return Err("The saved preparation manifest changed".into());
     }
     Ok(())
+}
+
+pub(crate) fn retained(
+    root: &Path,
+    run: &SourceRun,
+    receipt: &SourceRunReceipt,
+) -> Result<Value, String> {
+    if !(1..=MAX_MANIFEST_BYTES).contains(&receipt.bytes) {
+        return Err("Invalid retained preparation reference".into());
+    }
+    let data = read(&root.join(INTERRUPTED_NAME), receipt.bytes)
+        .map_err(|_| "The retained preparation inventory is unavailable")?;
+    if data.len() != receipt.bytes || sha256_hex(&data) != receipt.sha256.as_str() {
+        return Err("The retained preparation inventory changed".into());
+    }
+    let value: Value =
+        serde_json::from_slice(&data).map_err(|_| "Invalid retained preparation inventory")?;
+    if value["schema"] != 1
+        || value["scope"] != "retained_files_at_recovery"
+        || value["job_id"] != run.job_id.as_str()
+        || value["attempt_id"] != run.task_id
+        || value["request_sha256"].as_str() != run.request_sha256.as_ref().map(Sha256Digest::as_str)
+        || value["run_status"] != "interrupted"
+        || value["final_review_recorded"] != false
+    {
+        return Err("The retained preparation inventory belongs to another run".into());
+    }
+    let files = value["files"]
+        .as_object()
+        .ok_or("The retained preparation inventory has no file list")?;
+    Ok(
+        json!({"status":"saved","name":INTERRUPTED_NAME,"sha256":receipt.sha256,"bytes":receipt.bytes,"files":files.len()}),
+    )
 }

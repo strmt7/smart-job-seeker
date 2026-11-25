@@ -1501,7 +1501,9 @@ mod tests {
             )
             .unwrap());
         assert!(store.bind_source_run("two", &request).unwrap());
-        assert!(!store.confirm_source_run_cleanup("two", &request).unwrap());
+        assert!(!store
+            .confirm_source_run_cleanup("two", &request, None)
+            .unwrap());
         assert_eq!(store.interrupt_source_runs(8).unwrap(), 1);
         assert_eq!(
             store.latest_source_run().unwrap().unwrap().state,
@@ -1510,7 +1512,16 @@ mod tests {
         let owned = store.source_run_needing_cleanup().unwrap().unwrap();
         assert_eq!(owned.task_id, "two");
         assert!(owned.cleanup_pending);
-        assert!(!store.confirm_source_run_cleanup("two", &command).unwrap());
+        assert!(!store
+            .confirm_source_run_cleanup("two", &command, None)
+            .unwrap());
+        assert!(!store
+            .confirm_source_run_cleanup(
+                "two",
+                &request,
+                Some(Err("Only a rehearsal has retained preparation files".into()))
+            )
+            .unwrap());
         assert!(!store
             .reserve_source_run(
                 "three",
@@ -1521,7 +1532,9 @@ mod tests {
                 9
             )
             .unwrap());
-        assert!(store.confirm_source_run_cleanup("two", &request).unwrap());
+        assert!(store
+            .confirm_source_run_cleanup("two", &request, None)
+            .unwrap());
         assert!(store.source_run_needing_cleanup().unwrap().is_none());
         assert!(store
             .reserve_source_run(

@@ -1196,8 +1196,15 @@ fn reconcile_runtime(access: SourceRunAccess, run: SourceRun) -> Result<(), Stri
         .request_sha256
         .as_ref()
         .ok_or("Previous page-copy cleanup has no request binding")?;
+    let recovery = (run.state == SourceRunState::Interrupted
+        && run.kind == SourceRunKind::Rehearsal)
+        .then(|| {
+            crate::attempt_record::attempt_directory(&ws, &run.job_id, &run.task_id)
+                .and_then(|root| crate::rehearsal_archive::recover(&root, &run))
+                .map_err(|error| bounded_error(&error))
+        });
     if !ws
-        .confirm_source_run_cleanup(&run.task_id, request)
+        .confirm_source_run_cleanup(&run.task_id, request, recovery)
         .map_err(|error| error.to_string())?
     {
         return Err("Previous page-copy cleanup no longer matches its record".into());
@@ -1405,6 +1412,12 @@ pub(crate) fn verified_report(
         .ok_or("Page copy directory is unavailable")?;
     crate::recorded_preview::directory(parent)?;
     crate::recorded_preview::directory(directory)?;
+    if run.state == SourceRunState::Interrupted && run.kind == SourceRunKind::Rehearsal {
+        let mut value = terminal_value(run, None);
+        value["retained_preparation"] = crate::rehearsal_archive::retained(directory, run, receipt)
+            .unwrap_or_else(|error| json!({"status":"unavailable","error":error}));
+        return Ok(value);
+    }
     let bytes =
         crate::recorded_preview::read(&directory.join("source-page-summary.json"), receipt.bytes)?;
     if bytes.len() != receipt.bytes
@@ -1440,7 +1453,7 @@ fn terminal_value(run: &SourceRun, read_error: Option<&str>) -> Value {
     let (state, error) = if let Some(error) = read_error {
         ("evidence_unavailable", error)
     } else if run.state == SourceRunState::Interrupted {
-        ("interrupted", "The previous session ended before the page copy finished. Available files remain in the application record.")
+        ("interrupted", "The previous session ended before this attempt finished. Available files remain in the application record.")
     } else {
         (
             run.state.name(),
@@ -1453,6 +1466,11 @@ fn terminal_value(run: &SourceRun, read_error: Option<&str>) -> Value {
         "attempt_id":run.task_id,"job_id":run.job_id.as_str(),"record_saved":false});
     if run.kind != SourceRunKind::Copy {
         value["kind"] = json!("recorded_preview");
+    }
+    if run.kind == SourceRunKind::Rehearsal && run.state == SourceRunState::Interrupted {
+        if let Some(error) = &run.error {
+            value["retained_preparation"] = json!({"status":"unavailable","error":error});
+        }
     }
     value
 }
@@ -2948,12 +2966,67 @@ mod tests {
     }
 
     #[test]
+    fn interrupted_rehearsal_binds_only_the_retained_inventory() {
+        let (_dir, ws, task) = fixture();
+        let request = &task.request_sha256;
+        assert!(ws
+            .reserve_source_run(ID, ID, &task.job, SourceRunKind::Rehearsal, request, 2)
+            .unwrap());
+        assert!(ws.bind_source_run(ID, request).unwrap());
+        let root = task.record.test_directory();
+        let answer = root.join("answers/progress-entries-001.json");
+        std::fs::write(&answer, b"fictional retained entry").unwrap();
+        task.record
+            .source_capture_result(&json!({"status":"complete","task_id":ID}))
+            .unwrap();
+        assert_eq!(ws.interrupt_source_runs(3).unwrap(), 1);
+        let run = ws.source_run(ID).unwrap().unwrap();
+        let receipt = crate::rehearsal_archive::recover(root, &run).unwrap();
+        let status = || status_from_disk(&ws, StatusQuery::Task(ID)).unwrap();
+        assert!(status()["retained_preparation"].is_null());
+        assert_eq!(
+            crate::rehearsal_archive::recover(root, &run).unwrap(),
+            receipt
+        );
+        std::fs::write(&answer, b"changed").unwrap();
+        assert!(crate::rehearsal_archive::recover(root, &run).is_err());
+        std::fs::write(&answer, b"fictional retained entry").unwrap();
+        assert!(!ws
+            .confirm_source_run_cleanup(
+                ID,
+                &Sha256Digest::of("wrong request"),
+                Some(Ok(receipt.clone())),
+            )
+            .unwrap());
+        assert!(ws
+            .confirm_source_run_cleanup(ID, request, Some(Ok(receipt)))
+            .unwrap());
+        assert!(ws.source_run_needing_cleanup().unwrap().is_none());
+        let restored = status();
+        assert_eq!(restored["status"], "interrupted");
+        assert_eq!(restored["record_saved"], false);
+        assert!(restored["result"].is_null());
+        let reference = &restored["retained_preparation"];
+        assert_eq!(reference["status"], "saved");
+        let details = crate::attempt_record::source_page_details(&ws, &task.job, ID).unwrap();
+        assert_eq!(details["details"]["status"], "interrupted");
+        assert_eq!(&details["details"]["retained_preparation"], reference);
+        let path = root.join(reference["name"].as_str().unwrap());
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes[0] ^= 1;
+        std::fs::write(path, bytes).unwrap();
+        let changed = status();
+        assert_eq!(changed["status"], "interrupted");
+        assert_eq!(changed["retained_preparation"]["status"], "unavailable");
+    }
+
+    #[test]
     fn pending_reports_recovery_until_the_worker_is_collected() {
         let (_dir, ws, task) = fixture();
         reserve_fixture(&ws, &task);
         assert_eq!(ws.interrupt_source_runs(3).unwrap(), 1);
         assert!(ws
-            .confirm_source_run_cleanup(ID, &task.request_sha256)
+            .confirm_source_run_cleanup(ID, &task.request_sha256, None)
             .unwrap());
         let worker = std::thread::spawn(|| Ok(()));
         let deadline = Instant::now() + Duration::from_secs(3);

@@ -2,8 +2,8 @@
 (() => {
   const views = new Map();
   const savedReads = new Map();
-  const state = { task: null, job: null, preview: false, active: false, phase: 'starting', cancelling: false, preparation: null, result: null, error: null };
-  let client, monitor = null, recovering = null, finished;
+  const state = { task: null, job: null, preview: false, active: false, cleanup: false, phase: 'starting', cancelling: false, preparation: null, result: null, error: null };
+  let client, monitor = null, recovering = null, recoveryError = null, finished;
   let savedReadTail = Promise.resolve();
   const phases = { preparing: 'Preparing the page and selected inputs…', starting: 'Starting page copy…', tools: 'Setting up background tools…', reading: 'Reading the original page…', resources: 'Collecting page resources…', preview: 'Rendering the saved page…', rehearsal: 'Checking autofill in the saved copy…', saved: 'Finishing saved records…', publishing: 'Saving the checked report…' };
   function publish() {
@@ -795,9 +795,18 @@
       recover();
     }
   }
+  function retainedArchiveNotice(archive) {
+    if (archive?.status === 'saved') return 'Retained files are listed in interrupted-preparation-manifest.json.';
+    if (archive?.status === 'unavailable') return 'The retained file inventory is unavailable. Check the application record folder.';
+    return '';
+  }
   function description(value) {
     if (value.status === 'cancelled') return value.candidate_input_invalidated ? 'Saved candidate information changed or became unavailable. Start a fresh rehearsal; available files remain in application records.' : 'Stopped. Available files remain in application records.';
-    if (value.status !== 'complete') return value.error || 'The page copy could not finish. Available files remain in application records.';
+    if (value.status !== 'complete') {
+      const notice = retainedArchiveNotice(value.retained_preparation);
+      const error = value.error || 'The page copy could not finish. Available files remain in application records.';
+      return notice ? `${error} ${notice}` : error;
+    }
     if (value.kind === 'recorded_preview') {
       if (!value.record_saved) return 'Check the application record folder for available images.';
       const preview = value.result?.preview;
@@ -864,12 +873,35 @@
     return monitor;
   }
   function recover() {
-    if (recovering || monitor) return;
-    recovering = readSourceState('/api/job-source/pending', { include_last: false }).then(value => {
-      if (state.active || monitor) return;
-      if (value.active) void follow(value.task_id, value.job_id, value.preview === true);
-      else publish();
-    }).catch(error => { state.error = error.message; publish(); }).finally(() => { recovering = null; });
+    if (recovering) return recovering;
+    if (monitor) return Promise.resolve();
+    recoveryError = null;
+    recovering = (async () => {
+      const deadline = performance.now() + 45_000;
+      for (;;) {
+        const value = await readSourceState('/api/job-source/pending', { include_last: false });
+        if (state.active || monitor) return;
+        if (value.active) {
+          void follow(value.task_id, value.job_id, value.preview === true);
+          return;
+        }
+        if (value.cleanup?.status === 'unverified') {
+          throw new Error(value.cleanup.error || 'Previous attempt recovery needs review.');
+        }
+        if (value.cleanup?.status !== 'recovering') return;
+        state.cleanup = true;
+        publish();
+        if (!views.size) return;
+        if (performance.now() >= deadline) throw new Error('Recovery is still running. Reopen this panel to refresh the record.');
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        if (!views.size) return;
+      }
+    })().catch(error => { recoveryError = error.message; }).finally(() => {
+      state.cleanup = false;
+      recovering = null;
+      publish();
+    });
+    return recovering;
   }
   function latestForJob(job) {
     if (!savedReads.has(job)) {
@@ -948,7 +980,7 @@
         saved = state.result;
         lookupError = null;
       }
-      save.disabled = state.active;
+      save.disabled = state.active || state.cleanup;
       stop.hidden = !state.active; stop.disabled = state.cancelling || !state.task || Boolean(state.result) || state.phase === 'publishing';
       stop.textContent = state.preparation ? 'Stop preparation' : 'Stop current copy';
       progress.hidden = !state.active || !own;
@@ -958,6 +990,7 @@
       const showResult = !(own && state.active) && saved?.status === 'complete';
       details.hidden = !showResult;
       const messages = [];
+      if (state.cleanup) messages.push('Recovering the previous attempt…');
       if (state.active) {
         const phaseMessage = state.preview && state.phase === 'starting' ? 'Starting recorded preview…' : phases[state.phase] || 'Saving page copy…';
         const activity = own ? (state.cancelling ? 'Stopping the background capture…' : phaseMessage) : 'Another job’s page copy is running. You can stop it here.';
@@ -978,6 +1011,7 @@
         }
       }
       if (state.error && (state.active || own || state.job === null)) messages.push(state.error);
+      if (recoveryError) messages.push(recoveryError);
       if (saved && !(own && state.active)) {
         messages.push(description(saved));
         const preview = saved.result?.preview;
@@ -1036,8 +1070,10 @@
       if (open) {
         views.set(root, { job: job.id, render });
         render();
-        recover();
-        void restore();
+        const generation = lookup;
+        void recover().then(() => {
+          if (generation === lookup && watching && root.isConnected) void restore();
+        });
       } else {
         views.delete(root);
         lookup++;
@@ -1085,7 +1121,9 @@
         }
         const saved = record.details;
         const options = { api, jobId, attemptId, inline: true, renderEvidence: dependencies.renderEvidence };
-        if (saved.kind === 'recorded_preview' && saved.preview) {
+        if (saved.status === 'interrupted' && saved.retained_preparation) {
+          body.replaceChildren(el('p', retainedArchiveNotice(saved.retained_preparation), 'review-label'));
+        } else if (saved.kind === 'recorded_preview' && saved.preview) {
           body.replaceChildren(previewView(saved.preview, el, options));
         } else if (saved.archive_written === true) {
           body.replaceChildren(

@@ -865,12 +865,13 @@
         "Qualify inbox correlation and prepared email packages without application sending.",
         "Exercise final dispatch/confirmation/idempotency mechanisms only on fictional loopback forms/local mail server; retain explicit user-grant design."
       ],
-      "next_action": "Qualify the finalized rehearsal manifest on a completed native-model PDF journey. Extend artifact custody to interrupted runs and email drafts while preserving the distinction between retained entries and committed evidence. Measure populated history and qualify crash, cancellation and disk-pressure recovery.",
+      "next_action": "Qualify the finalized rehearsal manifest on a completed native-model PDF journey. The interrupted case indexes retained files after verified cleanup and preserves the interrupted outcome. Extend custody to failed runs and email drafts. Measure populated history and qualify cancellation and disk-pressure recovery.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bound failed-entry screenshots/readback now persist with entry_unverified, original failure and explicit unavailable states; full attempt/recovery/email gates remain open.",
         "2026-11-14: immutable qualification plan/entry evidence and stale-source annotations; compiled correction route saves once/refuses stale editor, and runtime-live facts change cancels/drains owned model. Complete record/journey, crash/restart and ambiguous external-write recovery remain unqualified.",
-        "2026-11-25: finalized candidate rehearsals index the posting, selected PDFs, retained answers and screenshots in a manifest bound to the committed report. The compiled model-unavailable case reopened with all six listed artifacts verified and manual review preserved. Fixture tests refused changed captures and a changed manifest. The complete native, interrupted and email scopes remain open."
+        "2026-11-25: finalized candidate rehearsals index the posting, selected PDFs, retained answers and screenshots in a manifest bound to the committed report. The compiled model-unavailable case reopened with all six listed artifacts verified and manual review preserved. Fixture tests refused changed captures and a changed manifest.",
+        "2026-11-25: the compiled recovery path reopened the RAM-interrupted rehearsal, verified its 21 retained files and displayed both saved entry checks. A changed recovery manifest was refused and the outcome stayed interrupted. The saved-record panel now waits for native cleanup and the inventory acknowledgement before reading."
       ]
     },
     {

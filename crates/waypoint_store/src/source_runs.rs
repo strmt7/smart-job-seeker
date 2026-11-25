@@ -290,13 +290,25 @@ impl Store {
         &self,
         id: &str,
         request: &Sha256Digest,
+        recovery: Option<Result<SourceRunReceipt, String>>,
     ) -> Result<bool, StoreError> {
         // The recovery worker owns its connection and can wait for the normal
         // SQLite writer timeout without holding the workspace control loop.
+        let recovered = recovery.is_some();
+        let (receipt, error) = match recovery {
+            Some(Ok(receipt)) => (Some(receipt), None),
+            Some(Err(error)) => (None, Some(error)),
+            None => (None, None),
+        };
         Ok(self.conn.execute(
-            "UPDATE source_runs SET cleanup_pending=0
-             WHERE task_id=?1 AND request_sha256=?2 AND finished_at IS NOT NULL AND cleanup_pending=1",
-            params![id, request.as_str()],
+            "UPDATE source_runs SET cleanup_pending=0,
+                summary_sha256=COALESCE(?3,summary_sha256),
+                summary_bytes=COALESCE(?4,summary_bytes),
+                error=COALESCE(?5,error)
+             WHERE task_id=?1 AND request_sha256=?2 AND finished_at IS NOT NULL AND cleanup_pending=1
+               AND (NOT ?6 OR (kind='rehearsal' AND state='interrupted' AND summary_sha256 IS NULL))",
+            params![id, request.as_str(), receipt.as_ref().map(|value| value.sha256.as_str()),
+                receipt.as_ref().map(|value| value.bytes), error, recovered],
         )? == 1)
     }
 }

@@ -1022,6 +1022,10 @@ fn source_page_copy_summary(
     if let Some(run) = run.filter(|run| run.receipt.is_none()) {
         return json!({"status":run.state.name(),"details_available":false});
     }
+    if run.is_some_and(|run| run.state == waypoint_store::source_runs::SourceRunState::Interrupted)
+    {
+        return json!({"status":"interrupted","details_available":true});
+    }
     let path = root.join("source-page-summary.json");
     let meta = match fs::symlink_metadata(&path) {
         Ok(meta) => meta,
@@ -1054,6 +1058,11 @@ fn source_page_copy_summary(
             json!({"status":"deferred","details_available":true})
         }
         Ok(mut value) => {
+            if run.is_none() {
+                if let Some(report) = value.as_object_mut() {
+                    report.remove("retained_preparation");
+                }
+            }
             clear_verified_projection(&mut value);
             project_source_page_copy(value, current_profile, current_facts)
         }
@@ -1082,6 +1091,9 @@ fn project_source_page_copy(
     current_facts: Option<&str>,
 ) -> Value {
     if value["kind"] == "recorded_preview" {
+        if value["status"] == "interrupted" && value["retained_preparation"].is_object() {
+            return json!({"kind":"recorded_preview","status":value["status"],"retained_preparation":value["retained_preparation"]});
+        }
         let mut preview = value
             .pointer_mut("/result/preview")
             .map(Value::take)
@@ -1172,6 +1184,11 @@ impl SourcePage {
         };
         if value["job_id"] != self.job.as_str() || value["attempt_id"] != self.attempt {
             return Err("Saved page result does not match this application record".into());
+        }
+        if self.run.is_none() {
+            if let Some(report) = value.as_object_mut() {
+                report.remove("retained_preparation");
+            }
         }
         let verified = if let (Some(run), Some(binding)) =
             (&self.run, value.get("candidate_snapshot_sha256"))

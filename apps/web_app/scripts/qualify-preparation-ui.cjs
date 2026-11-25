@@ -235,6 +235,44 @@ async function qualify() {
       assert.equal(restored.attempt_id,task_id);
       assert.equal(restored.status,'interrupted');
       assert.equal(restored.record_saved,false);
+      assert.equal(restored.result,undefined);
+      const retained = restored.retained_preparation;
+      assert.equal(retained?.status,'saved');
+      assert.equal(retained.name,'interrupted-preparation-manifest.json');
+      const retainedPath = path.join(record,retained.name);
+      const retainedBytes = fs.readFileSync(retainedPath);
+      assert.equal(retained.bytes,retainedBytes.length);
+      assert.equal(retained.sha256,sha(retainedBytes));
+      const manifest = JSON.parse(retainedBytes);
+      assert.equal(manifest.scope,'retained_files_at_recovery');
+      assert.equal(manifest.attempt_id,task_id);
+      assert.equal(manifest.request_sha256,capture.request_sha256);
+      assert.equal(manifest.run_status,'interrupted');
+      assert.equal(manifest.final_review_recorded,false);
+      assert.equal(Object.keys(manifest.files).length,retained.files);
+      assert(manifest.files['original-job.json']);
+      for (const [name,file] of Object.entries(manifest.files)) {
+        assert(name.split('/').every(part => /^[a-z0-9.-]+$/i.test(part) && part !== '..'));
+        const bytes = fs.readFileSync(path.join(record,name));
+        assert.equal(bytes.length,file.bytes);
+        assert.equal(sha(bytes),file.sha256);
+      }
+      for (const checkpoint of checkpoints) {
+        assert.equal(manifest.files['answers/'+checkpoint.file]?.sha256, checkpoint.sha256);
+      }
+      const details = await api('/api/attempts/source-page-details',{id:fixture.job_id,attempt_id:task_id});
+      assert.deepEqual(details.details.retained_preparation,retained);
+      const changedBytes = Buffer.from(retainedBytes);
+      changedBytes[0] ^= 1;
+      try {
+        fs.writeFileSync(retainedPath,changedBytes);
+        const changed = await api('/api/job-source/status',{job_id:fixture.job_id});
+        assert.equal(changed.status,'interrupted');
+        assert.equal(changed.retained_preparation.status,'unavailable');
+        assert.equal(changed.record_saved,false);
+      } finally {
+        fs.writeFileSync(retainedPath,retainedBytes);
+      }
       const original = await readSourceState('/api/job-source/status',
         {job_id:fixture.job_id,completed_copy:true},recoveryEnd);
       assert.equal(original.attempt_id,fixture.copy_id);
@@ -248,6 +286,7 @@ async function qualify() {
       assert(!fs.existsSync(path.join(record,'capture-scratch')));
       assert(!fs.existsSync(path.join(record,'model-runtime')));
       await page.waitForFunction(() => document.querySelector('.source-copy-status')?.textContent.includes('ended before'));
+      assert.match(await page.locator('.source-copy-status').textContent(), /Retained files are listed/);
       await page.locator('.source-copy').screenshot({path:path.join(display,'interrupted-preparation.private.png')});
       if (checkpoints.length) {
         await page.locator('#jobs summary').filter({hasText:/^Application records$/}).click();
@@ -269,7 +308,7 @@ async function qualify() {
       assert.deepEqual(external,[]);
       assert.deepEqual(errors,[]);
       return {task_id,terminal:restored.status,original_source:original.attempt_id,
-        checkpoints,displayed_entry_count:checkpoints.length,workspace_reopened:true,workers_exited:true,listener_closed:true,
+        checkpoints,displayed_entry_count:checkpoints.length,retained,workspace_reopened:true,workers_exited:true,listener_closed:true,
         cleanup_pending:false,rendered_external_requests:external.length,page_errors:errors.length};
     };
 

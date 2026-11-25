@@ -2,7 +2,7 @@ use super::{default_registry, CoverageReport, ResourceBudgets, Store, Workspace,
 use std::{fs::File, path::PathBuf};
 use waypoint_domain::{JobIdentityId, Sha256Digest};
 use waypoint_seal::SealerKind;
-use waypoint_store::source_runs::{SourceRun, SourceRunKind, SourceRunOutcome};
+use waypoint_store::source_runs::{SourceRun, SourceRunKind, SourceRunOutcome, SourceRunReceipt};
 
 /// A worker attachment holds the owner's existing workspace lock across its
 /// work. Opening the database and unsealing its key can run on the worker.
@@ -149,7 +149,10 @@ impl Workspace {
         &self,
         id: &str,
         request: &Sha256Digest,
+        recovery: Option<Result<SourceRunReceipt, String>>,
     ) -> Result<bool, WorkspaceError> {
-        Ok(self.store.confirm_source_run_cleanup(id, request)?)
+        Ok(self
+            .store
+            .confirm_source_run_cleanup(id, request, recovery)?)
     }
 }

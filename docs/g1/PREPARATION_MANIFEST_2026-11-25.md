@@ -37,6 +37,35 @@ terminal report and manifest have SHA-256 values
 
 The compiled run covers archive publication with selected materials while
 preparation needs review. Entered-answer integrity is covered by the
-fixture test. The full native-model upload and review, a manifest for
-failed or interrupted runs, email packaging and disk-pressure recovery remain
-pending.
+fixture test.
+
+## Interrupted preparation
+
+The recovery worker inventories retained files after it verifies the prior
+runtime has exited. It publishes `interrupted-preparation-manifest.json`
+and commits the digest with the cleanup acknowledgement for the same
+request. Availability describes the saved files. The run stays interrupted
+and an uncommitted worker report stays outside the recovered result.
+Recovery can reuse an identical manifest after a second interruption.
+A changed manifest makes the inventory unavailable while preserving
+the interrupted outcome and access to individual files.
+
+The compiled app reopened a copy of the rehearsal stopped by the RAM
+reserve. It verified 21 inventory entries, including two PDFs, two answer
+checkpoints and fourteen screenshots. Both recorded checks remained
+visible, and a same-size manifest edit made the inventory unavailable in
+the installed read path. The first UI check found that the panel read
+before recovery finished. After sequencing the read behind recovery, the
+headless UI check passed in 5.207 seconds. The listener and worker trees
+exited, with zero page errors and external browser requests.
+
+Two source-run store tests, 24 capture tests and the interface checks
+passed. One opt-in capture test was ignored. The headless controller,
+recovery report and manifest under `target/interrupted-manifest-ui-heccz2nl/`
+have SHA-256 values
+`40aadb6b54bdef5428b2ecd5bdbd4e8b28173335a99a94349574e40eb6bc32f5`,
+`289c0b2b29e2d63976fd9ed4590cd9686d4090e9d9a865f7f5ddf6085edc9341` and
+`3552765d765304fd0dfb6bf27b91c2d671c9e9f3b8d69b7c70c807902ce47888`.
+
+Failure without a retained worker result, email packaging and
+disk-pressure recovery still need qualification.
