@@ -67,5 +67,7 @@ have SHA-256 values
 `289c0b2b29e2d63976fd9ed4590cd9686d4090e9d9a865f7f5ddf6085edc9341` and
 `3552765d765304fd0dfb6bf27b91c2d671c9e9f3b8d69b7c70c807902ce47888`.
 
-Failure without a retained worker result, email packaging and
-disk-pressure recovery still need qualification.
+The subsequent [compiled native résumé journey](RECORDED_SELECT_ONLY_2026-11-25.md#compiled-native-résumé-completion)
+verified its final review and all 28 entries in the completed manifest.
+Failure without a retained worker result, email packaging and disk-pressure
+recovery still need qualification.

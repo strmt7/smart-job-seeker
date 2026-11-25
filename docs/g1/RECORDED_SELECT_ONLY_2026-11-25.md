@@ -352,3 +352,40 @@ The private controller at
 `c8c5c46e8cf85ad78478a5e7d427035884c372ace6283f1fde9324ac51a9b5c8`.
 The closing host audit found zero matching processes, services, tasks or
 startup entries.
+
+## Compiled native résumé completion
+
+Source `0a2927e6` ran the unchanged fictional
+`custom-selection-resume-blob-review` fixture through the compiled workspace
+and owned llama.cpp session. The frozen grader verified three of three
+answerable fields and one untouched unknown. It reported zero wrong,
+unverified, ambiguous, unexpected or unbound entries and accepted the
+declared final review. The optional reference stayed blank. The earlier
+reserve stops remain separate observations.
+
+The final review matched all three rows. In the attachment row the browser
+read the retained PDF bytes from the saved page's blob link. Its SHA-256
+`61d3da6d64098fc0c7401cdd28d84faefc945bb2ac5ba9ef1d94ebb640c9f3fb`
+matched the staged résumé and the committed file inventory. Independent
+verification read all 28 inventory entries, including two PDFs, three
+answer checkpoints and twenty screenshots. The reopened workspace
+restored the verified review.
+
+Qwen 3.8 27B used 65,536 context tokens and `xhigh` effort. The UI stage
+took 1,722.813 seconds with 17 verified native completions. The enclosing
+Job peaked at 19,174,367,232 committed bytes. The native monitor sampled
+at least 14,122,954,752 bytes of free host RAM against a 6 GiB reserve.
+The session and UI closed. The replay reported zero blocked requests,
+cached write replies, unmanaged child sessions, unreplayed transports or
+external delivery attempts. The UI recorded zero page errors and external
+browser requests.
+
+Private evidence is under `target/preparation-ui-1su2d_wj/`. The
+controller, terminal report and manifest SHA-256 values are
+`b19dac4b223c3e7375aadb7c4c9891eb7710296bc4277079f89980b6aafef74d`,
+`6455dabcf5832bf71f2a568795259d856e074269bd4ec77d55ef713c9412fd72` and
+`6632c98fc6285d3031295fa94340313c5666d8b84e2c4ba7522dd44b5839f7a1`.
+The closing host audit found no matching processes, services, scheduled
+tasks or startup entries. None of the six new firewall event 2099 records
+matched the development executables or workspace. This qualifies one
+development layout. The independent contact layouts remain pending.
