@@ -79,9 +79,49 @@ Warnings-denied Windows app Clippy passed.
 | `review-observation/horizontal-input/capture.private.json` | `14ba98cd7b29d0b4b4cc8d0594f09faff28d24c955956d4450acc2635f782f4e` |
 | Left-edge detail | `b53a1c9a382a56ea2ebccedf980bd99c1bf3f042a06a434587be13e85c3d0909` |
 
+## Compiled model regression
+
 The compiled app's Qwen rerun saved a native and visual match for the
 email using those exact two image hashes. Both literal reads captured
 only the visible characters and their overlapping fragments matched
 the complete address. This visual check took 210.335 seconds. The answer
 checkpoint under `target/preparation-ui-3cqt4z0e/` has SHA-256
 `35396969f264bf6952907ed90a8534938c0fe91d3463101d4646bd54c74c267b`.
+
+The independent grader verified four of four supported entries and left
+the optional reference blank. The country control retained `CAN` at index
+1. Both recorded document transitions matched their native receipts, and
+the final review verified all four rows. Each attachment row exposed a
+browser-local PDF, whose bytes matched its independently frozen document
+digest. The result had zero incorrect, unverified, ambiguous or unbound
+entries and zero false-ready outcomes. The replay performed no external
+delivery.
+
+Reopening the workspace restored the saved review. The inventory had 39
+independently checked files, including 30 screenshots, two PDFs, four
+answer checkpoints and the original job record. The compiled UI reported
+zero page errors and external browser requests.
+
+| Measurement | Result |
+| --- | ---: |
+| UI stage | 3,102.164 s |
+| Native completions at 65,536 tokens and `xhigh` | 24 |
+| Field visual checks before and after entry | 2,269.429 s |
+| First checks for the two upload controls | 875.077 s |
+| Minimum sampled available RAM | 15,525,122,048 bytes |
+| Peak enclosing Job commit | 18,658,721,792 bytes |
+
+The owned session closed and the app exited. The closing audit recorded
+31,066,517,504 bytes available and zero matching processes, services, tasks
+or startup entries. None of eight new firewall records matched the
+development runtimes. This is a complete regression on the original
+archive. Broader coverage requires an untouched layout.
+
+| Private full-journey evidence | SHA-256 |
+| --- | --- |
+| `target/preparation-ui-3cqt4z0e/qualification.private.json` | `79a9080b0ec5157cd9d124c3f45b7e7f4c2b7311730721181f63c80698892060` |
+| `target/preparation-ui-3cqt4z0e/terminal.private.json` | `0fb1e26677f8d76dc4eeb1066258207b2a089ce9942a45ac7e7065cadd58e232` |
+| Final review screenshot | `25cc9d3bca8dec36dd9e8205b11db3a74d4f630249eea396a2254270891b33fa` |
+| Saved preparation inventory | `5fa5fd359756621606769ef9f4c58627df03b2dc3959ad60f855fb3543f4db54` |
+| Résumé PDF | `e40d0e247dcacc788cfc07afd96ab62bc53ada8e3ee7dc114257ab5896fd3f27` |
+| Cover-letter PDF | `a58e90a28fc6704408bcf3d12cc0368fb69c7895d26df6011185d38d5959b094` |
