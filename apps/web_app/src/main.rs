@@ -107,6 +107,7 @@ mod recorded_preview;
 mod recorded_summary;
 #[cfg(any(windows, test))]
 mod recorded_target_image;
+mod rehearsal_archive;
 mod rehearsal_candidate;
 mod rehearsal_facts;
 mod request_error;

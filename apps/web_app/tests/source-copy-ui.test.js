@@ -335,9 +335,9 @@ function harness(api, onFinished, latest = () => null) {
   const isolatedReplay = {external_delivery:'not_performed_by_replay',blocked:0,
     cached_non_read_replies:0,unmanaged_child_sessions:0,unreplayed_transports:0,
     network_isolation:{loopback_exempt:false},isolation_recheck:{manifest_sha256:digest}};
-  const summaryPreview = (final_review, final_summary, options = {}, replay = isolatedReplay) => {
+  const summaryPreview = (final_review, final_summary, options = {}, replay = isolatedReplay, preparation_archive) => {
     const panel = harness(async () => {}).preview({views:[preview.views[0],{...terminal,final_review,final_summary}],
-      truncated:false,uninspected_frames:0,replay,manifest_sha256:digest,
+      truncated:false,uninspected_frames:0,replay,manifest_sha256:digest,preparation_archive,
       rehearsal:{scope:'fictional_saved_form',halted:true,sections:[{view:1,status:'stopped',reason:'no_editable_fields',review_view:2}]}},options);
     button(panel,'Open review view')?.listeners.click();
     return panel;
@@ -360,6 +360,7 @@ function harness(api, onFinished, latest = () => null) {
   for (const disputed of [
     summaryPreview(true,{...verifiedRecord,native_revalidated:false}),
     summaryPreview(true,verifiedRecord,{}, {...isolatedReplay,blocked:1}),
+    summaryPreview(true,verifiedRecord,{}, isolatedReplay, {status:'incomplete'}),
   ]) {
     assert(find(disputed,node => node.textContent==='Summary needs review'));
     assert.equal(find(disputed,node => node.textContent==='Summary answers verified'),undefined);

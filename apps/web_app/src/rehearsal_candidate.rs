@@ -8,12 +8,12 @@ use std::{
     path::Path,
 };
 use waypoint_domain::JobIdentityId;
-const NAME: &str = "rehearsal-candidate.json";
-const MAX_BYTES: usize = 96 * 1024;
+pub(crate) const SNAPSHOT_FILE: &str = "rehearsal-candidate.json";
+pub(crate) const SNAPSHOT_BYTES: usize = 96 * 1024;
 const MAX_DOCUMENTS: usize = 16;
-const MAX_PDF_BYTES: usize = 10 * 1024 * 1024;
+pub(crate) const MAX_PDF_BYTES: usize = 10 * 1024 * 1024;
 const MAX_TOTAL_BYTES: usize = 64 * 1024 * 1024;
-const MAX_REVIEW_BYTES: usize = 512 * 1024;
+pub(crate) const MAX_REVIEW_BYTES: usize = 512 * 1024;
 const CONTACT_ONLY_SCHEMA: u32 = 5;
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -67,6 +67,12 @@ struct SnapshotReview {
     needs_followup: bool,
 }
 impl SnapshotDocument {
+    pub(crate) fn visual_review_digest(&self) -> Option<&str> {
+        self.visual_review
+            .as_ref()
+            .map(|review| review.sha256.as_str())
+    }
+
     pub(crate) fn description(&self) -> String {
         match self.selection.role {
             Role::Cv => "The selected candidate CV/resume PDF".into(),
@@ -141,10 +147,10 @@ fn write_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
 fn retain(directory: &Path, snapshot: &Snapshot) -> Result<String, String> {
     let bytes =
         serde_json::to_vec_pretty(snapshot).map_err(|_| "Cannot encode candidate snapshot")?;
-    if bytes.len() > MAX_BYTES {
+    if bytes.len() > SNAPSHOT_BYTES {
         return Err("Candidate snapshot exceeds its size limit".into());
     }
-    write_new(&directory.join(NAME), &bytes)?;
+    write_new(&directory.join(SNAPSHOT_FILE), &bytes)?;
     Ok(waypoint_domain::sha256_hex(&bytes))
 }
 fn document_root(directory: &Path) -> Result<std::path::PathBuf, String> {
@@ -380,13 +386,13 @@ pub(crate) fn load(directory: &Path, expected: &str) -> Result<Snapshot, String>
         return Err("Invalid candidate snapshot binding".into());
     }
     ordinary(directory, true)?;
-    let path = directory.join(NAME);
+    let path = directory.join(SNAPSHOT_FILE);
     ordinary(&path, false)?;
     let mut bytes = Vec::new();
     fs::File::open(&path)
-        .and_then(|file| file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes))
+        .and_then(|file| file.take(SNAPSHOT_BYTES as u64 + 1).read_to_end(&mut bytes))
         .map_err(|_| "Cannot read candidate snapshot")?;
-    if bytes.len() > MAX_BYTES || waypoint_domain::sha256_hex(&bytes) != expected {
+    if bytes.len() > SNAPSHOT_BYTES || waypoint_domain::sha256_hex(&bytes) != expected {
         return Err("Candidate snapshot changed or exceeds its limit".into());
     }
     let snapshot: Snapshot =
@@ -625,14 +631,14 @@ mod tests {
         assert!(loaded.history.is_none());
         assert_eq!(loaded.facts.as_ref().unwrap().facts[0].id, claim);
         assert_eq!(loaded.metadata(&binding)["facts_selected"], true);
-        assert!(!fs::read_to_string(directory.join(NAME))
+        assert!(!fs::read_to_string(directory.join(SNAPSHOT_FILE))
             .unwrap()
             .contains("canary"));
         let mut value: Value =
-            serde_json::from_slice(&fs::read(directory.join(NAME)).unwrap()).unwrap();
+            serde_json::from_slice(&fs::read(directory.join(SNAPSHOT_FILE)).unwrap()).unwrap();
         value["facts"]["facts"][0]["status"] = json!("inferred");
         let bytes = serde_json::to_vec(&value).unwrap();
-        fs::write(directory.join(NAME), &bytes).unwrap();
+        fs::write(directory.join(SNAPSHOT_FILE), &bytes).unwrap();
         assert!(load(&directory, &waypoint_domain::sha256_hex(&bytes)).is_err());
     }
 
@@ -723,7 +729,7 @@ mod tests {
         assert_eq!(result.unwrap_err(), "fixture stopped after the first PDF");
         assert!(root.join("resume.pdf").is_file());
         assert!(!root.join("cover-letter.pdf").exists());
-        assert!(!snapshots.join(NAME).exists());
+        assert!(!snapshots.join(SNAPSHOT_FILE).exists());
     }
     #[test]
     fn selected_contact_source_and_document_purposes_remain_explicit() {
@@ -805,7 +811,7 @@ mod tests {
             assert!(
                 stage_selected(&ws, &snapshots, "job", None, &[selected(id, Role::Cv)]).is_err()
             );
-            assert!(!snapshots.join(NAME).exists());
+            assert!(!snapshots.join(SNAPSHOT_FILE).exists());
         }
     }
     #[test]
@@ -820,7 +826,7 @@ mod tests {
             let (_folder, snapshots) = folders();
             let _ =
                 stage_selected(&ws, &snapshots, "job", None, &[selected("cv", Role::Cv)]).unwrap();
-            let path = snapshots.join(NAME);
+            let path = snapshots.join(SNAPSHOT_FILE);
             let mut data: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
             data["documents"][0][key] = value;
             let bytes = serde_json::to_vec(&data).unwrap();
@@ -892,7 +898,7 @@ mod tests {
                 || Ok(())
             )
             .is_err());
-            assert!(!snapshots.join(NAME).exists());
+            assert!(!snapshots.join(SNAPSHOT_FILE).exists());
         }
         let (_folder, snapshots) = folders();
         let raw = json!({"career_history":checked_history()}).to_string();
@@ -912,7 +918,7 @@ mod tests {
         let mut snapshot = load(&snapshots, &binding).unwrap();
         snapshot.history = Some(checked_history());
         let bytes = serde_json::to_vec(&snapshot).unwrap();
-        fs::write(snapshots.join(NAME), &bytes).unwrap();
+        fs::write(snapshots.join(SNAPSHOT_FILE), &bytes).unwrap();
         assert!(load(&snapshots, &waypoint_domain::sha256_hex(&bytes)).is_err());
     }
     #[test]
@@ -945,7 +951,7 @@ mod tests {
         let mut malformed = snapshot;
         malformed.contacts = json!({});
         let bytes = serde_json::to_vec(&malformed).unwrap();
-        fs::write(snapshots.join(NAME), &bytes).unwrap();
+        fs::write(snapshots.join(SNAPSHOT_FILE), &bytes).unwrap();
         assert!(load(&snapshots, &waypoint_domain::sha256_hex(&bytes)).is_err());
         let (_folder, empty) = folders();
         assert!(stage_inputs(
@@ -959,7 +965,7 @@ mod tests {
         )
         .unwrap_err()
         .contains("Add saved contact details"));
-        assert!(!empty.join(NAME).exists());
+        assert!(!empty.join(SNAPSHOT_FILE).exists());
     }
 
     #[test]
@@ -983,7 +989,7 @@ mod tests {
         );
         assert!(load(root.path(), &"0".repeat(64)).is_err());
         assert!(load(root.path(), "../elsewhere").is_err());
-        fs::write(root.path().join(NAME), b"changed").unwrap();
+        fs::write(root.path().join(SNAPSHOT_FILE), b"changed").unwrap();
         assert!(load(root.path(), &binding).is_err());
         for profile in [
             json!({}),
@@ -994,13 +1000,13 @@ mod tests {
         ] {
             let folder = tempfile::tempdir().unwrap();
             assert!(stage(folder.path(), &profile.to_string()).is_err());
-            assert!(!folder.path().join(NAME).exists());
+            assert!(!folder.path().join(SNAPSHOT_FILE).exists());
         }
     }
     #[test]
     fn even_hash_bound_inputs_cannot_introduce_extra_fields_or_values() {
-        for bytes in [br#"{"schema":1,"source_profile_sha256":"bad","contacts":{"email":"m@example.invalid"}}"#.to_vec(),serde_json::to_vec(&json!({"schema":1,"source_profile_sha256":"a".repeat(64),"contacts":{"email":"m@example.invalid","password":"private"}})).unwrap(),serde_json::to_vec(&json!({"schema":1,"source_profile_sha256":"a".repeat(64),"contacts":{"email":"m@example.invalid"},"instructions":"private"})).unwrap(),vec![b'x';MAX_BYTES+1]] {
-            let folder=tempfile::tempdir().unwrap();fs::write(folder.path().join(NAME),&bytes).unwrap();
+        for bytes in [br#"{"schema":1,"source_profile_sha256":"bad","contacts":{"email":"m@example.invalid"}}"#.to_vec(),serde_json::to_vec(&json!({"schema":1,"source_profile_sha256":"a".repeat(64),"contacts":{"email":"m@example.invalid","password":"private"}})).unwrap(),serde_json::to_vec(&json!({"schema":1,"source_profile_sha256":"a".repeat(64),"contacts":{"email":"m@example.invalid"},"instructions":"private"})).unwrap(),vec![b'x';SNAPSHOT_BYTES+1]] {
+            let folder=tempfile::tempdir().unwrap();fs::write(folder.path().join(SNAPSHOT_FILE),&bytes).unwrap();
             assert!(load(folder.path(),&waypoint_domain::sha256_hex(&bytes)).is_err());
         }
     }

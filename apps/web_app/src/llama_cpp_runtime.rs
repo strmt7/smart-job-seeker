@@ -427,10 +427,11 @@ fn model_job_limit(available: u64, total: u64, reviewed_64k: bool) -> Result<u64
         .saturating_sub(RAM_RESERVE_BYTES)
         .min(MAX_JOB_LIMIT_BYTES);
     if limit < minimum {
+        let required = minimum + RAM_RESERVE_BYTES;
+        let shortfall_mib = (required - available).div_ceil(GIB / 1024);
         return Err(format!(
-            "This model's startup budget requires {} GiB of free system RAM. {:.1} GiB is available",
-            (minimum + RAM_RESERVE_BYTES) / GIB,
-            available as f64 / GIB as f64
+            "This model needs at least {} GiB of free RAM to start. Free at least {shortfall_mib} MiB more.",
+            required / GIB
         ));
     }
     Ok(limit)
@@ -1016,7 +1017,8 @@ mod tests {
     #[test]
     fn reviewed_profile_uses_the_current_budget_within_its_measured_floor_and_cap() {
         let total = 64 * GIB;
-        assert!(model_job_limit(23 * GIB - 1, total, true).is_err());
+        let near_limit = model_job_limit(23 * GIB - 1, total, true).unwrap_err();
+        assert!(near_limit.contains("Free at least 1 MiB more."));
         assert_eq!(model_job_limit(23 * GIB, total, true).unwrap(), 17 * GIB);
         assert_eq!(
             model_job_limit(23 * GIB + GIB / 2, total, true).unwrap(),

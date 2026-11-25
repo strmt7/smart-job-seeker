@@ -451,6 +451,9 @@ fn render_archive<'a>(
         let record = rehearsal.finish(evidence.bytes);
         if let Ok(result) = &mut result {
             result["rehearsal"] = record;
+            if source.candidate_snapshot_sha256.is_some() {
+                result["retained_screenshot_digests"] = json!(evidence.digests);
+            }
         }
     }
     if let Err(cleanup) = close {
@@ -2636,12 +2639,14 @@ fn recorded_mapping_value<'a>(
 
 #[cfg(windows)]
 const SCREENSHOT_BUDGET_BYTES: usize = 256 * 1024 * 1024;
+pub(crate) const MAX_SCREENSHOT_BYTES: usize = 6 * 1024 * 1024;
 
 #[cfg(windows)]
 struct ScreenshotArchive<'a> {
     directory: &'a Path,
     count: u32,
     bytes: usize,
+    digests: std::collections::BTreeMap<String, String>,
 }
 
 #[cfg(windows)]
@@ -2651,6 +2656,7 @@ impl<'a> ScreenshotArchive<'a> {
             directory,
             count: 0,
             bytes: 0,
+            digests: std::collections::BTreeMap::new(),
         }
     }
 
@@ -2663,7 +2669,7 @@ impl<'a> ScreenshotArchive<'a> {
         let bytes = STANDARD
             .decode(image)
             .map_err(|_| "Invalid saved page image")?;
-        if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") || bytes.len() > 6 * 1024 * 1024 {
+        if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") || bytes.len() > MAX_SCREENSHOT_BYTES {
             return Err("Invalid saved page image".into());
         }
         if bytes.len() > SCREENSHOT_BUDGET_BYTES.saturating_sub(self.bytes) {
@@ -2683,7 +2689,9 @@ impl<'a> ScreenshotArchive<'a> {
             .map_err(|_| "Cannot preserve saved page image")?;
         self.count = sequence;
         self.bytes += bytes.len();
-        Ok((name, waypoint_domain::sha256_hex(&bytes)))
+        let digest = waypoint_domain::sha256_hex(&bytes);
+        self.digests.insert(name.clone(), digest.clone());
+        Ok((name, digest))
     }
 }
 

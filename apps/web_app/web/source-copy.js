@@ -14,7 +14,8 @@
   function count(value) { return Number.isSafeInteger(value) && value >= 0 ? value : null; }
   function verifiedReviewIndex(preview) {
     const replay = preview?.replay;
-    if (!Array.isArray(preview?.views) || preview.truncated !== false || preview.uninspected_frames !== 0
+    if (preview?.preparation_archive?.status === 'incomplete'
+        || !Array.isArray(preview?.views) || preview.truncated !== false || preview.uninspected_frames !== 0
         || replay?.external_delivery !== 'not_performed_by_replay' || replay.blocked !== 0
         || replay.cached_non_read_replies !== 0 || replay.unmanaged_child_sessions !== 0
         || replay.unreplayed_transports !== 0 || replay.network_isolation?.loopback_exempt !== false
@@ -128,6 +129,11 @@
     if (!options.inline) section.append(el('summary', rehearsal ? 'Saved-page autofill rehearsal' : 'Recorded page preview'));
     if (typeof preview?.source_page?.attempt_id === 'string') {
       section.append(el('p', `Source page record ${preview.source_page.attempt_id}.`, 'footnote'));
+    }
+    if (preview?.preparation_archive?.status === 'saved') {
+      section.append(el('p', 'File inventory saved as preparation-manifest.json in the application record.', 'footnote'));
+    } else if (preview?.preparation_archive?.status === 'incomplete') {
+      section.append(el('p', 'The file inventory could not be saved. Check the available files in the application record.', 'review-label'));
     }
     const currentProfile=options.currentCandidateProfile!==undefined?options.currentCandidateProfile:preview?.candidate_profile_current;
     const currentFacts=options.currentCandidateFacts!==undefined?options.currentCandidateFacts:preview?.candidate_facts_current;

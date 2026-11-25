@@ -1822,7 +1822,7 @@ pub(crate) fn answer_history_at(
     Ok((history, profile_revision))
 }
 
-fn screenshot_number(name: &str) -> Option<u32> {
+pub(crate) fn screenshot_number(name: &str) -> Option<u32> {
     let digits = name.strip_suffix(".png")?;
     if digits.is_empty() || digits.len() > 10 || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;

@@ -1429,6 +1429,10 @@ pub(crate) fn verified_report(
             return Err("The saved page archive inventory changed".into());
         }
     }
+    let archive = &value["result"]["preview"]["preparation_archive"];
+    if archive["status"] == "saved" {
+        crate::rehearsal_archive::verify(directory, archive)?;
+    }
     Ok(value)
 }
 
@@ -1599,6 +1603,19 @@ fn finalize(
         value["candidate_input_invalidated"] = json!(reason);
         if value["status"] == "cancelled" {
             value["error"] = json!("Saved candidate information changed or became unavailable. Start a fresh rehearsal. Partial evidence was retained.");
+        }
+    }
+    if let (Some(binding), Some(root)) = (&task.candidate_snapshot_sha256, task.root.parent()) {
+        let images = value
+            .pointer_mut("/result/preview")
+            .and_then(Value::as_object_mut)
+            .and_then(|preview| preview.remove("retained_screenshot_digests"));
+        if let Some(images) = images {
+            let archive = crate::rehearsal_archive::publish(root, &value, binding, &images)
+                .unwrap_or_else(
+                    |error| json!({"status":"incomplete","error":bounded_error(&error)}),
+                );
+            value["result"]["preview"]["preparation_archive"] = archive;
         }
     }
     value = with_current_source(ws, value);
@@ -3258,10 +3275,53 @@ mod tests {
             .reserve_source_run(ID, ID, &task.job, SourceRunKind::Rehearsal, &request, 3)
             .unwrap());
         assert!(ws.bind_source_run(ID, &request).unwrap());
-        let result = json!({"preview":{"rehearsal":{"candidate_source":candidate}}});
+        let image = b"\x89PNG\r\n\x1a\nfictional capture";
+        let image_digest = waypoint_domain::sha256_hex(image);
+        let root = task.record.test_directory();
+        let checkpoint = "answers/progress-entries-001.json";
+        let answer = br#"{"schema":2,"scope":"partial_entry_checkpoint","final_review":false}"#;
+        std::fs::write(root.join(checkpoint), answer).unwrap();
+        let answer_digest = waypoint_domain::sha256_hex(answer);
+        std::fs::write(snapshots.join("0001.png"), b"changed image").unwrap();
+        let images = json!({"0001.png":image_digest});
+        assert!(
+            crate::rehearsal_archive::publish(root, &json!({}), &binding, &images)
+                .unwrap_err()
+                .contains("differs from its recorded fingerprint")
+        );
+        std::fs::write(snapshots.join("0001.png"), image).unwrap();
+        let result = json!({"preview":{
+            "retained_screenshot_digests":images,
+            "rehearsal":{"candidate_source":candidate,"progress_checkpoints":[{"file":checkpoint,"sha256":answer_digest}]}
+        }});
         let (published, receipt) =
             finalize(&ws, &mut task, Ok(result), false, true, Some(&request));
         assert_eq!(published["candidate_snapshot_sha256"], binding);
+        let archive = &published["result"]["preview"]["preparation_archive"];
+        assert_eq!(archive["status"], "saved");
+        let manifest_bytes = std::fs::read(
+            task.record
+                .test_directory()
+                .join("preparation-manifest.json"),
+        )
+        .unwrap();
+        assert_eq!(
+            archive["sha256"],
+            waypoint_domain::sha256_hex(&manifest_bytes)
+        );
+        let manifest: Value = serde_json::from_slice(&manifest_bytes).unwrap();
+        assert_eq!(manifest["attempt_id"], ID);
+        assert_eq!(manifest["request_sha256"], request.as_str());
+        assert_eq!(
+            manifest["files"]["materials/rehearsal-documents/resume.pdf"]["sha256"],
+            pdf_digest
+        );
+        assert_eq!(
+            manifest["files"]["screenshots/0001.png"]["sha256"],
+            image_digest
+        );
+        assert_eq!(manifest["files"][checkpoint]["sha256"], answer_digest);
+        assert!(manifest["files"]["original-job.json"]["sha256"].is_string());
         assert!(ws
             .finish_source_run(
                 ID,
@@ -3294,6 +3354,12 @@ mod tests {
         let preview = &restored["result"]["preview"];
         assert_eq!(preview["verified_candidate_inputs"], candidate);
         assert_eq!(preview["linked_visual_context_current"], true);
+        let manifest_path = attempt.join("preparation-manifest.json");
+        let mut changed = manifest_bytes.clone();
+        changed[0] ^= 1;
+        std::fs::write(&manifest_path, changed).unwrap();
+        assert_eq!(lookup()["status"], "evidence_unavailable");
+        std::fs::write(manifest_path, manifest_bytes).unwrap();
         ws.save_candidate_profile(r#"{"email":"changed@example.invalid"}"#)
             .unwrap();
         let restored = lookup();
