@@ -120,6 +120,7 @@ def archive_record(root, attempt):
 def reviewed_model_matches(observed):
     catalogue = json.loads(CATALOGUE.read_bytes())
     return (observed.get("model_engine") == "llama.cpp"
+            and observed.get("model_load_mode") == "none"
             and observed["model_digest"] == catalogue["weights"]["sha256"]
             and observed["projector_digest"] == catalogue["projector"]["sha256"]
             and observed["context_length"] == 65_536 and observed["reasoning_effort"] == "xhigh"

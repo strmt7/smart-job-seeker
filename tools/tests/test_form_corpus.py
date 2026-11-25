@@ -481,8 +481,13 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.assertTrue(corpus.case_passed(grade))
         self.assertEqual(grade['model_engine'], 'llama.cpp')
         self.assertEqual(grade['context_length'], 65536)
+        self.assertNotIn('model_load_mode', grade)
+        admission['load_mode'] = 'none'
+        grade = self.score()
+        self.assertEqual(grade['model_load_mode'], 'none')
         for field, invalid in [('projector_sha256', None), ('reasoning_effort', 'off'),
-                               ('stopped', False), ('session_closed', 1), ('verified_completions', True)]:
+                               ('stopped', False), ('session_closed', 1), ('verified_completions', True),
+                               ('load_mode', 'mmap'), ('load_mode', None)]:
             with self.subTest(field=field), self.assertRaises(ValueError):
                 corpus.model_evidence({**admission, field: invalid})
         images = self.root / 'automatic-rehearsal/screenshots'

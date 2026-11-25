@@ -452,11 +452,14 @@ These are distinct scopes, not universal model or resource guarantees.
      rather than implying protection it lacks.
    - The sealing FFI is the workspace's only `unsafe` code (one module in
      `waypoint_seal`, everything else denies unsafe); it has had one author.
-2. **Native local inference still needs broader qualification.** User-facing inference uses the owned llama.cpp runtime. Windows packaging, runtime repair and the primary saved-form qualification launcher use llama.cpp. The remounting employment holdout verified two of five required fields before its deadline. Checked-history draft and research decision probes now use the native runner and need scored live results. Remaining historical development probes have their own adapter until their useful coverage is transferred. [November 25 evidence](docs/g1/EMPLOYMENT_TABS_NATIVE_HOLDOUT_2026-11-25.md)
-   Closed-dialog and separate-panel tab workflows reach final review in scripted
-   replay. Complete 64K Qwen outcomes, the remounting tab holdout and broader
-   paired comparisons still need qualification.
-   [Dialog replay](docs/g1/CLOSED_DIALOG_FORM_OWNERSHIP_2026-11-24.md) · [Tab replay](docs/g1/TABBED_FORM_OWNERSHIP_2026-11-24.md)
+2. **Native local inference still needs broader qualification.** The app,
+   Windows packaging and runtime repair use owned llama.cpp. The reviewed 64K
+   profile reduced physical residency and passed separate compiled
+   contact-confirmation and credential-handoff cases. The tabbed history list
+   and scripted editor reached final review. The embedded career-date
+   workflow still needs a full run on the revised loading profile. Additional
+   document variants, scoped research and broad held-out workflow comparisons
+   remain open. [Compiled form evidence](docs/g1/COMPILED_FORM_LAYOUTS_2026-11-25.md) · [Windows memory evidence](docs/g1/LLAMA_CPP_LOAD_RESIDENCY_2026-11-25.md)
 3. **Accessibility observation incomplete (T006).** Keyboard navigation is implemented; Narrator/NVDA announcement quality, IME composition, 125–200% DPI and multi-monitor behavior have NOT been observed and recorded. Gate G1 stays partially open for this reason.
 4. **No code signing / installer.** The release binary builds; signing certificates and MSIX/NSIS packaging are not produced. Until signed, users must verify hashes manually.
 5. **No update channel.** Update metadata/signing blocked on T044 signing; store-level migration rollback is implemented and tested.

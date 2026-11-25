@@ -355,6 +355,17 @@ impl Model {
     fn custom(&self) -> bool {
         matches!(self.source, ModelSource::Custom)
     }
+
+    fn load_mode(&self) -> &'static str {
+        if !self.custom() && self.choice.context_tokens == REVIEWED_64K_CONTEXT_TOKENS {
+            // On Windows the reviewed pair kept the mapped weights resident
+            // alongside the Vulkan allocations. Loading directly cut the
+            // server's sampled working set while preserving the 64K profile.
+            "none"
+        } else {
+            "auto"
+        }
+    }
 }
 
 fn command(binary: &Path, profile: &Path) -> Result<Command, String> {
@@ -537,6 +548,8 @@ fn with_server<T>(
             alias,
             "--ctx-size",
             &context,
+            "--load-mode",
+            model.load_mode(),
             "--device",
             &device,
             "--port",
@@ -617,7 +630,8 @@ fn with_server<T>(
         .start_time()
         .ok_or("Native runtime creation identity is unavailable")?;
     let mut session = json!({"engine":"llama.cpp","mode":"private","session_state":"starting",
-        "pid":pid,"port":addr.port(),"creation_token":created,"parent_pid":owner.identity().ppid()});
+        "pid":pid,"port":addr.port(),"creation_token":created,"parent_pid":owner.identity().ppid(),
+        "load_mode":model.load_mode()});
     let weak = Arc::downgrade(&owner);
     let checked = Mutex::new(None::<Instant>);
     let request_check = check.clone();
@@ -955,7 +969,7 @@ fn run_requested<T>(
     };
     let mut receipt = json!({"engine":"llama.cpp","version":bundle.version,"commit":bundle.commit,"device":device,
         "model":model.choice.name,"weights_sha256":model.choice.weights.sha256,"projector_sha256":model.choice.projector.sha256,
-        "context_tokens":model.choice.context_tokens,"completion_budget_tokens":completion.tokens,
+        "context_tokens":model.choice.context_tokens,"load_mode":model.load_mode(),"completion_budget_tokens":completion.tokens,
         "completion_timeout_ms":completion.timeout_ms,"reasoning_effort":effort});
     receipt["profile_sha256"] = json!(waypoint_domain::sha256_hex(receipt.to_string().as_bytes()));
     if let Some(memory) = memory {

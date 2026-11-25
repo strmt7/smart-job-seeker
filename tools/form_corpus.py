@@ -348,6 +348,10 @@ def model_evidence(admission):
             raise ValueError('Missing verified llama.cpp profile or lifecycle evidence')
         extra = {'model_engine': engine, 'projector_digest': projector, 'runtime_profile_digest': profile,
                  'reasoning_effort': effort, 'verified_completions': completions}
+        if 'load_mode' in admission:
+            if admission['load_mode'] not in ('auto', 'none'):
+                raise ValueError('Invalid reported llama.cpp loading mode')
+            extra['model_load_mode'] = admission['load_mode']
     elif engine == 'ollama':
         digest = admission.get('digest')
         context = admission.get('context_length')
