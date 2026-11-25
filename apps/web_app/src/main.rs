@@ -128,6 +128,8 @@ mod source_answer;
 #[cfg(all(test, windows))]
 mod source_answer_qualification;
 #[cfg(all(test, windows))]
+mod source_frame_vision_qualification;
+#[cfg(all(test, windows))]
 mod source_research_qualification;
 #[cfg(all(test, windows))]
 mod source_vision_qualification;

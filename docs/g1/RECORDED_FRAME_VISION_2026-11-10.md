@@ -78,12 +78,15 @@ recorded no cleanup errors. This is not a long-running leak guarantee.
   `c903733b1081efae2a2eba658ac25a1162c42ae580093f3796f86b113859baf1`.
   Five native request/response receipts, timing and teardown remain private.
 
-For reproduction, first run `tools/qualify_replay.py --frame-controls` with an
-explicit installed headless engine directory. Then run
+At repository revision `21fa3e8a`, this baseline used
+`tools/qualify_replay.py --frame-controls` with an explicit installed headless
+engine directory. It then ran
 `tools/qualify_owned_answers.py --suite vision-frames-confirmed --replay-result`
 with the retained `result.private.json` and explicit local Ollama executable,
 model store and manifest digest. `vision-frames` and `vision-frames-system`
 retain the blind and unassisted modes; they do not relax failed criteria.
+The current qualification uses the same fictional replay on the
+[owned llama.cpp runtime](NATIVE_QUALIFICATION_CUTOVER_2026-11-25.md#frozen-frame-transcription).
 
 ## Integration checks and teardown
 

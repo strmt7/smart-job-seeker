@@ -1055,29 +1055,15 @@ fn analyze_native(
 ) -> Result<Value, String> {
     #[cfg(windows)]
     {
-        let (mut report, receipt) = crate::llama_cpp_runtime::run_guarded(
-            model,
-            lifetime.request_guard(),
-            |client| {
-                let schema = transcription_schema();
-                let mut transcribe = |prompt: &str| {
-                    client
-                        .generate_png_structured(prompt, image, &schema, 4096)
-                        .map(|(value, _)| value)
-                        .map_err(|error| error.to_string())
-                };
-                if let Some(label) = target_label {
-                    analyze_targeted_with(label, expected, TargetOptions::default(), |prompt| {
-                        let scope = "Omit headings cut off by the crop, including partial words. \
-                            Include only complete headings that identify the field's enclosing group. \
-                            A general page title or instruction above the field does not identify such a group.";
-                        transcribe(&format!("{prompt} {scope}"))
-                    })
-                } else {
-                    analyze_segment(expected, transcribe)
-                }
-            },
-        )?;
+        let (mut report, receipt) =
+            crate::llama_cpp_runtime::run_guarded(model, lifetime.request_guard(), |client| {
+                analyze_native_image(
+                    client,
+                    image,
+                    expected,
+                    target_label.map(|label| (label, false)),
+                )
+            })?;
         lifetime.check()?;
         report["inference"] = receipt;
         Ok(report)
@@ -1086,6 +1072,36 @@ fn analyze_native(
     {
         let _ = (model, lifetime, image, target_label, expected);
         Err("Native form visual review is available on Windows".into())
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn analyze_native_image(
+    client: &mut waypoint_inference::llama_cpp::LlamaCppInference,
+    image: &str,
+    expected: &[(String, String)],
+    target: Option<(&str, bool)>,
+) -> Result<Value, String> {
+    let schema = transcription_schema();
+    let mut transcribe = |prompt: &str| {
+        client
+            .generate_png_structured(prompt, image, &schema, 4096)
+            .map(|(value, _)| value)
+            .map_err(|error| error.to_string())
+    };
+    if let Some((label, verified_text_present)) = target {
+        let options = TargetOptions {
+            verified_text_present,
+            ..Default::default()
+        };
+        analyze_targeted_with(label, expected, options, |prompt| {
+            let scope = "Omit headings cut off by the crop, including partial words. \
+                Include only complete headings that identify the field's enclosing group. \
+                A general page title or instruction above the field does not identify such a group.";
+            transcribe(&format!("{prompt} {scope}"))
+        })
+    } else {
+        analyze_segment(expected, transcribe)
     }
 }
 
@@ -1148,7 +1164,7 @@ fn analyze_segment(
     expected: &[(String, String)],
     transcribe: impl FnOnce(&str) -> Result<Value, String>,
 ) -> Result<Value, String> {
-    let prompt = format!("{VALUE_TRANSCRIPTION_PROMPT} Return a nonempty string label no longer than {MAX_LABEL_BYTES} UTF-8 bytes and a string visible_value no longer than 1000 UTF-8 bytes for each observation. Omit an observation if it cannot fit without shortening it.");
+    let prompt = format!("{VALUE_TRANSCRIPTION_PROMPT} Read each labelled widget separately. Use a checkbox caption as that checkbox's own label. For a closed list, put the selected text in its value and keep its printed field label separate. Include only headings that enclose the specific widget. Return a nonempty string label no longer than {MAX_LABEL_BYTES} UTF-8 bytes and a string visible_value no longer than 1000 UTF-8 bytes for each observation. Omit an observation if it cannot fit without shortening it.");
     let result = transcribe(&prompt)?;
     let observed = validate(&result)?;
     Ok(compare(&observed, expected))
@@ -1174,34 +1190,6 @@ pub(crate) fn analyze_targeted_with_context(
                 context,
                 ..Default::default()
             },
-            ..Default::default()
-        },
-    )
-}
-
-/// Qualification-only presence cue: the fixture must independently attest
-/// entered text before and after capturing the actual field.
-#[cfg(test)]
-pub(crate) fn analyze_targeted_with_verified_text(
-    addr: std::net::SocketAddr,
-    model: &str,
-    image: &str,
-    label: &str,
-    expected: &[(String, String)],
-    context: Option<u32>,
-) -> Result<Value, String> {
-    analyze_targeted(
-        addr,
-        model,
-        image,
-        label,
-        expected,
-        TargetOptions {
-            request: VisionRequest {
-                context,
-                ..Default::default()
-            },
-            verified_text_present: true,
             ..Default::default()
         },
     )

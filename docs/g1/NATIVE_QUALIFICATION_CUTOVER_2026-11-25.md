@@ -79,15 +79,96 @@ scheduled tasks or services, and 32,056,635,392 bytes of available RAM. None
 of the four new firewall events matched the owned runtimes. The snapshot is
 `target/development-host-728527dce54f419fba0b642e66104f27.private.json`.
 
-## Remaining comparison transfer
+## Frozen frame transcription
 
-1. Move the saved-frame qualification in
-   `source_vision_qualification.rs` to the native whole-form and focused
-   readback paths. Reuse the digest-bound images and unchanged answer oracle.
-   Retain each actual request and check that expected text never reaches its
-   prompt. Report raw OCR, focused recovery and the missing child-frame
-   abstention separately.
-2. Move the remaining focused, template and fit regression cases that have
+The native launcher stages the original [recorded frame corpus](RECORDED_FRAME_VISION_2026-11-10.md)
+with its unchanged image digests, answer oracle and expected abstention.
+The product form transcription code runs inside an owned llama.cpp session.
+Qualification retains each native request and response privately, replacing the
+image bytes in the request with their digest. The two expected entered text
+strings are checked against every actual prompt. Only the focused reads may
+receive native confirmation that a field contains entered text.
+
+An initial compile error occurred before inference. A subsequent run read all
+five visible values and withheld a result on the removed child frame. It had
+three verified completions and all three prompts passed the answer check. Its
+test gate expected a session field belonging to the saved-rehearsal receipt,
+while this runner records verified cleanup as `stopped`. The controller also
+refused the extended path prefix used in the output directory. The native
+result SHA-256 is `8a04a415d0c5b3286df8d3f3662a4825b446865cb895aa743a3de2b754e3ad0b`.
+The owned follow-up was stopped to correct the receipt assertion, and the scoped
+host check found zero matching processes or startup registrations. The
+earlier attempts remain in the failed and canceled counts.
+
+The next run preserved the absent-frame abstention and verified both text
+close-ups. The whole-frame response treated a checkbox caption as an enclosing
+heading and assigned its state to an adjacent selection field. It scored 4 of
+6 whole-frame criteria. The native report SHA-256 is
+`75df8464145532bd7eec9bd947699d29e943f56d9762121c88f588a615bbe89b`.
+The whole-frame prompt now calls out individual widget labels and separates
+the displayed selection from its field label. The default qualification also
+checks each of the four saved focus captures, with an independent score for
+the focused reads.
+
+The completed native run verified all six criteria. The overview scored
+4 of 6 because the checkbox and dropdown values were swapped. Four focused
+reads verified their exact values and recovered both swapped answers. The
+follow-up value and missing-child abstention passed on their original images.
+The test verified the source identity and all seven native prompts. It ran at
+65,536 effective context tokens and `xhigh` on the Windows Vulkan profile.
+The runtime exited and released its listener.
+
+| Measurement or evidence | Result |
+| --- | --- |
+| Native test | 1 passed in 934.840 s |
+| Owned controller | 949.611 s |
+| Minimum sampled available RAM | 20,046,663,680 bytes |
+| Peak native Job commit | 18,598,031,360 bytes |
+| Staged input SHA-256 | `61dc188f58b6c346cd8a95ba7500d33dee623feef6a6c69a75ff371e910eeb40` |
+| Native result SHA-256 | `ee4c96acb0c524a25165c383262725f784962e9aaee850607edb0560452526ef` |
+| Controller receipt SHA-256 | `97ab0fd2dfaa68af3efc536caabd4d798cc44fee5de9631efee5d51d909936b6` |
+
+The private directories are `target/recorded-frame-native-ezLpz6/` and
+`target/recorded-frame-vision-run-psfv68p4/`. The archived-frame comparison
+test now runs on llama.cpp. The former adapter's frame-specific code and
+launcher modes were removed after the qualified run.
+
+Run the native comparison with the retained fictional replay and the private
+Windows model installation.
+
+```powershell
+python -B tools/qualify_history_drafts.py --suite recorded-frame-vision --native-appdata <private-appdata> --frame-replay <result.private.json>
+```
+
+The default verifies the whole-frame criteria and the independently archived
+crop for each recorded widget. `--frame-focus none` records whole-frame reading alone.
+`--frame-focus plain` allows a separate crop when a whole-frame value is missed.
+
+### Windows workspace checks
+
+After removing the archived-frame comparison path, 1,577 workspace tests
+passed across 43 groups and 676 opt-in tests were ignored. Workspace Clippy,
+formatting and the Windows application build passed. The four frame-input
+tests and 13 retained comparison harness tests passed. Check results are
+under `target/native-transfer-checks-fawrvm_1/`.
+
+The closing audit found zero matching processes, startup entries, scheduled
+tasks or services and 31,843,663,872 bytes of available RAM. It retained
+`target/development-host-1f67e59ce2cd4730a2409713ca18b8ba.private.json`.
+The 70 firewall records after record 60564 had zero matching runtime paths.
+Completed runs left empty scratch directories. The canceled run retained
+one temporary profile below
+`target/recorded-frame-vision-run-ewo8lto2/scratch/`. Automatic command
+review blocked removal of the profile and its two generated files. The
+controller had already drained the canceled process tree.
+
+## Remaining development probes
+
+1. Transfer the separate live-rendered transcription cases in
+   `source_vision_qualification.rs`. Preserve the placeholder, clipping,
+   repeated-label, diacritic, checkbox, untrusted image text and changed-answer
+   tests. Use isolated native captures and retain separate visual and DOM grades.
+2. Transfer the remaining literal readback, template and fit regressions that have
    distinct criteria. Reuse the current native comparison receipts when they
    already exercise the same mechanism and assertions. Preserve the original
    source revision for repeated historical timing and failures.
