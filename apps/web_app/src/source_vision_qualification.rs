@@ -135,27 +135,6 @@ struct Case {
     manual_allowed: bool,
 }
 
-pub(crate) fn owned_vision_endpoint() -> (std::net::SocketAddr, String, PathBuf) {
-    let origin = std::env::var("WAYPOINT_OWNED_OLLAMA_ORIGIN")
-        .expect("Use tools/qualify_owned_answers.py --suite vision");
-    let url = url::Url::parse(&origin).unwrap();
-    assert_eq!(url.scheme(), "http");
-    assert_eq!(url.host_str(), Some("127.0.0.1"));
-    let port = url.port().unwrap();
-    assert_ne!(port, 11434);
-    let addr = format!("127.0.0.1:{port}").parse().unwrap();
-    let model = std::env::var("WAYPOINT_OWNED_OLLAMA_MODEL").unwrap();
-    let output = PathBuf::from(std::env::var_os("WAYPOINT_OWNED_VISION_REPORT").unwrap());
-    let root = output.parent().unwrap().canonicalize().unwrap();
-    assert!(root.starts_with(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target")
-            .canonicalize()
-            .unwrap()
-    ));
-    (addr, model, output)
-}
-
 fn rendered_cases() -> Vec<Case> {
     vec![
         Case {

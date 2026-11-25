@@ -2566,6 +2566,7 @@ mod tests {
                 "documents": verified["documents"],
             });
             published["candidate_snapshot_sha256"] = json!(snapshot);
+            published["candidate_profile_sha256"] = verified["profile_sha256"].clone();
             fs::write(root.join("fixture.private.json"), published.to_string()).unwrap();
             return;
         }

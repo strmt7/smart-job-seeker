@@ -555,7 +555,7 @@ impl RecordedViewDocument {
     }
 }
 
-/// A rehearsal-only record of questions already deferred to the applicant.
+/// A rehearsal-only binding to the native controls reviewed by an earlier plan.
 /// It has no authority to enter a value, navigate or perform an external write.
 #[cfg(windows)]
 pub struct RecordedReviewBinding {
@@ -2296,7 +2296,7 @@ impl CdpDriver {
         Ok(())
     }
 
-    /// Bind explicit review decisions to the inspected questions after the model
+    /// Bind review evidence to the inspected questions after the model
     /// returns. The caller must supply the native document observed before inference.
     #[cfg(windows)]
     pub fn bind_recorded_review(

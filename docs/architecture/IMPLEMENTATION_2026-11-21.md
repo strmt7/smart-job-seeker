@@ -146,6 +146,40 @@ commit and reviewed artifacts so it remains reproducible after the cutover.
    checks. References to the historical runs should resolve to their original
    Git revisions.
 
+#### Final comparison retirement order
+
+The [25 November cutover evidence](../g1/NATIVE_QUALIFICATION_CUTOVER_2026-11-25.md)
+includes the ten exact native readbacks and the embedded refusal checks.
+New runs use the owned native launchers. Keep one source revision for the
+retired launchers and their original criteria.
+
+1. Replace the remaining opt-in calls to `recorded_preview::render_at` with the
+   ordinary `render` admission and archived review. Bind each fixture to the
+   existing candidate snapshot and independent final rows. Exercise missing or
+   changed native model files before any action. Permit a manual preview and
+   verify the refusal leaves all controls untouched. Remove the legacy
+   `RehearsalVision` runtime path once these tests use the native actor.
+2. Route remaining document and fit qualification through the compiled
+   endpoint and private native installation. Preserve the fit input digest,
+   repeatability result, interrupted run, checked facts and expected rubric
+   scores. The frozen 64K fit repeat verified all four criteria with the
+   revised deadline. Keep the earlier deadline failure and the held-out
+   panel requirement. Preserve document source-correction and exact PDF evidence. Remove
+   runtime overrides from request handling when both suites use the normal
+   handlers. [Paired fit evidence](../g1/PAIRED_FIT_RUNTIMES_2026-11-24.md)
+3. Migrate deterministic application-contract tests to the existing typed
+   test inference or a native HTTP fixture for transport behavior. Record the
+   mapping from any retired opt-in experimental case to its native case or
+   historical Git revision. Then remove the adapter, comparison worker,
+   managed-server startup and inventory test hooks, Cargo feature and their
+   old launch commands. Keep the read-only import of reviewed model files
+   and verified upgrade handling for older settings and package metadata.
+4. Exercise the normal Windows build and package, workspace test and lint,
+   upgrade with retained user files, strict native identity and deterministic
+   cleanup. Run the frozen native cases affected by the removal and report their
+   complete workflows and abstentions. Independent form coverage and clean-host
+   qualification remain separate release gates.
+
 ## 1. Review contracts and freeze the baseline
 
 1. Review every tracked first-party source and configuration file against the

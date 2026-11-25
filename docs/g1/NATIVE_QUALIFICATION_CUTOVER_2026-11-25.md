@@ -258,13 +258,65 @@ contains no comparison feature. The remaining comparison harness passed its
 and build receipts are under `target/native-transfer-checks-l_6_9_tz/`
 and `target/native-transfer-checks-db_dqds8/`.
 
+## Literal readback
+
+The native suite used the five immutable images, their original field labels,
+and the original visible and contrary values from the
+[literal readback study](LITERAL_FIELD_READBACK_2026-11-18.md). Two independent
+reads per image exercised the same production screenshot transcription and
+comparison used in saved-form review. All ten reads matched exactly, including
+the blank field, accented label and single-digit answer. All ten contrary
+values were refused. The controller bound each native prompt, image and
+completion to the staged fixture. The model used 65,536 effective tokens and
+`xhigh` reasoning. Both owned Jobs exited and the private scratch was removed.
+
+The first attempt reached the admission check as available RAM changed
+between two samples. The runner now selects a whole-GiB Job allowance below
+the admission sample, preserving its 6 GiB host reserve. The next attempt
+found a Windows path-formatting compile error. Both attempts ended before
+inference. The completed run took 254.973 seconds including compilation.
+The lowest native RAM sample was 20,428,824,576 bytes. The outer Job peaked at
+18,741,432,320 bytes of commit.
+
+| Retained evidence | SHA-256 |
+| --- | --- |
+| Original fixture | `c09787491f49e1c04030ee01542072053fcfc087cebef4f974f33c0bab4e15bd` |
+| Staged cases | `4f27ec3736e6c347990ea74de2677e2c811ff61fcbfadbb3d21ca1c7e118e3de` |
+| Native result | `1dfb18e45aa8a6b1d6188c60eb4cb7e9ee6ce9f106f22589333258df5461c4c1` |
+| Contained controller | `e61cac0d9497e8436f95ff0269295cd45905a4d28b395b5420778c2c46b035cb` |
+
+The run is retained under `target/literal-vision-run-v8anrtry/`. To repeat it
+with the original fictional inputs and the managed native profile, run:
+
+```powershell
+py -3.13 -B tools/qualify_history_drafts.py --suite literal-vision --native-appdata <private-appdata> --literal-fixture <frozen-fixture.json> --literal-only
+```
+
+## Saved-form development launcher
+
+Compiled native preparation already exercises multi-section text and select
+entry, PDF verification, embedded frames, archived navigation and independent
+final review. The model-free browser check now also verifies the two refusal
+conditions from the old launcher. It aborts before typing and before a
+section click in an embedded fictional form. The refusal leaves the native
+form and entered value unchanged. The isolated AppContainer browser closed
+and reported zero blocked requests and no external delivery.
+
+The old saved-form launcher and its runtime-specific tests are retired. Its
+source, original assertions and reconstruction instructions remain at
+`061f96d9`. The controller for the new refusal check is
+`2168e1eb156a381cf99789dd80156b20464826c34460cc9b7e7b950b8f094f42`
+under `target/recorded-visibility-qualification-jl_t4xf7/`.
+[Native rehearsal](LLAMA_CPP_SAVED_REHEARSAL_2026-11-22.md) ·
+[Compiled mixed inputs](COMPILED_MIXED_CANDIDATE_PREPARATION_2026-11-25.md)
+
 ## Remaining development probes
 
-1. Reconcile the saved-application comparison's requirements with the native
-   rehearsal cases. Preserve refusal before field entry and section changes,
-   both attachment digests, visual status and transition evidence.
-2. Transfer the remaining literal readback and fit regressions that have
-   distinct criteria. Reuse the current native comparison receipts when they
+1. Move the remaining private rehearsal probes to the normal native entry
+   point, including admission refusal, end-of-journey review and exact cleanup
+   evidence. Use the recorder and evaluator already used by compiled preparation.
+2. Transfer the remaining fit and document probes that have distinct criteria.
+   Reuse the current native comparison receipts when they
    already exercise the same mechanism and assertions. Preserve the original
    source revision for repeated historical timing and failures.
 3. Remove the comparison dependency feature, its test-only server and loopback

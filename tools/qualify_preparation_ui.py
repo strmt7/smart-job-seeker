@@ -152,6 +152,8 @@ def bind_seeded_case(root, frozen, corpus, original):
     if (json.loads(candidate.read_bytes()) != expected
             or digest(candidate) != fixture["candidate_snapshot_sha256"]):
         raise ValueError("The seeded candidate differs from the frozen snapshot")
+    if fixture.get("candidate_profile_sha256") != frozen["case"]["profile_sha256"]:
+        raise ValueError("The seeded contact profile differs from the frozen truth")
     if digest(corpus) != frozen["corpus_sha256"]:
         raise ValueError("Original case truth changed during seeding")
     truth = json.loads(corpus.read_bytes())

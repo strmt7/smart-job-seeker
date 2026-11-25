@@ -860,6 +860,65 @@ fn launch_conditional_archive(
     driver
 }
 
+#[test]
+#[ignore = "explicit isolated fictional archive; visual refusal before form actions"]
+fn refused_visual_review_preserves_embedded_form() {
+    let (config, folder, python) = crate::capture_session::qualification::qualification_config();
+    let host = "https://review-refusal.invalid/host";
+    let url = "https://review-refusal.invalid/form";
+    let html = r#"<!doctype html><link rel=icon href=data:,><form>
+<label>First name <input id=first required></label>
+<button type=button onclick="this.form.replaceChildren('Advanced')">Continue</button></form>"#;
+    let mut driver = launch_conditional_archive(
+        config,
+        &python,
+        &folder.join("visual-refusal"),
+        url,
+        html,
+        false,
+        Some(host),
+    );
+    let result = (|| -> Result<(), DriverError> {
+        let form = driver.open(host)?;
+        assert_eq!(form.schema.fields.len(), 1);
+        let selector = &form.schema.fields[0].selector;
+        assert!(selector.ends_with(":#first"));
+        let refused =
+            driver.rehearse_recorded_field_reviewed(&form, selector, "Avery", &[], |target| {
+                assert_eq!(target.label(), "First name");
+                assert_eq!(target.kind(), "text");
+                Err(DriverError("Intentional field review refusal".into()))
+            });
+        assert_eq!(
+            refused.err().expect("Field entry must stop").to_string(),
+            "Intentional field review refusal"
+        );
+        assert_eq!(driver.text_value_snapshot(selector)?.value, "");
+
+        let entered = driver.rehearse_recorded_field(&form, selector, "Avery")?;
+        let refused =
+            driver.advance_recorded_section_reviewed(&form, &[], &[&entered], true, |target| {
+                assert_eq!(target.label(), "Continue");
+                assert_eq!(target.kind(), "button");
+                Err(DriverError("Intentional section review refusal".into()))
+            });
+        assert_eq!(
+            refused.err().expect("Section action must stop").to_string(),
+            "Intentional section review refusal"
+        );
+        assert_eq!(driver.inspect_current()?, form);
+        assert_eq!(driver.text_value_snapshot(selector)?.value, "Avery");
+        Ok(())
+    })();
+    let replay = driver.rehearsal_replay_report();
+    let closed = driver.execute(&BrowserCommand::Close).is_ok();
+    assert!(closed);
+    result.unwrap();
+    let replay = replay.unwrap();
+    assert_eq!(replay["blocked"], 0);
+    assert_eq!(replay["external_delivery"], "not_performed_by_replay");
+}
+
 fn qualify_conditional_career(url: &str, html: &str, change: ConditionalCareerChange) {
     let (config, folder, python) = crate::capture_session::qualification::qualification_config();
     let archives_options = matches!(change, ConditionalCareerChange::ArchivedOptions);
@@ -2944,6 +3003,30 @@ fn closed_dialog_visibility_requires_a_separately_owned_form() {
         (
             "other-hidden",
             r#"<form><input aria-label="Hidden active position" required hidden></form>"#,
+            true,
+            0,
+        ),
+        (
+            "disabled-hidden",
+            r#"<form><input aria-label="Future position" required hidden disabled></form>"#,
+            false,
+            0,
+        ),
+        (
+            "disabled-css-hidden",
+            r#"<form><input aria-label="Future position" required disabled style="display:none"></form>"#,
+            false,
+            0,
+        ),
+        (
+            "disabled-fieldset",
+            r#"<form><fieldset disabled hidden><input aria-label="Future position" required></fieldset></form>"#,
+            false,
+            0,
+        ),
+        (
+            "disabled-fieldset-legend",
+            r#"<form><fieldset disabled hidden><legend><input aria-label="Hidden active position" required></legend></fieldset></form>"#,
             true,
             0,
         ),

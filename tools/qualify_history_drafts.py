@@ -39,6 +39,11 @@ SUITES = {
         'Rendered form vision evidence',
         'Blind readback and native verification of fictional rendered forms',
     ),
+    'literal-vision': (
+        'compares_literal_and_deliberative_readback',
+        'Literal vision evidence',
+        'Repeated blind readback of frozen fictional control images',
+    ),
 }
 
 
@@ -88,6 +93,10 @@ def main():
                         help='Also verify every independently bound control crop by default')
     parser.add_argument('--browser-bundle', type=Path,
                         help='Verified private Chromium engine directory for rendered-form-vision')
+    parser.add_argument('--literal-fixture', type=Path,
+                        help='Frozen fictional image fixture for literal-vision')
+    parser.add_argument('--literal-only', action='store_true',
+                        help='Use the two literal reads from the retained comparison')
     args = parser.parse_args()
     shell = shutil.which('pwsh') or shutil.which('powershell')
     if os.name != 'nt' or not shell:
@@ -114,11 +123,24 @@ def main():
         frame_parser = REPO / 'tools/recorded_frame_vision.py'
         parser_sha = digest(frame_parser)
         frame_input = recorded_frame_vision(args.frame_replay, frame_focus != 'none', frame_focus == 'verified')
+    literal_mode = args.suite == 'literal-vision'
+    if literal_mode != bool(args.literal_fixture) or (args.literal_only and not literal_mode):
+        parser.error('--literal-fixture and --literal-only apply to literal-vision')
+    if literal_mode:
+        original_literal = args.literal_fixture.resolve(strict=True)
+        if (not original_literal.is_relative_to(REPO / 'target') or not original_literal.is_file()
+                or args.literal_fixture.is_symlink() or original_literal.stat().st_size > 128 * 1024):
+            parser.error('Select a bounded fictional image fixture under target')
+        literal_bytes = original_literal.read_bytes()
+        literal_input = json.loads(literal_bytes)
+        if (not isinstance(literal_input, dict) or 'cases' not in literal_input
+                or set(literal_input) - {'cases', 'python', 'selection', 'literal_only'}):
+            parser.error('Unexpected literal image fixture schema')
     gib = 1024**3
     reserve = 6 * gib
-    budget = min(22 * gib, available_physical_bytes() - reserve)
-    if budget <= 0:
-        parser.error('Available physical RAM cannot accommodate the test and host reserve')
+    budget = min(22, (available_physical_bytes() - reserve) // gib) * gib
+    if budget < 20 * gib:
+        parser.error('The qualification needs a 20 GiB job and 6 GiB host reserve')
     test, evidence, scope = SUITES[args.suite]
     folder = Path(tempfile.mkdtemp(prefix=f'{args.suite}-run-', dir=REPO / 'target'))
     print('Draft qualification:', folder, flush=True)
@@ -145,6 +167,16 @@ def main():
         if rendered_mode:
             receipt['browser_sha256'] = digest(binary)
             env.update(WAYPOINT_NATIVE_VISION_BROWSER=str(engine))
+        if literal_mode:
+            literal = folder / 'literal-vision-input.private.json'
+            literal.write_text(json.dumps({
+                'cases': literal_input['cases'],
+                'literal_only': args.literal_only or literal_input.get('literal_only', False),
+            }, separators=(',', ':')), encoding='utf-8')
+            receipt['literal_original_sha256'] = digest(original_literal)
+            receipt['literal_input_sha256'] = digest(literal)
+            env.update(WAYPOINT_LITERAL_VISION_FIXTURE=str(literal),
+                       WAYPOINT_LITERAL_VISION_FIXTURE_SHA256=receipt['literal_input_sha256'])
         log = folder / 'native.private.log'
         command = [shell, '-NoProfile', '-NonInteractive', '-File',
                    str(REPO / 'apps/web_app/scripts/build-windows.ps1'), '-Test', '-TestFilter',
@@ -177,6 +209,9 @@ def main():
             raise RuntimeError('Recorded vision inputs changed during qualification')
         if rendered_mode and digest(binary) != receipt['browser_sha256']:
             raise RuntimeError('The selected headless engine changed during qualification')
+        if literal_mode and (original_literal.read_bytes() != literal_bytes
+                             or digest(literal) != receipt['literal_input_sha256']):
+            raise RuntimeError('Literal vision inputs changed during qualification')
         if (source_snapshot(REPO) != receipt['sources']
                 or digest(Path(__file__)) != receipt['launcher_sha256']):
             raise RuntimeError('Selected qualification source changed during the run')

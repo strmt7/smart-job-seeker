@@ -3299,7 +3299,8 @@ impl CdpDriver {
                 current = current.parentElement;
             }
             const path = parts.join(' > ');
-            const available = !this.matches(':disabled') && this.readOnly !== true && !this.closest('[aria-disabled="true" i], [aria-readonly="true" i]');
+            const nativeDisabled = this.matches(':disabled');
+            const available = !nativeDisabled && this.readOnly !== true && !this.closest('[aria-disabled="true" i], [aria-readonly="true" i]');
             let inactiveForm = false;
             if (!visible && inactiveContainer && !this.getClientRects().length) {
                 // Use the native collection even when a control named "elements"
@@ -3316,7 +3317,7 @@ impl CdpDriver {
                         Array.prototype.every.call(references, control => inactiveContainer.contains(control));
                 }
             }
-            return path.length <= 4096 ? {visible, path, available, needsReview, dialogObscured, inactiveForm} : null;
+            return path.length <= 4096 ? {visible, path, available, nativeDisabled, needsReview, dialogObscured, inactiveForm} : null;
         }"#.replace("/*RECORDED_TAB_SCOPE*/", RECORDED_TAB_SCOPE),
         "arguments":[{"value":inspect_inactive_container},{"value":FORM_CONTROL_INSPECTION_LIMIT}],"returnByValue":true}));
         let released = self
@@ -3362,6 +3363,10 @@ impl CdpDriver {
             visible,
             path: path.to_owned(),
             available,
+            native_disabled: value
+                .get("nativeDisabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
             needs_review,
             dialog_obscured,
             inactive_form: value
@@ -4912,10 +4917,6 @@ impl CdpDriver {
             }
             !ignored
         });
-        if !has_inactive_container_candidate && !hidden_required.is_empty() {
-            reviews.push(waypoint_applications::driver::CompletionReview::HiddenRequiredControl);
-            hidden_required.clear();
-        }
         if controls
             .len()
             .saturating_add(hidden_required.len())
@@ -4949,7 +4950,10 @@ impl CdpDriver {
                 let observation =
                     self.inspect_control_visibility(node, has_inactive_container_candidate);
                 let Some(mut control) = control else {
-                    if !observation.is_ok_and(|state| state.inactive_form) {
+                    if !observation.is_ok_and(|state| {
+                        state.inactive_form
+                            || (state.native_disabled && !state.visible && !state.needs_review)
+                    }) {
                         reviews.push(
                             waypoint_applications::driver::CompletionReview::HiddenRequiredControl,
                         );
@@ -4960,6 +4964,7 @@ impl CdpDriver {
                     visible: rendered,
                     path,
                     available,
+                    native_disabled,
                     needs_review,
                     dialog_obscured,
                     inactive_form,
@@ -5021,7 +5026,7 @@ impl CdpDriver {
                             .attrs
                             .get("aria-required")
                             .is_some_and(|value| value.eq_ignore_ascii_case("true"));
-                    if !rendered && required {
+                    if !rendered && required && !native_disabled {
                         reviews.push(
                             waypoint_applications::driver::CompletionReview::HiddenRequiredControl,
                         );
@@ -7791,6 +7796,7 @@ struct ControlVisibility {
     visible: bool,
     path: String,
     available: bool,
+    native_disabled: bool,
     needs_review: bool,
     dialog_obscured: bool,
     inactive_form: bool,

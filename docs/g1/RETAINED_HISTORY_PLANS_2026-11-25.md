@@ -1,0 +1,153 @@
+# History planning after conditional form changes
+
+25 November 2026 · Windows x64
+
+The compiled mixed-input rehearsal in `061f96d9` classified the same history
+question before and after the country choice revealed two file controls. Both
+plans offered one question and returned identical audited proposals from the
+same checked source. The first plan took 211.688 seconds and the second took
+258.334 seconds. Each made two model calls.
+[Mixed-input rehearsal](COMPILED_MIXED_CANDIDATE_PREPARATION_2026-11-25.md)
+
+A complete, audited history plan can now be retained for one active rehearsal.
+Its input digest covers the full ordered field definitions, checked records and
+any verified previous-section reference. The browser binds the questions to
+their native controls before inference. It verifies the binding again before
+retaining the plan and before reuse. A new question, changed option order,
+different document or replaced control requires a fresh plan. Reuse resolves
+each proposal from the checked records again and preserves all normal entry,
+visual and final-review checks. The archived reuse record names its original
+plan and reports zero new model calls.
+
+## Frozen embedded layout
+
+The untouched fictional form has two disclosures in one embedded document.
+The country answer exposes a required email field and leaves the existing
+history control in place. Entering the email reveals the earlier-role group
+with the same title label and a month dropdown. The independent oracle
+expects different titles under their own role headings, the month label
+`September` with the native backing value `period-09`, and a blank optional
+referee email. The five verified values must appear in the final review.
+
+The first draft failed validation because the unknown field lacked its explicit
+empty expectation. A later staging attempt also retained a source profile
+digest from a different candidate snapshot. The freeze bound the candidate
+snapshot to the production serializer while preserving the archive, candidate
+history and answer criteria. The contact-projection digest in the oracle
+still differed and is corrected in the separate development grade below.
+
+| Frozen input | SHA-256 |
+| --- | --- |
+| Archive manifest | `a38f378000ad526567de8c3f69d4e32695c24656e8724e6a27a7b6e345e10855` |
+| Candidate snapshot | `6d308e29082bf3092d5054384a06e057402150c20afa85c81954a4402fc86894` |
+| Independent oracle | `9b3f066d975de835f18a5ecb3cd282fa5233a79b7afdbf90346229b5c277e87d` |
+
+The no-model compiled run confirmed the initial three native controls, complete
+frame inspection and manual handoff. An offline scripted check verified both
+expanded inventories, preserved control identity through the first disclosure,
+both displayed option labels, the blank reference and all five review rows.
+These checks establish the fixture and answer key before evaluating the
+autonomous workflow. Private evidence is under
+`target/preparation-ui-u3py_lsr/` and `target/embedded-conditional-record-4nc2pdz6/`.
+
+The earlier embedded-employment grade compared the display label against the
+backing code. Its failed grade remains in the historical evidence. The
+separate development regrade retained the same native result and verified
+both representations. [Earlier embedded evidence](COMPILED_FORM_LAYOUTS_2026-11-25.md#embedded-final-review-with-the-revised-model-loading-profile)
+
+## First native run
+
+The initial 65,536-token llama.cpp rehearsal verified the country and reused
+the audited history proposal on the next view with zero new model calls. The
+first proposal took 145.025 seconds and two calls. Its ordered inputs had the
+same digest on both views. The actor then stopped during email verification.
+The archived script had enabled and revealed two required controls. The
+browser had reported those disabled controls as a hidden-required review
+condition on the prior view. The conditional transition correctly refused
+to accept the change in review conditions.
+
+Native inspection now distinguishes hidden disabled controls from hidden
+active requirements using the browser's effective disabled state. This
+includes fields in a disabled fieldset and its first-legend exception. The
+transition still requires stable review conditions. Visible unavailable
+controls, opaque controls and failed inspections still receive review.
+
+The original controller reached the independent grader after 625.230 seconds
+in the application. The frozen truth had used a different contact digest and
+the grade stopped. The seeding check now compares the frozen oracle with the
+verified production contact projection before starting the compiled app.
+The separate regrade corrected that identity and kept the image, entries,
+archive and answer criteria unchanged. It found one of five verified
+answers, one unverified entry, zero incorrect entries and zero false-ready
+results. The subsequent run uses a development partition.
+
+| Retained evidence | SHA-256 |
+| --- | --- |
+| Original controller | `5e2add5b6b4c4a3cdaa519732bd3db9b7028ddcfeb4725faa61a379b2f389c3b` |
+| Original terminal result | `40d15cc96e00290913e9fcdb69bb622a59326436b8e3d44eb3ae816a44f9d46c` |
+| Separate development grade | `9d8a4c81f8561fa1593e71811d17680a242c9d2518eb659dd6652fbb7dea2e94` |
+| Repeat-run development oracle | `585f9b77991717f95e086571a1ea8804b2c107ec17b3657e009b063722b0c6a2` |
+
+The first run remains under `target/preparation-ui-9o0wh6a4/`. The grade
+and revised oracles remain in the private fixture directory. Minimum sampled
+available RAM was 19,608,772,608 bytes. The model and app session closed.
+
+## Browser regression
+
+All twelve fictional visibility states matched the independent control and
+review counts. The new cases covered an explicitly hidden disabled input,
+a CSS-hidden disabled input, inherited fieldset disablement and the enabled
+first-legend exception. The browser closed and its isolation report recorded
+zero external delivery. The native result SHA-256 is
+`13ce68281fcd6eee06308acf2e2169e3831aab04534934deb240686e068804a3`
+under `target/recorded-visibility-qualification-7ge0yg41/`.
+
+## Development repeat and partial month lists
+
+The compiled development repeat passed the contact-projection preflight.
+Both disclosures advanced the same embedded document. The first plan took
+166.910 seconds and made two calls. The next view reused it in 1.044 seconds
+with zero calls. After the second disclosure, the changed question set produced
+a new digest. Its three history questions took two calls and 437.511 seconds.
+
+Independent grading verified four of five required answers, including both
+role titles in their own groups. The optional reference stayed blank. The
+actor stopped at `required_fields_unverified` before final review. The grader
+found zero incorrect entries and zero false-ready results. The app and model
+session closed. The UI stage took 1,777.520 seconds and the native runtime
+verified 23 completions with a minimum 17,947,144,192 bytes of free host RAM.
+
+The saved earlier role had a precise end month. The dropdown offered three
+named months while the mapper required all twelve to infer month-only
+precision. The model proposed the correct checked role with a year-month
+component, and the combined date had no exact option. The mapper now accepts
+a complete or partial set of distinct, recognized standalone months with at
+least one named month. Numeric-only, duplicated, mixed-status and year-month
+catalogues cannot qualify through this rule. Independent answer review and
+exact browser selection still apply. The focused regression uses the same
+year-month classification and resolves the exact checked month in a small
+localized list. The correction awaits a new full native journey grade.
+
+| Development repeat evidence | SHA-256 |
+| --- | --- |
+| Controller and independent grade | `4afd0ba6f8d714f5eb2a8324d0c3dd5ab497784fc53fa9bef27806cd6b3dad62` |
+| Terminal result | `5ede96dc848c31a5cb8db2a7864cb58c4fcd3b3305b8da2e376f4efb2e7241b9` |
+
+Both are retained under `target/preparation-ui-lqz9j49q/`.
+
+## Checkpoint verification
+
+The Windows workspace passed 1,579 tests across 43 groups, with 676 opt-in
+tests ignored. The suite passed history plan identity, partial-calendar
+classification, exact month resolution and refusal of ambiguous choices.
+The four focused Python staging checks passed. Formatting, warnings-denied
+Clippy and the normal Windows app build passed. The controller removed the
+three owned validation scratch directories. Its receipt SHA-256 is
+`5f61f7007642ebebb27473fa2a9ee7107691877ae43915623979d6f782c60c18`
+under `target/retained-history-validation-_dyuhbls/`.
+
+The closing audit found zero matching processes, services, scheduled tasks
+or startup entries and 30,582,034,432 bytes of free RAM. Six new firewall
+records had zero matches to the development executables. The app controller
+recorded zero external browser requests and zero page errors. The host
+snapshot is `target/development-host-f11a17213ab942a99ce9a680f13167e8.private.json`.

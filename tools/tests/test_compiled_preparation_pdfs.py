@@ -1,12 +1,13 @@
 """Frozen document staging preserves exact selected bytes and owned paths."""
 import hashlib
+import json
 from pathlib import Path
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from qualify_preparation_ui import REPO, stage_candidate_pdfs
+from qualify_preparation_ui import REPO, bind_seeded_case, stage_candidate_pdfs
 
 
 class FrozenPreparationPdfs(unittest.TestCase):
@@ -50,6 +51,24 @@ class FrozenPreparationPdfs(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "bytes differ"):
             stage_candidate_pdfs(self.run, [selected], self.source)
         self.assertFalse((self.run / "frozen-pdfs" / "resume.pdf").exists())
+
+    def test_seeded_profile_mismatch_is_refused_before_rebinding(self):
+        original = {"profile": {"email": "fixture@example.invalid"}}
+        candidate = self.run / "frozen-candidate/screenshots/rehearsal-candidate.json"
+        candidate.parent.mkdir(parents=True)
+        candidate.write_text(json.dumps(dict(original, job_id="fictional-job")), encoding="utf-8")
+        fixture = {
+            "job_id": "fictional-job",
+            "candidate_snapshot_sha256": hashlib.sha256(candidate.read_bytes()).hexdigest(),
+        }
+        frozen = {"case": {"profile_sha256": "a" * 64}}
+        for extras in ({}, {"candidate_profile_sha256": "b" * 64}):
+            (self.run / "fixture.private.json").write_text(
+                json.dumps(dict(fixture, **extras)), encoding="utf-8"
+            )
+            with self.assertRaisesRegex(ValueError, "seeded contact profile differs"):
+                bind_seeded_case(self.run, frozen, self.root / "unused-truth.json", original)
+            self.assertFalse((self.run / "frozen-truth.private.json").exists())
 
     def test_path_alias_and_review_from_another_job_are_refused(self):
         selected = self.document("resume.pdf", "fixture-cv", "cv")

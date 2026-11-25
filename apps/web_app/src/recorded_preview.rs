@@ -1468,6 +1468,13 @@ fn archive_candidate_answers(
 }
 
 #[cfg(windows)]
+struct RetainedHistoryPlan {
+    input_sha256: String,
+    questions: waypoint_browser::RecordedReviewBinding,
+    report_index: usize,
+}
+
+#[cfg(windows)]
 struct Rehearsal<'a> {
     vision: RehearsalVision<'a>,
     fields: Vec<Value>,
@@ -1487,6 +1494,7 @@ struct Rehearsal<'a> {
         waypoint_browser::RecordedDocumentTransition,
     )>,
     history_plans: Vec<Value>,
+    retained_history: Option<RetainedHistoryPlan>,
     qualifications: Option<crate::rehearsal_facts::Snapshot>,
     qualification_plans: Vec<Value>,
     privacy_profile: Value,
@@ -1572,6 +1580,7 @@ impl<'a> Rehearsal<'a> {
             history,
             previous_history: None,
             history_plans: Vec::new(),
+            retained_history: None,
             qualifications,
             qualification_plans: Vec::new(),
             privacy_profile,
@@ -1778,18 +1787,59 @@ impl<'a> Rehearsal<'a> {
                             }
                         }
                     });
-                    match self
-                        .vision
-                        .plan_history(offered, records, previous)
-                        .and_then(|plan| {
-                            crate::history_batch::resolve_checked_proposals(
-                                offered, records, &plan, previous,
-                            )
-                            .map(|resolved| (plan, resolved))
-                        }) {
+                    let input_sha256 =
+                        crate::history_batch::rehearsal_plan_digest(offered, records, previous);
+                    report["input_sha256"] = json!(input_sha256);
+                    let selectors = offered.iter().map(|field| field.selector.clone()).collect();
+                    let mut retained = self.retained_history.take();
+                    let reusable = retained
+                        .as_mut()
+                        .filter(|state| input_sha256.as_ref() == Some(&state.input_sha256))
+                        .and_then(|state| {
+                            if std::time::Instant::now() < self.vision.deadline
+                                && self.vision.memory.check().is_ok()
+                                && driver.retain_recorded_review(&mut state.questions, form)
+                                    == selectors
+                            {
+                                self.history_plans.get(state.report_index)
+                            } else {
+                                None
+                            }
+                        });
+                    let (questions_before_plan, reuse, plan) = if let Some(original) = reusable {
+                        report["reused_from"] =
+                            json!({"view":original["view"], "archive":original["archive"]});
+                        let mut plan = original["plan"].clone();
+                        plan["model_calls"] = json!(0);
+                        if let Some(object) = plan.as_object_mut() {
+                            object.remove("diagnostics");
+                        }
+                        (None, true, Ok(plan))
+                    } else {
+                        let questions = driver.recorded_view_document(form).ok().and_then(|doc| {
+                            driver
+                                .bind_recorded_review(form, doc, &selectors, None)
+                                .ok()
+                        });
+                        (
+                            questions,
+                            false,
+                            self.vision.plan_history(offered, records, previous),
+                        )
+                    };
+                    let plan = plan.and_then(|plan| {
+                        crate::history_batch::resolve_checked_proposals(
+                            offered, records, &plan, previous,
+                        )
+                        .map(|resolved| (plan, resolved))
+                    });
+                    let mut retained_after_archive = None;
+                    match plan {
                         Ok((plan, resolved)) => {
                             report["status"] = json!("proposed");
-                            report["plan"] = plan;
+                            let complete = plan["complete"] == true
+                                && plan["cancelled"] == false
+                                && resolved.len() == offered.len();
                             let mut unsupported = Vec::new();
                             for (mapping, source) in resolved {
                                 let field = offered
@@ -1803,13 +1853,34 @@ impl<'a> Rehearsal<'a> {
                                     unsupported.push(json!({"selector":mapping.field_selector,"reason":"rehearsal_control_or_value_not_supported"}));
                                 }
                             }
+                            if complete && unsupported.is_empty() {
+                                retained_after_archive = if reuse {
+                                    retained
+                                } else {
+                                    input_sha256.zip(questions_before_plan).and_then(
+                                        |(input_sha256, mut questions)| {
+                                            (driver.retain_recorded_review(&mut questions, form)
+                                                == selectors)
+                                                .then_some(RetainedHistoryPlan {
+                                                    input_sha256,
+                                                    questions,
+                                                    report_index: index - 1,
+                                                })
+                                        },
+                                    )
+                                };
+                            }
+                            report["plan"] = plan;
                             report["entry_deferred"] = json!(unsupported);
                         }
                         Err(error) => report["reason"] = json!(bounded_text(&error)),
                     }
                     report["timing"] = rehearsal_inference_timing(started, self.vision.deadline);
                     match archive_history(directory, index, "plan", &report) {
-                        Ok(archive) => report["archive"] = archive,
+                        Ok(archive) => {
+                            report["archive"] = archive;
+                            self.retained_history = retained_after_archive;
+                        }
                         Err(error) => {
                             report["status"] = json!("needs_review");
                             report["archive_error"] = json!(error);
@@ -3130,259 +3201,6 @@ mod tests {
         for observation in report["result"]["Ok"]["observations"].as_array().unwrap() {
             assert_eq!(observation["replay"]["cached_non_read_replies"], 0);
             assert_eq!(observation["replay"]["unmanaged_child_sessions"], 0);
-        }
-    }
-
-    #[cfg(windows)]
-    #[test]
-    #[ignore = "owned model and private fictional saved-copy fixture"]
-    fn owned_runtime_reviews_saved_copy_rehearsal() {
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Fixture {
-            source: Source,
-            python: PathBuf,
-            config: waypoint_browser::rehearsal::RehearsalConfig,
-            manifest_sha256: String,
-            #[serde(default)]
-            mixed_controls: bool,
-            #[serde(default)]
-            upload_controls: bool,
-            #[serde(default)]
-            section_controls: bool,
-        }
-        const URL: &str = "https://example.org/fictional-rehearsal";
-        let (addr, model, output) = crate::source_vision_qualification::owned_vision_endpoint();
-        let folder = output.parent().unwrap();
-        let bytes = read(
-            &folder.join("recorded-rehearsal-input.private.json"),
-            128 * 1024,
-        )
-        .unwrap();
-        assert_eq!(
-            waypoint_domain::sha256_hex(&bytes),
-            std::env::var("WAYPOINT_OWNED_REHEARSAL_SHA256").unwrap()
-        );
-        let fixture: Fixture = serde_json::from_slice(&bytes).unwrap();
-        let target = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target")
-            .canonicalize()
-            .unwrap();
-        assert!(fixture
-            .source
-            .directory
-            .canonicalize()
-            .unwrap()
-            .starts_with(target));
-        assert!(fixture.source.rehearse);
-        fixture.source.validate(URL).unwrap();
-        let manifest = fixture
-            .source
-            .directory
-            .join("source-page/archive/replay.json");
-        assert_eq!(
-            waypoint_domain::sha256_hex(&read(&manifest, 1024 * 1024).unwrap()),
-            fixture.manifest_sha256
-        );
-        let screenshots = folder.join("rehearsal-screenshots");
-        fs::create_dir(&screenshots).unwrap();
-        let load = serde_json::to_vec(&json!({"model":model,"prompt":"","stream":false,
-            "keep_alive":"5m","options":{"num_ctx":4096}}))
-        .unwrap();
-        let (code, _) = waypoint_inference::ollama::http_request(
-            addr,
-            "POST",
-            "/api/generate",
-            Some(&load),
-            120_000,
-        )
-        .unwrap();
-        assert_eq!(code, 200);
-        let identity = crate::resident_model_identity_at(addr)
-            .unwrap()
-            .expect("The private model must meet the product resident budget");
-        assert_eq!(identity.name, model);
-        // A visual refusal must occur before native entry or section clicking.
-        // This separate replay is never used as model-quality evidence.
-        {
-            use waypoint_applications::{
-                driver::{BrowserDriver, DriverError},
-                form_mapping::BrowserCommand,
-            };
-            let mut refusal_config = fixture.config.clone();
-            refusal_config.schema = 2;
-            refusal_config.content_root = fixture.source.directory.join("source-page/archive");
-            let inventory: Inventory = serde_json::from_slice(
-                &read(
-                    &fixture.source.directory.join("source-page/inventory.json"),
-                    128 * 1024,
-                )
-                .unwrap(),
-            )
-            .unwrap();
-            refusal_config.content_files = inventory.files;
-            refusal_config.replay_manifest = Some("replay.json".into());
-            let (mut browser, ready) =
-                waypoint_browser::CdpDriver::launch_rehearsal(&fixture.python, refusal_config)
-                    .unwrap();
-            browser.open(&ready.entry_url).unwrap();
-            let frame = browser
-                .captured_frames()
-                .unwrap()
-                .frames
-                .into_iter()
-                .next()
-                .unwrap();
-            let form = browser.enter_captured_frame(&frame).unwrap();
-            let first = form
-                .schema
-                .fields
-                .iter()
-                .find(|field| field.label == "First name")
-                .unwrap();
-            let mut asked = false;
-            let refused = browser.rehearse_recorded_field_reviewed(
-                &form,
-                &first.selector,
-                "Avery",
-                &[],
-                |target| {
-                    asked = true;
-                    assert_eq!(target.label(), "First name");
-                    assert_eq!(target.kind(), "text");
-                    Err(DriverError("Intentional visual refusal".into()))
-                },
-            );
-            assert!(asked && refused.is_err());
-            assert_eq!(
-                browser.text_value_snapshot(&first.selector).unwrap().value,
-                ""
-            );
-            if fixture.section_controls {
-                let entered = browser
-                    .rehearse_recorded_field(&form, &first.selector, "Avery")
-                    .unwrap();
-                let mut asked = false;
-                let refused = browser.advance_recorded_section_reviewed(
-                    &form,
-                    &[],
-                    &[&entered],
-                    true,
-                    |target| {
-                        asked = true;
-                        assert_eq!(target.kind(), "button");
-                        Err(DriverError("Intentional visual refusal".into()))
-                    },
-                );
-                assert!(asked && refused.is_err());
-                assert_eq!(browser.inspect_current().unwrap(), form);
-            }
-            browser.leave_captured_frame().unwrap();
-            browser.execute(&BrowserCommand::Close).unwrap();
-        }
-        let result = render_at(
-            &fixture.source,
-            URL,
-            &fixture.python,
-            fixture.config,
-            &screenshots,
-            addr,
-            None,
-        )
-        .unwrap();
-        fs::write(&output, serde_json::to_vec_pretty(&result).unwrap()).unwrap();
-        assert_eq!(result["manifest_sha256"], fixture.manifest_sha256);
-        assert_eq!(
-            result["rehearsal"]["vision_model"]["digest"],
-            identity.digest
-        );
-        assert_eq!(result["rehearsal"]["halted"], false);
-        assert_eq!(result["rehearsal"]["visual_gate"]["required"], true);
-        let targets = result["rehearsal"]["visual_gate"]["targets"]
-            .as_array()
-            .unwrap();
-        assert_eq!(
-            targets.len(),
-            if fixture.section_controls {
-                5
-            } else if fixture.mixed_controls || fixture.upload_controls {
-                4
-            } else {
-                2
-            }
-        );
-        assert!(targets
-            .iter()
-            .all(|target| target["status"] == "visually_matched"
-                && target["sha256"].as_str().is_some_and(|s| s.len() == 64)));
-
-        let fields = result["rehearsal"]["fields"].as_array().unwrap();
-        let controls: Vec<_> = fields
-            .iter()
-            .map(|field| {
-                (
-                    field["label"].as_str().unwrap(),
-                    field["kind"].as_str().unwrap(),
-                )
-            })
-            .collect();
-        let text = [("First name", "text"), ("Email", "text")];
-        let mixed = [text[0], text[1], ("Country", "select"), ("City", "radio")];
-        let uploads = [
-            text[0],
-            mixed[2],
-            ("Resume", "file"),
-            ("Cover letter", "file"),
-        ];
-        let staged = [text[0], text[1], mixed[2]];
-        assert!(
-            [
-                fixture.mixed_controls,
-                fixture.upload_controls,
-                fixture.section_controls
-            ]
-            .into_iter()
-            .filter(|value| *value)
-            .count()
-                <= 1
-        );
-        let expected: &[_] = if fixture.section_controls {
-            &staged
-        } else if fixture.upload_controls {
-            &uploads
-        } else if fixture.mixed_controls {
-            &mixed
-        } else {
-            &text
-        };
-        assert_eq!(controls, expected);
-        for (index, field) in fields.iter().enumerate() {
-            let expected_view = if fixture.section_controls {
-                index + 2
-            } else {
-                2
-            };
-            assert_eq!(field["view"], expected_view);
-            assert_eq!(field["status"], "visually_matched", "{}", field["label"]);
-            if field["kind"] == "file" {
-                let (name, bytes) = match field["label"].as_str() {
-                    Some("Resume") => (SAMPLE_RESUME, SAMPLE_PDF),
-                    Some("Cover letter") => (SAMPLE_COVER, SAMPLE_COVER_PDF),
-                    _ => panic!("Unexpected fixture upload control"),
-                };
-                assert_eq!(field["attachment"]["name"], name);
-                assert_eq!(
-                    field["attachment"]["sha256"],
-                    waypoint_domain::sha256_hex(bytes)
-                );
-            }
-        }
-        if fixture.section_controls {
-            let transitions = result["rehearsal"]["sections"].as_array().unwrap();
-            assert_eq!(transitions.len(), 3);
-            assert_eq!(transitions[0]["to"], 3);
-            assert_eq!(transitions[1]["to"], 4);
-            assert_eq!(transitions[2]["reason"], "no_forward_control");
         }
     }
 

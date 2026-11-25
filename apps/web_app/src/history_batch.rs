@@ -362,7 +362,7 @@ fn ground_decision(
         return Err(decision.reason.clone());
     };
     let classified_component = component.as_str();
-    // A complete named calendar catalog establishes month-only precision.
+    // Distinct standalone calendar choices establish month-only precision.
     // Keep the model's start/end interpretation and resolve the exact saved
     // month component before the independent answer check.
     let component = match classified_component {
@@ -804,6 +804,20 @@ fn question_digest(field: &FormField) -> Result<String, String> {
         .map_err(|_| "Cannot bind history question".into())
 }
 
+/// Identify the exact inputs used to classify and independently audit a
+/// rehearsal's history questions.
+#[cfg(any(windows, test))]
+pub(crate) fn rehearsal_plan_digest(
+    fields: &[FormField],
+    records: &[SelectedRecord],
+    previous: Option<&PreviousSectionHistory>,
+) -> Option<String> {
+    let previous_binding = previous.map(|section| &section.binding);
+    serde_json::to_vec(&(fields, records, previous_binding))
+        .ok()
+        .map(|bytes| waypoint_domain::sha256_hex(&bytes))
+}
+
 /// Re-resolve every accepted proposal against the immutable checked source.
 /// Model classifications and semantic checks never supply field values.
 pub(crate) fn resolve_checked_proposals(
@@ -900,6 +914,55 @@ pub(crate) fn resolve_checked_proposals(
 mod tests {
     use super::*;
     use waypoint_inference::{CapabilityReport, InferenceError, UsageReport};
+
+    #[test]
+    fn rehearsal_history_plan_identity_covers_questions_records_and_previous_section() {
+        let records = records();
+        let mut questions = fields(2);
+        questions[1].field_type = FormFieldType::Select {
+            options: vec!["May".into(), "June".into()],
+        };
+        let binding = rehearsal_plan_digest(&questions, &records, None).unwrap();
+        assert_eq!(
+            rehearsal_plan_digest(&questions.clone(), &records.clone(), None).as_deref(),
+            Some(binding.as_str())
+        );
+        let mut changed = questions.clone();
+        changed[0].label = "Previous completed role — Employer".into();
+        assert_ne!(
+            rehearsal_plan_digest(&changed, &records, None).as_deref(),
+            Some(binding.as_str())
+        );
+        let mut changed = questions.clone();
+        changed[1].field_type = FormFieldType::Select {
+            options: vec!["June".into(), "May".into()],
+        };
+        assert_ne!(
+            rehearsal_plan_digest(&changed, &records, None).as_deref(),
+            Some(binding.as_str())
+        );
+        let mut changed = records.clone();
+        changed[0]
+            .values
+            .insert("employer".into(), "Revised".into());
+        assert_ne!(
+            rehearsal_plan_digest(&questions, &changed, None).as_deref(),
+            Some(binding.as_str())
+        );
+        let mut previous = PreviousSectionHistory {
+            kind: "employment".into(),
+            entry_id: records[0].id.clone(),
+            binding: "a".repeat(64),
+        };
+        let relative = rehearsal_plan_digest(&questions, &records, Some(&previous)).unwrap();
+        previous.binding = "b".repeat(64);
+        assert_ne!(relative, binding);
+        assert_ne!(
+            rehearsal_plan_digest(&questions, &records, Some(&previous)).as_deref(),
+            Some(relative.as_str())
+        );
+    }
+
     #[test]
     fn checked_history_proposals_cannot_change_values_sources_or_record_roles() {
         use waypoint_applications::form_mapping::PacketValue;
@@ -1274,7 +1337,7 @@ mod tests {
             {"id":"b".repeat(32),"employer":"Fictional Depot","title":"Operator","end_date":"2022","reviewed":true},
         ],"education":[]});
         let records = crate::candidate_history::reviewed(&profile.to_string()).unwrap();
-        let mut questions = fields(4);
+        let mut questions = fields(5);
         let french: Vec<String> = [
             "janvier",
             "février",
@@ -1309,8 +1372,16 @@ mod tests {
         questions[3].field_type = FormFieldType::Select {
             options: vec!["2020-05".into(), "2020-06".into()],
         };
+        questions[4].label = "Previous employment — End month".into();
+        questions[4].field_type = FormFieldType::Select {
+            options: french[4..7].to_vec(),
+        };
         assert!(component_constraints(&questions[2]).is_null());
         assert!(component_constraints(&questions[3]).is_null());
+        assert_eq!(
+            component_constraints(&questions[4])["allowed_components"],
+            json!(["start_month", "end_month"])
+        );
 
         let mut model = Fake {
             answers: vec![
@@ -1319,10 +1390,12 @@ mod tests {
                     decision(2,"employment_latest_completed","end_year_month"),
                     decision(3,"employment_completed_rank_2","end_year_month"),
                     decision(4,"employment_completed_rank_2","end_year_month"),
+                    decision(5,"employment_completed_rank_2","end_year_month"),
                 ]}),
                 json!({"decisions":[
                     {"field":"f1","verdict":"supported"},
                     {"field":"f4","verdict":"supported"},
+                    {"field":"f5","verdict":"supported"},
                 ]}),
             ],
             calls: 0,
@@ -1330,7 +1403,7 @@ mod tests {
         };
         let plan = propose(&mut model, &questions, &records, &Control::default()).unwrap();
         let proposals = plan["proposals"].as_array().unwrap();
-        assert_eq!(proposals.len(), 2);
+        assert_eq!(proposals.len(), 3);
         assert_eq!(proposals[0]["component"], "end_month");
         assert_eq!(proposals[0]["value"]["text"], "juin");
         assert_eq!(
@@ -1339,6 +1412,8 @@ mod tests {
         );
         assert_eq!(proposals[1]["component"], "end_year_month");
         assert_eq!(proposals[1]["value"]["text"], "2020-06");
+        assert_eq!(proposals[2]["component"], "end_month");
+        assert_eq!(proposals[2]["value"]["text"], "juin");
         let manual = plan["manual_review"].as_array().unwrap();
         assert_eq!(manual.len(), 2);
         assert_eq!(manual[0]["selector"], questions[1].selector);
@@ -1347,7 +1422,7 @@ mod tests {
             resolve_checked_proposals(&questions, &records, &plan, None)
                 .unwrap()
                 .len(),
-            2
+            3
         );
 
         let mut ambiguous = french;

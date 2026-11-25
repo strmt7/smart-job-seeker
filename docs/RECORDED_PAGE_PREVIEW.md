@@ -188,8 +188,8 @@ peak. The private runtime and model copy were removed. Evidence is in
 `result.private.json` SHA-256
 `f1fe5b1d85bb6d3aa6a8d3b8974c5625f209224f954de364e60e04eb46bfdcd6`.
 
-The opt-in `vision-saved-rehearsal` suite in
-`tools/qualify_owned_answers.py` accepts a private JSON fixture under
+The historical `vision-saved-rehearsal` suite is retained in Git at
+`061f96d9`. Its `tools/qualify_owned_answers.py` accepted a private JSON fixture under
 `target/` through `--recorded-rehearsal-fixture`. Supply `source` with
 the saved attempt directory, job and attempt IDs, and `rehearse: true`.
 Supply `python`, a `RehearsalConfig` under `config` with the verified
@@ -201,7 +201,9 @@ The separate `upload_controls` flag expects **First name**, **Country**,
 **Resume** and **Cover letter**.
 The `section_controls` flag expects **First name**, **Email** and **Country**
 in three successive recorded sections.
-The suite verifies the supplied source, config and current model.
+The native saved-form runner and the isolated browser refusal test now
+cover the application and refusal paths. Use the current runner for
+new cases. [Native rehearsal](g1/LLAMA_CPP_SAVED_REHEARSAL_2026-11-22.md)
 
 The final mixed run used the same model and context. It matched all four
 values, including both native selections. All four image digests matched the

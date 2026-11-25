@@ -124,10 +124,10 @@ fn option_number(visible: &str) -> Option<u8> {
         .then(|| (mask.trailing_zeros() + 1) as u8)
 }
 
-/// A complete set of standalone Gregorian months, with a named choice to
-/// distinguish it from a generic range of twelve numbers.
+/// Distinct standalone Gregorian months. A named choice distinguishes a
+/// complete or partial month list from a generic numeric range.
 pub(crate) fn lists_calendar_months(options: &[String]) -> bool {
-    if options.len() != 12
+    if !(1..=12).contains(&options.len())
         || !options
             .iter()
             .any(|option| option.chars().any(char::is_alphabetic))
@@ -141,7 +141,7 @@ pub(crate) fn lists_calendar_months(options: &[String]) -> bool {
         };
         seen |= 1 << (month - 1);
     }
-    seen.count_ones() == 12
+    seen.count_ones() as usize == options.len()
 }
 
 /// Resolve a checked numeric month to a displayed standalone choice.
@@ -202,6 +202,26 @@ pub(crate) fn equivalent(visible: &str, expected: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partial_calendars_require_distinct_unambiguous_months() {
+        let labels = |choices: &[&str]| choices.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert!(lists_calendar_months(&labels(&[
+            "August",
+            "September",
+            "October"
+        ])));
+        for ambiguous in [
+            &[][..],
+            &["08", "09", "10"],
+            &["September", "September"],
+            &["August", "Present"],
+            &["August", "September 2020"],
+        ] {
+            assert!(!lists_calendar_months(&labels(ambiguous)), "{ambiguous:?}");
+        }
+    }
+
     #[test]
     fn localized_months_match_without_changing_year_or_precision() {
         for text in [
