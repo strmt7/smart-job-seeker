@@ -149,6 +149,24 @@ when the actor cannot continue. This source review supports the interface
 and evidence design. Comparative completion and resource use require
 matched runs. [Browser Use completion judge](https://github.com/browser-use/browser-use/blob/94784c1f7ecb6b0a5f565b7f9fba59e395b7e048/browser_use/agent/judge.py)
 
+### Custom comboboxes
+
+Observe the control's accessible name, expanded state and popup identity in
+the current frame. A popup can sit outside the form subtree. Resolve the
+association from the control and inspect the owned popup, then distinguish
+the highlighted option from the committed value. The W3C pattern describes
+select-only and editable controls with different popup and focus behavior.
+Use that distinction to choose a supported operation. [W3C combobox pattern](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/)
+
+For a select-only listbox, bind the option's visible label and native identity
+to a fresh scoped screenshot. Confirm the chosen value on the closed control
+and check the selected option wherever native evidence remains available.
+Carry the bound result through subsequent field changes and final review.
+An editable suggestion control needs its own bounded query and option-refresh
+contract. Include detached, duplicate and replaced options in the development
+tests, then grade untouched layouts and a deliberate manual handoff through
+the compiled workflow.
+
 **Exit evidence.** A complete result meets all per-step observations and the
 final-state oracle on the same bound run. Unknown authority, unresolved
 required facts, failed review and unavailable transitions produce a durable

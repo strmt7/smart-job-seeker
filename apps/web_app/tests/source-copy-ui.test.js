@@ -434,6 +434,37 @@ function harness(api, onFinished, latest = () => null) {
   assert(find(independent,node=>node.textContent==='1 additional review note is recorded for this view.'));
   assert.equal(find(independent,node=>node.textContent==='Entry stopped before filling fields in this view.'),undefined);
 
+  const choiceBarrier = 'A required custom control needs manual review: Country of residence';
+  const stoppedOnChoice = {
+    views: [
+      {...preview.views[0], walls:['Earlier section note']},
+      {...preview.views[1], walls:[choiceBarrier],
+        wall_count:1, independent_entry:{blocked:false,barriers:[]}},
+    ],
+    rehearsal: {scope:'saved_candidate_materials',halted:true,sections:[
+      {view:1,status:'advanced',to:2,control:'Continue'},
+      {view:2,status:'stopped',reason:'page_needs_review'},
+    ],fact_plans:[{view:2,status:'proposed',warnings:[choiceBarrier,'Review the saved notes']}]},
+  };
+  const choiceReview = harness(async () => {}).preview(stoppedOnChoice,{});
+  const stoppedViewSelect = find(choiceReview, node => node.tag === 'select');
+  assert.equal(stoppedViewSelect.value,'0');
+  assert.equal(disclosureWith(choiceReview,'Section review notes').open,false);
+  stoppedViewSelect.value = '1'; stoppedViewSelect.listeners.change();
+  assert.equal(stoppedViewSelect.value,'1');
+  const choiceNotes = disclosureWith(choiceReview,'Section review notes');
+  assert.equal(choiceNotes.open,true);
+  assert(find(choiceNotes,node => node.textContent === choiceBarrier));
+  assert.equal(find(choiceReview,node => node.tag === 'p' && node.textContent === choiceBarrier),undefined);
+  assert(find(choiceReview,node => node.textContent === 'Review the saved notes'));
+  const staleChoiceReview = harness(async () => {}).preview({...stoppedOnChoice,
+    rehearsal:{...stoppedOnChoice.rehearsal,sections:[...stoppedOnChoice.rehearsal.sections,
+      {view:1,status:'stopped',reason:'time_budget_reached'}]},
+  },{});
+  const staleViewSelect = find(staleChoiceReview,node => node.tag === 'select');
+  staleViewSelect.value = '1'; staleViewSelect.listeners.change();
+  assert.equal(disclosureWith(staleChoiceReview,'Section review notes').open,false);
+
   const rehearsal = {...preview, rehearsal: {scope:'fictional_text_only', fields:[
     {view:2,label:'Child answer',status:'visual_unavailable',image:'0006.png',sha256:digest},
     {view:2,label:'Unclear field',status:'visual_review_failed'},

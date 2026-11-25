@@ -207,6 +207,10 @@
     }
     const captures = Array.isArray(preview?.views) ? preview.views : [];
     const supportedView = view => view?.kind === 'page' || view?.kind === 'frame';
+    const transitions = Array.isArray(rehearsal?.sections) ? rehearsal.sections : [];
+    const lastStop = stopNotice && !memoryStopped && !modelRefusal
+      ? transitions.findLast(item => item?.status === 'stopped') : null;
+    const blockedView = lastStop?.reason === 'page_needs_review' ? (count(lastStop.view) ?? 0) - 1 : -1;
     const firstView = captures.findIndex(supportedView);
     if (firstView === -1) {
       section.append(el('p', 'No view could be saved. Check this record’s screenshots and status.', 'review-label'));
@@ -266,7 +270,8 @@
     }
     function describeSelection() {
       ++revision;
-      const view = captures[Number(select.value)];
+      const selectedView = Number(select.value);
+      const view = captures[selectedView];
       imageArea.replaceChildren();
       show.disabled = false;
       details.replaceChildren();
@@ -362,8 +367,10 @@
       }
       const walls = Array.isArray(view.walls) ? view.walls.slice(0, 8).filter(wall => typeof wall === 'string') : [];
       const omitted = count(view.omitted_walls);
+      const showReviewNotes = selectedView === blockedView;
       if (walls.length || omitted) {
         const notes = el('details', '', 'source-copy-result');
+        notes.open = showReviewNotes;
         notes.append(el('summary', 'Section review notes'));
         const list = el('ul');
         for (const wall of walls) list.append(el('li', wall.slice(0, 500)));
@@ -380,7 +387,7 @@
         details.append(el('p', 'Supported fields can be tested independently. Review notes still prevent completing this section.', 'footnote'));
       }
       if (rehearsal) {
-        const viewNumber = Number(select.value) + 1;
+        const viewNumber = selectedView + 1;
         const dialogs = Array.isArray(rehearsal.dialogs) ? rehearsal.dialogs.filter(action=>action?.view===viewNumber) : [];
         const dialogReasons = {form_changed:'The form changed during dialog review.',interaction_unverified:'The dialog interaction could not be verified.',dialog_changed:'The dialog changed during review.',replay_gap:'The saved page requested an unrecorded response.',document_changed:'The page changed during review.',dialog_remains:'A dialog still needs review.',field_changed:'Page values changed during the dialog check.'};
         for(const action of dialogs){
@@ -404,7 +411,8 @@
         } else if (factPlan?.status === 'proposed') {
           const proposed = count(factPlan.proposed_fields);
           if (proposed !== null) details.append(el('p', `${proposed} contact suggestion${proposed === 1 ? '' : 's'} prepared. Each entry still needs verification.`, 'footnote'));
-          const warnings = Array.isArray(factPlan.warnings) ? factPlan.warnings.filter(item => typeof item === 'string').slice(0, 12) : [];
+          const warnings = Array.isArray(factPlan.warnings) ? factPlan.warnings.filter(item =>
+            typeof item === 'string' && (!showReviewNotes || !walls.includes(item))) : [];
           for (const warning of warnings.slice(0, 3)) details.append(el('p', warning.slice(0, 500), 'footnote'));
           if (warnings.length > 3 || count(factPlan.omitted_warnings) > 0) details.append(el('p', 'More matching notes are saved in this record.', 'footnote'));
         }
@@ -496,7 +504,7 @@
           details.append(row);
           appendDetailEvidence(target);
         }
-        const transition = Array.isArray(rehearsal.sections) ? rehearsal.sections.findLast(item => item?.view === viewNumber) : null;
+        const transition = transitions.findLast(item => item?.view === viewNumber);
         if (transition?.status === 'advanced' && typeof transition.control === 'string') {
           const index = (count(transition.to) || 0) - 1;
           const target = captures[index];
