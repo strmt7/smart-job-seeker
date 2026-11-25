@@ -114,6 +114,7 @@
         "docs/g1/CONTEXT_INTEGRITY_2026-11-20.md",
         "docs/g1/QWEN_32K_AND_FORM_SCHEMA_2026-11-20.md",
         "docs/g1/QWEN_64K_CONTEXT_2026-11-21.md",
+        "docs/g1/QWEN_DECODE_THROUGHPUT_2026-11-26.md",
         "docs/g1/FORM_INSPECTION_HANDOFF_EXPIRY_2026-11-21.md",
         "docs/g1/WINDOWS_BROWSER_SHUTDOWN_2026-11-21.md",
         "docs/g1/SAVED_FORM_RUN_RECOVERY_2026-11-22.md",
@@ -187,7 +188,7 @@
         "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md",
         "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md"
       ],
-      "next_action": "Production and development inference use the owned llama.cpp backend. The workspace, native readiness, compiled missing-model fit and late-listing DOCX-to-PDF checks passed. All six paired scanned-PDF checks passed after the reading-order repair. Keep listener ownership, cancellation and clean-install evidence open by scope. Qualify the styled cover-letter UI through final PDF and visual review on the shared deadline. Keep read-only upgrade compatibility and historical receipts.",
+      "next_action": "Keep the qualified 64K Vulkan workflow pending a runtime with better native decode and vision parity. The compiled path measured about 5 tok/s. A complete ROCm build measured 9.82–9.92 tok/s on small matched requests, then exceeded the compiled adapter deadline in CPU vision encoding. Compare a packaged ROCm build with CPU vector dispatch, starting with the existing larger image and adapter contract. Bind native timing, local and nonlocal memory, headroom and reasoning to the same runtime. Preserve weights, projector, context and reasoning during comparisons. Keep styled cover-letter, clean Windows install, listener ownership and cancellation qualification scoped separately.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -316,7 +317,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Use the complete split contact and documents regression as the measured baseline. Freeze an untouched layout with repeated attachment labels in distinct sections and a different navigation pattern. Grade exact control ownership, clipped text, both PDF digests and final-review scope. Include a case where one available document must remain unassigned. Use the retained timings to investigate file control perception first if deadline losses arise. The two upload pre-entry checks took 875.077 seconds. Preserve maximum reasoning and all native, visual and abstention checks.",
+      "next_action": "Replay the frozen repeated-upload case through final review with the repaired filename comparison. Its original run attached both exact PDFs and withheld the unrelated license, but verified only the résumé after Qwen transcribed the cover-letter caption as an unrelated widget state. The focused regression passes with exact detail and still refuses a wrong scoped name. Grade both final PDF digests, clipped email and final-review scope before counting completion. Use a separate untouched layout for subsequent held-out measurement and preserve maximum reasoning, native checks and the offline no-send boundary.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",

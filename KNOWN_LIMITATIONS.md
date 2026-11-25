@@ -422,6 +422,13 @@ are open.
 [Installation evidence](docs/g1/LLAMA_CPP_GGUF_INSTALL_2026-11-22.md)
 [Saved-form evidence](docs/g1/LLAMA_CPP_SAVED_REHEARSAL_2026-11-22.md)
 
+On the measured RX 9070 XT host, the compiled 64K Vulkan workflow decoded
+at 4.72–4.91 tok/s with verified GPU use. Windows attributed most of the
+server's GPU memory to shared system memory. A complete ROCm package
+improved text decode, with vision and whole-workflow parity still open.
+The measured rate remains below published short-context results for the
+same GPU. [Qwen throughput and runtime evidence](docs/g1/QWEN_DECODE_THROUGHPUT_2026-11-26.md)
+
 ## Historical numbered register - consult current evidence above
 
 Current local vision has concrete raw transcription errors even on fictional

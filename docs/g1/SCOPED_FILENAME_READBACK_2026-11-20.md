@@ -141,3 +141,37 @@ mappings. It recorded 28,590,510,080 bytes of available RAM. The Windows
 firewall log recorded 42 temporary rule creations and 42 removals, with
 four prompt events from an unrelated service and zero matching the browser
 or model runtimes.
+
+## Repeated labels on a saved form, 26 November 2026
+
+A new fictional fixture used two required `Upload PDF` controls in separate
+sections and an optional third control with the same label. The independent
+key also required a clipped email and a same-document final review. The
+compiled replay entered the correct résumé and cover-letter bytes and left
+the optional license empty. Visual review verified the résumé, then withheld
+the cover letter. The grade was one of three eligible controls verified and
+no final review or delivery. The archived run used nine native `xhigh`
+completions, took 1,104.232 seconds and closed its owned model and browser.
+
+The overview reported `Cover letter` as `unchecked` and `Upload PDF` as
+`cover-letter.pdf`. The latter did not name a section. An unrelated widget
+state under the caption had therefore become a supposed filename conflict.
+The comparison now treats the standalone caption as filename evidence only
+when it reports a PDF filename. The ambiguous overview still requires an
+independent, same-control detail. A wrong scoped filename or a conflicting
+PDF under the caption still withholds verification.
+
+The focused test replays the original overview and checks correct and wrong
+same-control details. The Windows app passed 48 tests with four opt-in
+checks excluded. Warnings-denied Clippy passed. A compiled rerun through final
+review is still needed.
+
+| Private result | SHA-256 |
+| --- | --- |
+| Frozen fixture manifest | `4874fa6d52acf5db4a3c567c50553ef567206c0d07cbcdb7a279da5451f150b2` |
+| Independent key | `62ccfc66c8c7449cde059e34ba20051542ef9fc38e4d441e1f9f9ac0738b856a` |
+| Compiled terminal result | `2200fcc715c75d784cd2da1fadacca10583100adf3981a928ad27e9c3f29d56c` |
+| Cover-letter detail image | `735ddf7c4c9ad3ff4c44a8927c5d5e3a42b900f65a317a772424ac54c91aca1a` |
+
+Private originals are in `target/repeated-uploads-holdout-oukhi031/` and
+`target/preparation-ui-_gsdxoad/`. The reported run used parent `2877db80`.

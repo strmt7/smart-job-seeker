@@ -515,12 +515,35 @@ fn compare_recorded_labels(
         return review;
     };
     let primary = normalized_label(&expected[0].0);
-    if !primary.starts_with(&format!("{} — ", normalized_label(group)))
+    let group_label = normalized_label(group);
+    if !primary.starts_with(&format!("{group_label} — "))
+        || review["comparisons"][0]["status"] != "unobserved"
         || observed["observations"].as_array().is_some_and(|items| {
             items.iter().any(|item| {
                 item["label"]
                     .as_str()
-                    .is_some_and(|label| normalized_label(label) == primary)
+                    .is_some_and(|label| matches_scoped_label(&primary, &normalized_label(label)))
+            })
+        })
+    {
+        return review;
+    }
+    // A standalone section caption can describe an unrelated widget. On
+    // selected-PDF readback it is evidence of the file only if the value
+    // reports a PDF name. A wrong PDF still contradicts the selected file.
+    let names_pdf = |value: &str| {
+        std::path::Path::new(value.trim())
+            .extension()
+            .and_then(std::ffi::OsStr::to_str)
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"))
+    };
+    if names_pdf(&expected[0].1)
+        && !observed["observations"].as_array().is_some_and(|items| {
+            items.iter().any(|item| {
+                item["label"]
+                    .as_str()
+                    .is_some_and(|label| normalized_label(label) == group_label)
+                    && item["visible_value"].as_str().is_some_and(names_pdf)
             })
         })
     {
@@ -4264,6 +4287,66 @@ mod tests {
             )),
             Some("unobserved")
         );
+    }
+
+    #[test]
+    fn unrelated_caption_state_requires_a_bound_filename_read() {
+        let expected = [(
+            "Cover letter — Upload PDF".into(),
+            "cover-letter.pdf".into(),
+        )];
+        let compare = |observed: &Value| {
+            compare_recorded_labels(
+                observed,
+                &expected,
+                false,
+                ValueComparison::Exact,
+                Some("Cover letter"),
+            )
+        };
+        let initial = json!({"observations":[
+            {"label":"Cover letter","visible_value":"unchecked"},
+            {"label":"Upload PDF","visible_value":"cover-letter.pdf"}
+        ]});
+        assert_eq!(
+            recorded_outcome(&compare(&initial)),
+            RecordedVisionOutcome::Unobserved
+        );
+        for (filename, wanted) in [
+            ("cover-letter.pdf", RecordedVisionOutcome::Matched),
+            ("resume.pdf", RecordedVisionOutcome::Difference),
+        ] {
+            let (outcome, report) = finish_detail_review_with(
+                compare(&initial),
+                "same_native_field_detail",
+                true,
+                || {
+                    Ok(Ok(json!({"observations":[
+                        {"label":"Cover letter — Upload PDF","visible_value":filename}
+                    ]})))
+                },
+                compare,
+            );
+            assert_eq!(outcome, wanted);
+            assert_eq!(
+                report.unwrap()["initial_review"]["observations"],
+                initial["observations"]
+            );
+        }
+        for scoped_label in ["Cover letter — Upload PDF", "Cover letter – Upload PDF"] {
+            let scoped_wrong = json!({"observations":[
+                {"label":scoped_label,"visible_value":"resume.pdf"},
+                {"label":"Cover letter","visible_value":"cover-letter.pdf"}
+            ]});
+            let (outcome, _) = finish_detail_review_with(
+                compare(&scoped_wrong),
+                "same_native_field_detail",
+                true,
+                || panic!("A wrong scoped filename must stop the rehearsal"),
+                compare,
+            );
+            assert_eq!(outcome, RecordedVisionOutcome::Difference);
+        }
     }
 
     #[test]
