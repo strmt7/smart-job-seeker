@@ -139,6 +139,43 @@ check. The fixed-length native probes above supply the decode comparison.
 Portable dependency installation, component notices and representative
 workflow parity remain open for the ROCm package.
 
+### Source and notice provenance for the candidate
+
+The candidate inventory contains 403 device files and five library files
+from the two AMD 10.0.0 Windows wheels. Both wheels omitted license and
+notice members. The source directories and exact component notices are
+tracked separately from those binaries.
+
+The upstream wheel builder reads `therock_manifest.json` from its base
+artifact. An exact byte-range capture of AMD's stable Windows core wheel
+retrieved its manifest with 65,341 bytes of transfer. The wheel headers,
+ETag and range responses bind that observation to the 758,050,981-byte
+release asset. The manifest names TheRock revision
+`16adc4d875fd4f65ea23c7c84e1c66706fde3047`, build run `32424980240`,
+and ROCm Libraries revision `8d1ae90eff7d022f26019ec55b2ec6a7674b3112`.
+[Upstream wheel builder](https://github.com/ROCm/TheRock/blob/main/build_tools/build_python_packages.py) ·
+[Release and component versions](https://github.com/ROCm/TheRock/blob/main/docs/packaging/versioning.md)
+
+At that library revision, the component notices for hipBLAS, hipBLASLt,
+rocBLAS, rocSOLVER, Origami and Tensile resolve to four distinct Git blobs.
+Exact archive and Git API responses, the verified notices and the manifest
+are retained under `target/rocm-wheel-provenance-b35ddb4c/`. The core
+manifest supplies the component source leads. To qualify an installable
+package, bind the two supplemental wheel bytes and the upstream ROCm ZIP
+to their release provenance, account for the transitives and include the
+reviewed notices. Repeat the installation and load checks on a clean
+Windows image.
+
+| Source record | SHA-256 |
+| --- | --- |
+| Core wheel ranged receipt | `5d36c8963d61ee58eb033554d4b007e62ce872b05e91f81c891541fb20789383` |
+| Native build manifest | `ca2b96739adf5726a3a5601c36b9e619ee21a0a77872518839d24dd8a738f27d` |
+| Six component notice bindings | `97778f0ea5376b4bce83b3b20c081ac950a92a4b5e027f7ef2a246fbfd19c196` |
+
+The Python packaging page returned a 503 challenge. The workflow-outputs
+capture missed its expected content marker. Both native results are
+preserved beside the admitted wheel-builder and versioning captures.
+
 ### Vulkan allocation policy
 
 The shipped `b12631` backend prefers host-visible device memory when
@@ -376,6 +413,12 @@ replay and final checks. The audit SHA-256 is
 
 ## Next comparisons and adoption criteria
 
+A separate stock run verified the full conditional-residence application at
+4.88 tok/s. Its résumé pre-entry visual stage consumed about 31% of total
+wall time. This is a measured candidate for reducing unnecessary image
+context while preserving native control identity and independent visual
+confirmation. [Conditional replay](SCROLLED_TEXT_READBACK_2026-11-25.md#full-replay-after-the-capture-repair)
+
 1. Retain the exact native payloads and complete regression as paired
    baselines. Alternate independent cold runs of the candidate and matched
    ROCm package with the same weights and projector, 64K, Q8 and `xhigh`.
@@ -386,6 +429,10 @@ replay and final checks. The audit SHA-256 is
    variation in the host's desktop GPU use. A published Windows HIP report
    measured this distinction with a different driver.
    [AMD HIP residency report](https://github.com/ROCm/TheRock/issues/7221)
+   The local comparison runner has verified artifact names, the retained
+   diagnostic inputs and the ownership sampler on a loopback fixture. Launch
+   the live cold pairs when at least 25 GiB of physical RAM is available for
+   the bounded diagnostic Job and existing 6 GiB reserve.
 2. Qualify any faster candidate on the exact artifact bytes, native
    renderer, JSON/vision parsing and actual highest reasoning effort.
    Use the newly frozen conditional layout, document and factual-answer

@@ -264,8 +264,7 @@ context crop. The independent grade credited zero of four supported
 entries and no final review. There was one unbound entry observation and
 zero false-ready results. The browser and model closed, the workspace
 reopened, and the replay recorded zero external requests. The initial
-screenshot and receipt establish the geometry failure. A complete model
-rerun after the capture fix is still required.
+screenshot and receipt establish the geometry failure.
 
 The capture path now admits a fully visible control up to the existing
 1,600-pixel unscaled image width. It retains nearby label space within that
@@ -285,3 +284,39 @@ passed. This qualifies native screenshot geometry before the next model run.
 | Workspace and browser closure | `f415368026b0d7ba38293345f60f9b488dcdd00baabecbe5e92fc10160a5fd23` |
 | Wide context image | `77365d5bd62b52a069a7862872c72dce069373fb8abaf48e9eb28a84434759ac` |
 | Complete control image | `12917fda4d326426eff2c2eecc33fae8b6b43be4fbf5742c3bd7b689f825056d` |
+
+#### Full replay after the capture repair
+
+The compiled app at `b35ddb4c` replayed revision 2 of the same frozen case
+using the shipped Vulkan profile. Qwen selected the country, inspected the
+newly revealed province field, and completed the address and applicant
+section. It navigated to the separate document page, attached the expected
+PDF and left the referrer email empty. The independent grader verified all
+four supported entries, the résumé SHA-256 and the final review. It counted
+one scored journey, one verified final review and zero false-ready results.
+The original failed attempts retain their grades.
+
+The UI stage took 2,022.587 seconds. Native llama.cpp reported 18 verified
+completions and 8,848 generated tokens in 1,813.506 seconds of decode,
+or 4.88 tok/s. It used 65,536 tokens of context and `xhigh` on the RX 9070 XT.
+The résumé's pre-entry visual stage accounted for 618.396 seconds, about 31%
+of the UI stage. Compare source-bound views and native readback on this
+stage before changing the required visual checks.
+
+The owned model closed, the encrypted workspace reopened and the app recorded
+zero external requests or replay transport failures. Minimum sampled physical
+headroom was 7,749,033,984 bytes against the 6 GiB reserve. Peak native Job
+commit was 18,518,138,880 bytes. The headless test had no matching Windows
+firewall prompt events. At the closing audit, available RAM was
+14,132,920,320 bytes and there were no matching processes, services,
+scheduled tasks or startup entries.
+
+| Successful replay evidence | SHA-256 |
+| --- | --- |
+| Compiled application | `75b6055bacaede7e7b956e6740453441a377432b06b9b203fc7aa5376f7aef73` |
+| Qualification | `6aae33e071dc1f4e3ccb8b0b34b3d920e02fc14423d9795c64c98675d54c4727` |
+| Terminal result | `fc60cc0138ba8e6ecd84571e3becd445ca8c2e57743d724c6cdf767eeaa25905` |
+| Workspace reopen and app closure | `bb393fa67271f03700f9a39343dd78ef79353ef004c76e2f35afaff0ed3fde67` |
+| Independent panel regrade | `f7c3c885f94c9a542237fa25e37ac3b8e3ac523cc7e12d090c98614296831891` |
+| Owned process sample | `7f586be46cc1ba41bb2e4bdf0508f3f050051f4b48f2ac3a547909f686895dec` |
+| Closing host audit | `60cb056c005f7a1d7d94d72eabd1f5b3845fcb83ab933bb4315dcca7b3689e1b` |
