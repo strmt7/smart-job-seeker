@@ -191,19 +191,40 @@ fn embedded_frame_url(tree: &Value) -> Result<String, DriverError> {
 pub const CHANGED_DURING_INSPECTION: &str =
     "A page element disappeared during inspection; the scan was retried. Review the form manually";
 
-// Spend the 720-pixel capture width on nearby context without excluding the
-// target's right edge. A wide target may leave little room for context.
+const STANDARD_FIELD_CAPTURE_WIDTH: f64 = 720.0;
+const MAX_FIELD_CAPTURE_WIDTH: f64 = 1600.0;
+const FIELD_CONTEXT_LEFT_PADDING: f64 = 180.0;
+
+// Spend the normal capture width on nearby context. Wider visible controls
+// use native scale and can fill the entire crop.
 fn context_left_edge(
     field_left: f64,
     field_right: f64,
     viewport_left: f64,
     page_width: f64,
 ) -> f64 {
-    let remaining = (720.0 - (field_right - field_left)).max(0.0);
+    let field_width = field_right - field_left;
+    let remaining = if field_width > STANDARD_FIELD_CAPTURE_WIDTH {
+        (MAX_FIELD_CAPTURE_WIDTH - field_width).clamp(0.0, FIELD_CONTEXT_LEFT_PADDING)
+    } else {
+        STANDARD_FIELD_CAPTURE_WIDTH - field_width
+    };
     (field_left - remaining)
         .max(viewport_left)
         .max(0.0)
         .min(page_width)
+}
+
+fn context_capture_width(left: f64, field_right: f64, visible_right: f64, file: bool) -> f64 {
+    let desired = if file {
+        STANDARD_FIELD_CAPTURE_WIDTH
+    } else {
+        (field_right + 60.0 - left).clamp(220.0, STANDARD_FIELD_CAPTURE_WIDTH)
+    };
+    desired
+        .max(field_right - left)
+        .min(MAX_FIELD_CAPTURE_WIDTH)
+        .min(visible_right - left)
 }
 
 // Keep heading space and spend the remaining existing 400px budget below the
@@ -2659,14 +2680,8 @@ impl CdpDriver {
                     file_context,
                 )
             };
-            let requested_width = if file_context {
-                720.0
-            } else {
-                (right + 60.0 - left).clamp(220.0, 720.0)
-            };
-            let width = requested_width
-                .min(page_width - left)
-                .min(viewport_right - left);
+            let width =
+                context_capture_width(left, right, viewport_right.min(page_width), file_context);
             (left, top, width, height, 1)
         } else {
             let left = x + page_x;
@@ -2674,9 +2689,11 @@ impl CdpDriver {
             (
                 left,
                 top,
-                (right - left).min(if allow_larger_element { 1600.0 } else { 720.0 }),
+                (right - left).min(MAX_FIELD_CAPTURE_WIDTH),
                 (bottom - top).min(if allow_larger_element { 1080.0 } else { 400.0 }),
-                if allow_larger_element && (right - left > 720.0 || bottom - top > 400.0) {
+                if right - left > STANDARD_FIELD_CAPTURE_WIDTH
+                    || (allow_larger_element && bottom - top > 400.0)
+                {
                     1
                 } else {
                     2
@@ -8864,6 +8881,18 @@ mod traversal_tests {
         // the existing image budget on context instead of imposing a 240px cap.
         assert_eq!(context_left_edge(400.0, 401.0, 0.0, 1400.0), 0.0);
         assert_eq!(context_left_edge(1000.0, 1001.0, 0.0, 1400.0), 281.0);
+        let wide_left = context_left_edge(233.0, 1047.0, 0.0, 1280.0);
+        assert_eq!(wide_left, 53.0);
+        assert_eq!(
+            context_capture_width(wide_left, 1047.0, 1280.0, false),
+            994.0
+        );
+        assert_eq!(
+            context_capture_width(wide_left, 1047.0, 1280.0, true),
+            994.0
+        );
+        assert_eq!(context_capture_width(200.0, 1900.0, 2200.0, false), 1600.0);
+        assert_eq!(context_capture_width(200.0, 210.0, 550.0, true), 350.0);
     }
 
     #[test]

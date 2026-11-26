@@ -22,10 +22,11 @@ class FrozenPreparationPdfs(unittest.TestCase):
         self.run = self.root / "rehearsal"
         self.run.mkdir()
 
-    def document(self, name, document_id, role, purpose=""):
+    def document(self, name, document_id, role, purpose="", *, slot=0):
         data = f"%PDF-1.4\n% Fictional {document_id}\n".encode()
         (self.source / name).write_bytes(data)
         return {
+            "id": f"document-{slot}",
             "selection": {"document_id": document_id, "role": role, "purpose": purpose},
             "filename": name,
             "size": len(data),
@@ -35,10 +36,10 @@ class FrozenPreparationPdfs(unittest.TestCase):
     def test_role_and_bytes_remain_bound_in_selected_order(self):
         documents = [
             self.document("resume.pdf", "fixture-cv", "cv"),
-            self.document("supporting-1.pdf", "fixture-card", "supporting", "Registration"),
+            self.document("supporting-1.pdf", "fixture-card", "supporting", "Registration", slot=1),
         ]
         result = stage_candidate_pdfs(self.run, documents, self.source)
-        self.assertEqual(result, documents)
+        self.assertEqual(result, [{k: v for k, v in row.items() if k != "id"} for row in documents])
         for document in documents:
             name = document["filename"]
             self.assertEqual((self.run / "frozen-pdfs" / name).read_bytes(),
@@ -73,6 +74,7 @@ class FrozenPreparationPdfs(unittest.TestCase):
     def test_path_alias_and_review_from_another_job_are_refused(self):
         selected = self.document("resume.pdf", "fixture-cv", "cv")
         cases = (
+            (dict(selected, id="fixture-cv"), "PDF slot differs"),
             (dict(selected, filename="../resume.pdf"), "identity or size"),
             (dict(selected, selection=dict(selected["selection"], visual_attempt="a" * 32)),
              "link a visual review to the seeded job"),

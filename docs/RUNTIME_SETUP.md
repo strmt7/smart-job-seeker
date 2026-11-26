@@ -43,11 +43,15 @@ after the process and listener close. The result survives reopening the
 workspace. A new check also records the lowest sampled free host RAM and
 the Windows process Job's peak committed bytes when available. On supported
 Windows hosts, it shows the model process's sampled dedicated and shared GPU
-memory after the text and vision checks. The process sample and host RAM
-measurements describe that finished check. A new selection requires its own
-check. The status query is read-only. [Settings qualification](g1/NATIVE_SETTINGS_CHECK_2026-11-23.md)
+memory after the text and vision checks. The selected Vulkan device comes
+from the native device listing, and Windows memory counters are a separate
+observation. The saved check includes the native bundle and launch argument
+fingerprints. The process sample and host RAM measurements describe that
+finished check. A new selection requires its own check. The status query is
+read-only. [Settings qualification](g1/NATIVE_SETTINGS_CHECK_2026-11-23.md)
 [Fresh setup and memory evidence](g1/FRESH_NATIVE_SETUP_AND_MEMORY_2026-11-23.md)
 [Process GPU memory evidence](g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md)
+[Current native GPU and throughput evidence](g1/QWEN_DECODE_THROUGHPUT_2026-11-26.md)
 
 Native Qwen uses the verified private copy when present, with read-only access
 to reviewed source files available during migration. The reviewed 64K profile

@@ -351,6 +351,12 @@ def model_evidence(admission):
     evidence = {'model_digest': digest, 'context_length': context, 'model_engine': 'llama.cpp',
                 'projector_digest': projector, 'runtime_profile_digest': profile,
                 'reasoning_effort': effort, 'verified_completions': completions}
+    fingerprints = ('runtime_inventory_sha256', 'launch_args_sha256')
+    if any(key in admission for key in fingerprints):
+        launch = {key: admission.get(key) for key in fingerprints}
+        if not all(isinstance(value, str) and SHA.fullmatch(value) for value in launch.values()):
+            raise ValueError('Invalid llama.cpp bundle or launch evidence')
+        evidence.update(launch)
     if 'load_mode' in admission:
         if admission['load_mode'] not in ('auto', 'none'):
             raise ValueError('Invalid reported llama.cpp loading mode')

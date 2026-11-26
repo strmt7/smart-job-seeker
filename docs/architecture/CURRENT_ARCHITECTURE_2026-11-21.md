@@ -1,11 +1,10 @@
 # Smart Jobseeker architecture at the November 21 checkpoint
 
-This map describes local `main` at `bc9609025153ca41999b9c8eaad47e1e4b82c68d`.
-Arrows represent observed code paths. Qualification scope and the remaining
-source review are recorded separately. [Source and assumptions audit](SOURCE_AUDIT_2026-11-21.md)
-
-Smart Jobseeker now uses an owned llama.cpp session for local inference. The
-current setup and lifecycle are documented separately. [Windows runtime setup](../RUNTIME_SETUP.md#runtime-lifetime)
+This map was drawn from `bc9609025153ca41999b9c8eaad47e1e4b82c68d`.
+The runtime paths below were revised on November 26 after the native cutover.
+Qualification scope and the remaining source review are recorded separately.
+[Source and assumptions audit](SOURCE_AUDIT_2026-11-21.md) ·
+[Windows runtime setup](../RUNTIME_SETUP.md#runtime-lifetime)
 
 ## System context
 
@@ -19,7 +18,7 @@ flowchart TB
         Store[(Encrypted workspace)]
         Records[(Application evidence folders)]
         Workers[Owned browser and document workers]
-        Model[Local Ollama runtime]
+        Model[App-owned llama.cpp process]
         Tray -->|Open workspace or exit| App
         UI -->|Authenticated loopback API| App
         App --> Store
@@ -77,17 +76,16 @@ flowchart TB
         Browser[Headless Chromium controlled by CDP]
         Isolated[AppContainer replay with private pipes]
         Documents[Private Python and Office workers]
-        PrivateModel[Managed Ollama control and runner]
+        PrivateModel[Verified llama.cpp process in Windows Job]
         Capture --> Browser
         Capture --> Isolated
+        Capture -->|One model session per rehearsal| PrivateModel
     end
-    Existing[Existing local Ollama service]
     Slots --> Capture
     Slots --> Documents
-    Slots --> PrivateModel
+    Slots -->|Native Settings check and other model work| PrivateModel
     Owner --> DB
     Index --> DB
-    Slots -->|Check and borrow| Existing
     Isolated -->|Typed results and archived evidence| Capture
     Capture -->|Result file and bounded receipt| Slots
 ```
@@ -112,11 +110,46 @@ The owner has explicit shutdown calls for feature workers.
 The source-copy worker is a subprocess of the same executable. Its framed
 request arrives on stdin, and stdout carries a bounded result receipt. The
 worker selects the public capture or recorded rehearsal path and the parent
-rechecks the result's identity. Private model and browser process ownership
-is explicit in those paths. Starting the shared-model workflow can borrow
-an existing service. App-owned runtime shutdown stops its own instance.
-These mechanisms have per-path tests. Whole-product shutdown and busy-host
-coverage remain release gates. [Worker](../../apps/web_app/src/job_capture.rs) · [Runtime start and stop](../../apps/web_app/src/runtime_start.rs) · [Private inference](../../apps/web_app/src/private_inference.rs)
+rechecks the result's identity. The worker starts its own limited llama.cpp
+process tree for a model-enabled rehearsal. The manual-review pathway can
+retain browser evidence when inference admission fails. Settings and other
+model tasks also use their own verified native session. Whole-product shutdown
+and busy-host coverage remain release gates.
+[Worker](../../apps/web_app/src/job_capture.rs) · [Runtime start and stop](../../apps/web_app/src/runtime_start.rs) · [Recorded preview](../../apps/web_app/src/recorded_preview.rs)
+
+### Local inference and evidence
+
+```mermaid
+flowchart LR
+    Selection[Sealed model selection and pinned runtime catalogue]
+    Setup[Verify runtime inventory and GGUF pair]
+    List[Bounded llama.cpp device probe]
+    Job[Owned model process with Job commit cap and host RAM guard]
+    Request[Text and image requests]
+    Native[Owned loopback listener and verified native context]
+    Windows[Windows process GPU memory sample]
+    Finish[Verify process exit and port release]
+    Result[Bound result and historical Settings check]
+    Selection --> Setup --> List --> Job
+    Request --> Native
+    Job --> Native
+    Native -->|Reasoning and native decode timings| Finish
+    Job -->|PID and creation identity| Windows
+    Windows -->|Optional observation| Finish
+    Finish --> Result
+```
+
+The device listing supplies the selected adapter and its startup capacity
+estimates. Settings reports that selection and a Windows GPU memory sample
+separately. Workflow receipts bind the verified bundle and stable launch
+arguments as well as the weights, projector and effective profile. The
+runtime path uses a private environment. Controlled allocator comparisons
+also retain their test source and environment because the argument hash alone
+does not identify environment settings. GPU activity and model layer placement
+have independent native and Windows evidence in the Radeon benchmark.
+[Native owner and receipt](../../apps/web_app/src/llama_cpp_runtime.rs) ·
+[Native request and timing validation](../../crates/waypoint_inference/src/llama_cpp.rs) ·
+[Radeon evidence](../g1/QWEN_DECODE_THROUGHPUT_2026-11-26.md)
 
 ## Crate boundaries
 

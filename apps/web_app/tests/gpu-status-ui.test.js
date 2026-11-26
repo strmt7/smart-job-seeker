@@ -19,6 +19,8 @@ const nativeCheck = {display_name:'Fixture', requested_context_tokens:65536, las
 }};
 assert.match(formatNative(nativeCheck), /Selected device Vulkan0/);
 assert.doesNotMatch(formatNative(nativeCheck), /decode/);
+nativeCheck.last_check.result.memory = {};
+assert.match(formatNative(nativeCheck), /Selected device Vulkan0.*Windows GPU memory sample unavailable/);
 Object.assign(nativeCheck.last_check.result, {
   device_name:'Fixture GPU',
   decode_timing:{completions:2, tokens:40, elapsed_ms:2000},

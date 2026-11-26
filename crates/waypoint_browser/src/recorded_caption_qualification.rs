@@ -67,6 +67,10 @@ td { padding: 6px }
     config.replay_manifest = Some(snapshot.manifest);
     let (mut driver, ready) = CdpDriver::launch_rehearsal(&python, config).unwrap();
     let inspected = driver.open(url);
+    let node = driver.node_id("#wide").unwrap().unwrap();
+    let quad = driver.node_capture_bounds(node).unwrap();
+    let context = driver.screenshot_field_context("#wide");
+    let control = driver.screenshot_control("#wide");
     let detail = driver.screenshot_field_detail_with_labels("#wide", false);
     let transformed = driver.screenshot_field_detail_with_labels("#transformed", false);
     let clipped = driver.screenshot_field_detail_with_labels("#clipped", false);
@@ -111,6 +115,10 @@ td { padding: 6px }
         );
     }
     assert!(form.schema.fields[7].context.select_prompt.is_none());
+    assert!(quad[2] - quad[0] > STANDARD_FIELD_CAPTURE_WIDTH);
+    for (name, image) in [("wide-context", context), ("wide-control", control)] {
+        std::fs::write(folder.join(format!("{name}.base64")), image.unwrap()).unwrap();
+    }
     let (image, bounds) = detail.unwrap();
     let bounds = bounds.unwrap();
     assert!(!image.is_empty());

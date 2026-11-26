@@ -31,6 +31,15 @@ workspace. Its SHA-256 is
 
 ## Findings tied to current source
 
+The table records the November 21 review. The native cutover supersedes its
+shared-inference description. The later source review followed setup,
+bundle and model verification, device selection, process ownership,
+effective context and reasoning, native timing, saved-form session reuse,
+Settings persistence and independent Windows GPU samples. The full source
+inventory remains a coverage map for the unfinished component review.
+[Updated runtime paths](CURRENT_ARCHITECTURE_2026-11-21.md#local-inference-and-evidence) ·
+[Radeon source and measurements](../g1/QWEN_DECODE_THROUGHPUT_2026-11-26.md#production-path-reviewed)
+
 | Assumption examined | Observed result | Consequence for the redesign |
 | --- | --- | --- |
 | Each source has one effective permission row | The loader deserialized a vector and `lookup` returned the first match. The shipped entries were unique. In a conflicting registry, ordering could determine authority. The baseline package also declared a domain dependency its code never used. | The audit change rejects duplicate source IDs in either order and removes the unused dependency. A future reviewed permission should bind source, operation, route, evidence and policy version in one type. |
@@ -47,7 +56,7 @@ workspace. Its SHA-256 is
 Evidence for the permission, transport and owner findings comes from the
 registry, API authorization parser and main loop. The source audit records
 design debt and observed properties. It does not dismiss or change any
-detector finding. [Policy source](../../crates/waypoint_policy/src/lib.rs) · [Protocol parser](../../apps/web_app/src/http_server.rs) · [Owner loop](../../apps/web_app/src/main.rs#L9841) · [Gmail transport](../../apps/web_app/src/gmail_net.rs) · [Loopback inference](../../crates/waypoint_inference/src/ollama.rs)
+detector finding. [Policy source](../../crates/waypoint_policy/src/lib.rs) · [Protocol parser](../../apps/web_app/src/http_server.rs) · [Owner loop](../../apps/web_app/src/main.rs#L9841) · [Gmail transport](../../apps/web_app/src/gmail_net.rs) · [Native loopback inference](../../crates/waypoint_inference/src/llama_cpp.rs)
 
 ## Review ledger
 

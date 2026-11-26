@@ -1290,6 +1290,7 @@ function nativeRuntimeStatusText(status) {
     if (Number.isSafeInteger(bytes) && bytes >= 0) gpuMemory.push(`${(bytes / 1073741824).toFixed(2)} GiB ${label}`);
   }
   if (gpuMemory.length) summary += ` · Sampled runtime GPU memory ${gpuMemory.join(', ')}`;
+  else if (memory) summary += ' · Windows GPU memory sample unavailable';
   return summary;
 }
 let nativeStatusRequest = 0;
@@ -1463,7 +1464,20 @@ document.querySelector('#model-install-pause').addEventListener('click',async ev
   }
 });
 void recoverModelInstall();
-function gpuStatusText(result){if(result.state==='unsupported')return 'GPU memory sampling is unavailable on this operating system.';if(result.state==='unavailable'||!Array.isArray(result.adapters)||!result.adapters.length)return 'GPU memory could not be sampled. Model loading must remain manual.';const lines=result.adapters.map((adapter,index)=>{const name=typeof adapter.name==='string'&&adapter.name?adapter.name:`GPU ${index+1}`,gib=value=>Number.isSafeInteger(value)&&value>=0?`${(value/1073741824).toFixed(2)} GiB`:'unavailable';return `${name}: ${gib(adapter.used_bytes)} used / ${gib(adapter.total_bytes)} dedicated`;});return `${lines.join(' · ')}. ${result.state==='sampled'?'':'Some GPU data is incomplete. '}Snapshot only; usage can change and model loading may need additional memory.`;}
+function gpuStatusText(result) {
+  if (result.state === 'unsupported') return 'GPU memory sampling is unavailable on this operating system.';
+  if (result.state === 'unavailable' || !Array.isArray(result.adapters) || !result.adapters.length) {
+    return 'GPU memory could not be sampled. Check the model runtime for its selected device.';
+  }
+  const gib = value => Number.isSafeInteger(value) && value >= 0
+    ? `${(value / 1073741824).toFixed(2)} GiB` : 'unavailable';
+  const lines = result.adapters.map((adapter, index) => {
+    const name = typeof adapter.name === 'string' && adapter.name ? adapter.name : `GPU ${index + 1}`;
+    return `${name} · ${gib(adapter.used_bytes)} used / ${gib(adapter.total_bytes)} dedicated`;
+  });
+  const detail = result.state === 'sampled' ? '' : ' Some GPU data is incomplete.';
+  return `${lines.join(' · ')}.${detail} Dedicated memory usage can change before model load.`;
+}
 document.querySelector('#gpu-status').addEventListener('click',async()=>{const button=document.querySelector('#gpu-status'),info=document.querySelector('#gpu-info');button.disabled=true;try{info.textContent=gpuStatusText(await api('/api/gpu-status'));}catch(e){info.textContent=`GPU memory could not be checked: ${e.message}`;}finally{button.disabled=false;}});
 async function followTemplateEdit(task){let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/documents/edit-template-status',{task_id:task});}while(result.status==='running');sessionStorage.removeItem('waypoint-template-edit');if(result.status!=='complete'){const error=new Error(result.error || 'Template edit failed');error.terminal=true;throw error;}return result;}
 function templateTextCheck(result){if(!result.docx_name)return '';const status=result.text_check?.status,notice=result.text_check?.accepted_revision_view===true?' The PDF uses a temporary accepted view of removed revisions; the saved DOCX keeps its revision history.':'',coverage=pdfExtractionCoverageNotice(result.text_check?.pdf_coverage),setup=result.text_check?.reason_code==='missing_pdf_tools'?' Set up PDF tools in Settings > Local tools and setup, or check the configured Python override, then export again to check its text.':'';return (status==='matches'?'Selectable PDF text matches extracted DOCX text after whitespace normalization. This does not verify layout or all content.':status==='differs'?'Selectable PDF text differs from extracted DOCX text; inspect both documents carefully.':'Selectable PDF text could not be compared with the DOCX; inspect both documents carefully.')+(coverage?` ${coverage}`:'')+notice+setup;}

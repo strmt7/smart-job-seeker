@@ -3896,12 +3896,17 @@ fn recorded_field_crop(
         // File progress/errors can be below the chooser. Share the main-page
         // file context budget, clipped to this exact child. Other crops stay small.
         let start = context_left_edge(left, right, 0.0, point.child_width);
-        let width = 720.0_f64.min(point.child_width - start);
+        let width = context_capture_width(start, right, point.child_width, true);
+        if start + width < right {
+            return Err(DriverError(
+                "Embedded field exceeds the capture width".into(),
+            ));
+        }
         let (top, height) = context_vertical_bounds(top, bottom, 0.0, point.child_height, true);
         (start, top, start + width, top + height)
     } else if context {
         (
-            (left - 180.0).max(0.0),
+            (left - FIELD_CONTEXT_LEFT_PADDING).max(0.0),
             (top - 24.0).max(0.0),
             (right + 18.0).min(point.child_width),
             (bottom + 18.0).min(point.child_height),

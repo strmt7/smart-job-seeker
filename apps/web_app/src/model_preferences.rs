@@ -85,8 +85,16 @@ struct NativeCheck {
     device: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     device_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    device_reported_total_mib: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    device_reported_free_mib: Option<u64>,
     weights_sha256: String,
     projector_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    runtime_inventory_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    launch_args_sha256: Option<String>,
     context_tokens: u32,
     reasoning_effort: String,
     verified_completions: u32,
@@ -490,6 +498,9 @@ mod tests {
         record_check(&ws, &initial, &receipt, 2).unwrap();
         let old = runtime_status(&ws, false).unwrap();
         assert!(old["last_check"]["result"].get("memory").is_none());
+        assert!(old["last_check"]["result"]
+            .get("launch_args_sha256")
+            .is_none());
         let gib = 1024u64.pow(3);
         receipt["memory"] = json!({"job_commit_limit_bytes":20*gib,"peak_job_commit_bytes":16*gib,
             "minimum_sampled_host_free_bytes":11*gib,"host_reserve_bytes":6*gib,"host_sample_count":40});
@@ -500,7 +511,11 @@ mod tests {
             "sampled_at_unix_ms":3_500, "dedicated_bytes":13*gib, "shared_bytes":null
         });
         receipt["device_name"] = json!("Fictional graphics adapter");
+        receipt["device_reported_total_mib"] = json!(16_304);
+        receipt["device_reported_free_mib"] = json!(15_419);
         receipt["decode_timing"] = json!({"completions":2,"tokens":80,"elapsed_ms":4250.5});
+        receipt["runtime_inventory_sha256"] = json!("b".repeat(64));
+        receipt["launch_args_sha256"] = json!("c".repeat(64));
         record_check(&ws, &initial, &receipt, 4).unwrap();
         drop(ws);
 
@@ -517,6 +532,14 @@ mod tests {
             status["last_check"]["result"]["decode_timing"],
             receipt["decode_timing"]
         );
+        for key in [
+            "runtime_inventory_sha256",
+            "launch_args_sha256",
+            "device_reported_total_mib",
+            "device_reported_free_mib",
+        ] {
+            assert_eq!(status["last_check"]["result"][key], receipt[key]);
+        }
         save_native(&ws, 0, None).unwrap();
         assert!(runtime_status(&ws, false).unwrap()["last_check"].is_null());
         assert!(record_check(&ws, &initial, &receipt, 5).is_err());

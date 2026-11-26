@@ -5,8 +5,8 @@ use serde_json::{json, Value};
 pub(crate) const WORKER_FLAG: &str = "--gpu-status-worker";
 
 #[cfg(any(windows, test))]
-fn report(adapters: Vec<Value>, reported: usize) -> Value {
-    let complete = reported == adapters.len()
+fn report(adapters: Vec<Value>, reported: Option<usize>) -> Value {
+    let complete = reported == Some(adapters.len())
         && !adapters.is_empty()
         && adapters.iter().all(|adapter| {
             let total = adapter["total_bytes"].as_u64();
@@ -27,7 +27,7 @@ fn report(adapters: Vec<Value>, reported: usize) -> Value {
 pub fn sample() -> Value {
     use gpuviewer_core::{wddm::WddmBackend, GpuBackend};
     let Ok(mut backend) = WddmBackend::init() else {
-        return report(vec![], 0);
+        return report(vec![], None);
     };
     let devices = backend.devices();
     let reported = devices.len();
@@ -40,7 +40,7 @@ pub fn sample() -> Value {
             .map(|value| value.name.chars().take(200).collect::<String>());
         adapters.push(json!({"name":name,"total_bytes":info.and_then(|value| value.mem_total_bytes),"used_bytes":dynamic.and_then(|value| value.mem_used_bytes)}));
     }
-    report(adapters, reported)
+    report(adapters, Some(reported))
 }
 
 #[cfg(windows)]
@@ -50,7 +50,7 @@ pub(crate) fn worker_main() -> i32 {
     if std::env::args_os().len() != 2 {
         return 2;
     }
-    let result = std::panic::catch_unwind(sample).unwrap_or_else(|_| report(vec![], 0));
+    let result = std::panic::catch_unwind(sample).unwrap_or_else(|_| report(vec![], None));
     let mut output = std::io::stdout().lock();
     i32::from(serde_json::to_writer(&mut output, &result).is_err() || output.flush().is_err())
 }
@@ -104,7 +104,7 @@ pub(crate) fn probe_status(check: &dyn Fn() -> Result<(), String>) -> Value {
         })
     })();
     result.unwrap_or_else(|error| {
-        let mut unavailable = report(vec![], 0);
+        let mut unavailable = report(vec![], None);
         unavailable["error"] = json!(error);
         unavailable
     })
@@ -113,12 +113,12 @@ pub(crate) fn probe_status(check: &dyn Fn() -> Result<(), String>) -> Value {
 #[cfg(all(windows, test))]
 pub(crate) fn probe_status(_: &dyn Fn() -> Result<(), String>) -> Value {
     // Test CLI binaries have no product worker entry point.
-    report(vec![], 0)
+    report(vec![], None)
 }
 
 #[cfg(not(windows))]
 pub(crate) fn probe_status(_: &dyn Fn() -> Result<(), String>) -> Value {
-    json!({"state":"unsupported","reported_adapters":0,"adapters":[]})
+    json!({"state":"unsupported","reported_adapters":null,"adapters":[]})
 }
 
 #[cfg(windows)]
@@ -180,21 +180,26 @@ mod tests {
     use super::*;
     #[test]
     fn missing_or_inconsistent_memory_is_not_reported_complete() {
-        assert_eq!(report(vec![], 0)["state"], "unavailable");
+        let unobserved = report(vec![], None);
+        assert_eq!(unobserved["state"], "unavailable");
+        assert!(unobserved["reported_adapters"].is_null());
+        let empty = report(vec![], Some(0));
+        assert_eq!(empty["state"], "unavailable");
+        assert_eq!(empty["reported_adapters"], 0);
         assert_eq!(
-            report(vec![json!({"total_bytes":100,"used_bytes":40})], 1)["state"],
+            report(vec![json!({"total_bytes":100,"used_bytes":40})], Some(1))["state"],
             "sampled"
         );
         assert_eq!(
-            report(vec![json!({"total_bytes":100,"used_bytes":null})], 1)["state"],
+            report(vec![json!({"total_bytes":100,"used_bytes":null})], Some(1))["state"],
             "incomplete"
         );
         assert_eq!(
-            report(vec![json!({"total_bytes":100,"used_bytes":101})], 1)["state"],
+            report(vec![json!({"total_bytes":100,"used_bytes":101})], Some(1))["state"],
             "incomplete"
         );
         assert_eq!(
-            report(vec![json!({"total_bytes":100,"used_bytes":40})], 2)["state"],
+            report(vec![json!({"total_bytes":100,"used_bytes":40})], Some(2))["state"],
             "incomplete"
         );
     }

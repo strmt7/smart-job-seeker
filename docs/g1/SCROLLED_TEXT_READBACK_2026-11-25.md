@@ -242,8 +242,46 @@ questions. The fixture uses original HTML and fictional inputs.
 The fixture's independent headless check served all three archived GET
 responses, verified both inventory states and matched four review rows and
 the PDF digest. The delivery control stayed disabled and the observer
-recorded zero unexpected requests. The compiled model-driven trial
-is pending. The accepted truth key has SHA-256
+recorded zero unexpected requests. The original truth key has SHA-256
 `799a4765c05f72de9b5a662338160be7115a54ddfd024ae1aa4246a0defa087c`.
 The private fixture and browser receipt are under
 `target/conditional-residence-holdout-276r3rqn/`.
+
+#### Compiled model trial
+
+The first attempt stopped before inference. The frozen snapshot used its
+source document ID as the attachment slot. The application uses a stable
+`document-0` slot and keeps the source ID in the file selection. Revision 2
+corrects the slot binding. The archive, expected answers, selected PDF
+bytes, source document ID and grading rules have the same values. Staging
+now rejects a wrong slot before launching the app.
+
+The device-local Vulkan build used the corrected fixture and the same
+65,536 context and `xhigh` reasoning. Its one recorded model completion
+decoded 420 tokens at 10.02 tok/s. The app stopped at Country because a
+visible select about 814 pixels wide could not fit the existing 720-pixel
+context crop. The independent grade credited zero of four supported
+entries and no final review. There was one unbound entry observation and
+zero false-ready results. The browser and model closed, the workspace
+reopened, and the replay recorded zero external requests. The initial
+screenshot and receipt establish the geometry failure. A complete model
+rerun after the capture fix is still required.
+
+The capture path now admits a fully visible control up to the existing
+1,600-pixel unscaled image width. It retains nearby label space within that
+budget. The viewport, occlusion checks and output bounds still apply. An
+isolated browser regression captured an 805-pixel select and its associated
+caption in a 984-pixel context image. The control-only image retained the
+whole select and arrow. The positive crop and nearby clipped-caption case
+passed. This qualifies native screenshot geometry before the next model run.
+
+| Conditional case evidence | SHA-256 |
+| --- | --- |
+| First seed rejection | `f03c6f39f83d4706048cb9ebfcf4445acdd52ea9d7e37a9e633a38363b9ded3e` |
+| Corrected revision 2 truth | `ee673e404f5cdf56eba56541fcb5a39e20a27dd684c4851c102303fb6fed3ffc` |
+| Compiled trial | `e78ef61252cc45ae4d096134e899af738fdc2c86ffddf91047dd1f6e07e4fd1d` |
+| Terminal rehearsal report | `56bc65d899a12103a72182530e18be7b92b7d427677bad0deb2d410b53c8eb42` |
+| Independent grade | `f6a07aadbee5126d8266cb758f0d40537be5575beec77493479e5aee0e2118d0` |
+| Workspace and browser closure | `f415368026b0d7ba38293345f60f9b488dcdd00baabecbe5e92fc10160a5fd23` |
+| Wide context image | `77365d5bd62b52a069a7862872c72dce069373fb8abaf48e9eb28a84434759ac` |
+| Complete control image | `12917fda4d326426eff2c2eecc33fae8b6b43be4fbf5742c3bd7b689f825056d` |

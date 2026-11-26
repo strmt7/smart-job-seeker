@@ -79,6 +79,7 @@ pub(crate) struct VerifiedRuntime {
     pub(crate) binary: PathBuf,
     version: String,
     commit: String,
+    inventory_sha256: String,
     _files: Vec<File>,
 }
 
@@ -150,6 +151,7 @@ fn verify_bundle(path: &Path) -> Result<VerifiedRuntime, String> {
     let mut expected = catalog.llama_cpp.files;
     expected.extend(catalog.msvc.files);
     expected.insert("LICENSE".into(), catalog.llama_cpp.license_sha256);
+    let inventory_sha256 = waypoint_domain::sha256_hex(json!(&expected).to_string().as_bytes());
     let mut files = Vec::new();
     for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
@@ -167,6 +169,7 @@ fn verify_bundle(path: &Path) -> Result<VerifiedRuntime, String> {
         binary: dir.join("llama-server.exe"),
         version: catalog.llama_cpp.version,
         commit: catalog.llama_cpp.commit,
+        inventory_sha256,
         _files: files,
     })
 }
@@ -372,6 +375,8 @@ fn command(binary: &Path, profile: &Path) -> Result<Command, String> {
 struct VulkanDevice {
     id: String,
     name: String,
+    total_mib: u64,
+    free_mib: u64,
 }
 
 fn largest_vulkan_device(output: &str) -> Option<VulkanDevice> {
@@ -385,7 +390,6 @@ fn largest_vulkan_device(output: &str) -> Option<VulkanDevice> {
             let (total, free) = (total.parse::<u64>().ok()?, free.parse::<u64>().ok()?);
             let name = name.trim();
             (total > 0
-                && free > 0
                 && free <= total
                 && !name.is_empty()
                 && name.len() <= 256
@@ -396,6 +400,8 @@ fn largest_vulkan_device(output: &str) -> Option<VulkanDevice> {
                     VulkanDevice {
                         id: id.to_owned(),
                         name: name.to_owned(),
+                        total_mib: total,
+                        free_mib: free,
                     },
                 )
             })
@@ -429,9 +435,16 @@ fn device_probe(
             String::from_utf8_lossy(result.stdout()),
             result.stderr()
         );
-        largest_vulkan_device(&output).ok_or_else(|| {
-            "The llama.cpp Vulkan probe listed no usable device with free memory. Check the installed inference runtime in Settings".into()
-        })
+        let device = largest_vulkan_device(&output).ok_or(
+            "The installed llama.cpp Vulkan backend returned no recognized device details",
+        )?;
+        if device.free_mib == 0 {
+            return Err(format!(
+                "llama.cpp found {} ({}). Vulkan reported no free device memory for this launch",
+                device.name, device.id,
+            ));
+        }
+        Ok(device)
     })
 }
 
@@ -501,6 +514,12 @@ struct RuntimeScratch<'a> {
     observe_gpu: bool,
 }
 
+struct NativeRun {
+    device: VulkanDevice,
+    launch_args_sha256: String,
+    memory: Option<crate::runtime_memory::RuntimeMemory>,
+}
+
 fn with_server<T>(
     bundle: &VerifiedRuntime,
     model: &Model,
@@ -509,14 +528,7 @@ fn with_server<T>(
     check: &RequestGuard,
     completion: CompletionLimits,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
-) -> Result<
-    (
-        T,
-        VulkanDevice,
-        Option<crate::runtime_memory::RuntimeMemory>,
-    ),
-    RunFailure,
-> {
+) -> Result<(T, NativeRun), RunFailure> {
     let profile = scratch.profile;
     let script = scratch.script;
     let device = device_probe(&bundle.binary, profile, check.as_ref())?;
@@ -545,77 +557,89 @@ fn with_server<T>(
     } else {
         &["--reasoning", "on", "--reasoning-effort", "xhigh"][..]
     };
+    let selection = [
+        "--alias",
+        alias,
+        "--ctx-size",
+        &context,
+        "--load-mode",
+        model.load_mode(),
+        "--device",
+        &device.id,
+    ];
+    let server_options = [
+        "--host",
+        "127.0.0.1",
+        "--no-ui",
+        "--no-ui-mcp-proxy",
+        "--slots",
+        "--jinja",
+        "--no-mmproj-offload",
+        "--cache-type-k",
+        "q8_0",
+        "--cache-type-v",
+        "q8_0",
+        "--flash-attn",
+        "on",
+        "--fit",
+        "on",
+        "--fit-target",
+        "768",
+        "--no-context-shift",
+        "--threads",
+        "2",
+        "--threads-batch",
+        "2",
+        "--batch-size",
+        "128",
+        "--ubatch-size",
+        "128",
+        "--parallel",
+        "1",
+        "--cache-ram",
+        "0",
+    ];
+    let sampling = [
+        "--reasoning-format",
+        "deepseek",
+        "--reasoning-budget",
+        "-1",
+        "--temp",
+        "1.0",
+        "--top-p",
+        "0.95",
+        "--top-k",
+        "20",
+        "--min-p",
+        "0",
+        "--repeat-penalty",
+        "1.0",
+        "--presence-penalty",
+        "0",
+    ];
+    // The model and projector are bound by their verified digests. The live
+    // listener and its key file have a separate ownership receipt.
+    let launch_args: Vec<_> = selection
+        .iter()
+        .chain(&server_options)
+        .chain(reasoning)
+        .chain(&sampling)
+        .copied()
+        .collect();
+    let launch_args_sha256 = waypoint_domain::sha256_hex(json!(launch_args).to_string().as_bytes());
     let port = addr.port().to_string();
     let command = command(&bundle.binary, profile)?
-        .args([
-            "--alias",
-            alias,
-            "--ctx-size",
-            &context,
-            "--load-mode",
-            model.load_mode(),
-            "--device",
-            &device.id,
-            "--port",
-            &port,
-        ])
+        .args(selection)
+        .args(["--port", &port])
         .arg("--model")
         .arg(&model.choice.weights.path)
         .arg("--mmproj")
         .arg(&model.choice.projector.path)
         .arg("--api-key-file")
         .arg(key_file.as_os_str())
-        .args([
-            "--host",
-            "127.0.0.1",
-            "--no-ui",
-            "--no-ui-mcp-proxy",
-            "--slots",
-            "--jinja",
-            "--no-mmproj-offload",
-            "--cache-type-k",
-            "q8_0",
-            "--cache-type-v",
-            "q8_0",
-            "--flash-attn",
-            "on",
-            "--fit",
-            "on",
-            "--fit-target",
-            "768",
-            "--no-context-shift",
-            "--threads",
-            "2",
-            "--threads-batch",
-            "2",
-            "--batch-size",
-            "128",
-            "--ubatch-size",
-            "128",
-            "--parallel",
-            "1",
-            "--cache-ram",
-            "0",
-        ])
+        .args(server_options)
         .args(reasoning)
-        .args([
-            "--reasoning-format",
-            "deepseek",
-            "--reasoning-budget",
-            "-1",
-            "--temp",
-            "1.0",
-            "--top-p",
-            "0.95",
-            "--top-k",
-            "20",
-            "--min-p",
-            "0",
-            "--repeat-penalty",
-            "1.0",
-            "--presence-penalty",
-            "0",
-        ])
+        .args(sampling)
         .stdout(StdioMode::Null)
         .stderr(StdioMode::Null);
     check()?;
@@ -737,7 +761,14 @@ fn with_server<T>(
         (cleanup, evidence) => cleanup.and_then(|memory| evidence.map(|()| memory)),
     };
     match (result, cleanup) {
-        (Ok(value), Ok(memory)) => Ok((value, device, memory)),
+        (Ok(value), Ok(memory)) => Ok((
+            value,
+            NativeRun {
+                device,
+                launch_args_sha256,
+                memory,
+            },
+        )),
         (Err(error), Ok(_)) => Err(RunFailure::Unavailable(error)),
         (Ok(_), Err(error)) => Err(RunFailure::Cleanup(error)),
         (Err(error), Err(cleanup)) => Err(RunFailure::Cleanup(format!(
@@ -967,7 +998,7 @@ fn run_requested<T>(
     let cleanup = profile
         .close()
         .map_err(|_| "The runtime's temporary folder could not be removed");
-    let (model, ((value, effort, verified_completions, decode_timing), device, memory)) =
+    let (model, ((value, effort, verified_completions, decode_timing), run)) =
         match (result, cleanup) {
             (Ok(result), Ok(())) => result,
             (Ok(_), Err(error)) => return Err(RunFailure::Cleanup(error.into())),
@@ -979,13 +1010,16 @@ fn run_requested<T>(
                 )))
             }
         };
-    let mut receipt = json!({"engine":"llama.cpp","version":bundle.version,"commit":bundle.commit,"device":device.id,
+    let mut receipt = json!({"engine":"llama.cpp","version":bundle.version,"commit":bundle.commit,"device":run.device.id,
         "model":model.choice.name,"weights_sha256":model.choice.weights.sha256,"projector_sha256":model.choice.projector.sha256,
+        "runtime_inventory_sha256":bundle.inventory_sha256,"launch_args_sha256":run.launch_args_sha256,
         "context_tokens":model.choice.context_tokens,"load_mode":model.load_mode(),"completion_budget_tokens":completion.tokens,
         "completion_timeout_ms":completion.timeout_ms,"reasoning_effort":effort});
     receipt["profile_sha256"] = json!(waypoint_domain::sha256_hex(receipt.to_string().as_bytes()));
-    receipt["device_name"] = json!(device.name);
-    if let Some(memory) = memory {
+    receipt["device_name"] = json!(run.device.name);
+    receipt["device_reported_total_mib"] = json!(run.device.total_mib);
+    receipt["device_reported_free_mib"] = json!(run.device.free_mib);
+    if let Some(memory) = run.memory {
         receipt["memory"] = json!(memory);
     }
     if let Some(decode_timing) = decode_timing {
@@ -1073,14 +1107,19 @@ mod tests {
 
     #[test]
     fn selects_the_vulkan_device_with_the_most_advertised_free_memory() {
-        let listing = "Available devices:\n  Vulkan0: Small (8192 MiB, 8064 MiB free)\n  Vulkan1: Wide (16304 MiB, 15419 MiB free)\n  Vulkan2: Invalid (1024 MiB, 50000 MiB free)";
+        let listing = "Available devices:\n  Vulkan0: Small (8192 MiB, 8064 MiB free)\n  Vulkan1: Wide (16304 MiB, 15419 MiB free)\n  Vulkan2: Invalid (1024 MiB, 50000 MiB free)\n  Vulkan3: Busy (32768 MiB, 0 MiB free)";
         assert_eq!(
             largest_vulkan_device(listing),
             Some(VulkanDevice {
                 id: "Vulkan1".into(),
-                name: "Wide".into()
+                name: "Wide".into(),
+                total_mib: 16304,
+                free_mib: 15419,
             })
         );
+        let busy = largest_vulkan_device("Vulkan3: Busy (32768 MiB, 0 MiB free)").unwrap();
+        assert_eq!(busy.name, "Busy");
+        assert_eq!(busy.free_mib, 0);
         assert_eq!(largest_vulkan_device("Vulkan0: Unavailable"), None);
     }
 }

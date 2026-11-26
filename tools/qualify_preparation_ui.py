@@ -51,14 +51,16 @@ def stage_candidate_pdfs(root, documents, directory):
     result = []
     names = set()
     total = 0
-    for document in documents:
+    for index, document in enumerate(documents):
         if (not isinstance(document, dict)
                 or not {"selection", "filename", "sha256", "size"} <= document.keys()
                 or not isinstance(document["selection"], dict)):
             raise ValueError("Invalid frozen candidate PDF selection")
+        if document.get("id") != f"document-{index}":
+            raise ValueError("Frozen candidate PDF slot differs from the application document order")
         name, size = document["filename"], document["size"]
         selection = document["selection"]
-        if (name not in ("resume.pdf", "cover-letter.pdf", f"supporting-{len(result)}.pdf")
+        if (name not in ("resume.pdf", "cover-letter.pdf", f"supporting-{index}.pdf")
                 or name in names or type(size) is not int or not 0 < size <= 10 * 2**20):
             raise ValueError("Invalid frozen candidate PDF identity or size")
         if "visual_review" in document or selection.get("visual_attempt") is not None:

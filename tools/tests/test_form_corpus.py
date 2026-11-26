@@ -491,6 +491,14 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         admission['load_mode'] = 'none'
         grade = self.score()
         self.assertEqual(grade['model_load_mode'], 'none')
+        launch = {'runtime_inventory_sha256': 'a' * 64, 'launch_args_sha256': 'b' * 64}
+        observed = corpus.model_evidence({**admission, **launch})
+        self.assertEqual({key: observed[key] for key in launch}, launch)
+        for key in launch:
+            with self.subTest(partial=key), self.assertRaises(ValueError):
+                corpus.model_evidence({**admission, key: launch[key]})
+            with self.subTest(malformed=key), self.assertRaises(ValueError):
+                corpus.model_evidence({**admission, **launch, key: 'not-a-digest'})
         for field, invalid in [('projector_sha256', None), ('reasoning_effort', 'off'),
                                ('stopped', False), ('session_closed', 1), ('verified_completions', True),
                                ('load_mode', 'mmap'), ('load_mode', None)]:
