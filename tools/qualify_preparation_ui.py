@@ -162,18 +162,24 @@ def stage_frozen_case(root, args):
 def bind_seeded_case(root, frozen, corpus, original):
     fixture = json.loads((root / "fixture.private.json").read_bytes())
     candidate = root / "frozen-candidate/screenshots/rehearsal-candidate.json"
+    candidate_bytes = candidate.read_bytes()
+    seeded = json.loads(candidate_bytes)
+    seeded_sha = hashlib.sha256(candidate_bytes).hexdigest()
     expected = dict(original, job_id=fixture["job_id"])
-    if (json.loads(candidate.read_bytes()) != expected
-            or digest(candidate) != fixture["candidate_snapshot_sha256"]):
+    # Snapshot omits an empty documents vector when the application serializes it.
+    if expected.get("documents") == [] and isinstance(seeded, dict) and "documents" not in seeded:
+        del expected["documents"]
+    if seeded != expected or seeded_sha != fixture["candidate_snapshot_sha256"]:
         raise ValueError("The seeded candidate differs from the frozen snapshot")
     if fixture.get("candidate_profile_sha256") != frozen["case"]["profile_sha256"]:
         raise ValueError("The seeded contact profile differs from the frozen truth")
-    if digest(corpus) != frozen["corpus_sha256"]:
+    truth_bytes = corpus.read_bytes()
+    if hashlib.sha256(truth_bytes).hexdigest() != frozen["corpus_sha256"]:
         raise ValueError("Original case truth changed during seeding")
-    truth = json.loads(corpus.read_bytes())
+    truth = json.loads(truth_bytes)
     case_id = frozen["case"]["id"]
     case = next(case for case in truth["cases"] if case["id"] == case_id)
-    case["candidate_snapshot_sha256"] = digest(candidate)
+    case["candidate_snapshot_sha256"] = seeded_sha
     rebound = root / "frozen-truth.private.json"
     rebound.write_text(json.dumps(truth), encoding="utf-8")
     archive = archive_record(root, fixture["copy_id"]) / "source-page/archive/replay.json"

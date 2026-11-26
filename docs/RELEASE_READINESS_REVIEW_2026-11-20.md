@@ -9,9 +9,15 @@
 The active runtime is llama.cpp. The corrected styled cover-letter journey
 passed on the RX 9070 XT at 64K and `xhigh`. It verified 10 native completions
 at 10.04 tok/s, preserved the template styles, exported a checked PDF and
-refused stale edit evidence. The conditional locality case has three
-verified native views and awaits a complete model-driven grade.
-[Document and form evidence](g1/LLAMA_CPP_DOCUMENT_DEADLINE_2026-11-26.md)
+refused stale edit evidence.
+[Document evidence](g1/LLAMA_CPP_DOCUMENT_DEADLINE_2026-11-26.md)
+
+The compiled conditional-locality holdout verified all three supported
+entries through two saved sections and stopped for manual review with both
+unsupported fields blank. The native Vulkan run averaged 36.34 tok/s
+across 17 verified completions. The app and model both closed. The held-out
+result counts toward correct manual review.
+[Conditional locality evidence](g1/CONDITIONAL_LOCALITY_HOLDOUT_2026-11-26.md)
 
 The reviewed ROCm runtime reached 29.78 text and 37.33 form-image tok/s
 on short same-model probes after a Windows reboot. The private Windows

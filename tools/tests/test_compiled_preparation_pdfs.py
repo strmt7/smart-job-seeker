@@ -54,10 +54,11 @@ class FrozenPreparationPdfs(unittest.TestCase):
         self.assertFalse((self.run / "frozen-pdfs" / "resume.pdf").exists())
 
     def test_seeded_profile_mismatch_is_refused_before_rebinding(self):
-        original = {"profile": {"email": "fixture@example.invalid"}}
+        seeded = {"schema": 5, "contacts": {"email": "fixture@example.invalid"}}
+        original = dict(seeded, documents=[])
         candidate = self.run / "frozen-candidate/screenshots/rehearsal-candidate.json"
         candidate.parent.mkdir(parents=True)
-        candidate.write_text(json.dumps(dict(original, job_id="fictional-job")), encoding="utf-8")
+        candidate.write_text(json.dumps(dict(seeded, job_id="fictional-job")), encoding="utf-8")
         fixture = {
             "job_id": "fictional-job",
             "candidate_snapshot_sha256": hashlib.sha256(candidate.read_bytes()).hexdigest(),
@@ -70,6 +71,10 @@ class FrozenPreparationPdfs(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "seeded contact profile differs"):
                 bind_seeded_case(self.run, frozen, self.root / "unused-truth.json", original)
             self.assertFalse((self.run / "frozen-truth.private.json").exists())
+        with self.assertRaisesRegex(ValueError, "seeded candidate differs"):
+            required = self.document("resume.pdf", "fixture-cv", "cv")
+            bind_seeded_case(self.run, frozen, self.root / "unused-truth.json",
+                             dict(original, documents=[required]))
 
     def test_path_alias_and_review_from_another_job_are_refused(self):
         selected = self.document("resume.pdf", "fixture-cv", "cv")

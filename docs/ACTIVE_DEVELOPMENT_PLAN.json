@@ -338,7 +338,8 @@
         "docs/g1/HELD_OUT_PORTAL_COMBOBOX_2026-11-25.md",
         "docs/g1/RECORDED_SELECT_ONLY_2026-11-25.md",
         "docs/g1/ORDERED_IMAGE_TRANSPORT_2026-11-25.md",
-        "docs/g1/SCROLLED_TEXT_READBACK_2026-11-25.md"
+        "docs/g1/SCROLLED_TEXT_READBACK_2026-11-25.md",
+        "docs/g1/CONDITIONAL_LOCALITY_HOLDOUT_2026-11-26.md"
       ],
       "execution_batch": "B",
       "steps": [
@@ -347,7 +348,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Run the frozen conditional-locality-and-registration case through the compiled archived preparation UI. Initial, revealed-choice and terminal native views were independently verified before inference. Grade scoped emails, country and detached city chooser, the exact archived transition and the manual stop with the unsupported certification identifier empty. Keep the earlier four-field scoped résumé and PDF hash as a paired baseline; compare ROCm on the same case and truth. Report field results, manual correctness, complete journeys and teardown separately.",
+      "next_action": "Extend the compiled held-out panel with a disjoint fictional form eligible for full final review. Freeze repeated contact and employment identities, conditional controls, the exact selected PDF bytes and declared final rows before inference. Require independently observed archive transitions and complete reconciliation of final fields and attachments. Preserve the passed conditional-locality manual stop and the previous four-field scoped résumé regression as separate baselines. Compare reviewed ROCm on matched cases when the compiled route can bind its runtime. Report field, manual-stop, final-review and teardown outcomes separately.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -396,7 +397,8 @@
         "2026-11-25: the ordered two-image llama.cpp transport verified two distinct labels in their input order at 65,536 tokens and xhigh. The paired and sequential modes passed both labels and closed their owned sessions. The paired read was slower in this sample.",
         "2026-11-25: both pre-entry modes matched the required country selector in the same frozen overview and detail at 65,536 tokens and xhigh. The ordered pair took 451.639 seconds and 2,171 completion tokens. Separate reads took 296.337 seconds and 1,378 completion tokens. Both sessions closed. The deterministic checks confirmed vetoes for wrong sections and contradictory overviews.",
         "2026-11-25: a new three-document held-out journey stopped after correctly typing the exact email. Its viewport clipped the first characters. The independent grade retained one unverified entry and zero false-ready outcomes. Bound browser capture now retains the complementary pixel views and verifies restoration. The isolated browser advanced through the contact stage with fixture-supplied visual observations. The exact-overlap comparison and Windows visual review checks passed.",
-        "2026-11-25: the same archive passed its complete development regression at 65,536 tokens and xhigh. Qwen reconciled both text viewports and verified all four supported entries, including two distinct PDF digests. The optional reference stayed blank. Both archived transitions and all four final rows matched. The 3,102.164-second UI stage used 24 native completions. Both the runtime and app closed, and 39 archived files matched their fingerprints."
+        "2026-11-25: the same archive passed its complete development regression at 65,536 tokens and xhigh. Qwen reconciled both text viewports and verified all four supported entries, including two distinct PDF digests. The optional reference stayed blank. Both archived transitions and all four final rows matched. The 3,102.164-second UI stage used 24 native completions. Both the runtime and app closed, and 39 archived files matched their fingerprints.",
+        "2026-11-26: the conditional-locality held-out case passed 3/3 verified answers, 2/2 blank unknowns, the exact saved transition and the expected manual stop. The compiled Vulkan run averaged 36.34 tok/s across 17 verified completions. The first seed representation refusal, the unchanged independent truth and teardown are retained."
       ],
       "start_requirements": [
         "Existing versioned input-binding/evaluation protocol is implemented; reviewed in tools/form_corpus.py and docs/FORM_EVALUATION.md."

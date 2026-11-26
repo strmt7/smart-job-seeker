@@ -737,6 +737,12 @@ still needs a controlled comparison at a materially different adapter load.
 
 ## Next comparisons and adoption criteria
 
+On the compiled conditional-locality holdout, the current Vulkan profile
+averaged 36.34 tok/s across 17 native completions. The 411.244-second UI
+stage verified three supported entries and the expected manual stop. This
+is actual workflow evidence for the current host state.
+[Held-out conditional locality](CONDITIONAL_LOCALITY_HOLDOUT_2026-11-26.md)
+
 On two short same-model requests after an unexpected Windows boot, the
 reviewed ROCm runtime with embedded MTP and n-gram drafting measured
 29.78 tok/s for text and 37.33 for a form image. The private Windows fork
