@@ -179,6 +179,22 @@ os._exit(7)
             self.assertFalse((folder / receipt['scratch']['directory']).exists())
             self.assertIn('Created fictional scratch before forced exit', log.read_text())
 
+    def test_ram_admission_refusal_releases_unused_private_scratch(self):
+        with tempfile.TemporaryDirectory(prefix='sjs-native-scratch-') as temp:
+            folder = Path(temp)
+            receipt = {}
+            log = folder / 'native.log'
+            reserve = 6 * 1024**3
+            with patch.object(qualify_rehearsal, 'available_physical_bytes', return_value=reserve):
+                with self.assertRaisesRegex(RuntimeError, 'Insufficient host RAM'):
+                    qualify_history_drafts.run_with_private_scratch(
+                        [sys.executable, '-B', '-c', 'raise SystemExit(1)'], {}, log, receipt,
+                        seconds=10, budget=128 * 1024**2, reserve=reserve,
+                    )
+            self.assertFalse(log.exists())
+            self.assertEqual(receipt['scratch']['state'], 'removed')
+            self.assertFalse((folder / receipt['scratch']['directory']).exists())
+
     def test_interruption_releases_only_verified_drained_scratch(self):
         for drained in (False, True):
             with self.subTest(drained=drained), tempfile.TemporaryDirectory(prefix='sjs-native-scratch-') as temp:

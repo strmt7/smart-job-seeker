@@ -612,6 +612,66 @@ Evidence is retained under
 | Staged server memory and compute recheck | `3965b192a9b948b36dfbecc39b5eb0ae730a2ebee58a1a781362bf95f1348846` |
 | Second process GPU observation | `77d5e50528380fd34063d97ee0fe360c1546bd97f646ab7e1bf533020e42e924` |
 
+## Compiled ROCm qualification
+
+The Windows test harness verifies and holds all 448 files in the assembled
+ROCm bundle against the reviewed 1,659,301,439-byte inventory. It requires
+the `gfx1201` architecture in llama.cpp's native diagnostic for the same
+adapter index and name returned by device enumeration. The owned probe
+identified `ROCm0`, AMD Radeon RX 9070 XT, with 16,304 MiB total and
+16,152 MiB free reported by the backend. The probe process tree and its
+private profile were released. The ordinary app still uses the pinned
+Vulkan package. The runtime receipt now identifies the selected backend.
+[Owned qualification commands](../agent-tools.md#rocm-qualification-package)
+
+The host reported Windows display driver `32.0.32029.2010`, corresponding
+to AMD Software 26.11.2. During the fictional grounded-answer run, four
+one-second Windows samples attributed 95.93–97.29% compute-engine use to
+the verified ROCm server PID. The same samples attributed 8.27 GiB of
+dedicated and 6.68 GiB of shared GPU memory to it. The probe's free-memory
+estimate and Windows process counters describe different observations.
+Windows documents cases where process memory counters overstate actual use.
+[AMD display driver release notes](https://www.amd.com/en/resources/support-articles/release-notes/RN-RAD-WIN-26-11-2.html) ·
+[Windows process counter caveat](https://learn.microsoft.com/en-us/troubleshoot/windows-client/performance/gpu-process-memory-counters-report-wrong-value)
+
+The factual-answer test passed all three fictional cases. It used the reviewed
+Qwen weights and projector, 65,536 effective context tokens, Q8 K/V and `xhigh`.
+The native response counters recorded 3,207 tokens in 322.77 seconds of
+decode across seven verified completions, or 9.94 tok/s. The whole test took
+406.89 seconds. Peak enclosing Job commit was 14.90 GiB and the lowest sampled
+available host RAM was 18.00 GiB. The controller verified release of the native
+process and listener and removed its scratch directory.
+
+An earlier stock Vulkan run of this test also passed all three cases. Its seven
+completions covered 4,617 tokens at 7.86 tok/s and the whole test took 646.15
+seconds. The model, context and runtime revision matched. Answer assembly and
+inference code had changed between runs. Use the fixed-length four-run test for
+a comparison with matching inputs and launch settings.
+
+An earlier attempt missed the existing 20 GiB test-job and 6 GiB host RAM
+admission thresholds and started no model. The test controller now removes
+its unused scratch directory on a prelaunch refusal. It still retains scratch
+if a launched process tree's teardown is unconfirmed.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Compiled ROCm device test and shutdown receipt | `17af2fc35f9e1553691f68efa75dd20b04b95d1d2003f26c89c6eda9b5d21243` |
+| Grounded-answer server process and GPU counters | `a5d658b54cc92f629f7f2b7ef2a73b0d41d467c8547042fb07a52cb08e00f647` |
+| ROCm grounded-answer controller | `e17f5d6f6928142e779b1d6d07fcc07d08c2cbcb23e95ebe630e7b493e1b7fbd` |
+| ROCm grounded answers and native timings | `23b2d1c69ade7055fd5fbc9cea7e20b89caafb5c831904be74bfd91f2960b295` |
+| Earlier Vulkan grounded answers and native timings | `2e2ffec0252f039074c1dc29abbf4dca8ce7272834defcc5e18666de4b2c8d87` |
+| Pinned Vulkan device and heap diagnostics | `a97fb23ea748ecb87f103b80c76410b6a98dab60795557ad96988abf1c0b1a71` |
+
+The pinned Vulkan server identified the same Radeon adapter and logged
+`rebar: 1`. Upstream derives this value from the Vulkan memory heap's flags.
+Its November 6 change prefers device-local allocations when that heap appears
+to lack ReBAR. The local diagnostic describes the driver's reported heap
+support. The observed Windows memory placement and throughput still need
+investigation. The short benchmark in the upstream report used a different
+display driver with a reported 256 MiB host-visible device-local heap.
+[Upstream allocation change](https://github.com/ggml-org/llama.cpp/pull/31658) ·
+[Reported RX 9070 XT comparison](https://github.com/ggml-org/llama.cpp/issues/27097)
+
 ## Next comparisons and adoption criteria
 
 On the stock allocator, the conditional-residence application verified
@@ -647,17 +707,25 @@ and 20.64 GiB available. The later completed case has its own receipt.
 2. Qualify any faster candidate on the exact artifact bytes, native
    renderer, JSON/vision parsing and actual highest reasoning effort.
    Keep the conditional replay as a passed Vulkan candidate regression,
-   and run the separate document and factual-answer gates. Run the matched
-   ROCm package through the same gates. Both candidates are faster in the
-   fixed-length probes.
-   Bind ROCm dependencies and GPU target to reviewed setup metadata before
-   exposing runtime selection. Qualify supported Windows installation,
+   and run the document and factual-answer gates for device-local Vulkan.
+   The compiled ROCm package passed its first factual-answer run. Run the
+   corresponding document and saved-form evaluations and repeat the matched
+   factual-answer comparison before promotion. Verify ROCm dependencies and
+   notices before exposing runtime selection. Qualify supported Windows installation,
    other supported adapters, memory pressure and sustained ownership.
    Track complete workflow rates and resource stops before promotion.
 3. Read prompt throughput separately when changing batching or scheduling.
    The effect of prefill improvements is bounded by the measured prefill
    share. Use exact native-bound evidence if reducing redundant form
    requests. Avoid conflating fewer calls with higher decode tokens/s.
+4. Profile resident decode before changing GPU kernels. The published Q3_K_S
+   dequantization result used a different model and GPU layout. The sparse KV
+   allocation proposal is experimental and its published tests used Linux and
+   smaller models. Any candidate needs to preserve the 64K allocation contract,
+   Q8 cache precision and exact weights and pass the same deep-context,
+   structured-answer and visual evaluation.
+   [Q3 kernel report](https://github.com/ggml-org/llama.cpp/discussions/22663) ·
+   [Sparse KV proposal](https://github.com/ggml-org/llama.cpp/discussions/32285)
 
 ## Reproduction evidence
 

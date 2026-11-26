@@ -13,7 +13,13 @@ from qualify_rehearsal import QualificationInterrupted, run, test_denominator
 from recorded_frame_vision import recorded_frame_vision
 
 REPO = Path(__file__).resolve().parent.parent
+ROCM_RECIPE = REPO / 'tools/windows-rocm-candidate.json'
 SUITES = {
+    'rocm-device': (
+        'verified_rocm_candidate_enumerates_its_kernel_target',
+        'ROCm device evidence',
+        'Owned device enumeration through the exact reviewed ROCm bundle without a model load',
+    ),
     'history-drafts': (
         'resource_gated_history_backed_document_drafts',
         'History document evidence',
@@ -77,7 +83,8 @@ def run_with_private_scratch(command, environment, log, receipt, seconds, budget
             drained = error.result.get('interruption', {}).get('owned_tree_drained') is True
         raise
     finally:
-        if drained:
+        # The controller creates this log exclusively before starting any child.
+        if drained or ('run' not in receipt and not os.path.lexists(log)):
             try:
                 resolved = scratch_path.resolve()
                 if resolved != scratch_path or resolved.parent != folder:
@@ -98,6 +105,7 @@ def main():
     parser.add_argument('--native-appdata', type=Path, required=True,
                         help='Private APPDATA under target with the installed native runtime and managed GGUF')
     parser.add_argument('--suite', choices=SUITES, default='history-drafts')
+    parser.add_argument('--rocm-candidate', type=Path, help='Reviewed ROCm assembly directory under target')
     parser.add_argument('--frame-replay', type=Path, help='Original fictional frame replay result')
     parser.add_argument('--frame-focus', choices=('none', 'plain', 'verified'),
                         help='Also verify every independently bound control crop by default')
@@ -117,6 +125,15 @@ def main():
     if (not appdata.is_relative_to(REPO / 'target') or not appdata.is_dir()
             or args.native_appdata.is_symlink() or args.native_appdata.is_junction()):
         parser.error('Select an ordinary private APPDATA directory under target')
+    device_only = args.suite == 'rocm-device'
+    candidate = None
+    if args.rocm_candidate:
+        candidate = args.rocm_candidate.resolve(strict=True)
+        if (not candidate.is_relative_to(REPO / 'target') or candidate == REPO / 'target'
+                or not candidate.is_dir() or args.rocm_candidate.is_symlink() or args.rocm_candidate.is_junction()):
+            parser.error('Select an ordinary ROCm assembly directory under target')
+    if device_only and not candidate:
+        parser.error('The ROCm device check requires --rocm-candidate')
     frame_mode = args.suite == 'recorded-frame-vision'
     if frame_mode != bool(args.frame_replay) or (args.frame_focus and not frame_mode):
         parser.error('--frame-replay and --frame-focus are options for the recorded-frame-vision suite')
@@ -160,15 +177,20 @@ def main():
         pair_bytes = original_pair.read_bytes()
     gib = 1024**3
     reserve = 6 * gib
-    budget = min(22, (available_physical_bytes() - reserve) // gib) * gib
-    if budget < 20 * gib:
-        parser.error('The qualification needs a 20 GiB job and 6 GiB host reserve')
+    budget = 6 * gib if device_only else min(22, (available_physical_bytes() - reserve) // gib) * gib
+    if not device_only and budget < 20 * gib:
+        parser.error('The model qualification needs a 20 GiB job and 6 GiB host reserve')
     test, evidence, scope = SUITES[args.suite]
     folder = Path(tempfile.mkdtemp(prefix=f'{args.suite}-run-', dir=REPO / 'target'))
     print('Draft qualification:', folder, flush=True)
     # Keep the controlled app environment and record the same build scope as rehearsal.
     receipt = {'complete': False, 'scope': scope, 'suite': args.suite,
                'engine': 'llama.cpp', 'sources': source_snapshot(REPO), 'launcher_sha256': digest(Path(__file__))}
+    if candidate:
+        recipe = json.loads(ROCM_RECIPE.read_bytes())
+        receipt['rocm_recipe_sha256'] = digest(ROCM_RECIPE)
+        receipt['rocm_build'] = recipe['build']
+        receipt['rocm_inventory_sha256'] = recipe['runtime_inventory']['sha256']
     memory = RamSamples()
     memory.thread.start()
     try:
@@ -177,6 +199,10 @@ def main():
         env.update(APPDATA=str(appdata), WAYPOINT_HISTORY_DRAFT_CONTAINED='1',
                    CARGO_BUILD_JOBS='2', RUST_TEST_THREADS='1',
                    CARGO_TERM_COLOR='never', PYTHONUTF8='1')
+        if candidate:
+            env['WAYPOINT_TEST_ROCM_CANDIDATE'] = str(candidate)
+        if device_only:
+            env['CARGO_BUILD_JOBS'] = '1'
         if frame_mode:
             frames = folder / 'frame-vision-input.private.json'
             frames.write_text(json.dumps(frame_input, separators=(',', ':')), encoding='utf-8')
@@ -215,21 +241,38 @@ def main():
         text = log.read_text(encoding='utf-8')
         matches = re.findall(rf'{re.escape(evidence)}: (.+)', text)
         if len(matches) != 1:
-            raise RuntimeError('Missing or ambiguous native evidence directory')
-        native = Path(matches[0].strip()).resolve(strict=True)
-        if not native.is_relative_to((REPO / 'target').resolve(strict=True)):
-            raise RuntimeError('Evidence escaped its private directory')
-        result = native / 'results.private.json'
-        receipt['native'] = str(native)
-        if result.is_file():
-            receipt['result_sha256'] = digest(result)
+            raise RuntimeError('Missing or ambiguous native evidence. Inspect ' + str(log))
+        if not device_only:
+            native = Path(matches[0].strip()).resolve(strict=True)
+            if not native.is_relative_to((REPO / 'target').resolve(strict=True)):
+                raise RuntimeError('Evidence escaped its private directory')
+            result = native / 'results.private.json'
+            receipt['native'] = str(native)
+            if result.is_file():
+                receipt['result_sha256'] = digest(result)
         if receipt['run']['exit_code']:
             raise RuntimeError('Local-model qualification failed; inspect ' + str(log))
         receipt['tests'] = test_denominator(text, 'rust', 1)
-        if 'result_sha256' not in receipt:
-            raise RuntimeError('Missing native result')
-        if args.suite != 'history-drafts' and json.loads(result.read_bytes())['complete'] is not True:
-            raise RuntimeError('Model criteria or runtime teardown were not verified')
+        if device_only:
+            device = json.loads(matches[0])
+            receipt['device_probe'] = device
+            if (device['build'] != recipe['build'] or device['commit'] != recipe['commit']
+                    or device['target'] != recipe['target'] or device['backend'] != recipe['backend']
+                    or device['runtime_inventory_sha256'] != receipt['rocm_inventory_sha256']
+                    or device['probe_tree_drained'] is not True):
+                raise RuntimeError('The owned device probe did not verify the selected ROCm bundle')
+        else:
+            if 'result_sha256' not in receipt:
+                raise RuntimeError('Missing native result')
+            result_data = json.loads(result.read_bytes())
+            if args.suite != 'history-drafts' and result_data['complete'] is not True:
+                raise RuntimeError('Model criteria or runtime teardown were not verified')
+            if candidate and args.suite == 'grounded-answers':
+                runtime = result_data['runtime']
+                if (runtime['version'] != recipe['build'] or runtime['commit'] != recipe['commit']
+                        or runtime['backend'] != recipe['backend'] or runtime['device_target'] != recipe['target']
+                        or runtime['runtime_inventory_sha256'] != receipt['rocm_inventory_sha256']):
+                    raise RuntimeError('Grounded answers did not run on the selected ROCm bundle')
         if frame_mode and (digest(frames) != receipt['frame_input_sha256']
                            or digest(frame_parser) != receipt['frame_parser_sha256']
                            or recorded_frame_vision(args.frame_replay, frame_focus != 'none', frame_focus == 'verified')
@@ -244,7 +287,8 @@ def main():
                            or digest(pair) != receipt['paired_fixture_sha256']):
             raise RuntimeError('Paired vision inputs changed during qualification')
         if (source_snapshot(REPO) != receipt['sources']
-                or digest(Path(__file__)) != receipt['launcher_sha256']):
+                or digest(Path(__file__)) != receipt['launcher_sha256']
+                or (candidate and digest(ROCM_RECIPE) != receipt['rocm_recipe_sha256'])):
             raise RuntimeError('Selected qualification source changed during the run')
         receipt['complete'] = True
     finally:

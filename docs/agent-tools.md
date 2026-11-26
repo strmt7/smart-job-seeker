@@ -255,11 +255,22 @@ reuses the exact filenames from the recipe. `--notices <directory>` reuses
 the source files with their path separators replaced by hyphens. Omitting
 either cache obtains those pinned inputs from the recorded HTTPS sources.
 
-`candidate.json` identifies the inputs and every published file. Use the
-bundle in an owned qualification run with the compatible AMD display
-driver and a private environment. The measured package check verifies
-version and device enumeration on the development host. [Archive recipe](../tools/windows-rocm-candidate.json) ·
-[Measured ROCm evidence](g1/QWEN_DECODE_THROUGHPUT_2026-11-26.md#reproducible-qualification-package)
+`candidate.json` identifies the inputs and every assembled file. Run the
+compiled device check with private APPDATA and the compatible AMD display
+driver. Use the same paths with `--suite grounded-answers` to run the actual
+Qwen answer workflow. The Rust test harness verifies the whole native inventory
+and matches the adapter's architecture to the bundle before it can start the
+model. Model qualification uses the existing physical RAM reserve and verifies
+owned shutdown. Production builds continue to select the pinned Vulkan bundle.
+
+```powershell
+py -3.13 -B tools/qualify_history_drafts.py --suite rocm-device `
+  --native-appdata <private-appdata-under-target> `
+  --rocm-candidate <assembled-candidate-under-target>
+```
+
+[Archive recipe](../tools/windows-rocm-candidate.json) ·
+[Compiled ROCm evidence](g1/QWEN_DECODE_THROUGHPUT_2026-11-26.md#compiled-rocm-qualification)
 
 ## Document workflow qualification
 

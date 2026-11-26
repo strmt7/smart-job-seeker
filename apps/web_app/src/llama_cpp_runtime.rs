@@ -7,7 +7,6 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
-    ffi::OsString,
     fs::{self, File, OpenOptions},
     io::{Read, Seek, Write},
     net::{Ipv4Addr, TcpListener},
@@ -58,6 +57,9 @@ const FIT_COMPLETION: CompletionLimits = CompletionLimits {
 const ALIAS: &str = "smart-jobseeker-qwen-native";
 const STATUS_NAME_TOO_LONG: i32 = 0xc000_0106_u32.cast_signed();
 
+#[cfg(test)]
+mod rocm_qualification;
+
 #[derive(Deserialize)]
 struct Catalog {
     llama_cpp: RuntimePackage,
@@ -79,10 +81,13 @@ struct RuntimeDlls {
 
 pub(crate) struct VerifiedRuntime {
     pub(crate) binary: PathBuf,
+    backend: NativeBackend,
     version: String,
     commit: String,
     inventory_sha256: String,
-    files: Vec<(OsString, File)>,
+    files: Vec<(PathBuf, File)>,
+    #[cfg(test)]
+    _directories: Vec<File>,
 }
 
 impl VerifiedRuntime {
@@ -93,6 +98,10 @@ impl VerifiedRuntime {
     ) -> Result<(), String> {
         for (name, source) in &self.files {
             check()?;
+            if let Some(parent) = name.parent().filter(|path| !path.as_os_str().is_empty()) {
+                fs::create_dir_all(directory.join(parent))
+                    .map_err(|_| "Cannot stage a verified llama.cpp directory")?;
+            }
             let mut source = source;
             let mut target = OpenOptions::new()
                 .write(true)
@@ -105,6 +114,14 @@ impl VerifiedRuntime {
                 .map_err(|_| "Cannot copy a verified llama.cpp file")?;
         }
         check()
+    }
+
+    fn verify_staged(&self, binary: &Path) -> Result<Self, String> {
+        match self.backend {
+            NativeBackend::Vulkan => verify_bundle(binary),
+            #[cfg(test)]
+            NativeBackend::Rocm { .. } => rocm_qualification::verify_bundle(binary),
+        }
     }
 }
 
@@ -143,8 +160,7 @@ fn hold_file(path: &Path, limit: u64, exact_size: bool) -> Result<File, String> 
     Ok(file)
 }
 
-fn hold_verified(path: &Path, digest: &str) -> Result<File, String> {
-    let mut file = hold_file(path, 64 * 1024 * 1024, false)?;
+fn held_file_sha256(mut file: &File) -> Result<String, String> {
     let mut hash = Sha256::new();
     let mut buffer = vec![0; 1024 * 1024];
     loop {
@@ -155,12 +171,16 @@ fn hold_verified(path: &Path, digest: &str) -> Result<File, String> {
         }
         hash.update(&buffer[..count]);
     }
-    let actual: String = hash
+    Ok(hash
         .finalize()
         .iter()
         .map(|byte| format!("{byte:02x}"))
-        .collect();
-    if actual != digest {
+        .collect())
+}
+
+fn hold_verified(path: &Path, digest: &str) -> Result<File, String> {
+    let file = hold_file(path, 64 * 1024 * 1024, false)?;
+    if held_file_sha256(&file)? != digest {
         return Err("A local inference file failed verification. Repair it in Settings".into());
     }
     Ok(file)
@@ -185,17 +205,20 @@ fn verify_bundle(path: &Path) -> Result<VerifiedRuntime, String> {
             .to_str()
             .and_then(|name| expected.remove(name))
             .ok_or("llama.cpp contains an unexpected file. Repair the runtime in Settings")?;
-        files.push((name, hold_verified(&entry.path(), &digest)?));
+        files.push((name.into(), hold_verified(&entry.path(), &digest)?));
     }
     if !expected.is_empty() {
         return Err("llama.cpp is missing pinned files. Repair the runtime in Settings".into());
     }
     Ok(VerifiedRuntime {
         binary: dir.join("llama-server.exe"),
+        backend: NativeBackend::Vulkan,
         version: catalog.llama_cpp.version,
         commit: catalog.llama_cpp.commit,
         inventory_sha256,
         files,
+        #[cfg(test)]
+        _directories: Vec::new(),
     })
 }
 
@@ -396,20 +419,47 @@ fn command(binary: &Path, profile: &Path) -> Result<Command, String> {
     Ok(cmd)
 }
 
+#[derive(PartialEq, Eq)]
+enum NativeBackend {
+    Vulkan,
+    #[cfg(test)]
+    Rocm {
+        target: String,
+    },
+}
+
+impl NativeBackend {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Vulkan => "Vulkan",
+            #[cfg(test)]
+            Self::Rocm { .. } => "ROCm",
+        }
+    }
+
+    fn target(&self) -> Option<&str> {
+        match self {
+            Self::Vulkan => None,
+            #[cfg(test)]
+            Self::Rocm { target } => Some(target),
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
-struct VulkanDevice {
+struct NativeDevice {
     id: String,
     name: String,
     total_mib: u64,
     free_mib: u64,
 }
 
-fn largest_vulkan_device(output: &str) -> Option<VulkanDevice> {
+fn largest_device(output: &str, backend: &NativeBackend) -> Option<NativeDevice> {
     output
         .lines()
         .filter_map(|line| {
             let (id, info) = line.trim().split_once(": ")?;
-            let index = id.strip_prefix("Vulkan")?.parse::<u16>().ok()?;
+            let index = id.strip_prefix(backend.name())?.parse::<u16>().ok()?;
             let (name, memory) = info.rsplit_once(" (")?;
             let (total, free) = memory.strip_suffix(" MiB free)")?.split_once(" MiB, ")?;
             let (total, free) = (total.parse::<u64>().ok()?, free.parse::<u64>().ok()?);
@@ -418,11 +468,18 @@ fn largest_vulkan_device(output: &str) -> Option<VulkanDevice> {
                 && free <= total
                 && !name.is_empty()
                 && name.len() <= 256
-                && !name.chars().any(char::is_control))
+                && !name.chars().any(char::is_control)
+                && backend.target().is_none_or(|target| {
+                    let identity = format!("{index}: {name}, {target} (0x");
+                    output.lines().any(|line| {
+                        line.split_once("Device ")
+                            .is_some_and(|(_, description)| description.starts_with(&identity))
+                    })
+                }))
             .then(|| {
                 (
                     (free, total, std::cmp::Reverse(index)),
-                    VulkanDevice {
+                    NativeDevice {
                         id: id.to_owned(),
                         name: name.to_owned(),
                         total_mib: total,
@@ -436,12 +493,12 @@ fn largest_vulkan_device(output: &str) -> Option<VulkanDevice> {
 }
 
 enum DeviceProbe {
-    Selected(VulkanDevice),
+    Selected(NativeDevice),
     RuntimePathTooLong,
 }
 
 fn device_probe(
-    binary: &Path,
+    bundle: &VerifiedRuntime,
     profile: &Path,
     check: &dyn Fn() -> Result<(), String>,
 ) -> Result<DeviceProbe, String> {
@@ -449,7 +506,11 @@ fn device_probe(
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
-    let command = command(binary, profile)?
+    let mut cmd = command(&bundle.binary, profile)?;
+    if bundle.backend.target().is_some() {
+        cmd = cmd.arg("--verbose");
+    }
+    let command = cmd
         .arg("--list-devices")
         .timeout(Duration::from_secs(15))
         .output_buffer(OutputBufferPolicy::fail_loud(usize::MAX).with_max_bytes(32 * 1024));
@@ -461,20 +522,23 @@ fn device_probe(
             return Ok(DeviceProbe::RuntimePathTooLong);
         }
         if !result.is_success() || result.timed_out() || result.truncated() {
-            return Err("The llama.cpp Vulkan device check failed. Check the installed inference runtime in Settings".into());
+            return Err(format!("The llama.cpp {} device check failed. Check the installed inference runtime in Settings", bundle.backend.name()));
         }
         let output = format!(
             "{}\n{}",
             String::from_utf8_lossy(result.stdout()),
             result.stderr()
         );
-        let device = largest_vulkan_device(&output).ok_or(
-            "The installed llama.cpp Vulkan backend returned no recognized device details",
-        )?;
+        let device = largest_device(&output, &bundle.backend).ok_or_else(|| {
+            match bundle.backend.target() {
+                Some(target) => format!("The llama.cpp {} backend did not identify a compatible {target} device", bundle.backend.name()),
+                None => format!("The installed llama.cpp {} backend returned no recognized device details", bundle.backend.name()),
+            }
+        })?;
         if device.free_mib == 0 {
             return Err(format!(
-                "llama.cpp found {} ({}). Vulkan reported no free device memory for this launch",
-                device.name, device.id,
+                "llama.cpp found {} ({}). {} reported no free device memory for this launch",
+                device.name, device.id, bundle.backend.name(),
             ));
         }
         Ok(DeviceProbe::Selected(device))
@@ -548,7 +612,7 @@ struct RuntimeScratch<'a> {
 }
 
 struct NativeRun {
-    device: VulkanDevice,
+    device: NativeDevice,
     launch_args_sha256: String,
     memory: Option<crate::runtime_memory::RuntimeMemory>,
     runtime_staged_for_path: bool,
@@ -563,9 +627,7 @@ fn with_server<T>(
     completion: CompletionLimits,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
 ) -> Result<(T, NativeRun), RunFailure> {
-    if let DeviceProbe::Selected(device) =
-        device_probe(&bundle.binary, scratch.profile, check.as_ref())?
-    {
+    if let DeviceProbe::Selected(device) = device_probe(bundle, scratch.profile, check.as_ref())? {
         return with_selected_device(
             (bundle, device),
             model,
@@ -605,12 +667,11 @@ fn with_server<T>(
             );
         }
         bundle.copy_locked_files(&directory, check.as_ref())?;
-        let staged = verify_bundle(&binary)?;
-        if staged.inventory_sha256 != bundle.inventory_sha256 {
+        let staged = bundle.verify_staged(&binary)?;
+        if staged.inventory_sha256 != bundle.inventory_sha256 || staged.backend != bundle.backend {
             return Err("The staged native runtime inventory changed".into());
         }
-        let DeviceProbe::Selected(device) =
-            device_probe(&staged.binary, scratch.profile, check.as_ref())?
+        let DeviceProbe::Selected(device) = device_probe(&staged, scratch.profile, check.as_ref())?
         else {
             return Err(format!("{PATH_ERROR} in both runtime locations").into());
         };
@@ -637,7 +698,7 @@ fn with_server<T>(
 }
 
 fn with_selected_device<T>(
-    (bundle, device): (&VerifiedRuntime, VulkanDevice),
+    (bundle, device): (&VerifiedRuntime, NativeDevice),
     model: &Model,
     python: &Path,
     scratch: RuntimeScratch<'_>,
@@ -1012,6 +1073,19 @@ enum ModelRequest {
     Candidate(NativeCandidate),
 }
 
+fn prepare_runtime(check: &RequestGuard) -> Result<VerifiedRuntime, String> {
+    #[cfg(test)]
+    if let Some(candidate) = rocm_qualification::verify_requested(check)? {
+        return Ok(candidate);
+    }
+    verified_runtime().or_else(|_| {
+        check()?;
+        runtime_setup::ensure(Tool::LlamaCpp)?;
+        check()?;
+        verified_runtime()
+    })
+}
+
 fn run_requested<T>(
     request: ModelRequest,
     task_check: RequestGuard,
@@ -1044,12 +1118,7 @@ fn run_requested<T>(
         && custom.is_none()
         && !matches!(request, ModelRequest::Candidate(_));
     preflight_memory(reviewed_64k)?;
-    let bundle = verified_runtime().or_else(|_| {
-        check()?;
-        runtime_setup::ensure(Tool::LlamaCpp)?;
-        check()?;
-        verified_runtime()
-    })?;
+    let bundle = prepare_runtime(&check)?;
     let python = crate::pdf_extract::configured_python()
         .filter(|path| path.is_absolute())
         .map(Ok)
@@ -1070,6 +1139,8 @@ fn run_requested<T>(
         fs::write(&script, include_bytes!("local_model_worker.py"))
             .map_err(|_| "Cannot stage the native model worker")?;
         let observe_gpu = !matches!(request, ModelRequest::Saved(_));
+        #[cfg(test)]
+        let observe_gpu = observe_gpu || bundle.backend.target().is_some();
         let model = match request {
             ModelRequest::Saved(selection) | ModelRequest::Check(selection) => {
                 let model = Model::installed(selection)?;
@@ -1126,11 +1197,15 @@ fn run_requested<T>(
                 )))
             }
         };
-    let mut receipt = json!({"engine":"llama.cpp","version":bundle.version,"commit":bundle.commit,"device":run.device.id,
+    let mut receipt = json!({"engine":"llama.cpp","version":bundle.version,"commit":bundle.commit,
+        "backend":bundle.backend.name(),"device":run.device.id,
         "model":model.choice.name,"weights_sha256":model.choice.weights.sha256,"projector_sha256":model.choice.projector.sha256,
         "runtime_inventory_sha256":bundle.inventory_sha256,"launch_args_sha256":run.launch_args_sha256,
         "context_tokens":model.choice.context_tokens,"load_mode":model.load_mode(),"completion_budget_tokens":completion.tokens,
         "completion_timeout_ms":completion.timeout_ms,"reasoning_effort":effort});
+    if let Some(target) = bundle.backend.target() {
+        receipt["device_target"] = json!(target);
+    }
     receipt["profile_sha256"] = json!(waypoint_domain::sha256_hex(receipt.to_string().as_bytes()));
     if run.runtime_staged_for_path {
         receipt["runtime_staged_for_path"] = json!(true);
@@ -1221,10 +1296,12 @@ mod tests {
         .unwrap();
         let runtime = VerifiedRuntime {
             binary: original.path().join("llama-server.exe"),
+            backend: NativeBackend::Vulkan,
             version: String::new(),
             commit: String::new(),
             inventory_sha256: String::new(),
             files: vec![("runtime.dll".into(), locked)],
+            _directories: Vec::new(),
         };
         assert!(runtime
             .copy_locked_files(stage.path(), &|| Err("Cancelled".into()))
@@ -1258,17 +1335,24 @@ mod tests {
     fn selects_the_vulkan_device_with_the_most_advertised_free_memory() {
         let listing = "Available devices:\n  Vulkan0: Small (8192 MiB, 8064 MiB free)\n  Vulkan1: Wide (16304 MiB, 15419 MiB free)\n  Vulkan2: Invalid (1024 MiB, 50000 MiB free)\n  Vulkan3: Busy (32768 MiB, 0 MiB free)";
         assert_eq!(
-            largest_vulkan_device(listing),
-            Some(VulkanDevice {
+            largest_device(listing, &NativeBackend::Vulkan),
+            Some(NativeDevice {
                 id: "Vulkan1".into(),
                 name: "Wide".into(),
                 total_mib: 16304,
                 free_mib: 15419,
             })
         );
-        let busy = largest_vulkan_device("Vulkan3: Busy (32768 MiB, 0 MiB free)").unwrap();
+        let busy = largest_device(
+            "Vulkan3: Busy (32768 MiB, 0 MiB free)",
+            &NativeBackend::Vulkan,
+        )
+        .unwrap();
         assert_eq!(busy.name, "Busy");
         assert_eq!(busy.free_mib, 0);
-        assert_eq!(largest_vulkan_device("Vulkan0: Unavailable"), None);
+        assert_eq!(
+            largest_device("Vulkan0: Unavailable", &NativeBackend::Vulkan),
+            None
+        );
     }
 }

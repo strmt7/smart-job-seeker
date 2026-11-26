@@ -84,6 +84,10 @@ struct NativeCheck {
     version: String,
     device: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    backend: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    device_target: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     device_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     device_reported_total_mib: Option<u64>,
@@ -511,6 +515,7 @@ mod tests {
             "sampled_at_unix_ms":3_500, "dedicated_bytes":13*gib, "shared_bytes":null
         });
         receipt["device_name"] = json!("Fictional graphics adapter");
+        receipt["backend"] = json!("Vulkan");
         receipt["device_reported_total_mib"] = json!(16_304);
         receipt["device_reported_free_mib"] = json!(15_419);
         receipt["decode_timing"] = json!({"completions":2,"tokens":80,"elapsed_ms":4250.5});
@@ -535,6 +540,7 @@ mod tests {
         for key in [
             "runtime_inventory_sha256",
             "launch_args_sha256",
+            "backend",
             "device_reported_total_mib",
             "device_reported_free_mib",
         ] {
