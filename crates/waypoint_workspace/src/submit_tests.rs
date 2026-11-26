@@ -64,6 +64,7 @@ struct ScriptedDriver {
     live: Option<LiveForm>,
     ack: Option<Result<SiteAck, DriverError>>,
     executed: Vec<BrowserCommand>,
+    fill_error: Option<DriverError>,
     commits: usize,
     opened: Vec<String>,
 }
@@ -88,7 +89,10 @@ impl BrowserDriver for ScriptedDriver {
 
     fn execute(&mut self, command: &BrowserCommand) -> Result<(), DriverError> {
         self.executed.push(command.clone());
-        Ok(())
+        match self.fill_error.take() {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
     }
 
     fn commit(&mut self) -> Result<SiteAck, DriverError> {
@@ -221,6 +225,125 @@ fn a_changed_form_voids_the_approval_and_sends_nothing() {
     assert!(driver.executed.is_empty(), "nothing may even be typed in");
     assert_eq!(state(&ws, &id), ApplicationState::Prepared, "reopened");
     assert!(ws.grant(&id).unwrap().unwrap().expired);
+}
+
+#[test]
+fn a_packet_with_changed_content_is_refused_before_page_open() {
+    let schema = answerable_schema();
+    let (mut ws, id) = approved_for(&schema);
+    let mut packet = ws.packet(&id).unwrap().unwrap();
+    packet.body.push_str("\nA fictional late change.");
+    ws.store.upsert_packet(&packet).unwrap();
+    let mut driver = ScriptedDriver::new(live(schema), Ok(qualified_ack()));
+
+    assert!(matches!(
+        ws.submit_packet(&id, &mut driver, NOW + 10),
+        Err(WorkspaceError::Approval(message)) if message.contains("recorded content")
+    ));
+    assert!(driver.opened.is_empty());
+    assert_eq!(state(&ws, &id), ApplicationState::Approved);
+    assert!(!ws.grant(&id).unwrap().unwrap().consumed);
+    assert!(ws.submission_history(&id).unwrap().is_empty());
+}
+
+#[test]
+fn journal_refusal_rolls_back_the_grant_spend_before_form_actions() {
+    let schema = answerable_schema();
+    let (mut ws, id) = approved_for(&schema);
+    ws.store
+        .append_journal(
+            id.as_str(),
+            ApplicationState::Shortlisted,
+            &NOW.to_string(),
+            "fictional_prior_journal_state",
+        )
+        .unwrap();
+    let mut driver = ScriptedDriver::new(live(schema), Ok(qualified_ack()));
+
+    assert!(matches!(
+        ws.submit_packet(&id, &mut driver, NOW + 10),
+        Err(WorkspaceError::Journal(_))
+    ));
+    assert!(driver.executed.is_empty());
+    assert_eq!(driver.commits, 0);
+    assert_eq!(state(&ws, &id), ApplicationState::Approved);
+    assert!(!ws.grant(&id).unwrap().unwrap().consumed);
+    let history = ws.submission_history(&id).unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].reason, "fictional_prior_journal_state");
+}
+
+#[test]
+fn a_possible_duplicate_blocks_the_existing_approval_before_page_open() {
+    let schema = answerable_schema();
+    let (mut ws, id) = approved_for(&schema);
+    let other = "lever::req::14";
+    ws.test_insert_job(other, "Backend engineer, systems", "acme");
+    ws.store
+        .add_ai_duplicates(
+            id.as_str(),
+            &[(other.into(), "same fictional requisition evidence".into())],
+        )
+        .unwrap();
+    let mut driver = ScriptedDriver::new(live(schema), Ok(qualified_ack()));
+
+    assert!(matches!(
+        ws.submit_packet(&id, &mut driver, NOW + 10),
+        Err(WorkspaceError::Approval(message)) if message.contains("possible duplicate")
+    ));
+    assert!(driver.opened.is_empty());
+    assert!(!ws.grant(&id).unwrap().unwrap().consumed);
+    assert!(ws.submission_history(&id).unwrap().is_empty());
+}
+
+#[test]
+fn a_fill_failure_after_reservation_requires_reconciliation() {
+    let schema = answerable_schema();
+    let (mut ws, id) = approved_for(&schema);
+    let mut driver = ScriptedDriver::new(live(schema), Ok(qualified_ack()));
+    driver.fill_error = Some(DriverError("fictional field interaction failed".into()));
+
+    assert!(matches!(
+        ws.submit_packet(&id, &mut driver, NOW + 10).unwrap(),
+        SubmitOutcome::Uncertain { why } if why.contains("check the attempt")
+    ));
+    assert_eq!(driver.executed.len(), 1);
+    assert_eq!(driver.commits, 0);
+    assert_eq!(state(&ws, &id), ApplicationState::Uncertain);
+    assert!(ws.grant(&id).unwrap().unwrap().consumed);
+    assert_eq!(
+        ws.submission_history(&id).unwrap().last().unwrap().reason,
+        "fill_outcome_unconfirmed"
+    );
+}
+
+#[test]
+fn a_preferred_listing_cannot_skip_application_history_of_a_resolved_alias() {
+    let schema = answerable_schema();
+    let (mut ws, id) = approved_for(&schema);
+    let alias = JobIdentityId::new("lever::req::same-role").unwrap();
+    ws.test_insert_job(alias.as_str(), "Backend engineer, systems", "acme");
+    ws.set_state(&alias, ApplicationState::ExternalAttested)
+        .unwrap();
+    ws.store
+        .add_ai_duplicates(id.as_str(), &[(alias.as_str().into(), "same role".into())])
+        .unwrap();
+    assert!(ws
+        .store
+        .decide_duplicate(id.as_str(), alias.as_str(), true)
+        .unwrap());
+    assert!(!ws.has_duplicate_hold(&id).unwrap());
+
+    let mut driver = ScriptedDriver::new(live(schema), Ok(qualified_ack()));
+    assert!(matches!(
+        ws.submit_packet(&id, &mut driver, NOW + 10),
+        Err(WorkspaceError::Approval(message)) if message.contains("existing or uncertain application")
+    ));
+    assert!(driver.opened.is_empty());
+    assert!(driver.executed.is_empty());
+    assert_eq!(driver.commits, 0);
+    assert!(!ws.grant(&id).unwrap().unwrap().consumed);
+    assert!(ws.submission_history(&id).unwrap().is_empty());
 }
 
 #[test]
@@ -487,13 +610,25 @@ fn the_submission_journal_cannot_be_rewritten() {
     let mut ws = Workspace::in_memory().unwrap();
     ws.test_insert_job("greenhouse::req::1", "T", "E");
     let id = JobIdentityId::new("greenhouse::req::1").unwrap();
-    ws.journal(&id, ApplicationState::Approved, NOW, "preflight_ok")
-        .unwrap();
+    Workspace::journal(
+        &mut ws.store,
+        &id,
+        ApplicationState::Approved,
+        NOW,
+        "preflight_ok",
+    )
+    .unwrap();
     assert_eq!(ws.submission_history(&id).unwrap().len(), 1);
 
     // Reusing the same identity must append, never overwrite.
-    ws.journal(&id, ApplicationState::Submitting, NOW + 1, "write_started")
-        .unwrap();
+    Workspace::journal(
+        &mut ws.store,
+        &id,
+        ApplicationState::Submitting,
+        NOW + 1,
+        "write_started",
+    )
+    .unwrap();
     let history = ws.submission_history(&id).unwrap();
     assert_eq!(history.len(), 2);
     assert_eq!(history[0].reason, "preflight_ok");

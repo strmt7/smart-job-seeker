@@ -266,9 +266,16 @@ impl Workspace {
         let Some(packet) = self.store.packet_for_job(job_id)? else {
             return Ok(None);
         };
+        Self::packet_readiness_for(&self.store, &packet).map(Some)
+    }
+
+    pub(super) fn packet_readiness_for(
+        store: &waypoint_store::Store,
+        packet: &StoredPacket,
+    ) -> Result<PacketReadiness, WorkspaceError> {
         let document: SemanticDocument = serde_json::from_str(&packet.doc_json)
             .map_err(|e| WorkspaceError::Export(format!("stored packet unreadable: {e}")))?;
-        let claims = self.store.active_claims()?;
+        let claims = store.active_claims()?;
         let outcomes = validate_claim_support(&document, &domain_claims(&claims));
         let unsupported = outcomes
             .iter()
@@ -286,11 +293,11 @@ impl Workspace {
             .iter()
             .filter(|o| matches!(o, ValidationOutcome::Supported { .. }))
             .count();
-        Ok(Some(PacketReadiness {
+        Ok(PacketReadiness {
             supported_spans,
             unsupported,
-            invalidated_at: packet.invalidated_at,
-        }))
+            invalidated_at: packet.invalidated_at.clone(),
+        })
     }
 
     /// Build (or rebuild) the packet for a job from the candidate's current
@@ -473,37 +480,34 @@ impl Workspace {
         form_schema: &Sha256Digest,
         destination_origin: &str,
     ) -> Result<(), WorkspaceError> {
-        let stored = self
-            .store
-            .grant_for_job(job_id)?
-            .ok_or_else(|| WorkspaceError::Approval("no approval exists for this job".into()))?;
-        let mut grant = waypoint_domain::ApprovalGrant {
-            id: GrantId::new(stored.id.clone())?,
-            intent_id: IntentId::new(stored.intent_id.clone())?,
-            bound_payload_sha256: Sha256Digest::new(stored.bound_payload_sha256.clone())?,
-            profile_revision: stored.profile_revision,
-            packet_sha256: Sha256Digest::new(stored.packet_sha256.clone())?,
-            form_schema_sha256: Sha256Digest::new(stored.form_schema_sha256.clone())?,
-            destination_origin: stored.destination_origin.clone(),
-            operation: GrantOperation::Submit,
-            nonce: stored.nonce.clone(),
-            explicit_user_gesture: stored.explicit_user_gesture,
-            consumed: stored.consumed,
-            expired: stored.expired,
-        };
-        grant
-            .authorize(
-                &IntentId::new(stored.intent_id.clone())?,
-                payload,
-                &Sha256Digest::new(stored.packet_sha256.clone())?,
-                form_schema,
-                destination_origin,
-                false,
-            )
-            .map_err(|e| WorkspaceError::Approval(e.to_string()))?;
-        // Persist the spend. If this write fails, the approval stays live and
-        // the caller must not proceed — failing closed.
-        self.store.mark_grant_consumed(&grant.id)?;
+        self.store.atomic_write(|store| {
+            let stored = store.grant_for_job(job_id)?.ok_or_else(|| {
+                WorkspaceError::Approval("no approval exists for this job".into())
+            })?;
+            let mut grant = domain_grant(&stored)?;
+            grant
+                .authorize(
+                    &IntentId::new(stored.intent_id.clone())?,
+                    payload,
+                    &Sha256Digest::new(stored.packet_sha256.clone())?,
+                    form_schema,
+                    destination_origin,
+                    false,
+                )
+                .map_err(|e| WorkspaceError::Approval(e.to_string()))?;
+            Self::spend_grant(store, &grant.id)
+        })
+    }
+
+    pub(super) fn spend_grant(
+        store: &mut waypoint_store::Store,
+        grant_id: &GrantId,
+    ) -> Result<(), WorkspaceError> {
+        if !store.mark_grant_consumed(grant_id)? {
+            return Err(WorkspaceError::Approval(
+                "the approval could not be spent because it is no longer pending".into(),
+            ));
+        }
         Ok(())
     }
 
@@ -564,7 +568,7 @@ fn is_submitted(state: ApplicationState) -> bool {
 
 /// Content-addressed packet identity: changes whenever the facts, the cited
 /// set or the profile revision change.
-fn packet_hash(body: &str, cited: &[String], profile_revision: u64) -> String {
+pub(super) fn packet_hash(body: &str, cited: &[String], profile_revision: u64) -> String {
     let mut material = format!("rev:{profile_revision}\n");
     let mut sorted = cited.to_vec();
     sorted.sort();
@@ -572,6 +576,25 @@ fn packet_hash(body: &str, cited: &[String], profile_revision: u64) -> String {
     material.push('\n');
     material.push_str(body);
     sha256_hex(material.as_bytes())
+}
+
+pub(super) fn domain_grant(
+    stored: &StoredGrant,
+) -> Result<waypoint_domain::ApprovalGrant, WorkspaceError> {
+    Ok(waypoint_domain::ApprovalGrant {
+        id: GrantId::new(stored.id.clone())?,
+        intent_id: IntentId::new(stored.intent_id.clone())?,
+        bound_payload_sha256: Sha256Digest::new(stored.bound_payload_sha256.clone())?,
+        profile_revision: stored.profile_revision,
+        packet_sha256: Sha256Digest::new(stored.packet_sha256.clone())?,
+        form_schema_sha256: Sha256Digest::new(stored.form_schema_sha256.clone())?,
+        destination_origin: stored.destination_origin.clone(),
+        operation: GrantOperation::Submit,
+        nonce: stored.nonce.clone(),
+        explicit_user_gesture: stored.explicit_user_gesture,
+        consumed: stored.consumed,
+        expired: stored.expired,
+    })
 }
 
 /// Bridge persisted claims into the domain type used by validation.

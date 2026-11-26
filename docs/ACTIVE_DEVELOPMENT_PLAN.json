@@ -29,6 +29,16 @@
       "additional_selected_lines_read": 1910,
       "primary_pages_admitted": 19,
       "attempted_public_captures": 20
+    },
+    "subsequent_line_review": {
+      "date": "2026-11-26",
+      "base_commit": "4606c1eb",
+      "full_files_reviewed": 36,
+      "full_lines_reviewed": 6664,
+      "full_lines_carried_forward": 528,
+      "selected_lines_reviewed": 1680,
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md",
+      "scope": "Application, domain, email and prefill store, lifecycle, original scoring core, and search packages with selected active callers. Changed reservation ranges reviewed separately."
     }
   },
   "boundaries": [
@@ -204,9 +214,10 @@
         "docs/g1/EMBEDDED_REHEARSAL_RESOURCE_STOP_2026-11-24.md",
         "docs/g1/NATIVE_GPU_PROCESS_MEMORY_2026-11-23.md",
         "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md",
+        "docs/g1/LLAMA_CPP_ADAPTIVE_KV_2026-11-26.md",
         "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md"
       ],
-      "next_action": "Use the exact-source factual-answer pair as the text baseline, 10.53 tok/s Vulkan and 9.91 tok/s ROCm with 3/3 answers each. The compiled device-local Vulkan cover-letter trace verified 10 native completions and the reviewed PDF at 10.41 tok/s, then a late status check expired. Its corrected use-time check passed on the real route without inference. Repeat the corrected complete document harness, qualify saved-form routes on both profiles and match Windows clean-install evidence before considering promotion. Repeat fixed-length decode at materially different natural VRAM load with the same GGUF, 64K Q8 and xhigh, 25 GiB admission threshold and 6 GiB reserve. Keep the 20+ tok/s and representative parity gates open.",
+      "next_action": "Qualify same-model drafting acceleration on complete frozen tasks. Short ROCm trials measured 14.21–14.32 text and 18.84–19.14 form-image tok/s with embedded MTP, and 14.57 and 19.51 with n-gram assistance. The capped image responses differ. Use the completed styled-document journey at 10.04 tok/s and prior factual-answer pair as quality controls. Build the staged Windows streaming fork against a hash-locked private SDK. Compare occupied prompt depths, effective 64K Q8, xhigh, GPU residency and host headroom. Qualify saved-form and document parity, long prefill, cleanup, and clean installation before promotion. Retain the representative 20+ tok/s target and the 6 GiB host reserve.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -677,6 +688,7 @@
       "evidence": [
         "docs/g1/REHEARSAL_TRANSPORT_LIFETIMES_2026-11-20.md",
         "docs/g1/REHEARSAL_WORKER_CONTEXTS_2026-11-20.md",
+        "docs/architecture/SOURCE_AUDIT_2026-11-21.md",
         "docs/g1/REHEARSAL_RELATED_PAGES_2026-11-20.md",
         "docs/g1/REHEARSAL_TARGET_RECEIVERS_2026-11-20.md",
         "docs/g1/REHEARSAL_NETWORK_RUNTIME_2026-11-20.md",
@@ -694,7 +706,7 @@
         "Independently verify OS containment, network outcomes, document identities and stale/revoked authorization behavior.",
         "Keep live candidate interaction disabled; no finite test result becomes a zero-risk universal claim."
       ],
-      "next_action": "Qualify service-worker requests beyond the observed registration failure and independently measure successfully established connections. Extend evidence to unmanaged contexts and other transports. Qualify the review stops on held-out layouts and keep server-dependent steps in review.",
+      "next_action": "The browser reference library now commits the explicit grant spend, intent and state together and reuses the known-alias delivery conflict check. Continue before-effect isolation in the actual prefill and attachment routes. Qualify service-worker effects beyond the observed registration failure and independently measure established connections, unmanaged contexts and other transports. Retain manual stops on held-out and server-dependent layouts.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [
         "Applies before each new action channel; do not wait for R04 to complete before enforcing containment."
@@ -740,7 +752,7 @@
         "Convert every final attachment to PDF; independently check extracted text/order and render every page.",
         "Repair within the documented budget or require review; bind exact exported attachment hashes and provenance."
       ],
-      "next_action": "Repeat the corrected styled cover-letter harness, whose existing native trace verified two edited paragraphs, matching PDF text and complete one-page visual review with the same llama.cpp profile. Expand from this trace and the paired French image-only cover letter to held-out long and multilingual DOCX/PDF workflows. Grade locale formatting, edit fidelity, exact hashes and independent visual review. Bind the accepted PDFs and provenance to archived form and email preparations.",
+      "next_action": "Use the passed corrected styled cover-letter journey, which preserved DOCX formatting, verified all PDF text and visual pages and rejected stale edit evidence. Reproduce on ROCm and expand from this case and the paired French image-only letter to held-out long and multilingual DOCX/PDF workflows. Grade locale formatting, edit fidelity, exact hashes and independent visual review. Bind the accepted PDFs and provenance to archived form and email preparations.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {
@@ -892,7 +904,7 @@
         "Qualify inbox correlation and prepared email packages without application sending.",
         "Exercise final dispatch/confirmation/idempotency mechanisms only on fictional loopback forms/local mail server; retain explicit user-grant design."
       ],
-      "next_action": "Extend artifact custody to failed runs and email drafts. Both the interrupted and completed native PDF cases verified their inventories and retained their distinct outcomes. Measure populated history and qualify cancellation and disk-pressure recovery.",
+      "next_action": "Extend artifact custody to failed runs and email drafts. The browser reference library now commits reservation and disposition atomically and blocks prior delivery history across known aliases. Bind canonical role, accepted PDF and destination to a durable attempt and independent receipt, and qualify startup recovery if persistence fails after an external effect. Measure populated history and qualify cancellation and disk-pressure recovery.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bound failed-entry screenshots/readback now persist with entry_unverified, original failure and explicit unavailable states; full attempt/recovery/email gates remain open.",

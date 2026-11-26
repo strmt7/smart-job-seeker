@@ -36,15 +36,14 @@ unqualified.
 
 ### 1. Native parity and the authority boundary
 
-1. Repeat the styled DOCX scenario with the corrected use-time binding check.
-   The prior run kept the styled DOCX and verified PDF, and its late check hit
-   the plan status TTL. Reuse its exact artefact and source evidence. Check
-   final rendered pages, the PDF digest, unmodified DOCX parts, retained facts
-   and stale-plan refusal together. Under the same 64K Q8 context, GGUF, projector and maximum
-   effort, reproduce on the reviewed ROCm candidate and qualify the installed
-   app's saved-form route with the exact selected backend. Verify each actual
-   producing step. The current candidate profile switch is test-only in the
-   document harness. Promote it after full package and workflow parity.
+1. Use the completed corrected styled DOCX scenario as the Vulkan baseline.
+   It verifies final rendering, matched PDF bytes, unchanged DOCX formatting
+   and stale-plan refusal together. Under the same 64K Q8 context, GGUF,
+   projector and maximum effort, reproduce on the reviewed ROCm candidate and
+   qualify the installed app's saved-form route with the selected backend.
+   Bind each producing step and the exported artifacts. The candidate profile
+   switch is test-only in the document harness. Promote it after full package
+   and workflow parity.
    [Retained document evidence](../g1/LLAMA_CPP_DOCUMENT_DEADLINE_2026-11-26.md)
 2. Run the frozen conditional-locality case through the compiled workspace.
    Its independent truth binds applicant and reference email scopes, Country
@@ -78,6 +77,17 @@ unqualified.
    20+ tok/s target as open until reproduced on this configuration. Do not
    trade document or form quality for benchmark speed.
    [Measured starting point](../g1/QWEN_DECODE_THROUGHPUT_2026-11-26.md)
+6. Evaluate embedded MTP first on the existing llama.cpp runtimes. The
+   current GGUF carries the prediction head and the initial ROCm probes
+   measure increased decode with the same weights, context and Q8 cache.
+   Compare full factual, visual and frozen form/document outcomes, including
+   long cold prefill and reasoning after an image. Retain answer differences
+   and draft acceptance. Investigate the same-card Windows port of adaptive
+   KV streaming as a separately pinned runner. Isolate its kernel, placement
+   and draft changes from cache precision or vocabulary changes. Verify
+   supported Windows toolchain and redistributables, single-slot admission,
+   pinned host RAM and WDDM residency and recovery before any profile is
+   offered. [Native acceleration evidence](../g1/LLAMA_CPP_ADAPTIVE_KV_2026-11-26.md)
 
 ### 2. One durable attempt across the relevant feature paths
 
@@ -88,16 +98,16 @@ unqualified.
    blocking work and demonstrating they need the same run contract. Keep
    durable command/run identity, worker exit, cleanup and terminal outcome
    separately observable.
-2. Retire independent writes in the future submission boundary before
-   exposing an executor. In the workspace/store boundary, read current sealed
-   packet facts and exact attachment bytes, role identity, job and route
-   revision, expected origin and destination, policy, reviewed answer/schema
-   and current grant. Under one transaction, check the same current revisions
-   and readiness, reserve the canonical operation, require one affected row
-   from the grant compare-and-set, append its intent and advance the projection.
-   Return no write capability on any mismatch or DB error. Perform no network
-   operations inside the transaction. Preserve old history and add a new
-   migration for changes to persisted contracts.
+2. Extend the tested reference reservation into the durable attempt contract.
+   The library now commits a current pending grant, intent and job projection
+   atomically and shares known-alias history checks with email. Add exact
+   accepted attachment bytes, canonical role and route identity, job and
+   policy revision, expected destination and reviewed answer/schema bindings.
+   Under one transaction, check those current revisions and readiness,
+   reserve the canonical operation, require one affected grant row, append
+   the intent and advance the projection. Return no write capability on
+   mismatch or database error. Keep external work outside the transaction.
+   Preserve prior history and add a new migration for persisted contracts.
 3. Make a replayed request return the existing attempt. Hold uncertain role
    aliases and existing confirmed or uncertain delivery attempts for user
    review. After an ambiguous effect, accept only bound independent receipt
@@ -369,7 +379,7 @@ record](../g1/NATIVE_QUALIFICATION_CUTOVER_2026-11-25.md)
 
 | Workstream | Next evidence |
 | --- | --- |
-| Documents | Complete the styled cover-letter UI run through PDF export and visual review with the corrected shared deadline. Preserve exact original parts and inspect the exported page. Keep the successful late-listing DOCX-to-PDF receipt and the earlier timed-out run. |
+| Documents | The corrected styled-cover-letter UI run passed export, independent PDF inspection and stale-plan refusal on device-local Vulkan. Preserve its artifacts and earlier failures. Repeat on the admitted ROCm runner and expand the held-out document panel. [Corrected document journey](../g1/LLAMA_CPP_DOCUMENT_DEADLINE_2026-11-26.md) |
 | Fit | Use the [compiled workflow runner](../../tools/qualify_fit_workflow.py) and [independent rubric](../../tools/tests/fixtures/fit/) for the retained four-criterion case. Grade the separate held-out panel before interpreting repeatability or coverage as a product metric. |
 | Forms | The portal regression retained manual review for its filename-only row. The frozen repeated-upload case verified all three supported fields and both final PDF hashes with stock and device-local Vulkan. Extend the held-out panel with selection-triggered fields, different navigation sequences, withheld data and manual stops. Retain every false-ready outcome and blind visual readback. [Portal regression](../g1/RECORDED_SELECT_ONLY_2026-11-25.md#compiled-replay-and-visual-readback) · [Repeated-upload replay](../g1/SCROLLED_TEXT_READBACK_2026-11-25.md#full-compiled-replay) |
 | Inference throughput | Preserve the managed GGUF, 64K, Q8 and xhigh. Both profiles passed the same-source factual-answer comparison. The receipt covers allocator variables even when the loader uses short-path staging. Use the document and saved-form panel for the next quality comparison. Keep the fixed-length 64K runs and the short b11457 replay as separate baselines. Repeat native decode under a materially different natural GPU load before assigning the remaining gap to one cause. Verify alternate package setup and teardown before promotion. [Radeon comparison and promotion criteria](../g1/QWEN_DECODE_THROUGHPUT_2026-11-26.md#next-comparisons-and-adoption-criteria) |
@@ -566,6 +576,16 @@ independent evidence. No real submission is needed for this qualification.
    installed-runtime compatibility and repeated cold/warm operation. Stop
    only owned work. Keep detector findings visible and rerun detectors on
    their underlying fixes.
+6. Reconcile the separately tested lifecycle and original prototype libraries
+   with the installed feature list. Keep the active encrypted store and fit
+   rubric as the authorities. If an installed feature uses lifecycle helpers,
+   connect it to existing attempt identity, scoped consent and verified
+   artifacts. Test cross-employer requisition collisions, expired access,
+   overlapping events and incomparable offers through that feature's normal
+   entry point. Verify that a share contains the approved redacted bytes. Grade
+   only reachable features in the release assessment.
+   [Lifecycle review](SOURCE_AUDIT_2026-11-21.md#lifecycle-library-line-review) ·
+   [Original core review](SOURCE_AUDIT_2026-11-21.md#original-scoring-and-storage-line-review)
 
 **Exit.** A standard user can install, configure, use and recover the
 supported workspace. Verified operation includes resource headroom on the
@@ -582,7 +602,7 @@ Retain manual and uncertain states in scoring and in the product. Record
 current hosted results, scope limits, open findings and rollback evidence.
 Present readiness to the user. Release publication requires their decision.
 
-The next slices are native document and held-out form qualification and the
-authority audit, followed by the durable attempt transaction. The active
-queue records exact comparison sources, current dependencies and failed
-checks. The highest-impact open gate determines the next change.
+The next slices are native acceleration parity, the frozen conditional-form
+case and recovery around the durable attempt reservation. The active queue
+records exact sources, current dependencies and failed checks. The
+highest-impact open gate determines the next change.

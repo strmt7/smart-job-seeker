@@ -448,22 +448,29 @@ stateDiagram-v2
     Shortlisted --> Prepared
     Prepared --> Approved: explicit bound approval
     Approved --> Prepared: expire or cancel
-    Approved --> Submitting: consume approval and journal
-    Submitting --> Confirmed: independently matched receipt
+    Approved --> Submitting: reserve, spend and journal atomically
+    Submitting --> Confirmed: receipt passes the library parser
     Submitting --> Uncertain: ambiguous or interrupted handoff
     Uncertain --> Confirmed: reconciliation evidence
     Uncertain --> Approved: deliberate reviewed recovery
 ```
 
-The state machine and submission library express the eventual delivery
-contract. Current library grant spend, journal append and state update use
-separate writes, so the diagram represents logical transitions. The product
-rehearsal stops at local review. The web routes also
-expose unsent email preparation, approval records and local rehearsal.
-Reviewed prefill and attachment are separate routes with existing checks,
-including observation of requests after interaction. These checks leave a
-gap for scripts that cause effects before observation. Application delivery
-requires its own explicitly qualified authority and transport. [Domain state](../../crates/waypoint_domain/src/lib.rs) · [Submission journal](../../crates/waypoint_workspace/src/submit.rs) · [Recovery](../../crates/waypoint_applications/src/recovery.rs) · [Reviewed routes](../../apps/web_app/src/main.rs)
+The submission library verifies current job, packet and approval identity
+inside an immediate write transaction. The transaction checks existing
+attempts across resolved aliases, spends one pending explicit grant, appends
+the intent and records `Submitting` before candidate-bearing calls. The
+result or a user reconciliation appends a journal entry and updates the
+projection together. The current receipt parser and startup still need
+attempt-bound evidence and interruption recovery.
+
+The web app supports unsent email preparation, approval records and rehearsal
+through local review. The reviewed prefill and attachment routes inspect some
+requests after interaction. A production delivery executor requires verified
+before-effect authority and an independent destination and receipt binding.
+[Domain state](../../crates/waypoint_domain/src/lib.rs) ·
+[Submission transaction](../../crates/waypoint_workspace/src/submit.rs) ·
+[Recovery](../../crates/waypoint_applications/src/recovery.rs) ·
+[Reviewed routes](../../apps/web_app/src/main.rs)
 
 ## Build and installation
 

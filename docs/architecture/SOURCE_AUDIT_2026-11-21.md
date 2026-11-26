@@ -114,11 +114,153 @@ saved-form sequence rendered headlessly with zero external requests and
 passed a visual review. Its render receipt SHA-256 is
 `6565810af62598b0fd910a74d93f4ae71fa17a6ce69c1f36170637eca36b63b0`.
 
+### Application and domain boundary line review
+
+The pass at `4606c1eb` covered the application package manifest and all eight
+Rust source files. It accounted for 2,358 physical lines, including 528
+carried forward from byte-identical prior reviews of the journal, preflight
+and recovery modules. It also covered the 678 lines of the domain package,
+the 817 lines of the store's email and prefill modules and 1,484 selected
+lines in related workspace, app and store sources. The private range ledger
+SHA-256 is `b2578561a1819366f19eb7f8ca1ce89cbad6b4f06989ea0164acac3ebbb9d528`.
+The related-authority search scope has digest prefix `7fe8d7ac2ed7f518`.
+The remaining source stays in the full-repository queue.
+
+- The typed form schema binds current requiredness, editing mode, sections
+  and option names. The independent-entry observation keeps page barriers
+  when changing selector scope. A live driver must still verify its native
+  document, current control and authority immediately before action.
+  [Schema](../../crates/waypoint_applications/src/form_mapping.rs#L71) ·
+  [Driver contract](../../crates/waypoint_applications/src/driver.rs#L79)
+- The library's receipt checks recognize an identifier or an apparent
+  acknowledgement. Destination, original application and delivery attempt
+  identity remain requirements for the future production adapter.
+  [Receipt parser](../../crates/waypoint_applications/src/receipt.rs#L28)
+- The email store already reserves a reviewed message and consumes its
+  approval in one immediate transaction. It checks both forms of history
+  across resolved duplicate aliases, including indirect aliases. This is the
+  existing basis for consistent browser and mail exclusion. Prefill is its
+  own one-use record. It leaves submission state alone and does not establish
+  the absence of a server-side effect.
+  [Email reservation](../../crates/waypoint_store/src/email_handoff.rs#L237) ·
+  [Prefill record](../../crates/waypoint_store/src/prefill_grants.rs#L17)
+- Fact correction already uses the immediate SQLite write transaction and
+  leaves submitting and uncertain packets immutable. Reuse that transaction
+  for grant consumption, the intent and job state. Treat a failed first
+  candidate-bearing browser action as an uncertain outcome.
+  [Fact correction](../../crates/waypoint_workspace/src/work.rs#L158) ·
+  [Transaction helper](../../crates/waypoint_store/src/work.rs#L229)
+
 The retained review ledger records full or traced line ranges and current
 file digests for the initial 12 files. It is available at
 `target/architecture-review-bc960902/source-ranges.private.json` in the audit
 workspace. Its SHA-256 is
 `46fdcaabea37cf718a6653e51b060c63679e2a1347a6009bb6f768174eb70b08`.
+
+### Lifecycle library line review
+
+The `4606c1eb` audit covers the lifecycle manifest and all ten source files,
+1,004 physical lines. The package is a workspace member. The web app's
+normal dependency graph has no path to it. The private range ledger SHA-256
+is `0342852f8f22b81e67c36c5406dadb92b7ccea32a02425504f5d7230e106ed22`.
+[Dependency graph](CURRENT_ARCHITECTURE_2026-11-21.md#crate-boundaries)
+
+- Inbox consent checks the folder and date order. The input and function have
+  no current clock or requested account/purpose binding. The exact timeline
+  match searches a requisition ID across employers. Bind account, purpose,
+  effective expiry and employer or source namespace before proposing an inbox
+  update for a specific attempt.
+  [Inbox](../../crates/waypoint_lifecycle/src/inbox.rs#L9) ·
+  [Timeline](../../crates/waypoint_lifecycle/src/timeline.rs#L30)
+- Calendar checks an equal start string and ignores interval lengths. It
+  checks the timezone's shape and receives authorization as a Boolean. A
+  future calendar route needs parsed instants and interval overlap, verified
+  attendees and one-use authority for the exact event.
+  [Calendar](../../crates/waypoint_lifecycle/src/calendar.rs#L33)
+- Offer comparison ranks raw minor units even after flagging a nonannual or
+  net base. It also ranks across currencies and substitutes zero for an
+  unknown floor. Preserve comparability explicitly, and leave incomparable
+  or missing bases unranked unless a reviewed normalization provides evidence.
+  [Offers](../../crates/waypoint_lifecycle/src/offers.rs#L30)
+- Review sharing returns selected IDs and redaction labels. Enforce expiry
+  and verify the actual redacted bytes before connecting this proposal to any
+  export. Build projected analytics from attempt history, with a defined
+  cohort for each rate. The learning helper's source field is still a
+  placeholder. Interview and contact helpers produce text proposals.
+  [Sharing](../../crates/waypoint_lifecycle/src/sharing.rs#L25) ·
+  [Analytics](../../crates/waypoint_lifecycle/src/analytics.rs#L6) ·
+  [Learning](../../crates/waypoint_lifecycle/src/learning.rs#L15)
+
+### Original scoring and storage line review
+
+The `smart_job_core` manifest and all seven source files account for 715
+physical lines at `4606c1eb`. The digest for the private range ledger is
+`a2e4db77e63aaa25b986e0e76e1be3441fbde075804913958787f71653f991bb`.
+The crate has no path from the shipped app's normal dependencies.
+
+- The library scores exact lowercase skill strings, gives unknown salary
+  partial credit, and treats a remote-only preference as a score weight. Its
+  tests establish relative ordering for fixtures. The active discovery and
+  fit paths must continue to use the workspace constraint states and reviewed
+  evidence rubric. Keep this library's tests out of product fit coverage.
+  [Original score](../../crates/smart_job_core/src/scoring.rs#L15) ·
+  [Workspace search](CURRENT_ARCHITECTURE_2026-11-21.md#finding-and-ranking-jobs)
+- Its independent SQLite open path supplies no encryption key. Replacement
+  deletes all job rows and inserts the new set in one transaction; its
+  reader turns out-of-range salary values into missing values. If an original
+  database needs import support, identify it read-only, report invalid
+  fields and preserve it through verification of the encrypted destination.
+  [Original SQLite store](../../crates/smart_job_core/src/sqlite_repository.rs#L9)
+
+### Search constraints and ranking line review
+
+The search manifest and both source files account for 1,092 physical lines
+at `4606c1eb`. The review also traced 196 lines in workspace ranking and
+the structured-location tests. The range ledger SHA-256 is
+`8746ed75ba1b0ceead8af76558933937ef06d1bea1feb5d54aea4b3325ab6ae3`.
+
+- The constraint helper compares salary only with a verified currency, basis,
+  interval and category. The current contract uses a minimum salary. A range
+  spanning the minimum without a sufficient floor stays unknown. Remote
+  status alone supplies no evidence of geographic eligibility.
+  [Constraints](../../crates/waypoint_search/src/lib.rs#L68)
+- Workspace ranking supplies no unverified language, salary or sponsorship
+  facts. It retains unknown outcomes on ranked rows and keeps known failures
+  in the excluded list. The lexical score measures profile skill mentions in
+  the title and description. Coverage of stated requirements and eligibility
+  come from separate evidence. A later fit comparison must hold all three
+  measures to their own ground truth.
+  [Workspace ranking](../../crates/waypoint_workspace/src/lib.rs#L1477)
+- The fallback identity takes a namespace and a requisition or canonical URL.
+  Compare namespaces, URL aliases and changed listing observations in the
+  duplicate panel. A source status of `Empty` represents a successful check.
+  The aggregate predicate also returns true on a zero-source vector, and its
+  current callers are tests. Keep attempted source counts in any future
+  readiness use of that predicate.
+  [Identity](../../crates/waypoint_search/src/lib.rs#L262) ·
+  [Coverage](../../crates/waypoint_search/src/coverage.rs#L48)
+
+### Submission reservation follow-up
+
+The browser reference library now verifies the recomputed packet digest
+before opening the page. Its reservation re-reads the exact job, packet and
+grant, checks current claim support and known duplicate history, and requires
+one pending explicit grant row to change. The grant spend, journal entries
+and job state commit together. A refusal inside the transaction rolls back
+the earlier spend. A failed field action leaves an uncertain effect. Known
+linked browser and email attempts block another reservation through the same
+graph check. Existing holds and uncertain events stay visible.
+
+The focused run passed 29 tests across submission, approval and correction,
+email reservation and grant persistence. After removal of a redundant
+import, all 15 submission regressions and Windows workspace Clippy passed.
+The final source-bound receipt SHA-256 is
+`baccedbade0c26b0340bdb5367e1272071ab9ec37de6668db6591a15da801381`.
+The prototype journal still keys on the job identity. Canonical reservation
+for newly discovered aliases, binding to exact accepted PDF bytes and
+destination, and startup reconciliation after interruption remain open.
+[Reservation](../../crates/waypoint_workspace/src/submit.rs#L203) ·
+[Cross-channel check](../../crates/waypoint_store/src/email_handoff.rs#L15)
 
 ## Findings tied to current source
 

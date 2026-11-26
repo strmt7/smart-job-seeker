@@ -4,7 +4,7 @@
 //!   1. the live form is inspected (never trusted from memory);
 //!   2. preflight re-checks grant binding, freshness, origin, form schema and
 //!      required fields — a mismatch VOIDS the approval and reopens the job;
-//!   3. only then is the grant consumed, durably, and the write intent journalled;
+//!   3. only then are the grant spend, write intent and job state committed together;
 //!   4. fields are filled with typed commands only (no script execution);
 //!   5. the write happens, and the outcome is either a *qualified* receipt
 //!      (Confirmed) or Uncertain — never a hopeful "submitted".
@@ -24,12 +24,14 @@ use waypoint_applications::journal::JournalEntry;
 use waypoint_applications::preflight::{preflight_check, PreflightInput};
 use waypoint_applications::receipt::{verify_receipt, ReceiptVerdict};
 use waypoint_applications::recovery::{reconcile_uncertain, AmbiguityInputs, RecoveryAction};
-use waypoint_domain::{
-    ApplicationState, ApprovalGrant, GrantId, GrantOperation, IntentId, JobIdentityId, Sha256Digest,
-};
+use waypoint_domain::{ApplicationState, IntentId, JobIdentityId, Sha256Digest};
 use waypoint_search::{freshness, Freshness};
-use waypoint_store::work::StoredGrant;
+use waypoint_store::{
+    work::{StoredGrant, StoredPacket},
+    Store, StoredJob,
+};
 
+use crate::work::{domain_grant, packet_hash};
 use crate::{Workspace, WorkspaceError, STALE_AFTER_SECONDS};
 
 /// The browser contract now lives in `waypoint_applications::driver`, beside
@@ -102,6 +104,20 @@ impl Workspace {
                 approval_voided: stored.expired,
             });
         }
+        if packet.invalidated_at.is_some() {
+            return Err(WorkspaceError::PacketInvalidated(packet.job_id.clone()));
+        }
+        let packet_digest = Sha256Digest::new(packet_hash(
+            &packet.body,
+            &packet.cited_claim_ids,
+            packet.profile_revision,
+        ))?;
+        if packet_digest.as_str() != packet.packet_sha256 {
+            return Err(WorkspaceError::Approval(
+                "the prepared packet does not match its recorded content".into(),
+            ));
+        }
+        check_delivery_conflicts(&self.store, job_id)?;
         let url = job
             .canonical_url
             .clone()
@@ -128,7 +144,7 @@ impl Workspace {
 
         // 3. Preflight at the boundary.
         let live_schema = live_form_schema_digest(&live);
-        let packet_digest = Sha256Digest::new(stored.packet_sha256.clone())?;
+        let approved_packet = Sha256Digest::new(stored.packet_sha256.clone())?;
         let intent_id = IntentId::new(stored.intent_id.clone())?;
         let mut grant = domain_grant(&stored)?;
         let observed_at = job
@@ -140,25 +156,18 @@ impl Workspace {
             freshness(observed_at, now_unix, STALE_AFTER_SECONDS),
             Freshness::Fresh { .. }
         );
-        let required: Vec<(&str, bool)> = live
-            .schema
-            .fields
-            .iter()
-            .map(|f| (f.selector.as_str(), plan.satisfied(f)))
-            .collect();
         // Field answers are deliberately NOT part of preflight. Preflight owns
         // the grant's binding (identity, freshness, schema, origin, hashes); a
         // missing answer is the candidate's to supply and must not burn their
         // approval. `plan_fill` + `validate_mapping` below is the authoritative
         // field check, and it also runs before anything is consumed.
-        let _ = required;
         let input = PreflightInput {
             intent_id: &intent_id,
             job_identity: job_id.as_str(),
             job_fresh,
             expected_form_schema: &Sha256Digest::new(stored.form_schema_sha256.clone())?,
             found_form_schema: &live_schema,
-            expected_packet: &packet_digest,
+            expected_packet: &approved_packet,
             found_packet: &packet_digest,
             expected_origin: &stored.destination_origin,
             found_origin: &live.origin,
@@ -167,9 +176,16 @@ impl Workspace {
         if let Err(issues) = preflight_check(&mut grant, &input) {
             // A failed preflight voids the approval: persist that, reopen the
             // job to Prepared, and let the candidate decide what to do next.
-            self.store
-                .expire_grants_for_packets(std::slice::from_ref(&stored.packet_sha256))?;
-            self.set_state(job_id, ApplicationState::Prepared)?;
+            self.store.atomic_write(|store| {
+                Self::verify_submission_inputs(store, &job, &packet, &stored)?;
+                if !store.expire_pending_grant(&grant.id)? {
+                    return Err(WorkspaceError::Approval(
+                        "the approval is no longer pending".into(),
+                    ));
+                }
+                Self::set_state_in_store(store, job_id, ApplicationState::Prepared)?;
+                Ok(())
+            })?;
             return Ok(SubmitOutcome::Refused {
                 issues: issues.iter().map(describe_issue).collect(),
                 approval_voided: true,
@@ -184,147 +200,139 @@ impl Workspace {
             });
         }
 
-        // 4. Spend the approval (durably) BEFORE any fill or write, then record
-        //    the intent. From here on, cancellation is not rollback.
-        self.consume_grant(job_id, &packet_digest, &live_schema, &live.origin)
-            .map_err(|e| WorkspaceError::Approval(e.to_string()))?;
-        self.journal(job_id, ApplicationState::Approved, now_unix, "preflight_ok")?;
-        self.journal(
-            job_id,
-            ApplicationState::Submitting,
-            now_unix,
-            "write_started",
-        )?;
-        // State now reflects that a write is in flight.
-        self.set_state(job_id, ApplicationState::Submitting)?;
+        // Reserve before the first candidate-bearing action. A page can have
+        // effects during a field action, even if commit has never been called.
+        self.store.atomic_write(|store| {
+            Self::verify_submission_inputs(store, &job, &packet, &stored)?;
+            check_delivery_conflicts(store, job_id)?;
+            if stored.profile_revision != packet.profile_revision
+                || !Self::packet_readiness_for(store, &packet)?.is_approvable()
+            {
+                return Err(WorkspaceError::Approval(
+                    "the prepared packet needs review before it can be used".into(),
+                ));
+            }
+            Self::spend_grant(store, &grant.id)?;
+            Self::journal(
+                store,
+                job_id,
+                ApplicationState::Approved,
+                now_unix,
+                "preflight_ok",
+            )?;
+            Self::journal(
+                store,
+                job_id,
+                ApplicationState::Submitting,
+                now_unix,
+                "write_started",
+            )?;
+            Self::set_state_in_store(store, job_id, ApplicationState::Submitting)?;
+            Ok(())
+        })?;
 
-        // 5. Fill with typed commands only.
-        for command in plan.commands() {
-            if let Err(e) = driver.execute(&command) {
-                // Fill failed before the write: nothing was sent. The approval
-                // is spent, so a fresh user gesture is required — failing closed.
-                self.journal(
-                    job_id,
-                    ApplicationState::Uncertain,
-                    now_unix,
-                    "fill_failed_before_write",
-                )?;
-                self.set_state(job_id, ApplicationState::Uncertain)?;
-                return Ok(SubmitOutcome::Uncertain {
+        let fill = plan
+            .commands()
+            .into_iter()
+            .try_for_each(|command| driver.execute(&command));
+        let (outcome, reason) = match fill {
+            Err(error) => (
+                SubmitOutcome::Uncertain {
                     why: format!(
-                        "the page could not be filled ({e}); nothing was sent, and a new approval is required"
+                        "the page could not be filled ({error}); check the attempt before doing anything else"
                     ),
-                });
-            }
+                },
+                "fill_outcome_unconfirmed",
+            ),
+            Ok(()) => submission_outcome(driver.commit()),
+        };
+        let next = if outcome.is_sent() {
+            ApplicationState::Confirmed
+        } else {
+            ApplicationState::Uncertain
+        };
+        if let Err(error) =
+            self.transition_submission(job_id, ApplicationState::Submitting, next, now_unix, reason)
+        {
+            return Ok(SubmitOutcome::Uncertain {
+                why: format!(
+                    "the attempt result could not be saved ({error}); check the attempt before retrying"
+                ),
+            });
         }
-
-        // 6. The write.
-        match driver.commit() {
-            Ok(ack) => match verify_receipt(ack.receipt_kind, &ack.payload) {
-                ReceiptVerdict::Confirmed { application_ref } => {
-                    self.journal(
-                        job_id,
-                        ApplicationState::Confirmed,
-                        now_unix,
-                        "receipt_confirmed",
-                    )?;
-                    self.set_state(job_id, ApplicationState::Confirmed)?;
-                    Ok(SubmitOutcome::Confirmed { application_ref })
-                }
-                ReceiptVerdict::NotSufficient { why } => {
-                    self.journal(
-                        job_id,
-                        ApplicationState::Uncertain,
-                        now_unix,
-                        "receipt_not_qualifying",
-                    )?;
-                    self.set_state(job_id, ApplicationState::Uncertain)?;
-                    Ok(SubmitOutcome::Uncertain {
-                        why: format!("the site did not give a qualifying confirmation: {why}"),
-                    })
-                }
-            },
-            Err(e) => {
-                // Ambiguous: the write may or may not have landed.
-                let action = reconcile_uncertain(&AmbiguityInputs {
-                    write_started: true,
-                    receipt_kind: None,
-                    receipt_payload: None,
-                });
-                let why = match action {
-                    RecoveryAction::StayUncertain { why } => why,
-                    RecoveryAction::ReturnToPrepared { why } => why,
-                    other => format!("{other:?}"),
-                };
-                self.journal(
-                    job_id,
-                    ApplicationState::Uncertain,
-                    now_unix,
-                    "timeout_after_write",
-                )?;
-                self.set_state(job_id, ApplicationState::Uncertain)?;
-                Ok(SubmitOutcome::Uncertain {
-                    why: format!("{} — never retried automatically ({e})", why),
-                })
-            }
-        }
+        Ok(outcome)
     }
 
-    /// The candidate checked and the application did land (they saw the
-    /// employer's acknowledgement). This is a deliberate user decision, so it
-    /// is journalled as one — never inferred by the app.
+    fn verify_submission_inputs(
+        store: &Store,
+        job: &StoredJob,
+        packet: &StoredPacket,
+        approved: &StoredGrant,
+    ) -> Result<(), WorkspaceError> {
+        if store.get_job(&job.id)?.as_ref() != Some(job)
+            || store.packet_for_job(&job.id)?.as_ref() != Some(packet)
+            || store.grant_for_job(&job.id)?.as_ref() != Some(approved)
+        {
+            return Err(WorkspaceError::Approval(
+                "the job, packet or approval changed before the attempt was reserved".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn transition_submission(
+        &mut self,
+        job_id: &JobIdentityId,
+        from: ApplicationState,
+        to: ApplicationState,
+        now_unix: i64,
+        reason: &str,
+    ) -> Result<(), WorkspaceError> {
+        self.store.atomic_write(|store| {
+            let job = store
+                .get_job(job_id)?
+                .ok_or_else(|| WorkspaceError::NotFound(job_id.as_str().to_string()))?;
+            if job.state != from {
+                return Err(WorkspaceError::IllegalTransition {
+                    from: job.state,
+                    to,
+                });
+            }
+            Self::journal(store, job_id, to, now_unix, reason)?;
+            Self::set_state_in_store(store, job_id, to)?;
+            Ok(())
+        })
+    }
+
+    /// Record the candidate's explicit confirmation after checking for an acknowledgement.
     pub fn confirm_after_uncertain(
         &mut self,
         job_id: &JobIdentityId,
         now_unix: i64,
     ) -> Result<(), WorkspaceError> {
-        let job = self
-            .store
-            .get_job(job_id)?
-            .ok_or_else(|| WorkspaceError::NotFound(job_id.as_str().to_string()))?;
-        if job.state != ApplicationState::Uncertain {
-            return Err(WorkspaceError::IllegalTransition {
-                from: job.state,
-                to: ApplicationState::Confirmed,
-            });
-        }
-        self.journal(
+        self.transition_submission(
             job_id,
+            ApplicationState::Uncertain,
             ApplicationState::Confirmed,
             now_unix,
             "user_confirmed_landed_after_uncertain",
-        )?;
-        self.set_state(job_id, ApplicationState::Confirmed)?;
-        Ok(())
+        )
     }
 
-    /// The deliberate, recorded retry after an Uncertain outcome. Only the UI
-    /// may call this, from a control that shows the duplicate-application risk.
+    /// Record a deliberate user reconciliation after explaining the duplicate risk.
+    /// The earlier grant remains spent.
     pub fn retry_after_uncertain(
         &mut self,
         job_id: &JobIdentityId,
         now_unix: i64,
     ) -> Result<(), WorkspaceError> {
-        let job = self
-            .store
-            .get_job(job_id)?
-            .ok_or_else(|| WorkspaceError::NotFound(job_id.as_str().to_string()))?;
-        if job.state != ApplicationState::Uncertain {
-            return Err(WorkspaceError::IllegalTransition {
-                from: job.state,
-                to: ApplicationState::Approved,
-            });
-        }
-        // The reason prefix is what the journal's own invariant requires for a
-        // post-write-boundary return to Approved.
-        self.journal(
+        self.transition_submission(
             job_id,
+            ApplicationState::Uncertain,
             ApplicationState::Approved,
             now_unix,
             "user_deliberate_retry_after_uncertain",
-        )?;
-        self.set_state(job_id, ApplicationState::Approved)?;
-        Ok(())
+        )
     }
 
     /// The full submission history for one job, oldest first.
@@ -336,7 +344,7 @@ impl Workspace {
     }
 
     pub(crate) fn journal(
-        &mut self,
+        store: &mut Store,
         job_id: &JobIdentityId,
         state: ApplicationState,
         now_unix: i64,
@@ -345,7 +353,7 @@ impl Workspace {
         // The in-memory journal enforces the transition and no-auto-retry
         // invariants; the database stores it append-only.
         let mut journal = waypoint_applications::journal::SubmissionJournal::new();
-        for existing in self.store.journal_entries(job_id.as_str())? {
+        for existing in store.journal_entries(job_id.as_str())? {
             journal
                 .append(JournalEntry {
                     application_id: existing.application_id.clone(),
@@ -363,27 +371,56 @@ impl Workspace {
                 reason: reason.to_string(),
             })
             .map_err(|e| WorkspaceError::Journal(format!("{e:?}")))?;
-        self.store
-            .append_journal(job_id.as_str(), state, &now_unix.to_string(), reason)?;
+        store.append_journal(job_id.as_str(), state, &now_unix.to_string(), reason)?;
         Ok(())
     }
 }
 
-fn domain_grant(stored: &StoredGrant) -> Result<ApprovalGrant, WorkspaceError> {
-    Ok(ApprovalGrant {
-        id: GrantId::new(stored.id.clone())?,
-        intent_id: IntentId::new(stored.intent_id.clone())?,
-        bound_payload_sha256: Sha256Digest::new(stored.bound_payload_sha256.clone())?,
-        profile_revision: stored.profile_revision,
-        packet_sha256: Sha256Digest::new(stored.packet_sha256.clone())?,
-        form_schema_sha256: Sha256Digest::new(stored.form_schema_sha256.clone())?,
-        destination_origin: stored.destination_origin.clone(),
-        operation: GrantOperation::Submit,
-        nonce: stored.nonce.clone(),
-        explicit_user_gesture: stored.explicit_user_gesture,
-        consumed: stored.consumed,
-        expired: stored.expired,
-    })
+fn check_delivery_conflicts(store: &Store, job_id: &JobIdentityId) -> Result<(), WorkspaceError> {
+    if store.has_duplicate_hold(job_id.as_str())? {
+        return Err(WorkspaceError::Approval(
+            "resolve the possible duplicate before attempting delivery".into(),
+        ));
+    }
+    store
+        .check_browser_delivery_conflicts(job_id)
+        .map_err(WorkspaceError::Approval)
+}
+
+fn submission_outcome(result: Result<SiteAck, DriverError>) -> (SubmitOutcome, &'static str) {
+    match result {
+        Ok(ack) => match verify_receipt(ack.receipt_kind, &ack.payload) {
+            ReceiptVerdict::Confirmed { application_ref } => (
+                SubmitOutcome::Confirmed { application_ref },
+                "receipt_confirmed",
+            ),
+            ReceiptVerdict::NotSufficient { why } => (
+                SubmitOutcome::Uncertain {
+                    why: format!("the site did not give a qualifying confirmation: {why}"),
+                },
+                "receipt_not_qualifying",
+            ),
+        },
+        Err(e) => {
+            // Ambiguous: the write may or may not have landed.
+            let action = reconcile_uncertain(&AmbiguityInputs {
+                write_started: true,
+                receipt_kind: None,
+                receipt_payload: None,
+            });
+            let why = match action {
+                RecoveryAction::StayUncertain { why } => why,
+                RecoveryAction::ReturnToPrepared { why } => why,
+                other => format!("{other:?}"),
+            };
+            (
+                SubmitOutcome::Uncertain {
+                    why: format!("{} — never retried automatically ({e})", why),
+                },
+                "timeout_after_write",
+            )
+        }
+    }
 }
 
 fn describe_issue(issue: &waypoint_applications::preflight::PreflightIssue) -> String {

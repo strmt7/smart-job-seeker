@@ -501,9 +501,17 @@ impl Store {
     /// is what makes the approval single-use across restarts.
     pub fn mark_grant_consumed(&mut self, grant_id: &GrantId) -> Result<bool, StoreError> {
         Ok(self.conn.execute(
-            "UPDATE grants SET consumed=1 WHERE id=?1 AND consumed=0",
+            "UPDATE grants SET consumed=1
+             WHERE id=?1 AND consumed=0 AND expired=0 AND explicit_user_gesture=1",
             params![grant_id.as_str()],
-        )? > 0)
+        )? == 1)
+    }
+
+    pub fn expire_pending_grant(&mut self, grant_id: &GrantId) -> Result<bool, StoreError> {
+        Ok(self.conn.execute(
+            "UPDATE grants SET expired=1 WHERE id=?1 AND consumed=0 AND expired=0",
+            params![grant_id.as_str()],
+        )? == 1)
     }
 }
 

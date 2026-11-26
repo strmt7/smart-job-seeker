@@ -737,6 +737,12 @@ still needs a controlled comparison at a materially different adapter load.
 
 ## Next comparisons and adoption criteria
 
+The same-model follow-up measured 14.21–14.32 tok/s for text and 18.84–19.14
+for a capped form-image request with the embedded head on ROCm. The n-gram
+candidate reached 19.51 on that image. The Windows adaptive-streaming
+source is staged and the complete-workflow comparisons remain open.
+[Speculative decoding and the Windows fork](LLAMA_CPP_ADAPTIVE_KV_2026-11-26.md)
+
 On the stock allocator, the conditional-residence application verified
 the same four entries and final review after the scoped résumé capture
 change. Its visual verification stage dropped from 618.396 to 246.309

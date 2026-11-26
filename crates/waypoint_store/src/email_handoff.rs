@@ -1,7 +1,7 @@
 //! Durable reservations for future explicitly approved email submissions.
 //! This module performs no network operations.
 use crate::Store;
-use rusqlite::{params, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use waypoint_domain::{ApplicationState, JobIdentityId, Sha256Digest};
 
 const MAX_RELATED_JOBS: usize = 500;
@@ -12,34 +12,40 @@ fn coverage_flags(tx: &rusqlite::Transaction<'_>) -> Result<(bool, bool), String
 
 // Confirmed duplicate links form a graph, not necessarily a star. Fail closed
 // if its size or an unresolved edge prevents a complete bounded check.
-fn check_related_jobs(tx: &rusqlite::Transaction<'_>, target: &str) -> Result<(), String> {
+fn check_related_jobs(
+    conn: &Connection,
+    target: &str,
+    target_state: ApplicationState,
+) -> Result<(), String> {
     let mut seen = std::collections::HashSet::new();
     let mut queue = std::collections::VecDeque::from([target.to_owned()]);
     seen.insert(target.to_owned());
     while let Some(id) = queue.pop_front() {
-        let email_active: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM email_handoffs WHERE job_id=?1 AND state IN ('reserved','accepted','uncertain'))", [&id], |row| row.get(0)).map_err(|e| e.to_string())?;
-        let browser_history: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM submission_journal WHERE application_id=?1 AND state IN ('\"submitting\"','\"uncertain\"','\"confirmed\"','\"external_attested\"','\"rejected\"','\"interview\"','\"offer\"'))", [&id], |row| row.get(0)).map_err(|e| e.to_string())?;
-        let state: String = tx
+        let email_active: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM email_handoffs WHERE job_id=?1 AND state IN ('reserved','accepted','uncertain'))", [&id], |row| row.get(0)).map_err(|e| e.to_string())?;
+        let browser_history: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM submission_journal WHERE application_id=?1 AND state IN ('\"submitting\"','\"uncertain\"','\"confirmed\"','\"external_attested\"','\"rejected\"','\"interview\"','\"offer\"'))", [&id], |row| row.get(0)).map_err(|e| e.to_string())?;
+        let state: String = conn
             .query_row("SELECT state FROM jobs WHERE id=?1", [&id], |row| {
                 row.get(0)
             })
             .map_err(|e| e.to_string())?;
         let state: ApplicationState =
             serde_json::from_str(&state).map_err(|_| "Cannot verify a related job's state")?;
-        if email_active
-            || browser_history
-            || !matches!(
+        let eligible = if id == target {
+            state == target_state
+        } else {
+            matches!(
                 state,
                 ApplicationState::Discovered
                     | ApplicationState::Shortlisted
                     | ApplicationState::Prepared
             )
-        {
+        };
+        if email_active || browser_history || !eligible {
             return Err(
                 "A related job has an existing or uncertain application; review it first".into(),
             );
         }
-        let mut stmt = tx.prepare("SELECT job_a,job_b,status FROM possible_duplicates WHERE (job_a=?1 OR job_b=?1) AND status<>'different' LIMIT 501").map_err(|e| e.to_string())?;
+        let mut stmt = conn.prepare("SELECT job_a,job_b,status FROM possible_duplicates WHERE (job_a=?1 OR job_b=?1) AND status<>'different' LIMIT 501").map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([&id], |row| {
                 Ok((
@@ -57,7 +63,7 @@ fn check_related_jobs(tx: &rusqlite::Transaction<'_>, target: &str) -> Result<()
             }
             let (a, b, status) = row.map_err(|e| e.to_string())?;
             if status == "pending" {
-                return Err("Review possible duplicate jobs before an email handoff".into());
+                return Err("Review possible duplicate jobs before attempting delivery".into());
             }
             if status != "same" {
                 return Err("A duplicate decision is unknown; manual review is required".into());
@@ -134,6 +140,12 @@ impl EmailHandoffOutcome {
 }
 
 impl Store {
+    /// Check resolved aliases and both delivery journals. Repeat the check
+    /// inside the transaction that reserves a browser attempt.
+    pub fn check_browser_delivery_conflicts(&self, job: &JobIdentityId) -> Result<(), String> {
+        check_related_jobs(&self.conn, job.as_str(), ApplicationState::Approved)
+    }
+
     /// Record a user's mailbox check; this is a user report, not independent
     /// delivery evidence. No action here sends or retries a message.
     pub fn reconcile_email_handoff(
@@ -275,17 +287,15 @@ impl Store {
             .map_err(|e| e.to_string())?;
         let state: Option<ApplicationState> =
             state.and_then(|state| serde_json::from_str(&state).ok());
-        if !matches!(
-            state,
-            Some(ApplicationState::Shortlisted | ApplicationState::Prepared)
-        ) {
+        let Some(state @ (ApplicationState::Shortlisted | ApplicationState::Prepared)) = state
+        else {
             return Err("Job is not eligible for an email handoff".into());
-        }
+        };
         let held: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM possible_duplicates WHERE (job_a=?1 OR job_b=?1) AND (status='pending' OR (status='same' AND preferred_job<>?1)))", [reservation.job_id.as_str()], |row| row.get(0)).map_err(|e| e.to_string())?;
         if held {
             return Err("Review duplicate jobs or an existing email handoff first".into());
         }
-        check_related_jobs(&tx, reservation.job_id.as_str())?;
+        check_related_jobs(&tx, reservation.job_id.as_str(), state)?;
         let (pending, incomplete) = coverage_flags(&tx)?;
         if pending {
             return Err("Duplicate indexing is still pending; review after it finishes".into());
@@ -674,6 +684,12 @@ mod tests {
                 created_at: 3,
             };
             assert!(store.reserve_email_handoff(&transitive).is_err());
+            third_job.state = ApplicationState::Approved;
+            store.upsert_job(&third_job).unwrap();
+            assert!(store
+                .check_browser_delivery_conflicts(&third)
+                .unwrap_err()
+                .contains("existing or uncertain application"));
             assert!(store
                 .reserve_email_handoff(&reservation("two", "approval-two"))
                 .is_err());
@@ -717,6 +733,7 @@ mod tests {
                 history[0].reconciliation.as_deref(),
                 Some("user_reports_not_sent")
             );
+            assert!(store.check_browser_delivery_conflicts(&third).is_ok());
             assert!(store
                 .reconcile_email_handoff(&job, "one", EmailReconciliation::UserReportsSent, 5, true)
                 .is_err());
