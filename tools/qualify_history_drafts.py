@@ -92,6 +92,8 @@ def main():
     profile = select_profile(args, parser, REPO / 'target')
     if device_only and not args.rocm_candidate:
         parser.error('The ROCm device check requires --rocm-candidate')
+    if device_only and args.embedded_mtp:
+        parser.error('The ROCm device check does not generate draft tokens')
     frame_mode = args.suite == 'recorded-frame-vision'
     if frame_mode != bool(args.frame_replay) or (args.frame_focus and not frame_mode):
         parser.error('--frame-replay and --frame-focus are options for the recorded-frame-vision suite')

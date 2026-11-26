@@ -13,11 +13,14 @@ refused stale edit evidence. The conditional locality case has three
 verified native views and awaits a complete model-driven grade.
 [Document and form evidence](g1/LLAMA_CPP_DOCUMENT_DEADLINE_2026-11-26.md)
 
-Short ROCm trials with the current model's embedded head increased text
-decode from 9.26–9.54 to 14.21–14.32 tok/s, and form-image decode from
-9.42–9.47 to 18.84–19.14 tok/s. The n-gram candidate reached 19.51 tok/s
-on the capped image request. Complete visual parity, occupied context
-depth and the native Windows streaming candidate require qualification.
+The reviewed ROCm runtime reached 29.78 text and 37.33 form-image tok/s
+on short same-model probes after a Windows reboot. The private Windows
+fork reached 57.45 and 71.53 at the same 64K Q8/Q8 settings. The compiled
+app independently verified one field across two image reads with the
+reviewed runtime's embedded drafting enabled. Complete workflows and
+occupied-context performance remain open. The fork stays on the isolated
+qualification path after an interrupted probe and an unexpected boot
+with an undetermined cause.
 [Native acceleration evidence](g1/LLAMA_CPP_ADAPTIVE_KV_2026-11-26.md)
 
 The library now reserves a browser attempt and spends its explicit grant

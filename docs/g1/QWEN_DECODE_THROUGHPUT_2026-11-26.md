@@ -737,10 +737,12 @@ still needs a controlled comparison at a materially different adapter load.
 
 ## Next comparisons and adoption criteria
 
-The same-model follow-up measured 14.21–14.32 tok/s for text and 18.84–19.14
-for a capped form-image request with the embedded head on ROCm. The n-gram
-candidate reached 19.51 on that image. The Windows adaptive-streaming
-source is staged and the complete-workflow comparisons remain open.
+On two short same-model requests after an unexpected Windows boot, the
+reviewed ROCm runtime with embedded MTP and n-gram drafting measured
+29.78 tok/s for text and 37.33 for a form image. The private Windows fork
+with recurrent-state replay reached 57.45 and 71.53 at 64K Q8/Q8 with KV
+streaming disabled. The fork needs isolated stability and matched-load
+quality checks before using it in an installed workflow.
 [Speculative decoding and the Windows fork](LLAMA_CPP_ADAPTIVE_KV_2026-11-26.md)
 
 On the stock allocator, the conditional-residence application verified

@@ -43,6 +43,39 @@ def office_and_pdf(control, include_office):
     return locations
 
 
+def verify_browser_runtimes(result, flow, profile):
+    baseline = result['model_identity']
+    stages = {'model-preflight': baseline}
+    for document in result['documents']:
+        if flow == 'documents':
+            stages[f"draft:{document['id']}"] = document['draft_inference']
+        stages[f"visual:{document['id']}"] = document['visual']['report']['inference']
+    if not result['documents']:
+        raise RuntimeError('The document journey did not produce any visual review evidence')
+    if flow in {'template', 'template-letter'}:
+        routes = {'/api/documents/template-plan-status': 'plan',
+                  '/api/documents/template-suggest-status': 'suggestion'}
+        seen = set()
+        for response in result['responses']:
+            stage = routes.get(response['route'])
+            if stage:
+                stages[f"{stage}:{response['task_id']}"] = response['value'][stage]['inference']
+                seen.add(stage)
+        if seen != set(routes.values()):
+            raise RuntimeError('Missing native template planning or rewriting evidence')
+    identity = ('engine', 'version', 'commit', 'backend', 'device', 'weights_sha256',
+                'projector_sha256', 'runtime_inventory_sha256', 'launch_args_sha256',
+                'allocator_env_sha256', 'context_tokens', 'reasoning_effort')
+    for stage, runtime in stages.items():
+        profile.verify_runtime(runtime)
+        if (runtime.get('stopped') is not True
+                or not isinstance(runtime.get('verified_completions'), int)
+                or runtime['verified_completions'] <= 0
+                or any(key not in baseline or runtime.get(key) != baseline[key] for key in identity)):
+            raise RuntimeError(f'The native runtime changed or was not verified at {stage}')
+    return len(stages)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--control', type=Path, required=True,
@@ -69,7 +102,7 @@ def main():
         parser.error('Use Node and an explicit headless Chromium executable')
     if not with_model and args.native_appdata:
         parser.error('The deterministic signature check does not use --native-appdata')
-    if not with_model and (args.rocm_candidate or args.vulkan_device_local):
+    if not with_model and (args.rocm_candidate or args.vulkan_device_local or args.embedded_mtp):
         parser.error('Select a native-model flow to qualify an inference profile')
     if args.kind and args.flow != 'documents':
         parser.error('--kind applies to the documents flow')
@@ -157,11 +190,10 @@ def main():
             raise RuntimeError('Missing or incomplete end-to-end document evidence')
         if with_model:
             if with_browser:
-                native_runtime = selected_result['model_identity']
+                receipt['verified_model_stages'] = verify_browser_runtimes(selected_result, args.flow, profile)
             else:
                 lane = 'outcome' if args.flow == 'late-template' else 'runtime'
-                native_runtime = selected_result[lane]['Ok'][1]
-            profile.verify_runtime(native_runtime)
+                profile.verify_runtime(selected_result[lane]['Ok'][1])
         if (source_snapshot(REPO) != source or digest(Path(__file__)) != receipt['launcher_sha256']
                 or not profile.recipe_unchanged()
                 or any(digest(Path(path)) != expected

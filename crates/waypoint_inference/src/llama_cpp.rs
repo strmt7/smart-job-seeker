@@ -73,6 +73,14 @@ pub struct DecodeTiming {
     pub completions: u64,
     pub tokens: u64,
     pub elapsed_ms: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drafts: Option<DraftCounts>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DraftCounts {
+    pub proposed: u64,
+    pub accepted: u64,
 }
 
 /// Client for a single-model server. The owning supervisor supplies an
@@ -334,6 +342,14 @@ impl LlamaCppInference {
             self.decode_timing.completions += 1;
             self.decode_timing.tokens += completion.usage.completion_tokens;
             self.decode_timing.elapsed_ms += elapsed_ms;
+            if let Some(drafts) = completion.drafts {
+                let total = self
+                    .decode_timing
+                    .drafts
+                    .get_or_insert_with(Default::default);
+                total.proposed = total.proposed.saturating_add(drafts.proposed);
+                total.accepted = total.accepted.saturating_add(drafts.accepted);
+            }
         }
         Ok(completion)
     }
@@ -675,6 +691,7 @@ struct NativeCompletion {
     usage: UsageReport,
     reasoning_present: bool,
     decode_ms: Option<f64>,
+    drafts: Option<DraftCounts>,
 }
 
 impl NativeCompletion {
@@ -760,11 +777,21 @@ fn decode_completion(
             && *ms > 0.0
             && *ms <= elapsed.as_secs_f64() * 1000.0
     });
+    let drafts = decode_ms.and_then(|_| {
+        let proposed = timings["draft_n"].as_u64()?;
+        let accepted = timings["draft_n_accepted"].as_u64()?;
+        (proposed > 0
+            && u32::try_from(proposed).is_ok()
+            && accepted <= proposed
+            && accepted <= completion)
+            .then_some(DraftCounts { proposed, accepted })
+    });
     Ok(NativeCompletion {
         message,
         finish_reason: finish_reason.to_owned(),
         reasoning_present,
         decode_ms,
+        drafts,
         usage: UsageReport {
             prompt_tokens: prompt,
             completion_tokens: completion,
@@ -959,6 +986,36 @@ mod tests {
         reply["timings"] = json!({"predicted_n":20,"predicted_ms":60_000});
         assert_eq!(decode(reply.clone()), None);
         reply["timings"]["predicted_ms"] = json!(0);
+        assert_eq!(decode(reply), None);
+    }
+
+    #[test]
+    fn draft_counts_require_verified_decode_and_consistent_totals() {
+        let decode = |reply| {
+            let started = Instant::now() - std::time::Duration::from_secs(2);
+            decode_completion(reply, "fixture", 100, 40, true, started)
+                .unwrap()
+                .drafts
+        };
+        let mut reply = example_reply();
+        reply["timings"] =
+            json!({"predicted_n":20,"predicted_ms":1200,"draft_n":27,"draft_n_accepted":13});
+        assert_eq!(
+            decode(reply.clone()),
+            Some(DraftCounts {
+                proposed: 27,
+                accepted: 13,
+            })
+        );
+        reply["timings"]["draft_n_accepted"] = json!(28);
+        assert_eq!(decode(reply.clone()), None);
+        reply["timings"]["draft_n_accepted"] = json!(21);
+        assert_eq!(decode(reply.clone()), None);
+        reply["timings"]["draft_n_accepted"] = json!(13);
+        reply["timings"]["predicted_n"] = json!(13);
+        assert_eq!(decode(reply.clone()), None);
+        reply["timings"]["predicted_n"] = json!(20);
+        reply["timings"]["draft_n"] = Value::Null;
         assert_eq!(decode(reply), None);
     }
 

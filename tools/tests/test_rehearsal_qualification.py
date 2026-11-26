@@ -13,6 +13,33 @@ qualification = importlib.util.module_from_spec(spec)
 with patch.object(sys, 'path', [str(TOOLS), *sys.path]):
     spec.loader.exec_module(qualification)
     import qualify_history_ui
+    from native_qualification_profile import NativeQualificationProfile
+    from qualify_document_journey import verify_browser_runtimes
+
+
+class TestDocumentNativeProof(unittest.TestCase):
+    def test_document_journey_verifies_the_runtime_at_each_producing_stage(self):
+        profile = NativeQualificationProfile({}, {'backend': 'ROCm', 'draft_mode': 'embedded_mtp'}, None)
+        runtime = {
+            'engine': 'llama.cpp', 'version': 'fixture', 'commit': 'fixture', 'backend': 'ROCm',
+            'device': 'ROCm0', 'weights_sha256': 'weights', 'projector_sha256': 'projector',
+            'runtime_inventory_sha256': 'inventory', 'launch_args_sha256': 'arguments',
+            'allocator_env_sha256': 'allocator', 'context_tokens': 65_536,
+            'reasoning_effort': 'xhigh', 'stopped': True, 'verified_completions': 1,
+            'draft_mode': 'embedded_mtp', 'decode_timing': {'drafts': {'proposed': 15, 'accepted': 8}},
+        }
+        visual = dict(runtime)
+        journey = {'model_identity': runtime, 'documents': [{'id': 'fictional',
+                   'draft_inference': dict(runtime), 'visual': {'report': {'inference': visual}}}]}
+        self.assertEqual(verify_browser_runtimes(journey, 'documents', profile), 3)
+
+        visual['launch_args_sha256'] = 'different'
+        with self.assertRaisesRegex(RuntimeError, 'was not verified at visual'):
+            verify_browser_runtimes(journey, 'documents', profile)
+        visual['launch_args_sha256'] = 'arguments'
+        visual['decode_timing'] = {'drafts': {'proposed': 15, 'accepted': 0}}
+        with self.assertRaisesRegex(RuntimeError, 'accepted draft tokens'):
+            verify_browser_runtimes(journey, 'documents', profile)
 
 
 class TestQualificationDenominators(unittest.TestCase):

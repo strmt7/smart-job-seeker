@@ -630,11 +630,62 @@ impl From<&str> for RunFailure {
     }
 }
 
+#[derive(Clone, Copy)]
+enum NativeSpeculation {
+    Off,
+    #[cfg(test)]
+    EmbeddedMtp,
+}
+
+impl NativeSpeculation {
+    #[cfg(test)]
+    fn qualification_choice(reviewed_64k: bool) -> Result<Self, String> {
+        match std::env::var("WAYPOINT_TEST_EMBEDDED_MTP") {
+            Err(std::env::VarError::NotPresent) => Ok(Self::Off),
+            Ok(value) if value == "1" && reviewed_64k && owned_qualification() => {
+                Ok(Self::EmbeddedMtp)
+            }
+            _ => Err(
+                "Embedded MTP qualification requires the owned launcher and reviewed 64K model"
+                    .into(),
+            ),
+        }
+    }
+
+    fn name(self) -> Option<&'static str> {
+        match self {
+            Self::Off => None,
+            #[cfg(test)]
+            Self::EmbeddedMtp => Some("embedded_mtp"),
+        }
+    }
+
+    fn args(self) -> &'static [&'static str] {
+        match self {
+            Self::Off => &[],
+            #[cfg(test)]
+            Self::EmbeddedMtp => &[
+                "--spec-type",
+                "draft-mtp",
+                "--cache-type-k-draft",
+                "q8_0",
+                "--cache-type-v-draft",
+                "q8_0",
+                "--spec-draft-n-max",
+                "4",
+                "--spec-draft-sampling",
+                "probabilistic",
+            ],
+        }
+    }
+}
+
 struct RuntimeScratch<'a> {
     profile: &'a Path,
     script: &'a Path,
     session_record: Option<&'a Path>,
     observe_gpu: bool,
+    speculation: NativeSpeculation,
 }
 
 struct NativeRun {
@@ -826,6 +877,7 @@ fn with_selected_device<T>(
         .chain(&server_options)
         .chain(reasoning)
         .chain(&sampling)
+        .chain(scratch.speculation.args())
         .copied()
         .collect();
     let launch_args_sha256 = waypoint_domain::sha256_hex(json!(launch_args).to_string().as_bytes());
@@ -842,6 +894,7 @@ fn with_selected_device<T>(
         .args(server_options)
         .args(reasoning)
         .args(sampling)
+        .args(scratch.speculation.args())
         .stdout(StdioMode::Null)
         .stderr(StdioMode::Null);
     check()?;
@@ -1185,6 +1238,10 @@ fn run_requested<T>(
     let reviewed_64k = DEFAULT_CONTEXT_TOKENS == REVIEWED_64K_CONTEXT_TOKENS
         && custom.is_none()
         && !matches!(request, ModelRequest::Candidate(_));
+    #[cfg(test)]
+    let speculation = NativeSpeculation::qualification_choice(reviewed_64k)?;
+    #[cfg(not(test))]
+    let speculation = NativeSpeculation::Off;
     preflight_memory(reviewed_64k)?;
     let bundle = prepare_runtime(&check)?;
     let python = crate::pdf_extract::configured_python()
@@ -1228,6 +1285,7 @@ fn run_requested<T>(
                 script: &script,
                 session_record: session_record.as_deref(),
                 observe_gpu,
+                speculation,
             },
             &check,
             completion,
@@ -1276,6 +1334,9 @@ fn run_requested<T>(
         "completion_timeout_ms":completion.timeout_ms,"reasoning_effort":effort});
     if let Some(target) = bundle.backend.target() {
         receipt["device_target"] = json!(target);
+    }
+    if let Some(name) = speculation.name() {
+        receipt["draft_mode"] = json!(name);
     }
     receipt["profile_sha256"] = json!(waypoint_domain::sha256_hex(receipt.to_string().as_bytes()));
     if run.runtime_staged_for_path {

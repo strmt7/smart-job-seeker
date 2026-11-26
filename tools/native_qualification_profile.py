@@ -16,7 +16,14 @@ class NativeQualificationProfile:
 
     def verify_runtime(self, runtime):
         if not isinstance(runtime, dict) or any(runtime.get(key) != val for key, val in self.expected.items()):
-            raise RuntimeError('The native receipt did not verify the selected backend and allocator')
+            raise RuntimeError('The native receipt did not verify the requested runtime profile')
+        if 'draft_mode' in self.expected:
+            timing = runtime.get('decode_timing')
+            drafts = timing.get('drafts') if isinstance(timing, dict) else None
+            accepted = drafts.get('accepted') if isinstance(drafts, dict) else None
+            proposed = drafts.get('proposed') if isinstance(drafts, dict) else None
+            if type(accepted) is not int or type(proposed) is not int or not 0 < accepted <= proposed:
+                raise RuntimeError('The native runtime did not verify any accepted draft tokens')
 
     def recipe_unchanged(self):
         return (self.recipe_sha256 is None
@@ -28,6 +35,8 @@ def add_profile_arguments(parser):
     profile.add_argument('--rocm-candidate', type=Path, help='Reviewed ROCm assembly directory under target')
     profile.add_argument('--vulkan-device-local', action='store_true',
                          help='Qualify the pinned Vulkan runtime with device-local allocation preferred')
+    parser.add_argument('--embedded-mtp', action='store_true',
+                        help='Qualify embedded drafting on the reviewed 64K GGUF')
 
 
 def select_profile(args, parser, target):
@@ -43,6 +52,9 @@ def select_profile(args, parser, target):
         'runtime_allocator': allocator,
         'allocator_env_sha256': hashlib.sha256(json.dumps(allocator_env, separators=(',', ':')).encode()).hexdigest(),
     }
+    if args.embedded_mtp:
+        environment['WAYPOINT_TEST_EMBEDDED_MTP'] = '1'
+        expected['draft_mode'] = 'embedded_mtp'
     recipe_sha256 = None
     if args.rocm_candidate:
         try:

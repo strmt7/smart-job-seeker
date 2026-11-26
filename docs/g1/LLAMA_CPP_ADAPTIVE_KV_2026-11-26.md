@@ -62,44 +62,137 @@ cleanup. The probes establish a decode gain on these fixtures. The ROCm
 candidate leads this mixed workload. Long-input latency and whole
 application readiness remain open.
 
-## Windows source staging
+### Compiled app with embedded drafting
+
+The owned qualification launcher can now select embedded drafting for the
+reviewed 64K model. Its launch digest binds the mode and draft options.
+Native acceptance comes from the same completed response as the verified
+output timing. The document controller checks the preflight, drafting or
+template editing, and PDF review receipts against the same runtime, model,
+context and launch arguments.
+
+In the compiled paired-image fixture, the pinned ROCm runtime completed
+two sequential reads at 65,536 tokens of capacity and `xhigh`. The
+independently checked pre-entry field matched. Native decode measured
+1,892 tokens in 124.167 seconds, or 15.24 tok/s, and accepted 1,380 of
+2,048 proposed draft tokens. The two model requests took 131.288 seconds
+in total. The controller recorded 15.88 GiB peak Job commit and a
+minimum of 16.00 GiB available physical RAM. The separate fork build was
+using CPU concurrently, so treat the timing as a diagnostic measurement.
+The fixture checks one field decision. A complete frozen form and document
+workflow comparison remains open.
+
+## Windows build and replay
 
 The private build source contains 3,891 files verified against the pinned
 Git tree. The exact Windows patch passed its applicability check and was
 applied there. Both licenses were retained. The Windows recipe pins the AMD
 ROCm 10.1.0 SDK, builds for `gfx1201` with Clang and Ninja and uses the
-Windows SDK and MSVC import libraries. The host's discovered Python 3.12
-ROCm SDK reports 7.2.0.dev0. The next build needs the pinned private SDK and
-verified import inventory. The patched binary and its device behavior
-still require qualification.
+Windows SDK and MSVC import libraries. The build used a private ROCm 10.1.0
+environment alongside the existing host toolchains. The first build compiled
+the HIP library and stopped at a missing hashed asset in the prebuilt
+llama.cpp web interface. The retry reused the compiled objects with both
+llama.cpp web UI options disabled and produced the headless server and
+benchmark. The private runtime verifies 431 files against its import and
+data inventory.
 [Pinned build recipe](https://github.com/lnieuwenhuis/rdna4-27b-inference/blob/f99d03ad21e0be2cd508eb2a9184d13bcd8552a8/build/build.ps1)
 
 AMD's package indexes currently list the Windows x64 10.1.0 core,
 development, libraries and `gfx1201` wheels and the matching source
-metapackage. The wheel links carry no published hash fragments. Use the
-exact package URLs and retain a verified archive and import inventory
-before compiling the candidate. [AMD package index](https://stable.repo.amd.com/rocm/whl-next/)
+metapackage. The wheel links carry no published hash fragments. The private
+download bound the official URLs and exact byte counts, hashed the archives
+and verified each wheel member against its `RECORD`. The isolated
+environment built the AMD SDK with hash-locked dependencies and checked all
+699 development links against regular files inside that environment.
+[AMD package index](https://stable.repo.amd.com/rocm/whl-next/)
+
+The exact fork admits streaming only with Q8 keys and Q4 values, and the
+paged ROCm kernel enforces that pair. The fork trials use the unchanged
+Q8/Q8 cache with KV streaming off. An alternate
+Q8/Q8 streaming implementation has published NVIDIA measurements. A
+qualified native Radeon implementation and long-image outcome evidence are
+still needed for that path.
+[Fork cache implementation](https://github.com/achyudh/llama.cpp/blob/b540a4b9b150d06ce9560901dd980a59ec8b49e4/src/llama-kv-cache.cpp) ·
+[Alternate streaming measurements](https://github.com/RaymondHuang210129/llama.cpp-adaptive-kv-streaming/blob/4804b404425dfbc12157ab8293b0005eff5663b7/docs/development/adaptive-kv-performance.md)
+
+The private server separately enumerated the RX 9070 XT as ROCm0 with
+16,304 MiB total and 16,152 MiB free at enumeration. The server loaded the
+same model and projector and reported a 65,536-token slot. Each lane used the
+same two 128-output-token requests and verified owned listener and process
+exit. The replay lane enabled both embedded drafting and n-gram drafting
+with the Windows port's recurrent-state replay flag.
+
+| Private fork profile | Text decode | Form-image decode | WDDM process memory after requests |
+| --- | ---: | ---: | --- |
+| No speculation | 10.77 tok/s | 9.89 tok/s | 8.35 GiB dedicated, 6.52 GiB shared |
+| Embedded MTP | 12.72 tok/s | 15.85 tok/s | 8.73 GiB dedicated, 7.60 GiB shared |
+| MTP, n-gram drafts and recurrent-state replay | 57.45 tok/s | 71.53 tok/s | 12.32 GiB dedicated, 3.47 GiB shared |
+
+The fast replay produced the same capped message digests as the fork's MTP
+control. Native timing reported 82 of 188 accepted drafts for text and 91 of
+140 for the image. Request wall time was 2.60 and 3.38 seconds after a 30.98
+second startup. The controller recorded 15.58 GiB peak Job commit, with
+a 6 GiB host reserve enforced throughout. WDDM counters are process
+attribution. Detailed native layer placement and a concurrent engine
+sample were unavailable for the fork run.
+
+The first replay attempt reached native startup and left no completion or
+teardown receipt. Windows subsequently recorded an unexpected boot at
+11:35 local time with Kernel-Power event 41 and EventLog event 6008. Event
+41 recorded bugcheck code zero. The available records do not identify the
+cause or establish a link to the runtime. The first scratch listener was
+absent after boot and its expired key was removed. The successful replay
+ran after boot with a different adapter LUID and more dedicated memory
+attributed to the native process. Keep these runs separate when evaluating
+individual optimization flags. Further fork loads belong on an isolated
+Windows qualification runner until stability is established.
+
+### Reviewed ROCm control after boot
+
+A fresh `b12631` control used embedded MTP and the same n-gram settings,
+model and projector bytes, 64K Q8/Q8 slot, `xhigh` and identical capped
+requests. The reviewed build measured **29.78 tok/s for text and 37.33
+tok/s for the form image**. The image message digest matched the fast fork
+and the text digest matched the fork's no-draft lane. The output reached the
+128-token cap in both cases.
+
+Native loading reported 64 of 66 layers offloaded, 11,694.90 MiB in a
+ROCm model buffer and 831.99 MiB in a ROCm host model buffer. Main and draft
+KV buffers on ROCm were 2,176 and 136 MiB. On the same adapter LUID as the
+fast fork, Windows attributed 12.31 GiB dedicated and 4.13 GiB shared to
+the controller's model process after generation. The adapter had 3.22 GiB
+dedicated use before this load. The run recorded 15.89 GiB peak Job commit
+and verified process, listener and scratch teardown. An earlier control
+attempt failed during the Python host snapshot, before starting inference.
+
+These measurements establish short-request peaks at this host state.
+The stronger stock control and the fork's changed memory attribution
+make the earlier runs unsuitable for isolating the replay flag's
+contribution. The fork still has a large observed decode lead over the
+stock control. Retest under comparable adapter conditions and grade full
+outputs before changing the installed profile.
+
+The scoped closing audit found zero matching processes, services,
+scheduled tasks or startup entries and 36.10 GiB of free physical RAM.
+The enabled firewall log recorded 18 permission-prompt events in the
+observed window, none matching the qualification executables or paths.
 
 ## Qualification order
 
-1. Continue with the unchanged model, full vocabulary, Q8 caches and maximum
-   effort. Compare the existing backend profiles on complete factual and
-   visual outcomes using the prior typed short-workload fixture and frozen
-   document and form cases. Run enough alternating repetitions to distinguish
-   a gain from load variation. Record cold prefill, first output, decode,
-   accepted draft length, workflow duration and independent final state.
-2. Build the staged Windows fork using a private hash-locked SDK and build
-   tools. Verify runtime imports, license notices and paired build identity.
-   Start with one slot and a bounded, fixed resident pool. Compare plain
-   decode, then MTP, then n-gram drafting at the same model, prompt and
-   cache settings. Record dedicated and shared memory with host RAM and
-   native allocation evidence. Qualify elapsed time and cleanup before
-   allowing a larger allocation.
-3. Add longer prompts progressively after the 64K profile passes. Distinguish
-   allocated context capacity from occupied context. Measure native grounding
-   at different image token budgets in a separate comparison and hold the
-   chosen input treatment fixed for speed trials. Require a representative
-   form, text and PDF pass before any default or installer change.
+1. Continue complete held-out form and document qualification on the
+   reviewed runtime. Use the unchanged model, projector, vocabulary, Q8
+   caches and `xhigh`. Compare embedded drafting to its no-draft control on
+   independently verified final answers, rendered fields and final PDFs.
+2. On an isolated Windows runner, match adapter load and alternate the
+   reviewed backend and fork. Vary recurrent-state replay and n-gram drafting
+   separately. Record native layers and allocations, process compute and
+   memory, host headroom, prefill, decode, and repeated close and recovery
+   under the same power and driver conditions.
+3. Progressively fill the existing 64K window on matched inputs. Include
+   long cold prefill, post-image requests, repeated turns and complete
+   workflows. A runtime promotion requires independent text, form and PDF
+   outcomes, reproducible gains under normal load, verified teardown and a
+   clean Windows package and install.
 
 ## Private evidence
 
@@ -116,6 +209,27 @@ before compiling the candidate. [AMD package index](https://stable.repo.amd.com/
 | Short-path Vulkan controller | `958656b692add1630ed9462227863de76fdc10f2b8314f1e7a22194338d20ce2` |
 | Windows source staging | `0540a9dcb5eb27bb1630e7b386fb07f4089af39172d7e64e4490fe3ba727480a` |
 | AMD package index capture summary | `c4dc6d2c2d54acc256dd446cfa6b162aa63ac5f59e1e886cd38a81975a23930a` |
+| Verified AMD SDK archive lock | `bee609db54ebdd6df8e18dd6cdaeffa91dfa3f988d276e1034c3b04db98994e8` |
+| SDK Python build dependencies | `de1fe725aa25220a56c983e0402cc69731d955aaddfdc4237ba21f6e1f3c19de` |
+| Compiled paired-image controller | `5a89526c250b20298ef8cdda22ca6bb5a670a6e24413082b183308a4070b9077` |
+| Native paired-image result | `49e5d9a531835f83b48a656e27337afd4bdc2ec7e7ec9cefe4a034174b07dc01` |
+| Targeted native regression log | `9effe76a77036f29d0a82dcecfe877d85a16b187678eb7c97d348964f4034fab` |
+| Workspace Clippy controller | `8b0053453e6311204712eacf1072119f9978b69c11aef45089f05094cb90b584` |
+| Headless fork build | `39b2504ae6daf0eb9ee481a2c7a05a034f0dda59aa66bc534a1ffe22b85b2b52` |
+| Headless fork build controller | `06aa6b87a46d64f5ccccf45a538c9b4b77f11a27559019aeecddcd7779ca0f52` |
+| Private fork runtime and imports | `4693d7a231e38de8afe8cd0ac9c6e925a8d2512a8f5320cc2a12c5b5c37b1152` |
+| ROCm device enumeration | `324342eed08485b707174b12cd3ec2345b53cbf70ae48e58d95387a0ebf32c8a` |
+| No-draft and MTP fork controller | `4941b74226db5f36cd249fab0fd1b37d3764517bc8541e5c16b76475c9a7401a` |
+| First replay interruption and Windows event records | `f0efdfd3e717de08543ed68c48061a4edd31e62044e4bf9b6810d1e973a681f6` |
+| Successful replay controller | `a20888b6ca163d61f1a49efd87c15128f1f77068c60ef52a7a4ad58abe53b21d` |
+| Successful replay native timing and output digests | `5e668a309ca6028d99fdbf0bf210a0deda765e4d84c2a962e1728ddc59632168` |
+| Post-boot stock controller, snapshot failure | `a1f28fb7b3c011304e01cd5277c96cbd714abc6e7236b97d11f16e1a2ae2cc3d` |
+| Post-boot stock controller, successful probe | `4a62a460108ccd69f515c62da415bc7b909769fb3c20a0923d793c151d291e87` |
+| Post-boot stock native timing and output digests | `f357a067c7570acdcd272ef44656daac908b864bcd1a297e54eaf4fc555ddbc1` |
+| Closing host snapshot | `e86d071ace4645c7023cbb403e9c15c956adb0f192bb78cbfd646f7f82e4c113` |
+| Firewall event summary | `86da2788022b1797a25993649c717c49ff747af3d1bf3629e8b86ff4aa3ae05c` |
 
-The captures, source snapshots, benchmark controller and native lane reports
-are in ignored `target/reddit-1x7wack-research-4751147c/`.
+The source captures and launcher are under ignored
+`target/reddit-1x7wack-research-4751147c/`. The build and replay reports
+remain in the separate private `target/kvwin-*` and `target/kvprobe-*`
+directories created by their corresponding controllers.

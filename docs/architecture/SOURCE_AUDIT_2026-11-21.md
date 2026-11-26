@@ -52,6 +52,18 @@ benchmark hardware attribution and unreviewed paths explicit.
 [Scoped browser replay](../g1/SCROLLED_TEXT_READBACK_2026-11-25.md#wide-file-detail-follow-up) ·
 [Implementation and review order](IMPLEMENTATION_2026-11-21.md)
 
+The follow-up at `e4bf7ff7` additionally reviewed all 213 lines of
+`rocm_qualification.rs` and all 74 lines of the revised native qualification
+profile. The private source ledger SHA-256 is
+`3a1f3d6ebb10173c48333e8df1e6e5db2b7f7be1b028d2539b691eb2447a219d`.
+The ROCm verifier admits one reviewed recipe and file inventory and checks
+its target identity. The profile verifier now requires verified draft
+acceptance for each selected model stage. A changed fork needs its own
+reviewed recipe, runtime inventory, lifecycle and complete-workflow
+evidence before admission. [ROCm admission](../../apps/web_app/src/llama_cpp_runtime/rocm_qualification.rs) ·
+[Qualification profile](../../tools/native_qualification_profile.py) ·
+[Windows fork measurements](../g1/LLAMA_CPP_ADAPTIVE_KV_2026-11-26.md)
+
 ### November 26 release reconciliation
 
 The next inventory covers the working tree at
