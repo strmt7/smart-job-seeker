@@ -44,6 +44,8 @@ repo up cold. Read this first, then `README.md`, then the references below.
   memory accounting and native decode as separate observations. Report a failed
   runtime probe at the stage that failed. Compare speed with matching model
   bytes, context, cache and reasoning, using native generation time and token counts.
+  Attribute published measurements to the specific adapter, model and conditions
+  in the original result. Preserve unresolved differences in a local reproduction.
 - When changing local-model capabilities, prompts, inference profiles or learned
   procedures, use [local model qualification](.agents/skills/local-model-qualification/SKILL.md).
   Verify the effective native renderer/parser, actual visual/tool responses and

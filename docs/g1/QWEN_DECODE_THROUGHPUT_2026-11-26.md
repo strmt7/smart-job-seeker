@@ -251,7 +251,7 @@ observations. [llama.cpp decode measurements](https://github.com/ggml-org/llama.
 | First-party report | Decode | Comparison scope |
 | --- | ---: | --- |
 | Windows Vulkan on RX 9070 XT, Qwen 3.8 27B `UD-Q3_K_XL` | 20.58 tok/s stock, 34.89 tok/s in the reporter's allocation experiment | `b11457`, `tg128`; exact GGUF revision and allocated context are unpaired. [Reporter measurements](https://github.com/ggml-org/llama.cpp/issues/27097) |
-| Windows Vulkan on RX 9070 XT, Qwen 3.8 27B `UD-Q4_K_XL` | 30.50 tok/s | `b10711`, different quantization and benchmark. [Reporter measurements](https://github.com/ggml-org/llama.cpp/issues/26663) |
+| Windows Vulkan on Radeon AI PRO R9700 (32 GiB), Qwen 3.8 27B `UD-Q4_K_XL` | 30.50 tok/s | `b10711`. The discussion title refers to the RX 9070 XT, while this particular Qwen measurement comes from a reply on the R9700. [Reporter measurements](https://github.com/ggml-org/llama.cpp/issues/26663) |
 | Linux Vulkan on RX 9070 XT, Qwen 3.8 27B `IQ3-MIX` | 36.7–37.5 tok/s on the shown text cases | Different OS, quantization and packaged backend. [Quant author's measurements](https://huggingface.co/vmarcelo/Qwen3.8-27B-MIX_GGUF/blob/0f706d74ccd09c0c2b1fdba1820b6f5ac70bad65/README.md#performance-rx-9070-xt-vulkan) |
 | Linux ROCm on a single RX 9070 XT, Qwen 3.8 27B Q3 | 29.5 tok/s in the cited configuration | Stock-style decode at a different context and platform. [Operator benchmark](https://github.com/kr4ckhe4d/local-llm-benchmarks) |
 | Windows ROCm on RX 9070 XT, base Qwen 3.8 27B `IQ4_XS` | 36 tok/s without speculative decoding | Author's stock comparison uses different quantized weights and chat prompts. Their higher fine-tuned, draft-assisted runs are separate conditions. [Published stock reference](https://github.com/lnieuwenhuis/rdna4-27b-inference#what-it-actually-does) |
@@ -411,13 +411,178 @@ The enabled Windows firewall log recorded zero prompt events during the
 replay and final checks. The audit SHA-256 is
 `4b8f44e3dd1ba2673793add0be9088e036fabea1f3aa306246494dcdaa8c93ea`.
 
+## Follow-up cold comparison
+
+The four accepted runs used the device-local Vulkan, ROCm, ROCm, Vulkan
+order. Both native servers reported a 65,536-token context and `xhigh`
+as the highest advertised effort. The sampler retained three identical
+request hashes per lane. Each request generated 128 tokens and returned
+separate reasoning. These requests measure decode at a fixed output length.
+
+| Lane | Decode rate | End-to-end time | Dedicated GPU sample | Shared GPU sample | Peak Job commit |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Device-local Vulkan, first | 10.64 tok/s | 66.464 s | 8.51 GiB | 6.02 GiB | 17.11 GiB |
+| Matched ROCm 10.0, first | 9.96 tok/s | 56.628 s | 8.23 GiB | 6.68 GiB | 14.65 GiB |
+| Matched ROCm 10.0, reverse | 10.00 tok/s | 58.986 s | 8.23 GiB | 6.68 GiB | 14.65 GiB |
+| Device-local Vulkan, reverse | 10.94 tok/s | 53.029 s | 8.52 GiB | 6.02 GiB | 16.95 GiB |
+
+Rates use the completion token counts divided by reported decode time.
+Pre-load dedicated use on the same adapter stayed within 4.894–4.896 GiB.
+Windows bound compute samples of 91–100% to the two ROCm process identities
+and 99% to the second Vulkan process identity. The first Vulkan sample
+captured memory only. All four owned listeners and
+processes closed. Vulkan decoded faster in this set. ROCm used about 2.4 GiB
+less peak Job commit. End-to-end times included startup and prompt processing.
+The 20+ tok/s target remains open.
+
+Available physical RAM fell to 22.82 GiB after the first ROCm run. The
+controller preserved that completed pair and refused another load at the
+25 GiB admission threshold. During continuation, one observation failed
+before starting the model. The counter query passed when rechecked. The
+reverse pair reused the exact probe and input hashes, with the failed
+observation retained separately.
+
+| Source-bound artifact | SHA-256 |
+| --- | --- |
+| First two lanes | `6098ed39eb608a60d9537c3527396eeb476a76bafbd277bcdfb6228d33283734` |
+| Diagnostic probe | `07eefab6a1022a31d26ab15d09a2701806b7ccd647318084fa72e9bf91b628ff` |
+| Complete four-run comparison | `3c66c28c7e37865b503f0509b5210d86c448f0416482b3f683ce05d8df433e55` |
+| Failed pre-load observer controller | `858e2012d0119ea60f35454287aabe9e69e257a0326b583d5df846fecdf01eb0` |
+
+## Same-build public reference recheck
+
+The closest public comparison uses the RX 9070 XT, Adrenalin 26.8.1,
+llama.cpp Vulkan `b11457` and Qwen 3.8 27B `UD-Q3_K_XL`. It reports 20.58 tok/s
+at stock allocation and 34.89 tok/s with the host-visible preference disabled.
+The report specifies three `pp512` and `tg128` repetitions. Its exact GGUF hash
+and cache configuration are unavailable. The Windows ROCm operator's 36 tok/s
+without speculation uses `IQ4_XS` and reports roughly 2.3 GB of desktop VRAM use.
+[Windows Vulkan benchmark](https://github.com/ggml-org/llama.cpp/issues/27097) ·
+[Windows ROCm benchmark](https://github.com/lnieuwenhuis/rdna4-27b-inference)
+
+The local recheck used the same official `b11457` build, verified managed GGUF,
+16 CPU threads, Flash Attention, direct loading and Q8 K/V. Both lanes
+completed all three repeats on the RX 9070 XT with 4.90 GiB of adapter-wide
+dedicated memory use before load. Both native logs reported 66 of 66 layers
+assigned to Vulkan, including the output layer.
+
+| Allocation preference | `pp512` | `tg128` | Decode SD | Peak Job commit |
+| --- | ---: | ---: | ---: | ---: |
+| Stock | 224.17 tok/s | 4.93 tok/s | 0.09 tok/s | 13.72 GiB |
+| Device-local first | 303.42 tok/s | 9.23 tok/s | 0.41 tok/s | 13.61 GiB |
+
+The short native test reproduced much of the decode deficit without the app,
+vision projector or 64K server. Matched 64K server tests still show substantial
+shared-memory use with both backends. Keeping the 14,055 MiB native fit
+projection and 4.90 GiB of pre-load dedicated use wholly resident at the same
+time would require about 18.6 GiB on a 15.92 GiB device. Windows can rebalance
+allocations after launch. The current evidence establishes an allocation-policy
+effect and leaves its remaining driver, memory-placement and kernel costs
+unresolved. The upstream Windows HIP observation used a different driver.
+[Windows memory accounting](https://learn.microsoft.com/en-us/windows-hardware/drivers/display/calculating-graphics-memory) ·
+[Windows HIP residency observation](https://github.com/ROCm/TheRock/issues/7221)
+
+The recent upstream release listing identified `b12755`. The compare
+receipt covers 17 commits after the locally tested `b12738`. It contains no
+Vulkan or ROCm backend source changes. [Upstream commit comparison](https://github.com/ggml-org/llama.cpp/compare/b12738...b12755)
+The latest Windows ROCm archive's central directory lists 56 entries,
+including the HIP runtime and no `hipblas.dll`, `hipblaslt.dll`, or
+`rocblas.dll`. This was a bounded archive inventory. Live loading and its
+transitive imports need separate verification before using the package.
+[b12755 release assets](https://github.com/ggml-org/llama.cpp/releases/tag/b12755)
+
+The retained source captures and native logs are under ignored
+`target/radeon-source-recheck-862f4963/`.
+
+| Receipt | SHA-256 |
+| --- | --- |
+| Windows Vulkan benchmark capture | `b7d90ca659d7bb9b51e855d3c666b8e0d319b64845b1280491da5c14636b2762` |
+| Windows ROCm benchmark capture | `ee2887f873a5b66ef51aadfd3e3ee38986a498a90cced8ca2660570e83881084` |
+| R9700 benchmark correction source | `00c924ff30eb2b39bdcb8ae1b0968c0798556dc6331453f2439885b9ce933c05` |
+| Windows HIP residency report capture | `360b01f5af95cfec0c0fb1ea5469bf81b088e4f519f9a2fc30cf8cb49bf72831` |
+| Windows memory documentation capture | `ca235b6803ffa30b5df2d6e18b5bf2b73df8c9c37d871ecbb5b485828804c389` |
+| Upstream commit comparison inventory | `323d1227884c7f748abdd9cba9118071e1480109b2160a55babcc0f9335857ab` |
+| Latest ROCm ZIP inventory | `98499fa4af3672b8b3d94bc087a4a2d166d739ad1dede4d10c701a26f54a1a62` |
+| Stock native recheck | `7d18ae01dff305ee09b3dbba27bc96188235f666bba9fe251af9525b9818e03d` |
+| Device-local native recheck | `8905fdfe3b4eb5aedb6f4e9b05190ec83621513ca4f03a3dee27bc6a16002810` |
+
+### Windows loader portability
+
+The nested compiled candidate reported a failed device check. An owned probe
+of that same binary at a 248-code-unit executable path exited with Windows
+`STATUS_NAME_TOO_LONG` before printing a device. The identical binary at
+204 code units enumerated the RX 9070 XT. An explicit extended path passed
+the direct Win32 launch at both tested working-directory depths. Rust 1.99.1
+passes regular executable paths through its Windows path normalization, which
+can remove the extended prefix on a locally canonical path within 260 code
+units. [Rust process launch source](https://github.com/rust-lang/rust/blob/58cf8f9c35b355199727627d07ae34a4e2846d67/library/std/src/sys/process/windows.rs#L488) ·
+[Rust path normalization source](https://github.com/rust-lang/rust/blob/58cf8f9c35b355199727627d07ae34a4e2846d67/library/std/src/sys/args/windows.rs#L351)
+
+The launcher now handles that status by staging the same locked, verified
+runtime files in a shorter private directory and retrying the device check
+once. The first recovery reached the capture worker's deeper temporary
+directory and declined to stage there. Recovery now chooses the shortest
+verified app-data or temporary directory. The staged bundle is reverified,
+retained through listener teardown and removed before returning the result.
+A successful run records when it used this path. Cancellation and
+existing-file refusal passed focused tests.
+
+| Owned device probe | Controller SHA-256 |
+| --- | --- |
+| Nested regular path | `7b85a2e6610bd47edbcd2711ac70d50b54bad258ebfd6fea119c5459d5a87978` |
+| Extended executable path | `4763c58a9aa2c47206b1c3b321b7be23dbe984662755bae5353f8f80586437a1` |
+| Extended path with a deep working directory | `ce3f90fb406f2b883f5cecdf7be05f1a5484af198feb45f3154c4ce4e4f9affe` |
+
+### Compiled long-path and allocator qualification
+
+After the build and seed completed, the first UI launch was refused by the
+20 GiB enclosing Job and 6 GiB reserve. The next admitted run resumed those
+same prepared inputs and binary. The corrected app took the path recovery,
+loaded the same package and GGUF pair with device-local allocation, and
+reported 65,536 tokens and `xhigh`. Windows bound a 100% compute sample to
+the staged server's exact launch identity. A later sample recorded 8.38 GiB
+dedicated and 6.20 GiB shared for that server. A separate Ollama-owned model
+started using the same adapter during the replay.
+
+The independent grade verified four supported entries, the exact résumé
+digest and final review. The unsupported referrer stayed blank. The app
+reopened the workspace, closed the listener and model, removed the staged
+bundle, and recorded zero external browser requests and page errors.
+Minimum sampled free RAM was 11.61 GiB against the 6 GiB reserve.
+The run used 27 native completions and 8,054 generated tokens. It averaged
+5.93 decode tok/s, and the UI stage took 1,607.286 seconds. The scoped
+capture's stock replay generated 5,840 tokens and took 1,424.308 seconds.
+The candidate replay qualifies the recovered launch and final outcome.
+Its variable output lengths and concurrent adapter workload make the
+fixed-length server comparison the throughput reference.
+
+Evidence is retained under
+`target/vulkan-qualification-tpfjvvgk/source/target/preparation-ui-je9z2vas/`.
+
+| Compiled long-path result | SHA-256 |
+| --- | --- |
+| Compiled application | `331100df47047a04745de4c55013df46e4c9e88fcd33472f6f35c9d7faf65225` |
+| Resumed qualification and independent grade | `3c2d5dc7fd82b0d2b37a916a8271a2ab85e04ae313e519c4455c3348d98f2cd3` |
+| Terminal result | `d6b6d01224f0046dfe8c04c50097d84ab3fe4af136565d13be5686697b97336a` |
+| Workspace reopen and app closure | `b3a07d7b3dd4836a665c6493ed07e78ed3347ac4ded044402783c266f91f8163` |
+| Staged server compute sample | `f00ebf93064beea5ab31f6b9b333c7426cc22557cd538559d370f5f92c3b352e` |
+| Staged server memory and compute recheck | `3965b192a9b948b36dfbecc39b5eb0ae730a2ebee58a1a781362bf95f1348846` |
+| Second process GPU observation | `77d5e50528380fd34063d97ee0fe360c1546bd97f646ab7e1bf533020e42e924` |
+
 ## Next comparisons and adoption criteria
 
-A separate stock run verified the full conditional-residence application at
-4.88 tok/s. Its résumé pre-entry visual stage consumed about 31% of total
-wall time. This is a measured candidate for reducing unnecessary image
-context while preserving native control identity and independent visual
-confirmation. [Conditional replay](SCROLLED_TEXT_READBACK_2026-11-25.md#full-replay-after-the-capture-repair)
+On the stock allocator, the conditional-residence application verified
+the same four entries and final review after the scoped résumé capture
+change. Its visual verification stage dropped from 618.396 to 246.309
+seconds in the matched pair. Native decode ran at 4.88 and 4.85 tok/s,
+respectively. The workflow timing gain came with fewer generated tokens.
+[Matched conditional replay](SCROLLED_TEXT_READBACK_2026-11-25.md#wide-file-detail-follow-up)
+
+The earlier device-local candidate's replay admission stop remains
+recorded under `target/vulkan-qualification-tpfjvvgk/` with SHA-256
+`76922e92e72230a872b74afec4f24de57b91a799baa0d3b38de47ad977769eed`.
+A read-only checkpoint after it found zero matching repository processes
+and 20.64 GiB available. The later completed case has its own receipt.
 
 1. Retain the exact native payloads and complete regression as paired
    baselines. Alternate independent cold runs of the candidate and matched
@@ -429,15 +594,19 @@ confirmation. [Conditional replay](SCROLLED_TEXT_READBACK_2026-11-25.md#full-rep
    variation in the host's desktop GPU use. A published Windows HIP report
    measured this distinction with a different driver.
    [AMD HIP residency report](https://github.com/ROCm/TheRock/issues/7221)
-   The local comparison runner has verified artifact names, the retained
-   diagnostic inputs and the ownership sampler on a loopback fixture. Launch
-   the live cold pairs when at least 25 GiB of physical RAM is available for
-   the bounded diagnostic Job and existing 6 GiB reserve.
+   The completed four-run set binds artifact names, native context, identical
+   requests and teardown. Use its 25 GiB physical RAM admission threshold
+   and 6 GiB reserve for a follow-up at a materially different natural GPU
+   memory load. A lower-load comparison can use the observed 2,249 MiB
+   difference between the device capacity and the native fit estimate as
+   a reference. Keep the whole conditional replay and short diagnostic sets
+   separate.
 2. Qualify any faster candidate on the exact artifact bytes, native
    renderer, JSON/vision parsing and actual highest reasoning effort.
-   Use the newly frozen conditional layout, document and factual-answer
-   gates for the Vulkan candidate. Run the matched ROCm package through
-   the same gates. Both candidates are faster in the fixed-length probes.
+   Keep the conditional replay as a passed Vulkan candidate regression,
+   and run the separate document and factual-answer gates. Run the matched
+   ROCm package through the same gates. Both candidates are faster in the
+   fixed-length probes.
    Bind ROCm dependencies and GPU target to reviewed setup metadata before
    exposing runtime selection. Qualify supported Windows installation,
    other supported adapters, memory pressure and sustained ownership.

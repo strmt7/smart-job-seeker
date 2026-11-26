@@ -22,9 +22,10 @@ pub struct CapabilityReport {
     pub context_window_tokens: u32,
     pub supports_reasoning: bool,
     pub supports_structured_output: bool,
-    /// Zero means fully GPU-resident; None means residency is unknown.
+    /// Model bytes the backend reports assigning to the CPU, if available.
+    /// This does not describe physical residency of GPU allocations.
     pub cpu_offload_bytes: Option<u64>,
-    /// Reserved GPU (dedicated) memory in bytes at probe time, if known.
+    /// Backend-reported GPU memory reservation at probe time, if available.
     pub gpu_reserved_bytes: Option<u64>,
 }
 

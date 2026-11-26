@@ -320,3 +320,69 @@ scheduled tasks or startup entries.
 | Independent panel regrade | `f7c3c885f94c9a542237fa25e37ac3b8e3ac523cc7e12d090c98614296831891` |
 | Owned process sample | `7f586be46cc1ba41bb2e4bdf0508f3f050051f4b48f2ac3a547909f686895dec` |
 | Closing host audit | `60cb056c005f7a1d7d94d72eabd1f5b3845fcb83ab933bb4315dcca7b3689e1b` |
+
+#### Wide file detail follow-up
+
+The slow résumé check recorded `same_immutable_image`. The associated
+detail query could not fit the full 814-pixel control in the compact
+704-pixel width. The first overview read copied both the page title and
+the identical fieldset legend into the section path. The second read used
+the same image and returned the correct single section.
+
+The browser now uses its existing wider capture budget for a wide file
+control with visible native-associated labels. Every label and caption
+must still fit the compact span from the chooser's inline start. This
+keeps the complete control in the detail image without treating a distant
+label as part of that image. The model's separate detail review and scope
+comparison still apply. If detail capture is unavailable, the report
+labels a repeated overview read as an overview.
+
+The isolated browser run passed all 24 cases, including 10 expected
+refusals. Both 852 × 123 wide crops retained the complete control and one
+native group caption, including a right-to-left layout. The repeated
+page title and nearby referrer control were outside the scoped crop.
+The distant label case remained in review. The independent-detail and
+file-owner checks, warnings-denied Clippy and the Windows app build
+also passed. This validates the browser capture and the existing review
+contract.
+
+Both stock Vulkan runs used the same frozen revision 2, model bytes,
+65,536-token allocation, Q8 cache and `xhigh` reasoning. The original
+overview PNG stayed byte-identical. The new 830 × 140 detail captured the
+complete chooser and its label with one visible group caption. Qwen's
+independent detail read matched the target and its section. The PDF hash
+and all four supported entries matched the final review, and the unknown
+referrer stayed blank. The encrypted workspace reopened and the browser
+recorded zero external requests and page errors. The app and runtime
+closed. Free physical RAM stayed above 11.71 GiB in the new run against
+the 6 GiB reserve.
+
+| Measurement | Original stock replay | Scoped capture |
+| --- | ---: | ---: |
+| Résumé verification | 618.396 s | 246.309 s |
+| Complete UI stage | 2,022.587 s | 1,424.308 s |
+| Verified completions | 18 | 19 |
+| Native generated tokens | 8,848 | 5,840 |
+| Native decode | 4.88 tok/s | 4.85 tok/s |
+
+Both runs used two reads at the résumé stage. The new run paired the
+overview with a separate detail image. This comparison measures one
+frozen workflow and its observed output lengths. Decode rates were
+similar. The two runs remain paired regression evidence for this case.
+
+A separate device-local Vulkan run repeated the same frozen workflow after
+recovering from a Windows loader path error. It verified all four entries,
+the exact résumé and final review. A separate GPU workload was active for
+part of that run. [Compiled long-path qualification](QWEN_DECODE_THROUGHPUT_2026-11-26.md#compiled-long-path-and-allocator-qualification)
+
+| Wide file detail artifact | SHA-256 |
+| --- | --- |
+| Isolated browser case matrix | `1a3f50d97ca511c790ec65cc2a1c175789487d8e4c2981f52f68dd64e7971c1a` |
+| Wide grouped file control | `52425bd70991f3d88910016630c5e35cf53dd17cc143d04ecce28f3581411bf6` |
+| Right-to-left file control | `1f9a769f65796f2db080f67f6d94e23f86e2f281b7298bae0be50f60e1e6b189` |
+| Frozen direct comparison | `b363712bedfe83d8c3db7c6dc32a053028a6a4e4c8bc9e08484715fbb6038f4d` |
+| New compiled qualification | `e26c430a93e51f36cad49b033071988b06c9d85809ebe5ee4e94f90a5be20691` |
+| Independent grade | `f5c1cf3d6c627d1ccb372fac36caf9e517a269f92c5ac3120b3f2826132fc155` |
+| Terminal receipt | `a07bd2690004400f7fd74559244ae9fa75a74a979d198a8f5430cc919fa3b1fb` |
+| Workspace reopen and app closure | `dc62ed1701beef0f6bf0497e696e97ceee67d7a91909fda3f18a6dba804937b5` |
+| Native résumé detail | `54dc8ffe19f9a4e00bd5d3b794df51efdb85c00593c38a97ecba275d3d8a39d0` |

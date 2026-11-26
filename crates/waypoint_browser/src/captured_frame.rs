@@ -3958,6 +3958,8 @@ mod tests {
             ("wrapped", "<label>Upload your resume<input id=upload type=file></label>", "", true),
             ("referenced", "<div id=caption>Upload your resume</div><input id=upload type=file aria-labelledby=caption>", "", true),
             ("grouped", "<h1>Application</h1><fieldset><legend>Documents</legend><label for=upload>Resume</label><input id=upload type=file></fieldset>", "", true),
+            ("wide-grouped", "<h1>Attachments</h1><fieldset><legend>Attachments</legend><label for=upload>Professional license</label><input id=upload type=file></fieldset><label>Referrer<input type=email></label>", "#upload{width:820px}", true),
+            ("wide-rtl", "<fieldset dir=rtl><legend>المرفقات</legend><label for=upload>الشهادة</label><input id=upload type=file></fieldset>", "#upload{width:820px}", true),
             ("nested", "<fieldset><legend>Application</legend><fieldset><legend>Documents</legend><label for=upload>Resume</label><input id=upload type=file></fieldset></fieldset>", "", true),
             ("aria-external", "<h2 id=heading>Qualifications</h2><div role=group aria-labelledby=heading><label for=upload>Resume</label><input id=upload type=file></div>", "", true),
             ("aria-nested", "<fieldset><legend>Application</legend><h2><span id=first>Supporting</span> <span id=second>documents</span></h2><div role=group aria-labelledby='first second'><label for=upload>Resume</label><input id=upload type=file></div></fieldset>", "", true),
@@ -3971,6 +3973,7 @@ mod tests {
             ("hidden", "<label for=upload>Upload your resume</label><input id=upload type=file>", "label{visibility:hidden}", false),
             ("clipped", "<div class=clip><label for=upload>Upload your resume</label></div><input id=upload type=file>", ".clip{width:30px;overflow:hidden}", false),
             ("distant", "<label for=upload>Upload your resume</label><input id=upload type=file>", "label{margin-left:800px}", false),
+            ("wide-distant", "<label for=upload>Supporting document</label><input id=upload type=file>", "#upload{width:820px}label[for=upload]{margin-left:810px}", false),
             ("generated", "<label for=upload>Upload your resume</label><input id=upload type=file>", "label::before{content:'Hidden from text ranges: '}", false),
             ("hidden-child", "<label for=upload>Resume <span>qualification</span></label><input id=upload type=file>", "span{opacity:0}", false),
             ("duplicate-ref", "<div id=caption>Upload your resume</div><input id=upload type=file aria-labelledby='caption caption'>", "", false),
@@ -3996,7 +3999,7 @@ mod tests {
                     let image=detail.image.ok_or_else(||DriverError(format!("File detail missing: {:?}",detail.error)))?;
                     let focus=detail.focus.ok_or_else(||DriverError("File label association was not bound".into()))?;
                     let expected_sections = match name {
-                        "grouped" | "aria-external" => 1,
+                        "grouped" | "wide-grouped" | "wide-rtl" | "aria-external" => 1,
                         "nested" | "aria-nested" => 2,
                         _ => 0,
                     };
@@ -4012,7 +4015,22 @@ mod tests {
                     let node=driver.node_id("#upload")?.ok_or_else(||DriverError("File input disappeared".into()))?;
                     let bounds=driver.field_label_context_bounds(&json!({"nodeId":node}),true)?.ok_or_else(||DriverError("File label context disappeared".into()))?.bounds;
                     let (width,height)=(bounds[2]-bounds[0],bounds[5]-bounds[1]);
-                    if !(340.0..=720.0).contains(&width) || !(40.0..=400.0).contains(&height) {return Err(DriverError("File-only bounds exceed their complete context budget".into()));}
+                    let wide_control = matches!(name, "wide-grouped" | "wide-rtl");
+                    let width_range = if wide_control { 820.0..=1600.0 } else { 340.0..=720.0 };
+                    if !width_range.contains(&width) || !(40.0..=400.0).contains(&height) {
+                        return Err(DriverError("File-only bounds exceed their complete context budget".into()));
+                    }
+                    if wide_control {
+                        let quad = driver.node_capture_bounds(node)?;
+                        let left = bounds[0] + focus[0] * width;
+                        let right = bounds[0] + focus[2] * width;
+                        if detail.label_focus.is_none()
+                            || (left - quad[0]).abs() > 1.0
+                            || (right - quad[2]).abs() > 1.0
+                        {
+                            return Err(DriverError("Wide file detail lost the native control or its caption".into()));
+                        }
+                    }
                     crate::rehearsal_capture::write_new(&folder,&format!("file-{name}.base64.private.txt"),image.as_bytes()).map_err(DriverError)?;
                     if name == "wide" {
                         let label = driver.node_id("label[for=upload]")?
@@ -4037,7 +4055,7 @@ mod tests {
             &serde_json::to_vec_pretty(&cases).unwrap(),
         )
         .unwrap();
-        assert_eq!(cases.len(), 21);
+        assert_eq!(cases.len(), 24);
         assert!(cases
             .iter()
             .all(|case| case["closed"] == true && case["result"].get("Ok").is_some()));

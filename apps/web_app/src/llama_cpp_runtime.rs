@@ -7,10 +7,11 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
+    ffi::OsString,
     fs::{self, File, OpenOptions},
-    io::{Read, Write},
+    io::{Read, Seek, Write},
     net::{Ipv4Addr, TcpListener},
-    os::windows::fs::OpenOptionsExt,
+    os::windows::{ffi::OsStrExt, fs::OpenOptionsExt},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -55,6 +56,7 @@ const FIT_COMPLETION: CompletionLimits = CompletionLimits {
     ..EXTENDED_COMPLETION
 };
 const ALIAS: &str = "smart-jobseeker-qwen-native";
+const STATUS_NAME_TOO_LONG: i32 = 0xc000_0106_u32.cast_signed();
 
 #[derive(Deserialize)]
 struct Catalog {
@@ -80,7 +82,30 @@ pub(crate) struct VerifiedRuntime {
     version: String,
     commit: String,
     inventory_sha256: String,
-    _files: Vec<File>,
+    files: Vec<(OsString, File)>,
+}
+
+impl VerifiedRuntime {
+    fn copy_locked_files(
+        &self,
+        directory: &Path,
+        check: &dyn Fn() -> Result<(), String>,
+    ) -> Result<(), String> {
+        for (name, source) in &self.files {
+            check()?;
+            let mut source = source;
+            let mut target = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(directory.join(name))
+                .map_err(|_| "Cannot stage a verified llama.cpp file")?;
+            source
+                .rewind()
+                .and_then(|()| std::io::copy(&mut source, &mut target))
+                .map_err(|_| "Cannot copy a verified llama.cpp file")?;
+        }
+        check()
+    }
 }
 
 pub(crate) fn canonical_local_dir(path: &Path) -> Result<PathBuf, String> {
@@ -160,7 +185,7 @@ fn verify_bundle(path: &Path) -> Result<VerifiedRuntime, String> {
             .to_str()
             .and_then(|name| expected.remove(name))
             .ok_or("llama.cpp contains an unexpected file. Repair the runtime in Settings")?;
-        files.push(hold_verified(&entry.path(), &digest)?);
+        files.push((name, hold_verified(&entry.path(), &digest)?));
     }
     if !expected.is_empty() {
         return Err("llama.cpp is missing pinned files. Repair the runtime in Settings".into());
@@ -170,7 +195,7 @@ fn verify_bundle(path: &Path) -> Result<VerifiedRuntime, String> {
         version: catalog.llama_cpp.version,
         commit: catalog.llama_cpp.commit,
         inventory_sha256,
-        _files: files,
+        files,
     })
 }
 
@@ -410,11 +435,16 @@ fn largest_vulkan_device(output: &str) -> Option<VulkanDevice> {
         .map(|(_, device)| device)
 }
 
+enum DeviceProbe {
+    Selected(VulkanDevice),
+    RuntimePathTooLong,
+}
+
 fn device_probe(
     binary: &Path,
     profile: &Path,
     check: &dyn Fn() -> Result<(), String>,
-) -> Result<VulkanDevice, String> {
+) -> Result<DeviceProbe, String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -427,6 +457,9 @@ fn device_probe(
         let group = ProcessGroup::with_options(ProcessGroupOptions::default().max_memory(GIB))
             .map_err(|e| e.to_string())?;
         let result = crate::owned_runtime::capture_guarded(&group, &command, check).await?;
+        if result.code() == Some(STATUS_NAME_TOO_LONG) && !result.truncated() {
+            return Ok(DeviceProbe::RuntimePathTooLong);
+        }
         if !result.is_success() || result.timed_out() || result.truncated() {
             return Err("The llama.cpp Vulkan device check failed. Check the installed inference runtime in Settings".into());
         }
@@ -444,7 +477,7 @@ fn device_probe(
                 device.name, device.id,
             ));
         }
-        Ok(device)
+        Ok(DeviceProbe::Selected(device))
     })
 }
 
@@ -518,6 +551,7 @@ struct NativeRun {
     device: VulkanDevice,
     launch_args_sha256: String,
     memory: Option<crate::runtime_memory::RuntimeMemory>,
+    runtime_staged_for_path: bool,
 }
 
 fn with_server<T>(
@@ -529,9 +563,90 @@ fn with_server<T>(
     completion: CompletionLimits,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
 ) -> Result<(T, NativeRun), RunFailure> {
+    if let DeviceProbe::Selected(device) =
+        device_probe(&bundle.binary, scratch.profile, check.as_ref())?
+    {
+        return with_selected_device(
+            (bundle, device),
+            model,
+            python,
+            scratch,
+            check,
+            completion,
+            operation,
+        );
+    }
+
+    // The Windows loader can refuse the installed path before llama.cpp
+    // starts. Retry the same pinned bundle once in an owned shorter directory.
+    const PATH_ERROR: &str = "Windows rejected the llama.cpp runtime path length";
+    // Capture workers can inherit a deeply nested attempt directory as TEMP.
+    let parent = [
+        crate::storage_settings::control_dir().ok(),
+        Some(std::env::temp_dir()),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|path| canonical_local_dir(&path).ok())
+    .min_by_key(|path| path.as_os_str().encode_wide().count())
+    .ok_or_else(|| format!("{PATH_ERROR}. A private runtime folder is unavailable"))?;
+    let staging = tempfile::Builder::new()
+        .prefix("sjs-llama-")
+        .tempdir_in(parent)
+        .map_err(|_| format!("{PATH_ERROR}. A private runtime folder could not be created"))?;
+    let result = (|| -> Result<(T, NativeRun), RunFailure> {
+        let directory = canonical_local_dir(staging.path())?;
+        let binary = directory.join("llama-server.exe");
+        if binary.as_os_str().encode_wide().count()
+            >= bundle.binary.as_os_str().encode_wide().count()
+        {
+            return Err(
+                format!("{PATH_ERROR}. A shorter private runtime path is unavailable").into(),
+            );
+        }
+        bundle.copy_locked_files(&directory, check.as_ref())?;
+        let staged = verify_bundle(&binary)?;
+        if staged.inventory_sha256 != bundle.inventory_sha256 {
+            return Err("The staged native runtime inventory changed".into());
+        }
+        let DeviceProbe::Selected(device) =
+            device_probe(&staged.binary, scratch.profile, check.as_ref())?
+        else {
+            return Err(format!("{PATH_ERROR} in both runtime locations").into());
+        };
+        let (value, mut run) = with_selected_device(
+            (&staged, device),
+            model,
+            python,
+            scratch,
+            check,
+            completion,
+            operation,
+        )?;
+        run.runtime_staged_for_path = true;
+        Ok((value, run))
+    })();
+    if staging.close().is_err() {
+        let cleanup = "The staged llama.cpp runtime folder could not be removed";
+        return Err(RunFailure::Cleanup(match result {
+            Err(error) => format!("{}. {cleanup}", error.message()),
+            Ok(_) => cleanup.into(),
+        }));
+    }
+    result
+}
+
+fn with_selected_device<T>(
+    (bundle, device): (&VerifiedRuntime, VulkanDevice),
+    model: &Model,
+    python: &Path,
+    scratch: RuntimeScratch<'_>,
+    check: &RequestGuard,
+    completion: CompletionLimits,
+    operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
+) -> Result<(T, NativeRun), RunFailure> {
     let profile = scratch.profile;
     let script = scratch.script;
-    let device = device_probe(&bundle.binary, profile, check.as_ref())?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .map_err(|_| "Cannot reserve a native runtime port")?;
     let addr = listener
@@ -767,6 +882,7 @@ fn with_server<T>(
                 device,
                 launch_args_sha256,
                 memory,
+                runtime_staged_for_path: false,
             },
         )),
         (Err(error), Ok(_)) => Err(RunFailure::Unavailable(error)),
@@ -1016,6 +1132,9 @@ fn run_requested<T>(
         "context_tokens":model.choice.context_tokens,"load_mode":model.load_mode(),"completion_budget_tokens":completion.tokens,
         "completion_timeout_ms":completion.timeout_ms,"reasoning_effort":effort});
     receipt["profile_sha256"] = json!(waypoint_domain::sha256_hex(receipt.to_string().as_bytes()));
+    if run.runtime_staged_for_path {
+        receipt["runtime_staged_for_path"] = json!(true);
+    }
     receipt["device_name"] = json!(run.device.name);
     receipt["device_reported_total_mib"] = json!(run.device.total_mib);
     receipt["device_reported_free_mib"] = json!(run.device.free_mib);
@@ -1087,6 +1206,36 @@ fn probe(client: &mut LlamaCppInference) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stages_locked_bytes_without_overwriting_an_existing_file() {
+        let original = tempfile::tempdir().unwrap();
+        let stage = tempfile::tempdir().unwrap();
+        let file = original.path().join("runtime.dll");
+        let target = stage.path().join("runtime.dll");
+        fs::write(&file, b"reviewed runtime bytes").unwrap();
+        let locked = hold_verified(
+            &file,
+            &waypoint_domain::sha256_hex(b"reviewed runtime bytes"),
+        )
+        .unwrap();
+        let runtime = VerifiedRuntime {
+            binary: original.path().join("llama-server.exe"),
+            version: String::new(),
+            commit: String::new(),
+            inventory_sha256: String::new(),
+            files: vec![("runtime.dll".into(), locked)],
+        };
+        assert!(runtime
+            .copy_locked_files(stage.path(), &|| Err("Cancelled".into()))
+            .is_err());
+        assert!(!target.exists());
+        runtime.copy_locked_files(stage.path(), &|| Ok(())).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"reviewed runtime bytes");
+        fs::write(&target, b"existing file").unwrap();
+        assert!(runtime.copy_locked_files(stage.path(), &|| Ok(())).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"existing file");
+    }
 
     #[test]
     fn reviewed_profile_uses_the_current_budget_within_its_measured_floor_and_cap() {

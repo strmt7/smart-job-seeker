@@ -1730,8 +1730,12 @@ pub(crate) fn review_recorded_target(
                 Ok(if structured_file {
                     raw.and_then(|raw| {
                         let normalized = normalize_literal_readback(&raw);
-                        raw_reads.push(json!({"image":if initial {"overview"} else {"detail"},
-                                "observed":raw}));
+                        let view = if initial || target.detail_image().is_none() {
+                            "overview"
+                        } else {
+                            "detail"
+                        };
+                        raw_reads.push(json!({"image":view,"observed":raw}));
                         normalized
                     })
                 } else if let Some(focus) = focus {

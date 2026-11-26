@@ -23,6 +23,35 @@ vendor files have separate integrity, license and integration obligations.
 The inventory and passing checks alone do not establish line-by-line review
 or release readiness. [Current architecture and source links](CURRENT_ARCHITECTURE_2026-11-21.md)
 
+### November 26 runtime recheck
+
+Commit `4d2c8091` has 1,432 tracked files. Since the initial audit, 127
+commits changed 358 tracked paths, including 146 in the app, 27 in the
+browser and 11 in inference. The full semantic index rejected its stale
+snapshot. The refreshed 22-file runtime scope supplied current search results,
+and exact source reads confirmed the relevant paths. The Git inventory
+covers the wider change set. The rest of the line review remains in the
+ledger below.
+
+| Contract examined | Current result and review consequence |
+| --- | --- |
+| Windows hardware and native package | The RX 9070 XT ran Vulkan and a separately assembled, verified ROCm package. The stock ROCm ZIP's dependency failure belonged to that runtime bundle. Keep the package diagnostic distinct from the card inventory. |
+| Launch, memory and candidate identity | The owned process verifies its listener, model, projector and binary inventory. The stable argument hash covers command-line options. An allocator environment change takes a separate source and environment receipt. A supported alternate profile needs to bind those settings in production. |
+| Acceleration and native generation | Native timing validates token counts against each response. The short standalone benchmark reproduced the large speed gap on the community build, and the paired 64K runs established the device-local gain. Use the native rate for decode and the workflow duration for browser and document work. |
+| Browser evidence and document scope | A wide chooser triggered a second read of the same overview. The separate current crop preserved control identity, one section caption and the full chooser. Independent final review still verified the same four entries and exact PDF. |
+| Portability and ownership | Windows rejected the same verified runtime from a deeper install path. The launcher now recognizes that status and selects a shorter private location for the verified copy. The capture worker's own temp path can be deeper than the app-data directory. ROCm package assembly and supported installations still need clean-host evidence. |
+
+Review new changes by boundary. Close R01 with an active-window residency
+comparison at a different natural GPU load, matched native timings and
+representative text, vision and final-review outcomes. Verify R02 and the
+saved-form review gates on disjoint cases, including manual handoff. Use
+the migration, discovery, installer and release sections of the execution
+plan for the remaining package-wide pass. Keep the changed ranges, original
+benchmark hardware attribution and unreviewed paths explicit.
+[Radeon evidence](../g1/QWEN_DECODE_THROUGHPUT_2026-11-26.md#same-build-public-reference-recheck) ·
+[Scoped browser replay](../g1/SCROLLED_TEXT_READBACK_2026-11-25.md#wide-file-detail-follow-up) ·
+[Implementation and review order](IMPLEMENTATION_2026-11-21.md)
+
 The retained review ledger records full or traced line ranges and current
 file digests for the initial 12 files. It is available at
 `target/architecture-review-bc960902/source-ranges.private.json` in the audit

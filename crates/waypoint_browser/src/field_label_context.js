@@ -176,8 +176,16 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
         ancestor = ancestor.parentElement;
     }
     if (ancestor || labels.size > 24) return null;
+    const wideFile = tightFileLabels && control.width > 704;
+    if (wideFile) {
+        // The extra width belongs to the control. The visible captions must
+        // still fit the compact budget around the chooser's inline start.
+        const painted = measure(textRegions(labels, false), 'text');
+        const start = getComputedStyle(this).direction === 'rtl' ? control.right : control.left;
+        if (!painted || Math.max(start, painted.right) - Math.min(start, painted.left) > 704) return null;
+    }
     const fits = box => box && box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight
-        && box.right - box.left <= (adjacent ? 1584 : 704) && box.bottom - box.top <= 384;
+        && box.right - box.left <= (adjacent || wideFile ? 1584 : 704) && box.bottom - box.top <= 384;
     let capture = tightFileLabels || adjacent ? measure(textRegions(), 'text') : measure([controlRegion, ...labels], 'elements');
     if (!tightFileLabels && capture && !fits(capture)) {
         // A block label can be much wider than its visible text. Keep the
