@@ -184,15 +184,24 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
         const start = getComputedStyle(this).direction === 'rtl' ? control.right : control.left;
         if (!painted || Math.max(start, painted.right) - Math.min(start, painted.left) > 704) return null;
     }
-    const fits = box => box && box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight
-        && box.right - box.left <= (adjacent || wideFile ? 1584 : 704) && box.bottom - box.top <= 384;
+    const widthLimit = adjacent || wideFile ? 1584 : 704;
+    const fits = (box, width = widthLimit) =>
+        box && box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight
+        && box.right - box.left <= width && box.bottom - box.top <= 384;
     let capture = tightFileLabels || adjacent ? measure(textRegions(), 'text') : measure([controlRegion, ...labels], 'elements');
     if (!tightFileLabels && capture && !fits(capture)) {
         // A block label can be much wider than its visible text. Keep the
         // control and every associated text fragment inside the same limit.
         capture = measure(textRegions(), 'text');
     }
-    if (!fits(capture)) return null;
+    const wideGroup = !fits(capture);
+    if (wideGroup) {
+        // A fully visible group heading can sit across a responsive row from
+        // its control. The direct label and control must still fit together.
+        if (mode !== 'recorded' || adjacent || tightFileLabels || !captionsAvailable
+            || !captions.length || captions.length > 16 || !fits(capture, 1584)
+            || !fits(measure(textRegions(directLabels), 'text'), 704)) return null;
+    }
     let {left, top, right, bottom} = capture;
     left = Math.max(0, left-8); top = Math.max(0, top-8);
     right = Math.min(innerWidth, right+8); bottom = Math.min(innerHeight, bottom+8);
@@ -220,6 +229,7 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
         const label = measure(textRegions(directLabels, false), 'text');
         if (inside(label)) labelFocus = relative(label);
     }
+    if (wideGroup && (!labelFocus || sectionFocus.length !== captions.length)) return null;
     // DOM ranges in same-origin frames use child viewport coordinates. Bind
     // the rendered crop to each native frame owner before using page pixels.
     let view = this.ownerDocument.defaultView;

@@ -3947,6 +3947,89 @@ mod tests {
     use waypoint_applications::form_mapping::FormSchema;
     #[cfg(windows)]
     #[test]
+    #[ignore = "explicit contained engine; grouped detail pixels and refusal cases"]
+    fn native_grouped_control_detail_spans_columns() {
+        use waypoint_applications::{driver::BrowserDriver, form_mapping::BrowserCommand};
+        let (template, folder, python) =
+            crate::capture_session::qualification::qualification_config();
+        let entry = "https://fixture.invalid/grouped-detail";
+        for (name, style, allowed) in [
+            ("two-columns", "", true),
+            (
+                "distant-label",
+                "#direct{position:absolute;left:36px}",
+                false,
+            ),
+            (
+                "clipped-caption",
+                "legend{width:32px;overflow:hidden;white-space:nowrap}",
+                false,
+            ),
+        ] {
+            let html = format!(
+                r#"<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,">
+                <style>body{{margin:24px;font:18px Arial}}fieldset{{width:980px}}
+                .columns{{display:grid;grid-template-columns:1fr 1fr;gap:16px}}
+                label{{display:block}}select{{width:100%;font:inherit}}{style}</style>
+                <form><fieldset><legend>Residential address</legend><div class="columns">
+                <div><label for="country">Country</label><select id="country"><option>Canada</option></select></div>
+                <div><label id="direct" for="province">Province</label>
+                <select id="province"><option>Select a province</option></select></div>
+                </div></fieldset></form>"#
+            );
+            let wire = format!(
+                "HTTP/1.1 200 Fictional\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n{html}",
+                html.len()
+            );
+            let response = waypoint_net::read_asset_response(
+                &mut std::io::Cursor::new(wire.into_bytes()),
+                "GET",
+                1024 * 1024,
+            )
+            .unwrap();
+            let mut builder =
+                crate::rehearsal_capture::SnapshotBuilder::start(&folder.join(name), entry)
+                    .unwrap();
+            builder.add(entry, response).unwrap();
+            let snapshot = builder.finish().unwrap();
+            let mut config = template.clone();
+            config.schema = 2;
+            config.content_root = snapshot.root;
+            config.content_files = snapshot.files;
+            config.entry = snapshot.entry;
+            config.replay_manifest = Some(snapshot.manifest);
+            let (mut driver, ready) = CdpDriver::launch_rehearsal(&python, config).unwrap();
+            let result = (|| {
+                let before = driver.open(entry)?;
+                let captured = driver.screenshot_field_detail_with_labels("#province", false);
+                let unchanged = driver.inspect_current()? == before;
+                Ok::<_, DriverError>((captured, unchanged))
+            })();
+            driver.execute(&BrowserCommand::Close).unwrap();
+            assert!(ready.appcontainer && ready.capabilities == 0);
+            let (captured, unchanged) = result.unwrap();
+            assert!(unchanged, "{name} changed the inspected form");
+            if allowed {
+                let (image, bounds) = captured.unwrap();
+                let bounds = bounds.unwrap();
+                let width = bounds.bounds[2] - bounds.bounds[0];
+                assert!(
+                    width > crate::STANDARD_FIELD_CAPTURE_WIDTH
+                        && width <= crate::MAX_FIELD_CAPTURE_WIDTH
+                );
+                assert!(bounds.label_focus.is_some() && bounds.section_focus.len() == 1);
+                assert!(!image.is_empty());
+            } else {
+                assert!(
+                    captured.is_err(),
+                    "{name} supplied incomplete visual evidence"
+                );
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
     #[ignore = "explicit contained engine; native file-label detail images and refusal matrix"]
     fn native_label_detail_file_context_bounds_and_refusals() {
         use waypoint_applications::driver::BrowserDriver;

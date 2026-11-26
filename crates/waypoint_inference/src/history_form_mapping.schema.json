@@ -17,10 +17,12 @@
               {
                 "enum": [
                   "employment_current",
+                  "employment_most_recent",
                   "employment_latest_completed",
                   "employment_generic",
                   "employment_before_previous_section",
                   "education_current",
+                  "education_most_recent",
                   "education_latest_completed",
                   "education_generic",
                   "education_before_previous_section",

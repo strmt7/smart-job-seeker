@@ -19,6 +19,13 @@ across 17 verified completions. The app and model both closed. The held-out
 result counts toward correct manual review.
 [Conditional locality evidence](g1/CONDITIONAL_LOCALITY_HOLDOUT_2026-11-26.md)
 
+A separate held-out wizard stopped on a cropped group caption. The
+browser repair advanced its development repeat through both archived
+transitions and the exact résumé check. The independent grade caught a
+wrong employer in the final review. The new recency contract needs a
+complete local-model rerun before this journey qualifies.
+[Employment and résumé evidence](g1/SCOPED_HISTORY_FINAL_REVIEW_2026-11-26.md)
+
 The reviewed ROCm runtime reached 29.78 text and 37.33 form-image tok/s
 on short same-model probes after a Windows reboot. The private Windows
 fork reached 57.45 and 71.53 at the same 64K Q8/Q8 settings. The compiled
