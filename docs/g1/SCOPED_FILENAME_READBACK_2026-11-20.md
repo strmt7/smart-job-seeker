@@ -163,8 +163,7 @@ PDF under the caption still withholds verification.
 
 The focused test replays the original overview and checks correct and wrong
 same-control details. The Windows app passed 48 tests with four opt-in
-checks excluded. Warnings-denied Clippy passed. A compiled rerun through final
-review is still needed.
+checks excluded. Warnings-denied Clippy passed.
 
 | Private result | SHA-256 |
 | --- | --- |
@@ -175,3 +174,23 @@ review is still needed.
 
 Private originals are in `target/repeated-uploads-holdout-oukhi031/` and
 `target/preparation-ui-_gsdxoad/`. The reported run used parent `2877db80`.
+
+The rerun on `c918bd72` verified both exact PDFs in their respective upload
+controls. It left the optional license empty and reached the contact section.
+The native email value also matched. The visual model misread a clipped glyph
+in the ending viewport and the workflow stopped before final review. The
+independent grader recorded two of three answerable fields verified, one
+unverified entry, zero incorrect entries and zero unknown entries. The
+runtime completed 17 native `xhigh` requests and exited. The compiled UI
+stage took 1,697.774 seconds, with 13,591,130,112 bytes minimum observed free
+RAM and zero external delivery. This is a regression run on the original
+frozen inputs.
+
+| Rerun evidence | SHA-256 |
+| --- | --- |
+| Qualification receipt | `d7e1004e5bfd94e76bef6b31e44b622a16b443bb12e6fcdf1394040b217819fd` |
+| Terminal result | `01273f27c8b1ea1ed0fc778e37349925e6ecddf175310232904f4998a25a4a3a` |
+| Start viewport | `f8ea95247ad5d26d9d7bf31de059fdec192d0c1d756fb0817c341e607368785c` |
+| End viewport | `590e1897831c2e5458e9ede3acef51799331b078b46e3c96c1130ff6620736b9` |
+
+Private originals are in `target/preparation-ui-nf2o0t6v/`.

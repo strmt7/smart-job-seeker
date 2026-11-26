@@ -125,3 +125,40 @@ archive. Broader coverage requires an untouched layout.
 | Saved preparation inventory | `5fa5fd359756621606769ef9f4c58627df03b2dc3959ad60f855fb3543f4db54` |
 | Résumé PDF | `e40d0e247dcacc788cfc07afd96ab62bc53ada8e3ee7dc114257ab5896fd3f27` |
 | Cover-letter PDF | `a58e90a28fc6704408bcf3d12cc0368fb69c7895d26df6011185d38d5959b094` |
+
+## Clipped glyph at the ending viewport, 26 November 2026
+
+The [repeated-upload regression](SCOPED_FILENAME_READBACK_2026-11-20.md#repeated-labels-on-a-saved-form-26-november-2026)
+reached a clipped email input after verifying both PDFs. The start view
+transcribed the correct prefix. The ending view showed a partial leading
+glyph, which Qwen copied incorrectly. The native value matched and the
+visual comparison withheld progression.
+
+Reading both views in one request exceeded a 240-second diagnostic limit.
+A revised prompt on the unchanged ending screenshot returned the same
+incorrect glyph. The new readback selects a clean column inside the
+estimated pixel overlap and presents the remaining suffix with the original
+caption and label strips. When image geometry cannot establish a clean
+column, the original ending view is used. The archive retains the original
+views and the derived image used for the check. Both scoped transcriptions
+must still form an exact overlapping prefix and suffix of the native value.
+
+The production crop code generated the derived image from the archived
+failing screenshot. The same pinned Qwen profile and `xhigh` reasoning
+returned its visible suffix exactly in 41.289 seconds. The scorer combined
+it with the retained prefix and verified the full value. The focused Windows
+tests passed 51 checks, with four opt-in tests excluded, and warnings-denied
+Clippy passed. Full final review on the repeated-upload workflow remains
+open.
+
+The closing audit recorded 30,619,484,160 bytes of available RAM and zero
+matching processes, services, tasks or startup entries. Windows recorded no
+new firewall prompt events during the checkpoint.
+
+| Private probe under `target/preparation-ui-nf2o0t6v/` | SHA-256 |
+| --- | --- |
+| Paired request timeout controller | `56fa171331eb25d33475100fa6fec548196fbee14fbd9e94853a3149db67d8d5` |
+| Unchanged ending pixels with revised prompt | `23f424580e35d67164901085d950c5a368b6adcfed98db9f1bcac23c690f737e` |
+| Derived crop | `f19c28298f59f3588bdb1f3cda950f2e31682487c387e0a9e66f93a988c0ca4c` |
+| Native derived-image result | `282b30f7b3bc789176edd48670f620f5c239114e07ce01ead5a65a75810bcfd4` |
+| Focused tests and Clippy controller | `831d279a3670981ce36fa3dce61b88fb8259e3d9702cf5c2f47a1a04ccbc63f3` |

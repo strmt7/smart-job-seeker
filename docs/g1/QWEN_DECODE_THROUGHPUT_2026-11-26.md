@@ -95,6 +95,28 @@ open.
 [Lemonade distribution and qualification method](https://github.com/lemonade-sdk/llamacpp-rocm) ·
 [Lemonade b1388 artifacts](https://github.com/lemonade-sdk/llamacpp-rocm/releases/tag/b1388)
 
+### Same upstream build with the matched AMD components
+
+The original `b12631` ROCm ZIP worked after the development harness staged
+its missing libraries and `gfx1201` kernel data from AMD's stable 10.0.0
+Windows wheels. The host stayed on the same installed driver and HIP SDK.
+The captured AMD index did not advertise archive digests. The harness
+recorded the HTTPS artifacts' hashes and checked every selected member
+against its wheel record. The GitHub action page was denied by robots rules.
+Package identity came from the official release asset, the bundled HIP DLL
+version, AMD's package metadata and the native loader result.
+[AMD ROCm release and component layout](https://github.com/ROCm/TheRock/blob/main/RELEASES.md)
+
+The completed package loaded `ggml-cpu-zen4.dll`, detected the RX 9070 XT,
+and offloaded all 66 model layers. The unchanged 64K profile with two CPU
+threads decoded the matched text and image cases at **9.55–9.76 tok/s**.
+The first image needed 2.976 seconds of prefill. The compiled adapter's
+larger-image and typed tool-call contract passed in 56.95 seconds. The
+controller recorded a 15,917,654,016-byte peak Job commit and verified
+process exit. Windows sampled approximately 8.14 GiB dedicated GPU memory
+and 6.80 GiB shared for the owned process. The candidate is ready for
+app-level parity evaluation with the pinned Vulkan path.
+
 ## Memory placement
 
 The loader assigned all 66 layers to Vulkan. It projected 14,055 MiB of
@@ -112,6 +134,15 @@ used to supply the GPU. The two observations support investigating
 residency in the Vulkan and Windows driver path. A Windows compute-engine
 sample reached 100% for the app-owned server while decoding.
 [Windows graphics memory accounting](https://learn.microsoft.com/en-us/windows-hardware/drivers/display/calculating-graphics-memory)
+
+Five additional kernel queries of the owned process during the repeated-upload
+replay recorded 14,796,066,816 bytes charged to the local segment against a
+16,168,480,768-byte budget. Process counters for the same instance in that
+run showed roughly 3.0 GiB dedicated and 11.4 GiB shared. These measurements
+distinguish the budget charge from the dedicated/shared use reported by
+Windows. The sampled local allocation was within its budget. The exact
+physical placement mechanism remains unresolved.
+[Windows per-process video memory query](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/d3dkmthk/ns-d3dkmthk-_d3dkmt_queryvideomemoryinfo)
 
 The PCI resource query included a 256 MiB range. The Vulkan API exposed
 a 15.92 GiB device-local heap with host-visible memory types. The small
@@ -156,11 +187,12 @@ rates differ in resident context, artifacts or driver.
    [AMD HIP residency report](https://github.com/ROCm/TheRock/issues/7221)
 2. Qualify any faster candidate on the exact artifact bytes, native
    renderer, JSON/vision parsing and actual highest reasoning effort.
-   Start with a complete ROCm package that also supports native CPU vector
-   dispatch for the projector. Check the existing compiled adapter with
-   both the small crop and the larger image before the frozen form, document
-   and factual-answer gates. Track complete workflow rates and retain all
-   resource stops. Promote a supported runtime after those checks pass.
+   Use the version-matched ROCm package as the candidate for a compiled
+   app comparison. Bind its dependencies and GPU target to reviewed setup
+   metadata before exposing runtime selection. Qualify owned shutdown,
+   supported Windows installation and the frozen form, document and
+   factual-answer gates. Track complete workflow rates and retain resource
+   stops. Promote a supported runtime after those checks pass.
 3. Read prompt throughput separately when changing batching or scheduling.
    The effect of prefill improvements is bounded by the measured prefill
    share. Use exact native-bound evidence if reducing redundant form
@@ -193,3 +225,16 @@ matched the tested model, browser or repository runtimes.
 | ROCm CPU projector, eight threads, direct decode | `95602e786b586f43b78a0c79618188819475d5e24061729839d97bce91feb6a0` |
 | ROCm CPU projector, eight threads, controller | `14151ee1020e75ae9029c0b927d52dc71191ff23ad55ab960101e04074caf828` |
 | Compiled adapter against ROCm, timeout controller | `0188d5458f7d52666c6e986faf53b039dd4573d0e6c0253869bab9f3a0adb4d4` |
+
+The matched upstream ROCm and WDDM receipts are in ignored
+`target/preparation-ui-nf2o0t6v/`.
+
+| Result | SHA-256 |
+| --- | --- |
+| AMD wheel captures | `21ef1e8ee3e8b244cdb45f9f5c13595bd61b1917389dbfbef9b66765080aa06b` |
+| Selected file manifest | `66c93bfdeca97dc145078a3c073ed22c9ff3faeb195d7be8222c2beb3c7bece8` |
+| Owned device probe controller | `2af22d0b512ef499d2ef6ec7b055d35f1bf81f999471990cf654478da8930c46` |
+| Matched decode probes | `891b71dd9efb65c7643ac150d6f7fee6d39d90e714923ee4519870d33c99c538` |
+| Compiled adapter result | `8068276b98ab091db284fa14b6df3f767399163e166d5e00c833da120d9dbf10` |
+| Qualification controller | `a928f4b64396814a66fc1067837a9e80514ca45bcb2b81ae9384b241948955e9` |
+| Live video memory budget | `3c9b33a0ca3c00ee59e291c0238990f2ca01282be55e4637a4f6d3225af949b3` |

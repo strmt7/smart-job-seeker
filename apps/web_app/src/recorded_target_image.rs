@@ -85,6 +85,75 @@ fn write_image(
     Ok(image)
 }
 
+/// Choose a clean starting column for a suffix read inside the native
+/// overlap. The input's leftmost pixels can contain part of a letter. Keep
+/// the last characters and leave enough shared text for an exact join.
+pub(crate) fn suffix_bounds(
+    source: &str,
+    bounds: [f64; 4],
+    viewport_width: u32,
+    scroll_extent: u32,
+) -> Result<Option<[f64; 4]>, String> {
+    let Some(overlap) = viewport_width.checked_sub(scroll_extent).filter(|&n| n > 0) else {
+        return Ok(None);
+    };
+    if scroll_extent == 0 {
+        return Ok(None);
+    }
+    let (pixels, info) = read_image(source)?;
+    let channels = image_channels(&info)?;
+    let control = Region::from_bounds(bounds, &info)?;
+    let width = control.right - control.left;
+    let shared = (width as u64 * u64::from(overlap) / u64::from(viewport_width)) as usize;
+    let search = shared / 4..shared / 2;
+    if search.start == 0 || search.is_empty() || search.end >= width {
+        return Ok(None);
+    }
+    let rows = (control.top..control.bottom).map(|y| {
+        let start = y * info.line_size;
+        &pixels[start + control.left * channels..start + control.right * channels]
+    });
+    let Some(backgrounds) = rows
+        .clone()
+        .map(|row| dominant_color(row, channels))
+        .collect::<Option<Vec<_>>>()
+    else {
+        return Ok(None);
+    };
+    let gap = search.into_iter().find(|column| {
+        rows.clone().zip(&backgrounds).all(|(row, &background)| {
+            let byte = column * channels;
+            row[byte..byte + channels] == *background
+                && row[byte + channels..byte + 2 * channels] == *background
+        })
+    });
+    Ok(gap.map(|column| {
+        let mut suffix = bounds;
+        // Round-trip to the same column when Region floors this coordinate.
+        suffix[0] = (f64::from((control.left + column) as u32) + 0.5) / f64::from(info.width);
+        suffix
+    }))
+}
+
+fn dominant_color(row: &[u8], channels: usize) -> Option<&[u8]> {
+    let mut counts = std::collections::HashMap::new();
+    for pixel in row.chunks_exact(channels) {
+        *counts.entry(pixel).or_insert(0usize) += 1;
+    }
+    let most = *counts.values().max()?;
+    let mut candidates = counts.into_iter().filter(|(_, count)| *count == most);
+    let (color, _) = candidates.next()?;
+    candidates.next().is_none().then_some(color)
+}
+
+fn image_channels(info: &OutputInfo) -> Result<usize, String> {
+    match info.color_type {
+        ColorType::Rgb => Ok(3),
+        ColorType::Rgba => Ok(4),
+        _ => Err("Focused PNG must be RGB or RGBA".into()),
+    }
+}
+
 /// Separate pixel regions from one browser capture, in caption, label and widget order.
 /// If regions share source pixels the original spatial view remains necessary.
 pub(crate) fn separate(
@@ -97,11 +166,7 @@ pub(crate) fn separate(
         return Err("Focused image needs bounded caption regions".into());
     }
     let (pixels, info) = read_image(source)?;
-    let channels = match info.color_type {
-        ColorType::Rgb => 3,
-        ColorType::Rgba => 4,
-        _ => return Err("Focused PNG must be RGB or RGBA".into()),
-    };
+    let channels = image_channels(&info)?;
     let regions = captions
         .iter()
         .copied()
@@ -156,6 +221,33 @@ pub(crate) fn separate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn suffix_crop_begins_at_a_clean_column_inside_the_overlap() {
+        let image = |gap| {
+            let pixels: Vec<_> = (0..5)
+                .flat_map(|_| {
+                    (0..40).flat_map(move |column| {
+                        [if column < 16 && !(gap && matches!(column, 10 | 11)) {
+                            0
+                        } else {
+                            255
+                        }; 3]
+                    })
+                })
+                .collect();
+            write_image(&pixels, 40, 5, ColorType::Rgb).unwrap()
+        };
+        let bounds = [0.0, 0.0, 1.0, 1.0];
+        let cropped = suffix_bounds(&image(true), bounds, 40, 8).unwrap().unwrap();
+        assert_eq!(cropped[0], 10.5 / 40.0);
+        assert!(suffix_bounds(&image(false), bounds, 40, 8)
+            .unwrap()
+            .is_none());
+        assert!(suffix_bounds(&image(true), bounds, 40, 40)
+            .unwrap()
+            .is_none());
+    }
 
     #[test]
     fn preserves_pixels_in_native_scope_order_and_rejects_ambiguous_geometry() {
