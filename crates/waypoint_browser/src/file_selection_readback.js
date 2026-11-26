@@ -7,6 +7,10 @@ async function(specs, ...nodes) {
       && !input.closest('[aria-disabled="true" i], [aria-readonly="true" i]')
       && (!requireForm || (input.ownerDocument === document && input.form === owner));
     const current = () => {
+      if (expected.length === 0) {
+        if (!available() || !input.files) return 'unavailable';
+        return input.files.length === 0 ? 'verified' : 'different';
+      }
       if (!available() || !input.files?.length) return 'not_retained';
       return (expected.length === 1 || input.multiple) && input.files.length === expected.length
         && expected.every((file, i) => input.files[i].name === file.name && input.files[i].size === file.size)
@@ -16,7 +20,7 @@ async function(specs, ...nodes) {
     return { input, expected, current, status, files: status === 'verified' ? Array.from(input.files) : [] };
   });
   for (const selection of selections) {
-    if (selection.status !== 'verified') continue;
+    if (selection.status !== 'verified' || selection.files.length === 0) continue;
     if (!globalThis.crypto?.subtle) {
       selection.status = 'unavailable';
       continue;

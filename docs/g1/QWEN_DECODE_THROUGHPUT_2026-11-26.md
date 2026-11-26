@@ -248,6 +248,33 @@ memory budgets must be associated with the adapter and observed process.
 Carry those two properties into the supported ROCm installer and the
 remaining residency investigation.
 
+The complete repeated-upload regression on `639a40cd` recorded 11,381
+generated tokens across 20 verified responses at 4.90 tok/s. Native
+decode accounted for 2,321.686 of the 2,529.532 UI-stage seconds.
+This gives the compiled allocator comparison a complete workflow
+baseline with verified final PDF digests and review rows.
+[Compiled replay and grade](SCROLLED_TEXT_READBACK_2026-11-25.md#full-compiled-replay)
+
+The private device-local Vulkan build uses the same `639a40cd` source
+apart from the documented allocation setting. Its compiled Settings
+check verified both text and vision at 65,536 tokens and `xhigh`.
+The native runtime decoded 291 tokens in 28.396 seconds, or **10.25 tok/s**.
+Windows sampled 8.50 GiB dedicated and 6.05 GiB shared for the owned
+server. The check finished in 143.003 seconds and verified shutdown.
+Settings timing includes startup and prompt handling. The fixed-case
+workflow replay provides the complete-outcome and elapsed-time comparison.
+
+The private build and original frozen test inputs are under
+`target/device-local-compare-kniw94e5/`. The source binding has SHA-256
+`489746bc9439c1d1e8c669cdae15231680a703c1933cacb141f8e0562323727c`.
+The compiled Settings wrapper receipt has SHA-256
+`9fa4ff672e1b2e03e109eec13c941a56f6b2828ec22b4ddc171f79104aecfd97`.
+The closing checkpoint audit observed 29,603,061,760 available RAM bytes
+and zero matching processes, services, scheduled tasks or startup
+entries. The enabled firewall log had zero matching test-runtime
+records. Its host audit has SHA-256
+`86c91c8d9d932ff598cf072f753da7896ce2e1e09364e7872b5584acff5be15e`.
+
 ## Next comparisons and adoption criteria
 
 1. Retain the exact native payloads as a paired baseline for a materially

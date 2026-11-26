@@ -3218,7 +3218,7 @@ mod tests {
     fn recorded_terminal_view_is_saved_for_manual_review() {
         use waypoint_applications::{
             driver::{BrowserDriver, DriverError, LiveForm},
-            form_mapping::BrowserCommand,
+            form_mapping::{BrowserCommand, FormFieldType},
         };
         use waypoint_browser::{
             rehearsal::RehearsalConfig, CdpDriver, RecordedSectionChoice, RecordedSectionIntent,
@@ -3357,7 +3357,7 @@ mod tests {
                     assert_eq!(&field.label, label);
                     let Some(value) = value else {
                         assert!(!field.required);
-                        untouched.push(field.selector.as_str());
+                        untouched.push(field);
                         continue;
                     };
                     let previous: Vec<_> = entries.iter().collect();
@@ -3404,6 +3404,7 @@ mod tests {
                         let mut record = json!({"summary_key":key,"intended_value":value,
                             "status":"visually_matched","native_verified":true,"kind":entry.kind()});
                         if matches!(entry.kind(), waypoint_browser::RecordedFieldKind::File) {
+                            assert!(driver.verify_empty_file_field(&field.selector).is_err());
                             let sha256 = attachment_manifest
                                 .get(value)
                                 .expect("fixture file manifest");
@@ -3420,10 +3421,12 @@ mod tests {
                     entries.push(entry);
                     verified_entries += 1;
                 }
-                for selector in untouched {
-                    driver
-                        .verify_text_value(selector, "")
-                        .map_err(|error| error.to_string())?;
+                for field in untouched {
+                    match &field.field_type {
+                        FormFieldType::File => driver.verify_empty_file_field(&field.selector),
+                        _ => driver.verify_text_value(&field.selector, ""),
+                    }
+                    .map_err(|error| error.to_string())?;
                     untouched_entries += 1;
                 }
                 eprintln!(

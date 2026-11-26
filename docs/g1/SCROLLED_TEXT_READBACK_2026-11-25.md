@@ -195,3 +195,55 @@ original case is still open.
 | Same-document exact file bytes | `056c5ad5e1bb37fb8f0177ae14ab6edd72337f630b1883e617b3d7652974c461` |
 | Filename-only review control | `365d9c7d663b12f4711609096f3cb704987222cea4e0edeabe64dabbc8165e1f` |
 | Different file bytes control | `1323c9280b057acea0d8ea65ce9aaae824f51f15d8f2e0ffa1fe19408eb771bc` |
+
+### Full compiled replay
+
+The original frozen case ran through the compiled app at `639a40cd` with
+the same model, input archive and truth key. The independent evaluator
+verified all three supported fields, both distinct PDF digests and the
+final review. The optional license received no entry. All three rendered
+review rows matched. The runtime closed, the workspace reopened and
+the app recorded zero external requests or replay transport failures.
+This is a regression pass after the earlier fixes. The previous failed
+attempts retain their original evaluations.
+
+The UI stage took 2,529.532 seconds. Its 20 verified native completions
+generated 11,381 tokens in 2,321.686 seconds of decode at 4.90 tok/s.
+The backend reported 65,536 context tokens and `xhigh` reasoning.
+Minimum free physical memory was 12,905,779,200 bytes against the
+6 GiB reserve. Peak native Job commit was 18,701,475,840 bytes.
+
+| Current artifact | SHA-256 |
+| --- | --- |
+| Full replay and independent grade | `acb0fb6d83efe90e6cb988db67bdef59f1f96cdd39affd2b739629a196a6f2e3` |
+| Terminal app result | `b186ccd4ce3eb45359646af92b90ba984946325951d666d11819bbd73edfa339` |
+| Workspace reopen and browser closure | `ef41917c6e4aaacbf0726c010c44be6d83f01f2ec040c58fe1da8949df973e26` |
+| Compiled single-case panel regrade | `cc1a53a455af4033552ced350d7d745064e450258f4ba42a1742cd89236dfdc1` |
+
+The deterministic native review test now checks an optional file control
+through its current browser file list. It rejected the empty-state check
+on both populated fields and verified that the untouched license control
+was empty on the original fixture. Two exact PDF digests passed at review
+and the headless browser closed. The test reused the earlier visual
+observation. Its report has SHA-256
+`829522b546993a50ba63bd029e7ee5967ffd60096f5afa4949f3c3a10138fb16`.
+
+### Next frozen layout
+
+`conditional-residence-and-resume` has a different document sequence and
+includes a native selection that reveals a required field. Its independent
+key covers the before-and-after inventory, both option values, the applicant
+email, the PDF hash and an absent referrer answer. Workable's public
+documentation shows separate customizable applicant fields and screening
+questions. The fixture uses original HTML and fictional inputs.
+[Application form configuration](https://help.workable.com/hc/en-us/articles/115012231948-Customizing-the-application-form) ·
+[Custom field types](https://help.workable.com/hc/en-us/articles/115012903847-Custom-fields-for-candidate-profiles)
+
+The fixture's independent headless check served all three archived GET
+responses, verified both inventory states and matched four review rows and
+the PDF digest. The delivery control stayed disabled and the observer
+recorded zero unexpected requests. The compiled model-driven trial
+is pending. The accepted truth key has SHA-256
+`799a4765c05f72de9b5a662338160be7115a54ddfd024ae1aa4246a0defa087c`.
+The private fixture and browser receipt are under
+`target/conditional-residence-holdout-276r3rqn/`.

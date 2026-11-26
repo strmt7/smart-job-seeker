@@ -28,6 +28,18 @@ after the 6 GiB host-RAM guard triggered. The observed minimum was
 three cases produced no native completions. Throughput comparison and
 repeatability require a complete run under matched conditions.
 
+The retained first-pass response proposed support for the stock count
+comparison. Its independent reviewer returned `unknown` for the same
+criterion, with no reason field. The paraphrase case had no completed
+independent review. These are distinct failures. The candidate fact
+establishes investigation by comparing counts with inventory postings.
+The retained listings use both process and result language, so a held-out
+follow-up must distinguish comparing evidence from explicitly resolving a
+discrepancy and posting a correction. Three frozen controls cover the
+supported method, an unproven outcome and an outcome with explicit
+evidence. The original grades remain available. The controls await native
+execution.
+
 ## Default bundle and standard-user install
 
 With the native-only package change applied to `49a475de`, the Windows release

@@ -6,7 +6,7 @@
   "plan": "docs/STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md",
   "assessment": "docs/RELEASE_READINESS_REVIEW_2026-11-20.md",
   "form_intelligence_plan": "docs/FORM_INTELLIGENCE_RELEASE_PLAN.md",
-  "next_task": "R02",
+  "next_task": "R01",
   "architecture_review": {
     "baseline_source": "bc9609025153ca41999b9c8eaad47e1e4b82c68d",
     "line_review_status": "in_progress",
@@ -188,7 +188,7 @@
         "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md",
         "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md"
       ],
-      "next_action": "Compare the matched ROCm 10.0 package and the device-local Vulkan policy on the frozen form, document and factual-answer gates. The packaged Settings comparison passed text, vision and teardown on both backends. The Vulkan policy changed the dedicated/shared split and raised fixed-length decode from 4.20–4.72 to 8.96–10.04 tok/s. Record adapter and owned-process memory before launch, during decode and after an idle interval. Attribute the remaining gap to 20+ tok/s with the same weights, projector, context and reasoning. Qualify portable dependency installation and supported hardware before promoting a backend or allocator policy.",
+      "next_action": "Run the original repeated-upload regression through the staged private Vulkan candidate with only the documented device-local allocation policy changed. Its compiled Settings check verified text and vision at 10.25 tok/s. The stock compiled workflow at 639a40cd independently verified both PDFs and all three rows in 2,529.532 seconds at 4.90 tok/s. Bind the candidate executable, allocator setting, unchanged model inputs and complete outcome. Retain failure, native timing, adapter and owned-process memory, and teardown evidence. Then measure the conditional layout, document and factual-answer gates and compare the matched ROCm package. Qualify portable installation and supported hardware before promoting either profile. Keep the remaining gap to 20+ tok/s open.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -317,7 +317,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Re-run the original frozen repeated-upload case with same-document attachment review enabled. The compiled crop replay verified both file entries and the email, left the optional license empty and reached the review page. It withheld final verification of both PDFs when that page replaced the original inputs with browser-local file links. Verify both final PDF digests and the full terminal review with the unmodified truth key, then qualify the next untouched layout. Preserve the filename-only and changed-bytes controls.",
+      "next_action": "Qualify conditional-residence-and-resume on the compiled model path after the scoped allocator comparison. The repeated-upload regression passed on 639a40cd with the original truth key, three verified fields, two PDF hashes and no false-ready outcome. The next frozen fixture has three saved documents, a selection-triggered required field and a referrer field that must stay blank. Its browser-only check matched four final rows and the PDF digest. Grade complete native and visual evidence independently before counting this layout.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -803,7 +803,7 @@
         "Label near-duplicate and distinct requisition/repost pairs; compare aliases, employer, location, description and dates.",
         "Qualify reversible review and restart-safe exclusion of already attempted jobs across aliases; report false merges and misses."
       ],
-      "next_action": "Localize the stock-reconciliation qualification downgrade before changing the fit rubric. The native panel scored two of five cases before the RAM guard stopped inference, with zero passing cases. Keep the native traces and aggregate denominator. Admit each pending case in a separate owned session and preserve the input, model and source bindings. Test paraphrase and unrelated-evidence controls with the repaired path.",
+      "next_action": "Run the three frozen stock-reconciliation evidence controls in owned native sessions. The original first pass returned supported and the independent reviewer returned unknown without a reason. The paraphrase never completed that review. Distinguish evidence of the comparison method from an explicit resolved outcome and correction before changing the rubric. Preserve the original two scored assessments, three unscored cases and zero passes. Once localized, qualify equivalent paraphrases and unrelated-evidence controls with exact input and runtime bindings.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {

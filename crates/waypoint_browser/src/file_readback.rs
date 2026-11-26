@@ -72,6 +72,27 @@ pub(super) struct FileInspection<'a> {
 }
 
 impl CdpDriver {
+    /// Check that a current, enabled native file input has an empty file list.
+    pub fn verify_empty_file_field(&mut self, selector: &str) -> Result<(), DriverError> {
+        let context = self.recorded_file_inspection_context(selector)?;
+        let node = self
+            .node_id(selector)?
+            .ok_or_else(|| DriverError("File field not found".into()))?;
+        self.with_file_review_object(json!({"nodeId":node}), Some(context), |driver, input| {
+            let result = driver.inspect_file_selections(&[FileInspection {
+                input,
+                expected: &[],
+                original_form: None,
+            }])?;
+            match result.as_slice() {
+                [FileSelectionReadback::Verified { .. }] => Ok(()),
+                _ => Err(DriverError(
+                    "The file field could not be verified as empty".into(),
+                )),
+            }
+        })
+    }
+
     pub(super) fn recorded_file_inspection_context(
         &mut self,
         selector: &str,
