@@ -176,6 +176,23 @@ The Python packaging page returned a 503 challenge. The workflow-outputs
 capture missed its expected content marker. Both native results are
 preserved beside the admitted wheel-builder and versioning captures.
 
+The release workflow at `e300919cc` selected ROCm `10.0.0` from AMD's
+Windows wheel index. A bounded read of the core wheel's `RECORD` matched the
+sizes and SHA-256 digests of the candidate's `amdhip64_7.dll`,
+`amd_comgr.dll` and `rocm_kpack.dll`. The manifest identifies the ROCm
+Systems and LLVM revisions. The COMGR notice in the wheel matched its
+source notice after newline normalization. TheRock built Zstandard 1.5.7
+statically on Windows for Kpack. Its pinned source archive's license
+matched the upstream Git file byte for byte.
+[llama.cpp release workflow](https://github.com/ggml-org/llama.cpp/blob/e300919cc704ddde3a8a8346a8714f57eeeee71b/.github/workflows/release.yml) ·
+[TheRock Zstandard build](https://github.com/ROCm/TheRock/blob/16adc4d875fd4f65ea23c7c84e1c66706fde3047/third-party/sysdeps/common/zstd/CMakeLists.txt)
+
+| Source record | SHA-256 |
+| --- | --- |
+| Core wheel DLL and COMGR notice bindings | `fde7dcbdc85278998cf574bd67647ea120cf7701be72a54bd65623d684068f0a` |
+| Pinned CLR, HIP, Kpack and COMGR notices | `886f3a1866d24bb47ca7db209191375fbce194cd04e454e7e2a7d4b688bbc4e8` |
+| Zstandard source archive and notice binding | `b81e7b7a528a52080e857c3b82f04bc40034fc33bfe947359536be7f297125bc` |
+
 ### Reproducible qualification package
 
 The [Windows ROCm assembler](../../tools/assemble_windows_rocm_candidate.py)
@@ -218,6 +235,19 @@ The staged bundle is under `target/rocm-candidate-8ff327e6/`. Controller
 and source captures remain under `target/rocm-packaging-test-ngim6l3a/`,
 `target/rocm-device-smoke-a546fjvk/` and
 `target/rocm-portable-sources-8ff327e6/`.
+
+The rebuilt candidate includes all eleven pinned ROCm source notices. The
+assembler checks the three core DLLs against AMD's wheel `RECORD` and publishes
+472 inventory entries. All 448 files in the native inventory match the earlier
+candidate. The rebuilt server identified the RX 9070 XT and `gfx1201` with a
+private process environment containing the Windows system paths. This verifies
+the bundle on the measured host. Installation on a clean Windows image and
+the remaining transitive notice review are separate release checks.
+
+| Rebuild evidence | SHA-256 |
+| --- | --- |
+| Candidate inventory with eleven ROCm source notices | `a44a5633a57d58cf4ce9aa58451b34f1fe55f902742ecf0d35776def48f9448b` |
+| Owned assembly, device check and regression results | `933b38d842328b08f68697e62dbb020c7e2f6c18409b922a1a244a910c4fbeda` |
 
 ### Vulkan allocation policy
 
@@ -672,6 +702,39 @@ display driver with a reported 256 MiB host-visible device-local heap.
 [Upstream allocation change](https://github.com/ggml-org/llama.cpp/pull/31658) ·
 [Reported RX 9070 XT comparison](https://github.com/ggml-org/llama.cpp/issues/27097)
 
+### Same-source factual-answer comparison
+
+Both runs used the same compiled test executable, Qwen files, three fictional
+cases and highest advertised effort. Both used `b12631`, a 65,536-token context
+and Q8 K/V. The 19 GiB enclosing Job was chosen from measured peaks. The
+controller required 25 GiB of available physical RAM at admission and monitored
+the same 6 GiB reserve throughout. The launch receipt now covers the allocator
+environment. Vulkan used the short-path staging recovery and retained the
+selected allocator with the same runtime inventory.
+
+| Runtime profile | Cases passed | Verified completions | Generated tokens | Native decode | Test duration | Peak Job commit | Lowest sampled free RAM |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Device-local Vulkan | 3/3 | 7 | 4,896 | 10.53 tok/s | 521.47 s | 17.41 GiB | 13.37 GiB |
+| ROCm 10.0 | 3/3 | 7 | 5,979 | 9.91 tok/s | 658.98 s | 14.96 GiB | 18.14 GiB |
+
+Each run verified process and listener release and removed its scratch profile.
+Test duration includes runtime setup and the different generated lengths. Use
+the earlier fixed-length tests to evaluate decode with matched token counts.
+
+Dedicated adapter usage was about 5.12 GiB in the observations before the
+runs. Four one-second samples on the active Vulkan PID showed 97.24–98.46%
+compute use and 8.54 GiB dedicated plus 6.02 GiB shared memory attributed to
+the process. The ROCm samples showed 96.51–97.86% compute use and 8.32 GiB
+dedicated plus 6.68 GiB shared. Adapter-wide dedicated use during those
+sample windows was 13.63 GiB on Vulkan and 13.44 GiB on ROCm. Investigation
+still needs a controlled comparison at a materially different adapter load.
+
+| Paired evidence | SHA-256 |
+| --- | --- |
+| Matched source, inputs, binary identity and outcomes | `a64bfb36f986e363dad0ecbb32a1c2759c9c5ab858fe500c9fbcabe0d7f8ed0e` |
+| Device-local Vulkan process and GPU counters | `16daa709463ef866d5c9ce9e17b8a69a70fb87d7f605cf09b017880670b40a42` |
+| ROCm process and GPU counters | `225e7913b9e3bc43998a0952840d77e8e7c7ac0cf03cad4a8549fc9d3859e769` |
+
 ## Next comparisons and adoption criteria
 
 On the stock allocator, the conditional-residence application verified
@@ -707,11 +770,10 @@ and 20.64 GiB available. The later completed case has its own receipt.
 2. Qualify any faster candidate on the exact artifact bytes, native
    renderer, JSON/vision parsing and actual highest reasoning effort.
    Keep the conditional replay as a passed Vulkan candidate regression,
-   and run the document and factual-answer gates for device-local Vulkan.
-   The compiled ROCm package passed its first factual-answer run. Run the
-   corresponding document and saved-form evaluations and repeat the matched
-   factual-answer comparison before promotion. Verify ROCm dependencies and
-   notices before exposing runtime selection. Qualify supported Windows installation,
+   and use the paired factual-answer run as the text baseline for both
+   candidates. Run the corresponding document and saved-form evaluations
+   before promotion. Finish verifying transitive ROCm dependencies and notices
+   before exposing runtime selection. Qualify supported Windows installation,
    other supported adapters, memory pressure and sustained ownership.
    Track complete workflow rates and resource stops before promotion.
 3. Read prompt throughput separately when changing batching or scheduling.

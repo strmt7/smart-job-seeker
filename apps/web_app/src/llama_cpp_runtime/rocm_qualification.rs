@@ -33,7 +33,7 @@ pub(super) fn verify_requested(check: &RequestGuard) -> Result<Option<VerifiedRu
     let Some(candidate) = std::env::var_os(REQUEST) else {
         return Ok(None);
     };
-    if std::env::var("WAYPOINT_HISTORY_DRAFT_CONTAINED").as_deref() != Ok("1") {
+    if !owned_qualification() {
         return Err("ROCm qualification requires the owned native workflow launcher".into());
     }
     check()?;
@@ -122,6 +122,7 @@ fn hold_bundle(binary: &Path, recipe: Recipe) -> Result<VerifiedRuntime, String>
         backend: NativeBackend::Rocm {
             target: recipe.target,
         },
+        allocator: NativeAllocator::Default,
         version: recipe.build,
         commit: recipe.commit,
         inventory_sha256,

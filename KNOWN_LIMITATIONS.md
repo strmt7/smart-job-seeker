@@ -428,9 +428,10 @@ server's GPU memory to shared system memory. In four matched 64K server
 tests, device-local Vulkan decoded at 10.64–10.94 tok/s and version-matched
 ROCm decoded at 9.96–10.00 tok/s, with the same model, context, cache
 precision and reasoning. The production allocator setting remains stock.
-The verified ROCm package also passed three fictional grounded-answer cases
-in the compiled test harness at 9.94 tok/s. Representative workflow parity,
-portable deployment and the gap to published decode rates remain open.
+Both profiles also passed all three fictional grounded-answer cases in the
+same compiled test harness at 10.53 tok/s for device-local Vulkan and
+9.91 tok/s for ROCm. Representative workflow parity, portable deployment
+and the gap to published decode rates remain open.
 [Qwen throughput and runtime evidence](docs/g1/QWEN_DECODE_THROUGHPUT_2026-11-26.md)
 
 ## Historical numbered register - consult current evidence above

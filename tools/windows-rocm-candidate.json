@@ -79,6 +79,61 @@
     "the_rock_commit": "16adc4d875fd4f65ea23c7c84e1c66706fde3047",
     "build_run": "32424980240",
     "rocm_libraries_commit": "8d1ae90eff7d022f26019ec55b2ec6a7674b3112",
+    "core_wheel": {
+      "url": "https://stable.repo.amd.com/rocm/core/whl-next/rocm-sdk-core/rocm_sdk_core-10.0.0-py3-none-win_amd64.whl",
+      "record_sha256": "77caae8a39c57ae7043375e9e0321bdc9d933f7866f1661c42b38cd4864c0d5d",
+      "files": {
+        "amdhip64_7.dll": {
+          "bytes": 16555520,
+          "sha256": "546fb3d6e2d2194a9526fb94ec2fd3aa5b92a48a7595f04efece80162047ef69"
+        },
+        "amd_comgr.dll": {
+          "bytes": 121750016,
+          "sha256": "213db0bedaa07027ce136ba1797299a2b0cfa2c6bb33584ce3861be8be067937"
+        },
+        "rocm_kpack.dll": {
+          "bytes": 181248,
+          "sha256": "97b59ca4e7b5edfcda72d66c5b6643f557168b3c60091cf5c6fe9bb226597bf1"
+        }
+      }
+    },
+    "additional_sources": {
+      "ROCm/rocm-systems": {
+        "commit": "6b0e43f341195e203754e08f850e437ff2fc09f9",
+        "files": {
+          "projects/clr/LICENSE.md": {
+            "bytes": 1080,
+            "sha256": "b185aaa652b0bf066c37a0d6314ce4bf4521e4a3c9bf46edd2f6a777ac522223"
+          },
+          "projects/hip/LICENSE.md": {
+            "bytes": 1080,
+            "sha256": "b185aaa652b0bf066c37a0d6314ce4bf4521e4a3c9bf46edd2f6a777ac522223"
+          },
+          "shared/kpack/LICENSE": {
+            "bytes": 1076,
+            "sha256": "e071e8c7d920817b6415f4b87c115c6aefafe137e36843b3723f28dde5f484c3"
+          }
+        }
+      },
+      "ROCm/llvm-project": {
+        "commit": "8f497e0992fb7513f7f78a6f6b6f1056c375e961",
+        "files": {
+          "amd/comgr/LICENSE.txt": {
+            "bytes": 15014,
+            "sha256": "6ad4983498652cb8c73c70a705a0d9175c5e3ff5db93c799d8e09557a04af140"
+          }
+        }
+      },
+      "facebook/zstd": {
+        "commit": "f8745da6ff1ad1e7bab384bd1f9d742439278e99",
+        "files": {
+          "LICENSE": {
+            "bytes": 1549,
+            "sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
+          }
+        }
+      }
+    },
     "files": {
       "projects/hipblas/LICENSE.md": {
         "bytes": 3479,

@@ -72,6 +72,28 @@ class WindowsRocmCandidateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "differs from its RECORD"):
             self.extract(spec)
 
+    def test_stages_pinned_notices_in_their_source_folders(self):
+        notices = {
+            "projects/fixture/LICENSE": b"library notice",
+            "rocm-systems/LICENSE": b"systems notice",
+            "zstd/LICENSE": b"decompression notice",
+        }
+        for name, data in notices.items():
+            (self.root / name.replace("/", "-")).write_bytes(data)
+        pins = {name: {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+                for name, data in notices.items()}
+        source = {
+            "rocm_libraries_commit": "library-source",
+            "files": {"projects/fixture/LICENSE": pins["projects/fixture/LICENSE"]},
+            "additional_sources": {
+                "ROCm/rocm-systems": {"commit": "systems-source", "files": {"LICENSE": pins["rocm-systems/LICENSE"]}},
+                "facebook/zstd": {"commit": "zstd-source", "files": {"LICENSE": pins["zstd/LICENSE"]}},
+            },
+        }
+        hashes = candidate.stage_notices(self.sink, source, self.root)
+        self.assertEqual(hashes, {f"licenses/ROCm/{name}": pin["sha256"] for name, pin in pins.items()})
+        self.setup["verify_inventory"](self.output, hashes)
+
     def test_rejects_case_collisions_and_link_members_before_extracting(self):
         for member in ("_rocm/BIN/FIXTURE.dll", ZipInfo("_rocm/bin/also.dll")):
             with self.subTest(member=member):

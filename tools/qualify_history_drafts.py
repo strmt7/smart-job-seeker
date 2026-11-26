@@ -1,5 +1,6 @@
 """Qualify drafts, templates and form vision through the owned native model."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -105,7 +106,10 @@ def main():
     parser.add_argument('--native-appdata', type=Path, required=True,
                         help='Private APPDATA under target with the installed native runtime and managed GGUF')
     parser.add_argument('--suite', choices=SUITES, default='history-drafts')
-    parser.add_argument('--rocm-candidate', type=Path, help='Reviewed ROCm assembly directory under target')
+    profile = parser.add_mutually_exclusive_group()
+    profile.add_argument('--rocm-candidate', type=Path, help='Reviewed ROCm assembly directory under target')
+    profile.add_argument('--vulkan-device-local', action='store_true',
+                         help='Qualify the pinned Vulkan runtime with device-local allocation preferred')
     parser.add_argument('--frame-replay', type=Path, help='Original fictional frame replay result')
     parser.add_argument('--frame-focus', choices=('none', 'plain', 'verified'),
                         help='Also verify every independently bound control crop by default')
@@ -177,15 +181,28 @@ def main():
         pair_bytes = original_pair.read_bytes()
     gib = 1024**3
     reserve = 6 * gib
-    budget = 6 * gib if device_only else min(22, (available_physical_bytes() - reserve) // gib) * gib
-    if not device_only and budget < 20 * gib:
-        parser.error('The model qualification needs a 20 GiB job and 6 GiB host reserve')
+    available = available_physical_bytes()
+    if device_only:
+        budget = 6 * gib
+    elif args.suite == 'grounded-answers':
+        # Prior compiled answer runs peaked below 17 GiB. The measured
+        # device-local replay peaked at 17.40 GiB of native Job commit.
+        budget = 19 * gib
+    else:
+        budget = min(22, (available - reserve) // gib) * gib
+        if budget < 20 * gib:
+            parser.error('The model qualification needs a 20 GiB job and 6 GiB host reserve')
+    if available < budget + reserve:
+        parser.error(f'This qualification needs a {budget // gib} GiB job and 6 GiB host reserve')
     test, evidence, scope = SUITES[args.suite]
     folder = Path(tempfile.mkdtemp(prefix=f'{args.suite}-run-', dir=REPO / 'target'))
     print('Draft qualification:', folder, flush=True)
     # Keep the controlled app environment and record the same build scope as rehearsal.
     receipt = {'complete': False, 'scope': scope, 'suite': args.suite,
                'engine': 'llama.cpp', 'sources': source_snapshot(REPO), 'launcher_sha256': digest(Path(__file__))}
+    allocator_env = [['GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM', '1']] if args.vulkan_device_local else []
+    receipt['runtime_allocator'] = 'vulkan_device_local' if args.vulkan_device_local else 'default'
+    receipt['allocator_env_sha256'] = hashlib.sha256(json.dumps(allocator_env, separators=(',', ':')).encode()).hexdigest()
     if candidate:
         recipe = json.loads(ROCM_RECIPE.read_bytes())
         receipt['rocm_recipe_sha256'] = digest(ROCM_RECIPE)
@@ -201,6 +218,8 @@ def main():
                    CARGO_TERM_COLOR='never', PYTHONUTF8='1')
         if candidate:
             env['WAYPOINT_TEST_ROCM_CANDIDATE'] = str(candidate)
+        if args.vulkan_device_local:
+            env['WAYPOINT_TEST_VULKAN_DEVICE_LOCAL'] = '1'
         if device_only:
             env['CARGO_BUILD_JOBS'] = '1'
         if frame_mode:
@@ -267,10 +286,14 @@ def main():
             result_data = json.loads(result.read_bytes())
             if args.suite != 'history-drafts' and result_data['complete'] is not True:
                 raise RuntimeError('Model criteria or runtime teardown were not verified')
-            if candidate and args.suite == 'grounded-answers':
+            if args.suite == 'grounded-answers':
                 runtime = result_data['runtime']
-                if (runtime['version'] != recipe['build'] or runtime['commit'] != recipe['commit']
-                        or runtime['backend'] != recipe['backend'] or runtime['device_target'] != recipe['target']
+                backend = 'ROCm' if candidate else 'Vulkan'
+                if (runtime['backend'] != backend or runtime['runtime_allocator'] != receipt['runtime_allocator']
+                        or runtime['allocator_env_sha256'] != receipt['allocator_env_sha256']):
+                    raise RuntimeError('Grounded answers did not run with the selected backend and allocator')
+                if candidate and (runtime['version'] != recipe['build'] or runtime['commit'] != recipe['commit']
+                        or runtime['device_target'] != recipe['target']
                         or runtime['runtime_inventory_sha256'] != receipt['rocm_inventory_sha256']):
                     raise RuntimeError('Grounded answers did not run on the selected ROCm bundle')
         if frame_mode and (digest(frames) != receipt['frame_input_sha256']

@@ -252,8 +252,11 @@ The assembler reads the pinned llama.cpp archive and AMD wheels as data.
 It checks the archive digests, selected wheel records, native inventory and
 notice digests, then verifies the staged files again. `--archives <directory>`
 reuses the exact filenames from the recipe. `--notices <directory>` reuses
-the source files with their path separators replaced by hyphens. Omitting
-either cache obtains those pinned inputs from the recorded HTTPS sources.
+the source files with their path separators replaced by hyphens. For the
+additional source repositories, prefix each cached filename with the
+repository name and a hyphen, as in `rocm-systems-projects-hip-LICENSE.md`.
+Omitting either cache obtains those pinned inputs from the recorded HTTPS
+sources.
 
 `candidate.json` identifies the inputs and every assembled file. Run the
 compiled device check with private APPDATA and the compatible AMD display
@@ -268,6 +271,12 @@ py -3.13 -B tools/qualify_history_drafts.py --suite rocm-device `
   --native-appdata <private-appdata-under-target> `
   --rocm-candidate <assembled-candidate-under-target>
 ```
+
+For the paired factual-answer comparison, run `--suite grounded-answers`
+with `--rocm-candidate` for ROCm and `--vulkan-device-local` for device-local
+Vulkan. Both runs use the same source and fictional inputs, with a 19 GiB
+enclosing Job and a monitored 6 GiB host reserve. The runtime receipt binds
+the backend, binary inventory, launch arguments and allocator variables.
 
 [Archive recipe](../tools/windows-rocm-candidate.json) ·
 [Compiled ROCm evidence](g1/QWEN_DECODE_THROUGHPUT_2026-11-26.md#compiled-rocm-qualification)

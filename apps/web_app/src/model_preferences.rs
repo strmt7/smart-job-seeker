@@ -99,6 +99,10 @@ struct NativeCheck {
     runtime_inventory_sha256: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     launch_args_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    runtime_allocator: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    allocator_env_sha256: Option<String>,
     context_tokens: u32,
     reasoning_effort: String,
     verified_completions: u32,
@@ -516,6 +520,8 @@ mod tests {
         });
         receipt["device_name"] = json!("Fictional graphics adapter");
         receipt["backend"] = json!("Vulkan");
+        receipt["runtime_allocator"] = json!("default");
+        receipt["allocator_env_sha256"] = json!(waypoint_domain::sha256_hex(b"[]"));
         receipt["device_reported_total_mib"] = json!(16_304);
         receipt["device_reported_free_mib"] = json!(15_419);
         receipt["decode_timing"] = json!({"completions":2,"tokens":80,"elapsed_ms":4250.5});
@@ -540,6 +546,8 @@ mod tests {
         for key in [
             "runtime_inventory_sha256",
             "launch_args_sha256",
+            "runtime_allocator",
+            "allocator_env_sha256",
             "backend",
             "device_reported_total_mib",
             "device_reported_free_mib",

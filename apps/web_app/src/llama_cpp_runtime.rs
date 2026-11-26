@@ -2,7 +2,7 @@
 use processkit::{
     Command, OutputBufferPolicy, ProcessGroup, ProcessGroupOptions, Stdin, StdioMode,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -82,6 +82,7 @@ struct RuntimeDlls {
 pub(crate) struct VerifiedRuntime {
     pub(crate) binary: PathBuf,
     backend: NativeBackend,
+    allocator: NativeAllocator,
     version: String,
     commit: String,
     inventory_sha256: String,
@@ -117,11 +118,13 @@ impl VerifiedRuntime {
     }
 
     fn verify_staged(&self, binary: &Path) -> Result<Self, String> {
-        match self.backend {
+        let mut staged = match self.backend {
             NativeBackend::Vulkan => verify_bundle(binary),
             #[cfg(test)]
             NativeBackend::Rocm { .. } => rocm_qualification::verify_bundle(binary),
-        }
+        }?;
+        staged.allocator = self.allocator;
+        Ok(staged)
     }
 }
 
@@ -213,6 +216,7 @@ fn verify_bundle(path: &Path) -> Result<VerifiedRuntime, String> {
     Ok(VerifiedRuntime {
         binary: dir.join("llama-server.exe"),
         backend: NativeBackend::Vulkan,
+        allocator: NativeAllocator::Default,
         version: catalog.llama_cpp.version,
         commit: catalog.llama_cpp.commit,
         inventory_sha256,
@@ -394,12 +398,33 @@ impl Model {
     }
 }
 
-fn command(binary: &Path, profile: &Path) -> Result<Command, String> {
-    let mut cmd = Command::new(binary)
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum NativeAllocator {
+    Default,
+    #[cfg(test)]
+    VulkanDeviceLocal,
+}
+
+impl NativeAllocator {
+    fn environment(self) -> &'static [(&'static str, &'static str)] {
+        match self {
+            Self::Default => &[],
+            #[cfg(test)]
+            Self::VulkanDeviceLocal => &[("GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM", "1")],
+        }
+    }
+}
+
+fn command(bundle: &VerifiedRuntime, profile: &Path) -> Result<Command, String> {
+    let mut cmd = Command::new(&bundle.binary)
         .current_dir(profile)
         .env_clear()
         .stdin(Stdin::empty())
         .create_no_window();
+    for &(key, value) in bundle.allocator.environment() {
+        cmd = cmd.env(key, value);
+    }
     for name in ["SystemRoot", "WINDIR"] {
         if let Some(value) = std::env::var_os(name) {
             cmd = cmd.env(name, value);
@@ -506,7 +531,7 @@ fn device_probe(
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
-    let mut cmd = command(&bundle.binary, profile)?;
+    let mut cmd = command(bundle, profile)?;
     if bundle.backend.target().is_some() {
         cmd = cmd.arg("--verbose");
     }
@@ -804,7 +829,7 @@ fn with_selected_device<T>(
         .collect();
     let launch_args_sha256 = waypoint_domain::sha256_hex(json!(launch_args).to_string().as_bytes());
     let port = addr.port().to_string();
-    let command = command(&bundle.binary, profile)?
+    let command = command(bundle, profile)?
         .args(selection)
         .args(["--port", &port])
         .arg("--model")
@@ -1075,15 +1100,38 @@ enum ModelRequest {
 
 fn prepare_runtime(check: &RequestGuard) -> Result<VerifiedRuntime, String> {
     #[cfg(test)]
+    let allocator = match std::env::var("WAYPOINT_TEST_VULKAN_DEVICE_LOCAL") {
+        Err(std::env::VarError::NotPresent) => NativeAllocator::Default,
+        Ok(value) if value == "1" && owned_qualification() => NativeAllocator::VulkanDeviceLocal,
+        _ => {
+            return Err(
+                "Device-local Vulkan qualification requires the owned native workflow launcher"
+                    .into(),
+            )
+        }
+    };
+    #[cfg(not(test))]
+    let allocator = NativeAllocator::Default;
+    #[cfg(test)]
     if let Some(candidate) = rocm_qualification::verify_requested(check)? {
+        if allocator != NativeAllocator::Default {
+            return Err("Select one runtime qualification profile".into());
+        }
         return Ok(candidate);
     }
-    verified_runtime().or_else(|_| {
+    let mut bundle = verified_runtime().or_else(|_| {
         check()?;
         runtime_setup::ensure(Tool::LlamaCpp)?;
         check()?;
         verified_runtime()
-    })
+    })?;
+    bundle.allocator = allocator;
+    Ok(bundle)
+}
+
+#[cfg(test)]
+fn owned_qualification() -> bool {
+    std::env::var("WAYPOINT_HISTORY_DRAFT_CONTAINED").as_deref() == Ok("1")
 }
 
 fn run_requested<T>(
@@ -1140,7 +1188,7 @@ fn run_requested<T>(
             .map_err(|_| "Cannot stage the native model worker")?;
         let observe_gpu = !matches!(request, ModelRequest::Saved(_));
         #[cfg(test)]
-        let observe_gpu = observe_gpu || bundle.backend.target().is_some();
+        let observe_gpu = observe_gpu || owned_qualification();
         let model = match request {
             ModelRequest::Saved(selection) | ModelRequest::Check(selection) => {
                 let model = Model::installed(selection)?;
@@ -1197,8 +1245,11 @@ fn run_requested<T>(
                 )))
             }
         };
+    let allocator_env = json!(bundle.allocator.environment());
     let mut receipt = json!({"engine":"llama.cpp","version":bundle.version,"commit":bundle.commit,
         "backend":bundle.backend.name(),"device":run.device.id,
+        "runtime_allocator":bundle.allocator,
+        "allocator_env_sha256":waypoint_domain::sha256_hex(allocator_env.to_string().as_bytes()),
         "model":model.choice.name,"weights_sha256":model.choice.weights.sha256,"projector_sha256":model.choice.projector.sha256,
         "runtime_inventory_sha256":bundle.inventory_sha256,"launch_args_sha256":run.launch_args_sha256,
         "context_tokens":model.choice.context_tokens,"load_mode":model.load_mode(),"completion_budget_tokens":completion.tokens,
@@ -1297,6 +1348,7 @@ mod tests {
         let runtime = VerifiedRuntime {
             binary: original.path().join("llama-server.exe"),
             backend: NativeBackend::Vulkan,
+            allocator: NativeAllocator::Default,
             version: String::new(),
             commit: String::new(),
             inventory_sha256: String::new(),

@@ -94,19 +94,25 @@ def extract_archive(packager, sink, stage, spec, cache):
 
 
 def stage_notices(sink, source, cache):
+    groups = [("", "ROCm/rocm-libraries", source["rocm_libraries_commit"], source["files"])]
+    for repository, component in source.get("additional_sources", {}).items():
+        folder = repository.rsplit("/", 1)[-1] + "/"
+        groups.append((folder, repository, component["commit"], component["files"]))
+
     hashes = {}
-    revision = source["rocm_libraries_commit"]
-    for name, pin in source["files"].items():
-        url = f"https://raw.githubusercontent.com/ROCm/rocm-libraries/{revision}/{name}"
-        stream = (cache / name.replace("/", "-")).open("rb") if cache else urlopen(url, timeout=30)
-        with stream:
-            data = stream.read(pin["bytes"] + 1)
-        digest = hashlib.sha256(data).hexdigest()
-        if len(data) != pin["bytes"] or digest != pin["sha256"]:
-            raise ValueError(f"ROCm source notice differs from the reviewed bytes: {name}")
-        relative = "licenses/ROCm/" + name
-        sink.writestr("app/" + relative, data)
-        hashes[relative] = digest
+    for folder, repository, revision, files in groups:
+        for name, pin in files.items():
+            notice = folder + name
+            url = f"https://raw.githubusercontent.com/{repository}/{revision}/{name}"
+            stream = (cache / notice.replace("/", "-")).open("rb") if cache else urlopen(url, timeout=30)
+            with stream:
+                data = stream.read(pin["bytes"] + 1)
+            digest = hashlib.sha256(data).hexdigest()
+            if len(data) != pin["bytes"] or digest != pin["sha256"]:
+                raise ValueError(f"ROCm source notice differs from the reviewed bytes: {notice}")
+            relative = "licenses/ROCm/" + notice
+            sink.writestr("app/" + relative, data)
+            hashes[relative] = digest
     return hashes
 
 
@@ -129,6 +135,10 @@ def assemble(packager, setup, recipe, stage, output, caches, msvc_dir):
     archives, notices = caches
     for archive in recipe["archives"]:
         hashes.update(extract_archive(packager, sink, stage, archive, archives))
+    for name, pin in recipe["notice_source"]["core_wheel"]["files"].items():
+        relative = RUNTIME + name
+        if hashes.get(relative) != pin["sha256"] or (output / "app" / relative).stat().st_size != pin["bytes"]:
+            raise ValueError(f"The staged ROCm component differs from the reviewed core wheel RECORD: {name}")
     license_text = (REPO / "docs/LLAMA_CPP_LICENSE.txt").read_bytes()
     digest = hashlib.sha256(license_text).hexdigest()
     if digest != recipe["llama_license_sha256"]:
