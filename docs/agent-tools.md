@@ -238,6 +238,29 @@ The outer timeout includes setup and cleanup. `--trace-native` keeps bounded
 private vision receipts and runtime diagnostics in the evidence directory.
 Report test counts and confirmed teardown alongside application outcomes.
 
+## ROCm qualification package
+
+Assemble the reviewed Windows x64 `gfx1201` trial into a fresh directory
+under `target/`. Use the `app/dependencies/llama-cpp` directory from
+the pinned Windows package as the MSVC source.
+
+```powershell
+py -3.13 -B tools/assemble_windows_rocm_candidate.py --output target/rocm-qualification --msvc-dir <absolute-pinned-runtime-dir>
+```
+
+The assembler reads the pinned llama.cpp archive and AMD wheels as data.
+It checks the archive digests, selected wheel records, native inventory and
+notice digests, then verifies the staged files again. `--archives <directory>`
+reuses the exact filenames from the recipe. `--notices <directory>` reuses
+the source files with their path separators replaced by hyphens. Omitting
+either cache obtains those pinned inputs from the recorded HTTPS sources.
+
+`candidate.json` identifies the inputs and every published file. Use the
+bundle in an owned qualification run with the compatible AMD display
+driver and a private environment. The measured package check verifies
+version and device enumeration on the development host. [Archive recipe](../tools/windows-rocm-candidate.json) ·
+[Measured ROCm evidence](g1/QWEN_DECODE_THROUGHPUT_2026-11-26.md#reproducible-qualification-package)
+
 ## Document workflow qualification
 
 `tools/qualify_document_journey.py --control <test-owned-folder-under-target>

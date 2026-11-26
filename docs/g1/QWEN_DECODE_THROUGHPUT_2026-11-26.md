@@ -176,6 +176,49 @@ The Python packaging page returned a 503 challenge. The workflow-outputs
 capture missed its expected content marker. Both native results are
 preserved beside the admitted wheel-builder and versioning captures.
 
+### Reproducible qualification package
+
+The [Windows ROCm assembler](../../tools/assemble_windows_rocm_candidate.py)
+spools and verifies the official llama.cpp ZIP and two AMD 10.0.0 wheels,
+then selects the reviewed runtime and `gfx1201` kernels. Each extracted
+wheel member is checked against its `RECORD`. The assembler uses the
+existing app-local MSVC package and verifies the complete staged tree
+before moving it to the output directory. The GitHub asset digest and tag both match the recipe's
+llama.cpp release identity. The AMD wheel digests bind the captured
+archives from the stable index, whose listing supplied filenames.
+[Official release asset](https://github.com/ggml-org/llama.cpp/releases/tag/b12631) ·
+[Wheel integrity specification](https://packaging.python.org/en/latest/specifications/binary-distribution-format/)
+
+The new bundle reproduced all 448 native file hashes from the compiled
+ROCm trial, with 1,659,301,439 runtime bytes and 467 verified files including
+app-local copies and notices. Assembly took 14.963 seconds with a 25,960,448
+byte peak Job commit. A separate direct-source check retrieved and matched
+all six supplemental notices. The notice recipe traces those notices to
+the reviewed ROCm Libraries revision from the core wheel's build manifest.
+The upstream Windows guide identifies the separate HIP dependencies.
+Microsoft's workflow checks the selected backend and device. [Windows ROCm guide](https://github.com/ggml-org/llama.cpp/discussions/27047) ·
+[Microsoft's backend selection workflow](https://github.com/microsoft/WindowsDeveloperConfig/blob/main/src/Workloads/llama.cpp/install.ps1)
+
+The same staged executable reported build `12631` at `e300919cc` and
+enumerated the RX 9070 XT as `ROCm0` in a private working directory and
+environment. Both owned commands exited successfully. This package
+check covers binary identity and enumeration. Clean-host qualification
+still needs installer and driver coverage, full transitive notice review
+and matched model workflows. [Reproduction instructions](../agent-tools.md#rocm-qualification-package)
+
+| Record | SHA-256 |
+| --- | --- |
+| Archive recipe | `724bd3650a2334e067ab74bc053bdece4639adc770f3eb200eb52c7418c63b9e` |
+| Official llama.cpp release asset metadata | `817503a3a18bc5d387bff50809f41051ed1637b3b17f7caf9dcfd4a51354d648` |
+| Assembly controller | `04ff5cb82e132c7ef389b595c24a603764b2d4e61d320a2797d0b03094c2d19d` |
+| Candidate inventory | `9078c14e9715d88ed4775f4dfceb0ecb052614876cd323624bd04584852b68c9` |
+| Private version and GPU enumeration receipt | `e8351ef9fe3e2732b1353a23c835dcba67409a2c9bf94e381b47c6a51595bb35` |
+
+The staged bundle is under `target/rocm-candidate-8ff327e6/`. Controller
+and source captures remain under `target/rocm-packaging-test-ngim6l3a/`,
+`target/rocm-device-smoke-a546fjvk/` and
+`target/rocm-portable-sources-8ff327e6/`.
+
 ### Vulkan allocation policy
 
 The shipped `b12631` backend prefers host-visible device memory when

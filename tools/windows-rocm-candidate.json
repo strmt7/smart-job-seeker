@@ -1,0 +1,114 @@
+{
+  "schema": 1,
+  "backend": "ROCm",
+  "target": "gfx1201",
+  "rocm_version": "10.0.0",
+  "build": "b12631",
+  "commit": "e300919cc704ddde3a8a8346a8714f57eeeee71b",
+  "llama_license_sha256": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d",
+  "archives": [
+    {
+      "filename": "llama-b12631-bin-win-rocm-10.0-x64.zip",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12631/llama-b12631-bin-win-rocm-10.0-x64.zip",
+      "bytes": 284397113,
+      "sha256": "16d3919826105caba555be56e75ce8e7e5bee9744f2c46ce9e458e72c1849585",
+      "max_unpacked_bytes": 1391236893,
+      "prefix": "",
+      "files": [
+        "LICENSE-LLVM-OpenMP",
+        "amd_comgr.dll",
+        "amdhip64_7.dll",
+        "ggml-base.dll",
+        "ggml-cpu-alderlake.dll",
+        "ggml-cpu-cannonlake.dll",
+        "ggml-cpu-cascadelake.dll",
+        "ggml-cpu-cooperlake.dll",
+        "ggml-cpu-haswell.dll",
+        "ggml-cpu-icelake.dll",
+        "ggml-cpu-ivybridge.dll",
+        "ggml-cpu-piledriver.dll",
+        "ggml-cpu-sandybridge.dll",
+        "ggml-cpu-sapphirerapids.dll",
+        "ggml-cpu-skylakex.dll",
+        "ggml-cpu-sse42.dll",
+        "ggml-cpu-x64.dll",
+        "ggml-cpu-zen4.dll",
+        "ggml-hip.dll",
+        "ggml.dll",
+        "libomp.dll",
+        "llama-common.dll",
+        "llama-server-impl.dll",
+        "llama-server.exe",
+        "llama.dll",
+        "mtmd.dll",
+        "rocm_kpack.dll"
+      ]
+    },
+    {
+      "filename": "rocm_sdk_libraries-10.0.0-py3-none-win_amd64.whl",
+      "url": "https://stable.repo.amd.com/rocm/whl-next/rocm-sdk-libraries/rocm_sdk_libraries-10.0.0-py3-none-win_amd64.whl",
+      "bytes": 116831755,
+      "sha256": "bfc7a1bd3b6050fb4d36d8ac2eea80d3afd70c5604a29142463d6cb890fc73bf",
+      "max_unpacked_bytes": 691983384,
+      "record": "rocm_sdk_libraries-10.0.0.dist-info/RECORD",
+      "prefix": "_rocm_sdk_libraries/bin/",
+      "files": [
+        "hipblas.dll",
+        "libhipblaslt.dll",
+        "origami.dll",
+        "rocblas.dll",
+        "rocsolver.dll"
+      ]
+    },
+    {
+      "filename": "rocm_sdk_device_gfx1201-10.0.0-py3-none-win_amd64.whl",
+      "url": "https://stable.repo.amd.com/rocm/whl-next/rocm-sdk-device-gfx1201/rocm_sdk_device_gfx1201-10.0.0-py3-none-win_amd64.whl",
+      "bytes": 312303802,
+      "sha256": "c6e4c5a0da941230bed975765e644597570081c9a41654d5a052c277167f4576",
+      "max_unpacked_bytes": 558854132,
+      "record": "rocm_sdk_device_gfx1201-10.0.0.dist-info/RECORD",
+      "prefix": "_rocm_sdk_libraries/",
+      "files": [".kpack/blas_lib_gfx1201.kpack"],
+      "directories": {
+        "bin/hipblaslt/library/gfx1201/": "hipblaslt/library/gfx1201/",
+        "bin/rocblas/library/": "rocblas/library/"
+      }
+    }
+  ],
+  "notice_source": {
+    "the_rock_commit": "16adc4d875fd4f65ea23c7c84e1c66706fde3047",
+    "build_run": "32424980240",
+    "rocm_libraries_commit": "8d1ae90eff7d022f26019ec55b2ec6a7674b3112",
+    "files": {
+      "projects/hipblas/LICENSE.md": {
+        "bytes": 3479,
+        "sha256": "fec91d5fe42b9fef3e0d8088e769c113f8dd6eda614b6bc5a646feacb16c88a4"
+      },
+      "projects/hipblaslt/LICENSE.md": {
+        "bytes": 1080,
+        "sha256": "b185aaa652b0bf066c37a0d6314ce4bf4521e4a3c9bf46edd2f6a777ac522223"
+      },
+      "projects/rocblas/LICENSE.md": {
+        "bytes": 9200,
+        "sha256": "b57f384b03b348ca6dc3694dafa3ed7e69003a910fcd9e402eca514f4d86af83"
+      },
+      "projects/rocsolver/LICENSE.md": {
+        "bytes": 5128,
+        "sha256": "a037bdde286c83bb33b905fbabe2aa4187553b7abe41ae281aa1b2dab89ef95a"
+      },
+      "shared/origami/LICENSE.md": {
+        "bytes": 1080,
+        "sha256": "b185aaa652b0bf066c37a0d6314ce4bf4521e4a3c9bf46edd2f6a777ac522223"
+      },
+      "shared/tensile/LICENSE.md": {
+        "bytes": 1080,
+        "sha256": "b185aaa652b0bf066c37a0d6314ce4bf4521e4a3c9bf46edd2f6a777ac522223"
+      }
+    }
+  },
+  "runtime_inventory": {
+    "files": 448,
+    "bytes": 1659301439,
+    "sha256": "eb1d56dd8cb75c5cda398f18508048510f8c5b6fb3437a4ebec76c0decc0295d"
+  }
+}

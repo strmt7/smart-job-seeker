@@ -1,0 +1,194 @@
+"""Stage a reviewed Windows ROCm qualification bundle without installing it."""
+import argparse
+import base64
+import csv
+import hashlib
+import io
+import json
+from os.path import lexists
+from pathlib import Path
+from runpy import run_path
+import shutil
+import sys
+import tempfile
+from urllib.request import urlopen
+from zipfile import BadZipFile
+
+
+REPO = Path(__file__).resolve().parent.parent
+SCRIPTS = REPO / "apps/web_app/scripts"
+RECIPE = Path(__file__).with_name("windows-rocm-candidate.json")
+RUNTIME = "dependencies/llama-cpp/"
+COPY_BUFFER = 1024 * 1024
+
+
+def archive_files(entries, check_path, label):
+    seen, files = set(), {}
+    for item in entries:
+        kind = (item.external_attr >> 16) & 0o170000
+        expected_kind = 0o040000 if item.is_dir() else 0o100000
+        if item.flag_bits & 1 or kind not in (0, expected_kind):
+            raise ValueError(f"{label} contains an unsupported archive member")
+        name = item.filename.removesuffix("/") if item.is_dir() else item.filename
+        check_path(name, seen, label)
+        if not item.is_dir():
+            files[name] = item
+    return files
+
+
+def wheel_records(archive, files, record_name):
+    """Read the wheel's digest and size declarations without installing it."""
+    if record_name not in files:
+        raise ValueError("A pinned wheel is missing its RECORD")
+    records = {}
+    with io.TextIOWrapper(archive.open(files[record_name]), encoding="utf-8", newline="") as source:
+        for row in csv.reader(source):
+            if len(row) != 3 or row[0] in records or row[0] not in files:
+                raise ValueError("A wheel RECORD row is invalid or duplicated")
+            path, digest, size = row
+            records[path] = (digest, size)
+    return records
+
+
+def selected_files(files, spec):
+    prefix = spec["prefix"]
+    for name in spec["files"]:
+        source = prefix + name
+        if source not in files:
+            raise ValueError(f"Pinned archive is missing {source}")
+        yield files[source], name
+    for source_dir, dest_dir in spec.get("directories", {}).items():
+        source_prefix = prefix + source_dir
+        selected = [(item, dest_dir + name.removeprefix(source_prefix))
+                    for name, item in files.items() if name.startswith(source_prefix)]
+        if not selected:
+            raise ValueError(f"Pinned archive is missing {source_prefix}")
+        yield from selected
+
+
+def extract_archive(packager, sink, stage, spec, cache):
+    label = spec["filename"]
+    local = cache / label if cache is not None else None
+    hashes = {}
+    with packager["verified_runtime_zip"](stage, spec, local, label) as (archive, entries):
+        files = archive_files(entries, packager["check_windows_bundle_path"], label)
+        record_name = spec.get("record")
+        records = wheel_records(archive, files, record_name) if record_name else None
+        for item, name in selected_files(files, spec):
+            destination = RUNTIME + name
+            sha = hashlib.sha256()
+            size = 0
+            with archive.open(item) as source, sink.open("app/" + destination) as output:
+                while chunk := source.read(COPY_BUFFER):
+                    sha.update(chunk)
+                    size += len(chunk)
+                    output.write(chunk)
+            if size != item.file_size:
+                raise ValueError(f"Archive member length changed: {item.filename}")
+            if records is not None:
+                encoded = base64.urlsafe_b64encode(sha.digest()).rstrip(b"=").decode("ascii")
+                if records.get(item.filename) != ("sha256=" + encoded, str(size)):
+                    raise ValueError(f"Wheel member differs from its RECORD: {item.filename}")
+            hashes[destination] = sha.hexdigest()
+    return hashes
+
+
+def stage_notices(sink, source, cache):
+    hashes = {}
+    revision = source["rocm_libraries_commit"]
+    for name, pin in source["files"].items():
+        url = f"https://raw.githubusercontent.com/ROCm/rocm-libraries/{revision}/{name}"
+        stream = (cache / name.replace("/", "-")).open("rb") if cache else urlopen(url, timeout=30)
+        with stream:
+            data = stream.read(pin["bytes"] + 1)
+        digest = hashlib.sha256(data).hexdigest()
+        if len(data) != pin["bytes"] or digest != pin["sha256"]:
+            raise ValueError(f"ROCm source notice differs from the reviewed bytes: {name}")
+        relative = "licenses/ROCm/" + name
+        sink.writestr("app/" + relative, data)
+        hashes[relative] = digest
+    return hashes
+
+
+def verify_runtime_inventory(output, hashes, expected):
+    files = {name.removeprefix(RUNTIME): sha for name, sha in hashes.items() if name.startswith(RUNTIME)}
+    payload = json.dumps(files, sort_keys=True, separators=(",", ":")).encode()
+    observed = {
+        "files": len(files),
+        "bytes": sum((output / "app" / RUNTIME / name).stat().st_size for name in files),
+        "sha256": hashlib.sha256(payload).hexdigest(),
+    }
+    if observed != expected:
+        raise ValueError("The staged ROCm runtime differs from the reviewed native inventory")
+    return observed
+
+
+def assemble(packager, setup, recipe, stage, output, caches, msvc_dir):
+    sink = setup["DirectoryArchive"](output, packager["check_windows_bundle_path"])
+    hashes = {}
+    archives, notices = caches
+    for archive in recipe["archives"]:
+        hashes.update(extract_archive(packager, sink, stage, archive, archives))
+    license_text = (REPO / "docs/LLAMA_CPP_LICENSE.txt").read_bytes()
+    digest = hashlib.sha256(license_text).hexdigest()
+    if digest != recipe["llama_license_sha256"]:
+        raise ValueError("The llama.cpp source license differs from the reviewed bytes")
+    sink.writestr("app/" + RUNTIME + "LICENSE", license_text)
+    hashes[RUNTIME + "LICENSE"] = digest
+    hashes.update(packager["add_vcrt"](sink, msvc_dir, with_office=False, with_llama_cpp=True))
+    catalog = packager["RUNTIME_CATALOG"]
+    hashes["licenses/MSVC_RUNTIME_LICENSE.docx"] = catalog["msvc"]["license"]["sha256"]
+    hashes.update(stage_notices(sink, recipe["notice_source"], notices))
+    inventory = verify_runtime_inventory(output, hashes, recipe["runtime_inventory"])
+    setup["verify_inventory"](output, hashes)
+    return {
+        "schema": 1,
+        "scope": "qualification_candidate",
+        **{key: recipe[key] for key in ("backend", "build", "commit", "rocm_version", "target", "notice_source")},
+        "archives": {item["filename"]: item["sha256"] for item in recipe["archives"]},
+        "runtime_inventory": inventory,
+        "files": hashes,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", required=True, type=Path, help="New directory under this repo's target/")
+    parser.add_argument("--msvc-dir", required=True, type=Path, help="App-local DLLs from the existing pinned Windows package")
+    parser.add_argument("--archives", type=Path, help="Use the pinned filenames in this local cache")
+    parser.add_argument("--notices", type=Path, help="Use the reviewed source notices in this local cache")
+    args = parser.parse_args()
+    if sys.platform != "win32":
+        parser.error("This stage publishes Windows qualification bundles on Windows")
+    target = (REPO / "target").resolve(strict=True)
+    output = args.output.parent.resolve(strict=True) / args.output.name
+    if not target.is_relative_to(REPO) or output == target or not output.is_relative_to(target) or lexists(output):
+        parser.error("Choose a fresh output under target/")
+
+    recipe_bytes = RECIPE.read_bytes()
+    recipe = json.loads(recipe_bytes)
+    if recipe.get("schema") != 1:
+        raise ValueError("Unknown ROCm qualification recipe version")
+    required = recipe["runtime_inventory"]["bytes"] + max(item["bytes"] for item in recipe["archives"])
+    if shutil.disk_usage(output.parent).free < required:
+        raise ValueError(f"The reviewed bundle and its archive staging need {required} available bytes")
+    packager = run_path(str(SCRIPTS / "package-windows.py"))
+    packager["check_windows_bundle_path"](output.name, set(), "ROCm output")
+    setup = run_path(str(SCRIPTS / "runtime-setup.py"))
+    with tempfile.TemporaryDirectory(prefix=".rocm-", dir=output.parent) as temp:
+        stage = Path(temp)
+        prepared = stage / "candidate"
+        prepared.mkdir()
+        report = assemble(packager, setup, recipe, stage, prepared, (args.archives, args.notices), args.msvc_dir)
+        report["recipe_sha256"] = hashlib.sha256(recipe_bytes).hexdigest()
+        (prepared / "candidate.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n",
+                                                 encoding="utf-8")
+        prepared.rename(output)
+    print(json.dumps({key: report[key] for key in ("scope", "build", "target", "runtime_inventory")}))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, BadZipFile, csv.Error) as error:
+        raise SystemExit(str(error)) from error

@@ -187,8 +187,11 @@ def add_vcrt(archive, root, *, with_office, with_llama_cpp=False):
     for prefix in prefixes:
         for name, expected in sorted(spec['files'].items()):
             source = root / name
-            if source.is_symlink() or not source.is_file() or hashlib.sha256(source.read_bytes()).hexdigest() != expected:
+            if source.is_symlink() or not source.is_file():
                 raise ValueError('Microsoft runtime DLL differs from its pinned inventory')
+            with source.open('rb') as stream:
+                if hashlib.file_digest(stream, 'sha256').hexdigest() != expected:
+                    raise ValueError('Microsoft runtime DLL differs from its pinned inventory')
             destination = prefix + name
             if 'app/' + destination in archive.NameToInfo:
                 raise ValueError('Microsoft runtime would overwrite a bundled file')

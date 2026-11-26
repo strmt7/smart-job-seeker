@@ -66,6 +66,8 @@
         "apps/web_app/src/runtime_setup.rs",
         "apps/web_app/scripts/package-windows.py",
         "apps/web_app/scripts/runtime-setup.py",
+        "tools/assemble_windows_rocm_candidate.py",
+        "tools/windows-rocm-candidate.json",
         "apps/web_app/scripts/office_msi.py",
         "apps/web_app/src/pdf_job.rs",
         "apps/web_app/src/pdf_runtime.rs",
@@ -188,7 +190,7 @@
         "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md",
         "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md"
       ],
-      "next_action": "Use the matched 64K server comparison and same-build b11457 reference as separate baselines. Device-local Vulkan measured 10.64–10.94 tok/s and matched ROCm measured 9.96–10.00 tok/s with about 2.4 GiB less peak Job commit. The older standalone benchmark measured 4.93 stock and 9.23 device-local tok/s. The compiled long-path Vulkan candidate verified final review and removed its verified runtime copy. Its 5.93 tok/s run had another model on the adapter for part of the workflow. Compare at a materially different natural desktop VRAM load with the same GGUF, 64K Q8 and xhigh, the 25 GiB physical-RAM admission threshold and 6 GiB reserve. Bind OS adapter totals, owned-process memory and native decode to the same intervals. Qualify the candidate and ROCm on matched document and factual-answer routes and clean-host setup. Bind exact ROCm wheel and ZIP provenance, notices, kernel data and device support. Keep the 20+ tok/s and representative parity gates open.",
+      "next_action": "Use the matched 64K server comparison and same-build b11457 reference as separate baselines. The reproducible ROCm bundle matches all 448 reviewed native hashes and enumerates the RX 9070 XT with a private environment. Bind that package identity and its device support to the compiled candidate's launch receipt. Qualify device-local Vulkan and ROCm on matched document and factual-answer routes, and complete the native notice and clean-host setup checks. Compare at a materially different natural desktop VRAM load with the same GGUF, 64K Q8 and xhigh, the 25 GiB physical-RAM admission threshold and 6 GiB reserve. Bind adapter totals, owned-process memory and native decode to the same intervals. Keep the 20+ tok/s and representative parity gates open.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
