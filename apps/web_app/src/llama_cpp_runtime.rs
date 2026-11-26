@@ -39,6 +39,7 @@ const MAX_JOB_LIMIT_BYTES: u64 = 20 * GIB;
 // The reviewed 64K Vulkan profile's measured peak was 16.88 GiB of Job commit.
 const REVIEWED_64K_CONTEXT_TOKENS: u32 = 65_536;
 const REVIEWED_64K_MIN_JOB_LIMIT_BYTES: u64 = 17 * GIB;
+pub(crate) const DOCUMENT_WORKFLOW_TIMEOUT: Duration = Duration::from_secs(3600);
 const STANDARD_COMPLETION: CompletionLimits = CompletionLimits {
     tokens: 4096,
     timeout_ms: 300_000,
@@ -1023,17 +1024,31 @@ pub(crate) fn run_document_workflow<T>(
     choice: Option<NativeSelection>,
     operation: impl FnOnce(&mut LlamaCppInference, Instant) -> Result<T, String>,
 ) -> Result<(T, Value), String> {
-    const DRAFT_WORKFLOW_SECONDS: u64 = 3600;
-    let deadline = Instant::now() + Duration::from_secs(DRAFT_WORKFLOW_SECONDS);
+    run_document_workflow_until(
+        choice,
+        Instant::now() + DOCUMENT_WORKFLOW_TIMEOUT,
+        Arc::new(|| Ok(())),
+        operation,
+    )
+}
+
+/// Keep document work under its caller's absolute deadline and cancellation guard.
+pub(crate) fn run_document_workflow_until<T>(
+    choice: Option<NativeSelection>,
+    deadline: Instant,
+    task_check: RequestGuard,
+    operation: impl FnOnce(&mut LlamaCppInference, Instant) -> Result<T, String>,
+) -> Result<(T, Value), String> {
     run_with_budget(
         choice,
         Arc::new(move || {
+            task_check()?;
             (Instant::now() < deadline)
                 .then_some(())
-                .ok_or_else(|| "The document drafting time budget was reached".into())
+                .ok_or_else(|| "The document workflow time budget was reached".into())
         }),
         CompletionLimits {
-            timeout_ms: DRAFT_WORKFLOW_SECONDS * 1000,
+            timeout_ms: DOCUMENT_WORKFLOW_TIMEOUT.as_secs() * 1000,
             ..EXTENDED_COMPLETION
         },
         None,
@@ -1131,7 +1146,12 @@ fn prepare_runtime(check: &RequestGuard) -> Result<VerifiedRuntime, String> {
 
 #[cfg(test)]
 fn owned_qualification() -> bool {
-    std::env::var("WAYPOINT_HISTORY_DRAFT_CONTAINED").as_deref() == Ok("1")
+    [
+        "WAYPOINT_HISTORY_DRAFT_CONTAINED",
+        "WAYPOINT_DOCUMENT_UI_CONTAINED",
+    ]
+    .into_iter()
+    .any(|key| std::env::var(key).as_deref() == Ok("1"))
 }
 
 fn run_requested<T>(
@@ -1332,6 +1352,27 @@ fn probe(client: &mut LlamaCppInference) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn document_workflow_checks_deadline_and_cancel_before_native_admission() {
+        let operation = |_: &mut LlamaCppInference, _: Instant| -> Result<(), String> {
+            panic!("Expired or cancelled work must fail before model admission")
+        };
+        let expired =
+            run_document_workflow_until(None, Instant::now(), Arc::new(|| Ok(())), operation);
+        assert_eq!(
+            expired.unwrap_err(),
+            "The document workflow time budget was reached"
+        );
+
+        let stopped = run_document_workflow_until(
+            None,
+            Instant::now() + DOCUMENT_WORKFLOW_TIMEOUT,
+            Arc::new(|| Err("Document review stopped".into())),
+            operation,
+        );
+        assert_eq!(stopped.unwrap_err(), "Document review stopped");
+    }
 
     #[test]
     fn stages_locked_bytes_without_overwriting_an_existing_file() {

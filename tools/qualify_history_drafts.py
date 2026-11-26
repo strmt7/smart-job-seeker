@@ -1,6 +1,5 @@
 """Qualify drafts, templates and form vision through the owned native model."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -8,13 +7,13 @@ import re
 import shutil
 import tempfile
 from owned_process import available_physical_bytes
+from native_qualification_profile import add_profile_arguments, select_profile
 from qualify_history_ui import RamSamples
 from qualify_private_rehearsal import digest, source_snapshot
-from qualify_rehearsal import QualificationInterrupted, run, test_denominator
+from qualify_rehearsal import run_with_private_scratch, test_denominator
 from recorded_frame_vision import recorded_frame_vision
 
 REPO = Path(__file__).resolve().parent.parent
-ROCM_RECIPE = REPO / 'tools/windows-rocm-candidate.json'
 SUITES = {
     'rocm-device': (
         'verified_rocm_candidate_enumerates_its_kernel_target',
@@ -64,52 +63,12 @@ SUITES = {
 }
 
 
-def run_with_private_scratch(command, environment, log, receipt, seconds, budget, reserve):
-    """Release newly allocated scratch after the controller verifies tree exit."""
-    folder = log.parent.resolve(strict=True)
-    scratch = tempfile.TemporaryDirectory(prefix='scratch-', dir=folder, delete=False)
-    scratch_path = Path(scratch.name)
-    scratch_identity = scratch_path.stat()
-    scratch_status = {'directory': scratch_path.name, 'state': 'retained_unconfirmed'}
-    receipt['scratch'] = scratch_status
-    env = {**environment, 'TEMP': str(scratch_path), 'TMP': str(scratch_path)}
-    drained = False
-    try:
-        receipt['run'] = run(command, env, log, seconds, memory_limit_bytes=budget,
-                             host_reserve_bytes=reserve)
-        drained = True
-    except QualificationInterrupted as error:
-        if error.result is not None:
-            receipt['run'] = error.result
-            drained = error.result.get('interruption', {}).get('owned_tree_drained') is True
-        raise
-    finally:
-        # The controller creates this log exclusively before starting any child.
-        if drained or ('run' not in receipt and not os.path.lexists(log)):
-            try:
-                resolved = scratch_path.resolve()
-                if resolved != scratch_path or resolved.parent != folder:
-                    raise RuntimeError('Qualification scratch path changed')
-                if os.path.lexists(scratch_path) and not os.path.samestat(scratch_identity, scratch_path.lstat()):
-                    raise RuntimeError('Qualification scratch ownership changed')
-                scratch.cleanup()
-                if os.path.lexists(scratch_path):
-                    raise RuntimeError('Qualification scratch still exists')
-            except (OSError, RuntimeError) as error:
-                scratch_status.update(state='cleanup_failed', error_type=type(error).__name__)
-                raise
-            scratch_status['state'] = 'removed'
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--native-appdata', type=Path, required=True,
                         help='Private APPDATA under target with the installed native runtime and managed GGUF')
     parser.add_argument('--suite', choices=SUITES, default='history-drafts')
-    profile = parser.add_mutually_exclusive_group()
-    profile.add_argument('--rocm-candidate', type=Path, help='Reviewed ROCm assembly directory under target')
-    profile.add_argument('--vulkan-device-local', action='store_true',
-                         help='Qualify the pinned Vulkan runtime with device-local allocation preferred')
+    add_profile_arguments(parser)
     parser.add_argument('--frame-replay', type=Path, help='Original fictional frame replay result')
     parser.add_argument('--frame-focus', choices=('none', 'plain', 'verified'),
                         help='Also verify every independently bound control crop by default')
@@ -130,13 +89,8 @@ def main():
             or args.native_appdata.is_symlink() or args.native_appdata.is_junction()):
         parser.error('Select an ordinary private APPDATA directory under target')
     device_only = args.suite == 'rocm-device'
-    candidate = None
-    if args.rocm_candidate:
-        candidate = args.rocm_candidate.resolve(strict=True)
-        if (not candidate.is_relative_to(REPO / 'target') or candidate == REPO / 'target'
-                or not candidate.is_dir() or args.rocm_candidate.is_symlink() or args.rocm_candidate.is_junction()):
-            parser.error('Select an ordinary ROCm assembly directory under target')
-    if device_only and not candidate:
+    profile = select_profile(args, parser, REPO / 'target')
+    if device_only and not args.rocm_candidate:
         parser.error('The ROCm device check requires --rocm-candidate')
     frame_mode = args.suite == 'recorded-frame-vision'
     if frame_mode != bool(args.frame_replay) or (args.frame_focus and not frame_mode):
@@ -200,14 +154,9 @@ def main():
     # Keep the controlled app environment and record the same build scope as rehearsal.
     receipt = {'complete': False, 'scope': scope, 'suite': args.suite,
                'engine': 'llama.cpp', 'sources': source_snapshot(REPO), 'launcher_sha256': digest(Path(__file__))}
-    allocator_env = [['GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM', '1']] if args.vulkan_device_local else []
-    receipt['runtime_allocator'] = 'vulkan_device_local' if args.vulkan_device_local else 'default'
-    receipt['allocator_env_sha256'] = hashlib.sha256(json.dumps(allocator_env, separators=(',', ':')).encode()).hexdigest()
-    if candidate:
-        recipe = json.loads(ROCM_RECIPE.read_bytes())
-        receipt['rocm_recipe_sha256'] = digest(ROCM_RECIPE)
-        receipt['rocm_build'] = recipe['build']
-        receipt['rocm_inventory_sha256'] = recipe['runtime_inventory']['sha256']
+    receipt['runtime_profile'] = profile.expected
+    if profile.recipe_sha256 is not None:
+        receipt['rocm_recipe_sha256'] = profile.recipe_sha256
     memory = RamSamples()
     memory.thread.start()
     try:
@@ -216,10 +165,7 @@ def main():
         env.update(APPDATA=str(appdata), WAYPOINT_HISTORY_DRAFT_CONTAINED='1',
                    CARGO_BUILD_JOBS='2', RUST_TEST_THREADS='1',
                    CARGO_TERM_COLOR='never', PYTHONUTF8='1')
-        if candidate:
-            env['WAYPOINT_TEST_ROCM_CANDIDATE'] = str(candidate)
-        if args.vulkan_device_local:
-            env['WAYPOINT_TEST_VULKAN_DEVICE_LOCAL'] = '1'
+        env.update(profile.environment)
         if device_only:
             env['CARGO_BUILD_JOBS'] = '1'
         if frame_mode:
@@ -275,9 +221,10 @@ def main():
         if device_only:
             device = json.loads(matches[0])
             receipt['device_probe'] = device
-            if (device['build'] != recipe['build'] or device['commit'] != recipe['commit']
-                    or device['target'] != recipe['target'] or device['backend'] != recipe['backend']
-                    or device['runtime_inventory_sha256'] != receipt['rocm_inventory_sha256']
+            expected = profile.expected
+            if (device['build'] != expected['version'] or device['commit'] != expected['commit']
+                    or device['target'] != expected['device_target'] or device['backend'] != expected['backend']
+                    or device['runtime_inventory_sha256'] != expected['runtime_inventory_sha256']
                     or device['probe_tree_drained'] is not True):
                 raise RuntimeError('The owned device probe did not verify the selected ROCm bundle')
         else:
@@ -287,15 +234,7 @@ def main():
             if args.suite != 'history-drafts' and result_data['complete'] is not True:
                 raise RuntimeError('Model criteria or runtime teardown were not verified')
             if args.suite == 'grounded-answers':
-                runtime = result_data['runtime']
-                backend = 'ROCm' if candidate else 'Vulkan'
-                if (runtime['backend'] != backend or runtime['runtime_allocator'] != receipt['runtime_allocator']
-                        or runtime['allocator_env_sha256'] != receipt['allocator_env_sha256']):
-                    raise RuntimeError('Grounded answers did not run with the selected backend and allocator')
-                if candidate and (runtime['version'] != recipe['build'] or runtime['commit'] != recipe['commit']
-                        or runtime['device_target'] != recipe['target']
-                        or runtime['runtime_inventory_sha256'] != receipt['rocm_inventory_sha256']):
-                    raise RuntimeError('Grounded answers did not run on the selected ROCm bundle')
+                profile.verify_runtime(result_data['runtime'])
         if frame_mode and (digest(frames) != receipt['frame_input_sha256']
                            or digest(frame_parser) != receipt['frame_parser_sha256']
                            or recorded_frame_vision(args.frame_replay, frame_focus != 'none', frame_focus == 'verified')
@@ -311,7 +250,7 @@ def main():
             raise RuntimeError('Paired vision inputs changed during qualification')
         if (source_snapshot(REPO) != receipt['sources']
                 or digest(Path(__file__)) != receipt['launcher_sha256']
-                or (candidate and digest(ROCM_RECIPE) != receipt['rocm_recipe_sha256'])):
+                or not profile.recipe_unchanged()):
             raise RuntimeError('Selected qualification source changed during the run')
         receipt['complete'] = True
     finally:

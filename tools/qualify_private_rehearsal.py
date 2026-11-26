@@ -31,6 +31,7 @@ SOURCE_INPUTS = (
     'apps/web_app', 'crates', 'third_party/libsqlite3-sys',
     'tools/qualify_private_rehearsal.py', 'tools/owned_process.py',
     'tools/qualify_rehearsal.py', 'tools/qualify_history_ui.py', 'tools/form_corpus.py',
+    'tools/native_qualification_profile.py',
 )
 
 

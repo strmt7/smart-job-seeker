@@ -1,0 +1,62 @@
+"""Select and verify an owned native model qualification profile."""
+from dataclasses import dataclass
+import hashlib
+import json
+from pathlib import Path
+
+
+ROCM_RECIPE = Path(__file__).with_name('windows-rocm-candidate.json')
+
+
+@dataclass(frozen=True)
+class NativeQualificationProfile:
+    environment: dict[str, str]
+    expected: dict[str, str]
+    recipe_sha256: str | None
+
+    def verify_runtime(self, runtime):
+        if not isinstance(runtime, dict) or any(runtime.get(key) != val for key, val in self.expected.items()):
+            raise RuntimeError('The native receipt did not verify the selected backend and allocator')
+
+    def recipe_unchanged(self):
+        return (self.recipe_sha256 is None
+                or hashlib.sha256(ROCM_RECIPE.read_bytes()).hexdigest() == self.recipe_sha256)
+
+
+def add_profile_arguments(parser):
+    profile = parser.add_mutually_exclusive_group()
+    profile.add_argument('--rocm-candidate', type=Path, help='Reviewed ROCm assembly directory under target')
+    profile.add_argument('--vulkan-device-local', action='store_true',
+                         help='Qualify the pinned Vulkan runtime with device-local allocation preferred')
+
+
+def select_profile(args, parser, target):
+    environment = {}
+    allocator_env = []
+    allocator = 'default'
+    if args.vulkan_device_local:
+        environment['WAYPOINT_TEST_VULKAN_DEVICE_LOCAL'] = '1'
+        allocator_env = [['GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM', '1']]
+        allocator = 'vulkan_device_local'
+    expected = {
+        'backend': 'Vulkan',
+        'runtime_allocator': allocator,
+        'allocator_env_sha256': hashlib.sha256(json.dumps(allocator_env, separators=(',', ':')).encode()).hexdigest(),
+    }
+    recipe_sha256 = None
+    if args.rocm_candidate:
+        try:
+            candidate = args.rocm_candidate.resolve(strict=True)
+        except OSError:
+            parser.error('The requested ROCm assembly directory is unavailable')
+        target = target.resolve(strict=True)
+        if (candidate == target or not candidate.is_relative_to(target) or not candidate.is_dir()
+                or args.rocm_candidate.is_symlink() or args.rocm_candidate.is_junction()):
+            parser.error('Select an ordinary ROCm assembly directory under target')
+        raw = ROCM_RECIPE.read_bytes()
+        recipe = json.loads(raw)
+        recipe_sha256 = hashlib.sha256(raw).hexdigest()
+        environment['WAYPOINT_TEST_ROCM_CANDIDATE'] = str(candidate)
+        expected.update(backend=recipe['backend'], version=recipe['build'], commit=recipe['commit'],
+                        device_target=recipe['target'], runtime_inventory_sha256=recipe['runtime_inventory']['sha256'])
+    return NativeQualificationProfile(environment, expected, recipe_sha256)

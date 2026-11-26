@@ -187,6 +187,43 @@ def run(command: list[str], environment: dict[str, str], log: Path, seconds: int
     return result
 
 
+def run_with_private_scratch(command, environment, log, receipt, seconds, budget, reserve):
+    """Release newly allocated scratch after the controller verifies tree exit."""
+    folder = log.parent.resolve(strict=True)
+    scratch = tempfile.TemporaryDirectory(prefix='scratch-', dir=folder, delete=False)
+    scratch_path = Path(scratch.name)
+    scratch_identity = scratch_path.stat()
+    scratch_status = {'directory': scratch_path.name, 'state': 'retained_unconfirmed'}
+    receipt['scratch'] = scratch_status
+    env = {**environment, 'TEMP': str(scratch_path), 'TMP': str(scratch_path)}
+    drained = False
+    try:
+        receipt['run'] = run(command, env, log, seconds, memory_limit_bytes=budget,
+                             host_reserve_bytes=reserve)
+        drained = True
+    except QualificationInterrupted as error:
+        if error.result is not None:
+            receipt['run'] = error.result
+            drained = error.result.get('interruption', {}).get('owned_tree_drained') is True
+        raise
+    finally:
+        # The controller creates this log exclusively before starting any child.
+        if drained or ('run' not in receipt and not os.path.lexists(log)):
+            try:
+                resolved = scratch_path.resolve()
+                if resolved != scratch_path or resolved.parent != folder:
+                    raise RuntimeError('Qualification scratch path changed')
+                if os.path.lexists(scratch_path) and not os.path.samestat(scratch_identity, scratch_path.lstat()):
+                    raise RuntimeError('Qualification scratch ownership changed')
+                scratch.cleanup()
+                if os.path.lexists(scratch_path):
+                    raise RuntimeError('Qualification scratch still exists')
+            except (OSError, RuntimeError) as error:
+                scratch_status.update(state='cleanup_failed', error_type=type(error).__name__)
+                raise
+            scratch_status['state'] = 'removed'
+
+
 def test_denominator(text: str, kind: str, expected: int) -> dict[str, int]:
     """A zero exit code or a renamed filter must never count as live coverage."""
     text = re.sub(r'\x1b\[[0-9;]*m', '', text)

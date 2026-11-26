@@ -1,7 +1,8 @@
 # Smart Jobseeker architecture at the November 21 checkpoint
 
 This map was drawn from `bc9609025153ca41999b9c8eaad47e1e4b82c68d`.
-The runtime paths below were revised on November 26 after the native cutover.
+The native runtime and durable saved-form paths below were revised on
+November 26 after checking their normal entry points.
 Qualification scope and the remaining source review are recorded separately.
 [Source and assumptions audit](SOURCE_AUDIT_2026-11-21.md) ·
 [Windows runtime setup](../RUNTIME_SETUP.md#runtime-lifetime)
@@ -404,6 +405,40 @@ scope includes fictional qualifications for multiple layouts and real public
 capture observations. It leaves arbitrary employer-side behavior and live
 completion unqualified. [Recorded supervisor](../../apps/web_app/src/recorded_preview.rs) · [Native form binding](../../crates/waypoint_browser/src/captured_frame.rs) · [Delivery-free capture scope](../SOURCE_COPY_WORKFLOW.md) · [Latest grouped layout qualification](../g1/ARIA_GROUP_CAPTION_EVIDENCE_2026-11-21.md)
 
+### Durable saved-form run
+
+```mermaid
+sequenceDiagram
+    participant UI as Local workspace
+    participant Owner as Workspace owner
+    participant DB as Encrypted source run table
+    participant Worker as Owned replay worker
+    participant Files as Attempt folder
+    UI->>Owner: Start with job and operation key
+    Owner->>DB: Reserve run and command digest
+    Owner->>Worker: Start bounded work
+    Owner-->>UI: Durable run identity
+    Worker->>DB: Bind request digest
+    Worker->>Worker: Replay and verify fields and terminal state
+    opt Applicant requests Stop
+        UI->>Owner: Stop this run
+        Owner->>Worker: Signal cancellation
+    end
+    Worker->>Files: Finalize verified evidence and summary
+    Worker->>DB: Commit bound result and cleanup state
+    Owner->>Owner: Collect the worker on the background tick
+    UI->>Owner: Read run status
+    Owner->>DB: Read durable projection
+    Owner-->>UI: Running result or specific recovery status
+```
+
+The source run can finish after the tab closes. The worker rechecks inputs
+before publication. It records a failed outcome and pending cleanup when it
+cannot verify native exit. Reopen uses the exclusive workspace owner to
+reconcile interrupted runs. The DB source-run state describes local work
+and may carry a manual-review outcome in its report. The delivery model
+below tracks a different operation. [Start and worker](../../apps/web_app/src/job_capture.rs#L429) · [Bound terminal update](../../crates/waypoint_store/src/source_runs.rs#L244) · [Collection](../../apps/web_app/src/job_capture.rs#L1233)
+
 ## Approval and delivery states in the library
 
 ```mermaid
@@ -421,7 +456,9 @@ stateDiagram-v2
 ```
 
 The state machine and submission library express the eventual delivery
-contract. The product rehearsal stops at local review. The web routes also
+contract. Current library grant spend, journal append and state update use
+separate writes, so the diagram represents logical transitions. The product
+rehearsal stops at local review. The web routes also
 expose unsent email preparation, approval records and local rehearsal.
 Reviewed prefill and attachment are separate routes with existing checks,
 including observation of requests after interaction. These checks leave a

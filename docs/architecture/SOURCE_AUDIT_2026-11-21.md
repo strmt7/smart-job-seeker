@@ -52,6 +52,68 @@ benchmark hardware attribution and unreviewed paths explicit.
 [Scoped browser replay](../g1/SCROLLED_TEXT_READBACK_2026-11-25.md#wide-file-detail-follow-up) ·
 [Implementation and review order](IMPLEMENTATION_2026-11-21.md)
 
+### November 26 release reconciliation
+
+The next inventory covers the working tree at
+`4be320c486f07730ac42d8bc30cd9e7c825744a1` plus the document deadline and
+qualification changes, before this documentation update. It includes tracked
+and new non-ignored files. It counts physical lines in UTF-8 text and hashes
+binary assets separately.
+
+| Inventory group | Files | Lines |
+| --- | ---: | ---: |
+| Application source | 281 | 206,034 |
+| Tooling and tests | 474 | 35,412 |
+| Configuration and additional text | 54 | 5,778 |
+| Documentation and source artifacts | 518 | 67,140 |
+| Vendored text | 31 | 316,577 |
+| Binary assets | 79 | — |
+| Total | 1,437 | 630,941 |
+
+This pass read 14 files in full (3,603 lines) and 1,910 selected lines in 12
+more files. Those scopes cover the native adapter, its local HTTP framing and
+in-memory advice reuse, submission preflight and recovery, SQLCipher and
+DPAPI workspace migration, selected durable source-run and worker lifetime
+paths, and the new qualification profile helper.
+The older ledger supplied five byte-identical entries, three with complete
+line ranges. The larger audit remains open. Schemas included by Rust, runtime
+setup and worker code, fixture inputs and most call sites have their own
+pending review ranges.
+
+| Read evidence | SHA-256 |
+| --- | --- |
+| Whole-tree inventory | `57a7c32fdb941a4111e321b478c8c8092ed7fceffc1daf885cbcfd978311fc38` |
+| File and range ledger | `b5b7c6a8c4bac2c465cb82997768d6691b114332160fabcdfae9d63267a4c76d` |
+
+The private receipts are under `target/release-line-audit-sysulilz/`. The
+current semantic review used separate source-bound scopes for runtime and
+documents, forms, inference and consequential state. The eight-file
+state/authority scope had source digest prefix `f76d0c78cb31e319`. Its
+results were checked against the actual application and persistence paths.
+The seven-file search, fit and identity scope used digest prefix
+`39edbbba2451d477` and separate exact source checks.
+
+| Checked assumption | Finding and disposition |
+| --- | --- |
+| Saved-copy completion still depends on a browser tab polling. | The worker now reserves a durable source run before launch, publishes its result and is collected by the owner loop. The request digest and terminal state guard publication. Start from this implementation and qualify the remaining operation modes and crash gaps. [Worker admission](../../apps/web_app/src/job_capture.rs#L429) · [State transitions](../../crates/waypoint_store/src/source_runs.rs#L154) · [Background collection](../../apps/web_app/src/main.rs#L9294) |
+| The submission library spends a grant and records its effect intent atomically. | The library reads and spends the grant, appends journal entries and updates job state in separate writes. The spend caller ignores a false conditional update, and preflight obtains both packet digests from the grant. The supported web surface has no submit endpoint. Keep it disabled and replace the library boundary with one verified transaction before admitting an executor. [Spend](../../crates/waypoint_workspace/src/work.rs#L469) · [Conditional update](../../crates/waypoint_store/src/work.rs#L502) · [Attempt path](../../crates/waypoint_workspace/src/submit.rs#L125) · [Route assertion](../../apps/web_app/src/main.rs#L13118) |
+| A failed fill proves the employer received nothing. | The library labels a fill error as uncertain but also tells the applicant nothing was sent. A native interaction can trigger page scripts. Make any statement about external effects depend on an independently observed boundary or receipt. [Failure path](../../crates/waypoint_workspace/src/submit.rs#L201) |
+| Every native model task can use the older single-request timeout. | The first document content check stopped at the ten-minute request ceiling. At the measured decode rate, 8,192 generated tokens can take longer. Production PDF review and its qualification now use an absolute document deadline and task cancellation guard. The rerun produced the DOCX and verified PDF, then a late diagnostic hit the plan status TTL. The corrected check exercises stale evidence at use time. [Native review](../../apps/web_app/src/document_visual.rs#L280) · [Shared deadline](../../apps/web_app/src/llama_cpp_runtime.rs#L1021) · [Runtime and artifact results](../g1/LLAMA_CPP_DOCUMENT_DEADLINE_2026-11-26.md) |
+| Runtime latency is dominated by the request wrapper. | The prior same-build benchmark reproduced slow native decode without the application. The wrapper still stages a Python worker for model verification and scans partial chunked replies repeatedly. Measure cold preparation, prefill and decode separately. Change those wrappers only where measured or correctness-relevant. [Native measurements](../g1/QWEN_DECODE_THROUGHPUT_2026-11-26.md#same-build-public-reference-recheck) · [Session staging](../../apps/web_app/src/llama_cpp_runtime.rs#L1185) · [HTTP framing](../../crates/waypoint_inference/src/runtime_http.rs) |
+| An inference-layer default describes production resource admission. | The workspace uses the public-fetch budget. The counted scheduler and its 14 GiB GPU field are exercised by tests. The owned native admission, process limits and Windows observations determine actual model capacity. Keep the fetch limits when simplifying the unused inference policy. [Library budgets](../../crates/waypoint_inference/src/lib.rs#L191) · [Actual admission](../../apps/web_app/src/llama_cpp_runtime.rs#L1157) |
+| Encryption migration qualifies backup and storage portability. | The Windows migration holds an exclusive workspace lock, stages SQLCipher export, checks integrity, then publishes via a hard link. The original plaintext remains available and the exported DB uses the sealed key. Test actual backup/restore, staged-file recovery, key loss, and custom workspace paths on supported filesystems. [Migration](../../crates/waypoint_workspace/src/encrypted.rs#L92) · [Export](../../crates/waypoint_store/src/sqlcipher.rs#L102) |
+| A deterministic match score is already repeatable across model judgements. | The `criteria-v2` score, range and sensitivity are deterministic for one accepted rubric. Extraction and judgement can change the rubric, and overlapping evidence can generate a warning without affecting weights. Grade extraction, evidence judgement and arithmetic separately, including repeated scoring and paraphrases. [Fit calculation](../../apps/web_app/src/fit_task.rs#L4131) |
+| The first duplicate-neighbor page covers the complete population. | Employer-token neighbors and requisition indexes perform bounded retrieval. The returned truncation status matters to any decision that depends on complete retrieval. The store already has independent pair hold and revision checks. Preserve these and test candidate recall and canonical reservation on deliberately similar roles. [Neighbor retrieval](../../crates/waypoint_store/src/duplicates.rs#L903) · [Hold and review](../../crates/waypoint_store/src/duplicates.rs#L1213) |
+
+The [current implementation order](IMPLEMENTATION_2026-11-21.md#impact-ranked-execution)
+keeps the full line audit as an active deliverable and ties the first changes
+to these findings.
+
+All 15 current and target Mermaid diagrams parsed. The added durable
+saved-form sequence rendered headlessly with zero external requests and
+passed a visual review. Its render receipt SHA-256 is
+`6565810af62598b0fd910a74d93f4ae71fa17a6ce69c1f36170637eca36b63b0`.
+
 The retained review ledger records full or traced line ranges and current
 file digests for the initial 12 files. It is available at
 `target/architecture-review-bc960902/source-ranges.private.json` in the audit
@@ -107,7 +169,7 @@ route and verify work. They do not replace source review. Newly changed
 source invalidates the corresponding recorded range until rechecked.
 [Implementation and review order](IMPLEMENTATION_2026-11-21.md)
 
-## First migration boundary
+## First migration boundary at the November 21 checkpoint
 
 The current source-copy and recorded-preview routes share a start block.
 It validates a new task ID, the selected job and the relevant user options.
@@ -122,6 +184,10 @@ signal remains distinct from a worker exit and durable terminal commit.
 [Start and status routes](../../apps/web_app/src/main.rs#L3444) · [Worker launch and collection](../../apps/web_app/src/job_capture.rs)
 
 The follow-up review traced the original attempt snapshot, create-only summary publication, history and details readers, replay admission, workspace lock and migration boundary. These paths share the requirements in the [saved-form cutover](SAVED_REHEARSAL_CUTOVER_2026-11-21.md). That plan is pending implementation and qualification.
+
+The November 26 review above supersedes the process-local publication detail.
+The active plan uses the durable saved-form path and separates its remaining
+qualification from migration of other feature workers.
 
 ## Checks in this checkpoint
 
@@ -169,3 +235,33 @@ It does not qualify the app's implementation. The capture index SHA-256 is
 | [JobPosting guidance](https://developers.google.com/search/docs/appearance/structured-data/job-posting) | Use publisher fields as signals. Verify the current listing and application channel separately. | `b136170ffdbd8088f37981c3d30de0f424bb8030783dc8161552f952fec12f7c` |
 | [DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) | Qualify workspace storage and portable backup under different key and user assumptions. | `ecaf4676f1ca7c500ff4308b8e7d9057f3ac90b9c20f88a8cc255167ee5499f8` |
 | [Mermaid validation](https://mermaid.js.org/config/usage) | Verify graph syntax independently of visual presentation. | `5a6819c667101c79c1225b0ac34675511de35ed946982ec817b7fbbffb1eb64d` |
+
+### November 26 research recheck
+
+The isolated public provider retained 20 native results at version
+`0.9.5+flitzzip.portable2`. Nineteen passed URL, response and expected-content
+checks. Greenhouse redirected to its documentation host. The first Microsoft
+DPAPI capture returned HTTP 200 with a failed content marker. A fresh capture
+passed with the documented singular wording. Both are retained. The private
+receipts in `target/release-research-_k69ksly/` preserve the full result,
+status, extraction and hashes. The combined index SHA-256 is
+`474823252eff499dcaa38439348c3520be02318c597e7578486f38ba0cf24467`.
+Technical and product references inform
+design and tests. Actual Smart Jobseeker outcomes come from its own runs.
+
+| Area | Comparison and decision | Primary sources |
+| --- | --- | --- |
+| Native inference | Bind one llama.cpp session to the exact runner, GGUF pair, effective context, chat renderer and completion usage. Attribute prefix reuse, prefill, decode and host pressure independently. The AMD compatibility matrix includes the RX 9070 XT. Qualify the packaged binaries and the installed driver together. | [Pinned llama.cpp documentation](https://github.com/ggml-org/llama.cpp/blob/e300919cc704ddde3a8a8346a8714f57eeeee71b/tools/server/README.md) · [AMD Windows compatibility](https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/docs/compatibility/compatibilityrad/windows/windows_compatibility.html) |
+| Control identity | Resolve ARIA popup ownership, including a listbox outside a field's DOM subtree. Apply the existing native action executor only after current identity, visibility, stability and hit checks. Reobserve after opening or changing a control. | [W3C combobox pattern](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/) · [Playwright actionability](https://playwright.dev/docs/actionability) |
+| Workflow evaluation | Reuse the observation/action/outcome separation and independent end-state scoring. Extend the existing isolated Rust rehearsal through portable cases and a separate held-out partition. | [BrowserGym](https://github.com/ServiceNow/BrowserGym) · [WebArena](https://webarena.dev/) |
+| Job discovery | JobSpy illustrates broad multi-board collection. Use board feeds as one public input. Combine anonymous general queries, employer domains, structured metadata and independently checked application routes. Closed-listing handling remains a separate observed state. | [JobSpy](https://github.com/speedyapply/JobSpy/blob/main/README.md) · [Google JobPosting documentation](https://developers.google.com/search/docs/appearance/structured-data/job-posting) |
+| Employer feeds | Lever exposes a hosted application URL and Greenhouse separates public listings/questions from authenticated application writes. An advertised link still needs a current observed route, role binding and eligible policy. Reuse the documented read-only feeds and their identifiers. | [Lever public postings](https://github.com/Lever/postings-api) · [Greenhouse Job Board API](https://developers.greenhouse.io/job-board.html) |
+| Workspace and review | Simplify documents autofill of supported fields followed by user review. Huntr groups role-specific materials per application. Teal supports bookmarking through its browser companion. Use these as workflow coverage checks for our local workspace. Differentiate through independently checked final state, exact file custody and recoverable runs across unrelated saved layouts. | [Simplify autofill](https://help.simplify.jobs/en/help/articles/2415391-use-copilot-to-autofill-applications) · [Huntr packets](https://help.huntr.co/en/articles/14367332-application-hub-and-packets) · [Teal Job Search Companion](https://help.tealhq.com/en/articles/9457685-downloading-the-teal-job-search-companion-chrome-extension) |
+| Document fidelity | DOCX editing needs part, paragraph and run awareness. Tagged PDF is an output property independent of the observed reading order and factual fidelity. Use conforming structure, native page rendering and a separately graded extraction and layout check. | [Microsoft Open XML guidance](https://learn.microsoft.com/en-us/office/open-xml/word/how-to-replace-text-in-a-word-document-with-sax) · [LibreOffice PDF/UA export](https://help.libreoffice.org/latest/en-US/text/shared/01/ref_pdf_export_universal_accessibility.html) |
+| Runtime and storage | Keep Windows Job ownership through teardown. Native DPAPI key custody is primarily tied to the Windows profile and machine. A workspace backup requires a consistent database and an artifact inventory with restore evidence under the supported key model. | [Windows Job Objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects) · [DPAPI CryptProtectData](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) · [SQLite backup API](https://www.sqlite.org/backup.html) |
+| Mail | Keep Gmail authentication and the explicitly addressed connectivity test separate from application email preparation and review. Prove delivery-state behavior on a fictional receiver before any shipping decision. | [Gmail IMAP and SMTP](https://developers.google.com/workspace/gmail/imap/imap-smtp) |
+
+Use the dated [competitive review](../RELEASE_READINESS_REVIEW_2026-11-20.md)
+for the wider comparison, including unavailable and unsupported sources.
+This pass adapts interface and architecture patterns using the existing
+application and evaluation tools.

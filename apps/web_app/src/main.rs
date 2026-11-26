@@ -11605,6 +11605,9 @@ mod tests {
             text: text.into(),
             listing_sha256: waypoint_domain::sha256_hex(current.listing.as_bytes()),
         };
+        let planned =
+            template_plan::BoundJobExcerpt::new(excerpt.clone(), &current.plan_digest, before);
+        assert!(planned.matches(&current.listing, &current.plan_digest, before));
         let evidence = template_plan::BoundJobExcerpt::new(excerpt, &current.digest, after);
         let original = json!({"before":before,"after":after,"suggestion_job_id":job.as_str(),"suggestion_digest":evidence.binding_sha256,"job_evidence":evidence});
         let validate = |ws: &Workspace, doc: &str, edit: &Value| {
@@ -11628,6 +11631,26 @@ mod tests {
         ws.save_candidate_profile(&json!({"document_instructions":"Different tone"}).to_string())
             .unwrap();
         assert!(validate(&ws, "template", &original).is_err());
+        let rejected = serve_request(
+            &mut Vec::new(),
+            http_server::Request {
+                method: "POST".into(),
+                path: "/api/documents/template-suggest-start".into(),
+                filename: String::new(),
+                body: serde_json::to_vec(
+                    &json!({"id":"template","job_id":job.as_str(),"before":before,"plan_evidence":planned}),
+                )
+                .unwrap(),
+            },
+            &mut ws,
+            &mut None,
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(
+            rejected.to_string(),
+            "The planned passage or job excerpt changed; plan again"
+        );
     }
     #[test]
     fn draft_priorities_require_current_reviewed_claims() {

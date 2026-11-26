@@ -9,22 +9,203 @@ the [stable release plan](../STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md) for
 package acceptance. The audit, implementation and release evidence stay bound
 to the source and executable they actually cover.
 
-## Order and dependencies
+## Impact-ranked execution
 
-| Phase | Work packages | Evidence that permits progression |
+Reconciled on 26 November 2026 against the source audit and currently observed
+workflows. The stable plan defines each R01–R14 acceptance gate. This sequence
+orders the work within and across those packages. The first three changes
+address incorrect readiness, lost work and the failure rate on unfamiliar
+forms. Higher throughput earns priority when it restores a blocked workflow
+or prevents resource starvation.
+
+| Order | Change | Demonstration that advances toward release |
 | --- | --- | --- |
-| 1. Review and preserve current behavior | R01, R02, R05, R13 | Reviewed module contracts and frozen cases with current protections and known failures |
-| 2. Build one durable application run | R01, R03, R05, R10, R13 | Saved rehearsal uses the normal API and recovers truthful state and evidence after faults |
-| 3. Complete unfamiliar archived forms | R02, R03, R04, R05, R09 | Independent complete and manual outcomes across varied scopes, including repeated and embedded questions |
-| 4. Connect research, ranking and materials | R06, R07, R08, R10 | Permitted vacancy-to-reviewed-PDF-to-replay journeys with exact source and candidate custody |
-| 5. Qualify workspace, email and Windows install | R01, R10, R11, R12, R13 | Standard-user installation and interaction, owned resource recovery, verified local artifacts and fictional receiver outcomes |
-| 6. Freeze and assess a release candidate | R14 | Exact-source builds and checks, held-out evidence, supported scope, rollback and remaining findings |
+| 1 | Qualify the native document/rehearsal path and seal the authority boundary (R01–R06, R10) | Same GGUF through real local app routes, independently reviewed PDF and form artifacts, accurate manual states and an isolated receiver with no outbound candidate traffic |
+| 2 | Close the durable attempt and approval transaction gaps (R01, R05, R08, R10) | Fault injection at each storage boundary, deterministic reopen, one accepted reservation across competing callers, durable receipts and no automatic retry after an ambiguous effect |
+| 3 | Raise complete journeys on unfamiliar controls (R02–R04, R06, R09) | Frozen normal-entry-point cohort and independent grade across families, with zero false ready results and manual walls preserved |
+| 4 | Improve verified discovery, fit and materials as one workflow (R06–R08, R10) | A selected current vacancy has a verified route, grounded rank and duplicate decision, reviewed PDF, exact original posting and recoverable attempt |
+| 5 | Qualify installed Windows software, private storage, mail and the workspace (R01, R10–R13) | Standard-user clean install, repair, upgrade and rollback, headless owned teardown, saved work and usable UI in each documented configuration |
+| 6 | Freeze and assess the exact release candidate (R14) | Exact build and native inventories, reviewed source and dependencies, independent panel, packaged operations, hosted checks and limitations for the user's release decision |
 
-Independent fixture collection, clean-host infrastructure and source review
-can proceed as soon as their inputs are fixed. Product cutovers require the
-relevant exit evidence. Keep code work on `main`. Stop every development
-journey at review and leave external delivery disabled. The user controls any
-release decision.
+Start the clean-host test setup, read-only source acquisition, corpus freezing
+and line audit alongside the first implementation slices. Continue on
+`main`. Development journeys stop at review, with external application
+delivery disabled. Move a gate when its required evidence exists. Leave a
+dependency visible when an input, host profile or workflow remains
+unqualified.
+
+### 1. Native parity and the authority boundary
+
+1. Repeat the styled DOCX scenario with the corrected use-time binding check.
+   The prior run kept the styled DOCX and verified PDF, and its late check hit
+   the plan status TTL. Reuse its exact artefact and source evidence. Check
+   final rendered pages, the PDF digest, unmodified DOCX parts, retained facts
+   and stale-plan refusal together. Under the same 64K Q8 context, GGUF, projector and maximum
+   effort, reproduce on the reviewed ROCm candidate and qualify the installed
+   app's saved-form route with the exact selected backend. Verify each actual
+   producing step. The current candidate profile switch is test-only in the
+   document harness. Promote it after full package and workflow parity.
+   [Retained document evidence](../g1/LLAMA_CPP_DOCUMENT_DEADLINE_2026-11-26.md)
+2. Run the frozen conditional-locality case through the compiled workspace.
+   Its independent truth binds applicant and reference email scopes, Country
+   and City in a detached chooser, and an unsupported required certification
+   identifier on the next archived document. Pass requires correct conditional
+   entries, preserved blanks and the expected terminal manual stop. Record
+   prior successful text, visual and attachment cases as separate controls.
+3. Keep one bounded native lease within a workflow, with an absolute deadline
+   propagated through HTTP, rendering and process control. Enable the highest
+   effort demonstrated by rendering and a separate native reasoning result.
+   Keep fact/crop context distinct from output and keep exact native usage,
+   expiry, cancellation and cleanup evidence. Where request envelopes exceed
+   the practical deadline, change remaining-time handling and typed refusal
+   before changing model configuration.
+4. Verify each route's actual capability in the Rust dispatcher and its
+   browser/worker boundary. Close gaps in reviewed prefill, attachments,
+   dynamic navigation, frames, unmanaged contexts and service-worker and
+   persistent connections. Verify reachability and candidate traffic at an
+   independently instrumented fictional receiver while exercising
+   candidate actions. Preserve source-copy gaps and server-dependent steps
+   as manual statuses. Acceptance requires zero external effects, read-only
+   public listings and operating-system isolation for candidate-bearing replay.
+5. Repeat the native performance comparison at a naturally different
+   dedicated-memory load. Alternate pinned stock Vulkan, device-local
+   Vulkan and reviewed ROCm with the same artifact, effective 64K context,
+   cache, batch/workload shape, maximum effort and comparable driver state.
+   Capture host RAM, Job commit, same-window dedicated/shared GPU counters,
+   native placement, prefill, decode, time to first answer and full workflow
+   duration. Compare with the published RX 9070 XT measurements using their
+   exact available conditions. Report unmatched conditions and retain the
+   20+ tok/s target as open until reproduced on this configuration. Do not
+   trade document or form quality for benchmark speed.
+   [Measured starting point](../g1/QWEN_DECODE_THROUGHPUT_2026-11-26.md)
+
+### 2. One durable attempt across the relevant feature paths
+
+1. Preserve the existing `SourceRun` reservation and publication mechanism.
+   Test a closed workspace tab, killed child, disk pressure during staged
+   evidence, duplicate command, late result with changed input and reboot-free
+   reopen. Add other features to this lifecycle only after measuring their
+   blocking work and demonstrating they need the same run contract. Keep
+   durable command/run identity, worker exit, cleanup and terminal outcome
+   separately observable.
+2. Retire independent writes in the future submission boundary before
+   exposing an executor. In the workspace/store boundary, read current sealed
+   packet facts and exact attachment bytes, role identity, job and route
+   revision, expected origin and destination, policy, reviewed answer/schema
+   and current grant. Under one transaction, check the same current revisions
+   and readiness, reserve the canonical operation, require one affected row
+   from the grant compare-and-set, append its intent and advance the projection.
+   Return no write capability on any mismatch or DB error. Perform no network
+   operations inside the transaction. Preserve old history and add a new
+   migration for changes to persisted contracts.
+3. Make a replayed request return the existing attempt. Hold uncertain role
+   aliases and existing confirmed or uncertain delivery attempts for user
+   review. After an ambiguous effect, accept only bound independent receipt
+   evidence or explicit user reconciliation. Write a new reconciled event.
+   Test rollback on after-reserve and before-finish interruption. The legacy
+   library path stays unavailable to the web app throughout this work.
+4. Extend the existing artifact manifest to all completed, failed and
+   interrupted journeys and local email drafts. Include the original listing,
+   chosen route and permission evidence, profile/document revisions, PDFs,
+   requested/observed answers and their screenshot hashes, and delivery state
+   if any. Recover an exact complete manifest or report the specific missing
+   or changed artifact. Grade reopen after a staged-but-unpublished write,
+   a published file before row commit and tampered evidence.
+   [Current source findings](SOURCE_AUDIT_2026-11-21.md#november-26-release-reconciliation)
+
+### 3. Complete unfamiliar workflows before broadening automation claims
+
+1. Extend the generic actor by the first independently verified failure.
+   Follow frame/document/root identity, label and nearest group, requiredness,
+   role and state; resolve detached controls using current popup ownership.
+   Let the model propose a typed action on current IDs. Validate actionable
+   layout and ownership, then reread native state and obtain blind visual
+   observation before marking the value verified. Rebuild the current field
+   and group snapshot after each material transition.
+2. Treat the agent's input context as an evidence projection. Retain current
+   questions, relevant claim IDs and excerpts, current active document,
+   candidate/document/policy revisions, verified prior answers and missing
+   facts. Prune old frame detail only when the agent can still reference its
+   evidence.
+   Count tokens against native context. Fail back to review if an input loses
+   provenance or the remaining context cannot hold a required observation.
+3. Freeze and score the existing development and held-out panels under R02.
+   Cover repeated and conditional groups, disconnected popups, varying tab
+   structures, iframes, attachments, multi-locale dates and numeric options,
+   login, consent, missing facts and unavailable resources. Run blind
+   post-action and terminal comparisons. Preserve per-family denominators,
+   false ready, unknown filled incorrectly, unsupported claims and teardown
+   failures. Follow the threshold and zero-critical-error rules in the stable
+   plan, including the separate manual/failure set.
+4. Advance learned guidance only when its structural predicate and corrective
+   action reproduce with matching current evidence. Bind evidence, feature
+   version, scope, expiry and revocation. Evaluate with guidance on and off
+   against development cases and untouched families. Ship guidance that
+   improves verified workflow outcomes without changing permissions or letting
+   historic values override the present DOM, candidate revisions or rubric.
+   [Evaluation contract](../FORM_EVALUATION.md) · [Research for this pass](SOURCE_AUDIT_2026-11-21.md#november-26-research-recheck)
+
+### 4. Connect discovery, documents and the normal workspace
+
+1. Route anonymous query variants through search results, permitted employer
+   and board adapters, and verified public fetches. Classify observations as
+   listing, current application, mail instructions, expired, challenged or
+   unverified. Keep prior versions and retry only safe transient failures
+   within the source budget. Score retrieval, freshness, role binding and
+   route verification independently on already labelled listings.
+2. Reuse candidate generation in the duplicate index. Compare overlapping
+   employer/requisition identifiers, hosting aliases, scope, location,
+   chronology and substantive similarity. Preserve an ambiguous match without
+   merging it. Record precision and recall with same-title distinct positions
+   and differently worded copies. Apply hard user constraints before fit.
+   Retain the existing `criteria-v2` score, range and sensitivity as the
+   arithmetic baseline. Compare requirement coverage and judgement against
+   independent labels separately from the final score. Test paraphrases,
+   synonymous roles, unsupported qualifications, conflicting evidence and
+   requirements omitted during extraction. Store scored criteria, evidence
+   and unknowns so a repeated run can explain any change in rank.
+3. Exercise source types, style fidelity and PDF acceptance as part of the
+   regular workspace journey. Review CV and cover-letter edits against named
+   claim evidence, template regions and original pages. Grade extraction and
+   reading order independently of keyword overlap. Retain repair iterations,
+   parsed/visual evidence, and the exact final PDF hash. Bind only the accepted
+   artifact into the rehearsal or reviewed email draft.
+4. Present supported route and feature status in one review surface. Keep
+   existing menu control patterns and mouse resize behavior, verify at the
+   supported responsive widths and zoom levels, and show the actual next
+   action for missing dependencies, unknown facts and incomplete work.
+   Trace masked credentials, same-account connectivity and fictional receiver
+   outcomes separately. Use the Windows installer and backup/restore checks in
+   phase 5 for normal installed entry points.
+
+### Whole-repository line review
+
+- Start from the hashed inventory and retain one ledger entry per file and
+  reviewed range. Map production calls, errors, timeouts, ownership and
+  re-entry; verify the named test contract with its actual assertions.
+  A file read and a verified assumption have distinct evidence. Invalidate
+  changed bytes and check callers whose contract has changed. Preserve ranges
+  that match a prior byte-bound review.
+- Review in dependency order. Start with authority, network and process
+  entry points and durable state. Follow the real browser, candidate and
+  inference paths. Then cover public discovery and ranking, document
+  operations, the full UI and installer/CI. Review all reusable libraries,
+  tests, fixtures, schemas, configuration and docs against their callers or
+  observable contracts. Use bounded source slices and only the targeted
+  regression or feature checks needed to verify each finding before the
+  integrated gate.
+- Map every vendored file to its immutable upstream origin and local patch
+  surface. Review changed lines and consumer boundaries first. Continue the
+  remaining line scope in upstream module order, carrying forward exact
+  reviewed bytes where there is evidence and recording pending ranges. For
+  binary assets verify purpose, provenance, contents where applicable, hash
+  and the observable use in the package. Count binary artifacts and textual
+  ranges separately.
+- Report gaps per component, remaining lines, known findings and verified
+  fixes at each coherent commit. Complete this review against the exact
+  candidate source before the release assessment. An inventory, semantic
+  query, passing test or upstream version alone supplies no line coverage.
+  [Inventory and evidence ledger](SOURCE_AUDIT_2026-11-21.md#november-26-release-reconciliation)
 
 ## Required local inference runtime
 
@@ -228,17 +409,21 @@ known invariants, tests and a defined cutover check. Maintain the full
 repository audit until all file ranges and assumptions have their own
 evidence. A completed slice leaves the rest of the inventory pending.
 
-## 2. Implement one durable application run
+## 2. Extend the durable application run
 
-The [saved-form cutover](SAVED_REHEARSAL_CUTOVER_2026-11-21.md) specifies the first migration, ownership and recovery rules, and normal-entry-point acceptance matrix.
+The [saved-form cutover](SAVED_REHEARSAL_CUTOVER_2026-11-21.md) specifies the
+first migration and its acceptance matrix. The normal saved form route now
+uses a reservation, worker-owned evidence publication and background
+collection. Extend from that mechanism and requalify its remaining failure
+and restart cases. [Current durable path](CURRENT_ARCHITECTURE_2026-11-21.md#durable-saved-form-run)
 
-1. Start with the saved application rehearsal in `job_capture` and
-   `recorded_preview`. Route the existing start, status and cancel commands
-   through typed inputs under the current HTTP surface. Keep one explicit
+1. Use the saved application rehearsal in `job_capture` and
+   `recorded_preview` as the reference for typed start, status and cancel
+   commands under the current HTTP surface. Keep one explicit
    `RunId`, current input snapshot, operation mode and terminal projection.
    Reuse the current browser, model and storage mechanisms. [Capture owner](../../apps/web_app/src/job_capture.rs) · [Recorded preview](../../apps/web_app/src/recorded_preview.rs)
-2. Add a migration for durable run and step events. Keep existing released
-   migrations immutable. In one transaction, reserve the run and record its
+2. Evolve durable run and step events only where another workflow needs the
+   contract. Keep existing released migrations immutable. Reserve each run and record its
    exact source, job, candidate, documents, mode and effective resource
    requests. Each worker lease has a generation. Ignore results for an old
    or cancelled generation unless recording its independent cleanup status.
@@ -258,7 +443,7 @@ The [saved-form cutover](SAVED_REHEARSAL_CUTOVER_2026-11-21.md) specifies the fi
    distinctly. Collect and commit the terminal result even when the local
    browser tab closes. Make the status route report that durable state. Use
    the same app-owned interfaces on the normal entry point and in tests.
-   [Current owner loop](../../apps/web_app/src/main.rs#L9841) · [Host ownership checks](../../tools/audit_development_host.ps1)
+   [Current owner loop](../../apps/web_app/src/main.rs#L9294) · [Host ownership checks](../../tools/audit_development_host.ps1)
 5. Qualify the first cutover with repeated commands, double starts, changed
    inputs, a blocked worker, cancellation before and after entry, closing the
    workspace tab before completion, simulated process loss during each
@@ -397,7 +582,7 @@ Retain manual and uncertain states in scoring and in the product. Record
 current hosted results, scope limits, open findings and rollback evidence.
 Present readiness to the user. Release publication requires their decision.
 
-The next implementation slice is the saved-rehearsal run contract in phase
-2, beginning with its source audit and fault-injection baseline in phase 1.
-Freeze the expanded grouped-control cases alongside that work. Record the
-run contract, tested code and first recovery outcomes in the active queue.
+The next slices are native document and held-out form qualification and the
+authority audit, followed by the durable attempt transaction. The active
+queue records exact comparison sources, current dependencies and failed
+checks. The highest-impact open gate determines the next change.

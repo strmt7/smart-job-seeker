@@ -62,8 +62,16 @@ async function until(check) {
  const originalAfter=await request('/api/documents/download',{id:doc.id});assert(Buffer.from(await originalAfter.arrayBuffer()).equals(bytes));
  evidence.history=await api('/api/attempts/list',{id:job.id});assert(evidence.history.attempts.length>=2);
  const state=await api('/api/state');await api('/api/profile',{...profile,document_instructions:'Changed preferences.',_expected_profile_revision:state.profile_revision});
- const stale=await api('/api/documents/template-plan-status',{task_id:evidence.responses.find(r=>r.route==='/api/documents/template-plan-status').task_id});
- assert.equal(stale.status,'failed');assert.match(stale.error,/changed/);evidence.stale_refusal=stale;
+ // Reuse the exact accepted nomination. Its evidence must be refused even
+ // when the short-lived status entry has expired during PDF review.
+ const passage=planned.plan.passages.find(p=>p.before===suggested[0].before);
+ const refused=await request('/api/documents/template-suggest-start',{
+  id:doc.id,job_id:job.id,before:passage.before,plan_evidence:passage.job_evidence,
+ });
+ assert.equal(refused.status,400);
+ const stale=await refused.json();
+ assert.equal(stale.error,'The planned passage or job excerpt changed; plan again');
+ evidence.stale_refusal=stale;
  evidence.original_unchanged=true;assert.equal(state.jobs.find(r=>r.job.id===job.id).job.state,'shortlisted');
  await Promise.all([...pending]);assert.deepEqual(evidence.errors,[]);assert.deepEqual(evidence.blocked,[]);evidence.complete=true;
 }catch(error){evidence.error=error.stack;process.exitCode=1;if(context?.pages()[0])await context.pages()[0].screenshot({path:path.join(folder,'failure.png'),fullPage:true}).catch(()=>{});}finally{if(context)await context.close().catch(()=>{});if(browser)await browser.close().catch(()=>{});fs.writeFileSync(path.join(folder,'result.private.json'),JSON.stringify(evidence,null,2));console.log(JSON.stringify({complete:evidence.complete,error:evidence.error||null}));}})();

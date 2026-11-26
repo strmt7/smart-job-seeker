@@ -15,7 +15,21 @@
     "target": "docs/architecture/TARGET_ARCHITECTURE_2026-11-21.md",
     "implementation": "docs/architecture/IMPLEMENTATION_2026-11-21.md",
     "first_cutover": "docs/architecture/SAVED_REHEARSAL_CUTOVER_2026-11-21.md",
-    "product_reconciliation": "docs/architecture/PRODUCT_RECONCILIATION_2026-11-24.md"
+    "product_reconciliation": "docs/architecture/PRODUCT_RECONCILIATION_2026-11-24.md",
+    "latest_line_review": {
+      "date": "2026-11-26",
+      "base_commit": "4be320c486f07730ac42d8bc30cd9e7c825744a1",
+      "scope": "Worktree including the native document deadline change, before the final diagnostic and documentation updates",
+      "inventory_sha256": "57a7c32fdb941a4111e321b478c8c8092ed7fceffc1daf885cbcfd978311fc38",
+      "line_ranges_sha256": "b5b7c6a8c4bac2c465cb82997768d6691b114332160fabcdfae9d63267a4c76d",
+      "files_in_inventory": 1437,
+      "text_lines_in_inventory": 630941,
+      "files_read_in_full": 14,
+      "full_lines_read": 3603,
+      "additional_selected_lines_read": 1910,
+      "primary_pages_admitted": 19,
+      "attempted_public_captures": 20
+    }
   },
   "boundaries": [
     "main only",
@@ -192,7 +206,7 @@
         "docs/g1/NATIVE_RAM_ADMISSION_2026-11-23.md",
         "docs/g1/HELD_OUT_CAREER_DATE_REHEARSAL_2026-11-23.md"
       ],
-      "next_action": "Use the exact-source factual-answer pair as the text baseline. Both candidates passed three cases with the same Qwen profile. Native decode measured 10.53 tok/s for device-local Vulkan and 9.91 tok/s for ROCm. Qualify the compiled document and saved-form routes on both profiles. Finish transitive notice review and test the rebuilt ROCm candidate on a clean Windows installation. Repeat the fixed-length decode comparison at a materially different natural desktop VRAM load with the same GGUF, 64K Q8 and xhigh, the 25 GiB physical-RAM admission threshold and 6 GiB reserve. Compare native offload and decode with same-interval adapter and process measurements before testing kernel changes. The 20+ tok/s and representative parity gates are open.",
+      "next_action": "Use the exact-source factual-answer pair as the text baseline, 10.53 tok/s Vulkan and 9.91 tok/s ROCm with 3/3 answers each. The compiled device-local Vulkan cover-letter trace verified 10 native completions and the reviewed PDF at 10.41 tok/s, then a late status check expired. Its corrected use-time check passed on the real route without inference. Repeat the corrected complete document harness, qualify saved-form routes on both profiles and match Windows clean-install evidence before considering promotion. Repeat fixed-length decode at materially different natural VRAM load with the same GGUF, 64K Q8 and xhigh, 25 GiB admission threshold and 6 GiB reserve. Keep the 20+ tok/s and representative parity gates open.",
       "execution_batch": "A",
       "steps": [
         "Measure native observations and browser-operation cancellation/cleanup latency without blocking owner controls.",
@@ -321,7 +335,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Use revision 2 and the scoped-résumé replay as the paired baseline. Both stock runs and the compiled device-local Vulkan candidate verified four supported entries, the PDF hash and final review, with the referrer blank. Stock résumé verification fell from 618.396 to 246.309 seconds using separate current images and checked section identity. Retain prior refusals and compare ROCm using the same repair and truth. Expand the frozen panel with a different layout that combines repeated controls, a dependent custom choice and a manual stop. Establish the native inventories and expected final state before the model run. Report completion and abstention per layout alongside field and resource counts.",
+      "next_action": "Run the frozen conditional-locality-and-registration case through the compiled archived preparation UI. Initial, revealed-choice and terminal native views were independently verified before inference. Grade scoped emails, country and detached city chooser, the exact archived transition and the manual stop with the unsupported certification identifier empty. Keep the earlier four-field scoped résumé and PDF hash as a paired baseline; compare ROCm on the same case and truth. Report field results, manual correctness, complete journeys and teardown separately.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -726,7 +740,7 @@
         "Convert every final attachment to PDF; independently check extracted text/order and render every page.",
         "Repair within the documented budget or require review; bind exact exported attachment hashes and provenance."
       ],
-      "next_action": "Expand the successful paired French image-only cover letter to held-out long and multilingual DOCX/PDF workflows. Grade locale formatting, direct edit fidelity and independent visual review. Compare qualification review on frozen candidate and listing inputs. Bind accepted final PDF hashes and provenance to saved form and email rehearsals.",
+      "next_action": "Repeat the corrected styled cover-letter harness, whose existing native trace verified two edited paragraphs, matching PDF text and complete one-page visual review with the same llama.cpp profile. Expand from this trace and the paired French image-only cover letter to held-out long and multilingual DOCX/PDF workflows. Grade locale formatting, edit fidelity, exact hashes and independent visual review. Bind the accepted PDFs and provenance to archived form and email preparations.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {
@@ -1350,12 +1364,12 @@
   },
   "reviewed_source_scope": "Local implementation revision at the current assessment. Native reports bind separate effective source, fixture, model and runtime digests. Hosted results cover the recorded remote revision.",
   "immediate_sequence": [
-    "R02-R06: qualify mixed documents and unfamiliar conditional layouts through the compiled app, with an independently frozen answer key and exact final-review evidence",
-    "R01/R10/R12/R13: extend verified compiled preparation and restart to the additional layouts after their independent archived outcome checks",
-    "R07/R08: raise verified employer route yield, consolidate duplicate identity and repair grounded fit on the frozen linked-action cases",
-    "R06/R09/R10/R12: bind final reviewed PDFs, controlled correction reuse, form readbacks and the attempt record",
-    "R01/R11: use the llama.cpp-only product runtime and qualify representative workflows and clean Windows serviceability independently of comparison fixture retirement",
-    "R11-R14: verify clean-host, whole-interface and exact-source readiness for the user's decision"
+    "R01-R06/R10: qualify native styled documents, frozen conditional forms and the authority boundary through compiled routes",
+    "R01/R05/R08/R10: extend the existing durable source run, then replace separate approval and intent writes with one transaction in fictional-receiver scope",
+    "R02-R04/R06/R09: improve unfamiliar whole journeys from independent failures and verify scoped guidance against untouched families",
+    "R06-R08/R10: connect verified public routes, constrained fit, near-duplicate review and exact reviewed PDF/attempt custody",
+    "R01/R10-R13: qualify clean Windows setup, encrypted restore, owned teardown, mail rehearsal and the installed workspace",
+    "R13/R14: complete source-bound line review alongside development and assess exact-candidate evidence for the user's release decision"
   ],
   "current_model_integration_checkpoint": {
     "date": "2026-11-17",
@@ -1398,10 +1412,11 @@
     }
   },
   "latest_hosted_review": {
-    "date": "2026-11-20",
+    "date": "2026-11-26",
     "remote_main": "9ebdd763f46e5040570ad4917c83ecfab79ba492",
     "ci_run": 44295656520,
     "coverage_run": 44295656593,
+    "scheduled_run": 45041427275,
     "dependabot": {
       "open": 0,
       "dismissed": 0
@@ -1411,6 +1426,6 @@
       "dismissed": 0
     },
     "manual_finding_changes": false,
-    "scope": "Passing CI and coverage for the recorded remote revision. Alert counts are the returned open and dismissed lists at review time."
+    "scope": "Passing CI, coverage and scheduled workflow for the recorded remote revision. Alert counts are the complete visible open and dismissed lists at review time."
   }
 }

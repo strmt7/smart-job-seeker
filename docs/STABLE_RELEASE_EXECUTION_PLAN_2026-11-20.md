@@ -10,20 +10,13 @@ Qualification uses fictional candidate details in owned rehearsals and permitted
 
 ## Execution order
 
-The 21 November architecture review revises the execution sequence below.
-The R01–R14 acceptance criteria stay in force. The [current architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md),
-[target architecture](architecture/TARGET_ARCHITECTURE_2026-11-21.md) and
-[detailed migration plan](architecture/IMPLEMENTATION_2026-11-21.md) identify
-the implementation boundaries and additional proof needed at each cutover.
-
-| Phase | First work | Exit evidence and next dependency |
-| --- | --- | --- |
-| 1. Review and measure | R01 route and worker inventory, R02 frozen truth, R05 authority review and R13 code audit. | Current source contracts and known failure baselines for the first migration. |
-| 2. Implement one durable rehearsal | R01/R03/R05/R10/R13. Bind a run and worker lease to the saved application, its candidate inputs and attempt evidence. | Normal-entry-point rehearsal, verified recovery and responsive Stop with a bounded owned worker. |
-| 3. Complete unfamiliar forms | R02/R03/R04/R05/R09. Extend varied isolated journeys and compare workflow and guidance changes on frozen cases. | Independent whole-workflow, manual and receiver outcomes across documented families. |
-| 4. Connect discovery and materials | R06/R07/R08/R10. Use permitted job and route observations, calibrated fit, reversible duplicate decisions and checked PDF packets. | Archived journeys start at the selected vacancy and preserve source, candidate and artifact custody. |
-| 5. Qualify the installed workspace | R01/R10/R11/R12/R13. Exercise account setup, local delivery rehearsal, standard-user installation, recovery, usable interfaces and resource lifecycle. | Installed candidate evidence under normal and interrupted use, with no external application delivery in development. |
-| 6. Decide readiness | R14 freezes the candidate and runs Windows, workflow and hosted checks against the supported scope. | A release evidence packet with denominators, limits, artifact identities and rollback evidence for the user's decision. |
+The November 26 [impact-ranked implementation order](architecture/IMPLEMENTATION_2026-11-21.md#impact-ranked-execution)
+links each priority to current source and an exit check. The R01–R14
+acceptance criteria below still apply. The [current architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md),
+[target architecture](architecture/TARGET_ARCHITECTURE_2026-11-21.md)
+and [line review](architecture/SOURCE_AUDIT_2026-11-21.md#november-26-release-reconciliation)
+describe the existing durable saved-form path and the remaining production
+changes.
 
 Keep the active queue on the product goal and implementation work on `main`. The repeated-item, embedded and conditional employment cases reached independently verified final reviews. The new held-out panel passed German email confirmation and the two-step credential handoff. Broaden the held-out slice with permitted employer layouts and separate public read-only capture from offline model outcomes. Match runtime, cache precision and deadline before attributing any change to context. Retain delayed-choice diagnostics and expand the bounded R05 receiver coverage. [Embedded evidence](g1/EMBEDDED_RESIDENCY_REVIEW_2026-11-20.md) · [Conditional employment](g1/CONDITIONAL_REPEATED_HISTORY_2026-11-20.md) · [Held-out outcomes](g1/CONTACT_AND_CREDENTIAL_HELD_OUT_2026-11-21.md) · [64K context](g1/QWEN_64K_CONTEXT_2026-11-21.md)
 

@@ -4,6 +4,33 @@
 
 ## Readiness
 
+### November 26 checkpoint
+
+The active runtime is llama.cpp. The current document trace verified ten
+native completions, an edited styled template and a visually inspected PDF
+on the RX 9070 XT. It measured 10.41 tok/s in native decode at 64K and
+`xhigh`. The complete harness failed at a late expired-plan check. The
+revised use-time binding passed its focused route test. A newly frozen
+conditional locality case has three verified native views and awaits a
+model-driven terminal result. [Document and form evidence](g1/LLAMA_CPP_DOCUMENT_DEADLINE_2026-11-26.md)
+
+Release readiness still depends on atomic approval and attempt custody,
+representative held-out whole journeys, connected discovery and document
+outcomes, and clean Windows installation and recovery on the exact build.
+The source audit found split writes in the dormant submission library and
+confirmed the durable saved-form path already implemented. The
+[impact-ranked architecture plan](architecture/IMPLEMENTATION_2026-11-21.md#impact-ranked-execution)
+starts from those facts and keeps the whole-repository line review active.
+The current checkpoint does not establish a release date. The user decides
+when to publish.
+
+GitHub reported passing CI, coverage and the scheduled check for remote
+`9ebdd763`. The visible Dependabot and code-scanning lists each returned
+zero open and zero dismissed findings. These observations cover that
+remote revision. [CI](https://github.com/strmt7/smart-job-seeker/actions/runs/44295656520) · [Coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/44295656593) · [Scheduled check](https://github.com/strmt7/smart-job-seeker/actions/runs/45041427275)
+
+### November 20 findings
+
 Smart Jobseeker can prepare materials, research postings, save application pages and complete some isolated multi-step form rehearsals with the managed local Qwen model. Release readiness depends on four connected results. The app needs to find eligible, current jobs with actionable routes, produce truthful and visually usable PDFs, complete unfamiliar application journeys with independent final-state checks, and install and recover on clean Windows accounts. These results need to hold together on the same supported build.
 
 The strongest recent browser evidence is a complete, authored saved-form journey. It covers a delayed unmarked dropdown, two employment sections and four verified final answers. The public search sample returned 30 links. Two vacancy-looking destinations were inspected, and both stopped for review after a 404 or a generic careers redirect. These observations support a browser capability and expose a discovery gap of a different kind. An outside employer's server validation and a representative autonomous completion rate remain unqualified. [Unmarked dropdown evidence](g1/UNMARKED_ARCHIVED_DROPDOWN_2026-11-20.md) · [Search provider and public-route evidence](g1/SEARCH_PROVIDER_RECOVERY_2026-11-18.md)

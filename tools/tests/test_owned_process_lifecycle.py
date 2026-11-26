@@ -21,7 +21,6 @@ from unittest.mock import patch
 TOOLS = Path(__file__).resolve().parents[1]
 with patch.object(sys, 'path', [str(TOOLS), *sys.path]):
     from owned_process import ChildContainment, CREATE_SUSPENDED, admit_child_memory_bytes, resume_owned_child
-    import qualify_history_drafts
     import qualify_rehearsal
 
 
@@ -170,7 +169,7 @@ os._exit(7)
             receipt = {}
             log = folder / 'native.log'
             with patch.object(qualify_rehearsal, 'available_physical_bytes', return_value=8 * 1024**3):
-                qualify_history_drafts.run_with_private_scratch(
+                qualify_rehearsal.run_with_private_scratch(
                     [sys.executable, '-B', '-c', script], os.environ, log, receipt,
                     seconds=10, budget=128 * 1024**2, reserve=6 * 1024**3,
                 )
@@ -187,7 +186,7 @@ os._exit(7)
             reserve = 6 * 1024**3
             with patch.object(qualify_rehearsal, 'available_physical_bytes', return_value=reserve):
                 with self.assertRaisesRegex(RuntimeError, 'Insufficient host RAM'):
-                    qualify_history_drafts.run_with_private_scratch(
+                    qualify_rehearsal.run_with_private_scratch(
                         [sys.executable, '-B', '-c', 'raise SystemExit(1)'], {}, log, receipt,
                         seconds=10, budget=128 * 1024**2, reserve=reserve,
                     )
@@ -207,9 +206,9 @@ os._exit(7)
                     (Path(environment['TEMP']) / 'fictional-profile').write_text('test data')
                     raise stopped
 
-                with patch.object(qualify_history_drafts, 'run', side_effect=interrupt):
+                with patch.object(qualify_rehearsal, 'run', side_effect=interrupt):
                     with self.assertRaises(qualify_rehearsal.QualificationInterrupted) as error:
-                        qualify_history_drafts.run_with_private_scratch(
+                        qualify_rehearsal.run_with_private_scratch(
                             [], {}, folder / 'native.log', receipt, seconds=10, budget=1, reserve=1,
                         )
                 self.assertIs(error.exception, stopped)

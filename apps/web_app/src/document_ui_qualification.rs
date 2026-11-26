@@ -170,6 +170,12 @@ fn check_document_model(expected: &Value, actual: &Value) {
         "model",
         "version",
         "commit",
+        "backend",
+        "device",
+        "runtime_inventory_sha256",
+        "runtime_allocator",
+        "allocator_env_sha256",
+        "launch_args_sha256",
         "weights_sha256",
         "projector_sha256",
         "context_tokens",
@@ -181,12 +187,7 @@ fn check_document_model(expected: &Value, actual: &Value) {
 
 fn qualify_document_model(root: &Path, template_flow: bool, deadline: Instant) -> Value {
     let lease = crate::doc_suggest::lease().unwrap();
-    let guard = std::sync::Arc::new(move || {
-        (Instant::now() < deadline)
-            .then_some(())
-            .ok_or_else(|| "Document qualification exceeded its deadline".into())
-    });
-    let (probe, identity) = crate::llama_cpp_runtime::run_extended(None, guard, |model| {
+    let (probe, identity) = crate::llama_cpp_runtime::run_document_workflow_until(None, deadline, std::sync::Arc::new(|| Ok(())), |model, _| {
         if template_flow {
             return Ok(crate::document_visual::qualify_content_review(model));
         }
