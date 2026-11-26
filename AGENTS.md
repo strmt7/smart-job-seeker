@@ -373,6 +373,8 @@ used by development tools and tests. Do not add WSL or Docker as product require
 
 ## Current state and next work
 
+For a clean cloud checkout, start with [Cloud development](docs/CLOUD_DEVELOPMENT.md).
+
 Use the current overview, detailed implementation plan and active queue linked above. Follow the queue's `next_task` and `start_requirements`. `depends_on` lists completion prerequisites and allows independent preparation. The original handoff defines product contracts. Current source and evidence determine progress. Keep unfinished criteria visible and update the active queue at coherent checkpoints. Keep work in the existing goal on `main`. A queue entry does not authorize another goal, branch, release or delegation.
 
 When debugging a known workflow, check [development pitfalls](docs/agent-pitfalls.md) for scoped implementation and test evidence.

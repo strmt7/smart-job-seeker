@@ -38,6 +38,8 @@ changed supporting information is shown explicitly.
 
 ## Quick start
 
+For a fresh checkout in a cloud coding environment, see [Cloud development](docs/CLOUD_DEVELOPMENT.md).
+
 On Windows, build the local web prototype from the repository root:
 
 ```powershell

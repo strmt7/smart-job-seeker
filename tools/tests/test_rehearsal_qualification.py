@@ -119,6 +119,7 @@ class TestQualificationDenominators(unittest.TestCase):
                     patch.object(qualification, 'os', SimpleNamespace(name='nt')), \
                     patch.object(qualification, 'windows_session_id', return_value=session), \
                     patch.object(qualification, 'admit_child_memory_bytes', return_value=4 * 1024**3), \
+                    patch.object(qualification.subprocess, 'CREATE_NO_WINDOW', 0x08000000, create=True), \
                     patch.object(qualification.subprocess, 'Popen') as launch, \
                     patch.object(qualification, 'ChildContainment'), \
                     patch.object(qualification, 'resume_owned_child'):
@@ -151,6 +152,7 @@ class TestQualificationDenominators(unittest.TestCase):
             containment.close.side_effect = cleanup_error
             with self.subTest(cleanup_error=cleanup_error), tempfile.TemporaryDirectory() as temp, \
                     patch.object(qualification, 'available_physical_bytes', side_effect=[16 * gib, 5 * gib]), \
+                    patch.object(qualification.subprocess, 'CREATE_NO_WINDOW', 0x08000000, create=True), \
                     patch.object(qualification.subprocess, 'Popen', return_value=child), \
                     patch.object(qualification, 'ChildContainment', return_value=containment), \
                     patch.object(qualification, 'resume_owned_child'):
