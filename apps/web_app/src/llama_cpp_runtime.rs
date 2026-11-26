@@ -368,27 +368,47 @@ fn command(binary: &Path, profile: &Path) -> Result<Command, String> {
     Ok(cmd)
 }
 
-fn largest_vulkan_device(output: &str) -> Option<String> {
+#[derive(Debug, PartialEq, Eq)]
+struct VulkanDevice {
+    id: String,
+    name: String,
+}
+
+fn largest_vulkan_device(output: &str) -> Option<VulkanDevice> {
     output
         .lines()
         .filter_map(|line| {
-            let (name, info) = line.trim().split_once(": ")?;
-            let index = name.strip_prefix("Vulkan")?.parse::<u16>().ok()?;
-            let (_, memory) = info.rsplit_once(" (")?;
+            let (id, info) = line.trim().split_once(": ")?;
+            let index = id.strip_prefix("Vulkan")?.parse::<u16>().ok()?;
+            let (name, memory) = info.rsplit_once(" (")?;
             let (total, free) = memory.strip_suffix(" MiB free)")?.split_once(" MiB, ")?;
             let (total, free) = (total.parse::<u64>().ok()?, free.parse::<u64>().ok()?);
-            (total > 0 && free > 0 && free <= total)
-                .then_some(((free, total, std::cmp::Reverse(index)), name))
+            let name = name.trim();
+            (total > 0
+                && free > 0
+                && free <= total
+                && !name.is_empty()
+                && name.len() <= 256
+                && !name.chars().any(char::is_control))
+            .then(|| {
+                (
+                    (free, total, std::cmp::Reverse(index)),
+                    VulkanDevice {
+                        id: id.to_owned(),
+                        name: name.to_owned(),
+                    },
+                )
+            })
         })
         .max_by_key(|(capacity, _)| *capacity)
-        .map(|(_, name)| name.to_owned())
+        .map(|(_, device)| device)
 }
 
 fn device_probe(
     binary: &Path,
     profile: &Path,
     check: &dyn Fn() -> Result<(), String>,
-) -> Result<String, String> {
+) -> Result<VulkanDevice, String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -402,15 +422,16 @@ fn device_probe(
             .map_err(|e| e.to_string())?;
         let result = crate::owned_runtime::capture_guarded(&group, &command, check).await?;
         if !result.is_success() || result.timed_out() || result.truncated() {
-            return Err("The native Vulkan device probe failed. Check the GPU driver".into());
+            return Err("The llama.cpp Vulkan device check failed. Check the installed inference runtime in Settings".into());
         }
         let output = format!(
             "{}\n{}",
             String::from_utf8_lossy(result.stdout()),
             result.stderr()
         );
-        largest_vulkan_device(&output)
-            .ok_or_else(|| "llama.cpp could not verify a Vulkan GPU with available memory".into())
+        largest_vulkan_device(&output).ok_or_else(|| {
+            "The llama.cpp Vulkan probe listed no usable device with free memory. Check the installed inference runtime in Settings".into()
+        })
     })
 }
 
@@ -488,7 +509,14 @@ fn with_server<T>(
     check: &RequestGuard,
     completion: CompletionLimits,
     operation: impl FnOnce(&mut LlamaCppInference) -> Result<T, String>,
-) -> Result<(T, String, Option<crate::runtime_memory::RuntimeMemory>), RunFailure> {
+) -> Result<
+    (
+        T,
+        VulkanDevice,
+        Option<crate::runtime_memory::RuntimeMemory>,
+    ),
+    RunFailure,
+> {
     let profile = scratch.profile;
     let script = scratch.script;
     let device = device_probe(&bundle.binary, profile, check.as_ref())?;
@@ -527,7 +555,7 @@ fn with_server<T>(
             "--load-mode",
             model.load_mode(),
             "--device",
-            &device,
+            &device.id,
             "--port",
             &port,
         ])
@@ -651,7 +679,9 @@ fn with_server<T>(
         loop {
             check()?;
             if !owner.running()? {
-                return Err("llama.cpp exited before 64K readiness was verified".into());
+                return Err(
+                    "llama.cpp exited while loading the requested model and context".into(),
+                );
             }
             let ready = client.check_ready();
             check()?;
@@ -924,7 +954,12 @@ fn run_requested<T>(
                 check()?;
                 let effort = configured_effort.map_err(|e| e.to_string())?.to_owned();
                 let value = operation(client, &model)?;
-                Ok((value, effort, client.verified_completions()))
+                Ok((
+                    value,
+                    effort,
+                    client.verified_completions(),
+                    client.decode_timing(),
+                ))
             },
         )?;
         Ok((model, outcome))
@@ -932,24 +967,29 @@ fn run_requested<T>(
     let cleanup = profile
         .close()
         .map_err(|_| "The runtime's temporary folder could not be removed");
-    let (model, ((value, effort, verified_completions), device, memory)) = match (result, cleanup) {
-        (Ok(result), Ok(())) => result,
-        (Ok(_), Err(error)) => return Err(RunFailure::Cleanup(error.into())),
-        (Err(error), Ok(())) => return Err(error),
-        (Err(error), Err(cleanup)) => {
-            return Err(RunFailure::Cleanup(format!(
-                "{}. {cleanup}",
-                error.message()
-            )))
-        }
-    };
-    let mut receipt = json!({"engine":"llama.cpp","version":bundle.version,"commit":bundle.commit,"device":device,
+    let (model, ((value, effort, verified_completions, decode_timing), device, memory)) =
+        match (result, cleanup) {
+            (Ok(result), Ok(())) => result,
+            (Ok(_), Err(error)) => return Err(RunFailure::Cleanup(error.into())),
+            (Err(error), Ok(())) => return Err(error),
+            (Err(error), Err(cleanup)) => {
+                return Err(RunFailure::Cleanup(format!(
+                    "{}. {cleanup}",
+                    error.message()
+                )))
+            }
+        };
+    let mut receipt = json!({"engine":"llama.cpp","version":bundle.version,"commit":bundle.commit,"device":device.id,
         "model":model.choice.name,"weights_sha256":model.choice.weights.sha256,"projector_sha256":model.choice.projector.sha256,
         "context_tokens":model.choice.context_tokens,"load_mode":model.load_mode(),"completion_budget_tokens":completion.tokens,
         "completion_timeout_ms":completion.timeout_ms,"reasoning_effort":effort});
     receipt["profile_sha256"] = json!(waypoint_domain::sha256_hex(receipt.to_string().as_bytes()));
+    receipt["device_name"] = json!(device.name);
     if let Some(memory) = memory {
         receipt["memory"] = json!(memory);
+    }
+    if let Some(decode_timing) = decode_timing {
+        receipt["decode_timing"] = json!(decode_timing);
     }
     receipt["model_source"] = json!(match model.source {
         ModelSource::Managed => "managed_gguf",
@@ -1034,7 +1074,13 @@ mod tests {
     #[test]
     fn selects_the_vulkan_device_with_the_most_advertised_free_memory() {
         let listing = "Available devices:\n  Vulkan0: Small (8192 MiB, 8064 MiB free)\n  Vulkan1: Wide (16304 MiB, 15419 MiB free)\n  Vulkan2: Invalid (1024 MiB, 50000 MiB free)";
-        assert_eq!(largest_vulkan_device(listing).as_deref(), Some("Vulkan1"));
+        assert_eq!(
+            largest_vulkan_device(listing),
+            Some(VulkanDevice {
+                id: "Vulkan1".into(),
+                name: "Wide".into()
+            })
+        );
         assert_eq!(largest_vulkan_device("Vulkan0: Unavailable"), None);
     }
 }

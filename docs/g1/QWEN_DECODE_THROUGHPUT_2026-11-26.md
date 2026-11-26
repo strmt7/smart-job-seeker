@@ -60,12 +60,13 @@ threads. Its follow-up 16-thread case ran out of the enclosing time budget.
 
 ## Windows HIP and ROCm package findings
 
-The installed AMD HIP 7.1 `hipInfo` reported `gfx1201`, the RX 9070 XT and
-15.92 GiB of device memory. The official `b12631` Windows ROCm download
-reported no devices. Its `ggml-hip.dll` imports `hipblas.dll`, which the
-archive lacks. The dynamic loader reported RPC and CPU only. This result
-applies to the tested package and dependency set. The upstream project has
-reports of the same package behavior.
+Windows identifies the RX 9070 XT on driver `32.0.32029.2010`. The installed
+AMD HIP 7.1 `hipInfo` independently reported `gfx1201` and 15.92 GiB of device
+memory. The official `b12631` Windows ROCm archive lacks `hipblas.dll`,
+an import of its `ggml-hip.dll`. That dependency failure left the tested
+llama.cpp process with RPC and CPU backends. A package enumeration error
+describes that process's available backends. Other applications on the
+same host can use HIP successfully.
 [AMD Windows requirements](https://rocm.docs.amd.com/projects/install-on-windows/en/develop/reference/system-requirements.html) ·
 [Official b12631 assets](https://github.com/ggml-org/llama.cpp/releases/tag/b12631) ·
 [Upstream packaging report](https://github.com/ggml-org/llama.cpp/issues/26996)
@@ -114,8 +115,63 @@ The first image needed 2.976 seconds of prefill. The compiled adapter's
 larger-image and typed tool-call contract passed in 56.95 seconds. The
 controller recorded a 15,917,654,016-byte peak Job commit and verified
 process exit. Windows sampled approximately 8.14 GiB dedicated GPU memory
-and 6.80 GiB shared for the owned process. The candidate is ready for
-app-level parity evaluation with the pinned Vulkan path.
+and 6.80 GiB shared for the owned process.
+
+### Compiled app comparison
+
+The headless Settings check ran once on each backend from source
+`b5cf50859c034bec3edfaa9145a465ce609d59c9`. The ROCm build accepted only the
+sealed candidate inventory and used the same model and projector digests,
+64K context, `xhigh`, loader policy and probe questions as the baseline.
+The staged ROCm inventory contains 448 files. Its static import inventory
+resolved all 501 imports from 43 executable images. Both runs verified
+text and vision, passed 1,360- and 320-pixel Settings layout checks,
+returned the highest reasoning effort and confirmed owned shutdown.
+
+| Backend | End-to-end check | Dedicated GPU sample | Shared GPU sample | Peak Job commit | Minimum free host RAM |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Pinned Vulkan | 128.318 s | 3.04 GiB | 11.51 GiB | 17.05 GiB | 15.48 GiB |
+| Matched ROCm 10.0 | 85.859 s | 8.14 GiB | 6.80 GiB | 14.61 GiB | 20.15 GiB |
+
+Each lane confirmed two natural-stop completions. Completion lengths and
+startup conditions can vary, so the durations measure the Settings
+check. The fixed-length native probes above supply the decode comparison.
+Portable dependency installation, component notices and representative
+workflow parity remain open for the ROCm package.
+
+### Vulkan allocation policy
+
+The shipped `b12631` backend prefers host-visible device memory when
+its Vulkan device reports a suitable heap. Its built-in
+`GGML_VK_DISABLE_HOST_VISIBLE_VIDMEM` setting selects device-local
+allocations first. A private paired run changed only that setting.
+The pinned server, 64K context, Q8 cache, model, CPU projector, `xhigh`
+and three 128-token request bodies were identical.
+[Pinned Vulkan allocator source](https://github.com/ggml-org/llama.cpp/blob/77026f6e6184730c060727c52dd0fe306cd77f2e/ggml/src/ggml-vulkan/ggml-vulkan-buffers.cpp#L220)
+
+| Buffer selection | Text | Form image | Repeated image | Dedicated GPU sample | Shared GPU sample |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Stock | 4.72 tok/s | 4.20 tok/s | 4.50 tok/s | 3.07 GiB | 11.51 GiB |
+| Device-local first | 8.96 tok/s | 9.57 tok/s | 10.04 tok/s | 8.41 GiB | 6.16 GiB |
+| Device-local first, memory priority | 9.48 tok/s | 9.18 tok/s | 9.39 tok/s | 8.53 GiB | 6.05 GiB |
+
+The allocation setting more than doubled average decode throughput in
+this pair and raised the dedicated sample by 5.34 GiB. An independent
+Windows engine sample attributed active compute to the owned stock
+Vulkan process on the same adapter. It verifies GPU work even in the
+slower lane. The Windows PCI driver reported Gen5 x16 for both the
+current and maximum link. The allocation effect is verified. The
+remaining difference from the published rates still needs attribution.
+The adapter advertised `VK_EXT_memory_priority`. Enabling it in the
+same device-local lane produced overlapping rates and a similar memory
+split. Keep this additional setting out of the candidate profile.
+[Microsoft PCI Express link status reference](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddk/ns-ntddk-_pci_express_link_status_register)
+
+A later Windows sample attributed 4.91 GiB of dedicated use to the
+same adapter with the model server closed. That separate snapshot makes
+desktop GPU load an important control for the next matched run. Use the
+adapter total for that control because process counters can count shared
+allocations under multiple processes. [Windows graphics memory accounting](https://learn.microsoft.com/en-us/windows-hardware/drivers/display/calculating-graphics-memory)
 
 ## Memory placement
 
@@ -161,6 +217,7 @@ observations. [llama.cpp decode measurements](https://github.com/ggml-org/llama.
 | Windows Vulkan on RX 9070 XT, Qwen 3.8 27B `UD-Q4_K_XL` | 30.50 tok/s | `b10711`, different quantization and benchmark. [Reporter measurements](https://github.com/ggml-org/llama.cpp/issues/26663) |
 | Linux Vulkan on RX 9070 XT, Qwen 3.8 27B `IQ3-MIX` | 36.7–37.5 tok/s on the shown text cases | Different OS, quantization and packaged backend. [Quant author's measurements](https://huggingface.co/vmarcelo/Qwen3.8-27B-MIX_GGUF/blob/0f706d74ccd09c0c2b1fdba1820b6f5ac70bad65/README.md#performance-rx-9070-xt-vulkan) |
 | Linux ROCm on a single RX 9070 XT, Qwen 3.8 27B Q3 | 29.5 tok/s in the cited configuration | Stock-style decode at a different context and platform. [Operator benchmark](https://github.com/kr4ckhe4d/local-llm-benchmarks) |
+| Windows ROCm on RX 9070 XT, base Qwen 3.8 27B `IQ4_XS` | 36 tok/s without speculative decoding | Author's stock comparison uses different quantized weights and chat prompts. Their higher fine-tuned, draft-assisted runs are separate conditions. [Published stock reference](https://github.com/lnieuwenhuis/rdna4-27b-inference#what-it-actually-does) |
 
 The references show achievable rates well above the current Windows run.
 Retained local results provide the test for changes on this host. External
@@ -173,8 +230,23 @@ rates differ in resident context, artifacts or driver.
 | [Setup and package catalogue](../../apps/web_app/src/runtime_setup.rs) | The managed and installed paths resolve the same pinned Vulkan artifact. A stock archive elsewhere on the host cannot affect the production selection. |
 | [Bundle verification and device selection](../../apps/web_app/src/llama_cpp_runtime.rs) | Files stay locked while verified and in use. The headless child enumerates native devices with a private environment, selects a Vulkan device from its reported free memory and refuses a missing device. |
 | [Fit and process ownership](../../apps/web_app/src/llama_cpp_runtime.rs) | The requested 64K context, Q8 cache, CPU projector, native fit, 6 GiB host reserve and owned Job limit apply to the measured profile. The current default loader conserves host RAM. |
-| [Native inference adapter](../../crates/waypoint_inference/src/llama_cpp.rs) | Requests use the owned loopback listener. The adapter validates the actual context, reasoning control, model identity, natural stop and token accounting. The raw native response supplies the independent decode clock. |
-| [Windows process sampling](../../apps/web_app/src/gpu_resources.rs) | Settings can retain process-bound dedicated/shared observations. Use those observations with native layer placement to assess actual use of video memory. |
+| [Native inference adapter](../../crates/waypoint_inference/src/llama_cpp.rs) | Requests use the owned loopback listener. The adapter validates the actual context, reasoning control, model identity, natural stop and token accounting. It accepts native decode time only when the token count agrees with usage and the time fits within the request. |
+| [Windows process sampling](../../apps/web_app/src/gpu_resources.rs) | Settings separates the selected device, measured native decode rate and process-bound dedicated/shared observations. Layer placement, measured throughput and Windows memory counters answer different questions. |
+
+The recompiled Settings check recorded the RX 9070 XT as the selected
+device. Its two verified responses produced 272 tokens in 56.095 seconds
+of reported decode time, or **4.85 tok/s** on the current production
+Vulkan profile. The saved record and the rendered 320-pixel view show
+the same result. The check also verified text, vision, the 65,536-token
+context, `xhigh` and shutdown. A check saved before the timing change
+continues to show its available device and memory evidence.
+
+The read-only review of the adjacent Windows HIP and filesystem projects
+confirmed two useful practices already established there. A selected
+package must bind every native dependency and the GPU target. Windows
+memory budgets must be associated with the adapter and observed process.
+Carry those two properties into the supported ROCm installer and the
+remaining residency investigation.
 
 ## Next comparisons and adoption criteria
 
@@ -187,12 +259,13 @@ rates differ in resident context, artifacts or driver.
    [AMD HIP residency report](https://github.com/ROCm/TheRock/issues/7221)
 2. Qualify any faster candidate on the exact artifact bytes, native
    renderer, JSON/vision parsing and actual highest reasoning effort.
-   Use the version-matched ROCm package as the candidate for a compiled
-   app comparison. Bind its dependencies and GPU target to reviewed setup
-   metadata before exposing runtime selection. Qualify owned shutdown,
-   supported Windows installation and the frozen form, document and
-   factual-answer gates. Track complete workflow rates and retain resource
-   stops. Promote a supported runtime after those checks pass.
+   Compare the matched ROCm package and Vulkan allocation policy in the
+   frozen form, document and factual-answer gates. Both are faster in the
+   fixed-length probes. Bind ROCm dependencies and GPU target to reviewed
+   setup metadata before exposing runtime selection. Qualify supported
+   Windows installation, other supported adapters, memory pressure and
+   sustained ownership. Track complete workflow rates and resource stops.
+   Promote a supported runtime after those checks pass.
 3. Read prompt throughput separately when changing batching or scheduling.
    The effect of prefill improvements is bounded by the measured prefill
    share. Use exact native-bound evidence if reducing redundant form
@@ -238,3 +311,29 @@ The matched upstream ROCm and WDDM receipts are in ignored
 | Compiled adapter result | `8068276b98ab091db284fa14b6df3f767399163e166d5e00c833da120d9dbf10` |
 | Qualification controller | `a928f4b64396814a66fc1067837a9e80514ca45bcb2b81ae9384b241948955e9` |
 | Live video memory budget | `3c9b33a0ca3c00ee59e291c0238990f2ca01282be55e4637a4f6d3225af949b3` |
+
+The compiled comparison is under ignored `target/rocm-app-pair-7wljyjwr/`.
+The Vulkan controls and process activity snapshot are under
+`target/radeon-recheck-b09aa0c8/`. The updated Settings check is under
+`target/native-cutover-y7_ikat0/`.
+
+| Recheck receipt | SHA-256 |
+| --- | --- |
+| Comparison source binding | `c3078495988e3a180ee57f8fef87554588a7f4544a1cd86d766e6531439946bb` |
+| Candidate runtime inventory | `96d10db7b8130c843fe30c9a0f87021405d3ad29dbc8983a5874606e1c2f17e1` |
+| Candidate import audit | `93ed6e5bd6c1636bdce9a386d4ec13b652799a6dba693a1c0eaa87d96d13a5ee` |
+| Both compiled Settings checks | `5f71f009356348bffae3dd84e21456fd553e1e443c64a3787603ea7318e15e6f` |
+| Stock Vulkan native decode | `ccd949ad8e850ea3f98e0803102f1d1472da4ca673697124cae7ae78a29fba14` |
+| Device-local native decode | `d91d94aaa979af6ae5b348074642739281be199b9646b418e53b9d0333d51d13` |
+| Device-local with memory priority native decode | `73627c7596beb49b4a151c7243d7a90a60bd49d04eb877fce1dd4a088d42417a` |
+| Owned stock Vulkan compute and memory sample | `b571768c561a438eb9122b69ad5766637ce89c69f17e9d48190b00391456140f` |
+| Windows adapter and PCIe link observation | `4154ae6b50f8546d78be1b988c68b232b214dd25c1ff2be6aaf8f04330ea0547` |
+| Updated Settings verification | `d21ba9dfcf7e27839676c56f9eae34ed763e8b6d2cd2f9c9065dd16c661cf812` |
+| Updated narrow Settings capture | `92f13a2cd55538d098d9c58ccfc0e8ae5d0fd959ffaa4015637f0a5aa08371a1` |
+| Closing host audit | `f920776fe64b8b808e0da860fd7277679bcbaed971de645995d93e0a40eec5df` |
+| Windows firewall event check | `5a0240b9103e91fd5b186720c4b47ee40a18162becff56f383ac7cfa0494121f` |
+
+The closing audit observed 31,768,977,408 bytes of available RAM and
+zero matching processes, services, tasks or startup entries. The enabled
+firewall log recorded two events in the window, neither matching the
+app, inference runtime or controlled headless browser.

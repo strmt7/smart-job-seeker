@@ -67,6 +67,14 @@ pub struct CompletionLimits {
     pub timeout_ms: u64,
 }
 
+/// Native generation time and token counts from successful completions.
+#[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct DecodeTiming {
+    pub completions: u64,
+    pub tokens: u64,
+    pub elapsed_ms: f64,
+}
+
 /// Client for a single-model server. The owning supervisor supplies an
 /// ephemeral key and verifies the running process and its native listener.
 pub struct LlamaCppInference {
@@ -80,6 +88,7 @@ pub struct LlamaCppInference {
     capabilities: Option<Capabilities>,
     cancelled: bool,
     verified_completions: u64,
+    decode_timing: DecodeTiming,
     response_observer: Option<ResponseObserver>,
     advice_reuse: Option<crate::AdviceReuse>,
 }
@@ -117,6 +126,7 @@ impl LlamaCppInference {
             capabilities: None,
             cancelled: false,
             verified_completions: 0,
+            decode_timing: DecodeTiming::default(),
             response_observer: None,
             advice_reuse: None,
         })
@@ -320,6 +330,11 @@ impl LlamaCppInference {
             start,
         )?;
         self.verified_completions += 1;
+        if let Some(elapsed_ms) = completion.decode_ms {
+            self.decode_timing.completions += 1;
+            self.decode_timing.tokens += completion.usage.completion_tokens;
+            self.decode_timing.elapsed_ms += elapsed_ms;
+        }
         Ok(completion)
     }
 
@@ -328,6 +343,10 @@ impl LlamaCppInference {
     /// Task-specific parsing and correctness checks remain the caller's work.
     pub fn verified_completions(&self) -> u64 {
         self.verified_completions
+    }
+
+    pub fn decode_timing(&self) -> Option<DecodeTiming> {
+        (self.decode_timing.completions > 0).then_some(self.decode_timing)
     }
 
     /// Context allocation verified against the owned server's properties.
@@ -655,6 +674,7 @@ struct NativeCompletion {
     finish_reason: String,
     usage: UsageReport,
     reasoning_present: bool,
+    decode_ms: Option<f64>,
 }
 
 impl NativeCompletion {
@@ -733,14 +753,22 @@ fn decode_completion(
     if require_reasoning && !reasoning_present {
         return Err(InferenceError::ReasoningUnavailable);
     }
+    let elapsed = start.elapsed();
+    let timings = &reply["timings"];
+    let decode_ms = timings["predicted_ms"].as_f64().filter(|ms| {
+        timings["predicted_n"].as_u64() == Some(completion)
+            && *ms > 0.0
+            && *ms <= elapsed.as_secs_f64() * 1000.0
+    });
     Ok(NativeCompletion {
         message,
         finish_reason: finish_reason.to_owned(),
         reasoning_present,
+        decode_ms,
         usage: UsageReport {
             prompt_tokens: prompt,
             completion_tokens: completion,
-            wall_time_ms: start.elapsed().as_millis().try_into().unwrap_or(u64::MAX),
+            wall_time_ms: elapsed.as_millis().try_into().unwrap_or(u64::MAX),
         },
     })
 }
@@ -910,6 +938,28 @@ mod tests {
             }}],
             "usage":{"prompt_tokens":10,"completion_tokens":20,"total_tokens":30},
         })
+    }
+
+    #[test]
+    fn records_only_native_decode_time_that_agrees_with_output_usage() {
+        let decode = |reply| {
+            let started = Instant::now() - std::time::Duration::from_secs(2);
+            decode_completion(reply, "fixture", 100, 40, true, started)
+                .unwrap()
+                .decode_ms
+        };
+        assert_eq!(decode(example_reply()), None);
+
+        let mut reply = example_reply();
+        reply["timings"] =
+            json!({"predicted_n":20,"predicted_ms":1120.5,"predicted_per_second":999.0});
+        assert_eq!(decode(reply.clone()), Some(1120.5));
+        reply["timings"]["predicted_n"] = json!(19);
+        assert_eq!(decode(reply.clone()), None);
+        reply["timings"] = json!({"predicted_n":20,"predicted_ms":60_000});
+        assert_eq!(decode(reply.clone()), None);
+        reply["timings"]["predicted_ms"] = json!(0);
+        assert_eq!(decode(reply), None);
     }
 
     #[test]

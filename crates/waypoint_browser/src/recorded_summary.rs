@@ -503,6 +503,26 @@ impl CdpDriver {
             self.recorded_inline_root(inline)?;
         }
         require_summary_replay(self)?;
+        // Single-page forms can replace the original inputs with file links
+        // while keeping the same document. Check bytes from those review rows.
+        let (indices, removed_inputs): (Vec<_>, Vec<_>) = outcomes
+            .iter()
+            .zip(witnesses)
+            .enumerate()
+            .filter_map(|(index, (outcome, witness))| {
+                matches!(outcome, RecordedAttachmentVerification::NotRetained)
+                    .then_some((index, *witness))
+            })
+            .unzip();
+        if !removed_inputs.is_empty() {
+            let verified =
+                self.verify_recorded_summary_blob_links(summary, &removed_inputs, transitions)?;
+            for (index, outcome) in indices.into_iter().zip(verified) {
+                if !matches!(outcome, RecordedAttachmentVerification::Unavailable { .. }) {
+                    outcomes[index] = outcome;
+                }
+            }
+        }
         Ok(outcomes)
     }
 

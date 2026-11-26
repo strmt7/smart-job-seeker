@@ -162,3 +162,36 @@ new firewall prompt events during the checkpoint.
 | Derived crop | `f19c28298f59f3588bdb1f3cda950f2e31682487c387e0a9e66f93a988c0ca4c` |
 | Native derived-image result | `282b30f7b3bc789176edd48670f620f5c239114e07ce01ead5a65a75810bcfd4` |
 | Focused tests and Clippy controller | `831d279a3670981ce36fa3dce61b88fb8259e3d9702cf5c2f47a1a04ccbc63f3` |
+
+## Repeated uploads on an in-place review page
+
+The compiled `b5cf5085` replay of the original frozen repeated-upload case
+verified three of three supported entries. The optional license stayed empty.
+The browser reached review and the email matched there. The grader withheld
+final completion because the original file inputs had been removed and neither
+final file hash was verified. The replay closed after 1,868.15 seconds and
+reported zero blocked requests. The independent grade is retained as a failure.
+
+The review showed explicit browser-local links containing the two uploaded
+PDFs. The browser now checks those links when a same-document review
+replaces the original inputs. It reuses the existing bound summary row,
+same-origin blob, exact size and SHA-256 checks. A changed original file
+still fails its readback. Missing link evidence still keeps the review
+pending.
+
+Three isolated browser checks used derivative fictional pages and reused the
+archived visual observations. The test harness handles blank text controls,
+so those derivatives omit the optional blank file field. They exercise the
+native file boundary and leave the original held-out input and truth key
+intact. Both exact files reached verified review. Replacing one link with its
+filename or changing its bytes separately withheld final verification and
+preserved the verified result for the other file. Each browser exited and
+reported zero blocked requests. The full model-driven regrade of the
+original case is still open.
+
+| Result | SHA-256 |
+| --- | --- |
+| Grade on the frozen compiled replay | `8dac41f91cf7ae0e9f47f6427e3e5faefaa4d2f55ba51eb3499d8c622ca718b6` |
+| Same-document exact file bytes | `056c5ad5e1bb37fb8f0177ae14ab6edd72337f630b1883e617b3d7652974c461` |
+| Filename-only review control | `365d9c7d663b12f4711609096f3cb704987222cea4e0edeabe64dabbc8165e1f` |
+| Different file bytes control | `1323c9280b057acea0d8ea65ce9aaae824f51f15d8f2e0ffa1fe19408eb771bc` |

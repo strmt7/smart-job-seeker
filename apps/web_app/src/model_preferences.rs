@@ -83,6 +83,8 @@ struct NativeCheck {
     model: String,
     version: String,
     device: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    device_name: Option<String>,
     weights_sha256: String,
     projector_sha256: String,
     context_tokens: u32,
@@ -90,6 +92,8 @@ struct NativeCheck {
     verified_completions: u32,
     vision_verified: bool,
     stopped: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    decode_timing: Option<waypoint_inference::llama_cpp::DecodeTiming>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     memory: Option<crate::runtime_memory::RuntimeMemory>,
 }
@@ -495,6 +499,8 @@ mod tests {
         receipt["memory"]["gpu_process_sample"] = json!({
             "sampled_at_unix_ms":3_500, "dedicated_bytes":13*gib, "shared_bytes":null
         });
+        receipt["device_name"] = json!("Fictional graphics adapter");
+        receipt["decode_timing"] = json!({"completions":2,"tokens":80,"elapsed_ms":4250.5});
         record_check(&ws, &initial, &receipt, 4).unwrap();
         drop(ws);
 
@@ -503,6 +509,14 @@ mod tests {
         assert_eq!(status["last_check"]["checked_at"], 4);
         assert_eq!(status["last_check"]["result"]["reasoning_effort"], "xhigh");
         assert_eq!(status["last_check"]["result"]["memory"], receipt["memory"]);
+        assert_eq!(
+            status["last_check"]["result"]["device_name"],
+            receipt["device_name"]
+        );
+        assert_eq!(
+            status["last_check"]["result"]["decode_timing"],
+            receipt["decode_timing"]
+        );
         save_native(&ws, 0, None).unwrap();
         assert!(runtime_status(&ws, false).unwrap()["last_check"].is_null());
         assert!(record_check(&ws, &initial, &receipt, 5).is_err());

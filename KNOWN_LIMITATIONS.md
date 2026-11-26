@@ -424,11 +424,15 @@ are open.
 
 On the measured RX 9070 XT host, the compiled 64K Vulkan workflow decoded
 at 4.72–4.91 tok/s with verified GPU use. Windows attributed most of the
-server's GPU memory to shared system memory. The version-matched ROCm package
-decoded at 9.55–9.76 tok/s on small text and image requests and passed the
-compiled larger-image and tool-call check. App-level workflow parity and
-packaging remain open. Both measured profiles trail published short-context
-rates for the same GPU. [Qwen throughput and runtime evidence](docs/g1/QWEN_DECODE_THROUGHPUT_2026-11-26.md)
+server's GPU memory to shared system memory. A paired native Vulkan test
+raised decode from 4.20–4.72 to 8.96–10.04 tok/s by selecting device-local
+allocations first. The same model, quantization, context and reasoning
+settings stayed in use. The version-matched ROCm package decoded at
+9.55–9.76 tok/s in its fixed-length probes and passed the paired compiled
+Settings check. The production profile still uses stock Vulkan settings.
+Representative workflow parity, portable deployment and the remaining
+gap to published decode rates are open.
+[Qwen throughput and runtime evidence](docs/g1/QWEN_DECODE_THROUGHPUT_2026-11-26.md)
 
 ## Historical numbered register - consult current evidence above
 
