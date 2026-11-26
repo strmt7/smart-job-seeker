@@ -20,10 +20,13 @@ result counts toward correct manual review.
 [Conditional locality evidence](g1/CONDITIONAL_LOCALITY_HOLDOUT_2026-11-26.md)
 
 A separate held-out wizard stopped on a cropped group caption. The
-browser repair advanced its development repeat through both archived
+browser repair advanced its first development repeat through both archived
 transitions and the exact résumé check. The independent grade caught a
-wrong employer in the final review. The new recency contract needs a
-complete local-model rerun before this journey qualifies.
+wrong employer. With the recency repair, a second repeat verified all six
+entries and the exact résumé. A disjoint held-out wizard verified five
+entries, including the role immediately preceding the verified role from
+the previous page, and matched its résumé at final review. Both
+successful runs recorded zero incorrect entries and false-ready results.
 [Employment and résumé evidence](g1/SCOPED_HISTORY_FINAL_REVIEW_2026-11-26.md)
 
 The reviewed ROCm runtime reached 29.78 text and 37.33 form-image tok/s
