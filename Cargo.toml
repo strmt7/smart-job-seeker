@@ -27,6 +27,7 @@ version = "0.1.0"
 
 [workspace.dependencies]
 rusqlite = { version = "=0.41.1", features = ["bundled", "fallible_uint"] }
+url = "2.5.9"
 
 [workspace.lints.rust]
 # Denied everywhere, with exactly one visible exception: the DPAPI FFI in

@@ -12,6 +12,11 @@ résumé, a manual membership-code handoff and a delayed locality picker.
 The Windows app and owned model still need to run these cases. The
 held-out release panel remains open. [Development panel](g1/FORM_DEVELOPMENT_PANEL_2026-11-30.md)
 
+The Linux validation passed the workspace suite and built the optimized app.
+The local control plane preserved reply capacity during upload admission
+and reopened a fictional saved workspace. The shared PDF stream limits
+passed extraction, rendering and edit checks. [Cloud validation record](g6/CLOUD_VALIDATION_2026-11-30.md)
+
 ### November 26 checkpoint
 
 The active runtime is llama.cpp. The corrected styled cover-letter journey

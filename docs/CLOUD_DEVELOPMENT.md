@@ -15,6 +15,7 @@ Run the staged cases through compiled Windows preparation for model evidence.
 Keep the earlier employment and résumé grades in their recorded partitions.
 [Form evaluation contract](FORM_EVALUATION.md) ·
 [Development panel](g1/FORM_DEVELOPMENT_PANEL_2026-11-30.md) ·
+[Cloud validation record](g6/CLOUD_VALIDATION_2026-11-30.md) ·
 [Employment and résumé results](g1/SCOPED_HISTORY_FINAL_REVIEW_2026-11-26.md)
 
 ## Linux cloud checks
