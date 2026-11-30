@@ -667,6 +667,8 @@ struct Task {
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
 const MISSING_STRUCTURED_IDENTITY: &str = "Job title or employer is missing; review manually";
+const UNVERIFIED_STRUCTURED_URL: &str =
+    "The structured posting URL could not be matched to the inspected page. Review the original listing.";
 
 pub fn busy() -> bool {
     TASK.lock().map(|task| task.is_some()).unwrap_or(true)
@@ -752,6 +754,28 @@ fn structured_course_hint(scripts: &[String]) -> bool {
     false
 }
 
+fn declared_posting_url_matches(declared: &Value, reached: &str) -> bool {
+    let Some(address) = declared
+        .as_str()
+        .or_else(|| declared.get("@id").and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|value| {
+            !value.chars().any(char::is_control)
+                && value.split_once("://").is_some_and(|(scheme, _)| {
+                    scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http")
+                })
+        })
+    else {
+        return false;
+    };
+    let Ok(address) = url::Url::parse(address) else {
+        return false;
+    };
+    address.username().is_empty()
+        && address.password().is_none()
+        && url::Url::parse(reached).is_ok_and(|reached| address == reached)
+}
+
 fn parse_structured(
     scripts: &[String],
     url: &str,
@@ -801,6 +825,13 @@ fn parse_structured(
         return Ok(None);
     }
     let job = &found[0];
+    if job
+        .get("url")
+        .filter(|url| !url.is_null())
+        .is_some_and(|declared| !declared_posting_url_matches(declared, url))
+    {
+        return Err(UNVERIFIED_STRUCTURED_URL.into());
+    }
     let title = bounded(job["title"].as_str().unwrap_or(""), 200);
     let employer = bounded(
         job["hiringOrganization"]["name"].as_str().unwrap_or(""),
@@ -999,11 +1030,8 @@ fn merge_partial_structured(job: &mut Value, partial: Option<&Value>) {
     }
 }
 
-/// Read employer-provided structured salary evidence from a retained capture.
-/// This is source data only; it does not establish gross/net basis or suitability.
-pub fn captured_posting_evidence(metadata: &[u8]) -> Result<Option<Value>, String> {
-    let capture: Value =
-        serde_json::from_slice(metadata).map_err(|_| "Saved listing metadata is invalid")?;
+/// Read publisher salary and dates from a single retained posting.
+pub fn captured_posting_evidence(capture: &Value) -> Result<Option<Value>, String> {
     if capture["structured_source_status"].as_str() != Some("captured") {
         return Ok(None);
     }
@@ -1026,7 +1054,19 @@ pub fn captured_posting_evidence(metadata: &[u8]) -> Result<Option<Value>, Strin
         values.push(value.to_owned());
     }
     let url = capture["source_url"].as_str().unwrap_or("");
-    Ok(structured_or_fallback(&values, url)?.0.map(|posting| json!({"salary_evidence":posting["salary_evidence"],"posting_date_evidence":posting["posting_date_evidence"],"valid_through_evidence":posting["valid_through_evidence"]})))
+    match structured_or_fallback(&values, url) {
+        Ok((posting, _)) => Ok(posting.map(|posting| {
+            json!({
+                "salary_evidence": posting["salary_evidence"],
+                "posting_date_evidence": posting["posting_date_evidence"],
+                "valid_through_evidence": posting["valid_through_evidence"]
+            })
+        })),
+        Err(error) if error == UNVERIFIED_STRUCTURED_URL => {
+            Ok(Some(json!({"posting_source_review":"url_unverified"})))
+        }
+        Err(error) => Err(error),
+    }
 }
 
 /// Only exact excerpts are accepted. Exact text is evidence, not proof that
@@ -3876,30 +3916,93 @@ mod tests {
     }
 
     #[test]
+    fn structured_posting_url_must_match_the_reached_role() {
+        let reached = "https://example.test/careers?job=2#role";
+        let mut posting = json!({
+            "@type":"JobPosting","title":"Fictional engineer","hiringOrganization":{"name":"Example"}
+        });
+        for declared in [
+            Value::Null,
+            json!(reached),
+            json!("https://EXAMPLE.test:443/careers?job=2#role"),
+            json!({"@id":reached}),
+        ] {
+            posting["url"] = declared;
+            let (source, _) = structured_or_fallback(&[posting.to_string()], reached).unwrap();
+            assert_eq!(source.unwrap()["url"], reached);
+        }
+        for declared in [
+            json!("https://example.test/other?job=2#role"),
+            json!("https://example.test/careers?job=1#role"),
+            json!("https://example.test/careers?job=2#other"),
+            json!("https://elsewhere.test/careers?job=2#role"),
+            json!("https://user@example.test/careers?job=2#role"),
+            json!("/careers?job=2#role"),
+            json!("https:example.test/careers?job=2#role"),
+            json!(""),
+            json!([reached]),
+        ] {
+            posting["url"] = declared.clone();
+            assert_eq!(
+                structured_or_fallback(&[posting.to_string()], reached).unwrap_err(),
+                UNVERIFIED_STRUCTURED_URL,
+                "declaration: {declared}"
+            );
+        }
+        posting["url"] = json!("https://example.test/another-job");
+        posting["hiringOrganization"] = Value::Null;
+        assert_eq!(
+            structured_or_fallback(&[posting.to_string()], reached).unwrap_err(),
+            UNVERIFIED_STRUCTURED_URL
+        );
+    }
+
+    #[test]
+    fn archived_posting_url_is_checked_against_the_reached_address() {
+        let requested = "https://example.test/first";
+        let reached = "https://example.test/final";
+        let mut posting = json!({
+            "@type":"JobPosting","title":"Fictional engineer","hiringOrganization":{"name":"Example"},
+            "url":requested,"datePosted":"2026-10-01","validThrough":"2026-11-30",
+            "baseSalary":{"currency":"EUR","value":{"minValue":60000}}
+        });
+        let mut capture = json!({
+            "requested_url":requested,"source_url":reached,"structured_source_status":"captured",
+            "structured_source_scripts":[posting.to_string()]
+        });
+        assert_eq!(
+            captured_posting_evidence(&capture).unwrap(),
+            Some(json!({"posting_source_review":"url_unverified"}))
+        );
+        posting["url"] = json!(reached);
+        capture["structured_source_scripts"][0] = json!(posting.to_string());
+        let result = captured_posting_evidence(&capture).unwrap().unwrap();
+        assert_eq!(result["posting_date_evidence"], "2026-10-01");
+        assert_eq!(result["valid_through_evidence"], "2026-11-30");
+        assert_eq!(result["salary_evidence"]["currency"], "EUR");
+    }
+
+    #[test]
     fn salary_evidence_comes_only_from_one_bounded_captured_listing() {
         let posting = json!({"@type":"JobPosting","title":"Engineer","hiringOrganization":{"name":"Example"},"baseSalary":{"currency":"EUR","value":{"minValue":60000,"maxValue":80000,"unitText":"YEAR"}}}).to_string();
-        let metadata = json!({"source_url":"https://example.test/job","structured_source_status":"captured","structured_source_scripts":[posting]}).to_string();
-        let salary = captured_posting_evidence(metadata.as_bytes())
-            .unwrap()
-            .unwrap();
+        let capture = json!({"source_url":"https://example.test/job","structured_source_status":"captured","structured_source_scripts":[posting]});
+        let salary = captured_posting_evidence(&capture).unwrap().unwrap();
         assert_eq!(salary["salary_evidence"]["currency"], "EUR");
         assert_eq!(salary["salary_evidence"]["value"]["minValue"], 60000);
         assert!(
-            captured_posting_evidence(br#"{"structured_source_status":"unavailable"}"#)
+            captured_posting_evidence(&json!({"structured_source_status":"unavailable"}))
                 .unwrap()
                 .is_none()
         );
-        let ambiguous = json!({"structured_source_status":"captured","structured_source_scripts":[posting, posting]}).to_string();
-        assert!(captured_posting_evidence(ambiguous.as_bytes()).is_err());
+        let ambiguous = json!({"structured_source_status":"captured","structured_source_scripts":[posting, posting]});
+        assert!(captured_posting_evidence(&ambiguous).is_err());
     }
 
     #[test]
     fn captured_dates_are_source_text_not_a_freshness_claim() {
         let posting = json!({"@type":"JobPosting","title":"Engineer","hiringOrganization":{"name":"Example"},"datePosted":"2026-10-01","validThrough":"2026-11-30T23:59:00+01:00"}).to_string();
-        let metadata = json!({"source_url":"https://example.test/job","structured_source_status":"captured","structured_source_scripts":[posting]}).to_string();
-        let evidence = captured_posting_evidence(metadata.as_bytes())
-            .unwrap()
-            .unwrap();
+        let capture = json!({"source_url":"https://example.test/job","structured_source_status":"captured","structured_source_scripts":[posting]});
+        let evidence = captured_posting_evidence(&capture).unwrap().unwrap();
         assert_eq!(evidence["posting_date_evidence"], "2026-10-01");
         assert_eq!(
             evidence["valid_through_evidence"],
@@ -4159,10 +4262,8 @@ mod tests {
             structured_or_fallback(std::slice::from_ref(&partial), "https://example.org/job")
                 .unwrap();
         assert!(job.is_none() && incomplete.is_some());
-        let capture = json!({"source_url":"https://example.org/job","structured_source_status":"captured","structured_source_scripts":[partial.clone()]}).to_string();
-        assert!(captured_posting_evidence(capture.as_bytes())
-            .unwrap()
-            .is_none());
+        let capture = json!({"source_url":"https://example.org/job","structured_source_status":"captured","structured_source_scripts":[partial.clone()]});
+        assert!(captured_posting_evidence(&capture).unwrap().is_none());
         assert!(
             structured_or_fallback(&[partial.clone(), partial], "https://example.org/job").is_err()
         );

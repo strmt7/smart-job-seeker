@@ -3557,9 +3557,9 @@ fn serve_request(
                 mut search_context_status,
                 mut search_context_matches_url,
             ) = if let Some(metadata) = metadata {
-                let evidence = candidate_task::captured_posting_evidence(&metadata)?;
                 let capture: Value = serde_json::from_slice(&metadata)
                     .map_err(|_| "Saved listing metadata is invalid")?;
+                let evidence = candidate_task::captured_posting_evidence(&capture)?;
                 let captured_at = capture["captured_at"]
                     .as_i64()
                     .filter(|time| *time > 0 && *time <= 253_402_300_799);
@@ -3618,7 +3618,7 @@ fn serve_request(
             json_reply(
                 stream,
                 "200 OK",
-                json!({"salary_evidence":evidence.as_ref().map(|v| &v["salary_evidence"]),"posting_date_evidence":evidence.as_ref().map(|v| &v["posting_date_evidence"]),"valid_through_evidence":evidence.as_ref().map(|v| &v["valid_through_evidence"]),"captured_at":captured_at,"matches_current_url":matches_current_url,"extraction_provenance":provenance,"email_links":email_links,"search_context":search_context,"search_context_status":search_context_status,"search_context_matches_url":search_context_matches_url}),
+                json!({"salary_evidence":evidence.as_ref().map(|v| &v["salary_evidence"]),"posting_date_evidence":evidence.as_ref().map(|v| &v["posting_date_evidence"]),"valid_through_evidence":evidence.as_ref().map(|v| &v["valid_through_evidence"]),"posting_source_review":evidence.as_ref().map(|v| &v["posting_source_review"]),"captured_at":captured_at,"matches_current_url":matches_current_url,"extraction_provenance":provenance,"email_links":email_links,"search_context":search_context,"search_context_status":search_context_status,"search_context_matches_url":search_context_matches_url}),
             );
         }
         "/api/listing-contacts/pending" => {
