@@ -32,10 +32,12 @@ page[NameObject('/Contents')] = writer._add_object(stream)
 writer.add_blank_page(width=600, height=400)
 payload = io.BytesIO()
 writer.write(payload)
-worker = Path(__file__).resolve().parents[1] / 'src' / 'pdf_extract.py'
+source = Path(__file__).resolve().parents[1] / 'src'
+worker = '\n'.join((source / name).read_text(encoding='utf-8') for name in
+                   ('pdf_stream_limits.py', 'pdf_extract.py'))
 
 def run(*args):
-    return subprocess.run([sys.executable, '-B', str(worker), *args],
+    return subprocess.run([sys.executable, '-I', '-B', '-c', worker, *args],
                           input=payload.getvalue(), capture_output=True,
                           timeout=30, check=False)
 

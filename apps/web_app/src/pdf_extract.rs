@@ -11,6 +11,13 @@ use std::{
 };
 
 pub(crate) const PDF_MAX_PAGES: usize = 50;
+pub(crate) const RENDER_SCRIPT: &str = concat!(
+    include_str!("pdf_stream_limits.py"),
+    "\n",
+    include_str!("pdf_text_geometry.py"),
+    "\n",
+    include_str!("pdf_render.py"),
+);
 #[cfg(test)]
 pub(crate) static TEST_WORKER_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -357,7 +364,11 @@ fn extract_coverage_mode(
     let data = run(
         bytes,
         bytes,
-        include_str!("pdf_extract.py"),
+        concat!(
+            include_str!("pdf_stream_limits.py"),
+            "\n",
+            include_str!("pdf_extract.py"),
+        ),
         if layout {
             Some("layout")
         } else {
@@ -487,11 +498,7 @@ fn render_page_inner(bytes: &[u8], page: usize, region: &str) -> Result<serde_js
     let data = run(
         bytes,
         bytes,
-        &format!(
-            "{}\n{}",
-            include_str!("pdf_text_geometry.py"),
-            include_str!("pdf_render.py")
-        ),
+        RENDER_SCRIPT,
         Some(&argument),
         4 * 1024 * 1024,
         InputKind::Pdf,
@@ -516,6 +523,8 @@ pub fn edit(bytes: &[u8], before: &str, after: &str) -> Result<Vec<u8>, String> 
         bytes,
         &input,
         concat!(
+            include_str!("pdf_stream_limits.py"),
+            "\n",
             include_str!("pdf_visual_guard.py"),
             "\n",
             include_str!("pdf_stream_edit.py"),

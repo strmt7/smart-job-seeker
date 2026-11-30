@@ -14,7 +14,7 @@ import pypdfium2.raw as raw
 
 src = Path(__file__).resolve().parents[1] / "src"
 program = "\n".join((src / name).read_text(encoding="utf-8") for name in (
-    "pdf_visual_guard.py", "pdf_stream_edit.py", "pdf_edit.py"))
+    "pdf_stream_limits.py", "pdf_visual_guard.py", "pdf_stream_edit.py", "pdf_edit.py"))
 
 
 def fixture(operators):

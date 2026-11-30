@@ -357,7 +357,7 @@ mod tests {
         let fixture = std::env::var_os("WAYPOINT_PDF_FIXTURE").unwrap();
         let input = std::fs::read(fixture).unwrap();
         let mut child = Command::new(&installed)
-            .args(["-I", "-c", include_str!("pdf_render.py"), "0"])
+            .args(["-I", "-c", crate::pdf_extract::RENDER_SCRIPT, "0"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()

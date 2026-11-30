@@ -9,11 +9,12 @@ import sys
 from pypdf import PdfWriter
 
 src = Path(__file__).resolve().parents[1] / 'src'
-extract = (src / 'pdf_extract.py').read_text(encoding='utf-8')
+extract = '\n'.join((src / name).read_text(encoding='utf-8') for name in
+                    ('pdf_stream_limits.py', 'pdf_extract.py'))
 render = '\n'.join((src / name).read_text(encoding='utf-8') for name in
-                   ('pdf_text_geometry.py', 'pdf_render.py'))
+                   ('pdf_stream_limits.py', 'pdf_text_geometry.py', 'pdf_render.py'))
 edit = '\n'.join((src / name).read_text(encoding='utf-8') for name in
-                 ('pdf_visual_guard.py', 'pdf_stream_edit.py', 'pdf_edit.py'))
+                 ('pdf_stream_limits.py', 'pdf_visual_guard.py', 'pdf_stream_edit.py', 'pdf_edit.py'))
 
 def document(count):
     writer = PdfWriter()
@@ -24,7 +25,7 @@ def document(count):
     return output.getvalue()
 
 def run(program, payload, *args):
-    return subprocess.run([sys.executable, '-c', program, *args], input=payload,
+    return subprocess.run([sys.executable, '-I', '-B', '-c', program, *args], input=payload,
                           capture_output=True, timeout=30, check=False,
                           creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == 'win32' else 0)
 
