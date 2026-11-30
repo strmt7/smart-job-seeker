@@ -148,8 +148,16 @@ function showListingDateEvidence(panel,result){
   panel.append(element('p','The saved posting URL could not be matched to the captured page. Check the role, salary and dates on the original listing.','review-label'));
   return;
  }
+ if(result.posting_source_review==='identity_conflict'){
+  panel.append(element('p','The capture describes a different title, employer or requisition. Compare the saved role with the original listing.','review-label'));
+  return;
+ }
  const posting=typeof result.posting_date_evidence==='string'?result.posting_date_evidence:'';
  const deadline=typeof result.valid_through_evidence==='string'?result.valid_through_evidence:'';
+ const superseded=result.later_current_capture_at!=null;
+ if(superseded&&(posting||deadline||result.salary_evidence!=null)){
+  panel.append(element('p','These values came from an earlier capture. Check the current listing for updates.','review-label'));
+ }
  if(!posting&&!deadline)return;
  if(result.salary_evidence==null&&result.matches_current_url!==true){
   const warning=result.matches_current_url===false
@@ -159,7 +167,7 @@ function showListingDateEvidence(panel,result){
  }
  if(posting)panel.append(element('p',`Listing stated posting date: ${posting}`));
  if(deadline)panel.append(element('p',`Listing stated valid through: ${deadline}`));
- if(deadline&&result.matches_current_url===true&&listingDeadlinePast(deadline)){
+ if(deadline&&!superseded&&result.matches_current_url===true&&listingDeadlinePast(deadline)){
   panel.append(element('p','The stated deadline may have passed. Check the current listing before spending time on this role.','review-label'));
  }
  const saved=Number.isSafeInteger(result.captured_at)&&result.captured_at>0&&result.captured_at<=253402300799

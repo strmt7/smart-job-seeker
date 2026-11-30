@@ -34,23 +34,10 @@ impl Store {
     }
 
     pub fn job_source_only(&self, id: &str) -> Result<Option<Vec<u8>>, StoreError> {
-        let sealed: Option<Vec<u8>> = self
-            .conn
-            .query_row(
-                "SELECT sealed_metadata FROM job_source_only WHERE job_id=?1",
-                [id],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let Some(sealed) = sealed else {
-            return Ok(None);
-        };
-        let sealer = self
-            .sealer
-            .as_ref()
-            .filter(|s| s.kind() == SealerKind::Dpapi)
-            .ok_or_else(|| failure(waypoint_seal::SealError::Unavailable))?;
-        Ok(Some(sealer.unseal(&sealed).map_err(failure)?))
+        self.read_capture_metadata(
+            id,
+            "SELECT sealed_metadata FROM job_source_only WHERE job_id=?1",
+        )
     }
 
     pub fn save_job_capture(
@@ -144,15 +131,7 @@ impl Store {
     }
 
     pub fn job_capture_followup(&self, id: &str) -> Result<Option<JobCapture>, StoreError> {
-        let metadata: Option<Vec<u8>> = self
-            .conn
-            .query_row(
-                "SELECT sealed_metadata FROM job_capture_followup_metadata WHERE job_id=?1",
-                [id],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let Some(metadata) = metadata else {
+        let Some(metadata) = self.job_capture_followup_metadata(id)? else {
             return Ok(None);
         };
         let sealer = self
@@ -160,7 +139,6 @@ impl Store {
             .as_ref()
             .filter(|s| s.kind() == SealerKind::Dpapi)
             .ok_or_else(|| failure(waypoint_seal::SealError::Unavailable))?;
-        let metadata = sealer.unseal(&metadata).map_err(failure)?;
         let mut statement = self.conn.prepare("SELECT sealed_png FROM job_capture_followup_segments WHERE job_id=?1 ORDER BY sequence")?;
         let rows = statement.query_map([id], |row| row.get::<_, Vec<u8>>(0))?;
         let mut segments = Vec::new();
@@ -172,14 +150,22 @@ impl Store {
 
     /// Read the bounded metadata without loading or decrypting screenshot segments.
     pub fn job_capture_metadata(&self, id: &str) -> Result<Option<Vec<u8>>, StoreError> {
-        let metadata: Option<Vec<u8>> = self
-            .conn
-            .query_row(
-                "SELECT sealed_metadata FROM job_capture_metadata WHERE job_id=?1",
-                [id],
-                |r| r.get(0),
-            )
-            .optional()?;
+        self.read_capture_metadata(
+            id,
+            "SELECT sealed_metadata FROM job_capture_metadata WHERE job_id=?1",
+        )
+    }
+
+    pub fn job_capture_followup_metadata(&self, id: &str) -> Result<Option<Vec<u8>>, StoreError> {
+        self.read_capture_metadata(
+            id,
+            "SELECT sealed_metadata FROM job_capture_followup_metadata WHERE job_id=?1",
+        )
+    }
+
+    fn read_capture_metadata(&self, id: &str, query: &str) -> Result<Option<Vec<u8>>, StoreError> {
+        let metadata: Option<Vec<u8>> =
+            self.conn.query_row(query, [id], |r| r.get(0)).optional()?;
         let Some(metadata) = metadata else {
             return Ok(None);
         };
@@ -278,6 +264,17 @@ mod tests {
             store.job_capture_followup("followup").unwrap().unwrap(),
             (complete.to_vec(), vec![png.clone()])
         );
+        assert_eq!(
+            store
+                .job_capture_followup_metadata("followup")
+                .unwrap()
+                .unwrap(),
+            complete
+        );
+        assert!(store
+            .job_capture_followup_metadata("missing")
+            .unwrap()
+            .is_none());
         let sealed: Vec<u8> = store
             .conn
             .query_row(

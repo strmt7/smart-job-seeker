@@ -953,6 +953,13 @@ impl Workspace {
         Ok(self.store.job_capture_metadata(id.as_str())?)
     }
 
+    pub fn job_capture_followup_metadata(
+        &self,
+        id: &JobIdentityId,
+    ) -> Result<Option<Vec<u8>>, WorkspaceError> {
+        Ok(self.store.job_capture_followup_metadata(id.as_str())?)
+    }
+
     pub fn save_job_source_only(
         &self,
         id: &JobIdentityId,

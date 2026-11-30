@@ -1057,6 +1057,9 @@ pub fn captured_posting_evidence(capture: &Value) -> Result<Option<Value>, Strin
     match structured_or_fallback(&values, url) {
         Ok((posting, _)) => Ok(posting.map(|posting| {
             json!({
+                "title": posting["title"],
+                "employer": posting["employer"],
+                "requisition_id": posting["requisition_id"],
                 "salary_evidence": posting["salary_evidence"],
                 "posting_date_evidence": posting["posting_date_evidence"],
                 "valid_through_evidence": posting["valid_through_evidence"]

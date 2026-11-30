@@ -28,7 +28,7 @@ fn same_identity_text(a: &str, b: &str) -> bool {
     normalize(a) == normalize(b)
 }
 
-fn check_shared_url_identity(
+pub(crate) fn check_shared_url_identity(
     existing: &StoredJob,
     title: &str,
     employer: &str,
