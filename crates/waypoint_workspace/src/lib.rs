@@ -126,6 +126,8 @@ pub struct DiscoveryOutcome {
     pub inserted: usize,
     pub updated: usize,
     pub unchanged: usize,
+    /// Responses received before the current saved observation for that job.
+    pub superseded: usize,
     /// Postings dropped because their URL failed the public-host guard.
     pub rejected_urls: usize,
     /// Sources whose payload did not match the pinned adapter (T034 drift).
@@ -137,7 +139,7 @@ pub struct DiscoveryOutcome {
 impl DiscoveryOutcome {
     /// One-line truth for the UI, always naming a denominator.
     pub fn summary(&self) -> String {
-        format!(
+        let mut summary = format!(
             "{} new, {} updated, {} unchanged from {} sources ({} fetched, {} parsed); {} degraded, {} drift, {} budget-refused, {} untrusted URLs dropped",
             self.inserted,
             self.updated,
@@ -153,7 +155,11 @@ impl DiscoveryOutcome {
             self.drift,
             self.budget_refused,
             self.rejected_urls
-        )
+        );
+        if self.superseded > 0 {
+            summary.push_str(&format!(". {} older observations skipped", self.superseded));
+        }
+        summary
     }
 }
 
@@ -1400,6 +1406,15 @@ impl Workspace {
                 outcome.inserted += 1;
             }
             Some(existing) => {
+                if existing
+                    .last_seen
+                    .as_deref()
+                    .and_then(|time| time.parse::<i64>().ok())
+                    .is_some_and(|time| time > 0 && time > now_unix)
+                {
+                    outcome.superseded += 1;
+                    return Ok(true);
+                }
                 match dedup_decision(&existing.id, &id, existing.content_hash.as_deref(), &hash) {
                     DedupDecision::SameObservation => {
                         outcome.unchanged += 1;

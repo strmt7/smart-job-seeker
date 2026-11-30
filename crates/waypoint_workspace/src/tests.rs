@@ -195,6 +195,48 @@ fn ashby_application_route_is_refreshed_and_bound_to_listing() {
 }
 
 #[test]
+fn out_of_order_board_response_preserves_newer_listing_and_route() {
+    let mut ws = Workspace::in_memory().unwrap();
+    let target = [DiscoveryTarget::new("ashby", "ashby")];
+    let response = |title: &str, description: &str, route: &str| {
+        StaticFetcher::default().route(
+            ASHBY_URL,
+            &serde_json::json!({
+                "jobs": [{
+                    "id":"fixture","title":title,"descriptionPlain":description,
+                    "jobUrl":"https://jobs.ashbyhq.com/ashby/fixture","applyUrl":route,
+                }],
+            })
+            .to_string(),
+        )
+    };
+    let new_route = "https://jobs.ashbyhq.com/ashby/fixture/new-application";
+    let older = response(
+        "Engineer",
+        "Earlier listing",
+        "https://jobs.ashbyhq.com/ashby/fixture/application",
+    );
+    let newer = response("Senior Engineer", "Newer listing", new_route);
+    assert_eq!(ws.discover(&target, &older, 100).inserted, 1);
+    assert_eq!(ws.discover(&target, &newer, 200).updated, 1);
+    let late = ws.discover(&target, &older, 150);
+    assert_eq!(late.superseded, 1);
+    assert_eq!(late.updated, 0);
+    assert!(late.summary().contains("1 older observations skipped"));
+    let job = ws.jobs().unwrap().remove(0);
+    assert_eq!(job.title, "Senior Engineer");
+    assert_eq!(job.last_seen.as_deref(), Some("200"));
+    assert_eq!(
+        ws.job_description(&job.id).unwrap().as_deref(),
+        Some("Newer listing")
+    );
+    assert_eq!(
+        ws.store.job_application_route(&job.id).unwrap().as_deref(),
+        Some(new_route)
+    );
+}
+
+#[test]
 fn lever_requirement_lists_contribute_to_ranked_evidence() {
     let mut ws = Workspace::in_memory().unwrap();
     let payload = r#"[{"id":"fixture-list","text":"Engineer","hostedUrl":"https://jobs.lever.co/spotify/fixture-list","descriptionPlain":"Join our team.","lists":[{"text":"Requirements","content":"<ul><li>Rust systems development</li></ul>"}]}]"#;

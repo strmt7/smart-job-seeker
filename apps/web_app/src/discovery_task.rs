@@ -22,7 +22,12 @@ struct Task {
     listing: Option<(String, String)>,
 }
 enum Message {
-    Board(DiscoveryTarget, String, Result<String, FetchFailure>),
+    Board {
+        target: DiscoveryTarget,
+        url: String,
+        result: Result<String, FetchFailure>,
+        observed_at: i64,
+    },
     Skipped(DiscoveryTarget),
     Done,
 }
@@ -160,13 +165,19 @@ fn start_with_fetcher(
             match waypoint_connectors::discovery_plan(&registry, &target.source, &target.board) {
                 Ok(plan) => {
                     let result = fetcher.get(&plan.url);
+                    let observed_at = crate::now();
                     let rate_limited = matches!(&result, Err(FetchFailure::Network(message)) if message == "http 429");
                     if rate_limited {
                         limited_sources.insert(target.source.clone());
                     }
                     if !send_bounded(
                         &tx,
-                        Message::Board(target, plan.url, result),
+                        Message::Board {
+                            target,
+                            url: plan.url,
+                            result,
+                            observed_at,
+                        },
                         &worker_cancel,
                     ) {
                         return;
@@ -176,7 +187,12 @@ fn start_with_fetcher(
                     let result = Err(FetchFailure::Network(e.to_string()));
                     if !send_bounded(
                         &tx,
-                        Message::Board(target, String::new(), result),
+                        Message::Board {
+                            target,
+                            url: String::new(),
+                            result,
+                            observed_at: crate::now(),
+                        },
                         &worker_cancel,
                     ) {
                         return;
@@ -221,7 +237,12 @@ pub fn poll(id: &str, ws: &mut Workspace) -> Result<Value, String> {
             .ok_or_else(|| "Discovery run not found".into());
     };
     match task.rx.try_recv() {
-        Ok(Message::Board(target, url, result)) => {
+        Ok(Message::Board {
+            target,
+            url,
+            result,
+            observed_at,
+        }) => {
             let rate_limited =
                 matches!(&result, Err(FetchFailure::Network(message)) if message == "http 429");
             let listing_check = task.listing.as_ref().map(|(job_id, checked_url)| {
@@ -252,7 +273,7 @@ pub fn poll(id: &str, ws: &mut Workspace) -> Result<Value, String> {
                 Ok(body) => StaticFetcher::default().route(&url, &body),
                 Err(error) => StaticFetcher::default().failing(&url, error),
             };
-            let outcome = ws.discover(std::slice::from_ref(&target), &fetcher, crate::now());
+            let outcome = ws.discover(std::slice::from_ref(&target), &fetcher, observed_at);
             task.processed += 1;
             let summary = if rate_limited {
                 format!("{} Provider returned HTTP 429; further boards from this provider will be skipped.", outcome.summary())
@@ -400,6 +421,43 @@ mod tests {
             ),
             "unavailable"
         );
+    }
+
+    #[test]
+    fn buffered_board_keeps_its_fetch_time_when_polled() {
+        let _guard = TASK_FIXTURE_LOCK.lock().unwrap();
+        let target = DiscoveryTarget::new("greenhouse", "fixture");
+        let registry = waypoint_workspace::default_registry();
+        let plan =
+            waypoint_connectors::discovery_plan(&registry, &target.source, &target.board).unwrap();
+        let (sender, receiver) = mpsc::sync_channel(1);
+        assert!(sender.send(Message::Board {
+            target, url: plan.url,
+            result: Ok(r#"[{"id":123,"title":"Engineer","location":{"name":"Berlin"},"absolute_url":"https://example.org/job"}]"#.into()),
+            observed_at: 1750000000,
+        }).is_ok());
+        let id = "buffered-observation";
+        *TASK.lock().unwrap() = Some(Task {
+            id: id.into(),
+            rx: receiver,
+            cancel: Arc::new(AtomicBool::new(false)),
+            total: 1,
+            processed: 0,
+            skipped: 0,
+            history: Vec::new(),
+            listing: None,
+        });
+        let mut ws = Workspace::in_memory().unwrap();
+        let result = poll(id, &mut ws).unwrap();
+        assert!(sender.send(Message::Done).is_ok());
+        assert_eq!(poll(id, &mut ws).unwrap()["status"], "complete");
+        assert_eq!(
+            result["coverage"]["sources"][0]["last_checked"],
+            "1750000000"
+        );
+        let job = ws.jobs().unwrap().remove(0);
+        assert_eq!(job.first_seen.as_deref(), Some("1750000000"));
+        assert_eq!(job.last_seen.as_deref(), Some("1750000000"));
     }
 
     #[test]
