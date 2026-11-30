@@ -2105,7 +2105,7 @@ pub fn worker_main() -> i32 {
         return 1;
     }
     let mut identity = String::new();
-    let result = if read.is_err() || bytes.len() > 65536 {
+    let result: Result<Value, String> = if read.is_err() || bytes.len() > 65536 {
         Err("Invalid capture worker input".to_owned())
     } else {
         serde_json::from_slice::<Request>(&bytes)
@@ -2963,6 +2963,25 @@ mod tests {
                 5
             )
             .unwrap());
+    }
+
+    #[test]
+    fn publication_retry_reuses_only_the_identical_saved_page_report() {
+        let (_dir, _ws, task) = fixture();
+        let expected = json!({"status":"complete","task_id":ID});
+        let receipt = task.record.source_capture_result(&expected).unwrap();
+        assert_eq!(
+            task.record.source_capture_result(&expected).unwrap(),
+            receipt
+        );
+        assert!(task
+            .record
+            .source_capture_result(&json!({"status":"finished","task_id":ID}))
+            .is_err());
+        assert_eq!(
+            task.record.source_capture_result(&expected).unwrap(),
+            receipt
+        );
     }
 
     #[test]

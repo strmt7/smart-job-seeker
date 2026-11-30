@@ -412,7 +412,6 @@ impl RecordedFieldObservation {
     }
 }
 
-#[cfg(any(windows, test))]
 fn required_marker_unambiguous(form: &LiveForm, field: &FormField) -> bool {
     let normalized = |label: &str| {
         label
@@ -442,7 +441,6 @@ fn required_marker_unambiguous(form: &LiveForm, field: &FormField) -> bool {
 
 /// A file chooser may be visually named by its explicit enclosing group while
 /// its input has a hidden button label. Never infer an alternative from words.
-#[cfg(any(windows, test))]
 fn unique_file_group_label(form: &LiveForm, field: &FormField) -> Option<String> {
     use waypoint_applications::form_mapping::FormFieldType;
     if field.field_type != FormFieldType::File || field.context.sections.is_empty() {

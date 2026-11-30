@@ -2364,8 +2364,13 @@ impl AttemptRecord {
         file.write_all(report.as_bytes())
             .and_then(|()| file.as_file().sync_all())
             .map_err(|_| "Cannot save page-copy summary")?;
-        file.persist_noclobber(&destination)
-            .map_err(|_| "Cannot preserve page-copy summary")?;
+        match file.persist_noclobber(&destination) {
+            Ok(_) => (),
+            Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => (),
+            Err(_) => return Err("Cannot preserve page-copy summary".into()),
+        }
+        // An interrupted ledger commit can leave an immutable report behind.
+        // Only the same report may recover its original receipt.
         if crate::recorded_preview::read(&destination, report.len())? != report.as_bytes() {
             return Err("The saved page-copy summary differs from its report".into());
         }

@@ -479,9 +479,9 @@ impl Workspace {
     /// The candidate's own material (facts and prepared documents) is sealed at
     /// rest with the best backend the platform offers — on Windows that is
     /// DPAPI, keyed to the logged-in user, so there is no password for anyone
-    /// to manage or for us to store. If no backend exists, the workspace still
-    /// works and says so plainly rather than implying protection it does not
-    /// have. Any rows written before sealing was available are migrated here.
+    /// to manage or for us to store. With no backend, public records remain
+    /// usable and writes that require sealed storage are refused. When a
+    /// backend is available, this open also seals any legacy rows.
     pub fn open(dir: &Path) -> Result<Self, WorkspaceError> {
         std::fs::create_dir_all(dir)?;
         let workspace_lock = lock_workspace(dir)?;

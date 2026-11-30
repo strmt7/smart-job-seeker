@@ -90,24 +90,27 @@ pub(super) struct SnapshotRequestBinding {
 pub(super) enum SnapshotScope {
     #[default]
     Ordinary,
+    #[cfg(any(windows, test))]
     OriginAbsentStylesheet,
+    #[cfg(any(windows, test))]
     OriginAbsentAsset(AssetKind),
 }
 impl SnapshotScope {
     pub(super) fn anonymous_asset(self) -> Option<AssetKind> {
         match self {
             Self::Ordinary => None,
+            #[cfg(any(windows, test))]
             Self::OriginAbsentStylesheet => Some(AssetKind::Stylesheet),
+            #[cfg(any(windows, test))]
             Self::OriginAbsentAsset(kind) => Some(kind),
         }
     }
 
     pub(super) fn accepts_asset(self, kind: AssetKind, mime: &str, body: &[u8]) -> bool {
         kind.accepts_mime(mime)
-            || (matches!(
-                (self, kind),
-                (Self::OriginAbsentAsset(AssetKind::Image), AssetKind::Image)
-            ) && mime == "application/octet-stream"
+            || (kind == AssetKind::Image
+                && self.anonymous_asset() == Some(kind)
+                && mime == "application/octet-stream"
                 && has_raster_image_signature(body))
     }
 }
@@ -130,9 +133,8 @@ fn has_raster_image_signature(body: &[u8]) -> bool {
         || (body.starts_with(b"RIFF") && body.get(8..14) == Some(b"WEBPVP"))
 }
 
-pub(super) fn snapshot_origin_binding(
-    response: &CapturedResponse,
-) -> Result<SnapshotRequestBinding, String> {
+#[cfg(test)]
+fn snapshot_origin_binding(response: &CapturedResponse) -> Result<SnapshotRequestBinding, String> {
     snapshot_binding_scoped(response, SnapshotScope::Ordinary)
 }
 pub(super) fn snapshot_binding_scoped(
@@ -168,10 +170,12 @@ pub(super) fn snapshot_binding_scoped(
             !names.contains("access-control-request-headers")
                 && !names.contains("access-control-request-method")
         });
-    let stylesheet = matches!(scope, SnapshotScope::OriginAbsentStylesheet);
-    let asset = match scope {
-        SnapshotScope::OriginAbsentAsset(kind) => Some(kind),
-        _ => None,
+    let (stylesheet, asset) = match scope {
+        #[cfg(any(windows, test))]
+        SnapshotScope::OriginAbsentStylesheet => (true, None),
+        #[cfg(any(windows, test))]
+        SnapshotScope::OriginAbsentAsset(kind) => (false, Some(kind)),
+        SnapshotScope::Ordinary => (false, None::<AssetKind>),
     };
     let anonymous_asset = scope.anonymous_asset();
     let mime: Vec<_> = response
@@ -483,10 +487,7 @@ impl SnapshotBuilder {
         let mut headers: Vec<Value> = Vec::new();
         let mut connection_names = BTreeSet::new();
         let mut ignored_cookie = false;
-        let binding = match scope {
-            SnapshotScope::Ordinary => snapshot_origin_binding(&response)?,
-            _ => snapshot_binding_scoped(&response, scope)?,
-        };
+        let binding = snapshot_binding_scoped(&response, scope)?;
         for h in &response.headers {
             if h.name.eq_ignore_ascii_case("connection") {
                 let value = std::str::from_utf8(&h.value)

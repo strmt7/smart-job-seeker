@@ -15,6 +15,7 @@ const CONTROL_RESPONSE: usize = 512 * 1024;
 const WORK_BUFFERS: usize =
     BUFFERS - MAX_CONNECTIONS * crate::MAX_REQUEST - CONTROL_CONNECTIONS * CONTROL_RESPONSE;
 const RESPONSE: usize = 32 * 1024 * 1024;
+const WORK_ADMISSION: usize = WORK_BUFFERS - RESPONSE;
 const IO_QUOTA: usize = 256 * 1024;
 const ACCEPT_QUOTA: usize = 16;
 const IO_CALL_QUOTA: usize = 128;
@@ -312,11 +313,13 @@ impl Connection {
         }
     }
 
-    fn read_room(&self, work_memory: usize) -> usize {
-        match self.lane {
-            Lane::Header => crate::MAX_REQUEST.saturating_sub(self.memory()),
-            Lane::Work => WORK_BUFFERS.saturating_sub(work_memory),
-            Lane::Control => CONTROL_RESPONSE.saturating_sub(self.memory()),
+    fn committed_memory(&self) -> usize {
+        let allocated = self.memory();
+        match &self.state {
+            State::Reading {
+                frame: Some(head), ..
+            } => allocated.max(head.header + head.length),
+            _ => allocated,
         }
     }
 }
@@ -358,7 +361,7 @@ impl Server {
             .values()
             .filter(|connection| connection.lane == Lane::Work)
             .fold((0, 0), |(count, bytes), connection| {
-                (count + 1, bytes + connection.memory())
+                (count + 1, bytes + connection.committed_memory())
             })
     }
 
@@ -473,7 +476,7 @@ impl Server {
         }
         let ids: Vec<_> = self.connections.keys().copied().collect();
         for id in ids {
-            let (work_connections, mut work_memory) = self.work_usage();
+            let (work_connections, work_memory) = self.work_usage();
             let control_connections = self
                 .connections
                 .values()
@@ -500,16 +503,12 @@ impl Server {
             let mut remove = false;
             while quota > 0 && calls < IO_CALL_QUOTA {
                 calls += 1;
-                let room = connection.read_room(work_memory);
                 match &mut connection.state {
                     State::Reading { bytes, frame } if connection.readable => {
                         let limit = frame
                             .as_ref()
                             .map_or(crate::MAX_REQUEST, |head| head.header + head.length);
-                        let count = 8192
-                            .min(quota)
-                            .min(limit.saturating_sub(bytes.len()))
-                            .min(room.saturating_add(bytes.capacity() - bytes.len()));
+                        let count = 8192.min(quota).min(limit.saturating_sub(bytes.len()));
                         if count == 0 {
                             break;
                         }
@@ -520,21 +519,16 @@ impl Server {
                                 break;
                             }
                             Ok(n) => {
-                                let previous = bytes.capacity();
                                 let target = bytes
                                     .capacity()
                                     .saturating_mul(2)
                                     .max(bytes.len() + n)
-                                    .min(limit)
-                                    .min(bytes.capacity().saturating_add(room));
+                                    .min(limit);
                                 if bytes.try_reserve_exact(target - bytes.len()).is_err() {
                                     remove = true;
                                     break;
                                 }
                                 bytes.extend_from_slice(&chunk[..n]);
-                                if connection.lane == Lane::Work {
-                                    work_memory += bytes.capacity() - previous;
-                                }
                                 quota -= n;
                                 if frame.is_none() {
                                     let rejected = match parse(bytes, &self.access) {
@@ -549,11 +543,12 @@ impl Server {
                                         }
                                         Ok(Some(head))
                                             if work_connections < CONNECTIONS
-                                                && bytes.capacity()
-                                                    <= WORK_BUFFERS.saturating_sub(work_memory) =>
+                                                && bytes.capacity().max(head.header + head.length)
+                                                    <= WORK_ADMISSION.saturating_sub(work_memory) =>
                                         {
+                                            // Reserve the entire admitted upload plus room for
+                                            // a reply before waiting for its remaining bytes.
                                             connection.lane = Lane::Work;
-                                            work_memory += bytes.capacity();
                                             *frame = Some(head);
                                             None
                                         }
@@ -654,7 +649,7 @@ impl Server {
         // A control uses its own reserved response space. Other requests still
         // require room for a maximum bounded reply before dispatch. When both
         // queues can proceed, alternate without reordering each queue.
-        let work_ready = self.work_usage().1 <= WORK_BUFFERS - RESPONSE;
+        let work_ready = self.work_usage().1 <= WORK_ADMISSION;
         let first_lane = if self.last_was_control {
             Lane::Work
         } else {
@@ -1052,6 +1047,48 @@ mod tests {
         assert_eq!(server.work_usage().0, CONNECTIONS);
         assert!(server.memory() <= BUFFERS);
         assert!(server.next_request().is_none());
+    }
+
+    #[test]
+    fn declared_upload_bodies_leave_room_for_work_replies_and_controls() {
+        let (mut server, port) = server();
+        let upload = format!(
+            "POST /api/documents/upload HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fictional-test-token\r\nContent-Length: {}\r\n\r\n",
+            crate::MAX_DOCUMENT
+        );
+        let admitted = WORK_ADMISSION / (crate::MAX_DOCUMENT + upload.len());
+        let mut uploads = Vec::new();
+        for _ in 0..admitted {
+            let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            client.write_all(upload.as_bytes()).unwrap();
+            server.poll().unwrap();
+            uploads.push(client);
+        }
+        assert_eq!(
+            server.work_usage(),
+            (admitted, admitted * (crate::MAX_DOCUMENT + upload.len()))
+        );
+
+        let mut overflow = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        overflow.write_all(upload.as_bytes()).unwrap();
+        assert!(exchange(&mut server, &mut overflow, "unexpected").starts_with(b"HTTP/1.1 503"));
+
+        let mut control = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(
+            control,
+            "GET /api/workspace/status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fictional-test-token\r\n\r\n"
+        )
+        .unwrap();
+        assert!(exchange(&mut server, &mut control, "ready").ends_with(b"ready"));
+
+        drop(uploads.pop().unwrap());
+        server.poll().unwrap();
+        assert_eq!(server.work_usage().0, admitted - 1);
+        let mut replacement = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        replacement.write_all(upload.as_bytes()).unwrap();
+        server.poll().unwrap();
+        assert_eq!(server.work_usage().0, admitted);
+        assert!(server.memory() <= BUFFERS);
     }
 
     #[test]

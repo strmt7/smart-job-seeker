@@ -8,12 +8,13 @@ and `start_requirements` identify the next work. The
 implementation order, and the [readiness review](RELEASE_READINESS_REVIEW_2026-11-20.md)
 links the latest measured results and open gates.
 
-The November 26 handoff advances R02 from the employment and résumé
-qualification to a multi-family form panel. The retained fictional runs
-include a verified manual stop, a six-answer development regression, and a
-five-answer held-out case using the preceding employment record. Preserve
-their scope and the earlier failures when extending the panel.
+The November 30 R02 development panel adds three reproducible fictional
+archives across an attachment workflow, a manual handoff and a delayed
+locality picker. Each passed independent Linux headless fixture checks.
+Run the staged cases through compiled Windows preparation for model evidence.
+Keep the earlier employment and résumé grades in their recorded partitions.
 [Form evaluation contract](FORM_EVALUATION.md) ·
+[Development panel](g1/FORM_DEVELOPMENT_PANEL_2026-11-30.md) ·
 [Employment and résumé results](g1/SCOPED_HISTORY_FINAL_REVIEW_2026-11-26.md)
 
 ## Linux cloud checks
@@ -31,10 +32,17 @@ node --check apps/web_app/web/app.js
 for test in apps/web_app/tests/*-ui.test.js; do node "$test" || exit 1; done
 ```
 
-Rust formatting uses the toolchain in [rust-toolchain.toml](../rust-toolchain.toml).
-Check Windows build, packaging and integration behavior through the
-existing Windows CI jobs or on a dedicated Windows runner. Keep Linux
-contract results separate from Windows browser and GPU evidence.
+Rust checks use the toolchain in [rust-toolchain.toml](../rust-toolchain.toml).
+Some tests require local loopback sockets. The web application still uses
+Windows-specific components, including DPAPI for protected candidate storage.
+Use Windows CI or a dedicated Windows runner for those integration tests.
+
+```bash
+cargo fmt --all -- --check
+RUST_TEST_THREADS=4 cargo test --workspace --locked
+cargo clippy --workspace --exclude waypoint_web --all-targets --locked -- -D warnings
+python3.13 -B apps/web_app/scripts/update-license-inventory.py --check
+```
 
 For semantic navigation or public-page research, use the repository
 providers in [agent tools](agent-tools.md). On Linux, invoke their

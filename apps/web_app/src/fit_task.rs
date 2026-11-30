@@ -5,7 +5,9 @@ mod progress;
 #[path = "fit_semantic_qualification.rs"]
 mod semantic_qualification;
 
-use progress::{ObservedModel, Progress};
+#[cfg(windows)]
+use progress::ObservedModel;
+use progress::Progress;
 use serde_json::{json, Value};
 use std::sync::{
     atomic::{AtomicBool, Ordering},

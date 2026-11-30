@@ -24,11 +24,15 @@ package = load('runtime_package', 'package-windows.py')
 class RepairTests(unittest.TestCase):
     def test_version_probe_uses_private_profiles_and_filters_runtime_overrides(self):
         with tempfile.TemporaryDirectory() as directory:
-            root=Path(directory)
-            with patch.object(worker.subprocess,'run',return_value=types.SimpleNamespace(returncode=0,stdout=b'client 1.2.3')) as invoke:
-                self.assertEqual(worker.probe(root/'fictional.exe','llama-cpp',root),'client 1.2.3')
-            environment=invoke.call_args.kwargs['env']
-            self.assertEqual(invoke.call_args.args, ([str(root/'fictional.exe'), '--version'],))
+            root = Path(directory)
+            version = types.SimpleNamespace(returncode=0, stdout=b'client 1.2.3')
+            no_window = 0x08000000
+            with (patch.object(worker.subprocess, 'CREATE_NO_WINDOW', no_window, create=True),
+                  patch.object(worker.subprocess, 'run', return_value=version) as invoke):
+                self.assertEqual(worker.probe(root / 'fictional.exe', 'llama-cpp', root), 'client 1.2.3')
+            environment = invoke.call_args.kwargs['env']
+            self.assertEqual(invoke.call_args.args, ([str(root / 'fictional.exe'), '--version'],))
+            self.assertEqual(invoke.call_args.kwargs['creationflags'], no_window)
             self.assertLessEqual({key.upper() for key in environment},
                                  {'SYSTEMROOT','WINDIR','USERPROFILE','APPDATA','LOCALAPPDATA','TEMP','TMP'})
             for name in ['USERPROFILE','APPDATA','LOCALAPPDATA','TEMP','TMP']:

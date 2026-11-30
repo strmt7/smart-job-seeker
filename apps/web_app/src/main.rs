@@ -10705,6 +10705,7 @@ mod tests {
         assert_ne!(before, after);
     }
 
+    #[cfg(windows)]
     #[test]
     fn saved_fit_from_previous_scoring_pipeline_is_stale() {
         let directory = tempfile::tempdir().unwrap();
@@ -10907,6 +10908,7 @@ mod tests {
         assert!(duplicate_inputs(&ws, &first, &second).is_err());
     }
 
+    #[cfg(windows)]
     #[test]
     fn cover_letter_answer_provenance_tracks_edits_and_current_job_context() {
         let dir = tempfile::tempdir().unwrap();
@@ -12089,6 +12091,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn fit_batch_reports_recomputed_preference_conflict_without_preference_text() {
         use std::io::{Read, Write};

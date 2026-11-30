@@ -4,6 +4,14 @@
 
 ## Readiness
 
+### November 30 cloud checkpoint
+
+Three frozen fictional development cases passed their headless browser
+preflight and compiled-controller input staging. They cover an exact
+résumé, a manual membership-code handoff and a delayed locality picker.
+The Windows app and owned model still need to run these cases. The
+held-out release panel remains open. [Development panel](g1/FORM_DEVELOPMENT_PANEL_2026-11-30.md)
+
 ### November 26 checkpoint
 
 The active runtime is llama.cpp. The corrected styled cover-letter journey

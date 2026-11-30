@@ -141,8 +141,10 @@ pub struct AssetOrigin {
     observed_url_sha256: String,
     discovery_round: u8,
     kinds: BTreeSet<AssetKind>,
+    #[cfg(any(windows, test))]
     #[serde(skip)]
     request_origin: Option<waypoint_net::PublicRequestOrigin>,
+    #[cfg(any(windows, test))]
     #[serde(skip)]
     origin_absent: Option<AssetKind>,
 }
