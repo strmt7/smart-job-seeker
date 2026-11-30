@@ -78,3 +78,21 @@ The compiled input loader verified all six archives. Tests rejected changed ifra
 | Frozen schema 6 corpus | `ba7f7a102dab12f91ef7e8a5d16358abf2eb28b21acc74b430541ccead55e634` |
 | Browser preflight receipt | `da997f2d36dfffd84f4439a0646b4f6f216ca9e1f6aed295eeaa22324b4cfa77` |
 | Compiled panel receipt accounting | `6b9d20c32075543d3efe1272e859368b154883aea2a7f21eccb440fef798e2f5` |
+
+## Verified cloud checkpoint
+
+The implementation checkpoint is `292be3f39eeba82583ba50f6906ab6e07218146c`. The source checks cover URL binding, newer and historical captures, redirect review, preserved board fetch time and runtime qualification accounting. The research retained 27 page attempts with 26 usable captures, plus six commit-pinned repository documents.
+
+| Check | Observed result |
+|---|---|
+| Locked Rust workspace tests | 1,420 passed, zero failures and 324 opt-in tests ignored in the default suite |
+| Read-only browser redirect fixtures | Both explicitly enabled local fixtures passed |
+| Rust formatting and warnings-denied library Clippy | Passed |
+| JavaScript UI | All 170 scripts passed |
+| Python tool suites | 141 collected, with 122 passed and 19 skipped |
+| Optimized Linux build | Passed with the same warning inventory as the preceding cloud build |
+| Headless workspace reopen | Both launches exited cleanly. The saved fictional job reopened and both loopback listeners closed. |
+
+The optimized app SHA-256 was `c0f3210a42f5187ae5e418b3e344ff2ad3023b8f553e9578fd31d8cac4aa4471`. Its lifecycle receipt SHA-256 was `6c8ec7f2c3e6e60c461c5e19676b7ff12df52f2575627daa7311bda1976e483b`. The closing scoped process check found no active owned executables and about 16 GiB of available RAM.
+
+The reviewed 64K Windows model run, DPAPI capture persistence, AppContainer containment and clean installer qualification remain open. Validate the independent retrieval and application-route cohort and the held-out form and fit cases before making comparative quality or release claims. [Active development queue](ACTIVE_DEVELOPMENT_PLAN.json)

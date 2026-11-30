@@ -343,7 +343,8 @@
         "docs/g1/SCROLLED_TEXT_READBACK_2026-11-25.md",
         "docs/g1/CONDITIONAL_LOCALITY_HOLDOUT_2026-11-26.md",
         "docs/g1/SCOPED_HISTORY_FINAL_REVIEW_2026-11-26.md",
-        "docs/g1/FORM_DEVELOPMENT_PANEL_2026-11-30.md"
+        "docs/g1/FORM_DEVELOPMENT_PANEL_2026-11-30.md",
+        "docs/PRODUCT_DIFFERENTIATION_PLAN_2026-11-30.md#development-panel-revision-2"
       ],
       "execution_batch": "B",
       "steps": [
@@ -352,9 +353,10 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Run the three frozen fictional development cases through compiled Windows preparation with the reviewed native model. Two expect final review and one expects a manual stop. The Linux browser preflight observed five archived requests and verified the late selector and exact PDF. Keep the prior scoped-history development regression, predecessor holdout and failures under their recorded partitions. Expand the development panel and freeze disjoint held-out template families. Report final review, manual review, teardown and first failure by family.",
+      "next_action": "Run the six frozen revision 2 development cases through compiled Windows preparation with the reviewed 64K native model. Four expect final review and two expect a manual stop. The Linux preflight observed twelve archived document requests across six families. Keep the prior scoped-history development regression, predecessor holdout and failures under their recorded partitions. Expand the development panel and freeze disjoint held-out template families. Report final review, manual review, teardown and first failure by family.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
+        "2026-11-30: the six revision 2 cases passed compiled input staging and independent headless preflight. Revision 1 reproduces its original digest. The compiled panel retains observed workflow completion while requiring the reviewed configuration for the qualified count. Six compiled receipts remain pending.",
         "2026-11-30: the three reproducible fictional cases passed compiled input staging and independent headless browser checks. The panel validator enforces declared template ancestry across partitions and preserves missing eligible receipts. New compiled receipts bind the binaries and recovery file even when the grade fails. No compiled model receipts were collected for the new cases.",
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
         "Actual compiled local12B-model before/after evidence, deterministic final accounting and verified owned cleanup.",
@@ -776,6 +778,10 @@
       ],
       "title": "Broad discovery and real application-route verification",
       "paths": [
+        "apps/web_app/src/application_check.rs",
+        "apps/web_app/src/candidate_task.rs",
+        "apps/web_app/src/discovery_task.rs",
+        "apps/web_app/src/saved_listing_evidence.rs",
         "apps/web_app/src/search_planner.rs",
         "apps/web_app/src/web_search.rs",
         "apps/web_app/src/web_search_batch.rs",
@@ -797,7 +803,8 @@
         "docs/g1/UNSEEN_FAMILIES_AND_QUESTION_CONTEXT_2026-11-13.md",
         "docs/g1/MIXED_APPLICATION_WORKFLOW_2026-11-18.md",
         "docs/g1/EMPLOYER_LAYOUT_CAPTURE_2026-11-21.md",
-        "docs/g1/LLAMA_CPP_QUALIFICATIONS_AND_SEARCH_2026-11-22.md"
+        "docs/g1/LLAMA_CPP_QUALIFICATIONS_AND_SEARCH_2026-11-22.md",
+        "docs/PRODUCT_DIFFERENTIATION_PLAN_2026-11-30.md"
       ],
       "execution_batch": "D",
       "steps": [
@@ -806,7 +813,7 @@
         "Retain original ads and verify actual application routes; classify freshness, closure, login/challenge and email-only outcomes.",
         "Measure labeled retrieval and route reachability; add sources only for measured coverage benefit."
       ],
-      "next_action": "Preserve resumable plans and observations across providers. Expand independent labels across employers and distinguish discovery, observed form reachability and review barriers. The 12-query FreeSerp run found none of six reference vacancies in 106 links. The Greenhouse feed found all six among 85 saved jobs. One Lever board yielded 13 postings and a selected, source-bound application route with a partial offline preview.",
+      "next_action": "Expand the independently labeled search and route cohort across employers. Separate discovery, recent observations, form reachability and review barriers. Portable regressions now cover explicit posting URL conflicts, capture age and role conflicts, same-origin query or fragment changes and delayed board observations. The earlier 12-query FreeSerp run found none of six reference vacancies in 106 links. The Greenhouse feed found all six among 85 saved jobs. One Lever board yielded 13 postings and a source-bound route with a partial offline preview.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {
