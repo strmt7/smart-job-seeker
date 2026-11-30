@@ -3682,7 +3682,7 @@ fn serve_request(
                     let job = &inspected.job;
                     let uncertain =
                         job["extraction"] == "local_model" && job["page_kind"] == "uncertain";
-                    let redirected = job["same_site_path_redirect"] == true;
+                    let redirected = job["same_site_redirect"] == true;
                     if job["possible_non_job"] == true || uncertain || redirected {
                         // This classification is fallible. Keep the original
                         // search result available for manual entry, but do not

@@ -45,6 +45,12 @@ All four primary pages returned the expected content with HTTP 200. W3C recommen
 4. Add a candidate contact and separate required data-retention consent. Confirm the unverified checkbox remains unchecked and the review control remains disabled after the supported contact is entered.
 5. Replay only the declared archive bytes through headless Chromium. Independently verify every required control and transition, block unexpected network, qualify the native input staging for all six cases, and report uncollected compiled-model receipts. Record observations before using the new cases for tuning.
 
+## Round 5 · Verify the address after navigation
+
+The URI standard describes path and query as possible parts of resource identity and a fragment as a reference to a secondary resource. Greenhouse's documented response includes different jobs on one employer path with distinct `gh_jid` values. A role identified by its query or client-side fragment needs the same check as a role identified by its path. The RFC capture returned the expected HTTP 200 content. [URI standard](https://www.rfc-editor.org/rfc/rfc3986.html#section-3.4) · [Greenhouse examples](https://docs.greenhouse.io/job-board.html)
+
+Use full parsed URL equality in the same-origin redirect checks shared by listing import, read-only application checks, and form inspection. Route an address change through the existing review outcome and keep destination values out of warning text. Retain the original selected link for manual review. Verify an unchanged address, changed role query, changed fragment, changed path, and another origin. Use a fictional driver to verify that a same-path query change at a followed application link reaches review before any field action. The conservative check may require review after a tracking-only rewrite. Treat verified tracking equivalence as a future source-specific improvement backed by independent fixtures.
+
 Native page receipts and initial setup logs are under the ignored `target/competitive-2026-11-30/` and `target/competitive-*.log` paths. The qualified crawler was Crawl4AI `0.9.5+flitzzip.portable2` with robots checks enabled. The distribution Python lacked `ensurepip` and the successful captures used managed Python 3.13.18. The linked commit SHAs pin the repository sources. This research used anonymous read-only documentation access. Application discovery and candidate workflows require their own qualification.
 
 ## Ranked implementation

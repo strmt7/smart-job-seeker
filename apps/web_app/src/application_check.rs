@@ -640,24 +640,23 @@ fn eligible_external_redirect(original: &str, current: &str, allow_external: boo
             == Some(current)
 }
 
-pub(crate) fn same_origin_path_redirect_notice(
-    original: &Url,
-    reached: &Url,
-) -> Option<&'static str> {
-    (original.origin() == reached.origin() && original.path() != reached.path()).then_some(
-        "The listing redirected to a different page on the same site; verify the original listing and destination.",
+pub(crate) fn same_origin_redirect_notice(original: &Url, reached: &Url) -> Option<&'static str> {
+    same_origin_changed_address(original, reached).then_some(
+        "The listing address changed on the same site. Verify the original listing and destination.",
     )
 }
 
 /// A followed application URL can redirect to a different role or generic
 /// page on the same host. A form at that destination does not prove identity.
-pub(crate) fn application_path_redirect_notice(
-    original: &Url,
-    reached: &Url,
-) -> Option<&'static str> {
-    (original.origin() == reached.origin() && original.path() != reached.path()).then_some(
-        "The application link redirected to a different page on the same site; verify the role and destination.",
+pub(crate) fn application_redirect_notice(original: &Url, reached: &Url) -> Option<&'static str> {
+    same_origin_changed_address(original, reached).then_some(
+        "The application address changed on the same site. Before proceeding, verify the role and destination.",
     )
+}
+
+fn same_origin_changed_address(original: &Url, reached: &Url) -> bool {
+    // A query or client-side fragment can select a different requisition.
+    original != reached && original.origin() == reached.origin()
 }
 
 /// Bounded, unverified contacts from an inspected page.
@@ -853,7 +852,7 @@ pub fn start_bound(
             let redirect_warning = if redirected_external {
                 Some("The listing redirected to an external destination before inspection; review its identity and the original listing.")
             } else {
-                same_origin_path_redirect_notice(&original, &reached)
+                same_origin_redirect_notice(&original, &reached)
             };
             let mut inspected_url = if redirected_external {
                 displayable_inspected_url(&current, &current)
@@ -918,7 +917,7 @@ pub fn start_bound(
                     }
                     let requested = Url::parse(&destination).map_err(|e| e.to_string())?;
                     application_redirect_warning =
-                        application_path_redirect_notice(&requested, &final_parsed);
+                        application_redirect_notice(&requested, &final_parsed);
                     inspected_url = displayable_inspected_url(&destination, &final_url);
                     current = final_url;
                     if page.walls.is_empty() {
@@ -1392,16 +1391,25 @@ mod tests {
     }
 
     #[test]
-    fn same_site_path_redirect_is_reported_without_exposing_query() {
-        let original = url::Url::parse("https://jobs.example.org/jobs/123").unwrap();
-        let changed = url::Url::parse("https://jobs.example.org/jobs?token=private").unwrap();
-        let notice = super::same_origin_path_redirect_notice(&original, &changed).unwrap();
-        assert!(notice.contains("different page"));
-        assert!(!notice.contains("private"));
-        let same_path = url::Url::parse("https://jobs.example.org/jobs/123?source=board").unwrap();
-        assert!(super::same_origin_path_redirect_notice(&original, &same_path).is_none());
+    fn same_site_redirect_is_reported_without_exposing_url_details() {
+        let original =
+            url::Url::parse("https://jobs.example.org/careers?job=123#/details").unwrap();
+        for reached in [
+            "https://jobs.example.org/other?token=private",
+            "https://jobs.example.org/careers?job=456#/details",
+            "https://jobs.example.org/careers?job=123#/private",
+        ] {
+            let reached = url::Url::parse(reached).unwrap();
+            let notice = super::same_origin_redirect_notice(&original, &reached).unwrap();
+            assert!(notice.contains("address changed"));
+            assert!(!notice.contains("private"));
+            assert!(!notice.contains("456"));
+        }
+        let equivalent =
+            url::Url::parse("https://JOBS.example.org:443/careers?job=123#/details").unwrap();
+        assert!(super::same_origin_redirect_notice(&original, &equivalent).is_none());
         let external = url::Url::parse("https://other.example.org/jobs").unwrap();
-        assert!(super::same_origin_path_redirect_notice(&original, &external).is_none());
+        assert!(super::same_origin_redirect_notice(&original, &external).is_none());
     }
 
     #[test]
@@ -2757,18 +2765,21 @@ mod tests {
     }
 
     #[test]
-    fn followed_application_path_change_requires_role_review() {
+    fn followed_application_address_change_requires_role_review() {
         let requested = url::Url::parse("https://jobs.example.org/role/apply").unwrap();
-        let changed = url::Url::parse("https://jobs.example.org/other/apply").unwrap();
-        let same = url::Url::parse("https://jobs.example.org/role/apply#details").unwrap();
         let external = url::Url::parse("https://different.example.org/role/apply").unwrap();
-        assert!(
-            super::application_path_redirect_notice(&requested, &changed)
+        for changed in [
+            "https://jobs.example.org/other/apply",
+            "https://jobs.example.org/role/apply?job=456",
+            "https://jobs.example.org/role/apply#/another-role",
+        ] {
+            let changed = url::Url::parse(changed).unwrap();
+            assert!(super::application_redirect_notice(&requested, &changed)
                 .unwrap()
-                .contains("verify the role")
-        );
-        assert!(super::application_path_redirect_notice(&requested, &same).is_none());
-        assert!(super::application_path_redirect_notice(&requested, &external).is_none());
+                .contains("verify the role"));
+        }
+        assert!(super::application_redirect_notice(&requested, &requested).is_none());
+        assert!(super::application_redirect_notice(&requested, &external).is_none());
     }
 
     #[test]

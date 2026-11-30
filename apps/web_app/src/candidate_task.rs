@@ -2043,15 +2043,15 @@ fn require_readable_listing(walls: &[String], text: &str) -> Result<(), String> 
     Ok(())
 }
 
-fn warn_same_site_path_redirect(job: &mut Value, original: &url::Url, reached: &url::Url) {
-    if crate::application_check::same_origin_path_redirect_notice(original, reached).is_none() {
+fn warn_same_site_redirect(job: &mut Value, original: &url::Url, reached: &url::Url) {
+    if crate::application_check::same_origin_redirect_notice(original, reached).is_none() {
         return;
     }
-    job["same_site_path_redirect"] = json!(true);
+    job["same_site_redirect"] = json!(true);
     if job["extraction_warnings"].as_array().is_none() {
         job["extraction_warnings"] = json!([]);
     }
-    job["extraction_warnings"].as_array_mut().expect("warnings array").insert(0, json!("The requested listing redirected to a different page on the same site. The extracted position may be different; verify the original job and destination before saving."));
+    job["extraction_warnings"].as_array_mut().expect("warnings array").insert(0, json!("The requested listing address changed on the same site. The extracted position may be different. Verify the original job and destination before saving."));
 }
 
 fn fallback_inspection_error(
@@ -2061,8 +2061,8 @@ fn fallback_inspection_error(
     error: &str,
 ) -> String {
     let mut reason = String::new();
-    if crate::application_check::same_origin_path_redirect_notice(original, reached).is_some() {
-        reason.push_str("The listing redirected to a different page on the same site and may be stale or describe another position. Verify the original listing and destination. ");
+    if crate::application_check::same_origin_redirect_notice(original, reached).is_some() {
+        reason.push_str("The listing address changed on the same site. The original listing may be stale or the destination may describe another position. Verify both pages. ");
     }
     if course_hint {
         reason.push_str("The page includes course metadata and may not be a vacancy. ");
@@ -2118,7 +2118,8 @@ pub(crate) fn redirect_review_destination(metadata: &Value) -> Option<String> {
         || original.password().is_some()
         || !reached.username().is_empty()
         || reached.password().is_some()
-        || crate::application_check::same_origin_path_redirect_notice(&original, &reached).is_none()
+        || original.origin() != reached.origin()
+        || original.path() == reached.path()
     {
         return None;
     }
@@ -2341,7 +2342,7 @@ fn inspect_listing(
         job
     };
     ensure_listing_address(browser, &current)?;
-    warn_same_site_path_redirect(&mut job, &original, &reached);
+    warn_same_site_redirect(&mut job, &original, &reached);
     if !frame_warnings.is_empty() {
         if job["extraction_warnings"].as_array().is_none() {
             job["extraction_warnings"] = json!([]);
@@ -2468,7 +2469,7 @@ mod tests {
             ),
             "Deadline: Closed Positions",
         );
-        assert!(reason.contains("redirected to a different page"));
+        assert!(reason.contains("address changed on the same site"));
         assert!(reason.contains("may be stale"));
         assert!(reason.contains("The selected model could not start"));
         assert!(reason.contains("Deadline: Closed Positions"));
@@ -2880,16 +2881,30 @@ mod tests {
         let original = url::Url::parse("https://example.org/jobs/old?token=private").unwrap();
         let reached = url::Url::parse("https://example.org/careers?token=private").unwrap();
         let mut job = json!({"extraction_warnings":["Existing warning"]});
-        warn_same_site_path_redirect(&mut job, &original, &reached);
+        warn_same_site_redirect(&mut job, &original, &reached);
         let warnings = job["extraction_warnings"].as_array().unwrap();
         assert!(warnings[0].as_str().unwrap().contains("may be different"));
-        assert_eq!(job["same_site_path_redirect"], true);
+        assert_eq!(job["same_site_redirect"], true);
         assert!(!warnings[0].as_str().unwrap().contains("private"));
         assert_eq!(warnings[1], "Existing warning");
         let mut same = json!({});
-        let same_path = url::Url::parse("https://example.org/jobs/old?other=1").unwrap();
-        warn_same_site_path_redirect(&mut same, &original, &same_path);
+        warn_same_site_redirect(&mut same, &original, &original);
         assert!(same["extraction_warnings"].is_null());
+        for reached in [
+            "https://example.org/jobs/old?job=another",
+            "https://example.org/jobs/old?token=private#/another",
+        ] {
+            let mut job = json!({});
+            let address = url::Url::parse(reached).unwrap();
+            warn_same_site_redirect(&mut job, &original, &address);
+            assert_eq!(job["same_site_redirect"], true);
+            assert!(!job["extraction_warnings"][0]
+                .as_str()
+                .unwrap()
+                .contains("private"));
+            let metadata = json!({"requested_url":original.as_str(),"source_url":reached});
+            assert!(redirect_review_destination(&metadata).is_none());
+        }
         let metadata = json!({"requested_url":"https://example.org/old","source_url":"https://example.org/careers?source=fixture"});
         assert_eq!(
             redirect_review_destination(&metadata).as_deref(),
@@ -2913,7 +2928,7 @@ mod tests {
         browser.open(&url).unwrap();
         let reached = url::Url::parse(&browser.current_url().unwrap()).unwrap();
         let mut job = json!({});
-        warn_same_site_path_redirect(&mut job, &original, &reached);
+        warn_same_site_redirect(&mut job, &original, &reached);
         assert!(job["extraction_warnings"][0]
             .as_str()
             .is_some_and(|warning| warning.contains("may be different")));
@@ -3446,7 +3461,7 @@ mod tests {
             ),
             (
                 "redirected",
-                json!({"url":"https://example.org/careers","title":"Different role","employer":"Example","same_site_path_redirect":true}),
+                json!({"url":"https://example.org/careers","title":"Different role","employer":"Example","same_site_redirect":true}),
                 "redirect",
             ),
         ] {

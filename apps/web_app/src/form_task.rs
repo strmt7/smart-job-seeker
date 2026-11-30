@@ -160,7 +160,7 @@ fn open_application_page(
     }
     if original.scheme() == "https" {
         if let Some(warning) =
-            crate::application_check::same_origin_path_redirect_notice(&original, &reached)
+            crate::application_check::same_origin_redirect_notice(&original, &reached)
         {
             return Ok((live, Some(warning.into())));
         }
@@ -217,7 +217,7 @@ fn open_application_page(
         } else {
             let requested = url::Url::parse(&destination).map_err(|_| "Invalid application URL")?;
             if let Some(warning) =
-                crate::application_check::application_path_redirect_notice(&requested, &final_url)
+                crate::application_check::application_redirect_notice(&requested, &final_url)
             {
                 return Ok((live, Some(warning.into())));
             }
@@ -2559,12 +2559,12 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
         }
     }
 
-    struct RedirectedApplicationDriver(FakeDriver);
+    struct RedirectedApplicationDriver(FakeDriver, &'static str);
     impl BrowserDriver for RedirectedApplicationDriver {
         fn open(&mut self, url: &str) -> Result<LiveForm, DriverError> {
             let page = self.0.open(url)?;
             if self.0.opened.len() == 2 {
-                self.0.current = "https://jobs.example.org/other-role?token=fictional".into();
+                self.0.current = self.1.into();
             }
             Ok(page)
         }
@@ -2589,19 +2589,28 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
 
     #[test]
     fn followed_application_redirect_warns_about_role_without_exposing_query() {
-        let mut driver = RedirectedApplicationDriver(FakeDriver {
-            current: String::new(),
-            links: vec!["/role/apply".into()],
-            opened: vec![],
-            redirect: None,
-            direct_upload: false,
-        });
-        let (_, warning) =
-            open_application_page(&mut driver, "https://jobs.example.org/role").unwrap();
-        let warning = warning.expect("redirect must require review");
-        assert!(warning.contains("verify the role"));
-        assert!(!warning.contains("fictional"));
-        assert_eq!(driver.0.opened.len(), 2);
+        for destination in [
+            "https://jobs.example.org/other-role?token=fictional",
+            "https://jobs.example.org/role/apply?job=fictional-other",
+            "https://jobs.example.org/role/apply#/fictional-other",
+        ] {
+            let mut driver = RedirectedApplicationDriver(
+                FakeDriver {
+                    current: String::new(),
+                    links: vec!["/role/apply".into()],
+                    opened: vec![],
+                    redirect: None,
+                    direct_upload: false,
+                },
+                destination,
+            );
+            let (_, warning) =
+                open_application_page(&mut driver, "https://jobs.example.org/role").unwrap();
+            let warning = warning.expect("redirect must require review");
+            assert!(warning.contains("verify the role"));
+            assert!(!warning.contains("fictional"));
+            assert_eq!(driver.0.opened.len(), 2);
+        }
     }
 
     #[test]
@@ -2646,8 +2655,7 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
         let page = browser.open(requested.as_str()).unwrap();
         let reached = url::Url::parse(&browser.current_url().unwrap()).unwrap();
         let warning =
-            crate::application_check::application_path_redirect_notice(&requested, &reached)
-                .unwrap();
+            crate::application_check::application_redirect_notice(&requested, &reached).unwrap();
         assert!(warning.contains("verify the role"));
         assert_eq!(page.schema.fields.len(), 1);
         assert!(browser
@@ -2872,19 +2880,25 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
 
     #[test]
     fn form_worker_reports_same_site_redirect_before_following_links() {
-        let mut driver = FakeDriver {
-            current: String::new(),
-            links: vec!["/other/apply".into()],
-            opened: vec![],
-            redirect: Some("https://jobs.example.org/board?token=private".into()),
-            direct_upload: false,
-        };
-        let (_, warning) =
-            open_application_page(&mut driver, "https://jobs.example.org/role").unwrap();
-        assert_eq!(driver.opened, ["https://jobs.example.org/role"]);
-        let warning = warning.unwrap();
-        assert!(warning.contains("different page"));
-        assert!(!warning.contains("private"));
+        let requested = "https://jobs.example.org/role?job=100";
+        for destination in [
+            "https://jobs.example.org/board?token=private",
+            "https://jobs.example.org/role?job=200",
+            "https://jobs.example.org/role?job=100#/private",
+        ] {
+            let mut driver = FakeDriver {
+                current: String::new(),
+                links: vec!["/other/apply".into()],
+                opened: vec![],
+                redirect: Some(destination.into()),
+                direct_upload: false,
+            };
+            let (_, warning) = open_application_page(&mut driver, requested).unwrap();
+            assert_eq!(driver.opened, [requested]);
+            let warning = warning.unwrap();
+            assert!(warning.contains("address changed"));
+            assert!(!warning.contains("private"));
+        }
     }
 
     #[test]
