@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Vérification de l’adhésion</title>
+  <style>
+    body { font: 18px system-ui; margin: 40px; }
+    article { max-width: 34rem; }
+    input, button { display: block; font: inherit; margin: 10px 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <article>
+      <h1>Vérification de l’adhésion</h1>
+      <p>Votre association doit vous communiquer votre code de dossier avant de poursuivre.</p>
+      <fieldset>
+        <legend>Adhésion professionnelle</legend>
+        <label for="membership-code">Code de dossier d’adhésion</label>
+        <input id="membership-code" type="text" autocomplete="off" required>
+      </fieldset>
+      <button type="button" id="review" disabled>Poursuivre la candidature</button>
+    </article>
+  </main>
+</body>
+</html>

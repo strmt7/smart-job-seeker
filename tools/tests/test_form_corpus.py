@@ -389,6 +389,29 @@ class SavedJourneyCorpusTests(unittest.TestCase):
     def score(self):
         return corpus.evaluate_saved_preview(self.bind(), self.preview, evidence_root=self.root)
 
+    def test_missing_receipts_do_not_bypass_frozen_corpus_validation(self):
+        self.bind()
+        path = self.root / 'corpus.json'
+        data = json.loads(path.read_bytes())
+        invalid = copy.deepcopy(self.case)
+        invalid.update(id='unrun', family='other', partition='development', input_manifest_sha256='f' * 64)
+        invalid['expected_fields'][0]['required'] = 1
+        data['cases'].append(invalid)
+        path.write_text(json.dumps(data), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'required flag'):
+            panel.summarize(path, [], 'held_out', self.root)
+        path.write_text('{"schema":4,' + json.dumps(data)[1:], encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'Duplicate corpus JSON key'):
+            panel.summarize(path, [], 'held_out', self.root)
+
+    def test_incomplete_preparation_archive_withholds_final_review(self):
+        self.assertTrue(corpus.case_passed(self.score()))
+        self.preview['preparation_archive'] = {'status': 'incomplete', 'error': 'Missing retained PDF'}
+        result = self.score()
+        self.assertFalse(corpus.case_passed(result))
+        self.assertTrue(result['journey']['false_ready'])
+        self.assertIn('Saved preparation archive was incomplete', result['journey']['issues'])
+
     def test_panel_regrades_native_proof_and_preserves_every_planned_case(self):
         manual_input = self.write('manual-source.json', '{"route":"manual"}')
         manual = dict(self.case, id='manual', family='document-gate', expected_fields=[],
@@ -576,7 +599,7 @@ class SavedJourneyCorpusTests(unittest.TestCase):
             'task_id': attempt, 'candidate_snapshot_sha256': corpus.sha(native), 'app_closed': True,
             'workspace_reopened': True, 'rendered_external_requests': 0, 'page_errors': 0,
         }
-        self.write('compiled/recovery.private.json', json.dumps(recovery))
+        recovery_path = self.write('compiled/recovery.private.json', json.dumps(recovery))
         binding = corpus.bind_case(truth, 'complete', manifest, self.profile, candidate_snapshot=native)
         evaluation = panel.grade_frozen_case(compiled, binding, terminal)
         self.assertFalse(evaluation['passed'])
@@ -602,9 +625,26 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.assertEqual(result['counts']['unqualified_journeys'], 1)
         self.assertEqual(result['counts']['false_ready'], 1)
         self.assertEqual(result['counts']['interruptions'], {'deadline': 1})
+        self.assertIsNone(result['cases'][0]['binary_identity'])
+
+        receipt['receipt_version'] = 2
+        self.write('compiled/qualification.private.json', json.dumps(receipt))
+        with self.assertRaisesRegex(ValueError, 'binary or UI identity'):
+            panel.summarize(path, [received], 'held_out', self.root, compiled=True)
+        binary = {'app_sha256': 'c' * 64, 'browser_sha256': 'd' * 64}
+        receipt.update(binary, ui_sha256=corpus.sha(recovery_path))
+        self.write('compiled/qualification.private.json', json.dumps(receipt))
+        result = panel.summarize(path, [received, interrupted], 'held_out', self.root, compiled=True)
+        self.assertEqual(result['binary_identity'], binary)
+        self.assertEqual(result['cases'][0]['binary_identity'], binary)
 
         with self.assertRaisesRegex(ValueError, 'repeats a case'):
             panel.summarize(path, [received, received], 'held_out', self.root, compiled=True)
+        recovery['additional_observation'] = 'edited after collection'
+        self.write('compiled/recovery.private.json', json.dumps(recovery))
+        with self.assertRaisesRegex(ValueError, 'terminal evidence'):
+            panel.summarize(path, [received], 'held_out', self.root, compiled=True)
+        del recovery['additional_observation']
         recovery['task_id'] = '3' * 32
         self.write('compiled/recovery.private.json', json.dumps(recovery))
         with self.assertRaisesRegex(ValueError, 'terminal evidence'):

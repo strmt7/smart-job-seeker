@@ -3,6 +3,7 @@
 This module never runs browsers/models, supplies answers or fetches source pages.
 Real source manifests and corpus files stay in ignored/private qualification data.
 """
+from datetime import date
 from pathlib import Path
 import hashlib
 import json
@@ -12,6 +13,7 @@ MAX_BYTES = 1024 * 1024
 MAX_CANDIDATE_BYTES = 96 * 1024
 ID = re.compile(r"[a-z0-9][a-z0-9_.-]{0,95}\Z")
 SHA = re.compile(r"[0-9a-f]{64}\Z")
+LOCALE = re.compile(r"[a-z]{2,3}(?:-[a-zA-Z0-9]{2,8}){0,3}\Z")
 
 
 def sha(path):
@@ -209,7 +211,7 @@ def validate_conditional_steps(steps, sections, fields):
             raise ValueError('Conditional inventory must change')
 
 
-def bind_case(path, case_id, input_manifest, profile, *, candidate_snapshot=None):
+def read_corpus(path):
     with Path(path).open('rb') as stream:
         raw = stream.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES:
@@ -222,6 +224,29 @@ def bind_case(path, case_id, input_manifest, profile, *, candidate_snapshot=None
             result[key] = value
         return result
     corpus = json.loads(raw, object_pairs_hook=unique_pairs)
+    return corpus, hashlib.sha256(raw).hexdigest()
+
+
+def validate_provenance(value):
+    keys = {'case_revision', 'locale', 'template_ancestors', 'source_permission',
+            'fixture_kind', 'route_class', 'frozen_on'}
+    if (not isinstance(value, dict) or set(value) != keys
+            or type(value['case_revision']) is not int or value['case_revision'] < 1
+            or not isinstance(value['locale'], str) or not LOCALE.fullmatch(value['locale'])
+            or any(not isinstance(value[key], str) or not ID.fullmatch(value[key])
+                   for key in ('source_permission', 'fixture_kind', 'route_class'))
+            or not isinstance(value['frozen_on'], str) or len(value['frozen_on']) != 10):
+        raise ValueError('Invalid frozen case provenance')
+    if date.fromisoformat(value['frozen_on']).isoformat() != value['frozen_on']:
+        raise ValueError('Invalid frozen case date')
+    ancestors = value['template_ancestors']
+    if (not isinstance(ancestors, list) or not 1 <= len(ancestors) <= 16
+            or any(not isinstance(item, str) or not ID.fullmatch(item) for item in ancestors)
+            or len(set(ancestors)) != len(ancestors)):
+        raise ValueError('Missing or ambiguous template ancestry')
+
+
+def validate_corpus(corpus):
     if (not isinstance(corpus, dict) or set(corpus) != {'schema', 'corpus_id', 'revision', 'cases'}
             or corpus['schema'] not in [1, 2, 3, 4, 5, 6] or type(corpus['schema']) is not int
             or not isinstance(corpus['corpus_id'], str) or not ID.fullmatch(corpus['corpus_id'])
@@ -229,8 +254,6 @@ def bind_case(path, case_id, input_manifest, profile, *, candidate_snapshot=None
             or not isinstance(corpus['cases'], list) or not 1 <= len(corpus['cases']) <= 256):
         raise ValueError('Invalid corpus identity or case budget')
     version = corpus['schema']
-    if (candidate_snapshot is not None) != (version == 6):
-        raise ValueError('Schema 6 requires a frozen candidate snapshot; earlier schemas use the original profile')
     identity_keys = {'input_manifest_sha256', 'profile_sha256'}
     if version == 6:
         identity_keys.add('candidate_snapshot_sha256')
@@ -238,15 +261,19 @@ def bind_case(path, case_id, input_manifest, profile, *, candidate_snapshot=None
                  'coverage_scope', 'expected_fields'} | identity_keys
     if version >= 2:
         case_keys.add('workflow')
-    seen, families, inputs, selected = set(), {}, {}, None
+    provenance = version == 6 and any(isinstance(case, dict) and 'provenance' in case for case in corpus['cases'])
+    if provenance:
+        case_keys.add('provenance')
+    by_id, families, inputs = {}, {}, {}
+    templates = {}
+    partitions = {'development': 0, 'held_out': 0}
     for case in corpus['cases']:
         if not isinstance(case, dict) or set(case) != case_keys:
             raise ValueError('Invalid case metadata')
         if any(not isinstance(case[key], str) or not ID.fullmatch(case[key]) for key in ['id', 'family']):
             raise ValueError('Invalid case/family identity')
-        if case['id'] in seen:
+        if case['id'] in by_id:
             raise ValueError('Duplicate case identity')
-        seen.add(case['id'])
         partition = case['partition']
         if partition not in ['development', 'held_out'] or case['source_kind'] not in ['fictional', 'saved_public']:
             raise ValueError('Invalid partition or source kind')
@@ -259,6 +286,11 @@ def bind_case(path, case_id, input_manifest, profile, *, candidate_snapshot=None
             if key in registry and registry[key] != partition:
                 raise ValueError('Development/held-out input or family leakage')
             registry[key] = partition
+        if provenance:
+            validate_provenance(case['provenance'])
+            for ancestor in case['provenance']['template_ancestors']:
+                if templates.setdefault(ancestor, partition) != partition:
+                    raise ValueError('Development/held-out template ancestry leakage')
         if case['coverage_scope'] not in ['initial_native_snapshot', 'declared_form']:
             raise ValueError('Missing explicit coverage scope')
         fields = case['expected_fields']
@@ -311,10 +343,20 @@ def bind_case(path, case_id, input_manifest, profile, *, candidate_snapshot=None
             control_key(workflow['final_review'], version)
             for section in workflow['required_sections']:
                 section_key(section)
-        if case['id'] == case_id:
-            selected = case
-    if selected is None:
+        by_id[case['id']] = case
+        partitions[partition] += 1
+    return by_id, partitions
+
+
+def bind_case(path, case_id, input_manifest, profile, *, candidate_snapshot=None):
+    corpus, corpus_digest = read_corpus(path)
+    cases, partitions = validate_corpus(corpus)
+    version = corpus['schema']
+    if (candidate_snapshot is not None) != (version == 6):
+        raise ValueError('Schema 6 requires a frozen candidate snapshot; earlier schemas use the original profile')
+    if case_id not in cases:
         raise ValueError('Case is not in the frozen corpus')
+    selected = cases[case_id]
     if sha(input_manifest) != selected['input_manifest_sha256']:
         raise ValueError('Case input/profile identity changed')
     if version == 6:
@@ -323,9 +365,7 @@ def bind_case(path, case_id, input_manifest, profile, *, candidate_snapshot=None
     elif sha(profile) != selected['profile_sha256']:
         raise ValueError('Case input/profile identity changed')
     return {'schema': version, 'corpus_id': corpus['corpus_id'], 'revision': corpus['revision'],
-            'corpus_sha256': hashlib.sha256(raw).hexdigest(), 'case': selected,
-            'partition_counts': {part: sum(c['partition'] == part for c in corpus['cases'])
-                                 for part in ['development', 'held_out']}}
+            'corpus_sha256': corpus_digest, 'case': selected, 'partition_counts': partitions}
 
 
 def model_evidence(admission):
@@ -536,6 +576,9 @@ def evaluate_saved_preview(binding, preview, *, evidence_root):
     if terminal['kind'] == 'final_review':
         if final_views != 1:
             reasons.append('A unique final review was not observed')
+        archive = preview.get('preparation_archive')
+        if 'preparation_archive' in preview and (not isinstance(archive, dict) or archive.get('status') != 'saved'):
+            reasons.append('Saved preparation archive was incomplete')
         if (not result['field_gate_passed'] or any(field['required'] and field['answerability'] == 'unknown'
                                                  for field in case['expected_fields'])
                 or not exact_count(replay.get('blocked'), 0)):

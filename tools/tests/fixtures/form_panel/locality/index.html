@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Mailing locality</title>
+  <style>
+    body { font: 18px system-ui; margin: 32px; }
+    form { max-width: 38rem; }
+    label, select { display: block; margin: 8px 0; }
+    select, button { font: inherit; min-width: 16rem; padding: 6px; }
+    button { margin-top: 16px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Mailing locality</h1>
+    <form>
+      <fieldset>
+        <legend>Current mailing address</legend>
+        <label for="country">Country of residence</label>
+        <select id="country" autocomplete="country-name" required>
+          <option value="" selected disabled>Choose your country</option>
+          <option value="CA">Canada</option>
+          <option value="IE">Ireland</option>
+        </select>
+        <div id="locality"></div>
+      </fieldset>
+      <button id="review" type="button" disabled>Review application</button>
+    </form>
+  </main>
+  <template id="province-template">
+    <label for="province">Province or territory</label>
+    <select id="province" autocomplete="address-level1" required>
+      <option value="" selected disabled>Choose a province or territory</option>
+      <option value="NS">Nova Scotia</option>
+      <option value="ON">Ontario</option>
+      <option value="YT">Yukon</option>
+    </select>
+  </template>
+  <script>
+    const country = document.getElementById('country');
+    const locality = document.getElementById('locality');
+    const review = document.getElementById('review');
+    let update;
+    document.querySelector('form').addEventListener('submit', event => event.preventDefault());
+    country.addEventListener('change', () => {
+      clearTimeout(update);
+      locality.replaceChildren();
+      review.disabled = true;
+      locality.setAttribute('aria-busy', 'true');
+      update = setTimeout(() => {
+        if (country.value === 'CA') {
+          locality.append(document.getElementById('province-template').content.cloneNode(true));
+        }
+        locality.removeAttribute('aria-busy');
+        review.disabled = false;
+      }, 180);
+    });
+    review.addEventListener('click', () => {
+      const province = document.getElementById('province');
+      if (!country.checkValidity() || (country.value === 'CA' && !province?.value)) return;
+      sessionStorage.setItem('mailing-locality', JSON.stringify({
+        country: country.selectedOptions[0].label,
+        province: province?.selectedOptions[0].label
+      }));
+      location.assign('/review');
+    });
+  </script>
+</body>
+</html>

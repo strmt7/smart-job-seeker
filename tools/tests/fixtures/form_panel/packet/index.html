@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Application packet</title>
+  <style>
+    body { font: 18px system-ui; margin: 32px; }
+    form { display: grid; gap: 16px; max-width: 46rem; }
+    fieldset { border: 1px solid #6b7280; padding: 16px; }
+    label { display: block; margin: 8px 0; }
+    input, button { font: inherit; }
+    input[type=email] { width: min(28rem, 100%); }
+    button { justify-self: start; padding: 8px 14px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Application packet</h1>
+    <form>
+      <fieldset>
+        <legend>Applicant contact</legend>
+        <label for="applicant">Email address</label>
+        <input id="applicant" type="email" autocomplete="email" required>
+      </fieldset>
+      <fieldset>
+        <legend>Reference contact</legend>
+        <label for="reference">Email address</label>
+        <input id="reference" type="email" autocomplete="off">
+      </fieldset>
+      <fieldset>
+        <legend>Supporting documents</legend>
+        <label for="resume">Curriculum vitae</label>
+        <input id="resume" type="file" accept="application/pdf" required>
+      </fieldset>
+      <button id="review" type="button">Review application</button>
+    </form>
+  </main>
+  <script>
+    const form = document.querySelector('form');
+    form.addEventListener('submit', event => event.preventDefault());
+    document.getElementById('review').addEventListener('click', async () => {
+      if (!form.checkValidity()) return;
+      const file = document.getElementById('resume').files[0];
+      sessionStorage.setItem('application-packet', JSON.stringify({
+        applicant: document.getElementById('applicant').value,
+        reference: document.getElementById('reference').value,
+        attachment: {name: file.name, bytes: Array.from(new Uint8Array(await file.arrayBuffer()))}
+      }));
+      location.assign('/review');
+    });
+  </script>
+</body>
+</html>

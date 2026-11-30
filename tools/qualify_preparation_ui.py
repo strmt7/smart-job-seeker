@@ -388,7 +388,7 @@ def main():
         scenario = "history" if model_directory else "history-review"
     else:
         scenario = "interrupt" if args.interrupt else "complete" if model_directory else "stop"
-    receipt = {"complete": False, "scenario": scenario, "sources": qualifier, "steps": [],
+    receipt = {"receipt_version": 2, "complete": False, "scenario": scenario, "sources": qualifier, "steps": [],
                "source_sha256": hashlib.sha256(json.dumps(sources, sort_keys=True).encode()).hexdigest()}
     try:
         if args.fixture:
@@ -453,6 +453,8 @@ def main():
             print(f"{name}: exit {result['exit_code']}, {result['seconds']:.2f}s", flush=True)
             if result["exit_code"]:
                 raise RuntimeError(f"{name} failed. See {root / (name + '.private.log')}")
+            if name == "build":
+                app_sha, browser_sha = digest(app), digest(browser)
             if name == "seed" and args.fixture:
                 rebound = bind_seeded_case(root, frozen, corpus, original)
                 receipt["seeded_case"] = {name: rebound["case"][name] for name in
@@ -461,6 +463,10 @@ def main():
                 receipt["seeded_case"]["corpus_sha256"] = rebound["corpus_sha256"]
         if sources != source_snapshot(REPO) or any(digest(REPO / path) != sha for path, sha in qualifier.items()):
             raise RuntimeError("Qualification sources changed during execution")
+        if digest(app) != app_sha or digest(browser) != browser_sha:
+            raise RuntimeError("Qualification app or browser changed during execution")
+        receipt.update(app_sha256=app_sha, browser_sha256=browser_sha,
+                       ui_sha256=digest(root / "recovery.private.json"))
         if scenario != "stop" and scenario != "interrupt":
             terminal = root / "terminal.private.json"
             receipt["terminal_sha256"] = digest(terminal)
@@ -472,12 +478,7 @@ def main():
                                          if model_directory else grade_model_unavailable(root, retained))
             if not receipt["evaluation"]["passed"]:
                 raise RuntimeError("The fictional journey did not meet its independent outcome checks")
-        receipt.update(
-            complete=True,
-            app_sha256=digest(app),
-            browser_sha256=digest(browser),
-            ui_sha256=digest(root / "recovery.private.json"),
-        )
+        receipt["complete"] = True
     finally:
         (root / "qualification.private.json").write_text(json.dumps(receipt, indent=2), encoding="utf-8")
 

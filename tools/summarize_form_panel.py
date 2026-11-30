@@ -6,8 +6,8 @@ import hashlib
 import json
 from pathlib import Path
 
-from form_corpus import (ID, MAX_BYTES, MAX_CANDIDATE_BYTES, SHA, bind_case, evaluate_saved_preview, exact_count,
-                         model_evidence, validate_journey)
+from form_corpus import (MAX_BYTES, MAX_CANDIDATE_BYTES, SHA, bind_case, evaluate_saved_preview, exact_count,
+                         model_evidence, read_corpus, validate_corpus)
 from qualify_preparation_ui import PROFILE, archive_record, grade_frozen_case
 
 REPO = Path(__file__).resolve().parents[1]
@@ -17,12 +17,17 @@ INTERRUPTION_REASONS = ('host_ram_reserve', 'host_ram_unavailable', 'deadline',
                         'native_log_limit', 'command_log_limit')
 
 
-def private_object(path, root, limit=RECEIPT_BYTES):
+def private_file(path, root):
     if path.is_symlink() or path.is_junction():
         raise ValueError('Use ordinary qualification files')
     path = path.resolve(strict=True)
     if not path.is_relative_to(root) or not path.is_file():
         raise ValueError('Qualification inputs must be files under the private root')
+    return path
+
+
+def private_object(path, root, limit=RECEIPT_BYTES):
+    path = private_file(path, root)
     with path.open('rb') as stream:
         raw = stream.read(limit + 1)
     if len(raw) > limit:
@@ -33,44 +38,20 @@ def private_object(path, root, limit=RECEIPT_BYTES):
     return path, value, hashlib.sha256(raw).hexdigest()
 
 
-def case_groups(corpus):
-    cases = corpus.get('cases')
-    if (type(corpus.get('schema')) is not int or corpus['schema'] not in (5, 6)
-            or not ID.fullmatch(corpus.get('corpus_id', ''))
-            or type(corpus.get('revision')) is not int or corpus['revision'] < 1
-            or not isinstance(cases, list) or not 1 <= len(cases) <= 256):
-        raise ValueError('Use a frozen whole-journey corpus')
-    partitions = Counter()
-    groups = {}
-    families = {}
-    inputs = {}
-    for case in cases:
-        identity = case['id']
-        family, partition = case['family'], case['partition']
-        manifest = case['input_manifest_sha256']
-        if (not ID.fullmatch(identity) or not ID.fullmatch(family) or not SHA.fullmatch(manifest)
-                or identity in groups or partition not in PARTITIONS
-                or type(case['used_for_tuning']) is not bool
-                or case['used_for_tuning'] and partition == 'held_out'
-                or case['workflow']['terminal']['kind'] not in ('final_review', 'manual_review')):
-            raise ValueError('Invalid or repeated case in the frozen partition')
-        if families.setdefault(family, partition) != partition or inputs.setdefault(manifest, partition) != partition:
-            raise ValueError('Development and holdout share a form family or input')
-        validate_journey(case['workflow'], case['expected_fields'])
-        groups[identity] = case
-        partitions[partition] += 1
-    return groups, {part: partitions[part] for part in PARTITIONS}
-
-
 def counts(rows):
     outcomes = Counter(row['outcome'] for row in rows)
     facts = Counter()
     for row in rows:
         facts.update(row.get('fields', {}))
     received = len(rows) - outcomes['missing_receipt']
+    eligible = [row for row in rows if row['expected'] == 'final_review']
+    eligible_received = sum(row['outcome'] != 'missing_receipt' for row in eligible)
+    eligible_scored = sum(row['outcome'] not in ('missing_receipt', 'harness_failure') for row in eligible)
     return {
         'planned': len(rows),
-        'eligible_final_reviews': sum(row['expected'] == 'final_review' for row in rows),
+        'eligible_final_reviews': len(eligible),
+        'eligible_final_receipts_received': eligible_received,
+        'eligible_final_cases_scored': eligible_scored,
         'expected_manual_reviews': sum(row['expected'] == 'manual_review' for row in rows),
         'receipts_received': received,
         'scored': received - outcomes['harness_failure'],
@@ -89,13 +70,20 @@ def counts(rows):
 def panel_result(corpus, corpus_digest, partition, rows, candidate, runtime):
     observed = list(rows.values())
     families = sorted({row['family'] for row in observed})
-    return {
+    result = {
         'schema': 1, 'corpus_id': corpus['corpus_id'], 'corpus_sha256': corpus_digest,
         'partition': partition, 'candidate': candidate, 'runtime': runtime,
         'counts': counts(observed),
         'by_family': {family: counts([row for row in observed if row['family'] == family]) for family in families},
         'cases': observed,
     }
+    if any('provenance' in row for row in observed):
+        locales = sorted({row['provenance']['locale'].lower() for row in observed})
+        result['by_locale'] = {
+            locale: counts([row for row in observed if row['provenance']['locale'].lower() == locale])
+            for locale in locales
+        }
+    return result
 
 
 def compiled_binding(case, corpus_digest):
@@ -113,6 +101,9 @@ def compiled_case_result(path, receipt, root, corpus, case):
             or type(receipt['complete']) is not bool):
         raise ValueError('Invalid compiled controller stages')
     evaluation = receipt.get('evaluation')
+    version = receipt.get('receipt_version', 1)
+    if type(version) is not int or version not in (1, 2):
+        raise ValueError('Unsupported compiled receipt version')
     interruptions = [step['interruption'] for step in steps if 'interruption' in step]
     if interruptions:
         stop = steps[-1].get('interruption')
@@ -139,11 +130,13 @@ def compiled_case_result(path, receipt, root, corpus, case):
         raise ValueError('Compiled seeded truth differs beyond its candidate identity')
     _, terminal, terminal_sha = private_object(folder / 'terminal.private.json', root)
     _, recovery, recovery_sha = private_object(folder / 'recovery.private.json', root)
-    if receipt['complete'] and any(not SHA.fullmatch(receipt.get(key, '')) for key in
-                                   ('app_sha256', 'browser_sha256', 'ui_sha256')):
-        raise ValueError('Passing compiled receipt lacks its binary or UI identity')
+    identity_keys = ('app_sha256', 'browser_sha256', 'ui_sha256')
+    identity_bound = version == 2 or receipt['complete'] or any(key in receipt for key in identity_keys)
+    if identity_bound and any(not isinstance(receipt.get(key), str) or not SHA.fullmatch(receipt[key])
+                              for key in identity_keys):
+        raise ValueError('Scored compiled receipt lacks its binary or UI identity')
     if (terminal_sha != receipt['terminal_sha256']
-            or ('ui_sha256' in receipt and recovery_sha != receipt['ui_sha256'])
+            or (identity_bound and recovery_sha != receipt['ui_sha256'])
             or terminal['status'] != 'complete' or terminal['kind'] != 'recorded_preview'
             or terminal['record_saved'] is not True or recovery['workspace_reopened'] is not True
             or recovery['app_closed'] is not True or not exact_count(recovery['rendered_external_requests'], 0)
@@ -174,15 +167,17 @@ def compiled_case_result(path, receipt, root, corpus, case):
     model = {'engine': 'llama.cpp', 'model': admission['model'], 'digest': grade['model_digest']}
     runtime = {key: admission[key] for key in ('engine', 'version', 'commit', 'context_tokens',
                                               'reasoning_effort', 'profile_sha256', 'projector_sha256')}
+    binary = {key: receipt[key] for key in ('app_sha256', 'browser_sha256')} if identity_bound else None
     return (dict(outcome=grade['workflow_completion'], collection_complete=True, fields=grade['fields'],
                  false_ready=grade['journey']['false_ready'], issues=grade['journey']['issues'],
-                 critical_entry_or_uncertainty=grade['critical_entry_or_uncertainty']), model, runtime)
+                 critical_entry_or_uncertainty=grade['critical_entry_or_uncertainty'],
+                 binary_identity=binary), model, runtime)
 
 
 def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, partition, root):
     if corpus['schema'] != 6:
         raise ValueError('Compiled panels require exact saved candidate inputs')
-    source = qualifier = candidate = runtime = None
+    source = qualifier = candidate = runtime = binary = None
     for receipt_path in receipt_paths:
         path, receipt, receipt_digest = private_object(receipt_path, root)
         sources = receipt['sources']
@@ -204,6 +199,11 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
         source, qualifier = digest, sources
         outcome, model, effective_runtime = compiled_case_result(path, receipt, root, corpus, case)
         if model is not None:
+            observed_binary = outcome['binary_identity']
+            if binary is not None and observed_binary is not None and binary != observed_binary:
+                raise ValueError('Compiled panel receipts use different app or browser binaries')
+            if observed_binary is not None:
+                binary = observed_binary
             model['source_sha256'] = source
             if candidate is not None and (model != candidate or runtime != effective_runtime):
                 raise ValueError('Compiled panel receipts use different effective runtime settings')
@@ -211,12 +211,15 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
         rows[identity].update(outcome, receipt=path.relative_to(root).as_posix(), receipt_sha256=receipt_digest)
     report = panel_result(corpus, corpus_digest, partition, rows, candidate, runtime)
     report['execution'] = 'compiled_windows_preparation'
+    report['binary_identity'] = binary
     return report
 
 
 def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False):
-    _, corpus, corpus_digest = private_object(corpus_path, root, MAX_BYTES)
-    cases, partitions = case_groups(corpus)
+    corpus, corpus_digest = read_corpus(private_file(corpus_path, root))
+    cases, partitions = validate_corpus(corpus)
+    if corpus['schema'] not in (5, 6):
+        raise ValueError('Use a frozen whole-journey corpus')
     selected = {key: case for key, case in cases.items() if case['partition'] == partition}
     if not selected:
         raise ValueError('The selected partition is empty')
@@ -225,6 +228,9 @@ def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False):
               'outcome': 'missing_receipt'}
         for key, case in selected.items()
     }
+    for key, case in selected.items():
+        if 'provenance' in case:
+            rows[key]['provenance'] = case['provenance']
     if compiled:
         return summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, partition, root)
     candidate = None

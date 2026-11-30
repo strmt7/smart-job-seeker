@@ -215,7 +215,9 @@ corpus when comparing engines or repeating experiments.
 The panel records planned, received and scored cases, expected and verified
 manual outcomes, verified final reviews, unqualified journeys, harness
 failures and missing receipts. It includes per-family counts, field totals
-from scored cases and false-ready results. Interrupted private rehearsals
+from scored cases and false-ready results. Separate eligible receipt and
+score counts preserve the denominator when collection fails before grading.
+Corpora with provenance also report counts by locale. Interrupted private rehearsals
 retain the controller's stop reason and worker exit status. The launcher
 indexes partial entry checkpoints after confirmed teardown. These receipts
 count as harness failures and carry zero scored fields. Record invocations
@@ -245,7 +247,10 @@ compiled app closed and that the workspace reopened. An ordinary completed
 UI run with an unsuccessful grade contributes a scored, unqualified
 journey. A controller failure or interruption contributes its own count.
 Each panel uses one set of build inputs, controller sources and observed
-model settings. Keep compiled panels separate from direct native probe
+model settings. Version 2 receipts bind the app and browser binaries and the
+recovery result for every scored journey. Historical unsuccessful receipts
+without binary hashes remain visible with an empty binary identity.
+Keep compiled panels separate from direct native probe
 panels and keep each retry in its own panel.
 
 ## Schema 6 — Exact saved candidate input
@@ -255,6 +260,14 @@ schema 5. Each case adds `candidate_snapshot_sha256` for the exact saved
 candidate snapshot. The existing `profile_sha256` identifies the native
 contact projection. Binding the full snapshot also covers the checked history
 that the actor uses to resolve employment and education questions.
+
+Schema 6 corpora can also bind provenance for every case. The `provenance`
+object records `case_revision`, `locale`, `template_ancestors`,
+`source_permission`, `fixture_kind`, `route_class` and `frozen_on` (an ISO
+calendar date). Declare stable ancestry identifiers shared by variants of the
+same underlying layout. Development and held-out cases must have disjoint
+input digests, families and declared ancestors. Historical corpora without
+provenance retain their original validation.
 
 For a checked-history rehearsal, retain the fictional candidate snapshot
 before evaluation and pass its path with `--candidate-snapshot` under
@@ -301,6 +314,26 @@ Supply `--model-directory` for a complete native workflow grade. Without that
 argument the app runs with a missing local model. That separate check requires
 a visible review notice, an unchanged candidate record, no candidate entries
 and an isolated saved view after the workspace reopens.
+
+### Fictional development panel
+
+The generator builds an immutable input directory from the tracked
+fictional forms. The independent headless verifier checks the rendered layouts, required control inventories,
+transitions, terminal rows and retained PDF contents. It drives the authored
+forms directly, which gives fixture preflight evidence.
+[Fictional forms](../tools/tests/fixtures/form_panel) · [Observed results](g1/FORM_DEVELOPMENT_PANEL_2026-11-30.md)
+
+```bash
+panel="$(python3.13 -B tools/freeze_form_development_panel.py)"
+node tools/qualify_form_development_panel.cjs "$panel" /path/to/chromium /path/to/playwright-core
+```
+
+For compiled qualification, use the panel's `corpus.private.json` and select
+`packet`, `membership` or `locality` as `--case-id`. Pass
+`fixture.private.json` and `candidate.private.json` from that case's
+directory as `--fixture` and `--candidate-snapshot`. Supply the packet case's
+`pdfs` directory as `--candidate-documents`. The inputs can be regenerated
+from the same source revision on a Windows runner.
 
 ## Failed-entry evidence
 

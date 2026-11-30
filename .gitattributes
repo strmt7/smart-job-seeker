@@ -3,3 +3,4 @@ docs/LLAMA_CPP_LICENSE.txt -text
 docs/SELECTORS_LICENSE.txt -text
 third_party/libsqlite3-sys/** -text
 tools/tests/fixtures/fit/*.json text eol=lf
+tools/tests/fixtures/form_panel/**/*.html text eol=lf

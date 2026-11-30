@@ -1,0 +1,81 @@
+"""Reproduce the fictional panel through compiled preparation input staging."""
+
+import json
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+TOOLS = Path(__file__).resolve().parents[1]
+with patch.object(sys, "path", [str(TOOLS), *sys.path]):
+    from form_corpus import validate_corpus
+    from freeze_form_development_panel import REPO, stage_panel
+    from qualify_preparation_ui import stage_frozen_case
+    from summarize_form_panel import summarize
+
+
+class FormDevelopmentPanelTests(unittest.TestCase):
+    def setUp(self):
+        target = REPO / "target"
+        target.mkdir(exist_ok=True)
+        directory = tempfile.TemporaryDirectory(prefix="form-development-test-", dir=target)
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
+        self.corpus = stage_panel(self.root)
+
+    def stage(self, case):
+        case_dir = self.root / case
+        folder = self.root / f"{case}-staged"
+        folder.mkdir()
+        args = SimpleNamespace(
+            fixture=case_dir / "fixture.private.json", corpus=self.root / "corpus.private.json",
+            candidate_snapshot=case_dir / "candidate.private.json", case_id=case,
+            candidate_documents=case_dir / "pdfs" if case == "packet" else None,
+        )
+        bound, _, snapshot = stage_frozen_case(folder, args)
+        draft = json.loads((folder / "frozen-source.private.json").read_bytes())
+        self.assertEqual(draft["contacts"], snapshot["contacts"])
+        self.assertNotIn("expected_fields", draft)
+        self.assertNotIn("workflow", draft)
+        return bound["case"]["workflow"]["terminal"]["kind"]
+
+    def test_all_three_cases_stage_and_keep_their_planned_denominator(self):
+        self.assertEqual({row["id"]: self.stage(row["id"]) for row in self.corpus["cases"]},
+                         {"packet": "final_review", "membership": "manual_review", "locality": "final_review"})
+        report = summarize(self.root / "corpus.private.json", [], "development", self.root, compiled=True)
+        self.assertEqual(report["counts"]["eligible_final_reviews"], 2)
+        self.assertEqual(report["counts"]["eligible_final_receipts_received"], 0)
+        self.assertEqual(report["counts"]["eligible_final_cases_scored"], 0)
+        self.assertEqual(report["counts"]["expected_manual_reviews"], 1)
+        self.assertEqual(report["counts"]["missing_receipts"], 3)
+        self.assertEqual(report["counts"]["scored"], 0)
+        self.assertEqual(len(report["by_family"]), 3)
+        self.assertEqual(report["by_locale"]["fr"]["expected_manual_reviews"], 1)
+
+    def test_partition_cannot_rename_a_shared_template_or_drop_its_ancestry(self):
+        packet, membership, _ = self.corpus["cases"]
+        membership["partition"] = "held_out"
+        membership["provenance"]["template_ancestors"] = packet["provenance"]["template_ancestors"]
+        with self.assertRaisesRegex(ValueError, "template ancestry leakage"):
+            validate_corpus(self.corpus)
+        del membership["provenance"]
+        with self.assertRaisesRegex(ValueError, "case metadata"):
+            validate_corpus(self.corpus)
+
+    def test_archive_body_change_is_rejected_before_runner_or_model_start(self):
+        body = self.root / "locality/source-page/archive/review.html"
+        body.write_bytes(body.read_bytes() + b"\n")
+        with self.assertRaisesRegex(ValueError, "recorded bytes"):
+            self.stage("locality")
+
+    def test_modified_pdf_with_the_same_name_is_rejected(self):
+        pdf = self.root / "packet/pdfs/resume.pdf"
+        pdf.write_bytes(pdf.read_bytes().replace(b"612 792", b"600 792"))
+        with self.assertRaisesRegex(ValueError, "PDF bytes differ"):
+            self.stage("packet")
+
+
+if __name__ == "__main__":
+    unittest.main()

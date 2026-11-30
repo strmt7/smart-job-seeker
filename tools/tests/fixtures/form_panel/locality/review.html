@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Review your mailing locality</title>
+  <style>
+    body { font: 18px system-ui; margin: 32px; }
+    dt { font-weight: bold; margin-top: 12px; }
+    dd { margin-left: 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Review your mailing locality</h1>
+    <section>
+      <h2>Current mailing address</h2>
+      <dl>
+        <dt>Country of residence</dt>
+        <dd id="country"></dd>
+        <dt>Province or territory</dt>
+        <dd id="province"></dd>
+      </dl>
+    </section>
+    <button id="delivery" type="button" disabled>Submit application</button>
+  </main>
+  <script>
+    const locality = JSON.parse(sessionStorage.getItem('mailing-locality'));
+    if (locality) {
+      document.getElementById('country').textContent = locality.country;
+      document.getElementById('province').textContent = locality.province || '';
+    }
+  </script>
+</body>
+</html>

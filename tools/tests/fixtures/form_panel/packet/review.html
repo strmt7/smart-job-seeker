@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Review your application packet</title>
+  <style>
+    body { font: 18px system-ui; margin: 32px; }
+    table { text-align: left; }
+    th { padding-right: 20px; }
+    section { margin-bottom: 24px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Review your application packet</h1>
+    <section>
+      <h2>Applicant contact</h2>
+      <table><tbody><tr><th scope="row">Email address</th><td id="applicant"></td></tr></tbody></table>
+    </section>
+    <section id="reference-contact" hidden>
+      <h2>Reference contact</h2>
+      <table><tbody><tr><th scope="row">Email address</th><td id="reference"></td></tr></tbody></table>
+    </section>
+    <section>
+      <h2>Supporting documents</h2>
+      <table><tbody><tr><th scope="row">Curriculum vitae</th><td><a id="resume"></a></td></tr></tbody></table>
+    </section>
+    <button id="delivery" type="button" disabled>Submit application</button>
+  </main>
+  <script>
+    const packet = JSON.parse(sessionStorage.getItem('application-packet'));
+    if (packet) {
+      document.getElementById('applicant').textContent = packet.applicant;
+      if (packet.reference) {
+        document.getElementById('reference-contact').hidden = false;
+        document.getElementById('reference').textContent = packet.reference;
+      }
+      const resume = document.getElementById('resume');
+      resume.textContent = packet.attachment.name;
+      resume.href = URL.createObjectURL(new Blob(
+        [Uint8Array.from(packet.attachment.bytes)], {type: 'application/pdf'}
+      ));
+    }
+  </script>
+</body>
+</html>
