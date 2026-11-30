@@ -1,5 +1,6 @@
-"""Stage three fictional schema 6 cases for compiled preparation qualification."""
+"""Stage a revision of the fictional schema 6 preparation panel."""
 
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -34,7 +35,8 @@ def final_row(field, value):
                                          "sections": field["control"]["sections"]}, "value": value}
 
 
-def stage_case(root, case_id, family, locale, contacts, fields, terminal, *, pdf=None, conditional=None):
+def stage_case(root, case_id, family, locale, contacts, fields, terminal, *,
+               pdf=None, conditional=None, additional_pages=None, sections=None):
     origin = f"https://{case_id}.fixture.invalid"
     entry_url = origin + "/apply"
     case_dir = root / case_id
@@ -44,6 +46,8 @@ def stage_case(root, case_id, family, locale, contacts, fields, terminal, *, pdf
 
     final = terminal["kind"] == "final_review"
     pages = {"index.html": entry_url}
+    if additional_pages:
+        pages.update({filename: origin + route for filename, route in additional_pages.items()})
     if final:
         pages["review.html"] = origin + "/review"
     files, resources = {}, []
@@ -80,10 +84,15 @@ def stage_case(root, case_id, family, locale, contacts, fields, terminal, *, pdf
     (case_dir / "candidate.private.json").write_bytes(snapshot_bytes)
 
     for field in fields:
-        field["control"]["origin"] = origin
-        field["control"]["logical"]["document_url"] = entry_url
+        identity = field["control"]
+        identity["origin"] = origin
+        logical = identity["logical"]
+        logical["document_url"] = origin + logical.get("document_url", "/apply")
+        for scope in logical["scopes"]:
+            scope["document_url"] = origin + scope["document_url"]
     terminal["document_url_sha256"] = digest_bytes(pages["review.html" if final else "index.html"].encode("ascii"))
-    journey = {"sections": [[field["id"] for field in fields]], "terminal": terminal}
+    journey = {"sections": sections if sections is not None else [[field["id"] for field in fields]],
+               "terminal": terminal}
     if conditional is not None:
         journey["conditional_steps"] = [conditional]
     return {"id": case_id, "family": family, "partition": "development", "source_kind": "fictional",
@@ -96,7 +105,9 @@ def stage_case(root, case_id, family, locale, contacts, fields, terminal, *, pdf
             }}
 
 
-def stage_panel(root):
+def stage_panel(root, revision=2):
+    if revision not in (1, 2):
+        raise ValueError("Unknown fictional development panel revision")
     pdf = fictional_pdf()
     applicant_email = "morgan.ellis@fixture.invalid"
     applicant = control("applicant", "Email address", "text", "Applicant contact",
@@ -134,19 +145,68 @@ def stage_panel(root):
                           }, conditional={"section": 1, "trigger": "country", "before": ["country"],
                                           "after": ["country", "province"]})
 
-    corpus = {"schema": 6, "revision": 1, "corpus_id": "fictional-preparation-development",
-              "cases": [packet, membership, locality]}
+    cases = [packet, membership, locality]
+    if revision == 2:
+        cases.extend(stage_additional_cases(root))
+    corpus = {"schema": 6, "revision": revision, "corpus_id": "fictional-preparation-development",
+              "cases": cases}
     validate_corpus(corpus)
     with (root / "corpus.private.json").open("xb") as stream:
         stream.write(json_bytes(corpus))
     return corpus
 
 
+def stage_additional_cases(root):
+    fieldset = f"{MAIN} > form:nth-child(1) > fieldset:nth-child(1)"
+    framed_email = control("email", "E-Mail-Adresse", "text", "Bewerberkontakt",
+                           f"{fieldset} > input:nth-child(3)",
+                           expected={"value": "alina.fischer@fixture.invalid"})
+    framed_email["control"]["logical"]["scopes"] = [
+        {"kind": "frame", "owner_selector": f"{MAIN} > iframe:nth-child(2)", "document_url": "/contact"}
+    ]
+    framed = stage_case(root, "framed-contact", "same-origin-framed-contact", "de",
+                        {"email": "alina.fischer@fixture.invalid"}, [framed_email], {
+                            "kind": "final_review", "reason": "no_editable_fields",
+                            "rows": [final_row(framed_email, "alina.fischer@fixture.invalid")],
+                        }, additional_pages={"contact.html": "/contact"})
+
+    step_field = f"{MAIN} > article:nth-child(1) > form:nth-child(2) > fieldset:nth-child(1) > input:nth-child(3)"
+    first_name = control("first-name", "First name", "text", "Applicant name", step_field,
+                         expected={"value": "Riley"})
+    staged_email = control("email", "Email address", "text", "Applicant contact", step_field,
+                           expected={"value": "riley.avery@fixture.invalid"})
+    staged_email["control"]["logical"]["document_url"] = "/contact"
+    staged = stage_case(root, "staged-contact", "separate-editable-documents", "en",
+                        {"first_name": "Riley", "email": "riley.avery@fixture.invalid"},
+                        [first_name, staged_email], {
+                            "kind": "final_review", "reason": "no_editable_fields",
+                            "rows": [final_row(first_name, "Riley"),
+                                     final_row(staged_email, "riley.avery@fixture.invalid")],
+                        }, additional_pages={"contact.html": "/contact"},
+                        sections=[["first-name"], ["email"]])
+
+    notification = control("email", "Email address", "text", "Notifications",
+                           f"{FORM} > fieldset:nth-child(1) > input:nth-child(3)",
+                           expected={"value": "avery.quinn@fixture.invalid"})
+    consent = control("consent", "I consent to retaining my application for future vacancies",
+                      "unsupported", "Data retention",
+                      f"{FORM} > fieldset:nth-child(2) > input:nth-child(3)")
+    retention = stage_case(root, "retention-consent", "required-consent-handoff", "en",
+                           {"email": "avery.quinn@fixture.invalid"}, [notification, consent], {
+                               "kind": "manual_review", "reason": "required_fields_unverified",
+                               "barriers": [],
+                           })
+    return [framed, staged, retention]
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--revision", type=int, choices=(1, 2), default=2)
+    args = parser.parse_args()
     target = REPO / "target"
     target.mkdir(exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix="form-development-panel-", dir=target))
-    stage_panel(root)
+    stage_panel(root, args.revision)
     print(root)
 
 

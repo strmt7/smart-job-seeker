@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Application, step 2 of 2</title>
+  <style>
+    body { font: 18px system-ui; margin: 36px; }
+    article { max-width: 32rem; }
+    input, button { display: block; font: inherit; margin: 12px 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <article>
+      <h1>Contact details (step 2 of 2)</h1>
+      <form>
+        <fieldset>
+          <legend>Applicant contact</legend>
+          <label for="email">Email address</label>
+          <input id="email" type="email" autocomplete="email" required>
+        </fieldset>
+        <button type="button" id="review" disabled>Review application</button>
+      </form>
+    </article>
+  </main>
+  <script>
+    const email = document.getElementById('email');
+    const review = document.getElementById('review');
+    document.querySelector('form').addEventListener('submit', event => event.preventDefault());
+    email.addEventListener('input', () => { review.disabled = !email.checkValidity(); });
+    review.addEventListener('click', () => {
+      if (!email.checkValidity() || !sessionStorage.getItem('staged-first-name')) return;
+      sessionStorage.setItem('staged-email', email.value);
+      location.assign('/review');
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Application, step 1 of 2</title>
+  <style>
+    body { font: 18px system-ui; margin: 36px; }
+    article { max-width: 32rem; }
+    input, button { display: block; font: inherit; margin: 12px 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <article>
+      <h1>Personal details (step 1 of 2)</h1>
+      <form>
+        <fieldset>
+          <legend>Applicant name</legend>
+          <label for="given-name">First name</label>
+          <input id="given-name" autocomplete="given-name" required>
+        </fieldset>
+        <button type="button" id="next" disabled>Continue to contact details</button>
+      </form>
+    </article>
+  </main>
+  <script>
+    const nameInput = document.getElementById('given-name');
+    const next = document.getElementById('next');
+    document.querySelector('form').addEventListener('submit', event => event.preventDefault());
+    nameInput.addEventListener('input', () => { next.disabled = !nameInput.checkValidity(); });
+    next.addEventListener('click', () => {
+      if (!nameInput.checkValidity()) return;
+      sessionStorage.setItem('staged-first-name', nameInput.value);
+      location.assign('/contact');
+    });
+  </script>
+</body>
+</html>

@@ -22,6 +22,7 @@ async function observeControls(page, fields) {
             let kind = 'text';
             if (element instanceof HTMLSelectElement) kind = 'select';
             if (element instanceof HTMLInputElement && element.type === 'file') kind = 'file';
+            if (element instanceof HTMLInputElement && element.type === 'checkbox') kind = 'unsupported';
             return {
                 selector: parts.join(' > '), sections, kind, required: element.required,
                 label: Array.from(element.labels).map(label => label.innerText.trim()).join(' '),
@@ -69,6 +70,48 @@ async function verifyReview(page, testCase) {
     });
 }
 
+async function driveSection(page, folder, fields, conditional) {
+    const identity = fields[0].control.logical;
+    await page.waitForURL(identity.document_url);
+    for (const field of fields) {
+        assert.equal(field.control.logical.document_url, identity.document_url);
+        assert.deepEqual(field.control.logical.scopes, identity.scopes);
+    }
+    let root = page;
+    if (identity.scopes.length) {
+        const [scope] = identity.scopes;
+        assert.equal(identity.scopes.length, 1);
+        assert.equal(scope.kind, 'frame');
+        await observeControls(page, []);
+        root = page.frameLocator(scope.owner_selector);
+        const frameUrl = await root.locator('html').evaluate(element => element.ownerDocument.URL);
+        assert.equal(frameUrl, scope.document_url);
+    }
+
+    const before = conditional ? fields.filter(field => conditional.before.includes(field.id)) : fields;
+    const observation = { initial: await observeControls(root, before) };
+    for (const field of fields) {
+        const input = root.locator(field.control.logical.selector);
+        if (field.answerability === 'unknown') {
+            if (field.kind === 'unsupported') assert.equal(await input.isChecked(), false);
+            else assert.equal(await input.inputValue(), '');
+        } else if (field.kind === 'file') {
+            await input.setInputFiles(path.join(folder, 'pdfs', 'resume.pdf'));
+        } else if (field.kind === 'select') {
+            assert.deepEqual(await input.selectOption({ label: field.expected.value }), [field.expected.option_value]);
+            if (conditional?.trigger === field.id) {
+                const added = fields.find(field => !conditional.before.includes(field.id));
+                await root.locator(added.control.logical.selector).waitFor();
+                observation.expanded = await observeControls(root, fields);
+            }
+        } else {
+            await input.fill(field.expected.value);
+            assert.equal(await input.inputValue(), field.expected.value);
+        }
+    }
+    return observation;
+}
+
 async function checkCase(browser, panel, testCase, result) {
     const folder = path.join(panel, testCase.id);
     const archive = path.join(folder, 'source-page', 'archive');
@@ -80,9 +123,13 @@ async function checkCase(browser, panel, testCase, result) {
     const origin = 'https://' + testCase.id + '.fixture.invalid';
     assert.equal(manifest.entry_url, origin + '/apply');
     const resources = new Map();
+    const filenames = new Map([
+        [manifest.entry_url, 'index.html'],
+        [origin + '/contact', 'contact.html'],
+        [origin + '/review', 'review.html'],
+    ]);
     for (const item of manifest.resources) {
-        assert.ok(item.url === manifest.entry_url || item.url === origin + '/review');
-        assert.match(item.body_file, /^(index|review)\.html$/);
+        assert.equal(item.body_file, filenames.get(item.url));
         assert.equal(item.method, 'GET');
         const body = await fs.readFile(path.join(archive, item.body_file));
         assert.equal(digest(body), item.body_sha256);
@@ -116,40 +163,35 @@ async function checkCase(browser, panel, testCase, result) {
         result.locale = await page.locator('html').getAttribute('lang');
         assert.equal(result.locale, testCase.provenance.locale);
         const expected = testCase.expected_fields;
-        const [conditional] = testCase.workflow.conditional_steps ?? [];
-        const initial = conditional ? expected.filter(field => conditional.before.includes(field.id)) : expected;
-        result.initial = await observeControls(page, initial);
-        const review = page.locator('#review');
-        for (const field of expected) {
-            const input = page.locator(field.control.logical.selector);
-            if (field.answerability === 'unknown') {
-                assert.equal(await input.inputValue(), '');
-            } else if (field.kind === 'file') {
-                await input.setInputFiles(path.join(folder, 'pdfs', 'resume.pdf'));
-            } else if (field.kind === 'select') {
-                assert.deepEqual(await input.selectOption({ label: field.expected.value }), [field.expected.option_value]);
-                if (conditional?.trigger === field.id) {
-                    const added = expected.find(field => !conditional.before.includes(field.id));
-                    await page.locator(added.control.logical.selector).waitFor();
-                    result.expanded = await observeControls(page, expected);
-                }
-            } else {
-                await input.fill(field.expected.value);
-                assert.equal(await input.inputValue(), field.expected.value);
+        const sections = testCase.workflow.sections;
+        const expectedNavigation = [manifest.entry_url];
+        for (const [index, ids] of sections.entries()) {
+            if (index > 0) await page.locator('#next').click();
+            const fields = ids.map(id => expected.find(field => field.id === id));
+            const conditional = testCase.workflow.conditional_steps?.find(step => step.section === index + 1);
+            const observation = await driveSection(page, folder, fields, conditional);
+            const logical = fields[0].control.logical;
+            if (index === 0) Object.assign(result, observation);
+            else {
+                (result.additional_sections ??= []).push(observation);
+                expectedNavigation.push(logical.document_url);
             }
+            for (const scope of logical.scopes) expectedNavigation.push(scope.document_url);
         }
+        const review = page.locator('#review');
         const terminal = testCase.workflow.terminal;
         if (terminal.kind === 'manual_review') {
             assert.equal(await review.isDisabled(), true);
-            assert.equal(await page.locator('input:required:invalid').count(), 1);
+            const unknownRequired = expected.filter(field => field.required && field.answerability === 'unknown');
+            assert.equal(await page.locator('input:required:invalid').count(), unknownRequired.length);
         } else {
             await review.click();
             await page.waitForURL(origin + '/review');
             result.review = await verifyReview(page, testCase);
+            expectedNavigation.push(origin + '/review');
         }
         assert.equal(digest(page.url()), terminal.document_url_sha256);
-        assert.deepEqual(result.navigation, terminal.kind === 'manual_review'
-            ? [manifest.entry_url] : [manifest.entry_url, origin + '/review']);
+        assert.deepEqual(result.navigation, expectedNavigation);
         assert.deepEqual(blocked, []);
         assert.deepEqual(errors, []);
         const screenshot = await page.screenshot({ timeout: 5000 });
@@ -169,7 +211,10 @@ async function main() {
     assert.ok(path.basename(panel).startsWith('form-development-panel-'));
     const corpusBytes = await fs.readFile(path.join(panel, 'corpus.private.json'));
     const corpus = parse(corpusBytes);
-    assert.deepEqual(corpus.cases.map(item => item.id), ['packet', 'membership', 'locality']);
+    const expectedCases = ['packet', 'membership', 'locality'];
+    if (corpus.revision === 2) expectedCases.push('framed-contact', 'staged-contact', 'retention-consent');
+    else assert.equal(corpus.revision, 1);
+    assert.deepEqual(corpus.cases.map(item => item.id), expectedCases);
     const { chromium } = require(path.resolve(playwright));
     const browser = await chromium.launch({
         executablePath, headless: true, timeout: 10000,

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Bewerberkontakt</title>
+  <style>
+    body { font: 18px system-ui; margin: 20px; }
+    input { display: block; font: inherit; margin-top: 10px; width: 26ch; }
+  </style>
+</head>
+<body>
+  <main>
+    <form>
+      <fieldset>
+        <legend>Bewerberkontakt</legend>
+        <label for="email">E-Mail-Adresse</label>
+        <input id="email" type="email" autocomplete="email" required>
+      </fieldset>
+    </form>
+  </main>
+  <script>
+    document.querySelector('form').addEventListener('submit', event => event.preventDefault());
+  </script>
+</body>
+</html>

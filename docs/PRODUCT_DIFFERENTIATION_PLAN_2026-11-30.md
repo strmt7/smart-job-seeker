@@ -35,6 +35,16 @@ WebArena uses programmatic checks of functional outcomes. HELM reports multiple 
 
 Four of five page captures in this round returned substantive expected content. The HELM Classic dashboard returned HTTP 200 without the expected content. Its failed receipt is retained and the authors' paper supplied the evaluation methodology. [HELM Classic](https://crfm.stanford.edu/helm/classic/latest/)
 
+## Round 4 · Expand the development form families
+
+All four primary pages returned the expected content with HTTP 200. W3C recommends grouping controls by purpose and using distinct stages for longer forms. Playwright anchors frame locator operations to a specific owner. HTML's required checkbox semantics expose an independently observable invalid state when unchecked. Use these sources to design independent inputs and expected outcomes. [W3C grouping](https://www.w3.org/WAI/tutorials/forms/grouping/) · [W3C multi-page forms](https://www.w3.org/WAI/tutorials/forms/multi-page/) · [Playwright FrameLocator](https://playwright.dev/docs/api/class-framelocator) · [HTML required](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/required)
+
+1. Extend the schema 6 freezer with revision 2 containing the three existing cases and three additional families. Reproduce revision 1 and confirm its original digest.
+2. Add a German applicant email inside a same-origin iframe. Bind the independent selector to the owner and embedded document, and verify the displayed email on the parent review page.
+3. Add two editable document stages with different controls. Check required fields and the recorded order of both editable documents, then verify both values in the final review.
+4. Add a candidate contact and separate required data-retention consent. Confirm the unverified checkbox remains unchecked and the review control remains disabled after the supported contact is entered.
+5. Replay only the declared archive bytes through headless Chromium. Independently verify every required control and transition, block unexpected network, qualify the native input staging for all six cases, and report uncollected compiled-model receipts. Record observations before using the new cases for tuning.
+
 Native page receipts and initial setup logs are under the ignored `target/competitive-2026-11-30/` and `target/competitive-*.log` paths. The qualified crawler was Crawl4AI `0.9.5+flitzzip.portable2` with robots checks enabled. The distribution Python lacked `ensurepip` and the successful captures used managed Python 3.13.18. The linked commit SHAs pin the repository sources. This research used anonymous read-only documentation access. Application discovery and candidate workflows require their own qualification.
 
 ## Ranked implementation
@@ -48,3 +58,15 @@ The immediate order reflects the effect of a confirmed failure and the work that
 5. **Qualify release behavior (R01, R10–R14).** Run the same evidence flow through recovery, cancellation and repeated work, then through the reviewed 64K native model, Windows isolation and clean installer hosts. Record elapsed time, memory, process teardown, exact artifacts, software checks and unresolved findings for the release decision. A synthetic Linux pass supports the corresponding portability contract only.
 
 For comparison against another project, use identical independent jobs and candidate facts and the documented workflow of each tested version. Record usability and correctness including time to reject a stale or wrong-role lead, time to reach a reviewable application, missed manual barriers, unsupported facts, user corrections and transfer of the exact reviewed PDF. Expose both coverage and errors. The evidence can support scoped comparisons on those tasks.
+
+## Development panel revision 2
+
+Headless Chromium 156.0.8078.4 passed all six fictional cases across 12 archived document requests, with zero unexpected requests or page errors. It checked the German applicant contact within its iframe and again on the parent review page. It checked both editable document stages and the review of both values. In the consent case it entered the known contact, left the checkbox unchecked and observed the disabled review control. All four review pages kept delivery disabled. [Preflight and compilation commands](FORM_EVALUATION.md#fictional-development-panel)
+
+The compiled input loader verified all six archives. Tests rejected changed iframe archive bytes and reproduced the revision 1 corpus digest from the generator. Revision 2 contains four eligible final reviews and two expected manual stops, with six compiled receipts still missing. [Revision 1 evidence](g1/FORM_DEVELOPMENT_PANEL_2026-11-30.md)
+
+| Revision 2 artifact | SHA-256 |
+|---|---|
+| Frozen schema 6 corpus | `ba7f7a102dab12f91ef7e8a5d16358abf2eb28b21acc74b430541ccead55e634` |
+| Browser preflight receipt | `da997f2d36dfffd84f4439a0646b4f6f216ca9e1f6aed295eeaa22324b4cfa77` |
+| Compiled panel receipt accounting | `6b9d20c32075543d3efe1272e859368b154883aea2a7f21eccb440fef798e2f5` |

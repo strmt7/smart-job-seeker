@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 TOOLS = Path(__file__).resolve().parents[1]
 with patch.object(sys, "path", [str(TOOLS), *sys.path]):
-    from form_corpus import validate_corpus
+    from form_corpus import sha, validate_corpus
     from freeze_form_development_panel import REPO, stage_panel
     from qualify_preparation_ui import stage_frozen_case
     from summarize_form_panel import summarize
@@ -41,21 +41,31 @@ class FormDevelopmentPanelTests(unittest.TestCase):
         self.assertNotIn("workflow", draft)
         return bound["case"]["workflow"]["terminal"]["kind"]
 
-    def test_all_three_cases_stage_and_keep_their_planned_denominator(self):
-        self.assertEqual({row["id"]: self.stage(row["id"]) for row in self.corpus["cases"]},
-                         {"packet": "final_review", "membership": "manual_review", "locality": "final_review"})
+    def test_all_cases_stage_and_keep_their_planned_denominator(self):
+        self.assertEqual({row["id"]: self.stage(row["id"]) for row in self.corpus["cases"]}, {
+            "packet": "final_review", "membership": "manual_review", "locality": "final_review",
+            "framed-contact": "final_review", "staged-contact": "final_review", "retention-consent": "manual_review",
+        })
         report = summarize(self.root / "corpus.private.json", [], "development", self.root, compiled=True)
-        self.assertEqual(report["counts"]["eligible_final_reviews"], 2)
+        self.assertEqual(report["counts"]["eligible_final_reviews"], 4)
         self.assertEqual(report["counts"]["eligible_final_receipts_received"], 0)
         self.assertEqual(report["counts"]["eligible_final_cases_scored"], 0)
-        self.assertEqual(report["counts"]["expected_manual_reviews"], 1)
-        self.assertEqual(report["counts"]["missing_receipts"], 3)
+        self.assertEqual(report["counts"]["expected_manual_reviews"], 2)
+        self.assertEqual(report["counts"]["missing_receipts"], 6)
         self.assertEqual(report["counts"]["scored"], 0)
-        self.assertEqual(len(report["by_family"]), 3)
+        self.assertEqual(len(report["by_family"]), 6)
         self.assertEqual(report["by_locale"]["fr"]["expected_manual_reviews"], 1)
 
+    def test_original_revision_reproduces_its_published_digest(self):
+        previous = self.root / "revision-one"
+        previous.mkdir()
+        original = stage_panel(previous, revision=1)
+        self.assertEqual(original["cases"], self.corpus["cases"][:3])
+        self.assertEqual(sha(previous / "corpus.private.json"),
+                         "34cb169680844610f76265d02e2d47faa8fdf6c02a0cbd613bf4aa1e97b7cde2")
+
     def test_partition_cannot_rename_a_shared_template_or_drop_its_ancestry(self):
-        packet, membership, _ = self.corpus["cases"]
+        packet, membership = self.corpus["cases"][:2]
         membership["partition"] = "held_out"
         membership["provenance"]["template_ancestors"] = packet["provenance"]["template_ancestors"]
         with self.assertRaisesRegex(ValueError, "template ancestry leakage"):
@@ -65,10 +75,12 @@ class FormDevelopmentPanelTests(unittest.TestCase):
             validate_corpus(self.corpus)
 
     def test_archive_body_change_is_rejected_before_runner_or_model_start(self):
-        body = self.root / "locality/source-page/archive/review.html"
-        body.write_bytes(body.read_bytes() + b"\n")
-        with self.assertRaisesRegex(ValueError, "recorded bytes"):
-            self.stage("locality")
+        for case, file in (("locality", "review.html"), ("framed-contact", "contact.html")):
+            with self.subTest(case=case):
+                body = self.root / case / "source-page/archive" / file
+                body.write_bytes(body.read_bytes() + b"\n")
+                with self.assertRaisesRegex(ValueError, "recorded bytes"):
+                    self.stage(case)
 
     def test_modified_pdf_with_the_same_name_is_rejected(self):
         pdf = self.root / "packet/pdfs/resume.pdf"

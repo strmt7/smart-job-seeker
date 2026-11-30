@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Review your application</title>
+  <style>body { font: 18px system-ui; margin: 36px; }</style>
+</head>
+<body>
+  <main>
+    <h1>Review your application</h1>
+    <section>
+      <h2>Applicant name</h2>
+      <table><tbody><tr><th scope="row">First name</th><td id="first-name"></td></tr></tbody></table>
+    </section>
+    <section>
+      <h2>Applicant contact</h2>
+      <table><tbody><tr><th scope="row">Email address</th><td id="email"></td></tr></tbody></table>
+    </section>
+    <button type="button" id="delivery" disabled>Send application</button>
+  </main>
+  <script>
+    document.getElementById('first-name').textContent = sessionStorage.getItem('staged-first-name');
+    document.getElementById('email').textContent = sessionStorage.getItem('staged-email');
+  </script>
+</body>
+</html>

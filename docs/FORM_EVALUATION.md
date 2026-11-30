@@ -322,10 +322,12 @@ and an isolated saved view after the workspace reopens.
 ### Fictional development panel
 
 The generator builds an immutable input directory from the tracked
-fictional forms. The independent headless verifier checks the rendered layouts, required control inventories,
-transitions, terminal rows and retained PDF contents. It drives the authored
-forms directly, which gives fixture preflight evidence.
-[Fictional forms](../tools/tests/fixtures/form_panel) · [Observed results](g1/FORM_DEVELOPMENT_PANEL_2026-11-30.md)
+fictional forms. Revision 2 includes six workflow families and defaults to
+the expanded corpus. Use `--revision 1` to reproduce the original three
+cases and their frozen digest. The independent headless verifier drives the
+authored forms and checks rendered control inventories, frame ownership,
+document transitions, terminal rows and retained PDF bytes.
+[Fictional forms](../tools/tests/fixtures/form_panel) · [Revision 1](g1/FORM_DEVELOPMENT_PANEL_2026-11-30.md) · [Revision 2](PRODUCT_DIFFERENTIATION_PLAN_2026-11-30.md#development-panel-revision-2)
 
 ```bash
 panel="$(python3.13 -B tools/freeze_form_development_panel.py)"
@@ -333,7 +335,7 @@ node tools/qualify_form_development_panel.cjs "$panel" /path/to/chromium /path/t
 ```
 
 For compiled qualification, use the panel's `corpus.private.json` and select
-`packet`, `membership` or `locality` as `--case-id`. Pass
+one of its case IDs with `--case-id`. Pass
 `fixture.private.json` and `candidate.private.json` from that case's
 directory as `--fixture` and `--candidate-snapshot`. Supply the packet case's
 `pdfs` directory as `--candidate-documents`. The inputs can be regenerated

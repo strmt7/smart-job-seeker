@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Kontakt zur Bewerbung</title>
+  <style>
+    body { font: 18px system-ui; margin: 32px; }
+    iframe { display: block; width: min(100%, 36rem); height: 17rem; margin: 16px 0; }
+    button { font: inherit; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Kontakt zur Bewerbung</h1>
+    <iframe src="/contact" title="Bewerberkontakt"></iframe>
+    <button type="button" id="review" disabled>Zur Übersicht</button>
+  </main>
+  <script>
+    const frame = document.querySelector('iframe');
+    const review = document.getElementById('review');
+    frame.addEventListener('load', () => {
+      const email = frame.contentDocument.getElementById('email');
+      const update = () => { review.disabled = !email.checkValidity(); };
+      email.addEventListener('input', update);
+      update();
+    });
+    review.addEventListener('click', () => {
+      const email = frame.contentDocument.getElementById('email');
+      if (!email.checkValidity()) return;
+      sessionStorage.setItem('framed-contact-email', email.value);
+      location.assign('/review');
+    });
+  </script>
+</body>
+</html>
