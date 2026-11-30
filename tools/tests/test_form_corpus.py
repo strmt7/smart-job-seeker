@@ -656,6 +656,25 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'grade disagrees'):
             panel.summarize(path, [received], 'held_out', self.root, compiled=True)
 
+        self.preview['rehearsal']['sections'][0]['to'] = 2
+        for context_tokens, qualified in ((65536, True), (32768, False)):
+            with self.subTest(context_tokens=context_tokens):
+                self.preview['model_admission']['context_tokens'] = context_tokens
+                self.write('compiled/terminal.private.json', json.dumps(terminal))
+                evaluation = panel.grade_frozen_case(compiled, binding, terminal)
+                self.assertEqual(evaluation['passed'], qualified)
+                self.assertEqual(evaluation['case']['workflow_completion'], 'verified_declared_final_review')
+                receipt.update(complete=qualified, terminal_sha256=corpus.sha(terminal_path), evaluation=evaluation)
+                self.write('compiled/qualification.private.json', json.dumps(receipt))
+                result = panel.summarize(path, [received, interrupted], 'held_out', self.root, compiled=True)
+                self.assertEqual(result['counts']['scored'], 1)
+                self.assertEqual(result['counts']['verified_final_reviews'], int(qualified))
+                self.assertEqual(result['counts']['unqualified_journeys'], int(not qualified))
+                self.assertEqual(result['counts']['false_ready'], 0)
+                self.assertEqual(result['cases'][0]['observed_workflow_completion'], 'verified_declared_final_review')
+                self.assertEqual(any('outside the reviewed profile' in issue
+                                     for issue in result['cases'][0]['issues']), not qualified)
+
     def test_bypassed_section_and_mutated_terminal_image_fail(self):
         self.preview['rehearsal']['sections'][0]['to'] = 1
         self.assertFalse(corpus.case_passed(self.score()))

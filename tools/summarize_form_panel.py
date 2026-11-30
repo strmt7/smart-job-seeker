@@ -168,8 +168,13 @@ def compiled_case_result(path, receipt, root, corpus, case):
     runtime = {key: admission[key] for key in ('engine', 'version', 'commit', 'context_tokens',
                                               'reasoning_effort', 'profile_sha256', 'projector_sha256')}
     binary = {key: receipt[key] for key in ('app_sha256', 'browser_sha256')} if identity_bound else None
-    return (dict(outcome=grade['workflow_completion'], collection_complete=True, fields=grade['fields'],
-                 false_ready=grade['journey']['false_ready'], issues=grade['journey']['issues'],
+    workflow = grade['workflow_completion']
+    outcome = workflow if regraded['passed'] else 'not_qualified'
+    issues = grade['journey']['issues']
+    if outcome != workflow:
+        issues = [*issues, 'Observed workflow used a model configuration outside the reviewed profile']
+    return (dict(outcome=outcome, observed_workflow_completion=workflow, collection_complete=True,
+                 fields=grade['fields'], false_ready=grade['journey']['false_ready'], issues=issues,
                  critical_entry_or_uncertainty=grade['critical_entry_or_uncertainty'],
                  binary_identity=binary), model, runtime)
 

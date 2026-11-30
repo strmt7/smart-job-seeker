@@ -245,7 +245,11 @@ answer key and every other case must match the original corpus. The summary
 re-evaluates the actual saved form and screenshots after verifying that the
 compiled app closed and that the workspace reopened. An ordinary completed
 UI run with an unsuccessful grade contributes a scored, unqualified
-journey. A controller failure or interruption contributes its own count.
+journey. The compiled score requires both the observed workflow and the
+reviewed model configuration to qualify. If the workflow meets its truth
+key under a different model configuration, the report retains
+`observed_workflow_completion` and counts the case as unqualified. A
+controller failure or interruption contributes its own count.
 Each panel uses one set of build inputs, controller sources and observed
 model settings. Version 2 receipts bind the app and browser binaries and the
 recovery result for every scored journey. Historical unsuccessful receipts
