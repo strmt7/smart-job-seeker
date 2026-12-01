@@ -28,6 +28,28 @@ pub(crate) fn python_worker_command(python: &Path) -> Command {
     command
 }
 
+fn python_script_command(
+    python: &Path,
+    source: &str,
+    argument: Option<&str>,
+) -> Result<(Command, tempfile::TempDir), String> {
+    // The composed worker sources can exceed CreateProcessW's argv limit.
+    // The owned directory keeps the source available until the worker exits.
+    let staging = tempfile::Builder::new()
+        .prefix("waypoint-pdf-")
+        .tempdir()
+        .map_err(|error| format!("Could not prepare PDF worker directory: {error}"))?;
+    let script_path = staging.path().join("worker.py");
+    std::fs::write(&script_path, source)
+        .map_err(|error| format!("Could not prepare PDF worker script: {error}"))?;
+    let mut command = python_worker_command(python);
+    command.arg("--").arg(script_path);
+    if let Some(argument) = argument {
+        command.arg(argument);
+    }
+    Ok((command, staging))
+}
+
 fn is_store_alias_directory(path: &std::path::Path, local_app_data: &std::path::Path) -> bool {
     let normalize = |value: &std::path::Path| {
         value
@@ -250,11 +272,7 @@ fn run(
         }
         None => return Err("PDF tools are unavailable. Use Settings > Local tools and setup; an explicit Python override is preserved.".into()),
     };
-    let mut command = python_worker_command(&python);
-    command.args(["-c", script]);
-    if let Some(argument) = argument {
-        command.arg(argument);
-    }
+    let (command, _staged_script) = python_script_command(&python, script, argument)?;
     #[cfg(windows)]
     {
         let result =
@@ -271,6 +289,7 @@ fn run(
     }
     #[cfg(not(windows))]
     {
+        let mut command = command;
         let mut output = tempfile::tempfile().map_err(|e| e.to_string())?;
         command
             .stdin(Stdio::piped())
@@ -582,6 +601,29 @@ except Exception as error:
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn stages_long_pdf_worker_source_outside_argv() {
+        let source = "# PDF worker fixture\n".repeat(2000);
+        assert!(source.len() > 32767);
+        let (command, staging) = super::python_script_command(
+            std::path::Path::new("fictional-python"),
+            &source,
+            Some("layout"),
+        )
+        .unwrap();
+        let args: Vec<_> = command.get_args().collect();
+        assert_eq!(args.len(), 5);
+        assert_eq!(args[0], "-I");
+        assert_eq!(args[1], "-B");
+        assert_eq!(args[2], "--");
+        assert_eq!(args[4], "layout");
+        let script = std::path::PathBuf::from(args[3]);
+        assert!(script.starts_with(staging.path()));
+        assert_eq!(std::fs::read_to_string(&script).unwrap(), source);
+        drop(staging);
+        assert!(!script.exists());
+    }
+
     #[test]
     #[ignore = "checks two public CVs from a user-supplied local directory"]
     fn edits_public_cv_heading_streams() {

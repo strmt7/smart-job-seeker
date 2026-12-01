@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 from pypdf import PdfWriter
 
@@ -25,9 +26,12 @@ def document(count):
     return output.getvalue()
 
 def run(program, payload, *args):
-    return subprocess.run([sys.executable, '-I', '-B', '-c', program, *args], input=payload,
-                          capture_output=True, timeout=30, check=False,
-                          creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == 'win32' else 0)
+    with tempfile.TemporaryDirectory(prefix='waypoint-pdf-test-') as directory:
+        path = Path(directory) / 'worker.py'
+        path.write_text(program, encoding='utf-8')
+        return subprocess.run([sys.executable, '-I', '-B', '--', str(path), *args], input=payload,
+                              capture_output=True, timeout=30, check=False,
+                              creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == 'win32' else 0)
 
 accepted, rejected = document(50), document(51)
 result = run(extract, accepted, 'allow-empty')
