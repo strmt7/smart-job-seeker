@@ -90,8 +90,17 @@ def stage_frozen_case(root, args):
         raise ValueError("Frozen case fixture exceeds its size limit")
     fixture = json.loads(frozen.read_bytes())
     source = fixture["source"]
-    captured = Path(source["directory"]).resolve(strict=True) / "source-page"
+    relocated = getattr(args, "source_directory", None)
+    if relocated is None:
+        captured = Path(source["directory"]).resolve(strict=True) / "source-page"
+    else:
+        captured = (relocated / "source-page").absolute()
+        if (not captured.is_relative_to(REPO / "target") or not captured.is_dir()
+                or captured.resolve(strict=True) != captured):
+            raise ValueError("Relocated frozen source must be an ordinary directory under target")
     manifest = private_file(captured / "archive/replay.json")
+    if relocated is not None and manifest != captured / "archive/replay.json":
+        raise ValueError("Redirected relocated frozen archive")
     corpus = private_file(args.corpus)
     candidate = private_file(args.candidate_snapshot)
     binding = bind_case(corpus, args.case_id, manifest, PROFILE, candidate_snapshot=candidate)
@@ -365,9 +374,9 @@ def grade_journey(root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--package", type=Path, required=True, help="extracted verified Windows app directory")
-    parser.add_argument("--node", type=Path, required=True)
-    parser.add_argument("--playwright", type=Path, required=True, help="local playwright-core module")
+    parser.add_argument("--package", type=Path, help="extracted verified Windows app directory")
+    parser.add_argument("--node", type=Path)
+    parser.add_argument("--playwright", type=Path, help="local playwright-core module")
     parser.add_argument("--model-directory", type=Path,
                         help="reviewed model cache pair for the complete fictional journey")
     parser.add_argument("--interrupt", action="store_true",
@@ -379,16 +388,33 @@ def main():
                         help="original frozen candidate for --fixture")
     parser.add_argument("--candidate-documents", type=Path,
                         help="private directory of PDFs bound by the frozen candidate snapshot")
+    parser.add_argument("--source-directory", type=Path,
+                        help="relocated frozen case directory containing source-page, under target")
+    parser.add_argument("--preflight-only", action="store_true",
+                        help="stage and verify frozen inputs on CPU, then remove the staging copy")
     args = parser.parse_args()
-    if os.name != "nt":
-        parser.error("Windows native qualification only")
     if args.interrupt and not args.model_directory:
         parser.error("--interrupt requires a reviewed --model-directory")
     frozen_inputs = (args.fixture, args.corpus, args.case_id, args.candidate_snapshot)
     if any(frozen_inputs) and (not all(frozen_inputs) or args.interrupt):
         parser.error("A frozen case requires --fixture, --corpus, --case-id and --candidate-snapshot")
-    if args.candidate_documents and not all(frozen_inputs):
-        parser.error("--candidate-documents requires a frozen case")
+    if (args.candidate_documents or args.source_directory) and not all(frozen_inputs):
+        parser.error("--candidate-documents and --source-directory require a frozen case")
+    if args.preflight_only:
+        if not all(frozen_inputs) or any((args.package, args.node, args.playwright, args.model_directory, args.interrupt)):
+            parser.error("--preflight-only requires frozen inputs alone")
+        with tempfile.TemporaryDirectory(prefix="preparation-inputs-", dir=REPO / "target") as folder:
+            binding, _, _ = stage_frozen_case(Path(folder), args)
+        case = binding["case"]
+        print(json.dumps({"status": "frozen_inputs_verified", "case": case["id"],
+                          "partition": case["partition"], "corpus_sha256": binding["corpus_sha256"],
+                          "archive_sha256": case["input_manifest_sha256"],
+                          "candidate_sha256": case["candidate_snapshot_sha256"]}))
+        return
+    if os.name != "nt":
+        parser.error("Windows native qualification only")
+    if not all((args.package, args.node, args.playwright)):
+        parser.error("Native qualification requires --package, --node and --playwright")
     package, node, playwright = (value.resolve(strict=True) for value in
                                  (args.package, args.node, args.playwright))
     model_directory = args.model_directory.resolve(strict=True) if args.model_directory else None

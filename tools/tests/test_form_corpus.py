@@ -841,6 +841,14 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.write('compiled/qualification.private.json', json.dumps(receipt))
         strict = panel.summarize(path, [received], 'held_out', self.root, compiled=True)
         self.assertEqual(strict['cases'][0]['native_attempt_id'], attempt)
+        first_row, other_row = strict['cases'][:2]
+        relabeled = dict(first_row, case=other_row['case'], family=other_row['family'], expected=other_row['expected'],
+                         receipt_sha256='e' * 64, native_evidence_sha256='f' * 64)
+        with self.assertRaisesRegex(ValueError, 'share native evidence from one attempt'):
+            panel.panel_result({'corpus_id': strict['corpus_id']}, strict['corpus_sha256'], 'held_out',
+                               {first_row['case']: first_row, other_row['case']: relabeled}, None, None)
+        with self.assertRaisesRegex(ValueError, 'share native evidence from one attempt'):
+            panel.compare_panels(strict, dict(pending, cases=[pending['cases'][0], relabeled]))
         terminal['copied_result_marker'] = True
         self.write('compiled/terminal.private.json', json.dumps(terminal))
         receipt['terminal_sha256'] = corpus.sha(terminal_path)

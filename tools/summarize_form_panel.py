@@ -275,8 +275,21 @@ def counts(rows):
     }
 
 
+def require_independent_evidence(rows):
+    for key, label in (('receipt_sha256', 'a receipt'), ('native_evidence_sha256', 'native evidence'),
+                       ('native_attempt_id', 'native evidence from one attempt')):
+        observed = {}
+        for row in rows:
+            value = row.get(key)
+            if value:
+                if value in observed:
+                    raise ValueError(f"Panel cases {observed[value]} and {row['case']} share {label}")
+                observed[value] = row['case']
+
+
 def panel_result(corpus, corpus_digest, partition, rows, candidate, runtime):
     observed = list(rows.values())
+    require_independent_evidence(observed)
     families = sorted({row['family'] for row in observed})
     result = {
         'schema': 1, 'corpus_id': corpus['corpus_id'], 'corpus_sha256': corpus_digest,
@@ -307,8 +320,10 @@ def compare_panels(baseline, candidate):
     if any(baseline.get(key) != candidate.get(key) for key in identity):
         raise ValueError('Paired panels require the same frozen partition and execution method')
     earlier = {row['case']: row for row in baseline['cases']}
-    if earlier.keys() != {row['case'] for row in candidate['cases']}:
+    if (len(earlier) != len(baseline['cases']) or len(earlier) != len(candidate['cases'])
+            or earlier.keys() != {row['case'] for row in candidate['cases']}):
         raise ValueError('Paired panels contain different planned cases')
+    require_independent_evidence([*baseline['cases'], *candidate['cases']])
 
     evidence_keys = ('outcome', 'observed_workflow_completion', 'receipt', 'receipt_sha256',
                      'native_evidence_sha256', 'native_attempt_id',
@@ -319,11 +334,6 @@ def compare_panels(baseline, candidate):
         previous = earlier[row['case']]
         if any(previous[key] != row[key] for key in ('family', 'expected')):
             raise ValueError('Paired case truth differs')
-        if row.get('receipt_sha256') and row['receipt_sha256'] == previous.get('receipt_sha256'):
-            raise ValueError('Paired panels share a receipt for the same case')
-        if any(row.get(key) and row[key] == previous.get(key)
-               for key in ('native_evidence_sha256', 'native_attempt_id')):
-            raise ValueError('Paired panels share native evidence for the same case')
         outcomes = (previous['outcome'], row['outcome'])
         scored = tuple(outcome not in UNSCORED_OUTCOMES for outcome in outcomes)
         if all(scored):

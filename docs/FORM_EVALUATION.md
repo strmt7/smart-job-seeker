@@ -212,6 +212,8 @@ includes the projector and runtime profile digests and, when reported, the
 runtime inventory, stable launch options and load mode. Duplicate case
 receipts and mixed candidates are refused. Use separate panels with the same
 frozen corpus when comparing engines or repeating experiments.
+Each receipt, native observation digest and recorded native attempt must be
+independent across every case in a panel and across both collections in a pair.
 
 The panel records planned, received and scored cases, expected and verified
 manual outcomes, verified final reviews, unqualified journeys, harness
@@ -402,6 +404,22 @@ one of its case IDs with `--case-id`. Pass
 directory as `--fixture` and `--candidate-snapshot`. If that directory
 contains `pdfs`, supply it as `--candidate-documents`. The inputs can be
 regenerated from the same source revision on a Windows runner.
+
+A privately transferred corpus can retain an absolute source path from its
+original machine. Supply `--source-directory` with the restored case directory
+under `target`. Its inventory, replay, candidate, PDF and truth hashes still bind
+the inputs. Verify each case on CPU before allocating a model. The same arguments
+work for the Windows run with `--package`, `--node`, `--playwright` and
+`--model-directory` in place of `--preflight-only`.
+
+```powershell
+$panel = Resolve-Path 'target/evaluation'
+$case = Join-Path $panel 'packet'
+py -3.13 -B tools/qualify_preparation_ui.py --preflight-only `
+  --corpus "$panel/intake-corpus.private.json" --case-id packet `
+  --fixture "$case/fixture.private.json" --source-directory $case `
+  --candidate-snapshot "$case/candidate.private.json" --candidate-documents "$case/pdfs"
+```
 
 ## Failed-entry evidence
 

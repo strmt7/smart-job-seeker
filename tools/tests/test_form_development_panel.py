@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -42,6 +43,27 @@ class FormDevelopmentPanelTests(unittest.TestCase):
         self.assertNotIn("expected_fields", draft)
         self.assertNotIn("workflow", draft)
         return bound["case"]["workflow"]["terminal"]["kind"]
+
+    def test_relocated_case_preflights_without_its_original_host_or_model(self):
+        case = self.root / "packet"
+        moved = self.root / "restored fictional packet"
+        fixture_bytes = (case / "fixture.private.json").read_bytes()
+        case.rename(moved)
+        command = [sys.executable, "-B", str(TOOLS / "qualify_preparation_ui.py"), "--preflight-only",
+                   "--corpus", str(self.root / "corpus.private.json"), "--case-id", "packet",
+                   "--fixture", str(moved / "fixture.private.json"),
+                   "--candidate-snapshot", str(moved / "candidate.private.json"),
+                   "--candidate-documents", str(moved / "pdfs"), "--source-directory"]
+        result = subprocess.run([*command, str(moved)], check=True, capture_output=True, text=True, timeout=30)
+        record = json.loads(result.stdout)
+        expected = next(row for row in self.corpus["cases"] if row["id"] == "packet")
+        self.assertEqual((record["status"], record["archive_sha256"], record["candidate_sha256"]),
+                         ("frozen_inputs_verified", expected["input_manifest_sha256"],
+                          expected["candidate_snapshot_sha256"]))
+        self.assertEqual((moved / "fixture.private.json").read_bytes(), fixture_bytes)
+        other = subprocess.run([*command, str(self.root / "membership")], capture_output=True, timeout=30)
+        self.assertNotEqual(other.returncode, 0)
+        self.assertNotIn(b'frozen_inputs_verified', other.stdout)
 
     def test_all_cases_stage_and_keep_their_planned_denominator(self):
         self.assertEqual({row["id"]: self.stage(row["id"]) for row in self.corpus["cases"]}, {
