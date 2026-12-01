@@ -180,6 +180,7 @@ try:
         doc.close()
     if len(edited) > 10 * 1024 * 1024:
         raise ValueError('Edited PDF exceeds 10 MiB')
+    source_span, edited_span = changed_passage_spans(before, after, originals[index].find(before))
     check = pdfium.PdfDocument(edited)
     if len(check) != len(originals):
         raise ValueError('PDF page count changed; review manually')
@@ -231,17 +232,23 @@ try:
                             old_rect = rectangle[0]
                             rectangle[0] = (old_rect[0], old_rect[1], end, old_rect[3])
                 trial_text.close()
-        visual_change, change_bounds = changed_outside(before_image, after_image, rectangle)
+        outside, change_bounds, visible_difference = changed_outside(before_image, after_image, rectangle)
+        if outside:
+            raise ValueError(f'PDF page {page_index + 1} appearance changed outside the edited text area (render bounds {change_bounds}); review manually')
+        expected = originals[page_index]
+        if page_index == index:
+            if not visible_difference:
+                raise ValueError('The edit made no visible change on the PDF page. Open the PDF to review manually')
+            expected = expected.replace(before, after, 1)
+            require_passage_paint(original_page, before_bitmap, before_image, scale, originals[page_index], source_span)
+            require_passage_paint(p, after_bitmap, after_image, scale, expected, edited_span)
         before_image.close()
         after_image.close()
         before_bitmap.close()
         after_bitmap.close()
-        if visual_change:
-            raise ValueError(f'PDF page {page_index + 1} appearance changed outside the edited text area (render bounds {change_bounds}); review manually')
         original_page.close()
         t = p.get_textpage()
         actual = t.get_text_range()
-        expected = originals[page_index].replace(before, after, 1) if page_index == index else originals[page_index]
         if actual != expected:
             raise ValueError('Saved PDF text changed unexpectedly; review manually')
         if page_index == index:

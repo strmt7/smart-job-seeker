@@ -1,5 +1,6 @@
 """Check actionable PDF passage errors with fictional text and real PDFium."""
 import base64
+from contextlib import closing
 import ctypes
 import io
 import json
@@ -7,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+from PIL import ImageChops
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 import pypdfium2 as pdfium
@@ -17,16 +19,19 @@ program = "\n".join((src / name).read_text(encoding="utf-8") for name in (
     "pdf_stream_limits.py", "pdf_visual_guard.py", "pdf_stream_edit.py", "pdf_edit.py"))
 
 
-def fixture(operators):
+def fixture(operators, *, overlay=b"", prefix=b"", win_ansi=False):
     writer = PdfWriter()
     page = writer.add_blank_page(width=400, height=300)
     font = DictionaryObject({NameObject("/Type"): NameObject("/Font"),
                              NameObject("/Subtype"): NameObject("/Type1"),
                              NameObject("/BaseFont"): NameObject("/Helvetica")})
+    if win_ansi:
+        font[NameObject("/Encoding")] = NameObject("/WinAnsiEncoding")
     page[NameObject("/Resources")] = DictionaryObject({NameObject("/Font"): DictionaryObject({
         NameObject("/F1"): writer._add_object(font)})})
     content = DecodedStreamObject()
-    content.set_data(b"BT /F1 12 Tf 20 200 Td " + operators + b" ET")
+    text = b"BT /F1 12 Tf 20 200 Td " + operators + b" ET"
+    content.set_data(b"\n".join(part for part in (prefix, text, overlay) if part))
     page[NameObject("/Contents")] = writer._add_object(content)
     output = io.BytesIO()
     writer.write(output)
@@ -136,4 +141,47 @@ payload = json.dumps({"pdf": fixture(b"(Alpha) Tj (Beta) Tj"), "before": "AlphaB
 result = subprocess.run([sys.executable, "-c", program], input=payload, text=True,
                         capture_output=True, timeout=30, check=False)
 assert result.returncode != 0 and "review manually" in result.stdout
+# Selectable glyphs can be painted invisibly or obscured by later page content.
+# A second visible change must not let an obscured change pass unnoticed.
+french = r"(Fiction caf\351) Tj".encode("ascii")
+partial_cover = b"0.2 0.3 0.4 rg 19 193 35 23 re f"
+for operators, overlay, replacement in (
+    (b"3 Tr " + french, b"", "Fiktion café"),
+    (b"1 g " + french, b"", "Fiktion café"),
+    (french, b"0.2 0.3 0.4 rg 10 193 180 23 re f", "Fiktion café"),
+    (french, partial_cover, "Fiktion café"),
+    (french, partial_cover, "Fiktion cafè"),
+    # The original c extends past this cover, but the narrower l does not.
+    (french, b"0.2 0.3 0.4 rg 29 193 5 23 re f", "Filtion café"),
+):
+    source = fixture(operators, overlay=overlay, win_ansi=True)
+    original = base64.b64decode(source)
+    assert PdfReader(io.BytesIO(original)).pages[0].extract_text() == "Fiction café"
+    payload = json.dumps({"pdf": source, "before": "Fiction café", "after": replacement}).encode()
+    result = subprocess.run([sys.executable, "-I", "-B", "-c", program], input=payload,
+                            capture_output=True, timeout=30, check=False)
+    assert result.returncode != 0, "an invisible change must not produce an edited PDF"
+    assert b"visible" in result.stdout and b"review manually" in result.stdout, result.stdout
+
+# Visible French text still edits successfully, including a change whose
+# unaffected neighbours are partially obscured.
+for overlay, replacement in ((b"", "Fiktion café"), (partial_cover, "Fiction cafè")):
+    source = fixture(french, overlay=overlay, win_ansi=True)
+    payload = json.dumps({"pdf": source, "before": "Fiction café", "after": replacement}).encode()
+    result = subprocess.run([sys.executable, "-I", "-B", "-c", program], input=payload,
+                            capture_output=True, timeout=30, check=False)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert PdfReader(io.BytesIO(result.stdout)).pages[0].extract_text() == replacement
+    with pdfium.PdfDocument(base64.b64decode(source)) as original, pdfium.PdfDocument(result.stdout) as edited:
+        with closing(original[0].render(scale=1.5)) as first, closing(edited[0].render(scale=1.5)) as second:
+            with first.to_pil().convert("RGB") as before, second.to_pil().convert("RGB") as after:
+                assert ImageChops.difference(before, after).getbbox() is not None
+# PDFium keeps this unrelated control in its native character list while
+# omitting it from the extracted string, shifting the later passage's indices.
+source = fixture(french, prefix=br"BT /F1 12 Tf 20 230 Td (Mod\002eles) Tj ET", win_ansi=True)
+payload = json.dumps({"pdf": source, "before": "Fiction café", "after": "Fiktion café"}).encode()
+result = subprocess.run([sys.executable, "-I", "-B", "-c", program], input=payload,
+                        capture_output=True, timeout=30, check=False)
+assert result.returncode == 0, result.stdout + result.stderr
+assert PdfReader(io.BytesIO(result.stdout)).pages[0].extract_text().endswith("Fiktion café")
 print("Fictional PDF selection checks passed.")
