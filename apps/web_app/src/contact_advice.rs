@@ -21,31 +21,26 @@ pub fn inputs(ws: &Workspace, id: &JobIdentityId) -> Result<(Vec<Value>, String)
         .job(id)
         .map_err(|e| e.to_string())?
         .ok_or("Job not found")?;
-    let metadata = match ws.job_source_only(id).map_err(|e| e.to_string())? {
-        Some(source) => Some(source),
-        None => ws.job_capture_metadata(id).map_err(|e| e.to_string())?,
-    };
-    let capture = metadata
-        .as_ref()
-        .map(|data| {
-            serde_json::from_slice::<Value>(data).map_err(|_| "Saved listing metadata is invalid")
-        })
-        .transpose()?;
     let description = ws.job_description(id).map_err(|e| e.to_string())?;
-    let captured = capture
-        .as_ref()
-        .and_then(crate::candidate_task::captured_email_links);
-    let contacts = crate::candidate_task::listing_email_contacts(captured, description.as_deref())
-        .ok_or("The saved listing has no contact inventory")?;
+    let (contacts, source) =
+        crate::saved_listing_evidence::load_contacts(ws, &job, description.as_deref())?;
+    let contacts = contacts.ok_or("The saved listing has no contact inventory")?;
     if contacts["status"] != "captured" {
         return Err("The listing contacts could not be inspected".into());
     }
+    let review = contacts["page_capture_review"].as_str();
     let contacts = contacts["contacts"]
         .as_array()
         .filter(|items| !items.is_empty() && items.len() <= 8)
         .ok_or("No captured email contacts to assess")?
         .clone();
-    let digest = Sha256Digest::of(&json!({"job":id.as_str(),"title":job.title,"employer":job.employer,"url":job.canonical_url,"source":metadata.as_ref().map(|data| waypoint_domain::sha256_hex(data)),"description":description}).to_string()).as_str().to_owned();
+    let context = json!({
+        "job":id.as_str(),"title":job.title,"employer":job.employer,"url":job.canonical_url,
+        "requisition":job.requisition_id,"source":job.source,
+        "page_capture":source.as_ref().map(Sha256Digest::as_str),
+        "page_capture_review":review,"description":description,"contacts":contacts
+    });
+    let digest = Sha256Digest::of(&context.to_string()).as_str().to_owned();
     Ok((contacts, digest))
 }
 
@@ -323,6 +318,52 @@ mod tests {
     }
 
     #[test]
+    #[cfg(windows)]
+    fn saved_contact_advice_uses_the_retained_followup_without_replacing_history() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::open(directory.path()).unwrap();
+        let url = "https://example.invalid/role";
+        let added = crate::manual_job::add(
+            &mut ws,
+            &json!({"url":url,"title":"Engineer","employer":"Example"}),
+            1,
+        )
+        .unwrap();
+        let id = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
+        let capture = |time, complete, address| {
+            serde_json::to_vec(&json!({
+                "source_url":url,"requested_url":url,"captured_at":time,
+                "full_dimensions_captured":complete,"structured_source_status":"unavailable",
+                "email_links":{"status":"captured","contacts":[{"address":address,"source":"page_text"}]}
+            }))
+            .unwrap()
+        };
+        let source_only = capture(100, false, "original@example.org");
+        let screenshot = capture(200, false, "first@example.org");
+        let followup = capture(300, true, "latest@example.org");
+        let segments = [b"\x89PNG\r\n\x1a\nfictional screenshot".to_vec()];
+        assert!(ws.save_job_source_only(&id, &source_only).unwrap());
+        assert!(ws.save_job_capture(&id, &screenshot, &segments).unwrap());
+        let (first, original_digest) = inputs(&ws, &id).unwrap();
+        assert_eq!(first[0]["address"], "first@example.org");
+        assert!(ws
+            .save_job_capture_followup(&id, &followup, &segments)
+            .unwrap());
+        let (latest, current_digest) = inputs(&ws, &id).unwrap();
+        assert_eq!(latest[0]["address"], "latest@example.org");
+        assert_ne!(original_digest, current_digest);
+        let job = ws.job(&id).unwrap().unwrap();
+        let evidence = crate::saved_listing_evidence::load(&ws, &job, None).unwrap();
+        assert_eq!(evidence["email_links"]["contacts"], json!(latest));
+        assert_eq!(ws.job_source_only(&id).unwrap(), Some(source_only));
+        assert_eq!(ws.job_capture_metadata(&id).unwrap(), Some(screenshot));
+        assert_eq!(
+            ws.job_capture_followup_metadata(&id).unwrap(),
+            Some(followup)
+        );
+    }
+
+    #[test]
     fn advice_requires_all_ids_and_address_bound_source_quotes() {
         let good = json!({"items":[{"id":1,"purpose":"application","evidence":"Send applications to jobs@example.org"},{"id":2,"purpose":"other","evidence":"accessibility contact access@example.org"}]});
         let result = classify(&mut Fake(good.clone()), &contacts()).unwrap();
@@ -424,7 +465,7 @@ mod tests {
         let mut ws = Workspace::open(dir.path()).unwrap();
         let added=crate::manual_job::add(&mut ws,&json!({"url":"https://example.invalid/contact-fixture","title":"Engineer","employer":"Example"}),1).unwrap();
         let job = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
-        let metadata=json!({"email_links":{"status":"captured","contacts":contacts(),"omitted":0,"link_limit_reached":false}}).to_string();
+        let metadata=json!({"source_url":"https://example.invalid/contact-fixture","email_links":{"status":"captured","contacts":contacts(),"omitted":0,"link_limit_reached":false}}).to_string();
         assert!(ws.save_job_source_only(&job, metadata.as_bytes()).unwrap());
         let (_, digest) = inputs(&ws, &job).unwrap();
         *TASK.lock().unwrap() = Some(Task {
@@ -456,7 +497,7 @@ mod tests {
         let mut ws = Workspace::open(dir.path()).unwrap();
         let added=crate::manual_job::add(&mut ws,&json!({"url":"https://example.invalid/contact-live","title":"Engineer","employer":"Example"}),1).unwrap();
         let job = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
-        let metadata=json!({"email_links":{"status":"captured","contacts":contacts(),"omitted":0,"link_limit_reached":false}}).to_string();
+        let metadata=json!({"source_url":"https://example.invalid/contact-live","captured_at":1,"email_links":{"status":"captured","contacts":contacts(),"omitted":0,"link_limit_reached":false}}).to_string();
         assert!(ws.save_job_source_only(&job, metadata.as_bytes()).unwrap());
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();

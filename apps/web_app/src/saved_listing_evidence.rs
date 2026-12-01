@@ -1,5 +1,7 @@
 use crate::{candidate_selection, candidate_task, manual_job};
 use serde_json::{json, Value};
+use std::cmp::Reverse;
+use waypoint_domain::Sha256Digest;
 use waypoint_store::StoredJob;
 use waypoint_workspace::Workspace;
 
@@ -8,6 +10,10 @@ pub(crate) fn load(
     job: &StoredJob,
     description: Option<&str>,
 ) -> Result<Value, String> {
+    project(&load_captures(workspace, job)?, job, description)
+}
+
+fn load_captures(workspace: &Workspace, job: &StoredJob) -> Result<Vec<Value>, String> {
     let mut captures = Vec::with_capacity(3);
     for metadata in [
         workspace.job_source_only(&job.id),
@@ -20,7 +26,7 @@ pub(crate) fn load(
             captures.push(capture);
         }
     }
-    project(&captures, job, description)
+    Ok(captures)
 }
 
 fn captured_at(capture: &Value) -> Option<i64> {
@@ -35,6 +41,24 @@ fn matches_url(address: &Value, current: Option<&str>) -> Option<bool> {
         .filter(|url| !url.is_empty())
         .zip(current.filter(|url| !url.is_empty()))
         .map(|(source, current)| source == current)
+}
+
+fn newest_current_capture<'a>(
+    captures: &'a [Value],
+    current: Option<&str>,
+    eligible: impl Fn(&Value) -> bool,
+) -> Option<(usize, &'a Value)> {
+    captures
+        .iter()
+        .enumerate()
+        .filter(|(_, capture)| {
+            matches_url(&capture["source_url"], current) == Some(true) && eligible(capture)
+        })
+        .max_by_key(|(index, capture)| (captured_at(capture), Reverse(*index)))
+}
+
+fn is_structured(capture: &Value) -> bool {
+    capture["structured_source_status"] == "captured"
 }
 
 fn posting_conflicts(posting: &Value, job: &StoredJob) -> bool {
@@ -52,40 +76,97 @@ fn posting_conflicts(posting: &Value, job: &StoredJob) -> bool {
             .is_some_and(|(saved, observed)| saved != observed)
 }
 
+fn checked_posting(capture: &Value, job: &StoredJob) -> Result<Value, String> {
+    let evidence = candidate_task::captured_posting_evidence(capture)?.unwrap_or(Value::Null);
+    if posting_conflicts(&evidence, job) {
+        return Ok(json!({"posting_source_review":"identity_conflict"}));
+    }
+    Ok(evidence)
+}
+
+fn listing_values(job: &StoredJob, description: Option<&str>) -> Value {
+    json!({
+        "title": job.title, "employer": job.employer, "location": job.location,
+        "description": description, "requisition_id": job.requisition_id, "remote": job.remote
+    })
+}
+
+pub(crate) fn load_contacts(
+    workspace: &Workspace,
+    job: &StoredJob,
+    description: Option<&str>,
+) -> Result<(Option<Value>, Option<Sha256Digest>), String> {
+    let captures = load_captures(workspace, job)?;
+    let current_url = job.canonical_url.as_deref();
+    let page = newest_current_capture(&captures, current_url, |_| true).map(|(_, page)| page);
+    let posting = newest_current_capture(&captures, current_url, is_structured)
+        .map(|(_, capture)| checked_posting(capture, job))
+        .transpose()?;
+    let contacts = contact_inventory(
+        &captures,
+        page,
+        posting.as_ref(),
+        &listing_values(job, description),
+        description,
+    );
+    let source = page.map(|capture| Sha256Digest::of(&capture.to_string()));
+    Ok((contacts, source))
+}
+
+fn contact_inventory(
+    captures: &[Value],
+    page: Option<&Value>,
+    current_posting: Option<&Value>,
+    listing: &Value,
+    description: Option<&str>,
+) -> Option<Value> {
+    let review = current_posting
+        .and_then(|posting| posting["posting_source_review"].as_str())
+        .or_else(|| {
+            (page.is_none()
+                && captures.iter().any(|capture| {
+                    capture["email_links"]["contacts"]
+                        .as_array()
+                        .is_some_and(|contacts| !contacts.is_empty())
+                }))
+            .then_some("historical")
+        });
+    let captured = page
+        .filter(|_| review.is_none())
+        .and_then(candidate_task::captured_email_links)
+        .or_else(|| {
+            (page.is_some() || review.is_some())
+                .then(|| json!({"status":"unavailable","contacts":[]}))
+        });
+    let mut contacts = candidate_task::listing_email_contacts(captured, description)?;
+    contacts["page_capture_review"] = json!(review);
+    if let Some(page) = page {
+        contacts["page_capture_at"] = json!(captured_at(page));
+        contacts["page_capture_matches_url"] = json!(true);
+        contacts["page_capture_matches_current_listing"] =
+            candidate_task::extraction_provenance(page, listing)
+                .map(|source| source["matches_current_listing"].clone())
+                .unwrap_or(Value::Null);
+    }
+    Some(contacts)
+}
+
 fn project(
     captures: &[Value],
     job: &StoredJob,
     description: Option<&str>,
 ) -> Result<Value, String> {
     let current_url = job.canonical_url.as_deref();
-    let mut selected = 0;
-    let mut latest_structured_time = None;
-    let mut latest_current_time = None;
-    for (index, capture) in captures.iter().enumerate() {
-        if matches_url(&capture["source_url"], current_url) != Some(true) {
-            continue;
-        }
-        let Some(time) = captured_at(capture) else {
-            continue;
-        };
-        latest_current_time = latest_current_time.max(Some(time));
-        if capture["structured_source_status"] == "captured"
-            && latest_structured_time.is_none_or(|latest| time > latest)
-        {
-            selected = index;
-            latest_structured_time = Some(time);
-        }
-    }
-    // Keep the first receipt on ties and when no dated structured capture
-    // belongs to the current address. A newer conflict still supersedes it.
-    let capture = captures.get(selected).unwrap_or(&Value::Null);
+    let page = newest_current_capture(captures, current_url, |_| true).map(|(_, page)| page);
+    let structured = newest_current_capture(captures, current_url, is_structured);
+    // Keep the first retained receipt as historical structured evidence when
+    // none belongs to the current address.
+    let (selected, capture) = structured.unwrap_or((0, captures.first().unwrap_or(&Value::Null)));
     let time = captured_at(capture);
+    let latest_page_time = page.and_then(captured_at);
     let later_current_capture_at =
-        latest_current_time.filter(|latest| time.is_some_and(|time| *latest > time));
-    let mut evidence = candidate_task::captured_posting_evidence(capture)?.unwrap_or(Value::Null);
-    if posting_conflicts(&evidence, job) {
-        evidence = json!({"posting_source_review":"identity_conflict"});
-    }
+        latest_page_time.filter(|latest| time.is_some_and(|time| *latest > time));
+    let evidence = checked_posting(capture, job)?;
 
     let mut search_context = candidate_selection::search_context(&capture["search_context"])?;
     let mut search_context_url = &capture["requested_url"];
@@ -105,12 +186,26 @@ fn project(
             }
         }
     }
-    let current = json!({
-        "title": job.title, "employer": job.employer, "location": job.location,
-        "description": description, "requisition_id": job.requisition_id, "remote": job.remote
-    });
-    let email_links = candidate_task::listing_email_contacts(
-        candidate_task::captured_email_links(capture),
+    let current = listing_values(job, description);
+    let provenance_capture = newest_current_capture(captures, current_url, |item| {
+        item["extraction_provenance"].is_object()
+    })
+    .map_or(capture, |(_, provenance)| provenance);
+    let provenance = candidate_task::extraction_provenance(provenance_capture, &current).map(
+        |mut provenance| {
+            let observed = captured_at(provenance_capture);
+            provenance["captured_at"] = json!(observed);
+            provenance["matches_current_url"] =
+                json!(matches_url(&provenance_capture["source_url"], current_url));
+            provenance["superseded"] = json!(latest_page_time > observed);
+            provenance
+        },
+    );
+    let email_links = contact_inventory(
+        captures,
+        page,
+        structured.map(|_| &evidence),
+        &current,
         description,
     );
     Ok(json!({
@@ -121,7 +216,7 @@ fn project(
         "captured_at": time,
         "matches_current_url": matches_url(&capture["source_url"], current_url),
         "later_current_capture_at": later_current_capture_at,
-        "extraction_provenance": candidate_task::extraction_provenance(capture, &current),
+        "extraction_provenance": provenance,
         "email_links": email_links,
         "search_context": search_context,
         "search_context_status": search_context_status,
@@ -168,6 +263,14 @@ mod tests {
         })
     }
 
+    fn with_contact(mut capture: Value, address: &str) -> Value {
+        capture["email_links"] = json!({
+            "status":"captured",
+            "contacts":[{"address":address,"source":"page_text","page_text_excerpt":format!("Apply to {address}")}]
+        });
+        capture
+    }
+
     #[test]
     fn selects_latest_dated_structured_capture_of_current_address() {
         let alternate = "https://example.test/older-role";
@@ -203,6 +306,96 @@ mod tests {
         assert_eq!(result["salary_evidence"]["value"]["minValue"], 60_000);
         assert_eq!(result["captured_at"], 200);
         assert_eq!(result["later_current_capture_at"], 300);
+    }
+
+    #[test]
+    fn newer_page_contacts_and_provenance_do_not_inherit_the_older_posting_dates() {
+        let earlier = with_contact(
+            observed(200, CURRENT, CURRENT, "203", 60_000),
+            "old@example.test",
+        );
+        let mut latest = with_contact(
+            json!({"source_url":CURRENT,"captured_at":300,"structured_source_status":"unavailable"}),
+            "new@example.test",
+        );
+        latest["extraction_provenance"] = json!({"kind":"local_model"});
+        let result = project(&[earlier, latest], &saved_job(), None).unwrap();
+        assert_eq!(result["salary_evidence"]["value"]["minValue"], 60_000);
+        assert_eq!(result["captured_at"], 200);
+        assert_eq!(result["later_current_capture_at"], 300);
+        assert_eq!(result["extraction_provenance"]["kind"], "local_model");
+        assert_eq!(result["extraction_provenance"]["captured_at"], 300);
+        assert_eq!(
+            result["email_links"]["contacts"][0]["address"],
+            "new@example.test"
+        );
+        assert!(!result.to_string().contains("old@example.test"));
+    }
+
+    #[test]
+    fn refuses_page_contacts_when_the_latest_capture_reports_a_different_requisition() {
+        let first = with_contact(
+            observed(200, CURRENT, CURRENT, "203", 60_000),
+            "old@example.test",
+        );
+        let latest = with_contact(
+            observed(300, CURRENT, CURRENT, "204", 70_000),
+            "other-role@example.test",
+        );
+        let result = project(
+            &[first, latest],
+            &saved_job(),
+            Some("Contact saved@example.test."),
+        )
+        .unwrap();
+        assert_eq!(result["posting_source_review"], "identity_conflict");
+        assert_eq!(
+            result["email_links"]["page_capture_review"],
+            "identity_conflict"
+        );
+        let contacts = result["email_links"]["contacts"].as_array().unwrap();
+        assert_eq!(contacts.len(), 1);
+        assert_eq!(contacts[0]["address"], "saved@example.test");
+        assert_eq!(contacts[0]["source"], "saved_listing");
+    }
+
+    #[test]
+    fn a_newer_page_without_a_contact_inventory_does_not_restore_earlier_addresses() {
+        let mut earlier = with_contact(
+            observed(200, CURRENT, CURRENT, "203", 60_000),
+            "old@example.test",
+        );
+        earlier["extraction_provenance"] = json!({"kind":"structured"});
+        let latest = json!({"source_url":CURRENT,"captured_at":300});
+        let result = project(&[earlier, latest], &saved_job(), None).unwrap();
+        assert_eq!(result["extraction_provenance"]["captured_at"], 200);
+        assert_eq!(result["extraction_provenance"]["superseded"], true);
+        assert_eq!(result["email_links"]["status"], "unavailable");
+        assert_eq!(result["email_links"]["page_capture_at"], 300);
+        assert!(!result.to_string().contains("old@example.test"));
+    }
+
+    #[test]
+    fn exact_undated_receipts_remain_available_and_historical_routes_are_held_for_review() {
+        let current = with_contact(json!({"source_url":CURRENT}), "legacy@example.test");
+        let result = project(&[current], &saved_job(), None).unwrap();
+        assert_eq!(result["email_links"]["status"], "captured");
+        assert_eq!(
+            result["email_links"]["contacts"][0]["address"],
+            "legacy@example.test"
+        );
+        assert!(result["email_links"]["page_capture_at"].is_null());
+
+        for metadata in [
+            json!({"source_url":"https://example.test/other"}),
+            json!({}),
+        ] {
+            let historical = with_contact(metadata, "historical@example.test");
+            let result = project(&[historical], &saved_job(), None).unwrap();
+            assert_eq!(result["email_links"]["page_capture_review"], "historical");
+            assert_eq!(result["email_links"]["status"], "unavailable");
+            assert!(!result.to_string().contains("historical@example.test"));
+        }
     }
 
     #[test]

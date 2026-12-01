@@ -19,6 +19,21 @@ assert.doesNotMatch(text,/may not match the current listing/);
 context.showListingProvenance(panel,{matches_current_url:true,extraction_provenance:{kind:'local_model',matches_current_listing:true,other_roles_status:'review',other_role_assessments:[{title:'Fictional Analyst',status:'historical',evidence:'Past roles'}]}});
 assert.deepEqual(Array.from(recoveredRoles.other_open_roles),['Fictional Analyst']);
 assert.equal(recoveredRoles.other_role_assessments[0].status,'historical');
+const freshCapturePanel={items:[],append(...items){this.items.push(...items);}};
+const currentSource={
+  kind:'local_model',matches_current_listing:true,matches_current_url:true,
+  source_url:'https://example.test/role',other_roles_status:'review',
+  other_role_assessments:[{title:'Fictional Analyst',status:'current'}]
+};
+context.showListingProvenance(freshCapturePanel,{matches_current_url:false,extraction_provenance:currentSource});
+assert.ok(freshCapturePanel.items.every(item=>!/may not match/.test(item.text)));
+assert.equal(recoveredRoles.url,currentSource.source_url);
+
+const supersededPanel={items:[],append(...items){this.items.push(...items);}};
+context.showListingProvenance(supersededPanel,{matches_current_url:true,extraction_provenance:{...currentSource,superseded:true}});
+assert.ok(supersededPanel.items.some(item=>/earlier capture/.test(item.text)));
+assert.equal(recoveredRoles.url,'');
+
 panel.items=[];
 context.showListingProvenance(panel,{matches_current_url:false,extraction_provenance:{kind:'structured',matches_current_listing:false}});
 text=panel.items.map(item=>item.text).join('\n');
