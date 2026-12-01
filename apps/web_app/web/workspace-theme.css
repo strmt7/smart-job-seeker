@@ -243,7 +243,8 @@ button,summary,a,input,select,textarea {
 button { max-width: 100%; overflow-wrap: anywhere; }
 button:active:not(:disabled) { filter: brightness(.87); transform: translateY(1px); }
 button:disabled { filter: none; transform: none; }
-#experience-list button[aria-disabled="true"] { opacity: .5; cursor: wait; filter: none; transform: none; }
+#experience-list button[aria-disabled="true"],
+button[data-shortlist-job][aria-disabled="true"] { opacity: .5; cursor: wait; filter: none; transform: none; }
 input,select,textarea,fieldset { min-width: 0; max-width: 100%; }
 input[type=checkbox],input[type=radio] { accent-color: var(--accent); }
 textarea { resize: vertical; min-height: min(76px,40dvh); max-height: min(840px,75dvh); }

@@ -46,6 +46,7 @@ let candidateSelectionReady=false,candidateSelectionCanSave=false,candidateSelec
 let candidateBatch=null;
 let candidateBatchRunning=false;
 let shortlisting = false;
+const shortlistRequests = new Set();
 let fitRenderGeneration = 0;
 let fitObserver = null;
 const fitBadges = new Map();
@@ -667,18 +668,33 @@ function shortlistJobButton(job) {
   const button = element('button', 'Shortlist', 'job-primary');
   button.type = 'button';
   button.disabled = shortlisting;
+  button.dataset.shortlistJob = job.id;
+  button.dataset.jobFocus = 'preparation';
+  if (shortlistRequests.has(job.id)) button.setAttribute('aria-disabled', 'true');
   button.addEventListener('click', async () => {
-    button.disabled = true;
+    if (shortlisting || shortlistRequests.has(job.id)) return;
+    setShortlistPending(job.id, true);
     try {
       await api('/api/shortlist', { id: job.id });
       await refresh();
       notify('Job shortlisted');
     } catch (error) {
-      button.disabled = false;
       notify(error.message);
+    } finally {
+      setShortlistPending(job.id, false);
     }
   });
   return button;
+}
+
+function setShortlistPending(jobId, pending) {
+  if (pending) shortlistRequests.add(jobId);
+  else shortlistRequests.delete(jobId);
+  for (const button of document.querySelectorAll('button[data-shortlist-job]')) {
+    if (button.dataset.shortlistJob !== jobId) continue;
+    if (pending) button.setAttribute('aria-disabled', 'true');
+    else button.removeAttribute('aria-disabled');
+  }
 }
 
 function jobReviewButton(job, reviewEntry) {
@@ -716,6 +732,7 @@ function jobDetailsActions(job, reviewEntry) {
   if (['shortlisted', 'prepared'].includes(job.state)) {
     const prepare = element('button', 'Open application preparation', 'job-primary');
     prepare.type = 'button';
+    prepare.dataset.jobFocus = 'preparation';
     prepare.addEventListener('click', () => openApplicationJob(job.id));
     actions.append(prepare);
   }
@@ -724,6 +741,7 @@ function jobDetailsActions(job, reviewEntry) {
     original.href = job.canonical_url;
     original.target = '_blank';
     original.rel = 'noopener noreferrer';
+    original.dataset.jobFocus = 'original';
     actions.append(original);
   }
   actions.append(jobReviewButton(job, reviewEntry));
@@ -764,12 +782,15 @@ async function showSavedDescription(row, output) {
 
 function renderSelectedJob(row, shown, observationElapsed) {
   const panel = document.querySelector('#selected-job');
+  panel.dataset.jobId = row?.job.id ?? '';
   const status = document.querySelector('#selected-job-status');
   const title = element('h2', row?.job.title ?? 'Select a saved job');
   title.id = 'job-details-heading';
   title.tabIndex = -1;
+  title.dataset.jobFocus = 'heading';
   const back = element('button', 'Back to saved jobs', 'return-to-jobs');
   back.type = 'button';
+  back.dataset.jobFocus = 'back';
   back.addEventListener('click', returnToSavedJobs);
   panel.replaceChildren(back);
   const visibility = row && !shown ? 'The selected job is outside these results.' : '';
@@ -832,6 +853,7 @@ function renderApplicationJob(row) {
   applicationJobRow = row;
   applicationJobShortlisting = shortlisting;
   const panel = document.querySelector('#application-job');
+  panel.dataset.jobId = row?.job.id ?? '';
   panel.replaceChildren();
   if (!row) {
     const jobs = element('button', 'Go to saved jobs', 'button-secondary');
@@ -851,12 +873,15 @@ function renderApplicationJob(row) {
   } else {
     panel.append(element('p', 'Open Job details to review the saved listing for this application.'));
   }
-  panel.append(attemptHistory(job, 'Saved application records'));
+  const records = attemptHistory(job, 'Saved application records');
+  records.firstElementChild.dataset.jobFocus = 'records';
+  panel.append(records);
 }
 
 function preparationActions(job) {
   const actions = element('div', '', 'selected-actions');
   const draft = element('button', job.state === 'prepared' ? 'View draft' : 'Prepare draft', 'job-primary');
+  draft.dataset.jobFocus = 'preparation';
   draft.type = 'button';
   draft.addEventListener('click', async () => {
     draft.disabled = true;
@@ -942,6 +967,10 @@ return attempts;
 }
 
 function renderJobs() {
+  const focused = document.activeElement;
+  const focusKey = focused?.dataset.jobFocus;
+  const focusPanel = focusKey ? focused.closest('#selected-job, #application-job') : null;
+  const focusJob = focusPanel?.dataset.jobId;
   showDuplicateCoverage(state.duplicate_coverage, state.duplicate_index_pending);
   fitObserver?.disconnect();
   fitBadges.clear();
@@ -979,6 +1008,11 @@ function renderJobs() {
   const offPage = renderSelectedJob(activeRow, jobs.some(row => row.job.id === activeJobId), context.observationElapsed);
   if (offPage) context.fitEntries.unshift(offPage);
   renderApplicationJob(activeRow);
+  if (focusJob && focusJob === activeJobId && !focusPanel.closest('[hidden]')) {
+    const replacement = [...focusPanel.querySelectorAll('[data-job-focus]')]
+      .find(control => control.dataset.jobFocus === focusKey);
+    replacement?.focus({ preventScroll: true });
+  }
   updateSelection();
   updateReviewSelection();
   loadFitBadges(context.fitEntries, generation);
