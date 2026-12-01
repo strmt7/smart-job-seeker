@@ -44,3 +44,32 @@ The exact response bodies and compiled-app receipt are retained outside Git.
 | Global API response body | `7f214eec723a2fe8ada51da679d2dd35b6028c13b6057ef64e2ce9c53310c7b3` |
 | European API response body | `f14276e6ac21f93e0ce969173b52bc24c235714489c69538907bc5985d93ba82` |
 | Identical robots response body from each origin | `6aa3556bd611889c4480a143bb6186f9d0c5e919c6b4c9901f3a6a8141549a1b` |
+
+## Duplicate review follows the posting site
+
+Replaying the same 334 records on the previous workspace revision produced
+two pending pairs labeled with matching requisitions. Both pairs reused the
+same posting number across distinct Lever sites. The updated workspace keeps
+both pairs available because their listing text also warrants comparison.
+It shows the distinct board scopes in place of the matching requisition hint.
+A fictional pair with unrelated role text stays outside duplicate review in
+both ingestion orders. Existing review decisions keep their recorded status.
+[Lever site and posting scope](https://github.com/lever/postings-api)
+
+## Wider read-only route sample
+
+Five employer boards supplied a frozen set of 60 posting routes across
+Lever and Greenhouse. All 60 initial reads returned HTTP 200 after robots
+checks. Fifty-nine met the literal role-title check and contained form and
+file-input markup. The last route matched its saved role after normalizing
+whitespace. Twelve frozen role-and-location queries returned 119 FreeSerp
+links and found zero of the 12 known listing or application URLs. The role
+and route labels came from the employer feeds. Other search results still
+need relevance labels. These observations cover the initial public reads.
+[Lever postings](https://github.com/lever/postings-api) · [Greenhouse job boards](https://developers.greenhouse.io/job-board.html) · [FreeSerp API](https://freeserp.ai/docs.php)
+
+The route plan SHA-256 is
+`1e1aa0008a6b20004f411c5a935a3cd774791d7d20c063b7fb7c23a1d26e246d`.
+The search plan SHA-256 is
+`7bae3498e40c670a6d28b464178cd91db303882d81b340415150f252c36d6cdd`.
+The native responses and assessment receipts stay outside Git.

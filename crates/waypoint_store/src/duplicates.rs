@@ -76,13 +76,87 @@ fn expose_recoverable_decision(pair: &mut PossibleDuplicate) {
     }
 }
 
-fn note_different_requisitions(pair: &mut PossibleDuplicate, a: Option<&str>, b: Option<&str>) {
-    let distinct = a
-        .map(str::trim)
-        .zip(b.map(str::trim))
-        .is_some_and(|(a, b)| a.len() >= 3 && b.len() >= 3 && !a.eq_ignore_ascii_case(b));
-    if distinct {
-        pair.reason.push_str(" Requisition identifiers differ; sites may use different identifiers or list distinct positions.");
+#[derive(Clone, Copy)]
+struct Requisition<'a> {
+    id: Option<&'a str>,
+    source: Option<&'a str>,
+    url: Option<&'a str>,
+}
+
+impl<'a> From<&'a StoredJob> for Requisition<'a> {
+    fn from(job: &'a StoredJob) -> Self {
+        Self {
+            id: job.requisition_id.as_deref(),
+            source: Some(&job.source),
+            url: job.canonical_url.as_deref(),
+        }
+    }
+}
+
+impl<'a> Requisition<'a> {
+    fn lever_board(self, posting: &str) -> Option<(&'static str, &'a str)> {
+        if self.source != Some("lever") {
+            return None;
+        }
+        let (scheme, address) = self.url?.split_once("://")?;
+        let (authority, path) = address.split_once('/')?;
+        if !scheme.eq_ignore_ascii_case("https") {
+            return None;
+        }
+        let host = authority.strip_suffix(":443").unwrap_or(authority);
+        let region = ["jobs.lever.co", "jobs.eu.lever.co"]
+            .into_iter()
+            .find(|expected| host.eq_ignore_ascii_case(expected))?;
+        let mut parts = path.split(['?', '#']).next()?.split('/');
+        let board = parts.next()?;
+        let id = parts.next()?;
+        (id.eq_ignore_ascii_case(posting)
+            && (1..=100).contains(&board.len())
+            && board
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+            && parts.all(str::is_empty))
+        .then_some((region, board))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RequisitionEvidence {
+    Missing,
+    Different,
+    Matching,
+    SeparateLeverBoards,
+}
+
+fn compare_requisitions(first: Requisition<'_>, second: Requisition<'_>) -> RequisitionEvidence {
+    let ids = first.id.map(str::trim).zip(second.id.map(str::trim));
+    let Some((a, b)) = ids.filter(|(a, b)| a.len() >= 3 && b.len() >= 3) else {
+        return RequisitionEvidence::Missing;
+    };
+    if !a.eq_ignore_ascii_case(b) {
+        return RequisitionEvidence::Different;
+    }
+    if first.lever_board(a).zip(second.lever_board(b)).is_some_and(
+        |((region_a, board_a), (region_b, board_b))| {
+            region_a != region_b || !board_a.eq_ignore_ascii_case(board_b)
+        },
+    ) {
+        return RequisitionEvidence::SeparateLeverBoards;
+    }
+    RequisitionEvidence::Matching
+}
+
+fn note_requisition_evidence(pair: &mut PossibleDuplicate, evidence: RequisitionEvidence) {
+    match evidence {
+        RequisitionEvidence::Different => pair.reason.push_str(" Requisition identifiers differ; sites may use different identifiers or list distinct positions."),
+        RequisitionEvidence::SeparateLeverBoards => {
+            const NOTE: &str = " The same posting ID appears on distinct Lever boards.";
+            pair.reason = pair.reason.replace(" Matching requisition identifiers.", "");
+            if !pair.reason.contains(NOTE) {
+                pair.reason.push_str(NOTE);
+            }
+        }
+        _ => (),
     }
 }
 
@@ -584,13 +658,8 @@ impl Store {
             let same_acronym = acronym
                 .as_ref()
                 .is_some_and(|key| employer_acronym(&other.employer).as_ref() == Some(key));
-            let same_requisition = job
-                .requisition_id
-                .as_deref()
-                .zip(other.requisition_id.as_deref())
-                .is_some_and(|(a, b)| {
-                    a.trim().len() >= 3 && a.trim().eq_ignore_ascii_case(b.trim())
-                });
+            let requisitions = compare_requisitions(job.into(), (&other).into());
+            let same_requisition = requisitions == RequisitionEvidence::Matching;
             let same_url =
                 canonical_url.is_some_and(|url| other.canonical_url.as_deref() == Some(url));
             // An exact identifier with a related employer is a review signal,
@@ -691,11 +760,7 @@ impl Store {
                 previous_decision,
             };
             expose_recoverable_decision(&mut pair);
-            note_different_requisitions(
-                &mut pair,
-                job.requisition_id.as_deref(),
-                other.requisition_id.as_deref(),
-            );
+            note_requisition_evidence(&mut pair, requisitions);
             result.push(pair);
         }
         self.conn.execute(
@@ -959,10 +1024,9 @@ impl Store {
                     let title = source
                         .as_ref()
                         .map_or(0, |source| job_title_score(source, &job));
-                    let requisition = source_requisition.is_some_and(|source| {
-                        job.requisition_id
-                            .as_deref()
-                            .is_some_and(|other| source.eq_ignore_ascii_case(other.trim()))
+                    let requisition = source.as_ref().is_some_and(|source| {
+                        compare_requisitions(source.into(), (&job).into())
+                            == RequisitionEvidence::Matching
                     });
                     candidates.push((job, count, title, requisition));
                     candidates.sort_by(
@@ -1153,10 +1217,16 @@ impl Store {
     ) -> rusqlite::Result<Vec<PossibleDuplicate>> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT d.job_a,d.job_b,d.score,d.reason,d.status,d.preferred_job,d.revision,
-                    a.requisition_id,b.requisition_id
+                    a.requisition_id,a.source,a.canonical_url,b.requisition_id,b.source,b.canonical_url
              FROM {table} LEFT JOIN jobs a ON a.id=d.job_a LEFT JOIN jobs b ON b.id=d.job_b {suffix}"
         ))?;
         let rows = stmt.query_map(params, |row| {
+            let a_id: Option<String> = row.get(7)?;
+            let a_source: Option<String> = row.get(8)?;
+            let a_url: Option<String> = row.get(9)?;
+            let b_id: Option<String> = row.get(10)?;
+            let b_source: Option<String> = row.get(11)?;
+            let b_url: Option<String> = row.get(12)?;
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
@@ -1165,23 +1235,23 @@ impl Store {
                 row.get::<_, String>(4)?,
                 row.get(5)?,
                 row.get(6)?,
-                row.get::<_, Option<String>>(7)?,
-                row.get::<_, Option<String>>(8)?,
+                compare_requisitions(
+                    Requisition {
+                        id: a_id.as_deref(),
+                        source: a_source.as_deref(),
+                        url: a_url.as_deref(),
+                    },
+                    Requisition {
+                        id: b_id.as_deref(),
+                        source: b_source.as_deref(),
+                        url: b_url.as_deref(),
+                    },
+                ),
             ))
         })?;
         let mut result = Vec::new();
         for row in rows {
-            let (
-                job_a,
-                job_b,
-                score,
-                reason,
-                status,
-                preferred_job,
-                revision,
-                requisition_a,
-                requisition_b,
-            ) = row?;
+            let (job_a, job_b, score, reason, status, preferred_job, revision, requisitions) = row?;
             let previous_decision = if status == "pending"
                 && reason.starts_with("Listing changed after duplicate review;")
             {
@@ -1200,11 +1270,7 @@ impl Store {
                 previous_decision,
             };
             expose_recoverable_decision(&mut pair);
-            note_different_requisitions(
-                &mut pair,
-                requisition_a.as_deref(),
-                requisition_b.as_deref(),
-            );
+            note_requisition_evidence(&mut pair, requisitions);
             result.push(pair);
         }
         Ok(result)
@@ -2561,6 +2627,92 @@ mod tests {
         assert_eq!(pairs.len(), 1);
         assert!(pairs[0].reason.contains("Matching requisition"));
         assert!(store.has_duplicate_hold("a").unwrap());
+    }
+
+    #[test]
+    fn shared_lever_posting_ids_leave_corroborated_and_saved_reviews_available() {
+        let mut store = Store::in_memory().unwrap();
+        let mut global = job(
+            "global",
+            "Research scientist",
+            "Fixture",
+            Some("posting-17"),
+        );
+        global.source = "lever".into();
+        global.canonical_url = Some("https://jobs.lever.co/fixture/posting-17".into());
+        let mut european = job(
+            "european",
+            "Research scientist",
+            "Fixture",
+            Some("posting-17"),
+        );
+        european.source = "lever".into();
+        european.canonical_url = Some("https://jobs.eu.lever.co/fixture/posting-17".into());
+        store.upsert_job(&global).unwrap();
+        store.find_possible_duplicates(&global).unwrap();
+        store.upsert_job(&european).unwrap();
+        let pairs = store.find_possible_duplicates(&european).unwrap();
+        assert_eq!(pairs.len(), 1);
+        assert!(pairs[0].reason.contains("distinct Lever boards"));
+        assert!(!pairs[0].reason.contains("Matching requisition identifiers"));
+
+        store.conn.execute("UPDATE possible_duplicates SET reason='Title overlap 100%. Matching requisition identifiers.'", []).unwrap();
+        let old = store.possible_duplicates().unwrap().remove(0);
+        assert_eq!(old.status, "pending");
+        assert!(old.reason.contains("distinct Lever boards"));
+        assert!(!old.reason.contains("Matching requisition identifiers"));
+        assert!(store
+            .decide_duplicate_at_revision("european", "global", false, old.revision)
+            .unwrap());
+        assert!(store.possible_duplicates().unwrap().is_empty());
+        let status: String = store
+            .conn
+            .query_row("SELECT status FROM possible_duplicates", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(status, "different");
+    }
+
+    #[test]
+    fn only_a_source_bound_lever_posting_identifies_its_board() {
+        let global = Requisition {
+            id: Some("shared-1"),
+            source: Some("lever"),
+            url: Some("https://jobs.lever.co:443/fixture/shared-1?source=career"),
+        };
+        let european = Requisition {
+            url: Some("https://jobs.eu.lever.co/fixture/shared-1"),
+            ..global
+        };
+        assert!(compare_requisitions(global, european) == RequisitionEvidence::SeparateLeverBoards);
+        let another_board = Requisition {
+            url: Some("https://jobs.lever.co/subsidiary/shared-1"),
+            ..global
+        };
+        assert!(
+            compare_requisitions(global, another_board) == RequisitionEvidence::SeparateLeverBoards
+        );
+        for uncertain in [
+            Requisition {
+                source: Some("manual"),
+                ..european
+            },
+            Requisition {
+                url: Some("https://jobs.eu.lever.co/fixture/different-id"),
+                ..european
+            },
+            Requisition {
+                url: Some("https://jobs.eu.lever.co.example.org/fixture/shared-1"),
+                ..european
+            },
+            Requisition {
+                url: Some("https://jobs.lever.co/FIXTURE/shared-1"),
+                ..global
+            },
+        ] {
+            assert!(compare_requisitions(global, uncertain) == RequisitionEvidence::Matching);
+        }
     }
 
     #[test]

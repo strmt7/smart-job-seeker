@@ -152,6 +152,7 @@ fn lever_feeds_preserve_separate_jobs_with_shared_posting_ids() {
         let jobs = ws.jobs().unwrap();
         assert_eq!(jobs.len(), 2);
         assert_ne!(jobs[0].id, jobs[1].id);
+        assert!(!ws.pending_duplicate_pair(&jobs[0].id, &jobs[1].id).unwrap());
         for job in &jobs {
             assert_eq!(job.source, "lever");
             let listing = job.canonical_url.as_deref().unwrap();

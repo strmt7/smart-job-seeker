@@ -825,7 +825,7 @@
         "Retain original ads and verify actual application routes; classify freshness, closure, login/challenge and email-only outcomes.",
         "Measure labeled retrieval and route reachability; add sources only for measured coverage benefit."
       ],
-      "next_action": "Expand the independently labeled search and route cohort across employers. Separate discovery, recent observations, form reachability and review barriers. The earlier 12-query FreeSerp run found none of six reference vacancies in 106 links. The Greenhouse feed found all six among 85 saved jobs. The regional Lever replay saved 10 global and 324 European postings from the same board slug and preserved separate records for two shared posting IDs. Verify direct app access from the target Windows host and measure reachability across multiple employers and locales.",
+      "next_action": "Add independent relevance labels for the returned search links and verify native access from the target Windows app. The wider read-only pilot covered 60 routes from five employers and FreeSerp recovered zero of the 12 known vacancies in 119 links. Keep discovery, recent observations, form reachability and review barriers separate. The regional Lever replay kept distinct records for two shared posting IDs and now evaluates duplicate review without treating those IDs as matching requisitions.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {
