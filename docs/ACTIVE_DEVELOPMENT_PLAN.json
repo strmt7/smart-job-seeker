@@ -18,6 +18,68 @@
     "verified_held_out_inputs": 84,
     "native_scored_on_this_intake": 0
   },
+  "current_hosted_checks": {
+    "head_sha": "85e27328100889e8d344a0cc3caa69470a2cd036",
+    "ci_run": 46764331007,
+    "ci_conclusion": "success",
+    "ci_jobs_passed": ["build-and-test", "browser-e2e", "agent-tool-contracts", "pdf-stream-regression", "supply-chain"],
+    "windows_workspace": {"passed": 1598, "failed": 0, "ignored": 462, "sections": 43},
+    "browser_job": 143060874570,
+    "browser_native": {"passed": 140, "failed": 0, "ignored": 0, "filtered_out": 4},
+    "encrypted_restore": {"files": 11, "bytes": 429182, "verified_packet_files": 6, "restored_pdfs": 2},
+    "coverage_run": 46764330991,
+    "coverage_conclusion": "success",
+    "lcov_summary": {"rust_files": 231, "lines_hit": 99991, "lines_found": 163866},
+    "codeql_run": 46764329970,
+    "codeql_conclusion": "success",
+    "codeql_languages": ["actions", "javascript-typescript", "python"]
+  },
+  "latest_hosted_review": {
+    "date": "2026-12-02",
+    "remote_main": "85e27328100889e8d344a0cc3caa69470a2cd036",
+    "checks": "current_hosted_checks",
+    "scope": "Completed workflows on the recorded main revision at the time of this review.",
+    "alert_inventory": {
+      "status": "unavailable",
+      "http_by_endpoint": {"code_scanning": 403, "secret_scanning": 403, "dependabot": 403},
+      "open_counts": null,
+      "dismissed_counts": null
+    },
+    "manual_finding_changes": false
+  },
+  "immediate_slices": [
+    {
+      "task": "R02",
+      "deliverable": "On the target Windows PC, verify the frozen intake, run the packet development case through the compiled app and regrade its retained evidence. After development checks, run all 84 held-out cases on one candidate and report all 60 eligible journeys and 24 expected stops."
+    },
+    {
+      "task": "R07",
+      "deliverable": "Independently label broader employer routes as exact, alternate, closed, inaccessible or unresolved. Count distinct current roles and false inclusions, and trace an accepted result through import, restart and its saved contact."
+    },
+    {
+      "task": "R08",
+      "deliverable": "Rerun the five frozen native fit cases. Reopen the district-heating assessment before and after adding the verified licence. Record each criterion, cited fact, range and missing assessment."
+    },
+    {
+      "task": "R06",
+      "deliverable": "Generate, visually review and export both documents through the compiled app. Download the retained unsent email and match its recipient, attachment order and exact PDF bytes."
+    },
+    {
+      "task": "R09",
+      "deliverable": "Pair the same unfamiliar development journey with and without reviewed advice. Measure complete outcomes, errors, model calls, tokens, elapsed time and minimum host reserve across repetitions."
+    },
+    {
+      "task": "R11",
+      "deliverable": "Exercise clean installation and recovery as a standard Windows user, including separate-account DPAPI behavior. Recheck installed controls, owned process exit, host reserve and the exact supported package before the maintainer's release assessment."
+    }
+  ],
+  "immediate_sequence": [
+    "Qualify offline final review and deliberate stops (R02, R03, R04, R05).",
+    "Establish role identity, route reachability and fit accuracy (R07, R08).",
+    "Verify the reviewed document packet, learning and recovered history (R06, R09, R10).",
+    "Qualify the installed Windows workspace and resource lifecycle (R01, R11, R12).",
+    "Assemble the exact-revision evidence for the maintainer's decision (R13, R14)."
+  ],
   "architecture_review": {
     "baseline_source": "bc9609025153ca41999b9c8eaad47e1e4b82c68d",
     "line_review_status": "in_progress",
@@ -1315,7 +1377,7 @@
     },
     "checkpoint_commit": "1cc4029eee0e89fb8d8a6f4aa0b224dda016e154"
   },
-  "current_hosted_checks": {
+  "hosted_checks_at_1caae449": {
     "head_sha": "1caae44923405973ade2567112195880a553d5cc",
     "ci_run": 43590957669,
     "ci_conclusion": "failure",
@@ -1338,7 +1400,7 @@
     "windows_workspace": {"passed": 1478, "ignored": 622, "ui_scripts": 172, "clippy": "passed", "canonical_build": "passed"},
     "scope": "Development replay and bounded functional regressions. Universal coverage and release qualification are open."
   },
-  "immediate_slices": [
+  "immediate_slices_2026_11_14": [
     {
       "task": "R04",
       "deliverable": "Join saved-contact snapshots, selected final PDFs and reviewed history/facts to complete contained candidate journeys. Qualify research repairs independently; current 2/2 contact field cases are development-only and do not complete workflows or held-out evaluation."
@@ -1449,8 +1511,8 @@
     "whole_workflow_qualification": false,
     "all_packages_complete": false
   },
-  "reviewed_source_scope": "Local implementation revision at the current assessment. Native reports bind separate effective source, fixture, model and runtime digests. Hosted results cover the recorded remote revision.",
-  "immediate_sequence": [
+  "reviewed_source_scope": "reviewed_on and reviewed_source identify the original readiness assessment. implementation_status identifies the current product evidence and execution plan. Native reports and hosted checks each identify their own revision.",
+  "immediate_sequence_2026_11_26": [
     "R01-R06/R10: qualify native styled documents, frozen conditional forms and the authority boundary through compiled routes",
     "R01/R05/R08/R10: extend the existing durable source run, then replace separate approval and intent writes with one transaction in fictional-receiver scope",
     "R02-R04/R06/R09: improve unfamiliar whole journeys from independent failures and verify scoped guidance against untouched families",
@@ -1498,7 +1560,7 @@
       "scope": "Native tree/listener outcomes plus scoped audit; not sustained leak qualification."
     }
   },
-  "latest_hosted_review": {
+  "hosted_review_2026_11_26": {
     "date": "2026-11-26",
     "remote_main": "9ebdd763f46e5040570ad4917c83ecfab79ba492",
     "ci_run": 44295656520,

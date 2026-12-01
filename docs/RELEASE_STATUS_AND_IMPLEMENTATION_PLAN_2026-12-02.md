@@ -50,18 +50,19 @@ packet and the number of incorrect ready states are meaningful comparisons.
 
 | Check | Result and scope |
 | --- | --- |
-| Rust workspace | 1,474 tests passed across 43 reported test sections. Another 326 were explicitly ignored, including opt-in hardware and platform lanes. |
+| Rust workspace | Linux passed 1,474 tests with 326 explicitly ignored. Hosted Windows passed 1,598 with 462 ignored. Each workspace run reported 43 test sections. The separately collected Windows LCOV report recorded 99,991 lines hit out of 163,866 across 231 Rust files (61.02%, summed from the report's LH and LF fields). |
 | Reopened board search | Direct connections from this cloud host to the Indeed Flex Greenhouse and Sport Alliance Lever EU feeds were refused. Both source failures survived restart with the diagnostic connection addresses removed. At 1,280 and 412 pixels the compiled UI showed that both boards could not be verified. Neither result establishes whether the employer had vacancies. |
+| Official board response replay | Independent, robots-permitted, anonymous HTTPS reads of those exact registered API URLs returned 15 and 8 postings respectively. The compiled workspace importer stored all 23. Replaying the same bytes inserted zero jobs and counted all 23 as unchanged. All 23 saved identities reopened and the compiled dashboard returned all 23 exact publisher URLs. This measures import, deduplication and persistence for those two responses. [Indeed Flex feed](https://boards-api.greenhouse.io/v1/boards/indeedflex/jobs?content=true) · [Sport Alliance feed](https://api.eu.lever.co/v0/postings/sportalliance?mode=json) |
 | JavaScript and Python | 187 Node tests passed. Of 182 Python tool tests, 163 passed on Linux with 19 platform skips. The hosted Windows run passed 180 with two skips, then passed all 17 browser-worker and 89 recorded-replay checks. |
 | Optimized application recovery | The real Linux executable restored 10 files totaling 424,818 bytes. The app verified six packet files and downloaded both PDFs. Two application processes exited normally and both loopback listeners closed. Linux used SQLite. |
 | Large packet after relocation | A second cold restore covered 13 files and 35,749,993 workspace bytes. With the original offline, the reopened app verified all nine packet files. The five PDFs totaled 10,482,795 bytes and the 14,346,249-byte unsent draft matched the original byte for byte. Both app processes exited cleanly. |
 | Ranking and focus | With 12,000 fictional roles the sparse dashboard response used 6,991,824 bytes versus 7,438,704, with matching role ranks. Paired optimized timings fell from 32.7 to 28.0 ms at 2,500 roles and from 240.4 to 185.3 ms at 12,000. Timings describe that machine and dataset. |
-| Token use | On the published Qwen tokenizer, the measured contributor guide fell from 5,724 to 2,588 tokens, a scoped source lookup from 136 to 56, and a repeated qualification fragment from 34 to 22. All source receipts and freshness identities were retained. No native speed or accuracy gain is inferred. |
+| Token use | On the published Qwen tokenizer, the contributor guide fell from 5,724 to 2,587 tokens on the current source, a scoped source lookup from 136 to 56, and a repeated qualification fragment from 34 to 22. All source receipts and freshness identities were retained. No native speed or accuracy gain is inferred. |
 | Frozen form intake | Verified all 616 input files and staged every case through the production qualification loader after moving the archive. There are 18 development cases and 84 held-out cases. The native held-out receipt count is zero. |
 | Fit controls and model staging | The fit controller staged the five frozen inputs and kept the scoring oracle out of the model directory. With the model unavailable, the compiled fit workflow stopped, preserved a missing assessment across restart and closed both listeners. A transfer across two real filesystems copied and verified 589,824 bytes of fictional model data. Full-size model loading and native fit scores still need the target PC. |
-| Hosted checks | Hosted Windows passed the SQLCipher/DPAPI cold restore, zero-warning Clippy, tests and headless layout at `b1637c5a`. A preceding exact revision passed CI, coverage and CodeQL. The Actions links on each later commit give its result. The integration returned HTTP 403 for the repository's code-scanning, secret-scanning and Dependabot alert inventories. Those alert counts are unknown. |
+| Hosted checks | All five CI jobs, coverage and CodeQL passed at `85e27328`. Windows passed zero-warning Clippy, the optimized build and the headless layout check. The SQLCipher/DPAPI cold restore recovered 11 files (429,182 bytes) and verified the six-file packet with both PDFs. The real-browser job passed all 140 selected tests with four filtered out. GitHub returned HTTP 403 for the code-scanning, secret-scanning and Dependabot alert inventories. Their counts are unknown. |
 
-[Token measurements](g1/TOKEN_EFFICIENCY_2026-12-01.md) · [Windows tool and replay checks](https://github.com/strmt7/smart-job-seeker/actions/runs/46763194529/job/143056879097) · [Hosted encrypted restore](https://github.com/strmt7/smart-job-seeker/actions/runs/46756004846) · [Hosted CI checkpoint](https://github.com/strmt7/smart-job-seeker/actions/runs/46746321430) · [Coverage checkpoint](https://github.com/strmt7/smart-job-seeker/actions/runs/46746321476) · [CodeQL checkpoint](https://github.com/strmt7/smart-job-seeker/actions/runs/46746320348)
+[Token measurements](g1/TOKEN_EFFICIENCY_2026-12-01.md) · [Windows tool and replay checks](https://github.com/strmt7/smart-job-seeker/actions/runs/46764331007/job/143060874727) · [Windows build and encrypted restore](https://github.com/strmt7/smart-job-seeker/actions/runs/46764331007/job/143060874208) · [All CI jobs](https://github.com/strmt7/smart-job-seeker/actions/runs/46764331007) · [Coverage checkpoint](https://github.com/strmt7/smart-job-seeker/actions/runs/46764330991) · [CodeQL checkpoint](https://github.com/strmt7/smart-job-seeker/actions/runs/46764329970)
 
 ## Implementation order and exit conditions
 
@@ -251,6 +252,10 @@ Settings check the exact Qwen3.8-27B weights and matching vision projector
 under the owned loopback llama.cpp runtime. Use the reviewed 65,536-token
 configuration with its supported reasoning setting. The default profile
 requires at least 23 GiB free system RAM at startup and a 6 GiB host reserve.
+The five-case fit controller needs at least 26 GiB available for its 20 GiB
+job and the same reserve. A mixed form rehearsal has the same minimum. A
+contacts-only rehearsal requires 24 GiB available for its 18 GiB job and reserve. Both
+controllers recheck available memory during execution and retain interruptions.
 
 ```powershell
 $package = (Resolve-Path (Read-Host 'Extracted verified package app directory')).Path
@@ -269,12 +274,34 @@ py -3.13 -B tools/qualify_preparation_ui.py @caseArgs --package $package `
 ```
 
 Use the printed qualification directory. Inspect `qualification.private.json`,
-the verified case ID, terminal state and resource/teardown outcome. Supply
-each candidate result to `summarize_form_panel.py` with its own `--receipt` and
-the corresponding partition. For paired comparisons pass a separately
-executed result using `--baseline-receipt`. The compiler, app and selected
-model configuration must agree with the intended experiment. A relabelled
-native attempt or shared evidence between candidate and baseline is rejected.
+the verified case ID, terminal state and resource/teardown outcome. Regrade
+the packet case against the frozen development partition. The report keeps
+the other seventeen development cases in the denominator.
+
+```powershell
+$firstRun = (Resolve-Path (Read-Host 'First preparation qualification directory')).Path
+py -3.13 -B tools/summarize_form_panel.py --compiled --partition development `
+  --corpus $corpus --receipt (Join-Path $firstRun 'qualification.private.json') `
+  --output (Join-Path $root.FullName 'development-packet.private.json')
+if ($LASTEXITCODE -ne 0) { throw 'Development receipt could not be regraded' }
+```
+
+For subsequent summaries, supply one `--receipt` per case in the selected
+partition and use a new output filename. For paired comparisons, pass the
+separately executed baseline with `--baseline-receipt`. The compiler, app
+and selected model configuration must agree with the intended experiment.
+A relabelled native attempt or shared evidence between candidate and baseline
+is rejected.
+
+If the original model is on another drive, the first preparation run makes a
+verified 14,077,539,936-byte copy. Keep that run directory and select its
+managed revision for later cases. They can hard-link the same verified pair
+on the checkout's volume.
+
+```powershell
+$revision = (Get-Content -Raw apps/web_app/native-model.json | ConvertFrom-Json).revision
+$model = (Resolve-Path (Join-Path $firstRun "appdata/smart-job-seeker-control/native-models/$revision")).Path
+```
 
 Run the adjacent workflows independently so a failure in one remains visible.
 The working directories for Office/PDF and native APPDATA below are the
