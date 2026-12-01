@@ -15,6 +15,25 @@ the snapshot. A single snapshot is not a memory-leak qualification.
 These tools assist development and research. They are separate from the Rust
 application, do not process candidate data by default, and do not submit jobs.
 
+## Retained artifact copies
+
+Use the read-only audit when a private restore receipt lists relative paths and
+their lowercase SHA-256 digests in a `files` object. Select the disposable copy
+and the retained copy as distinct roots. Pin referenced reports, failures and
+licenses with repeated `--keep` arguments.
+
+```powershell
+py -3.13 -B tools/audit_artifact_copies.py --inventory <private-receipt> --candidate-root <staging-root> --retained-root <retained-root> --keep <relative-path>
+```
+
+`verified_copy` requires both ordinary files to match the recorded digest and
+have independent file identities. Linked paths, missing entries, changes and
+pairs that exceed the read budget remain visible. The default 1 GiB budget
+covers reads from both roots. Set `--max-read-bytes` for a larger reviewed
+inventory. The JSON report goes to standard output. The tool leaves both roots
+in place. A report exits with status 1 if any requested comparison is
+unresolved. Invalid input exits with status 2.
+
 ## CocoIndex Code
 
 With CPython 3.13 available, run `py -3.13 -B tools/cocoindex_agent_search.py install`,

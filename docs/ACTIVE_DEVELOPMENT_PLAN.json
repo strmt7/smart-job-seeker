@@ -1066,6 +1066,9 @@
         "Select checks by actual changes; verify exit, host headroom and absence of unexpected persistent development registrations."
       ],
       "next_action": "Keep coverage and lifecycle receipts tied to exact source and paths. Continue extracting production owners along exercised paths, confirm the hosted Windows agent and browser suites, and validate dry-run retention without disturbing native evidence. The previous Windows PowerShell 5.1 Get-FileHash autoload limitation remains recorded separately.",
+      "completed_scopes": [
+        "The read-only copy audit verified 614 independently stored intake files and kept two corpus manifests protected. The restored cohort matched 512 files. Only the 102 fixture descriptors with rebased source paths differed. The audit left both roots in place."
+      ],
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [
         "Continuous ownership, bounded context and change-directed validation obligations are already applicable."
