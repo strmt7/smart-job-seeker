@@ -353,7 +353,8 @@ def index(base: Path, repo: Path = ROOT, prefixes: tuple[str, ...] = ()) -> None
 
 
 def search(base: Path, query: str, limit: int, repo: Path = ROOT,
-           path: str | None = None, prefixes: tuple[str, ...] = ()) -> None:
+           path: str | None = None, prefixes: tuple[str, ...] = (),
+           locations_only: bool = False) -> None:
     prefixes = normalize_prefixes(prefixes)
     if path and any(mark in path for mark in "*?["):
         raise ValueError("wildcard path filters are not qualified by this adapter; "
@@ -403,9 +404,13 @@ def search(base: Path, query: str, limit: int, repo: Path = ROOT,
             break
     hits = distinct
     for hit in hits:
-        excerpt = " ".join(hit["content"].split())[:160]
-        print(f"{hit['file_path']}:{hit['start_line']}-{hit['end_line']} "
-              f"score={hit['score']:.3f} {excerpt}")
+        location = (f"{hit['file_path']}:{hit['start_line']}-{hit['end_line']} "
+                    f"score={hit['score']:.3f}")
+        if locations_only:
+            print(location)
+        else:
+            excerpt = " ".join(hit["content"].split())[:160]
+            print(f"{location} {excerpt}")
     print(f"results={len(hits)}; confirm exact paths with rg")
 
 
@@ -451,7 +456,9 @@ def main(argv: list[str] | None = None) -> int:
     find = sub.add_parser("search")
     find.add_argument("query")
     find.add_argument("--limit", type=int, default=5)
-    find.add_argument("--path", help="repository-relative glob after initial routing")
+    find.add_argument("--path", help="repository-relative path after initial routing")
+    find.add_argument("--locations-only", action="store_true",
+                      help="Print locations and scores, with full results in the private receipt")
     args = parser.parse_args(argv)
     repo = args.repo.resolve(strict=True)
     actual_root = Path(_run(['git', 'rev-parse', '--show-toplevel'], cwd=repo, timeout=30).stdout.strip()).resolve()
@@ -473,7 +480,8 @@ def main(argv: list[str] | None = None) -> int:
             if not 1 <= args.limit <= 10 or not args.query.strip():
                 parser.error("search requires a query and limit between 1 and 10")
             admit_index_memory()
-            search(base, args.query, args.limit, repo, path=args.path, prefixes=prefixes)
+            search(base, args.query, args.limit, repo, path=args.path, prefixes=prefixes,
+                   locations_only=args.locations_only)
     return 0
 
 

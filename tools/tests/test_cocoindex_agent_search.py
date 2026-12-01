@@ -1,5 +1,7 @@
+from contextlib import redirect_stdout
 import importlib.util
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -146,6 +148,16 @@ class CocoIndexBoundaryTests(unittest.TestCase):
             self.assertEqual(receipt['repo_root'], str(self.repo.resolve()))
             self.assertEqual(receipt['prefixes'], ['source.rs'])
             self.assertEqual((self.repo / 'source.rs').read_text(encoding='utf-8'), 'fn original() {}\n')
+            output = io.StringIO()
+            with redirect_stdout(output):
+                coco.search(self.base, 'source', 3, self.repo, prefixes=prefixes,
+                            locations_only=True)
+            self.assertEqual(output.getvalue().splitlines(), [
+                'source.rs:1-1 score=0.900', 'results=1; confirm exact paths with rg',
+            ])
+            records = [json.loads(path.read_text(encoding='utf-8'))
+                       for path in (self.base / 'receipts').rglob('search-*.json')]
+            self.assertEqual(records, [receipt, receipt])
             (self.repo / 'source.rs').write_text('fn changed() {}\n', encoding='utf-8')
             with self.assertRaisesRegex(RuntimeError, 'stale'):
                 coco.search(self.base, 'source', 3, self.repo, prefixes=prefixes)

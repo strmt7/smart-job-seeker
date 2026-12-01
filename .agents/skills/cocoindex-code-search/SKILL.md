@@ -10,14 +10,15 @@ Before broad or conceptual repository navigation, use the local adapter:
 ```powershell
 py -3.13 -B tools/cocoindex_agent_search.py install
 py -3.13 -B tools/cocoindex_agent_search.py index
-py -3.13 -B tools/cocoindex_agent_search.py search --limit 5 "question"
+py -3.13 -B tools/cocoindex_agent_search.py search --limit 5 --locations-only "question"
 ```
 
 Installation and indexing are explicit and can download a model. Indexing uses
 tracked source bytes, including edits, and keeps its private mirror and receipts
 outside the checkout. It rejects stale indexes, concurrent operations and
 secret-like tracked paths. Search only with non-sensitive queries. A receipt
-records the source digest, query digest and actual result; confirm every candidate
+records the source digest, query digest and actual result. Omit `--locations-only`
+when excerpts would help. Confirm every candidate
 with exact `rg` and direct reads. Use `rg` directly for exact names and small
 known scopes. The application index excludes `third_party/` to avoid embedding
 large upstream amalgamations. Verify vendored dependency bytes separately with
