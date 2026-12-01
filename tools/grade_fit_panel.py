@@ -139,6 +139,27 @@ def native_call_matches_profile(call, runtime):
     )
 
 
+def verifies_qualification_review(assessment, items, trace):
+    review = assessment.get("qualification_check")
+    if not isinstance(review, dict) or review.get("status") != "completed":
+        return False
+    checked = review.get("checked")
+    expected = sum(item["status"] != "unknown" for item in items)
+    if type(checked) is not int or checked < expected:
+        return False
+
+    # Retries and recovery may make more than one assessment call. The review
+    # must follow the final proposal, even when other stages ran in between.
+    reviewed = False
+    for call in reversed(trace):
+        schema = call.get("schema")
+        if schema in ("job_fit", "fit_isolated_listing"):
+            return reviewed
+        if schema == "fit_qualification_check":
+            reviewed = True
+    return False
+
+
 def grade_report(by_id, oracle, report):
     if report.get("fixture_sha256") != oracle["fixture_sha256"]:
         raise ValueError("Native report was generated from different inputs")
@@ -160,6 +181,7 @@ def grade_report(by_id, oracle, report):
         and all(char in "0123456789abcdef" for char in profile_digest)
     )
     recorded_calls = 0
+    assessed = 0
     grades = {}
     for case_id, case in by_id.items():
         row = observed.get(case_id, {})
@@ -171,17 +193,20 @@ def grade_report(by_id, oracle, report):
         if outcome.get("status") != "complete" or not isinstance(assessment, dict):
             grades[case_id] = {"passed": False, "reason": outcome.get("status", "unrecorded")}
             continue
-        grades[case_id] = grade_assessment(
-            case, oracle["cases"][case_id], assessment, oracle["scoring_version"],
-        )
+        assessed += 1
+        items = oracle["cases"][case_id]
+        grade = grade_assessment(case, items, assessment, oracle["scoring_version"])
         omitted = diagnostics.get("omitted_records")
-        verified = (
+        reasoning_verified = (
             native_profile_recorded and diagnostics.get("status") == "retained"
             and type(omitted) is int and omitted == 0 and bool(trace)
             and all(native_call_matches_profile(call, runtime) for call in trace)
         )
-        grades[case_id]["reasoning_verified"] = verified
-        grades[case_id]["passed"] &= verified
+        review_verified = reasoning_verified and verifies_qualification_review(assessment, items, trace)
+        grade["reasoning_verified"] = reasoning_verified
+        grade["qualification_review_verified"] = review_verified
+        grade["passed"] &= review_verified
+        grades[case_id] = grade
     comparisons = [
         {**rule, "result": check_comparison(rule, grades)} for rule in oracle["comparisons"]
     ]
@@ -191,6 +216,7 @@ def grade_report(by_id, oracle, report):
     return {
         "planned": len(by_id),
         "recorded": len(observed),
+        "assessed": assessed,
         "passed": passed,
         "runtime_stopped": runtime_stopped,
         "native_profile_recorded": native_profile_recorded,

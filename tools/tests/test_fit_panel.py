@@ -43,13 +43,21 @@ class FitWorkflowTests(unittest.TestCase):
 class FitPanelTests(unittest.TestCase):
     def setUp(self):
         self.cases, self.oracle = panel.load_panel()
+        native_call = {
+            "engine": "llama.cpp", "done": True, "done_reason": "stop",
+            "thinking_observed": True, "response_truncated": False,
+            "request": {
+                "requested_thinking": "xhigh",
+                "requested_decoding": {"num_ctx": 65536, "num_predict": 8192},
+            },
+        }
         self.report = {
             "fixture_sha256": self.oracle["fixture_sha256"],
             "inference": {
                 "engine": "llama.cpp", "stopped": True,
                 "context_tokens": 65536, "completion_budget_tokens": 8192,
                 "reasoning_effort": "xhigh", "profile_sha256": "a" * 64,
-                "verified_completions": len(self.cases),
+                "verified_completions": 2 * len(self.cases),
             },
             "cases": [
                 {
@@ -57,6 +65,10 @@ class FitPanelTests(unittest.TestCase):
                     "outcome": {"status": "complete", "assessment": {
                         **panel.expected_score(items),
                         "scoring_version": self.oracle["scoring_version"],
+                        "qualification_check": {
+                            "status": "completed",
+                            "checked": sum(item["status"] != "unknown" for item in items),
+                        },
                         "rubric": [
                             {
                                 "source": "listing", "excerpt": item["text"],
@@ -69,14 +81,10 @@ class FitPanelTests(unittest.TestCase):
                     }},
                     "diagnostics": {
                         "status": "retained", "omitted_records": 0,
-                        "records": [{
-                            "engine": "llama.cpp", "done": True, "done_reason": "stop",
-                            "thinking_observed": True, "response_truncated": False,
-                            "request": {
-                                "requested_thinking": "xhigh",
-                                "requested_decoding": {"num_ctx": 65536, "num_predict": 8192},
-                            },
-                        }],
+                        "records": [
+                            {**copy.deepcopy(native_call), "schema": schema}
+                            for schema in ("job_fit", "fit_qualification_check")
+                        ],
                     },
                 }
                 for case_id, items in self.oracle["cases"].items()
@@ -89,13 +97,47 @@ class FitPanelTests(unittest.TestCase):
     def test_evidence_preserves_or_changes_fit_as_independently_expected(self):
         grade = self.grade()
         self.assertTrue(grade["qualified"])
-        self.assertEqual(grade["planned"], 5)
+        self.assertEqual((grade["planned"], grade["recorded"], grade["assessed"]), (5, 5, 5))
         self.assertEqual(
             {key: result["score"] for key, result in grade["cases"].items()},
             {"inventory-analyst": 79, "inventory-paraphrase": 79, "inventory-credential-added": 100,
              "accessibility-test-analyst": 57, "regional-scheduling-coordinator": 57},
         )
         self.assertEqual([rule["result"] for rule in grade["comparisons"]], ["passed", "passed"])
+
+    def test_correct_scores_need_a_completed_independent_review_after_assessment(self):
+        for name, defect in (
+            ("omitted", lambda records, check: records.pop()),
+            ("out of order", lambda records, check: records.reverse()),
+            ("unrelated call", lambda records, check: records[1].update(schema="fit_fact_selection")),
+            ("newer assessment", lambda records, check: records.append(copy.deepcopy(records[0]))),
+            ("unavailable", lambda records, check: check.update(status="unavailable")),
+            ("partial coverage", lambda records, check: check.update(checked=1)),
+        ):
+            with self.subTest(name=name):
+                report = copy.deepcopy(self.report)
+                case = report["cases"][0]
+                check = case["outcome"]["assessment"]["qualification_check"]
+                defect(case["diagnostics"]["records"], check)
+                report["inference"]["verified_completions"] = sum(
+                    len(row["diagnostics"]["records"]) for row in report["cases"]
+                )
+                grade = self.grade(report)
+                result = grade["cases"]["inventory-analyst"]
+                self.assertTrue(grade["completion_count_reconciled"])
+                self.assertTrue(result["numeric_passed"])
+                self.assertTrue(result["reasoning_verified"])
+                self.assertFalse(grade["qualified"])
+                self.assertFalse(result["qualification_review_verified"])
+
+    def test_listing_only_recovery_can_still_have_a_verified_review(self):
+        trace = self.report["cases"][0]["diagnostics"]["records"]
+        trace[0]["schema"] = "fit_isolated_listing"
+        trace.insert(0, {**copy.deepcopy(trace[0]), "schema": "fit_fact_selection"})
+        self.report["inference"]["verified_completions"] += 1
+        grade = self.grade()
+        self.assertTrue(grade["qualified"])
+        self.assertTrue(grade["cases"]["inventory-analyst"]["qualification_review_verified"])
 
     def test_scope_errors_and_unsupported_credentials_fail_even_with_the_correct_score(self):
         for defect in (
@@ -112,11 +154,14 @@ class FitPanelTests(unittest.TestCase):
 
     def test_missing_results_and_unverified_runtime_cannot_qualify(self):
         self.report["cases"].pop()
+        self.report["cases"][1]["outcome"] = {"status": "failed"}
         self.report["inference"]["stopped"] = False
         self.report["cases"][0]["diagnostics"]["records"][0]["response_truncated"] = True
         grade = self.grade()
         self.assertFalse(grade["qualified"])
-        self.assertEqual((grade["planned"], grade["recorded"], grade["passed"]), (5, 4, 3))
+        self.assertEqual(
+            (grade["planned"], grade["recorded"], grade["assessed"], grade["passed"]), (5, 4, 3, 2),
+        )
         self.assertEqual(grade["cases"]["regional-scheduling-coordinator"]["reason"], "unrecorded")
         self.report["fixture_sha256"] = "b" * 64
         with self.assertRaisesRegex(ValueError, "different inputs"):

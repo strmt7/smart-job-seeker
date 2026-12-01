@@ -28,16 +28,22 @@ directory. The test invokes the production assessor for all five cases. Pass
 its `semantic-results.private.json` to `tools/grade_fit_panel.py`. Preserve
 the controller's source, native artifact and process receipts alongside the
 grader output. The grader checks the complete source span, exact candidate
-fact, scoring version, weight, score and range. Unrecorded cases stay in the
-denominator. The panel requires complete reasoning traces and a recorded
-runtime shutdown before it qualifies. Each retained call must match the
-reported context, completion allowance and reasoning effort. A case with
-omitted diagnostic records cannot qualify. The runtime's verified completion
-count must reconcile with the case records.
+fact, scoring version, weight, score and range. It reports planned cases,
+recorded cases, completed assessments and passes. Unrecorded cases stay in the
+denominator.
 
-The three grader tests passed with synthetic outcomes. They cover the expected
-score relationships, false credential credit, a shortened requirement, a
-duplicate criterion, an incomplete run and a report with the wrong input hash.
-Two further tests passed for omitted records, mismatched settings and an
-unreconciled completion count. Live panel results and a matched comparison run
+The panel requires complete reasoning traces and a recorded runtime shutdown.
+Each retained call must match the reported context, completion allowance and
+reasoning effort. Omitted diagnostics disqualify the case. The runtime's
+verified completion count must reconcile with the case records. Each frozen
+case also needs an independent `fit_qualification_check` call after its final
+assessment proposal, including when the assessor recovers through the
+listing-only path. The assessment must record a completed qualification check
+covering at least the number of supported or contradicted criteria in the
+oracle.
+
+Synthetic grader tests cover incorrect evidence, incomplete runs, omitted
+records, mismatched settings and incorrect completion totals. They also cover
+correct scores with an omitted, out-of-order, unrelated or incomplete
+qualification check. Live panel qualification and a matched comparison run
 remain open.
