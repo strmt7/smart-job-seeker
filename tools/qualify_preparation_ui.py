@@ -10,7 +10,7 @@ import tempfile
 from urllib.parse import urlsplit
 
 from form_corpus import (MAX_CANDIDATE_BYTES, archived_transition_binds, bind_case, case_passed,
-                         evaluate_saved_preview, image_bound, model_evidence)
+                         evaluate_saved_preview, image_bound, model_evidence, read_corpus, validate_corpus)
 from qualify_model_preferences import CATALOGUE, stage_reviewed_model
 from qualify_private_rehearsal import source_snapshot
 from qualify_rehearsal import (QualificationInterrupted, available_physical_bytes,
@@ -372,6 +372,46 @@ def grade_journey(root):
             "memory": admission.get("memory")}
 
 
+def preflight_case(args):
+    with tempfile.TemporaryDirectory(prefix="preparation-inputs-", dir=REPO / "target") as folder:
+        binding, _, _ = stage_frozen_case(Path(folder), args)
+    case = binding["case"]
+    return {"status": "frozen_inputs_verified", "case": case["id"], "partition": case["partition"],
+            "corpus_sha256": binding["corpus_sha256"], "archive_sha256": case["input_manifest_sha256"],
+            "candidate_sha256": case["candidate_snapshot_sha256"]}
+
+
+def preflight_panel(root, corpus_path):
+    root = root.absolute()
+    if not root.is_relative_to(REPO / "target") or root.resolve(strict=True) != root or not root.is_dir():
+        raise ValueError("Choose an ordinary evaluation directory under target")
+    corpus_path = private_file(corpus_path)
+    corpus, expected_digest = read_corpus(corpus_path)
+    cases, _ = validate_corpus(corpus)
+    bindings = []
+    counts = {}
+    for case_id in sorted(cases):
+        folder = root / case_id
+        documents = folder / "pdfs"
+        args = argparse.Namespace(corpus=corpus_path, case_id=case_id, fixture=folder / "fixture.private.json",
+                                  candidate_snapshot=folder / "candidate.private.json", source_directory=folder,
+                                  candidate_documents=documents if documents.is_dir() else None)
+        try:
+            binding = preflight_case(args)
+        except (OSError, ValueError, KeyError) as error:
+            raise ValueError(f"Frozen case {case_id} failed verification: {error}") from error
+        if binding["corpus_sha256"] != expected_digest:
+            raise ValueError("The frozen corpus changed during verification")
+        bindings.append(binding)
+        partition = binding["partition"]
+        counts[partition] = counts.get(partition, 0) + 1
+    if read_corpus(corpus_path)[1] != expected_digest:
+        raise ValueError("The frozen corpus changed during verification")
+    canonical = json.dumps(bindings, sort_keys=True, separators=(",", ":")).encode()
+    return {"status": "frozen_panel_inputs_verified", "corpus_sha256": expected_digest,
+            "partitions": counts, "verified_cases": len(bindings), "bindings_sha256": hashlib.sha256(canonical).hexdigest()}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--package", type=Path, help="extracted verified Windows app directory")
@@ -392,7 +432,16 @@ def main():
                         help="relocated frozen case directory containing source-page, under target")
     parser.add_argument("--preflight-only", action="store_true",
                         help="stage and verify frozen inputs on CPU, then remove the staging copy")
+    parser.add_argument("--preflight-panel", type=Path,
+                        help="verify every frozen case under this restored root and print one CPU receipt")
     args = parser.parse_args()
+    if args.preflight_panel is not None:
+        if not args.corpus or any((args.fixture, args.case_id, args.source_directory, args.candidate_snapshot,
+                                  args.candidate_documents, args.preflight_only, args.package, args.node,
+                                  args.playwright, args.model_directory, args.interrupt)):
+            parser.error("--preflight-panel takes only the restored root and --corpus")
+        print(json.dumps(preflight_panel(args.preflight_panel, args.corpus)))
+        return
     if args.interrupt and not args.model_directory:
         parser.error("--interrupt requires a reviewed --model-directory")
     frozen_inputs = (args.fixture, args.corpus, args.case_id, args.candidate_snapshot)
@@ -403,13 +452,7 @@ def main():
     if args.preflight_only:
         if not all(frozen_inputs) or any((args.package, args.node, args.playwright, args.model_directory, args.interrupt)):
             parser.error("--preflight-only requires frozen inputs alone")
-        with tempfile.TemporaryDirectory(prefix="preparation-inputs-", dir=REPO / "target") as folder:
-            binding, _, _ = stage_frozen_case(Path(folder), args)
-        case = binding["case"]
-        print(json.dumps({"status": "frozen_inputs_verified", "case": case["id"],
-                          "partition": case["partition"], "corpus_sha256": binding["corpus_sha256"],
-                          "archive_sha256": case["input_manifest_sha256"],
-                          "candidate_sha256": case["candidate_snapshot_sha256"]}))
+        print(json.dumps(preflight_case(args)))
         return
     if os.name != "nt":
         parser.error("Windows native qualification only")

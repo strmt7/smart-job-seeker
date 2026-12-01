@@ -44,6 +44,21 @@ class FormDevelopmentPanelTests(unittest.TestCase):
         self.assertNotIn("workflow", draft)
         return bound["case"]["workflow"]["terminal"]["kind"]
 
+    def test_whole_panel_preflight_counts_candidates_and_rejects_a_changed_case(self):
+        command = [sys.executable, "-B", str(TOOLS / "qualify_preparation_ui.py"), "--preflight-panel",
+                   str(self.root), "--corpus", str(self.root / "corpus.private.json")]
+        response = subprocess.run(command, capture_output=True, check=True, timeout=30)
+        receipt = json.loads(response.stdout)
+        self.assertEqual(receipt["partitions"], {"development": 18})
+        self.assertEqual(receipt["verified_cases"], 18)
+        self.assertEqual(receipt["corpus_sha256"], sha(self.root / "corpus.private.json"))
+        self.assertRegex(receipt["bindings_sha256"], r"^[0-9a-f]{64}$")
+        (self.root / "packet/candidate.private.json").write_bytes(b"{}")
+        refused = subprocess.run(command, capture_output=True, timeout=30)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn(b"Frozen case packet failed verification", refused.stderr)
+        self.assertEqual(refused.stdout, b"")
+
     def test_relocated_case_preflights_without_its_original_host_or_model(self):
         case = self.root / "packet"
         moved = self.root / "restored fictional packet"

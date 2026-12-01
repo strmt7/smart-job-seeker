@@ -414,12 +414,19 @@ work for the Windows run with `--package`, `--node`, `--playwright` and
 
 ```powershell
 $panel = Resolve-Path 'target/evaluation'
+py -3.13 -B tools/qualify_preparation_ui.py --preflight-panel $panel `
+  --corpus "$panel/intake-corpus.private.json"
 $case = Join-Path $panel 'packet'
 py -3.13 -B tools/qualify_preparation_ui.py --preflight-only `
   --corpus "$panel/intake-corpus.private.json" --case-id packet `
   --fixture "$case/fixture.private.json" --source-directory $case `
   --candidate-snapshot "$case/candidate.private.json" --candidate-documents "$case/pdfs"
 ```
+
+The first command stages every case in canonical ID order. Its one receipt gives
+the counts by partition, the corpus hash and a digest over the ordered case,
+candidate and archive bindings. Use the second command to inspect one case.
+Both commands run before inference and keep expected answers out of model input.
 
 ## Failed-entry evidence
 
