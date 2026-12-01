@@ -1,20 +1,17 @@
 """Replay the frozen district-heating assessment through the compiled native app."""
 
 import argparse
-from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
 import re
 import shutil
-import socket
-import subprocess
 import sys
 import tempfile
 import time
-from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from grade_fit_panel import read_json
+from qualify_headless import headless_workspace, private_environment
 from owned_process import available_physical_bytes
 from qualify_model_preferences import prepare
 from qualify_private_rehearsal import digest, source_snapshot
@@ -73,61 +70,10 @@ def grade(assessment, truth, listing):
     }
 
 
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, request, file, code, message, headers, new_url):
-        return None
-
-
-@contextmanager
 def workspace(folder, config, log, observer):
-    env = {key: value for key, value in os.environ.items()
-           if not key.upper().startswith(("WAYPOINT_", "LLAMA_ARG_", "GGML_"))}
-    for key, name in {"APPDATA": "appdata", "LOCALAPPDATA": "localappdata",
-                      "USERPROFILE": "profile", "TEMP": "temp", "TMP": "temp"}.items():
-        location = folder / name
-        location.mkdir(exist_ok=True)
-        env[key] = str(location)
-    env.update(WAYPOINT_WORKSPACE_DIR=str(folder / "workspace"), WAYPOINT_PDF_PYTHON=config["python"])
-    with (folder / f"{log}.private.log").open("xb") as stderr, subprocess.Popen(
-        [str(folder / "SmartJobseeker.exe"), "--headless"], cwd=folder, env=env,
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr,
-        creationflags=subprocess.CREATE_NO_WINDOW,
-    ) as child:
-        port = None
-        try:
-            opening, ready = child.stdout.readline(512), child.stdout.readline(512)
-            match = re.fullmatch(rb"Smart Jobseeker: http://127\.0\.0\.1:(\d+)/#([a-f0-9]{64})\r?\n", ready)
-            if not opening.startswith(b"Smart Jobseeker opening: ") or not match:
-                raise RuntimeError("The private fit workspace did not start")
-            port, token = (item.decode("ascii") for item in match.groups())
-            origin = f"http://127.0.0.1:{port}"
-            opener = build_opener(ProxyHandler({}), NoRedirect())
-            headers = {"Origin": origin, "X-Workspace-Token": token, "Content-Type": "application/json"}
-
-            def request(route, data):
-                if route not in ROUTES:
-                    raise ValueError("Outside the fictional fit workflow")
-                with opener.open(Request(origin + route, json.dumps(data).encode(), headers), timeout=15) as reply:
-                    raw = reply.read(2**20 + 1)
-                    if reply.status != 200 or len(raw) > 2**20:
-                        raise RuntimeError(f"Unexpected response from {route}")
-                    return json.loads(raw)
-
-            yield request
-        finally:
-            child.stdin.close()
-            try:
-                exit_code = child.wait(timeout=30)
-            except subprocess.TimeoutExpired:
-                child.kill()
-                child.wait(timeout=5)
-                raise
-            with socket.socket() as probe:
-                probe.settimeout(1)
-                closed = port is not None and probe.connect_ex(("127.0.0.1", int(port))) != 0
-            observer[log] = {"app_exit_code": exit_code, "workspace_listener_closed": closed}
-            if exit_code or not closed:
-                raise RuntimeError("The fit workspace did not shut down cleanly")
+    env = private_environment(folder, folder / "workspace")
+    env["WAYPOINT_PDF_PYTHON"] = config["python"]
+    return headless_workspace(folder / "SmartJobseeker.exe", folder, env, log, observer, ROUTES)
 
 
 def replay(folder):
@@ -208,7 +154,8 @@ def main():
     reserve = 6 * GIB
     sources = source_snapshot(REPO)
     qualifier = {str(path.relative_to(REPO)): digest(path) for path in (
-        Path(__file__).resolve(), REPO / "tools/qualify_model_preferences.py", REPO / "tools/grade_fit_panel.py",
+        Path(__file__).resolve(), REPO / "tools/qualify_headless.py",
+        REPO / "tools/qualify_model_preferences.py", REPO / "tools/grade_fit_panel.py",
     )}
     report = {"complete": False, "fixture": binding, "sources": sources, "qualifier": qualifier}
     env = {key: value for key, value in os.environ.items()

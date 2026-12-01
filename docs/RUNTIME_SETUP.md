@@ -3,6 +3,46 @@
 Updated 2026-11-25. These mechanisms are implemented in the prototype. A clean
 Windows virtual-machine installation is still an acceptance gate.
 
+## Back up and restore a closed workspace
+
+The repository includes a local backup tool for Python 3.13 or newer. Exit Smart
+Jobseeker, including its tray process, and close other editors of workspace files.
+Choose an existing private destination folder outside the workspace. The tool
+takes the app's workspace lock, copies the directory tree, hashes each file and
+checks the copied and original bytes before writing the manifest. Each command
+prints a JSON result. Save the manifest SHA-256 separately from the copy.
+
+```powershell
+$workspace = Join-Path $env:APPDATA 'smart-job-seeker'  # or the folder shown in Settings
+$destination = Read-Host 'Existing private backup folder'
+$copy = py -3.13 -B tools/workspace_backup.py create --workspace $workspace --parent $destination | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0) { throw 'Workspace backup failed' }
+py -3.13 -B tools/workspace_backup.py verify --backup $copy.backup --manifest-sha256 $copy.manifest_sha256
+if ($LASTEXITCODE -ne 0) { throw 'Workspace backup verification failed' }
+$restoreParent = Read-Host 'Existing private folder for a new restored workspace'
+$restored = py -3.13 -B tools/workspace_backup.py restore --backup $copy.backup --parent $restoreParent --manifest-sha256 $copy.manifest_sha256 | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0) { throw 'Workspace restore failed' }
+$restored.workspace
+```
+
+Open the returned workspace folder from Settings on the original Windows account.
+Review one saved role, candidate fact, document and application attempt. Restore
+creates a fresh folder on every invocation. It preserves empty directories,
+archived evidence, the database and any adjacent DPAPI key. A remaining SQLite
+WAL, shared-memory or rollback file requires a clean reopen and close of the
+source. Keep those files with the original database throughout recovery.
+The default input limit is 8 GiB per verification pass. Use `--max-bytes` for
+a larger workspace. Allow space at the destination for the complete tree and
+its manifest.
+
+The backup includes private evidence and any legacy plaintext database inside
+the workspace. Store it in a location with appropriate Windows access controls.
+External models, converters, browser binaries, user-selected original files
+outside the workspace, the global workspace pointer and Windows account keys
+have separate lifecycles. DPAPI normally needs the same user credentials and
+computer to unwrap the copied workspace key. The app can verify the retained
+unsent email and open the stored PDFs after restoration. [SQLite WAL files](https://www.sqlite.org/wal.html#the_wal_file) · [Microsoft DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata)
+
 ## Runtime lifetime
 
 A supervisor can start the app with `--headless` and an inherited stdin pipe.

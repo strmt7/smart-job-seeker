@@ -1,0 +1,87 @@
+"""Loopback-only transport and lifecycle for fictional compiled-app qualifications."""
+
+from contextlib import contextmanager
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+import tempfile
+import time
+
+
+def private_environment(folder, workspace):
+    env = {key: value for key, value in os.environ.items()
+           if not key.upper().startswith(("WAYPOINT_", "LLAMA_ARG_", "GGML_"))}
+    for key, name in {"APPDATA": "appdata", "LOCALAPPDATA": "localappdata",
+                      "USERPROFILE": "profile", "TEMP": "temp", "TMP": "temp"}.items():
+        location = folder / name
+        location.mkdir(exist_ok=True)
+        env[key] = str(location)
+    env["WAYPOINT_WORKSPACE_DIR"] = str(workspace)
+    return env
+
+
+def ready_address(child, output):
+    deadline = time.monotonic() + 30
+    received = bytearray()
+    while len(received) < 65536 and time.monotonic() < deadline:
+        received.extend(output.read(65536 - len(received)))
+        match = re.search(rb"(?m)^Smart Jobseeker: http://127\.0\.0\.1:(\d+)/#([a-f0-9]{64})\r?\n", received)
+        if match and received.startswith(b"Smart Jobseeker opening: "):
+            return int(match[1]), match[2].decode("ascii")
+        if child.poll() is not None:
+            break
+        time.sleep(.025)
+    raise RuntimeError("The private workspace failed to announce its ready loopback listener")
+
+
+@contextmanager
+def headless_workspace(executable, folder, env, log, observer, routes):
+    with tempfile.TemporaryDirectory(dir=folder) as scratch:
+        startup = Path(scratch) / "startup.private.log"
+        with startup.open("xb") as stdout, (folder / f"{log}.private.log").open("xb") as stderr, subprocess.Popen(
+            [str(executable), "--headless"], cwd=folder, env=env, stdin=subprocess.PIPE, stdout=stdout,
+            stderr=stderr, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        ) as child:
+            port = None
+            try:
+                with startup.open("rb") as output:
+                    port, token = ready_address(child, output)
+                origin = f"http://127.0.0.1:{port}"
+
+                def request(route, data=None, *, method="POST", raw=False, headers=None):
+                    if route not in routes:
+                        raise ValueError("Request outside this fictional qualification")
+                    payload = data if data is None or isinstance(data, bytes) else json.dumps(data).encode()
+                    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
+                    try:
+                        connection.request(method, route, payload, {
+                            "Content-Type": "application/json", **(headers or {}),
+                            "Origin": origin, "X-Workspace-Token": token,
+                        })
+                        response = connection.getresponse()
+                        body = response.read(2**20 + 1)
+                        if response.status != 200 or len(body) > 2**20:
+                            raise RuntimeError(f"Unexpected HTTP {response.status} or oversized response from {route}")
+                        return body if raw else json.loads(body)
+                    finally:
+                        connection.close()
+
+                yield request
+            finally:
+                child.stdin.close()
+                try:
+                    code = child.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait(timeout=5)
+                    raise
+                with socket.socket() as probe:
+                    probe.settimeout(1)
+                    closed = port is not None and probe.connect_ex(("127.0.0.1", port)) != 0
+                observer[log] = {"app_exit_code": code, "workspace_listener_closed": closed}
+                if port is not None and (code or not closed):
+                    raise RuntimeError("The qualified app or its loopback listener did not shut down cleanly")
