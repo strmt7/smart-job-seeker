@@ -3929,7 +3929,7 @@ fn serve_request(
             );
         }
         "/api/discover/pending" => {
-            json_reply(stream, "200 OK", discovery_task::pending()?);
+            json_reply(stream, "200 OK", discovery_task::pending(ws)?);
         }
         "/api/discover/status" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;

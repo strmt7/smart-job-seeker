@@ -775,6 +775,24 @@ impl Workspace {
         Ok(self.store.save_latest_web_search(id, content)?)
     }
 
+    pub fn begin_board_discovery_checkpoint(
+        &mut self,
+        content: &str,
+        jobicy_at: Option<i64>,
+    ) -> Result<bool, WorkspaceError> {
+        Ok(self
+            .store
+            .begin_board_discovery_checkpoint(content, jobicy_at)?)
+    }
+
+    pub fn save_board_discovery_checkpoint(&self, content: &str) -> Result<(), WorkspaceError> {
+        Ok(self.store.save_board_discovery_checkpoint(content)?)
+    }
+
+    pub fn latest_board_discovery_checkpoint(&self) -> Result<Option<String>, WorkspaceError> {
+        Ok(self.store.latest_board_discovery_checkpoint()?)
+    }
+
     pub fn latest_web_search(&self) -> Result<Option<(String, Vec<u8>)>, WorkspaceError> {
         Ok(self.store.latest_web_search()?)
     }

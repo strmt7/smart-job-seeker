@@ -498,6 +498,7 @@ const MIGRATIONS: &[&str] = &[
      UPDATE meta SET value='58' WHERE key='schema_version';",
 ];
 
+mod board_discovery;
 pub mod documents;
 pub mod duplicates;
 pub mod email_handoff;
@@ -1048,30 +1049,6 @@ impl Store {
             out.insert(table.to_string(), serde_json::Value::from(n));
         }
         Ok(serde_json::Value::Object(out).to_string())
-    }
-
-    /// Atomically reserve a Jobicy fetch, conservatively limiting requests to one per hour.
-    pub fn reserve_jobicy_fetch(&mut self, timestamp: i64) -> Result<bool, rusqlite::Error> {
-        use rusqlite::OptionalExtension;
-        let tx = self
-            .conn
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let last: Option<String> = tx
-            .query_row(
-                "SELECT value FROM meta WHERE key='jobicy_last_fetch_unix'",
-                [],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if let Some(last) = last {
-            let value = last.parse::<i64>().unwrap_or(i64::MAX);
-            if timestamp.saturating_sub(value) < 3600 {
-                return Ok(false);
-            }
-        }
-        tx.execute("INSERT INTO meta(key,value) VALUES('jobicy_last_fetch_unix',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",params![timestamp.to_string()])?;
-        tx.commit()?;
-        Ok(true)
     }
 
     /// Insert a manually entered job, description and duplicate evidence together.

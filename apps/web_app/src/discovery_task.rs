@@ -1,4 +1,5 @@
 //! Bounded sequential public-board discovery with incremental persistence.
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     sync::{
@@ -14,6 +15,10 @@ use waypoint_workspace::{
 };
 
 const MAX_TARGETS: usize = 10;
+const CHECKPOINT_FAILED: &str =
+    "The board report could not be recorded. Some jobs may already have been imported.";
+const INVALID_CHECKPOINT: &str = "The saved board discovery report is invalid";
+
 struct Task {
     id: String,
     rx: Receiver<Message>,
@@ -23,6 +28,7 @@ struct Task {
     skipped: usize,
     history: Vec<Value>,
     listing: Option<(String, String)>,
+    durable: bool,
 }
 enum Message {
     Board {
@@ -37,17 +43,146 @@ enum Message {
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
 
-pub fn pending() -> Result<Value, String> {
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Checkpoint {
+    version: u8,
+    task_id: String,
+    result: Value,
+}
+
+impl Checkpoint {
+    fn encode(id: &str, result: &Value) -> Result<String, String> {
+        let mut result = result.clone();
+        if let Some(history) = result["history"].as_array_mut() {
+            for entry in history {
+                if entry["source"] == "jobicy" {
+                    entry["board"] = json!("Remote listings");
+                }
+                if let Some(sources) = entry
+                    .get_mut("coverage")
+                    .and_then(|coverage| coverage.get_mut("sources"))
+                    .and_then(Value::as_array_mut)
+                {
+                    for source in sources {
+                        // Provider errors can include the original request URL.
+                        source["detail"] = Value::Null;
+                    }
+                }
+            }
+        }
+        serde_json::to_string(&Self {
+            version: 1,
+            task_id: id.to_owned(),
+            result,
+        })
+        .map_err(|error| error.to_string())
+    }
+
+    fn latest(ws: &Workspace) -> Result<Option<(String, Value)>, String> {
+        let Some(content) = ws
+            .latest_board_discovery_checkpoint()
+            .map_err(|error| error.to_string())?
+        else {
+            return Ok(None);
+        };
+        let mut checkpoint: Self =
+            serde_json::from_str(&content).map_err(|_| INVALID_CHECKPOINT)?;
+        let result = &mut checkpoint.result;
+        let total = result["total"].as_u64().ok_or(INVALID_CHECKPOINT)?;
+        let processed = result["processed"].as_u64().ok_or(INVALID_CHECKPOINT)?;
+        let skipped = result["skipped"].as_u64().ok_or(INVALID_CHECKPOINT)?;
+        let history = result["history"].as_array().ok_or(INVALID_CHECKPOINT)?;
+        if checkpoint.version != 1
+            || checkpoint.task_id.is_empty()
+            || checkpoint.task_id.len() > 128
+            || !checkpoint
+                .task_id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+            || !(1..=MAX_TARGETS as u64).contains(&total)
+            || processed > total
+            || processed != history.len() as u64
+            || skipped
+                != history
+                    .iter()
+                    .filter(|item| item["skipped"] == "rate_limited")
+                    .count() as u64
+        {
+            return Err(INVALID_CHECKPOINT.into());
+        }
+        match result["status"].as_str() {
+            Some("running") => {
+                result["status"] = json!("failed");
+                result["error"] = json!(if processed == total {
+                    "The app stopped after recording all board reports, before it recorded the run outcome."
+                } else {
+                    "The app stopped before recording all board reports. Some jobs from those boards may already be saved."
+                });
+            }
+            Some("complete") if processed == total || result["cancelled"] == true => {}
+            Some("failed") if result["error"].as_str().is_some() => {}
+            _ => return Err(INVALID_CHECKPOINT.into()),
+        }
+        Ok(Some((checkpoint.task_id, checkpoint.result)))
+    }
+}
+
+impl Task {
+    fn progress(&self, status: &str) -> Value {
+        json!({"status":status,"processed":self.processed,"skipped":self.skipped,
+            "total":self.total,"history":self.history})
+    }
+
+    fn save(&self, ws: &Workspace, result: &Value) -> Result<(), String> {
+        if self.durable {
+            let content = Checkpoint::encode(&self.id, result)?;
+            ws.save_board_discovery_checkpoint(&content)
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    }
+
+    fn record(&mut self, ws: &Workspace, report: Value, skipped: bool) -> bool {
+        self.processed += 1;
+        self.skipped += usize::from(skipped);
+        self.history.push(report);
+        if self.save(ws, &self.progress("running")).is_ok() {
+            return true;
+        }
+        self.history.pop();
+        self.skipped -= usize::from(skipped);
+        self.processed -= 1;
+        false
+    }
+
+    fn checkpoint_failed(&self) -> Value {
+        self.cancel.store(true, Ordering::Release);
+        let mut result = self.progress("failed");
+        result["error"] = json!(CHECKPOINT_FAILED);
+        result
+    }
+}
+
+fn completed(ws: &Workspace) -> Result<Option<(String, Value)>, String> {
+    let cached = COMPLETED
+        .lock()
+        .map_err(|_| "Discovery task unavailable")?
+        .clone();
+    if cached.is_some() {
+        return Ok(cached);
+    }
+    Checkpoint::latest(ws)
+}
+
+pub fn pending(ws: &Workspace) -> Result<Value, String> {
     let tasks = TASK.lock().map_err(|_| "Discovery task unavailable")?;
     Ok(match tasks.as_ref() {
         Some(task) => json!({"active":true,"task_id":task.id,"history":task.history}),
-        None => {
-            let completed = COMPLETED.lock().map_err(|_| "Discovery task unavailable")?;
-            match completed.as_ref() {
-                Some((id, result)) => json!({"active":false,"last":{"task_id":id,"result":result}}),
-                None => json!({"active":false}),
-            }
-        }
+        None => match completed(ws)? {
+            Some((id, result)) => json!({"active":false,"last":{"task_id":id,"result":result}}),
+            None => json!({"active":false}),
+        },
     })
 }
 struct BoundedFetcher;
@@ -111,23 +246,19 @@ fn start_with_fetcher(
     if task.is_some() {
         return Err("A discovery run is already active or has uncollected results".into());
     }
-    if targets.iter().any(|t| t.source == "jobicy") {
-        let ws = workspace.ok_or("Jobicy rate limit storage unavailable")?;
-        if !ws
-            .reserve_jobicy_fetch(crate::now())
-            .map_err(|e| e.to_string())?
-        {
-            return Err(
-                "Jobicy search is limited to once per hour; existing results remain available"
-                    .into(),
-            );
-        }
+    let jobicy_at = targets
+        .iter()
+        .any(|t| t.source == "jobicy")
+        .then(crate::now);
+    if jobicy_at.is_some() && workspace.is_none() {
+        return Err("Jobicy rate limit storage unavailable".into());
     }
     let (tx, rx) = mpsc::sync_channel(1);
+    let (admit, admitted) = mpsc::sync_channel(1);
     let cancel = Arc::new(AtomicBool::new(false));
     let worker_cancel = cancel.clone();
     let total = targets.len();
-    *task = Some(Task {
+    let next = Task {
         id,
         rx,
         cancel,
@@ -136,9 +267,12 @@ fn start_with_fetcher(
         skipped: 0,
         history: Vec::new(),
         listing,
-    });
-    drop(task);
-    std::thread::spawn(move || {
+        durable: workspace.is_some(),
+    };
+    let worker = std::thread::Builder::new().name("direct-board-discovery".into()).spawn(move || {
+        if admitted.recv().is_err() {
+            return;
+        }
         let registry = waypoint_workspace::default_registry();
         let mut limited_sources = std::collections::HashSet::new();
         for target in targets {
@@ -191,7 +325,32 @@ fn start_with_fetcher(
             }
         }
         let _ = send_bounded(&tx, Message::Done, &AtomicBool::new(false));
-    });
+    }).map_err(|error| format!("Could not start the board discovery worker: {error}"))?;
+    let reserve = || -> Result<(), String> {
+        if let Some(workspace) = workspace {
+            let content = Checkpoint::encode(&next.id, &next.progress("running"))?;
+            if !workspace
+                .begin_board_discovery_checkpoint(&content, jobicy_at)
+                .map_err(|error| format!("Could not save board discovery admission: {error}"))?
+            {
+                return Err(
+                    "Jobicy search is limited to once per hour; existing results remain available"
+                        .into(),
+                );
+            }
+        }
+        Ok(())
+    };
+    if let Err(error) = reserve() {
+        drop(admit);
+        let _ = worker.join();
+        return Err(error);
+    }
+    if admit.send(()).is_err() {
+        let _ = worker.join();
+        return Err("The board discovery worker stopped before admission completed".into());
+    }
+    *task = Some(next);
     Ok(())
 }
 fn listing_response_status(
@@ -213,12 +372,9 @@ fn listing_response_status(
 pub fn poll(id: &str, ws: &mut Workspace) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Discovery task unavailable")?;
     let Some(task) = tasks.as_mut().filter(|t| t.id == id) else {
-        return COMPLETED
-            .lock()
-            .map_err(|_| "Discovery task unavailable")?
-            .as_ref()
+        return completed(ws)?
             .filter(|(task_id, _)| task_id == id)
-            .map(|(_, result)| result.clone())
+            .map(|(_, result)| result)
             .ok_or_else(|| "Discovery run not found".into());
     };
     match task.rx.try_recv() {
@@ -259,54 +415,52 @@ pub fn poll(id: &str, ws: &mut Workspace) -> Result<Value, String> {
                 Err(error) => StaticFetcher::default().failing(&url, error),
             };
             let outcome = ws.discover(std::slice::from_ref(&target), &fetcher, observed_at);
-            task.processed += 1;
             let summary = if rate_limited {
                 format!("{} Provider returned HTTP 429; further boards from this provider will be skipped.", outcome.summary())
             } else {
                 outcome.summary()
             };
             let report = json!({"source":target.source,"board":target.board,"summary":summary,"coverage":outcome.coverage,"has_more":more,"listing_check":listing_check});
-            task.history.push(report.clone());
+            if !task.record(ws, report.clone(), false) {
+                let result = task.checkpoint_failed();
+                return finish(&mut tasks, result);
+            }
             Ok(
                 json!({"status":"running","source":report["source"],"board":report["board"],"processed":task.processed,"skipped":task.skipped,"total":task.total,"summary":report["summary"],"coverage":report["coverage"],"has_more":more,"history":task.history}),
             )
         }
         Ok(Message::Skipped(target)) => {
-            task.processed += 1;
-            task.skipped += 1;
-            task.history.push(json!({"source":target.source,"board":target.board,"summary":"Not attempted: this provider returned HTTP 429 earlier in this run.","skipped":"rate_limited"}));
-            Ok(
-                json!({"status":"running","processed":task.processed,"skipped":task.skipped,"total":task.total,"history":task.history}),
-            )
+            let report = json!({"source":target.source,"board":target.board,"summary":"Not attempted: this provider returned HTTP 429 earlier in this run.","skipped":"rate_limited"});
+            if !task.record(ws, report, true) {
+                let result = task.checkpoint_failed();
+                return finish(&mut tasks, result);
+            }
+            Ok(task.progress("running"))
         }
-        Ok(Message::Done) => {
-            let processed = task.processed;
-            let total = task.total;
+        Err(TryRecvError::Empty) => Ok(task.progress("running")),
+        terminal => {
             let cancelled = task.cancel.load(Ordering::Acquire);
-            let result = json!({"status":"complete","processed":processed,"skipped":task.skipped,"total":total,"cancelled":cancelled,"history":task.history});
-            *COMPLETED.lock().map_err(|_| "Discovery task unavailable")? =
-                Some((id.to_owned(), result.clone()));
-            *tasks = None;
-            Ok(result)
-        }
-        Err(TryRecvError::Empty) => Ok(
-            json!({"status":"running","processed":task.processed,"skipped":task.skipped,"total":task.total,"history":task.history}),
-        ),
-        Err(TryRecvError::Disconnected) => {
-            let cancelled = task.cancel.load(Ordering::Acquire);
-            let processed = task.processed;
-            let total = task.total;
-            let result = if cancelled {
-                json!({"status":"complete","processed":processed,"skipped":task.skipped,"total":total,"cancelled":true,"history":task.history})
+            let mut result = if matches!(terminal, Ok(Message::Done)) || cancelled {
+                let mut result = task.progress("complete");
+                result["cancelled"] = json!(cancelled);
+                result
             } else {
-                json!({"status":"failed","processed":processed,"skipped":task.skipped,"total":total,"history":task.history,"error":"Discovery worker stopped before completion"})
+                let mut result = task.progress("failed");
+                result["error"] = json!("Discovery worker stopped before completion");
+                result
             };
-            *COMPLETED.lock().map_err(|_| "Discovery task unavailable")? =
-                Some((id.to_owned(), result.clone()));
-            *tasks = None;
-            Ok(result)
+            if task.save(ws, &result).is_err() {
+                result = task.checkpoint_failed();
+            }
+            finish(&mut tasks, result)
         }
     }
+}
+
+fn finish(tasks: &mut Option<Task>, result: Value) -> Result<Value, String> {
+    let task = tasks.take().ok_or("Discovery run not found")?;
+    *COMPLETED.lock().map_err(|_| "Discovery task unavailable")? = Some((task.id, result.clone()));
+    Ok(result)
 }
 
 /// Drain at most one result on the workspace-owning thread even when the UI
@@ -336,6 +490,149 @@ mod tests {
     use super::*;
     // These lifecycle fixtures exercise the same process-wide task slot.
     static TASK_FIXTURE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn finished(id: &str, ws: &mut Workspace) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let result = poll(id, ws).unwrap();
+            if result["status"] != "running" {
+                return result;
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn board_fixture(board: &str, posting: u64) -> Message {
+        let target = DiscoveryTarget::new("greenhouse", board);
+        let url = waypoint_connectors::discovery_plan(
+            &waypoint_workspace::default_registry(),
+            &target.source,
+            &target.board,
+        )
+        .unwrap()
+        .url;
+        let result = Ok(json!([{
+            "id":posting,"title":"Fictional engineer","location":{"name":"Berlin"},
+            "absolute_url":format!("https://job-boards.greenhouse.io/{board}/jobs/{posting}")
+        }])
+        .to_string());
+        Message::Board {
+            target,
+            url,
+            result,
+            observed_at: 1_798_000_000,
+        }
+    }
+
+    #[test]
+    fn completed_board_reports_reopen_with_their_original_attribution_and_counts() {
+        let _guard = TASK_FIXTURE_LOCK.lock().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::open(directory.path()).unwrap();
+        let Message::Board {
+            target,
+            url,
+            result,
+            ..
+        } = board_fixture("reported", 123)
+        else {
+            unreachable!();
+        };
+        let fetcher = StaticFetcher::default().route(&url, &result.unwrap());
+        let id = "board-report-reopen";
+        start_with_fetcher(
+            id.into(),
+            vec![target],
+            Arc::new(fetcher),
+            Some(&mut ws),
+            None,
+        )
+        .unwrap();
+        let result = finished(id, &mut ws);
+        assert_eq!(result["status"], "complete");
+        assert_eq!(result["processed"], 1);
+        assert_eq!(result["history"][0]["board"], "reported");
+        assert_eq!(result["history"][0]["coverage"]["sources"][0]["results"], 1);
+        assert_eq!(ws.job_count().unwrap(), 1);
+        COMPLETED.lock().unwrap().take();
+        drop(ws);
+
+        let mut reopened = Workspace::open(directory.path()).unwrap();
+        assert_eq!(
+            pending(&reopened).unwrap(),
+            json!({"active":false,"last":{"task_id":id,"result":result}})
+        );
+        assert_eq!(poll(id, &mut reopened).unwrap(), result);
+        assert_eq!(reopened.job_count().unwrap(), 1);
+    }
+
+    #[test]
+    fn restarted_discovery_exposes_only_the_recorded_board_prefix() {
+        let _guard = TASK_FIXTURE_LOCK.lock().unwrap();
+        for fail_checkpoint in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            let mut ws = Workspace::open(directory.path()).unwrap();
+            let id = "board-report-prefix";
+            let (sender, rx) = mpsc::sync_channel(1);
+            let task = Task {
+                id: id.into(),
+                rx,
+                cancel: Arc::new(AtomicBool::new(false)),
+                total: 2,
+                processed: 0,
+                skipped: 0,
+                history: Vec::new(),
+                listing: None,
+                durable: true,
+            };
+            task.save(&ws, &task.progress("running")).unwrap();
+            *TASK.lock().unwrap() = Some(task);
+            sender.send(board_fixture("first-board", 123)).unwrap();
+            let prefix = poll(id, &mut ws).unwrap();
+            assert_eq!(prefix["processed"], 1);
+            assert_eq!(ws.job_count().unwrap(), 1);
+            if fail_checkpoint {
+                let fault = rusqlite::Connection::open(ws.db_path.as_ref().unwrap()).unwrap();
+                fault
+                    .execute_batch(
+                        "CREATE TRIGGER reject_board_receipt BEFORE UPDATE ON meta
+                     WHEN NEW.key='latest_board_discovery'
+                     BEGIN SELECT RAISE(ABORT,'fictional board checkpoint failure'); END;",
+                    )
+                    .unwrap();
+                sender.send(board_fixture("second-board", 456)).unwrap();
+                let failed = poll(id, &mut ws).unwrap();
+                assert_eq!(failed["status"], "failed");
+                assert_eq!(failed["error"], CHECKPOINT_FAILED);
+                assert_eq!(failed["history"], prefix["history"]);
+                assert_eq!(ws.job_count().unwrap(), 2);
+            }
+            drop(sender);
+            TASK.lock().unwrap().take();
+            COMPLETED.lock().unwrap().take();
+            drop(ws);
+
+            let mut reopened = Workspace::open(directory.path()).unwrap();
+            let pending = pending(&reopened).unwrap();
+            assert_eq!(pending["active"], false);
+            assert_eq!(pending["last"]["task_id"], id);
+            let result = poll(id, &mut reopened).unwrap();
+            assert_eq!(result, pending["last"]["result"]);
+            assert_eq!(result["status"], "failed");
+            assert_eq!(result["processed"], 1);
+            assert_eq!(result["total"], 2);
+            assert_eq!(result["history"], prefix["history"]);
+            assert!(result["error"]
+                .as_str()
+                .unwrap()
+                .contains("may already be saved"));
+            assert_eq!(
+                reopened.job_count().unwrap(),
+                if fail_checkpoint { 2 } else { 1 }
+            );
+        }
+    }
 
     #[test]
     fn rate_limit_skips_same_source_and_continues_other_providers() {
@@ -431,6 +728,7 @@ mod tests {
             skipped: 0,
             history: Vec::new(),
             listing: None,
+            durable: false,
         });
         let mut ws = Workspace::in_memory().unwrap();
         let result = poll(id, &mut ws).unwrap();
@@ -465,8 +763,8 @@ mod tests {
             None,
         )
         .unwrap();
-        assert_eq!(pending().unwrap()["task_id"], "fixture");
         let mut ws = Workspace::in_memory().unwrap();
+        assert_eq!(pending(&ws).unwrap()["task_id"], "fixture");
         let deadline = Instant::now() + Duration::from_secs(2);
         let mut seen = false;
         let mut degraded = false;
@@ -484,7 +782,7 @@ mod tests {
                 assert_eq!(result["history"][0]["source"], "greenhouse");
                 assert_eq!(result["history"][1]["source"], "lever");
                 assert_eq!(poll("fixture", &mut ws).unwrap(), result);
-                assert_eq!(pending().unwrap()["active"], false);
+                assert_eq!(pending(&ws).unwrap()["active"], false);
                 break;
             }
             assert!(Instant::now() < deadline);
@@ -536,14 +834,14 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
             collect_background(&mut ws).unwrap();
-            if pending().unwrap()["active"] == false {
+            if pending(&ws).unwrap()["active"] == false {
                 break;
             }
             assert!(Instant::now() < deadline);
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(ws.job_count().unwrap(), 2);
-        assert_eq!(pending().unwrap()["last"]["task_id"], "background");
+        assert_eq!(pending(&ws).unwrap()["last"]["task_id"], "background");
         assert_eq!(poll("background", &mut ws).unwrap()["status"], "complete");
         let jobicy = DiscoveryTarget::new("jobicy", "materials engineer");
         let plan = waypoint_connectors::discovery_plan(
@@ -584,6 +882,12 @@ mod tests {
             assert!(Instant::now() < deadline);
             std::thread::sleep(Duration::from_millis(10));
         }
+        let jobicy_checkpoint = ws.latest_board_discovery_checkpoint().unwrap().unwrap();
+        assert!(!jobicy_checkpoint.contains("materials engineer"));
+        assert_eq!(
+            Checkpoint::latest(&ws).unwrap().unwrap().1["history"][0]["board"],
+            "Remote listings"
+        );
         assert!(start_with_fetcher(
             "again".into(),
             vec![jobicy],
@@ -592,6 +896,10 @@ mod tests {
             None
         )
         .is_err());
+        assert_eq!(
+            ws.latest_board_discovery_checkpoint().unwrap().as_deref(),
+            Some(jobicy_checkpoint.as_str())
+        );
         let (sender, rx) = mpsc::sync_channel(1);
         drop(sender);
         *TASK.lock().unwrap() = Some(Task {
@@ -603,6 +911,7 @@ mod tests {
             skipped: 0,
             history: vec![json!({"source":"greenhouse","board":"fixture","summary":"1 saved"})],
             listing: None,
+            durable: false,
         });
         let failed = poll("interrupted", &mut ws).unwrap();
         assert_eq!(failed["status"], "failed");
