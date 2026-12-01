@@ -776,6 +776,11 @@
         "Repair within the documented budget or require review; bind exact exported attachment hashes and provenance."
       ],
       "next_action": "Use the passed corrected styled cover-letter journey, which preserved DOCX formatting, verified all PDF text and visual pages and rejected stale edit evidence. Reproduce on ROCm and expand from this case and the paired French image-only letter to held-out long and multilingual DOCX/PDF workflows. Grade locale formatting, edit fidelity, exact hashes and independent visual review. Bind the accepted PDFs and provenance to archived form and email preparations.",
+      "completed_scopes": [
+        "Saved AcroForm values appeared in full-page and cropped native PDFium renders in the compiled Linux workspace. Dynamic XFA followed the manual review path.",
+        "The compiled editor published the same 50-page French PDF edit as the previous build with pixels changed only on the edited page. Invisible text and mixed visible and occluded changes required manual review. A queue refused publication when any edit lacked rendered confirmation.",
+        "Selectable text review reports pages with screen-eligible annotations or an incomplete inventory. Actual PDFium renders and the compiled text comparison agreed on the controlled visible and hidden cases. The native Windows PDF regression passed."
+      ],
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {
@@ -826,12 +831,16 @@
         "Measure labeled retrieval and route reachability; add sources only for measured coverage benefit."
       ],
       "next_action": "Use the labeled search pilot to verify native access from the target Windows app. The pilot covered 60 routes from five employers and 120 ranked results from 12 queries. Zero searches returned the exact vacancy URL, and one returned a publisher-confirmed copy that linked to the exact Lever posting. Recheck source identity and application-link review on the target app. Keep discovery, current listing observations, form reachability and review barriers separate. The regional Lever replay kept distinct records for two shared posting IDs and now evaluates duplicate review without treating those IDs as matching requisitions.",
+      "completed_scopes": [
+        "Saved listing review and contact advice use one current exact-address capture. Older structured dates retain their provenance. The unsent draft action rechecks the address and captured context. Chromium exercised the check at desktop and narrow widths.",
+        "The Jobs view can archive and restore individual saved roles using an observed visibility revision. The compiled workspace upgraded older data, retained application state and attempt history, and restored the visibility choice on restart. Concurrent requests produced one accepted change and one conflict."
+      ],
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {
       "id": "R08",
       "priority": "P1",
-      "status": "planned",
+      "status": "in_progress",
       "depends_on": [
         "R02",
         "R07"
@@ -866,6 +875,9 @@
         "Qualify reversible review and restart-safe exclusion of already attempted jobs across aliases; report false merges and misses."
       ],
       "next_action": "Run the three frozen stock-reconciliation evidence controls in owned native sessions. The original first pass returned supported and the independent reviewer returned unknown without a reason. The paraphrase never completed that review. Distinguish evidence of the comparison method from an explicit resolved outcome and correction before changing the rubric. Preserve the original two scored assessments, three unscored cases and zero passes. Once localized, qualify equivalent paraphrases and unrelated-evidence controls with exact input and runtime bindings.",
+      "completed_scopes": [
+        "The five-case frozen grader checks both retained native answer hashes and the independent qualification response after the final proposal. Fictional controls exercised malformed, absent and incomplete responses, repeated and out-of-range IDs, and a valid retry."
+      ],
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {
@@ -939,7 +951,7 @@
         "Qualify inbox correlation and prepared email packages without application sending.",
         "Exercise final dispatch/confirmation/idempotency mechanisms only on fictional loopback forms/local mail server; retain explicit user-grant design."
       ],
-      "next_action": "Extend artifact custody to email drafts and qualify a native rehearsal that stops before its worker returns a result. Page copy, document export and email receipt publication can reuse the same verified bytes after a repeated save. The browser reference library commits reservation and disposition atomically and blocks prior delivery history across known aliases. Bind canonical role, accepted PDF and destination to a durable attempt and independent receipt. Qualify startup recovery after an ambiguous effect, cancellation and disk pressure in a populated workspace.",
+      "next_action": "Qualify a native rehearsal that stops before its worker returns a result. Bind canonical role, accepted PDF and destination to a durable attempt and an independent receipt. Qualify startup recovery after an ambiguous effect, cancellation and disk pressure in a populated workspace. Exercise email packet recovery through the hosted Windows worker and the installed standard-user app.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bound failed-entry screenshots/readback now persist with entry_unverified, original failure and explicit unavailable states; full attempt/recovery/email gates remain open.",
@@ -947,13 +959,14 @@
         "2026-11-25: finalized candidate rehearsals index the posting, selected PDFs, retained answers and screenshots in a manifest bound to the committed report. The compiled model-unavailable case reopened with all six listed artifacts verified and manual review preserved. Fixture tests refused changed captures and a changed manifest.",
         "2026-11-25: the compiled recovery path reopened the RAM-interrupted rehearsal, verified its 21 retained files and displayed both saved entry checks. A changed recovery manifest was refused and the outcome stayed interrupted. The saved-record panel now waits for native cleanup and the inventory acknowledgement before reading.",
         "2026-11-25: the completed native-model résumé rehearsal verified all 28 listed files, including its two PDFs, three retained answers and twenty screenshots. The final review matched the exact résumé PDF and reopened with its bound report and manifest.",
-        "2026-12-01: drained fictional failures and cancellations reopened with a retained file inventory bound to the terminal report. A changed or unavailable manifest preserved the stop reason. Native cleanup and external effects were outside this fixture."
+        "2026-12-01: drained fictional failures and cancellations reopened with a retained file inventory bound to the terminal report. A changed or unavailable manifest preserved the stop reason. Native cleanup and external effects were outside this fixture.",
+        "2026-12-01: the compiled Linux workspace recovered a verified unsent email draft after restart. An independent MIME parser matched all five archived PDFs in a separate 14.3 MB draft. Changed files and missing linked review evidence prevented verified download. The application history provides explicit recovery for the saved message."
       ]
     },
     {
       "id": "R11",
       "priority": "P1",
-      "status": "planned",
+      "status": "in_progress",
       "depends_on": [
         "R01",
         "R05",
@@ -989,6 +1002,10 @@
         "Measure model/context RAM/VRAM/cache footprint, low-memory admission, cancellation and owned exit; record unavailable clean-host gates honestly."
       ],
       "next_action": "Repeat standard-user installation, repair, cross-version upgrade, interrupted recovery, uninstall and reinstall with the complete native bundle on a clean Windows image. The revised installer passed fictional long-path and previous-runtime rollback checks in Windows PowerShell and PowerShell 7. Qualify live custom inference after installation and upgrade on the clean image. Qualify larger Q8 contexts through owned profile, cache and memory checks and matched long-input workflows. The embedded draft head passed repeated short native checks at 64K with higher decode throughput and about 1.8 GiB additional Job commit. Qualify any optional acceleration using matched complete workflows and the existing host reserve.",
+      "completed_scopes": [
+        "Hosted Windows passed the package repair fixture and retried an interrupted SQLCipher migration with the same DPAPI-sealed key. Competing encrypted exports published one readable destination while preserving the plaintext source bytes.",
+        "Database backups flush the SQLite snapshot before publishing it. Plaintext and SQLCipher fixtures covered occupied paths, failed retry, competing copies, Unicode filenames and original-key reopening. Whole-workspace backup and restore also need the key and private artifact folders."
+      ],
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {
@@ -1028,7 +1045,8 @@
         "Apply shared style and interaction checks during every changed user flow; full interface acceptance remains a separate completion gate."
       ],
       "completed_scopes": [
-        "2026-11-14: qualification controls/source notices and correction editor at five widths/200% zoom.61rendered cases pass; geometry-only first pass was visually inadequate, shared styling repaired and actual captures reinspected. Not whole-interface acceptance."
+        "2026-11-14: qualification controls/source notices and correction editor at five widths/200% zoom.61rendered cases pass; geometry-only first pass was visually inadequate, shared styling repaired and actual captures reinspected. Not whole-interface acceptance.",
+        "2026-12-01: the compiled Linux workspace preserved keyboard focus for reviewed lesson edits, shortlisting and saved email downloads at desktop and narrow widths. Delayed responses, role switches and failed shortlisting preserved the relevant control. The compiled layout matrix passed 358 cases."
       ]
     },
     {
@@ -1067,7 +1085,8 @@
       ],
       "next_action": "Keep coverage and lifecycle receipts tied to exact source and paths. Continue extracting production owners along exercised paths, confirm the hosted Windows agent and browser suites, and validate dry-run retention without disturbing native evidence. The previous Windows PowerShell 5.1 Get-FileHash autoload limitation remains recorded separately.",
       "completed_scopes": [
-        "The read-only copy audit verified 614 independently stored intake files and kept two corpus manifests protected. The restored cohort matched 512 files. Only the 102 fixture descriptors with rebased source paths differed. The audit left both roots in place."
+        "The read-only copy audit verified 614 independently stored intake files and kept two corpus manifests protected. The restored cohort matched 512 files. Only the 102 fixture descriptors with rebased source paths differed. The audit left both roots in place.",
+        "Eight duplicate-review commands moved into a dedicated owner. The before and after binaries passed the same 22 authenticated HTTP checks. Focused tests also covered candidate paging, stale decisions, terminal replay and cancellation."
       ],
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [
@@ -1108,7 +1127,8 @@
         "docs/g1/REVIEWED_QUALIFICATION_ANSWERS_2026-11-14.md",
         "docs/RELEASE_READINESS_AND_NEXT_PLAN_2026-11-14.md",
         "docs/g1/SAME_SITE_FRAME_FIXTURE_READINESS_2026-11-14.md",
-        "docs/RELEASE_READINESS_REVIEW_2026-11-20.md"
+        "docs/RELEASE_READINESS_REVIEW_2026-11-20.md",
+        "docs/ARCHITECTURE_REVIEW_2026-12-01.md"
       ],
       "execution_batch": "G",
       "steps": [

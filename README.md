@@ -20,7 +20,9 @@ records review outcomes and the scope of current verification.
 
 The [release readiness review](docs/RELEASE_READINESS_REVIEW_2026-11-20.md) describes
 current evidence and remaining work. The [execution plan](docs/STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
-and [active queue](docs/ACTIVE_DEVELOPMENT_PLAN.json) track development. See the
+and [active queue](docs/ACTIVE_DEVELOPMENT_PLAN.json) track development. The
+[architecture review](docs/ARCHITECTURE_REVIEW_2026-12-01.md) explains the
+current design decisions and verification priorities. See the
 [interface contract](docs/design/2026-11-smart-jobseeker/README.md) for layout and
 resizing behavior. Representative workflows, clean-host installation and
 [long-context model quality](docs/g1/QWEN_256K_CONTEXT_2026-11-17.md) still need
