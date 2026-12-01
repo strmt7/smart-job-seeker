@@ -86,9 +86,8 @@ impl Experience {
             && self.reviewed
             && self.enabled
             && self.observed_at > 0
-            && self
-                .expires_at
-                .is_none_or(|cutoff| as_of > 0 && as_of < cutoff)
+            && self.observed_at <= as_of
+            && self.expires_at.is_none_or(|cutoff| as_of < cutoff)
     }
 }
 
@@ -401,6 +400,10 @@ fn lesson_expiry_reads_legacy_records_and_uses_an_exclusive_cutoff() {
     let mut experience: Experience = serde_json::from_value(legacy.clone()).unwrap();
     assert!(experience.is_usable_at(500));
     assert_eq!(serde_json::to_value(&experience).unwrap(), legacy);
+    assert!(!experience.is_usable_at(0));
+    experience.observed_at = 400;
+    assert!(!experience.is_usable_at(399));
+    assert!(experience.is_usable_at(400));
     experience.expires_at = Some(500);
     validate(&experience).unwrap();
     assert!(experience.is_usable_at(499));

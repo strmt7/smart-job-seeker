@@ -2864,8 +2864,12 @@ async function loadExperiences(restore=null){
    const label=x=>String(x||'unknown').replaceAll('_',' ');
    const expiry=Number.isSafeInteger(e.expires_at)?new Date(e.expires_at*1000):null;
    const expired=expiry && e.expires_at<=data.as_of;
-   const state=e.enabled?(expired?'Expired':'Enabled'):'Disabled';
+   const future=Number.isSafeInteger(e.observed_at) && e.observed_at>data.as_of;
+   let state=e.enabled?'Enabled':'Disabled';
+   if(e.enabled && expired)state='Expired';
+   if(e.enabled && future)state='Waiting for observation time';
    row.append(element('p',`${state} · ${label(e.stage)} · ${label(e.control)} · ${label(e.platform)}: ${label(e.observation)} → ${label(e.response)} · reported outcome: ${label(e.outcome)}`));
+   if(future)row.append(element('p',`Observation recorded for ${new Date(e.observed_at*1000).toLocaleString()}`,'footnote'));
    if(expiry)row.append(element('p',`${expired?'Expired on':'Expires on'} ${expiry.toLocaleString()}`,'footnote'));
    if(e.note)row.append(element('p',`Context: ${e.note}`));
    const actions=[];

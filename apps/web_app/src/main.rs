@@ -474,11 +474,21 @@ fn experience_selection_current(
     schema: &waypoint_applications::form_mapping::FormSchema,
     current: &[waypoint_workspace::form_experience::ExperienceMatch],
 ) -> bool {
-    experience_snapshot_current(revisions, current)
-        && form_task::used_experience_revisions(
-            &form_task::relevant_experiences(schema, current),
-            true,
-        ) == revisions
+    if !experience_snapshot_current(revisions, current) {
+        return false;
+    }
+    // A competing lesson for a control that informed a mapping still matters.
+    // Other control types may have had only deterministic or oversized requests.
+    let used_controls: Vec<_> = current
+        .iter()
+        .filter(|item| revisions.iter().any(|(id, _)| id == &item.id))
+        .map(|item| item.experience.control)
+        .collect();
+    form_task::relevant_experiences(schema, current)
+        .iter()
+        .filter(|item| used_controls.contains(&item.experience.control))
+        .map(|item| (&item.id, item.revision))
+        .eq(revisions.iter().map(|(id, revision)| (id, *revision)))
 }
 
 fn protect_navigation_experience_snapshot(
@@ -12878,7 +12888,7 @@ mod tests {
         let selected = form_task::relevant_experiences(&schema, &inventory);
         assert_eq!(selected.len(), 1);
         assert_eq!(selected[0].experience.stage, Stage::Review);
-        let revisions = form_task::used_experience_revisions(&selected, true);
+        let revisions = vec![(selected[0].id.clone(), selected[0].revision)];
         assert!(experience_snapshot_current(
             &revisions,
             &ws.form_experiences().unwrap()
@@ -12954,15 +12964,11 @@ mod tests {
             std::slice::from_ref(&expired)
         ));
         assert!(!experience_snapshot_current(&snapshot, &[]));
-        let selected = form_task::used_experience_revisions(std::slice::from_ref(&item), true);
-        assert!(
-            form_task::used_experience_revisions(std::slice::from_ref(&item), false).is_empty()
-        );
         let mut unrelated = item.clone();
         unrelated.id = "unrelated".into();
         unrelated.revision = 2;
         assert!(experience_snapshot_current(
-            &selected,
+            &snapshot,
             &[item.clone(), unrelated]
         ));
         let preview = || form_preview::FormPreview {
@@ -12991,6 +12997,30 @@ mod tests {
             manual_review: vec![],
             model_review_selectors: Default::default(),
         };
+        let mut mixed = preview().schema;
+        let mut choice_field = mixed.fields[0].clone();
+        choice_field.selector = "#choice".into();
+        choice_field.field_type = waypoint_applications::form_mapping::FormFieldType::Checkbox;
+        mixed.fields.push(choice_field);
+        let mut choice = item.clone();
+        choice.id = "choice".into();
+        choice.experience.control = Control::Choice;
+        for revision in [1, 2] {
+            choice.revision = revision;
+            assert!(experience_selection_current(
+                &snapshot,
+                &mixed,
+                &[item.clone(), choice.clone()]
+            ));
+        }
+        let mut competing = item.clone();
+        competing.id = "competing".into();
+        competing.experience.response = Response::StopAndReview;
+        assert!(!experience_selection_current(
+            &snapshot,
+            &mixed,
+            &[item.clone(), choice, competing]
+        ));
         for current in [
             Some(vec![changed]),
             Some(vec![disabled]),

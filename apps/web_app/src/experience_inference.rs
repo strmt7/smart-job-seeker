@@ -8,7 +8,7 @@ pub struct ExperienceInference<'a> {
     experiences: Vec<ExperienceMatch>,
     text_batch: bool,
     choice_batch: bool,
-    attempted_with_hints: bool,
+    included_in_mapping: Vec<bool>,
     conflicting_reports_attempted: bool,
     included_note_attempts: usize,
     omitted_note_attempts: usize,
@@ -17,17 +17,18 @@ pub struct ExperienceInference<'a> {
 impl<'a> ExperienceInference<'a> {
     pub fn new(inner: &'a mut dyn Inference, experiences: &[ExperienceMatch]) -> Self {
         let as_of = crate::now();
+        let experiences: Vec<_> = experiences
+            .iter()
+            .filter(|item| item.experience.is_usable_at(as_of))
+            .take(10)
+            .cloned()
+            .collect();
         Self {
             inner,
-            experiences: experiences
-                .iter()
-                .filter(|item| item.experience.is_usable_at(as_of))
-                .take(10)
-                .cloned()
-                .collect(),
+            included_in_mapping: vec![false; experiences.len()],
+            experiences,
             text_batch: false,
             choice_batch: false,
-            attempted_with_hints: false,
             conflicting_reports_attempted: false,
             included_note_attempts: 0,
             omitted_note_attempts: 0,
@@ -123,7 +124,17 @@ impl<'a> ExperienceInference<'a> {
     }
 
     pub fn attempted_with_hints(&self) -> bool {
-        self.attempted_with_hints
+        self.included_in_mapping.contains(&true)
+    }
+
+    /// Keep the selection order for control batches that actually included advice.
+    pub fn lesson_revisions(&self) -> Vec<(String, u64)> {
+        self.experiences
+            .iter()
+            .zip(&self.included_in_mapping)
+            .filter(|(_, included)| **included)
+            .map(|(item, _)| (item.id.clone(), item.revision))
+            .collect()
     }
 
     /// Counts are per attempted mapping request after duplicate hints are removed,
@@ -156,7 +167,11 @@ impl<'a> ExperienceInference<'a> {
         if enriched.len() > crate::suggestions::MAX_MAPPING_PROMPT {
             return Cow::Borrowed(prompt);
         }
-        self.attempted_with_hints = true;
+        for (index, item) in self.experiences.iter().enumerate() {
+            if self.in_batch(item, as_of) {
+                self.included_in_mapping[index] = true;
+            }
+        }
         self.conflicting_reports_attempted |= self.batch_has_conflicting_reports(as_of);
         self.included_note_attempts += included;
         self.omitted_note_attempts += omitted;
@@ -553,11 +568,29 @@ pub(crate) mod tests {
         choice.experience.control = Control::Choice;
         let mut capture = Capture(Vec::new());
         let mut split = ExperienceInference::new(&mut capture, &[first.clone(), choice]);
+        split.set_context_tags(&["form_text"]);
+        split
+            .generate_structured("form_mapping", "fixture", 100)
+            .unwrap();
+        assert_eq!(split.lesson_revisions(), [("first".into(), 1)]);
+        split.set_context_tags(&["form_choice"]);
+        split
+            .generate_structured(
+                "form_mapping",
+                &"x".repeat(crate::suggestions::MAX_MAPPING_PROMPT),
+                100,
+            )
+            .unwrap();
+        assert_eq!(split.lesson_revisions(), [("first".into(), 1)]);
         split.set_context_tags(&["form_text", "form_choice"]);
         split
             .generate_structured("form_mapping", "fixture", 100)
             .unwrap();
         assert!(!split.conflicting_reports_attempted());
+        assert_eq!(
+            split.lesson_revisions(),
+            [("first".into(), 1), ("second".into(), 1)]
+        );
         let mut model = ExperienceInference::new(&mut capture, &[first, second]);
         model.set_context_tags(&["form_choice"]);
         model

@@ -694,19 +694,6 @@ pub(crate) fn relevant_experiences(
     selected
 }
 
-pub(crate) fn used_experience_revisions(
-    experiences: &[ExperienceMatch],
-    attempted: bool,
-) -> Vec<(String, u64)> {
-    if !attempted {
-        return Vec::new();
-    }
-    experiences
-        .iter()
-        .map(|item| (item.id.clone(), item.revision))
-        .collect()
-}
-
 fn discovery_anchor_selector(current: &str, links: &[String]) -> Option<String> {
     let target = crate::application_check::application_destination(current, links)?;
     let from = url::Url::parse(current).ok()?;
@@ -857,7 +844,7 @@ fn suggest_with_lessons(
     }
     Ok(PreparedMapping {
         preview,
-        lesson_revisions: used_experience_revisions(lessons, attempted),
+        lesson_revisions: informed.lesson_revisions(),
         inference: None,
     })
 }

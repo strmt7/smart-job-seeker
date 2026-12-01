@@ -60,6 +60,12 @@ vm.runInNewContext(source.slice(start), context);
  assert.equal(requests.filter(request=>request.path==='/api/form-experiences/save').at(-1).payload.experience.expires_at,deadline);
  assert.equal(formControl.elements.expires_on.value,'');
 
+ listed={as_of:deadline,experiences:[{id:'later',revision:1,experience:{...saved.payload.experience,
+  observed_at:deadline+3600,enabled:true},same_platform:false}]};
+ await context.loadExperiences();
+ const [future]=get('#experience-list').children;
+ assert.match(future.children[0].textContent,/^Waiting for observation time/);
+ assert.ok(future.children.some(child=>child.textContent.includes('Observation recorded for')));
  listed={as_of:deadline,experiences:[{id:'reviewed',revision:4,experience:{...saved.payload.experience,
   expires_at:deadline,enabled:true,note:'Fictional retained context'},same_platform:false}]};
  await context.loadExperiences();
