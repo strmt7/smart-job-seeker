@@ -199,12 +199,15 @@ fn project(ws: &Workspace, sealing: String) -> Result<Value, RequestError> {
     let visibility = ws.job_visibility_overrides()?;
     for row in &mut jobs {
         let id = row["job"]["id"].as_str().ok_or("Saved job has no ID")?;
-        let visibility = visibility.get(id).copied().unwrap_or_default();
+        let archive = visibility.get(id).copied();
         if let Some(route) = routes.get(id) {
             row["source_application_url"] = json!(route);
         }
-        row["archived"] = json!(visibility.archived);
-        row["archive_revision"] = json!(visibility.archive_revision);
+        // Jobs with no visibility history use the implicit active revision zero.
+        if let Some(archive) = archive {
+            row["archived"] = json!(archive.archived);
+            row["archive_revision"] = json!(archive.archive_revision);
+        }
     }
     let facts: Vec<Value> = facts
         .iter()
@@ -340,8 +343,8 @@ mod tests {
         let pending_pairs = duplicates(&mut ws);
         assert_eq!(pending_pairs["pairs"].as_array().unwrap().len(), 1);
         let before = row(&state(&mut ws), job.as_str());
-        assert_eq!(before["archived"], false);
-        assert_eq!(before["archive_revision"], 0);
+        assert!(before.get("archived").is_none());
+        assert!(before.get("archive_revision").is_none());
 
         assert_eq!(
             visibility(&mut ws, true, 0, "200 OK"),
@@ -364,8 +367,8 @@ mod tests {
             archived["source_application_url"],
             before["source_application_url"]
         );
-        assert_eq!(row(&updated_state, other)["archived"], false);
-        assert_eq!(row(&updated_state, other)["archive_revision"], 0);
+        assert!(row(&updated_state, other).get("archived").is_none());
+        assert!(row(&updated_state, other).get("archive_revision").is_none());
         assert_eq!(attempts(&mut ws), observed_attempts);
         assert_eq!(duplicates(&mut ws), pending_pairs);
         assert_eq!(
