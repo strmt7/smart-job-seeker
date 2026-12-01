@@ -344,7 +344,8 @@
         "docs/g1/CONDITIONAL_LOCALITY_HOLDOUT_2026-11-26.md",
         "docs/g1/SCOPED_HISTORY_FINAL_REVIEW_2026-11-26.md",
         "docs/g1/FORM_DEVELOPMENT_PANEL_2026-11-30.md",
-        "docs/PRODUCT_DIFFERENTIATION_PLAN_2026-11-30.md#development-panel-revision-2"
+        "docs/PRODUCT_DIFFERENTIATION_PLAN_2026-11-30.md#development-panel-revision-2",
+        "docs/PRODUCT_CONTINUATION_2026-12-01.md#round-6--compare-the-same-journeys"
       ],
       "execution_batch": "B",
       "steps": [
@@ -353,9 +354,10 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Run the six frozen revision 2 development cases through compiled Windows preparation with the reviewed 64K native model. Four expect final review and two expect a manual stop. The Linux preflight observed twelve archived document requests across six families. Keep the prior scoped-history development regression, predecessor holdout and failures under their recorded partitions. Expand the development panel and freeze disjoint held-out template families. Report final review, manual review, teardown and first failure by family.",
+      "next_action": "Run the six frozen revision 2 development cases through compiled Windows preparation with the reviewed 64K native model. Four expect final review and two expect a manual stop. Use the paired evaluator for independent collections on the same corpus and report missing and interrupted runs alongside paired outcomes. Expand the development panel and freeze disjoint held-out template families. Report final review, manual review, teardown and first failure by family.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
+        "2026-12-01: grounded paired evaluation regrades separate receipt collections against the same frozen partition. Synthetic controls retain false-ready and unscored cases and refuse a reused receipt. Reviewed native runs remain pending.",
         "2026-11-30: the six revision 2 cases passed compiled input staging and independent headless preflight. Revision 1 reproduces its original digest. The compiled panel retains observed workflow completion while requiring the reviewed configuration for the qualified count. Six compiled receipts remain pending.",
         "2026-11-30: the three reproducible fictional cases passed compiled input staging and independent headless browser checks. The panel validator enforces declared template ancestry across partitions and preserves missing eligible receipts. New compiled receipts bind the binaries and recovery file even when the grade fails. No compiled model receipts were collected for the new cases.",
         "Bounded corpus identity/partition/input protocol and explicit field gate; two development cases, no held-out coverage.",
@@ -516,6 +518,7 @@
       "title": "Generic model-driven form completion",
       "paths": [
         "apps/web_app/src/form_task.rs",
+        "apps/web_app/src/saved_listing_binding.rs",
         "apps/web_app/src/history_batch.rs",
         "apps/web_app/src/history_record_choice.rs",
         "apps/web_app/src/recorded_preview.rs",
@@ -552,6 +555,7 @@
       ],
       "evidence": [
         "docs/COMPETITIVE_RECHECK_2026-11-18.md",
+        "docs/PRODUCT_CONTINUATION_2026-12-01.md#extend-the-listing-binding-to-form-review",
         "docs/g1/WORKFLOW_LIMITS_2026-11-18.md",
         "docs/g1/SCROLLABLE_APPLICATION_REVIEW_2026-11-18.md",
         "docs/g1/MIXED_APPLICATION_WORKFLOW_2026-11-18.md",
@@ -698,6 +702,7 @@
         "No real employer interactions beyond read-only; no application sends"
       ],
       "evidence": [
+        "docs/PRODUCT_CONTINUATION_2026-12-01.md#round-8--recover-a-rejected-form-inspection",
         "docs/g1/REHEARSAL_TRANSPORT_LIFETIMES_2026-11-20.md",
         "docs/g1/REHEARSAL_WORKER_CONTEXTS_2026-11-20.md",
         "docs/architecture/SOURCE_AUDIT_2026-11-21.md",
@@ -781,6 +786,7 @@
         "apps/web_app/src/application_check.rs",
         "apps/web_app/src/candidate_task.rs",
         "apps/web_app/src/discovery_task.rs",
+        "apps/web_app/src/saved_listing_binding.rs",
         "apps/web_app/src/saved_listing_evidence.rs",
         "apps/web_app/src/search_planner.rs",
         "apps/web_app/src/web_search.rs",
@@ -804,7 +810,8 @@
         "docs/g1/MIXED_APPLICATION_WORKFLOW_2026-11-18.md",
         "docs/g1/EMPLOYER_LAYOUT_CAPTURE_2026-11-21.md",
         "docs/g1/LLAMA_CPP_QUALIFICATIONS_AND_SEARCH_2026-11-22.md",
-        "docs/PRODUCT_DIFFERENTIATION_PLAN_2026-11-30.md"
+        "docs/PRODUCT_DIFFERENTIATION_PLAN_2026-11-30.md",
+        "docs/PRODUCT_CONTINUATION_2026-12-01.md#round-7--bind-application-checks-to-a-listing-revision"
       ],
       "execution_batch": "D",
       "steps": [
@@ -843,7 +850,8 @@
         "docs/g1/FIT_PANEL_PROTOCOL_2026-11-23.md",
         "docs/g1/FIT_ASSESSMENT_PROGRESS_2026-11-23.md",
         "docs/g1/PAIRED_FIT_RUNTIMES_2026-11-24.md",
-        "docs/g1/NATIVE_RUNTIME_CHECKPOINT_2026-11-24.md"
+        "docs/g1/NATIVE_RUNTIME_CHECKPOINT_2026-11-24.md",
+        "docs/PRODUCT_CONTINUATION_2026-12-01.md#round-9--keep-fit-reviews-with-the-selected-requisition"
       ],
       "execution_batch": "D",
       "steps": [

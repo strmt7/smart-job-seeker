@@ -32,7 +32,7 @@ The form status endpoint takes ownership of a completed browser and removes the 
 2. Send a refusal through the worker's close-and-fail path. Keep the existing pending review until the worker has closed the browser and the app can persist a terminal disposition. Retain the same failure when the response is retried.
 3. Exercise the ownership transition with a blocked cleanup callback. Test the actual status route using an owned headless browser and a fictional form while the saved destination changes.
 
-Twenty form-worker tests and the explicitly enabled headless route fixture passed. The ownership test verified that a temporary read error keeps the result ready and that a rejected handoff exposes its reason only after the owner completes cleanup. The browser fixture changed the saved route, collected a single durable review reason, and verified the same terminal failure after restoring the route.
+Twenty form-worker tests and the explicitly enabled headless route fixture passed. The ownership test verified that a temporary read error keeps the result ready and that a rejected handoff exposes its reason only after the owner completes cleanup. The browser fixture changed the saved route, collected one workspace review reason, and verified the same terminal failure after restoring the route.
 
 ## Round 9 · Keep fit reviews with the selected requisition
 
@@ -43,3 +43,38 @@ Schema.org defines identifiers as properties of an item. Google's JobPosting gui
 3. Check that the bounded prompt stays identical when the requisition or listing URL changes. Verify that the fit digest and the confirmation revision change. Verify the supported legacy stale behavior through the existing assessment reader.
 
 Ninety-three fit-related tests passed on Linux. The portable tests confirmed an unchanged prompt with a changed requisition or URL, and a distinct confirmation revision for new inputs, model provenance or job identity. The Windows reader regression covers both older digest versions. The Schema.org capture returned HTTP 200 and is under ignored `target/continuation-2026-12-01/fit-role-identity/`.
+
+## Extend the listing binding to form review
+
+The form workflow already checks the selected destination before accepting an inspection and before consequential review steps. A saved listing can also change while its URL and source stay fixed. Reuse the version check from round 7 at those existing boundaries so an inspection can require review when the role or description changes. [HTTP validators](https://www.rfc-editor.org/rfc/rfc9110.html#section-8.8)
+
+1. Put the saved listing binding in one module shared by application checks and form inspections. Capture it from the saved job and description when the worker is admitted.
+2. Carry the binding into the active form review and reuse it in the existing destination checks. Keep source application route metadata available for inspection records.
+3. Verify the source route and direct listing cases. Show that the same-URL description edit follows the worker cleanup from round 8 and that a change in observation time leaves the role current.
+
+The shared guard passed direct listing and source route checks. A fictional prefill fixture refused a same-URL edit before any field action or grant consumption. The headless status fixture closed a stale browser after the same edit and cached the terminal reason. A separate headless fixture transferred a current form with its listing binding and displayed the expected model-unavailable reason.
+
+## Round 10 · Preserve review during an unchanged feed refresh
+
+The discovery worker replaces the stored description on an identical employer observation even though that branch is intended to repair missing text. This can overwrite a user's reviewed version and invalidate the fit and form evidence that relied on it. Use a conditional SQLite update for a missing description. Pair the listing revision and source description in one transaction on a new observation so future write failures cannot leave mismatched content. Both SQLite documentation pages returned the expected content with HTTP 200. [SQLite UPSERT](https://www.sqlite.org/lang_upsert.html) · [SQLite transactions](https://www.sqlite.org/lang_transaction.html)
+
+Verify an identical refresh after local review, recovery of a missing description, a changed employer description, and rollback when the description write fails during a new observation. Keep the existing source policy and saved review behavior for genuinely changed source observations.
+
+The unchanged refresh preserved the reviewed text and the missing-text fixture recovered the employer description. A changed source observation installed its new description. A forced description write error left the previous job title, source digest and description consistent.
+
+## Verified cloud checkpoint
+
+Code revision `04c9ca029959fbaec0bf14daa17171f2ed6004e4` passed the following checks on Linux. Seven new primary-source captures were verified and retained under ignored `target/continuation-2026-12-01/`.
+
+| Check | Result |
+|---|---|
+| Locked Rust workspace tests | 1,426 passed with 325 opt-in tests ignored in the default suite |
+| Explicit headless browser fixtures | Three passed |
+| Python tool suite | 122 passed and 19 skipped |
+| JavaScript UI | All 170 scripts passed |
+| Rust formatting and warnings-denied library Clippy | Passed |
+| Optimized build and headless recovery | Built and verified two clean exits including a workspace reopen. The optimized compiler warning inventory matched the previous Linux build. |
+
+The optimized app digest is `ed69575f406fbe7ad755347ee51c6c7c203f6ab583ecc50fc54fbf8f946ff317`. The workspace reopen receipt digest is `36b7c0dde9bc397459f9f70689fe984f357d3287b8eafd34aafc6301ec286391`. The closing process sample found no active scoped executables and about 16 GiB of available RAM.
+
+The six native model receipts, representative held-out panels, DPAPI-backed fit reader, Windows containment and clean installation still require qualification. [Active release queue](ACTIVE_DEVELOPMENT_PLAN.json)
