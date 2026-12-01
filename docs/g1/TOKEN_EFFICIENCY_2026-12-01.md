@@ -12,7 +12,7 @@ made development context available in smaller reads.
 The first row counts the compact JSON fact array from the inventory regression.
 The second compares standard output from two searches of the same pinned scope,
 index and query, with and without `--locations-only`. The third compares the
-raw Markdown files. Counts use `tokenizers` 0.23.3 on CPU, with special tokens
+raw Markdown files at `48e30241` and `53f0e25a`. Counts use `tokenizers` 0.23.3 on CPU, with special tokens
 disabled and the published Qwen3.8-27B `tokenizer.json` at SHA-256
 `0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3`.
 These counts apply to the measured text fragments. Native chat rendering,

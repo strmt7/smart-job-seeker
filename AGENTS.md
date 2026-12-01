@@ -22,8 +22,8 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
   evidence separate. Current source and evidence determine progress.
 - The [research and design handoff](docs/waypoint-handoff/) defines product contracts and takes
   priority over older repository plans. Later user instructions select the web workspace and
-  tray. Keep work in the existing goal on `main`. Creating another goal or branch, delegating,
-  and publishing a release require authority beyond a queue entry. Use reviewable commits and
+  tray. Develop in one thread with one worker on `main`. Keep the existing goal and worktree.
+  The maintainer ended the temporary multi-agent exception. Use reviewable commits and
   push tested, coherent checkpoints. Batch small or status-only edits unless the user requests
   otherwise. The user decides whether to release.
 - Use varied unfamiliar platform families and conditional, repeated, custom and multi-step

@@ -46,7 +46,7 @@
     "headless development only",
     "no application or application-email submission",
     "no release",
-    "no delegation or new goal authorized by this file",
+    "one development thread and one worker in the existing goal and main worktree",
     "preserve resource ownership and host RAM reserve",
     "never manually close, dismiss or suppress detector findings"
   ],
