@@ -257,6 +257,16 @@ without binary hashes remain visible with an empty binary identity.
 Keep compiled panels separate from direct native probe
 panels and keep each retry in its own panel.
 
+For a paired comparison, repeat `--baseline-receipt` for the first
+collection and `--receipt` for the second. Both collections use the exact
+same `--corpus`, `--partition` and execution method. The tool regrades each
+collection independently and refuses a receipt shared between them. The
+comparison reports verified outcomes in each direction among cases scored
+in both collections, then accounts for cases scored in only one collection
+and cases awaiting scores in both. Each row retains its receipt identity,
+interruption details and observed errors where available. An expected manual
+review that meets the truth key counts as verified.
+
 ## Schema 6 — Exact saved candidate input
 
 Schema 6 keeps the ordered journey, terminal review and attachment rules from

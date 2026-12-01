@@ -637,6 +637,7 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         result = panel.summarize(path, [received, interrupted], 'held_out', self.root, compiled=True)
         self.assertEqual(result['binary_identity'], binary)
         self.assertEqual(result['cases'][0]['binary_identity'], binary)
+        failed_workflow = result
 
         with self.assertRaisesRegex(ValueError, 'repeats a case'):
             panel.summarize(path, [received, received], 'held_out', self.root, compiled=True)
@@ -657,6 +658,7 @@ class SavedJourneyCorpusTests(unittest.TestCase):
             panel.summarize(path, [received], 'held_out', self.root, compiled=True)
 
         self.preview['rehearsal']['sections'][0]['to'] = 2
+        by_context = {}
         for context_tokens, qualified in ((65536, True), (32768, False)):
             with self.subTest(context_tokens=context_tokens):
                 self.preview['model_admission']['context_tokens'] = context_tokens
@@ -666,7 +668,8 @@ class SavedJourneyCorpusTests(unittest.TestCase):
                 self.assertEqual(evaluation['case']['workflow_completion'], 'verified_declared_final_review')
                 receipt.update(complete=qualified, terminal_sha256=corpus.sha(terminal_path), evaluation=evaluation)
                 self.write('compiled/qualification.private.json', json.dumps(receipt))
-                result = panel.summarize(path, [received, interrupted], 'held_out', self.root, compiled=True)
+                result = panel.summarize(path, [received], 'held_out', self.root, compiled=True)
+                by_context[context_tokens] = result
                 self.assertEqual(result['counts']['scored'], 1)
                 self.assertEqual(result['counts']['verified_final_reviews'], int(qualified))
                 self.assertEqual(result['counts']['unqualified_journeys'], int(not qualified))
@@ -674,6 +677,32 @@ class SavedJourneyCorpusTests(unittest.TestCase):
                 self.assertEqual(result['cases'][0]['observed_workflow_completion'], 'verified_declared_final_review')
                 self.assertEqual(any('outside the reviewed profile' in issue
                                      for issue in result['cases'][0]['issues']), not qualified)
+
+        reviewed = by_context[65536]
+        unreviewed = by_context[32768]
+        downgrade = panel.compare_panels(reviewed, unreviewed)
+        self.assertEqual(downgrade['counts']['paired_scored'], 1)
+        self.assertEqual(downgrade['counts']['baseline_only_verified'], 1)
+        self.assertEqual(downgrade['counts']['neither_scored'], 1)
+        self.assertEqual(downgrade['cases'][0]['candidate']['observed_workflow_completion'],
+                         'verified_declared_final_review')
+        self.assertEqual(downgrade['baseline']['runtime']['context_tokens'], 65536)
+
+        improved = panel.compare_panels(failed_workflow, reviewed)
+        self.assertEqual(improved['by_family']['two-page']['candidate_only_verified'], 1)
+        self.assertTrue(improved['cases'][0]['baseline']['false_ready'])
+        self.assertEqual(improved['cases'][1]['baseline']['interruption_reason'], 'deadline')
+        self.assertEqual(improved['cases'][1]['candidate']['outcome'], 'missing_receipt')
+
+        pending = panel.summarize(path, [], 'held_out', self.root, compiled=True)
+        missing = panel.compare_panels(reviewed, pending)
+        self.assertEqual(missing['counts']['baseline_only_scored'], 1)
+        self.assertEqual(missing['counts']['paired_scored'], 0)
+        self.assertEqual(missing['counts']['baseline_only_verified'], 0)
+        with self.assertRaisesRegex(ValueError, 'share a receipt'):
+            panel.compare_panels(reviewed, reviewed)
+        with self.assertRaisesRegex(ValueError, 'same frozen partition'):
+            panel.compare_panels(reviewed, dict(unreviewed, corpus_sha256='0' * 64))
 
     def test_bypassed_section_and_mutated_terminal_image_fail(self):
         self.preview['rehearsal']['sections'][0]['to'] = 1

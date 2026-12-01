@@ -15,6 +15,19 @@ RECEIPT_BYTES = 32 * 1024**2
 PARTITIONS = ('development', 'held_out')
 INTERRUPTION_REASONS = ('host_ram_reserve', 'host_ram_unavailable', 'deadline',
                         'native_log_limit', 'command_log_limit')
+UNSCORED_OUTCOMES = {'missing_receipt', 'harness_failure'}
+VERIFIED_OUTCOMES = {'verified_declared_final_review', 'verified_declared_manual_review'}
+PAIRED_OUTCOMES = {
+    (True, True): 'both_verified',
+    (True, False): 'baseline_only_verified',
+    (False, True): 'candidate_only_verified',
+    (False, False): 'neither_verified',
+}
+UNPAIRED_OUTCOMES = {
+    (True, False): 'baseline_only_scored',
+    (False, True): 'candidate_only_scored',
+    (False, False): 'neither_scored',
+}
 
 
 def private_file(path, root):
@@ -46,7 +59,7 @@ def counts(rows):
     received = len(rows) - outcomes['missing_receipt']
     eligible = [row for row in rows if row['expected'] == 'final_review']
     eligible_received = sum(row['outcome'] != 'missing_receipt' for row in eligible)
-    eligible_scored = sum(row['outcome'] not in ('missing_receipt', 'harness_failure') for row in eligible)
+    eligible_scored = sum(row['outcome'] not in UNSCORED_OUTCOMES for row in eligible)
     return {
         'planned': len(rows),
         'eligible_final_reviews': len(eligible),
@@ -84,6 +97,56 @@ def panel_result(corpus, corpus_digest, partition, rows, candidate, runtime):
             for locale in locales
         }
     return result
+
+
+def comparison_counts(cases):
+    observed = Counter(case['comparison_outcome'] for case in cases)
+    paired = {outcome: observed[outcome] for outcome in PAIRED_OUTCOMES.values()}
+    unpaired = {outcome: observed[outcome] for outcome in UNPAIRED_OUTCOMES.values()}
+    return {'planned': len(cases), 'paired_scored': sum(paired.values()), **paired, **unpaired}
+
+
+def compare_panels(baseline, candidate):
+    """Compare two independently regraded panels over the same frozen inputs."""
+    identity = ('schema', 'corpus_id', 'corpus_sha256', 'partition', 'execution')
+    if any(baseline.get(key) != candidate.get(key) for key in identity):
+        raise ValueError('Paired panels require the same frozen partition and execution method')
+    earlier = {row['case']: row for row in baseline['cases']}
+    if earlier.keys() != {row['case'] for row in candidate['cases']}:
+        raise ValueError('Paired panels contain different planned cases')
+
+    evidence_keys = ('outcome', 'observed_workflow_completion', 'receipt', 'receipt_sha256',
+                     'interruption_reason', 'owned_tree_drained', 'false_ready',
+                     'critical_entry_or_uncertainty')
+    comparisons = []
+    for row in candidate['cases']:
+        previous = earlier[row['case']]
+        if any(previous[key] != row[key] for key in ('family', 'expected')):
+            raise ValueError('Paired case truth differs')
+        if row.get('receipt_sha256') and row['receipt_sha256'] == previous.get('receipt_sha256'):
+            raise ValueError('Paired panels share a receipt for the same case')
+        outcomes = (previous['outcome'], row['outcome'])
+        scored = tuple(outcome not in UNSCORED_OUTCOMES for outcome in outcomes)
+        if all(scored):
+            verified = tuple(outcome in VERIFIED_OUTCOMES for outcome in outcomes)
+            comparison = PAIRED_OUTCOMES[verified]
+        else:
+            comparison = UNPAIRED_OUTCOMES[scored]
+        comparisons.append({
+            'case': row['case'], 'family': row['family'], 'expected': row['expected'],
+            'comparison_outcome': comparison,
+            'baseline': {key: previous[key] for key in evidence_keys if key in previous},
+            'candidate': {key: row[key] for key in evidence_keys if key in row},
+        })
+
+    return {
+        'baseline': {key: baseline[key] for key in ('candidate', 'runtime', 'binary_identity', 'counts')
+                     if key in baseline},
+        'counts': comparison_counts(comparisons),
+        'by_family': {family: comparison_counts([row for row in comparisons if row['family'] == family])
+                      for family in candidate['by_family']},
+        'cases': comparisons,
+    }
 
 
 def compiled_binding(case, corpus_digest):
@@ -315,6 +378,8 @@ def main():
     parser.add_argument('--corpus', type=Path, required=True)
     parser.add_argument('--partition', choices=PARTITIONS, required=True)
     parser.add_argument('--receipt', type=Path, action='append', default=[])
+    parser.add_argument('--baseline-receipt', type=Path, action='append', default=[],
+                        help='Regrade a separate baseline collection from the same frozen partition')
     parser.add_argument('--compiled', action='store_true',
                         help='Regrade compiled Windows preparation receipts')
     parser.add_argument('--output', type=Path, required=True)
@@ -325,12 +390,18 @@ def main():
         if not output.is_relative_to(root) or args.output.is_symlink() or args.output.is_junction():
             raise ValueError('Keep panel results private under target')
         summary = summarize(args.corpus, args.receipt, args.partition, root, compiled=args.compiled)
+        if args.baseline_receipt:
+            baseline = summarize(args.corpus, args.baseline_receipt, args.partition, root, compiled=args.compiled)
+            summary['comparison'] = compare_panels(baseline, summary)
         with output.open('x', encoding='utf-8') as stream:
             json.dump(summary, stream, indent=2)
             stream.write('\n')
     except (KeyError, OSError, TypeError, ValueError) as error:
         parser.exit(1, f'Panel qualification failed: {error}\n')
-    print(json.dumps(summary['counts']))
+    counts = summary['counts']
+    if 'comparison' in summary:
+        counts = dict(counts, comparison=summary['comparison']['counts'])
+    print(json.dumps(counts))
 
 
 if __name__ == '__main__':
