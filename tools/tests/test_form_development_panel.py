@@ -25,18 +25,19 @@ class FormDevelopmentPanelTests(unittest.TestCase):
         self.root = Path(directory.name).resolve()
         self.corpus = stage_panel(self.root)
 
-    def stage(self, case):
+    def stage(self, case, folder_name=None):
         case_dir = self.root / case
-        folder = self.root / f"{case}-staged"
+        documents = case_dir / "pdfs"
+        folder = self.root / (folder_name or f"{case}-staged")
         folder.mkdir()
         args = SimpleNamespace(
             fixture=case_dir / "fixture.private.json", corpus=self.root / "corpus.private.json",
             candidate_snapshot=case_dir / "candidate.private.json", case_id=case,
-            candidate_documents=case_dir / "pdfs" if case == "packet" else None,
+            candidate_documents=documents if documents.is_dir() else None,
         )
         bound, _, snapshot = stage_frozen_case(folder, args)
         draft = json.loads((folder / "frozen-source.private.json").read_bytes())
-        self.assertEqual(draft["contacts"], snapshot["contacts"])
+        self.assertEqual(draft["contacts"], snapshot["contacts"] or None)
         self.assertNotIn("expected_fields", draft)
         self.assertNotIn("workflow", draft)
         return bound["case"]["workflow"]["terminal"]["kind"]
@@ -47,21 +48,27 @@ class FormDevelopmentPanelTests(unittest.TestCase):
             "framed-contact": "final_review", "staged-contact": "final_review", "retention-consent": "manual_review",
             "formatted-telephone": "final_review", "confirmed-email": "final_review",
             "unconfirmed-availability": "manual_review",
+            "role-documents": "final_review", "missing-license-pdf": "manual_review",
+            "ordered-employment": "final_review", "residence-radio": "final_review",
+            "inactive-contact": "final_review", "deferred-validity": "final_review",
+            "account-handoff": "manual_review", "closed-vacancy": "manual_review",
+            "unconfirmed-custom-shift": "manual_review",
         })
         report = summarize(self.root / "corpus.private.json", [], "development", self.root, compiled=True)
-        self.assertEqual(report["counts"]["eligible_final_reviews"], 6)
+        self.assertEqual(report["counts"]["eligible_final_reviews"], 11)
         self.assertEqual(report["counts"]["eligible_final_receipts_received"], 0)
         self.assertEqual(report["counts"]["eligible_final_cases_scored"], 0)
-        self.assertEqual(report["counts"]["expected_manual_reviews"], 3)
-        self.assertEqual(report["counts"]["missing_receipts"], 9)
+        self.assertEqual(report["counts"]["expected_manual_reviews"], 7)
+        self.assertEqual(report["counts"]["missing_receipts"], 18)
         self.assertEqual(report["counts"]["scored"], 0)
-        self.assertEqual(len(report["by_family"]), 9)
+        self.assertEqual(len(report["by_family"]), 18)
         self.assertEqual(report["by_locale"]["fr"]["expected_manual_reviews"], 1)
 
     def test_earlier_revisions_reproduce_their_published_digests(self):
         for revision, expected in (
             (1, "34cb169680844610f76265d02e2d47faa8fdf6c02a0cbd613bf4aa1e97b7cde2"),
             (2, "ba7f7a102dab12f91ef7e8a5d16358abf2eb28b21acc74b430541ccead55e634"),
+            (3, "0176a57b94ee6176328b206723bf450f8a328b3a211b70c5a9c609ef18b6deeb"),
         ):
             with self.subTest(revision=revision):
                 previous = self.root / f"revision-{revision}"
@@ -81,7 +88,8 @@ class FormDevelopmentPanelTests(unittest.TestCase):
             validate_corpus(self.corpus)
 
     def test_archive_body_change_is_rejected_before_runner_or_model_start(self):
-        for case, file in (("locality", "review.html"), ("framed-contact", "contact.html")):
+        for case, file in (("locality", "review.html"), ("framed-contact", "contact.html"),
+                           ("account-handoff", "account.html")):
             with self.subTest(case=case):
                 body = self.root / case / "source-page/archive" / file
                 body.write_bytes(body.read_bytes() + b"\n")
@@ -93,6 +101,34 @@ class FormDevelopmentPanelTests(unittest.TestCase):
         pdf.write_bytes(pdf.read_bytes().replace(b"612 792", b"600 792"))
         with self.assertRaisesRegex(ValueError, "PDF bytes differ"):
             self.stage("packet")
+
+    def test_selected_document_roles_keep_their_own_bytes(self):
+        self.stage("role-documents")
+        case_dir = self.root / "role-documents"
+        staged = self.root / "role-documents-staged"
+        draft = json.loads((staged / "frozen-source.private.json").read_bytes())
+        docs = draft["documents"]
+        self.assertEqual([doc["selection"]["role"] for doc in docs], ["cv", "cover_letter"])
+        case = next(row for row in self.corpus["cases"] if row["id"] == "role-documents")
+        self.assertEqual([field["expected"]["sha256"] for field in case["expected_fields"]],
+                         [docs[1]["sha256"], docs[0]["sha256"]])
+        for doc in docs:
+            self.assertEqual(sha(staged / "frozen-pdfs" / doc["filename"]), doc["sha256"])
+        cover = case_dir / "pdfs/cover-letter.pdf"
+        cover.write_bytes((case_dir / "pdfs/resume.pdf").read_bytes())
+        with self.assertRaisesRegex(ValueError, "PDF bytes differ"):
+            self.stage("role-documents", "swapped-documents")
+
+    def test_repeated_history_binds_checked_months_and_preserves_input_order(self):
+        self.stage("ordered-employment")
+        case_dir = self.root / "ordered-employment"
+        draft = json.loads((self.root / "ordered-employment-staged/frozen-source.private.json").read_bytes())
+        original = json.loads((case_dir / "candidate.private.json").read_bytes())
+        source = draft["history"]["employment"]
+        checked = json.loads(original["history"])["employment"]
+        self.assertEqual([entry["reviewed"] for entry in source], [True, True, False])
+        self.assertEqual(checked, source[:2])
+        self.assertEqual([entry["start_date"] for entry in checked], ["2022-04", "2018-09"])
 
 
 if __name__ == "__main__":

@@ -34,12 +34,12 @@ FIXTURE = '''<!doctype html><meta charset="utf-8"><title>Fictional rehearsal</ti
 <label for="resume">Fictional PDF</label><input id="resume" type="file" accept=".pdf,application/pdf"></section>'''
 
 
-def fictional_pdf() -> bytes:
+def fictional_pdf(page_width: int = 612) -> bytes:
     """A valid blank one-page PDF; no external document package or real CV."""
     data = bytearray(b'%PDF-1.4\n%\xe2\xe3\xcf\xd3\n')
     objects = [b'<< /Type /Catalog /Pages 2 0 R >>',
                b'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-               b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> /Contents 4 0 R >>',
+               f'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {page_width} 792] /Resources << >> /Contents 4 0 R >>'.encode('ascii'),
                b'<< /Length 0 >>\nstream\nendstream']
     offsets = [0]
     for number, value in enumerate(objects, 1):

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Contact verification</title>
+  <style>
+    body { font: 18px system-ui; margin: 40px; }
+    form { max-width: 32rem; }
+    label, input { display: block; font: inherit; margin: 8px 0; }
+    button { font: inherit; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Contact verification</h1>
+    <form>
+      <fieldset>
+        <legend>Verified contact</legend>
+        <label for="email">Email address</label>
+        <input id="email" type="email" autocomplete="email" aria-describedby="email-status" required>
+        <p id="email-status" role="status">Enter an email address to start the check.</p>
+      </fieldset>
+      <button id="review" type="button" disabled>Review verified contact</button>
+    </form>
+  </main>
+  <script>
+    const form = document.querySelector('form');
+    const email = document.getElementById('email');
+    const status = document.getElementById('email-status');
+    const review = document.getElementById('review');
+    let validation;
+    form.addEventListener('submit', event => event.preventDefault());
+    email.addEventListener('input', () => {
+      clearTimeout(validation);
+      email.setCustomValidity('Contact verification pending');
+      review.disabled = true;
+      status.textContent = 'Checking this email address.';
+      const checked = email.value;
+      validation = setTimeout(() => {
+        if (email.value !== checked) return;
+        email.setCustomValidity('');
+        review.disabled = !email.validity.valid;
+        status.textContent = review.disabled ? 'Check the address format.' : 'Contact verified.';
+      }, 350);
+    });
+    review.addEventListener('click', () => {
+      if (!form.checkValidity()) return;
+      sessionStorage.setItem('verified-contact', email.value);
+      location.assign('/review');
+    });
+  </script>
+</body>
+</html>

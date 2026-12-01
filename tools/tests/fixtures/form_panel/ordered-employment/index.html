@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Employment history</title>
+  <style>
+    body { font: 18px system-ui; margin: 40px; }
+    form { max-width: 40rem; }
+    fieldset { margin: 0 0 18px; padding: 18px; }
+    input { display: block; font: inherit; margin: 6px 0 12px; }
+    button { font: inherit; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Employment history</h1>
+    <form>
+      <div>
+        <fieldset>
+          <legend>Current position</legend>
+          <label for="current-employer">Employer</label>
+          <input id="current-employer" required>
+          <label for="current-start">Start month</label>
+          <input id="current-start" type="month" required>
+        </fieldset>
+      </div>
+      <div>
+        <fieldset>
+          <legend>Previous position</legend>
+          <label for="previous-employer">Employer</label>
+          <input id="previous-employer" required>
+          <label for="previous-start">Start month</label>
+          <input id="previous-start" type="month" required>
+        </fieldset>
+      </div>
+      <button id="review" type="button" disabled>Review employment history</button>
+    </form>
+  </main>
+  <script>
+    const form = document.querySelector('form');
+    const review = document.getElementById('review');
+    form.addEventListener('submit', event => event.preventDefault());
+    form.addEventListener('input', () => { review.disabled = !form.checkValidity(); });
+    review.addEventListener('click', () => {
+      if (!form.checkValidity()) return;
+      const entries = Array.from(form.querySelectorAll('input'), input => [input.id, input.value]);
+      sessionStorage.setItem('employment-history', JSON.stringify(entries));
+      location.assign('/review');
+    });
+  </script>
+</body>
+</html>

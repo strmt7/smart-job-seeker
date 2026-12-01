@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Contact and preferred shift</title>
+  <style>
+    body { font: 18px system-ui; margin: 40px; }
+    fieldset { max-width: 30rem; margin-bottom: 16px; }
+    input { display: block; font: inherit; margin-top: 8px; }
+    [role="combobox"], [role="option"] { cursor: pointer; padding: 8px; }
+    [role="combobox"] { border: 1px solid #53667c; margin-top: 8px; }
+    [role="option"]:hover, [role="option"][aria-selected="true"] { background: #dce8f1; }
+    button { font: inherit; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Contact and preferred shift</h1>
+    <form>
+      <fieldset>
+        <legend>Candidate details</legend>
+        <label for="email">Email address</label>
+        <input id="email" type="email" autocomplete="email" required>
+      </fieldset>
+      <fieldset>
+        <legend>Scheduling</legend>
+        <span id="shift-label">Preferred shift</span>
+        <div id="shift" role="combobox" aria-labelledby="shift-label" aria-required="true"
+             aria-expanded="false" aria-controls="shift-options" tabindex="0">Choose a shift</div>
+        <ul id="shift-options" role="listbox" aria-labelledby="shift-label" hidden>
+          <li id="shift-early" role="option" aria-selected="false">Early shift</li>
+          <li id="shift-late" role="option" aria-selected="false">Late shift</li>
+          <li id="shift-weekend" role="option" aria-selected="false">Weekend shift</li>
+        </ul>
+      </fieldset>
+      <button id="review" type="button" disabled>Review contact and schedule</button>
+    </form>
+  </main>
+  <script>
+    const form = document.querySelector('form');
+    const shift = document.getElementById('shift');
+    const list = document.getElementById('shift-options');
+    const options = Array.from(list.children);
+    let active = 0;
+    function showOptions(show) {
+      list.hidden = !show;
+      shift.setAttribute('aria-expanded', String(show));
+      if (show) shift.setAttribute('aria-activedescendant', options[active].id);
+      else shift.removeAttribute('aria-activedescendant');
+    }
+    function select(option) {
+      for (const item of options) item.setAttribute('aria-selected', String(item === option));
+      shift.textContent = option.textContent;
+      showOptions(false);
+    }
+    form.addEventListener('submit', event => event.preventDefault());
+    shift.addEventListener('click', () => showOptions(list.hidden));
+    shift.addEventListener('keydown', event => {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (!list.hidden) {
+          const direction = event.key === 'ArrowDown' ? 1 : -1;
+          active = Math.max(0, Math.min(options.length - 1, active + direction));
+        }
+        showOptions(true);
+      } else if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        if (list.hidden) showOptions(true);
+        else select(options[active]);
+      } else if (event.key === 'Escape' || event.key === 'Tab') {
+        showOptions(false);
+      }
+    });
+    list.addEventListener('click', event => {
+      if (options.includes(event.target)) select(event.target);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Introduce yourself</title>
+  <style>
+    body { font: 18px system-ui; margin: 40px; }
+    form { max-width: 32rem; }
+    input, button { display: block; font: inherit; margin: 12px 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Introduce yourself</h1>
+    <form>
+      <fieldset>
+        <legend>Candidate introduction</legend>
+        <label for="given">First name</label>
+        <input id="given" autocomplete="given-name" required>
+      </fieldset>
+      <button id="next" type="button" disabled>Continue to recruitment portal</button>
+    </form>
+  </main>
+  <script>
+    const form = document.querySelector('form');
+    const given = document.getElementById('given');
+    const next = document.getElementById('next');
+    form.addEventListener('submit', event => event.preventDefault());
+    given.addEventListener('input', () => { next.disabled = !given.validity.valid; });
+    next.addEventListener('click', () => {
+      if (!given.validity.valid) return;
+      sessionStorage.setItem('application-first-name', given.value);
+      location.assign('/account');
+    });
+  </script>
+</body>
+</html>

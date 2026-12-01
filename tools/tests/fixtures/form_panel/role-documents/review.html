@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en-IE">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Review supporting documents</title>
+  <style>
+    body { font: 18px system-ui; margin: 40px; }
+    section { border-bottom: 1px solid #53667c; max-width: 32rem; margin-bottom: 20px; }
+    button { font: inherit; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Review supporting documents</h1>
+    <section>
+      <h2>Cover letter</h2>
+      <dl><dt>Upload PDF</dt><dd><a id="letter"></a></dd></dl>
+    </section>
+    <section>
+      <h2>Curriculum vitae</h2>
+      <dl><dt>Upload PDF</dt><dd><a id="cv"></a></dd></dl>
+    </section>
+    <button id="delivery" type="button" disabled>Submit application</button>
+  </main>
+  <script>
+    const packet = JSON.parse(sessionStorage.getItem('application-documents'));
+    if (packet) {
+      for (const id of ['letter', 'cv']) {
+        const link = document.getElementById(id);
+        const file = packet[id];
+        link.textContent = file.name;
+        link.href = URL.createObjectURL(new Blob([Uint8Array.from(file.bytes)], { type: 'application/pdf' }));
+      }
+    }
+  </script>
+</body>
+</html>

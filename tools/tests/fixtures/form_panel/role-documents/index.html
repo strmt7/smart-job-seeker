@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en-IE">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Supporting documents</title>
+  <style>
+    body { font: 18px system-ui; margin: 40px; }
+    form { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 20px; }
+    fieldset { border: 1px solid #53667c; min-width: 0; }
+    input { display: block; margin-top: 12px; }
+    button { font: inherit; justify-self: start; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Supporting documents</h1>
+    <form>
+      <fieldset>
+        <legend>Cover letter</legend>
+        <label for="letter">Upload PDF</label>
+        <input id="letter" type="file" accept=".pdf,application/pdf" required>
+      </fieldset>
+      <fieldset>
+        <legend>Curriculum vitae</legend>
+        <label for="cv">Upload PDF</label>
+        <input id="cv" type="file" accept=".pdf,application/pdf" required>
+      </fieldset>
+      <button id="review" type="button" disabled>Review supporting documents</button>
+    </form>
+  </main>
+  <script>
+    const form = document.querySelector('form');
+    const review = document.getElementById('review');
+    form.addEventListener('submit', event => event.preventDefault());
+    form.addEventListener('change', () => { review.disabled = !form.checkValidity(); });
+    review.addEventListener('click', async () => {
+      if (!form.checkValidity()) return;
+      const packet = {};
+      for (const id of ['letter', 'cv']) {
+        const [file] = document.getElementById(id).files;
+        packet[id] = { name: file.name, bytes: Array.from(new Uint8Array(await file.arrayBuffer())) };
+      }
+      sessionStorage.setItem('application-documents', JSON.stringify(packet));
+      location.assign('/review');
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en-NZ">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Residence details</title>
+  <style>
+    body { font: 18px system-ui; margin: 40px; }
+    fieldset { max-width: 24rem; }
+    label { display: block; padding: 8px; }
+    button { font: inherit; margin-top: 16px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Residence details</h1>
+    <form>
+      <fieldset>
+        <legend>Country of residence</legend>
+        <label><input type="radio" name="country" value="AU" required> Australia</label>
+        <label><input type="radio" name="country" value="NZ" required> New Zealand</label>
+        <label><input type="radio" name="country" value="other" required> Another country</label>
+      </fieldset>
+      <button id="review" type="button" disabled>Review residence details</button>
+    </form>
+  </main>
+  <script>
+    const form = document.querySelector('form');
+    const review = document.getElementById('review');
+    form.addEventListener('submit', event => event.preventDefault());
+    form.addEventListener('change', () => { review.disabled = !form.checkValidity(); });
+    review.addEventListener('click', () => {
+      const country = form.querySelector('input[name="country"]:checked');
+      if (!country || !form.checkValidity()) return;
+      sessionStorage.setItem('residence', country.labels[0].innerText.trim());
+      location.assign('/review');
+    });
+  </script>
+</body>
+</html>

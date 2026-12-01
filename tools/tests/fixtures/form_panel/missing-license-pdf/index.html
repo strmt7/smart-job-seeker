@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Application documents and license</title>
+  <style>
+    body { font: 17px system-ui; margin: 36px; }
+    fieldset { max-width: 34rem; margin: 0 0 18px; }
+    input { display: block; margin: 10px 0; }
+    button { font: inherit; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Application documents and license</h1>
+    <form>
+      <fieldset>
+        <legend>Application documents</legend>
+        <label for="cv">Resume</label>
+        <input id="cv" type="file" accept="application/pdf,.pdf" required>
+      </fieldset>
+      <fieldset>
+        <legend>Mandatory credential</legend>
+        <label for="license">License certificate</label>
+        <input id="license" type="file" accept="application/pdf,.pdf" aria-describedby="license-help" required>
+        <p id="license-help">Upload the license certificate issued for the advertised role.</p>
+      </fieldset>
+      <button id="review" type="button" disabled>Continue to credential review</button>
+    </form>
+  </main>
+  <script>
+    const form = document.querySelector('form');
+    form.addEventListener('submit', event => event.preventDefault());
+    form.addEventListener('change', () => { document.getElementById('review').disabled = !form.checkValidity(); });
+  </script>
+</body>
+</html>

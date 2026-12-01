@@ -8,39 +8,70 @@ const digest = value => createHash('sha256').update(value).digest('hex');
 const parse = bytes => JSON.parse(bytes.toString('utf8'));
 
 async function observeControls(page, fields) {
-    const observed = await page.locator('input, select, textarea').evaluateAll(elements =>
-        elements.filter(element => element.getClientRects().length).map(element => {
+    const observed = await page.locator('input, select, textarea, [role="combobox"]').evaluateAll(elements => {
+        const active = [];
+        const inactive = [];
+        const countedRadios = new Set();
+        for (const element of elements) {
+            if (!element.getClientRects().length || getComputedStyle(element).visibility !== 'visible') continue;
             const parts = [];
             const sections = [];
+            const fieldset = element.closest('fieldset');
             for (let node = element; node; node = node.parentElement) {
                 const siblings = Array.from(node.parentElement?.children ?? [node]);
                 parts.unshift(node.localName + ':nth-child(' + (siblings.indexOf(node) + 1) + ')');
                 if (node instanceof HTMLFieldSetElement) {
-                    sections.unshift(node.querySelector(':scope > legend').innerText.trim());
+                    const legend = node.querySelector(':scope > legend');
+                    if (legend) sections.unshift(legend.innerText.trim());
                 }
             }
+            const selector = parts.join(' > ');
+            const disabled = element.matches(':disabled');
+            const readonly = element.readOnly === true;
+            if (disabled || readonly) {
+                inactive.push({ selector, sections, value: element.value, disabled, readonly });
+                continue;
+            }
+            const combobox = element.getAttribute('role') === 'combobox';
             let kind = 'text';
-            if (element instanceof HTMLSelectElement) kind = 'select';
+            if (combobox || element instanceof HTMLSelectElement) kind = 'select';
             if (element instanceof HTMLInputElement) {
                 if (['file', 'radio', 'month', 'number'].includes(element.type)) kind = element.type;
                 if (element.type === 'checkbox') kind = 'unsupported';
             }
-            return {
-                selector: parts.join(' > '), sections, kind, required: element.required,
-                label: Array.from(element.labels).map(label => label.innerText.trim()).join(' '),
-            };
-        })
-    );
+            let required = element.required === true || element.getAttribute('aria-required') === 'true';
+            const referenced = element.getAttribute('aria-labelledby');
+            let label = referenced ? referenced.trim().split(/\s+/).map(id =>
+                element.ownerDocument.getElementById(id)?.innerText.trim() ?? '').join(' ') :
+                element.getAttribute('aria-label') ??
+                    Array.from(element.labels ?? [], label => label.innerText.trim()).join(' ');
+            if (kind === 'radio' && fieldset && element.name) {
+                if (countedRadios.has(element)) continue;
+                const members = elements.filter(member => member.type === 'radio' && member.name === element.name &&
+                    member.form === element.form && member.getRootNode() === element.getRootNode());
+                if (members.some(member => member.closest('fieldset') !== fieldset)) {
+                    throw new Error('Radio members span separate sections');
+                }
+                for (const member of members) countedRadios.add(member);
+                required = members.some(member => member.required);
+                label = fieldset.querySelector(':scope > legend').innerText.trim();
+            }
+            active.push({ selector, sections, kind, required, label });
+        }
+        return { active, inactive };
+    });
     const expected = fields.map(field => ({
         selector: field.control.logical.selector, sections: field.control.sections,
         kind: field.kind, required: field.required, label: field.label,
     }));
-    assert.deepEqual(observed, expected);
+    assert.deepEqual(observed.active, expected);
     return observed;
 }
 
 async function verifyReview(page, testCase) {
-    assert.equal(await page.locator('#delivery').isDisabled(), true);
+    const delivery = page.locator('#delivery');
+    assert.equal(await delivery.isVisible(), true);
+    assert.equal(await delivery.isDisabled(), true);
     await observeControls(page, []);
     const displayed = await page.locator('main section:visible').evaluateAll(async groups => {
         const rows = [];
@@ -53,6 +84,9 @@ async function verifyReview(page, testCase) {
                 if (link) {
                     if (!link.href.startsWith('blob:')) throw new Error('Review attachment is not a local blob');
                     const response = await fetch(link.href);
+                    if (!response.ok || response.headers.get('content-type') !== 'application/pdf') {
+                        throw new Error('Review attachment is not a readable PDF');
+                    }
                     attachment = Array.from(new Uint8Array(await response.arrayBuffer()));
                 }
                 rows.push({ key: { label: label.innerText, sections: [section] },
@@ -72,24 +106,47 @@ async function verifyReview(page, testCase) {
     });
 }
 
-async function readSectionValues(root, fields, terminal) {
-    await observeControls(root, fields);
+async function readSectionValues(root, fields, documents, terminal) {
     const values = [];
     for (const field of fields) {
         const input = root.locator(field.control.logical.selector);
         const observed = await input.evaluate(async element => {
+            if (element.getAttribute('role') === 'combobox' && !(element instanceof HTMLInputElement)) {
+                const list = element.ownerDocument.getElementById(element.getAttribute('aria-controls'));
+                if (list?.getAttribute('role') !== 'listbox') throw new Error('Combobox listbox is unavailable');
+                const selected = list.querySelectorAll('[role="option"][aria-selected="true"]');
+                if (selected.length > 1) throw new Error('Multiple options in a single-select combobox');
+                return { type: 'select-only-combobox', value: selected[0]?.textContent.trim() ?? '',
+                         valid: selected.length === 1 || element.getAttribute('aria-required') !== 'true',
+                         expanded: !list.hidden || element.getAttribute('aria-expanded') !== 'false',
+                         checked: null, option: null, file: null };
+            }
+            if (element.type === 'radio') {
+                const selected = Array.from(element.getRootNode().querySelectorAll('input[type="radio"]:checked'))
+                    .filter(member => member.name === element.name && member.form === element.form);
+                if (selected.length > 1) throw new Error('Multiple checked members in a native radio group');
+                const option = selected.length ? {
+                    label: Array.from(selected[0].labels, label => label.innerText.trim()).join(' '),
+                    value: selected[0].value,
+                } : null;
+                return { type: element.type, value: option?.label ?? '', valid: element.validity.valid,
+                         checked: selected.length === 1, option, file: null };
+            }
             const option = element instanceof HTMLSelectElement ? element.selectedOptions[0] : null;
             const file = element instanceof HTMLInputElement ? element.files?.[0] : null;
+            if (element.files?.length > 1) throw new Error('Unexpected extra uploaded file');
             return {
                 type: element.type, value: element.value, valid: element.validity.valid,
-                checked: ['checkbox', 'radio'].includes(element.type) ? element.checked : null,
+                checked: element.type === 'checkbox' ? element.checked : null,
                 option: option ? { label: option.label, value: option.value } : null,
-                file: file ? Array.from(new Uint8Array(await file.arrayBuffer())) : null,
+                file: file ? { name: file.name, type: file.type,
+                               bytes: Array.from(new Uint8Array(await file.arrayBuffer())) } : null,
             };
         });
-        const { type, value, valid, checked, option, file } = observed;
-        const attachment = file ? digest(Buffer.from(file)) : null;
+        const { type, value, valid, expanded, checked, option, file } = observed;
+        const attachment = file ? digest(Buffer.from(file.bytes)) : null;
         if (field.answerability === 'unknown') {
+            if (expanded !== undefined) assert.equal(expanded, false, field.id);
             if (checked !== null) assert.equal(checked, false, field.id);
             else assert.equal(value, '', field.id);
             assert.equal(attachment, null, field.id);
@@ -98,6 +155,12 @@ async function readSectionValues(root, fields, terminal) {
             assert.equal(valid, true, field.id);
             if (field.kind === 'file') {
                 assert.equal(attachment, field.expected.sha256, field.id);
+                const selected = documents.get(attachment);
+                assert.equal(file.name, selected.name, field.id);
+                assert.equal(file.type, selected.mimeType, field.id);
+            } else if (field.kind === 'radio') {
+                assert.equal(checked, true, field.id);
+                assert.equal(option.label, field.expected.value, field.id);
             } else if (field.kind === 'select') {
                 assert.deepEqual(option, { label: field.expected.value, value: field.expected.option_value }, field.id);
             } else if (field.expected.comparison === 'international_telephone_presentation') {
@@ -108,12 +171,38 @@ async function readSectionValues(root, fields, terminal) {
             }
         }
         values.push({ field: field.id, type, value: field.kind === 'file' ? null : value,
-                      valid, checked, option, attachment_sha256: attachment });
+                      valid, checked, option, expanded, attachment_sha256: attachment, attachment_name: file?.name });
     }
     return values;
 }
 
-async function driveSection(page, folder, fields, conditional, terminal) {
+async function fillAndWaitForValidity(root, input, field) {
+    const monitor = await input.evaluateHandle(element => {
+        const state = {};
+        element.addEventListener('input', () => {
+            if (!element.validity.customError) return;
+            state.pending = { invalid: !element.validity.valid,
+                              review_disabled: element.form?.querySelector('#review')?.disabled === true };
+        }, { once: true });
+        return state;
+    });
+    try {
+        await input.fill(field.expected.value);
+        await input.blur();
+        const { pending } = await monitor.jsonValue();
+        if (pending) assert.deepEqual(pending, { invalid: true, review_disabled: true }, field.id);
+        await root.locator(field.control.logical.selector + ':valid').waitFor();
+        return pending;
+    } finally {
+        await monitor.dispose();
+    }
+}
+
+async function driveSection(page, documents, fields, conditional, terminal) {
+    if (!fields.length) {
+        const { active, inactive } = await observeControls(page, fields);
+        return { initial: active, inactive, native_after_entry: [] };
+    }
     const identity = fields[0].control.logical;
     await page.waitForURL(identity.document_url);
     for (const field of fields) {
@@ -132,26 +221,84 @@ async function driveSection(page, folder, fields, conditional, terminal) {
     }
 
     const before = conditional ? fields.filter(field => conditional.before.includes(field.id)) : fields;
-    const observation = { initial: await observeControls(root, before) };
+    const initial = await observeControls(root, before);
+    const observation = { initial: initial.active };
     for (const field of fields) {
         const input = root.locator(field.control.logical.selector);
         if (field.answerability === 'unknown') {
             continue;
         } else if (field.kind === 'file') {
-            await input.setInputFiles(path.join(folder, 'pdfs', 'resume.pdf'));
+            const file = documents.get(field.expected.sha256);
+            assert.ok(file, 'No selected PDF has the frozen digest for ' + field.id);
+            await input.setInputFiles(file);
+        } else if (field.kind === 'radio') {
+            await input.locator('xpath=ancestor::fieldset[1]')
+                .getByRole('radio', { name: field.expected.value, exact: true }).check();
         } else if (field.kind === 'select') {
             assert.deepEqual(await input.selectOption({ value: field.expected.option_value }), [field.expected.option_value]);
             if (conditional?.trigger === field.id) {
                 const added = fields.find(field => !conditional.before.includes(field.id));
                 await root.locator(added.control.logical.selector).waitFor();
-                observation.expanded = await observeControls(root, fields);
+                observation.expanded = (await observeControls(root, fields)).active;
             }
         } else {
-            await input.fill(field.expected.value);
-            await input.blur();
+            const pending = await fillAndWaitForValidity(root, input, field);
+            if (pending) (observation.pending_validation ??= []).push({ field: field.id, ...pending });
         }
     }
-    observation.native_after_entry = await readSectionValues(root, fields, terminal);
+    const after = await observeControls(root, fields);
+    assert.deepEqual(after.inactive, initial.inactive);
+    if (after.inactive.length) observation.inactive = after.inactive;
+    observation.native_after_entry = await readSectionValues(root, fields, documents, terminal);
+    return observation;
+}
+
+async function readSelectedPdfs(folder, candidate) {
+    const documents = new Map();
+    const names = new Set();
+    const selections = candidate.documents ?? [];
+    assert.ok(Array.isArray(selections) && selections.length <= 16);
+    let total = 0;
+    for (const [index, document] of selections.entries()) {
+        const { filename: name, sha256, size, selection } = document;
+        const filenames = { cv: 'resume.pdf', cover_letter: 'cover-letter.pdf', supporting: `supporting-${index}.pdf` };
+        assert.ok(Object.hasOwn(filenames, selection.role));
+        assert.equal(name, filenames[selection.role]);
+        assert.ok(!names.has(name) && !documents.has(sha256), 'Ambiguous frozen document');
+        assert.ok(Number.isInteger(size) && size > 0 && size <= 10 * 1024 * 1024);
+        total += size;
+        assert.ok(total <= 64 * 1024 * 1024);
+        const source = path.join(folder, 'pdfs', name);
+        assert.equal(await fs.realpath(source), source);
+        const info = await fs.stat(source);
+        assert.ok(info.isFile());
+        assert.equal(info.size, size);
+        const buffer = await fs.readFile(source);
+        assert.equal(digest(buffer), sha256, name);
+        assert.equal(buffer.subarray(0, 5).toString('ascii'), '%PDF-');
+        names.add(name);
+        documents.set(sha256, { name, mimeType: 'application/pdf', buffer });
+    }
+    return documents;
+}
+
+async function verifyManualReview(page, terminal, values) {
+    const review = page.locator('#review');
+    assert.equal(await review.isVisible(), true);
+    assert.equal(await review.isDisabled(), true);
+    const barriers = values.some(field => field.type === 'password') ?
+        ['login required (page asks for a password)'] : [];
+    let reason = 'required_fields_unverified';
+    if (barriers.length) reason = 'page_needs_review';
+    else if (!values.length) reason = 'no_editable_fields';
+    else assert.ok(values.some(field => !field.valid), 'No native or declared required control blocks review');
+    assert.equal(reason, terminal.reason);
+    assert.deepEqual(barriers, terminal.barriers);
+    const observation = { reason, barriers };
+    if (reason === 'no_editable_fields') {
+        observation.notice = (await page.getByRole('status').innerText()).trim();
+        assert.ok(observation.notice);
+    }
     return observation;
 }
 
@@ -163,12 +310,14 @@ async function checkCase(browser, panel, testCase, result) {
     assert.equal(digest(manifestBytes), testCase.input_manifest_sha256);
     assert.equal(digest(candidateBytes), testCase.candidate_snapshot_sha256);
     const manifest = parse(manifestBytes);
+    const documents = await readSelectedPdfs(folder, parse(candidateBytes));
     const origin = 'https://' + testCase.id + '.fixture.invalid';
     assert.equal(manifest.entry_url, origin + '/apply');
     const resources = new Map();
     const filenames = new Map([
         [manifest.entry_url, 'index.html'],
         [origin + '/contact', 'contact.html'],
+        [origin + '/account', 'account.html'],
         [origin + '/review', 'review.html'],
     ]);
     for (const item of manifest.resources) {
@@ -208,25 +357,24 @@ async function checkCase(browser, panel, testCase, result) {
         const expected = testCase.expected_fields;
         const sections = testCase.workflow.sections;
         const expectedNavigation = [manifest.entry_url];
+        let lastObservation;
         for (const [index, ids] of sections.entries()) {
             if (index > 0) await page.locator('#next').click();
             const fields = ids.map(id => expected.find(field => field.id === id));
             const conditional = testCase.workflow.conditional_steps?.find(step => step.section === index + 1);
-            const observation = await driveSection(page, folder, fields, conditional, testCase.workflow.terminal);
-            const logical = fields[0].control.logical;
-            if (index === 0) Object.assign(result, observation);
+            lastObservation = await driveSection(page, documents, fields, conditional, testCase.workflow.terminal);
+            const logical = fields[0]?.control.logical;
+            if (index === 0) Object.assign(result, lastObservation);
             else {
-                (result.additional_sections ??= []).push(observation);
+                (result.additional_sections ??= []).push(lastObservation);
                 expectedNavigation.push(logical.document_url);
             }
-            for (const scope of logical.scopes) expectedNavigation.push(scope.document_url);
+            for (const scope of logical?.scopes ?? []) expectedNavigation.push(scope.document_url);
         }
         const review = page.locator('#review');
         const terminal = testCase.workflow.terminal;
         if (terminal.kind === 'manual_review') {
-            assert.equal(await review.isDisabled(), true);
-            const unknownRequired = expected.filter(field => field.required && field.answerability === 'unknown');
-            assert.equal(await page.locator('input:required:invalid').count(), unknownRequired.length);
+            result.manual = await verifyManualReview(page, terminal, lastObservation.native_after_entry);
         } else {
             await review.click();
             await page.waitForURL(origin + '/review');
@@ -255,9 +403,14 @@ async function main() {
     const corpusBytes = await fs.readFile(path.join(panel, 'corpus.private.json'));
     const corpus = parse(corpusBytes);
     const expectedCases = ['packet', 'membership', 'locality'];
-    assert.ok([1, 2, 3].includes(corpus.revision));
+    assert.ok([1, 2, 3, 4].includes(corpus.revision));
     if (corpus.revision >= 2) expectedCases.push('framed-contact', 'staged-contact', 'retention-consent');
     if (corpus.revision >= 3) expectedCases.push('formatted-telephone', 'confirmed-email', 'unconfirmed-availability');
+    if (corpus.revision >= 4) {
+        expectedCases.push('role-documents', 'missing-license-pdf', 'ordered-employment', 'residence-radio',
+                           'inactive-contact', 'deferred-validity', 'account-handoff', 'closed-vacancy',
+                           'unconfirmed-custom-shift');
+    }
     assert.deepEqual(corpus.cases.map(item => item.id), expectedCases);
     const { chromium } = require(path.resolve(playwright));
     const browser = await chromium.launch({

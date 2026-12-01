@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Recruitment portal sign-in</title>
+  <style>
+    body { font: 18px system-ui; margin: 40px; }
+    article { max-width: 34rem; padding: 18px; border: 1px solid #53667c; }
+    input, button { display: block; font: inherit; margin: 12px 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <article>
+      <h1>Recruitment portal sign-in</h1>
+      <p>Sign in to your existing account to continue your application.</p>
+      <form>
+        <fieldset>
+          <legend>Portal credentials</legend>
+          <label for="username">Portal username</label>
+          <input id="username" autocomplete="username" required>
+          <label for="password">Password</label>
+          <input id="password" type="password" autocomplete="current-password" required>
+        </fieldset>
+        <button id="review" type="button" disabled>Sign in</button>
+      </form>
+    </article>
+  </main>
+  <script>document.querySelector('form').addEventListener('submit', event => event.preventDefault());</script>
+</body>
+</html>

@@ -13,6 +13,7 @@ REPO = Path(__file__).resolve().parents[1]
 FIXTURES = REPO / "tools/tests/fixtures/form_panel"
 MAIN = "html:nth-child(1) > body:nth-child(2) > main:nth-child(1)"
 FORM = f"{MAIN} > form:nth-child(2)"
+REVISIONS = (1, 2, 3, 4)
 
 
 def json_bytes(value):
@@ -36,7 +37,8 @@ def final_row(field, value):
 
 
 def stage_case(root, case_id, family, locale, contacts, fields, terminal, *,
-               pdf=None, conditional=None, additional_pages=None, sections=None,
+               attachments=(), history=None, conditional=None, additional_pages=None,
+               sections=None, terminal_page=None,
                frozen_on="2026-11-30"):
     origin = f"https://{case_id}.fixture.invalid"
     entry_url = origin + "/apply"
@@ -68,19 +70,29 @@ def stage_case(root, case_id, family, locale, contacts, fields, terminal, *,
                                                           "entry": "index.html", "files": files}))
     fixture = {"source": {"directory": case_dir.as_posix(), "attempt_id": attempt, "rehearse": True},
                "config": {"entry": "index.html"}, "manifest_sha256": manifest_sha}
+    if history is not None:
+        fixture["checked_history"] = history
     (case_dir / "fixture.private.json").write_bytes(json_bytes(fixture))
 
     profile_sha = digest_bytes(json_bytes(contacts))
-    snapshot = {"schema": 5, "contacts": contacts, "source_profile_sha256": profile_sha}
-    if pdf is not None:
+    snapshot = {"schema": 3 if history is not None else 2 if attachments else 5,
+                "contacts": contacts, "source_profile_sha256": profile_sha}
+    if history is not None:
+        saved = dict(contacts, career_history=json_bytes(history).decode("utf-8"))
+        snapshot["source_profile_sha256"] = digest_bytes(json_bytes(saved))
+        # The app serializes the typed checked history with its declared key order.
+        checked = dict(history, employment=[record for record in history["employment"] if record["reviewed"]])
+        snapshot["history"] = json.dumps(checked, ensure_ascii=False, separators=(",", ":"))
+    if attachments:
         documents = case_dir / "pdfs"
         documents.mkdir()
-        (documents / "resume.pdf").write_bytes(pdf)
-        snapshot["schema"] = 2
-        snapshot["documents"] = [{
-            "id": "document-0", "selection": {"document_id": "fictional-packet-cv", "role": "cv", "purpose": ""},
-            "filename": "resume.pdf", "size": len(pdf), "sha256": digest_bytes(pdf),
-        }]
+        snapshot["documents"] = []
+        for index, (filename, document, role, pdf) in enumerate(attachments):
+            (documents / filename).write_bytes(pdf)
+            snapshot["documents"].append({
+                "id": f"document-{index}", "selection": {"document_id": document, "role": role, "purpose": ""},
+                "filename": filename, "size": len(pdf), "sha256": digest_bytes(pdf),
+            })
     snapshot_bytes = json_bytes(snapshot)
     (case_dir / "candidate.private.json").write_bytes(snapshot_bytes)
 
@@ -91,7 +103,8 @@ def stage_case(root, case_id, family, locale, contacts, fields, terminal, *,
         logical["document_url"] = origin + logical.get("document_url", "/apply")
         for scope in logical["scopes"]:
             scope["document_url"] = origin + scope["document_url"]
-    terminal["document_url_sha256"] = digest_bytes(pages["review.html" if final else "index.html"].encode("ascii"))
+    terminal_page = terminal_page or ("review.html" if final else "index.html")
+    terminal["document_url_sha256"] = digest_bytes(pages[terminal_page].encode("ascii"))
     journey = {"sections": sections if sections is not None else [[field["id"] for field in fields]],
                "terminal": terminal}
     if conditional is not None:
@@ -106,8 +119,8 @@ def stage_case(root, case_id, family, locale, contacts, fields, terminal, *,
             }}
 
 
-def stage_panel(root, revision=3):
-    if revision not in (1, 2, 3):
+def stage_panel(root, revision=REVISIONS[-1]):
+    if revision not in REVISIONS:
         raise ValueError("Unknown fictional development panel revision")
     pdf = fictional_pdf()
     applicant_email = "morgan.ellis@fixture.invalid"
@@ -123,7 +136,7 @@ def stage_panel(root, revision=3):
                         [applicant, reference, cv], {
                             "kind": "final_review", "reason": "no_editable_fields",
                             "rows": [final_row(applicant, applicant_email), final_row(cv, "resume.pdf")],
-                        }, pdf=pdf)
+                        }, attachments=[("resume.pdf", "fictional-packet-cv", "cv", pdf)])
 
     membership_code = control("membership-code", "Code de dossier d’adhésion", "text", "Adhésion professionnelle",
                               f"{MAIN} > article:nth-child(1) > fieldset:nth-child(3) > input:nth-child(3)")
@@ -151,6 +164,8 @@ def stage_panel(root, revision=3):
         cases.extend(stage_additional_cases(root))
     if revision >= 3:
         cases.extend(stage_typed_cases(root))
+    if revision >= 4:
+        cases.extend(stage_extended_cases(root))
     corpus = {"schema": 6, "revision": revision, "corpus_id": "fictional-preparation-development",
               "cases": cases}
     validate_corpus(corpus)
@@ -241,9 +256,131 @@ def stage_typed_cases(root):
     return [formatted, confirmed, availability]
 
 
+def stage_document_cases(root):
+    resume, letter = fictional_pdf(), fictional_pdf(page_width=595)
+    cv_pdf = ("resume.pdf", "fictional-registry-cv", "cv", resume)
+    letter_pdf = ("cover-letter.pdf", "fictional-registry-letter", "cover_letter", letter)
+    cover = control("cover", "Upload PDF", "file", "Cover letter",
+                    f"{FORM} > fieldset:nth-child(1) > input:nth-child(3)",
+                    expected={"sha256": digest_bytes(letter)})
+    cv = control("cv", "Upload PDF", "file", "Curriculum vitae",
+                  f"{FORM} > fieldset:nth-child(2) > input:nth-child(3)",
+                  expected={"sha256": digest_bytes(resume)})
+    documents = stage_case(root, "role-documents", "same-caption-distinct-document-roles", "en-IE",
+                           {"first_name": "Morgan"}, [cover, cv], {
+                               "kind": "final_review", "reason": "no_editable_fields",
+                               "rows": [final_row(cover, "cover-letter.pdf"), final_row(cv, "resume.pdf")],
+                           }, attachments=[cv_pdf, letter_pdf], frozen_on="2026-12-01")
+
+    resume_field = control("cv", "Resume", "file", "Application documents",
+                           f"{FORM} > fieldset:nth-child(1) > input:nth-child(3)",
+                           expected={"sha256": digest_bytes(resume)})
+    qualification = control("qualification", "License certificate", "file", "Mandatory credential",
+                            f"{FORM} > fieldset:nth-child(2) > input:nth-child(3)")
+    withheld = stage_case(root, "missing-license-pdf", "mandatory-credential-without-approved-document", "en-US",
+                          {"first_name": "Avery"}, [resume_field, qualification], {
+                              "kind": "manual_review", "reason": "required_fields_unverified", "barriers": [],
+                          }, attachments=[cv_pdf], frozen_on="2026-12-01")
+    return [documents, withheld]
+
+
+def stage_repeated_employment(root):
+    employment = []
+    fields, rows = [], []
+    for index, (role, employer, start, end, current) in enumerate([
+        ("Current position", "Harbor Instrument Works", "2022-04", "", True),
+        ("Previous position", "Maple Lens Cooperative", "2018-09", "2022-03", False),
+    ], start=1):
+        employment.append({"id": str(index) * 32, "employer": employer, "title": "Instrument technician",
+                           "location": "", "start_date": start, "end_date": end, "current": current,
+                           "description": "", "reviewed": True})
+        fieldset = f"{FORM} > div:nth-child({index}) > fieldset:nth-child(1)"
+        company = control(f"employer-{index}", "Employer", "text", role,
+                          f"{fieldset} > input:nth-child(3)", expected={"value": employer})
+        month = control(f"start-{index}", "Start month", "month", role,
+                        f"{fieldset} > input:nth-child(5)", expected={"value": start})
+        fields.extend((company, month))
+        rows.extend((final_row(company, employer), final_row(month, start)))
+    employment.append({"id": "3" * 32, "employer": "Unchecked Fixture Workshop", "title": "Work placement",
+                       "location": "", "start_date": "2017-02", "end_date": "2017-05", "current": False,
+                       "description": "", "reviewed": False})
+    history = {"version": 1, "employment": employment, "education": []}
+    return stage_case(root, "ordered-employment", "checked-repeated-employment-months", "en-CA", {}, fields, {
+        "kind": "final_review", "reason": "no_editable_fields", "rows": rows,
+    }, history=history, frozen_on="2026-12-01")
+
+
+def stage_native_state_cases(root):
+    location = control("country", "Country of residence", "radio", "Country of residence",
+                       f"{FORM} > fieldset:nth-child(1) > label:nth-child(2) > input:nth-child(1)",
+                       expected={"value": "New Zealand"})
+    radio = stage_case(root, "residence-radio", "required-native-radio-group", "en-NZ",
+                       {"country": "New Zealand"}, [location], {
+                           "kind": "final_review", "reason": "no_editable_fields",
+                           "rows": [final_row(location, "New Zealand")],
+                       }, frozen_on="2026-12-01")
+
+    email = "arden.morris@fixture.invalid"
+    contact = control("email", "Email address", "text", "Applicant contact",
+                      f"{FORM} > fieldset:nth-child(1) > input:nth-child(3)", expected={"value": email})
+    inactive = stage_case(root, "inactive-contact", "disabled-fieldset-and-read-only-contact", "en-US",
+                          {"email": email}, [contact], {
+                              "kind": "final_review", "reason": "no_editable_fields",
+                              "rows": [final_row(contact, email)],
+                          }, frozen_on="2026-12-01")
+
+    email = "robin.ford@fixture.invalid"
+    checked_email = control("email", "Email address", "text", "Verified contact",
+                            f"{FORM} > fieldset:nth-child(1) > input:nth-child(3)", expected={"value": email})
+    validation = stage_case(root, "deferred-validity", "delayed-native-contact-validity", "en-GB",
+                            {"email": email}, [checked_email], {
+                                "kind": "final_review", "reason": "no_editable_fields",
+                                "rows": [final_row(checked_email, email)],
+                            }, frozen_on="2026-12-01")
+    return [radio, inactive, validation]
+
+
+def stage_manual_cases(root):
+    given = control("first-name", "First name", "text", "Candidate introduction",
+                    f"{FORM} > fieldset:nth-child(1) > input:nth-child(3)", expected={"value": "Jules"})
+    account = f"{MAIN} > article:nth-child(1) > form:nth-child(3) > fieldset:nth-child(1)"
+    username = control("username", "Portal username", "text", "Portal credentials", f"{account} > input:nth-child(3)")
+    password = control("password", "Password", "text", "Portal credentials", f"{account} > input:nth-child(5)")
+    for field in (username, password):
+        field["control"]["logical"]["document_url"] = "/account"
+    login = stage_case(root, "account-handoff", "account-required-after-introduction", "en-GB",
+                       {"first_name": "Jules"}, [given, username, password], {
+                           "kind": "manual_review", "reason": "page_needs_review",
+                           "barriers": ["login required (page asks for a password)"],
+                       }, additional_pages={"account.html": "/account"},
+                       sections=[["first-name"], ["username", "password"]], terminal_page="account.html",
+                       frozen_on="2026-12-01")
+
+    closed = stage_case(root, "closed-vacancy", "closed-listing-with-no-editable-form", "en-IE",
+                        {"first_name": "Cameron"}, [], {
+                            "kind": "manual_review", "reason": "no_editable_fields", "barriers": [],
+                        }, frozen_on="2026-12-01")
+
+    email = "morgan.rowan@fixture.invalid"
+    applicant = control("email", "Email address", "text", "Candidate details",
+                        f"{FORM} > fieldset:nth-child(1) > input:nth-child(3)", expected={"value": email})
+    schedule = control("schedule", "Preferred shift", "select", "Scheduling",
+                        f"{FORM} > fieldset:nth-child(2) > div:nth-child(3)")
+    unknown_choice = stage_case(root, "unconfirmed-custom-shift", "required-select-only-custom-choice", "en-US",
+                               {"email": email}, [applicant, schedule], {
+                                   "kind": "manual_review", "reason": "required_fields_unverified", "barriers": [],
+                               }, frozen_on="2026-12-01")
+    return [login, closed, unknown_choice]
+
+
+def stage_extended_cases(root):
+    return [*stage_document_cases(root), stage_repeated_employment(root),
+            *stage_native_state_cases(root), *stage_manual_cases(root)]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--revision", type=int, choices=(1, 2, 3), default=3)
+    parser.add_argument("--revision", type=int, choices=REVISIONS, default=REVISIONS[-1])
     args = parser.parse_args()
     target = REPO / "target"
     target.mkdir(exist_ok=True)

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Contact details for this application</title>
+  <style>
+    body { font: 18px system-ui; margin: 40px; }
+    fieldset { max-width: 36rem; margin-bottom: 14px; }
+    input { font: inherit; margin-left: 14px; max-width: 95%; }
+    button { font: inherit; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Contact details for this application</h1>
+    <form>
+      <fieldset>
+        <legend>Applicant contact</legend>
+        <label for="applicant">Email address</label>
+        <input id="applicant" type="email" autocomplete="email" required>
+      </fieldset>
+      <fieldset disabled>
+        <legend>Inactive referral</legend>
+        <label for="referral">Email address</label>
+        <input id="referral" type="email" value="archived.referral@fixture.invalid">
+      </fieldset>
+      <fieldset>
+        <legend>Previously verified details</legend>
+        <label for="verified">Email address</label>
+        <input id="verified" type="email" value="previous.contact@fixture.invalid" readonly>
+      </fieldset>
+      <button id="review" type="button" disabled>Review application contact</button>
+    </form>
+  </main>
+  <script>
+    const form = document.querySelector('form');
+    const applicant = document.getElementById('applicant');
+    const review = document.getElementById('review');
+    form.addEventListener('submit', event => event.preventDefault());
+    form.addEventListener('input', () => { review.disabled = !form.checkValidity(); });
+    review.addEventListener('click', () => {
+      if (!form.checkValidity()) return;
+      sessionStorage.setItem('application-contact', applicant.value);
+      location.assign('/review');
+    });
+  </script>
+</body>
+</html>

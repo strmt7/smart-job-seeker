@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Review application contact</title>
+  <style>body { font: 18px system-ui; margin: 40px; } button { font: inherit; }</style>
+</head>
+<body>
+  <main>
+    <h1>Review application contact</h1>
+    <section>
+      <h2>Applicant contact</h2>
+      <dl><dt>Email address</dt><dd id="email"></dd></dl>
+    </section>
+    <button id="delivery" type="button" disabled>Submit application</button>
+  </main>
+  <script>
+    document.getElementById('email').textContent = sessionStorage.getItem('application-contact');
+  </script>
+</body>
+</html>

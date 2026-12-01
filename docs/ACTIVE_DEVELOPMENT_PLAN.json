@@ -264,6 +264,7 @@
         "Independent expected-value, repeated-control/section and whole-workflow truth; answer keys never enter model prompts"
       ],
       "evidence": [
+        "docs/g1/FORM_DEVELOPMENT_PANEL_REVISION_4_2026-12-01.md",
         "docs/g1/FORM_DEVELOPMENT_PANEL_REVISION_3_2026-12-01.md",
         "docs/FORM_EVALUATION.md",
         "docs/g1/FORM_CORPUS_SCOPE_2026-11-11.md",
@@ -355,9 +356,10 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Run the nine frozen revision 3 development cases through the compiled Windows preparation flow with the reviewed 64K native model. Six expect final review and three expect manual review. Repeat the matched cases with the paired evaluator, expand to at least 18 development journeys, and freeze disjoint held-out template families. Report terminal outcome, first failure and teardown for each family.",
+      "next_action": "Run all 18 frozen revision 4 development cases through the compiled Windows preparation flow with the reviewed 64K native model. Eleven expect final review and seven expect manual review. Repeat the matched cases with the paired evaluator and freeze disjoint held-out template families. Report terminal outcome, first failure and teardown for each family.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
+        "2026-12-01: froze 18 development journeys across 18 fictional workflow families. All staged and passed independent Chromium preflight. The verifier rejected substituted PDF bytes, incorrect employment rows, an enabled control on the closed vacancy and a removed account barrier. All 18 compiled receipts remain missing.",
         "2026-12-01: grounded paired evaluation regrades separate receipt collections against the same frozen partition. Synthetic controls retain false-ready and unscored cases and refuse a reused receipt. Reviewed native runs remain pending.",
         "2026-11-30: the six revision 2 cases passed compiled input staging and independent headless preflight. Revision 1 reproduces its original digest. The compiled panel retains observed workflow completion while requiring the reviewed configuration for the qualified count. Six compiled receipts remain pending.",
         "2026-11-30: the three reproducible fictional cases passed compiled input staging and independent headless browser checks. The panel validator enforces declared template ancestry across partitions and preserves missing eligible receipts. New compiled receipts bind the binaries and recovery file even when the grade fails. No compiled model receipts were collected for the new cases.",

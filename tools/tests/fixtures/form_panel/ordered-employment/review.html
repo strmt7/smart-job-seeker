@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Review employment history</title>
+  <style>
+    body { font: 18px system-ui; margin: 40px; }
+    th { text-align: left; padding-right: 22px; }
+    section { margin-bottom: 24px; }
+    button { font: inherit; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Review employment history</h1>
+    <section>
+      <h2>Current position</h2>
+      <table>
+        <tbody>
+          <tr><th scope="row">Employer</th><td id="current-employer"></td></tr>
+          <tr><th scope="row">Start month</th><td id="current-start"></td></tr>
+        </tbody>
+      </table>
+    </section>
+    <section>
+      <h2>Previous position</h2>
+      <table>
+        <tbody>
+          <tr><th scope="row">Employer</th><td id="previous-employer"></td></tr>
+          <tr><th scope="row">Start month</th><td id="previous-start"></td></tr>
+        </tbody>
+      </table>
+    </section>
+    <button id="delivery" type="button" disabled>Submit application</button>
+  </main>
+  <script>
+    const entries = JSON.parse(sessionStorage.getItem('employment-history')) ?? [];
+    for (const [id, value] of entries) document.getElementById(id).textContent = value;
+  </script>
+</body>
+</html>
