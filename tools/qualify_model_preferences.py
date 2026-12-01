@@ -1,6 +1,7 @@
 """Qualify native model Settings in a private, compiled Windows workspace."""
 
 import argparse
+import errno
 import hashlib
 import json
 import os
@@ -30,14 +31,29 @@ def stage_reviewed_model(folder, model_directory):
         raise ValueError('Select an installed model pair from the reviewed native catalogue')
     cache = folder / 'appdata/smart-job-seeker-control/native-models' / catalogue['revision']
     cache.mkdir(parents=True)
-    for artifact in [catalogue['weights'], catalogue['projector']]:
-        source = model_directory / artifact['name']
-        if source.stat().st_size != artifact['size'] or source.is_symlink() or source.is_junction():
-            raise ValueError('The model file does not match the reviewed catalogue')
-        # The owned runtime holds read locks and verifies each file's hash
-        # before loading it. Qualification leaves the source files in place.
-        os.link(source, cache / artifact['name'])
-    shutil.copyfile(CATALOGUE, cache / 'catalogue.json')
+    try:
+        for artifact in [catalogue['weights'], catalogue['projector']]:
+            source = model_directory / artifact['name']
+            if (source.is_symlink() or source.is_junction() or not source.is_file()
+                    or source.stat().st_size != artifact['size']):
+                raise ValueError('The model file does not match the reviewed catalogue')
+            destination = cache / artifact['name']
+            try:
+                # The native runtime locks and verifies each file before model load.
+                os.link(source, destination)
+            except OSError as error:
+                if error.errno != errno.EXDEV and getattr(error, 'winerror', None) != 17:
+                    raise
+                if shutil.disk_usage(cache).free < artifact['size']:
+                    raise ValueError('Insufficient disk space for the cross-volume model copy') from error
+                shutil.copyfile(source, destination)
+                if digest(destination) != artifact['sha256']:
+                    raise ValueError('The copied model file differs from the reviewed catalogue')
+        shutil.copyfile(CATALOGUE, cache / 'catalogue.json')
+    except BaseException:
+        # mkdir above reserved a new private revision. A failed stage can be retried.
+        shutil.rmtree(cache)
+        raise
 
 
 def prepare(folder, package, build, model_directory):

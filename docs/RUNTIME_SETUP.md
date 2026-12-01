@@ -103,6 +103,15 @@ extend the check. [Memory admission evidence](g1/NATIVE_RAM_ADMISSION_2026-11-23
 
 ## Select a local GGUF pair
 
+The Windows qualification commands accept a reviewed model directory on
+another drive. On the same volume they hard-link the two files into the
+private run directory. Across volumes they check destination space, copy
+each file and verify its catalogue SHA-256. A failed transfer removes its
+incomplete model revision so the selection can be retried. The shipped
+catalogue pair occupies 14,077,539,936 bytes. For a series of rehearsals,
+point subsequent runs at the completed managed revision under the first
+run's `appdata/smart-job-seeker-control/native-models` on the target volume.
+
 In Settings, open **Use a local GGUF pair**. Enter a name, the full Windows
 paths to the local weights and matching vision projector, and the context
 size. The available profiles request 65,536 and 32,768 tokens.
