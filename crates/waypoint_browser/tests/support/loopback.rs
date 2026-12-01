@@ -36,6 +36,11 @@ impl HttpFixture {
         )
     }
 
+    /// Serve an owned socket when related fixtures need both origins up front.
+    pub fn start_bound(listener: TcpListener, body: impl Into<String>) -> Self {
+        Self::serve_on(listener, body.into(), None, false, None)
+    }
+
     pub fn start_observing(
         observer: impl Fn(&str) -> io::Result<()> + Send + Sync + 'static,
     ) -> Self {
@@ -101,9 +106,29 @@ impl HttpFixture {
             address.ip().is_loopback() && address.port() == 0,
             "fictional fixtures require an ephemeral loopback address"
         );
-        let listener = TcpListener::bind(address).unwrap();
+        Self::serve_on(
+            TcpListener::bind(address).unwrap(),
+            body,
+            observer,
+            no_content,
+            routes,
+        )
+    }
+
+    fn serve_on(
+        listener: TcpListener,
+        body: String,
+        observer: Option<RequestObserver>,
+        no_content: bool,
+        routes: Option<Arc<Routes>>,
+    ) -> Self {
+        let address = listener.local_addr().unwrap();
+        assert!(
+            address.ip().is_loopback(),
+            "fixture address must be loopback"
+        );
         listener.set_nonblocking(true).unwrap();
-        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let origin = format!("http://{address}");
         let body = Arc::new(body);
         assert!(body.len() <= 64 * 1024, "fixture response too large");
         let stop = Arc::new(AtomicBool::new(false));

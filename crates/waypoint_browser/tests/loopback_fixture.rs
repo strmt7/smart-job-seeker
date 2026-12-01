@@ -3,7 +3,7 @@ pub mod loopback;
 
 use loopback::HttpFixture;
 use std::io::{Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpListener, TcpStream};
 use std::time::Duration;
 
 #[test]
@@ -44,6 +44,31 @@ fn routed_responses_survive_idle_connections_and_fragmented_redirect_requests() 
         }
     }
     fixture.finish();
+}
+
+#[test]
+fn bound_fixtures_keep_distinct_origins_and_read_complete_requests() {
+    let first = TcpListener::bind("127.0.0.1:0").unwrap();
+    let second = TcpListener::bind("127.0.0.1:0").unwrap();
+    let first_origin = format!("http://{}", first.local_addr().unwrap());
+    let second_origin = format!("http://{}", second.local_addr().unwrap());
+    let first = HttpFixture::start_bound(first, &second_origin);
+    let second = HttpFixture::start_bound(second, &first_origin);
+    assert_eq!(first.origin, first_origin);
+    assert_eq!(second.origin, second_origin);
+    let _idle = connect(&first);
+    for (fixture, related_origin) in [(&first, &second_origin), (&second, &first_origin)] {
+        let mut client = connect(fixture);
+        client.write_all(b"GET / HTTP/1.1\r\nHost:").unwrap();
+        std::thread::sleep(Duration::from_millis(10));
+        client.write_all(b" localhost\r\n\r\n").unwrap();
+        let mut response = String::new();
+        client.read_to_string(&mut response).unwrap();
+        assert!(response.starts_with("HTTP/1.1 200 "));
+        assert!(response.ends_with(related_origin));
+    }
+    first.finish();
+    second.finish();
 }
 
 #[test]

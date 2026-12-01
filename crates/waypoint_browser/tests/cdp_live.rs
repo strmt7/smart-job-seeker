@@ -61,7 +61,7 @@ fn fixtures_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
 }
 
-/// A private directory for the packet file, so tests never write into the repo.
+/// A process-specific scratch path for test fixtures with distinct names.
 fn upload_dir() -> PathBuf {
     let dir = std::env::temp_dir().join(format!("wp-uploads-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("upload dir");
@@ -4630,17 +4630,11 @@ fn isolated_frame_budget_reports_uninspected_content() {
 #[test]
 #[ignore = "launches one browser and two fictional local origins"]
 fn inaccessible_same_site_cross_origin_form_is_detected_without_fields() {
-    use std::io::{Read, Write};
-    use std::sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    };
+    let driver = CdpDriver::launch(vec![]).unwrap();
     let child = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let parent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let child_port = child.local_addr().unwrap().port();
     let parent_port = parent.local_addr().unwrap().port();
-    let stop = Arc::new(AtomicBool::new(false));
-    let mut threads = vec![];
     // A top-page navigation is not independent evidence that the child form
     // has parsed/rendered. Only this origin/source-bound fixture message marks it.
     let child_body = format!(
@@ -4654,104 +4648,78 @@ fn inaccessible_same_site_cross_origin_form_is_detected_without_fields() {
       addEventListener('message',event=>{{const frame=document.getElementById('frame');if(event.origin==='http://127.0.0.1:{child_port}'&&frame&&event.source===frame.contentWindow&&event.data==='fictional-child-form-ready')document.getElementById('ready').textContent='FICTIONAL-CHILD-FORM-READY';}});
     </script><iframe id='frame' src='http://127.0.0.1:{child_port}/'></iframe><button id='hide' type='button' onclick="document.getElementById('frame').style.display='none'">Hide</button>"#
     );
-    for (listener, body) in [(child, child_body), (parent, parent_body)] {
-        listener.set_nonblocking(true).unwrap();
-        let stop = stop.clone();
-        threads.push(std::thread::spawn(move || {
-            // Cover browser launch/navigation, the independent readiness wait,
-            // hidden-frame check and teardown; the test still stops/joins both servers.
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-            while !stop.load(Ordering::Relaxed) && std::time::Instant::now() < deadline {
-                match listener.accept() {
-                    Ok((mut stream, _)) => {
-                        let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(300)));
-                        let mut request = [0u8; 2048]; let _ = stream.read(&mut request);
-                        let response = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
-                        let _ = stream.write_all(response.as_bytes());
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(std::time::Duration::from_millis(10)),
-                    Err(_) => break,
-                }
-            }
-        }));
-    }
-    let outcome = std::panic::catch_unwind(|| {
-        let mut driver = CdpDriver::launch(vec![]).unwrap();
-        let initial = driver
-            .open(&format!("http://127.0.0.1:{parent_port}/"))
-            .unwrap();
-        assert!(
-            initial.schema.fields.is_empty(),
-            "An initial inspection must not expose cross-origin controls"
-        );
-        let started = std::time::Instant::now();
-        let initial_ready = driver
+    let child = loopback::HttpFixture::start_bound(child, child_body);
+    let parent = loopback::HttpFixture::start_bound(parent, parent_body);
+    let mut driver = driver;
+    let initial = driver.open(&format!("{}/", parent.origin)).unwrap();
+    assert!(
+        initial.schema.fields.is_empty(),
+        "An initial inspection must not expose cross-origin controls"
+    );
+    let started = std::time::Instant::now();
+    let initial_ready = driver
+        .page_text_bounded(2000)
+        .unwrap()
+        .0
+        .contains("FICTIONAL-CHILD-FORM-READY");
+    let mut ready = initial_ready;
+    while !ready && started.elapsed() < std::time::Duration::from_secs(5) {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        ready = driver
             .page_text_bounded(2000)
             .unwrap()
             .0
             .contains("FICTIONAL-CHILD-FORM-READY");
-        let mut ready = initial_ready;
-        while !ready && started.elapsed() < std::time::Duration::from_secs(5) {
-            std::thread::sleep(std::time::Duration::from_millis(25));
-            ready = driver
-                .page_text_bounded(2000)
-                .unwrap()
-                .0
-                .contains("FICTIONAL-CHILD-FORM-READY");
-        }
-        // This fresh native inspection must establish the original classification;
-        // the fixture message cannot substitute for native form-control evidence.
-        let inspected = driver.inspect_current();
-        let folder = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target/browser-qualification");
-        std::fs::create_dir_all(&folder).unwrap();
-        let name = format!(
-            "same-site-frame-readiness-{}-{}.json",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        );
-        use std::io::Write;
-        let mut evidence = std::fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(folder.join(name))
-            .unwrap();
-        evidence.write_all(serde_json::to_vec_pretty(&serde_json::json!({"source_kind":"two_fictional_loopback_origins","initial_ready":initial_ready,"ready":ready,"wait_ms":started.elapsed().as_millis(),"initial_walls":initial.walls,"initial_field_count":initial.schema.fields.len(),"final_walls":inspected.as_ref().ok().map(|page|&page.walls),"final_field_count":inspected.as_ref().ok().map(|page|page.schema.fields.len()),"inspection_error":inspected.as_ref().err().map(ToString::to_string),"premise":"origin/source-bound child DOMContentLoaded plus two animation frames; classification still needs native evidence"})).unwrap().as_slice()).unwrap();
-        let page = inspected.unwrap();
-        assert!(
-            ready,
-            "The owned child form did not reach its independent fixture readiness checkpoint"
-        );
-        assert!(page.schema.fields.is_empty());
-        assert!(
-            page.walls
-                .iter()
-                .any(|wall| wall == waypoint_browser::INACCESSIBLE_FRAME_FORM_REVIEW),
-            "{:?}",
-            page.walls
-        );
-        driver
-            .execute(&BrowserCommand::Click {
-                selector: "#hide".into(),
-            })
-            .unwrap();
-        assert!(!driver
-            .inspect_current()
+    }
+    // This fresh native inspection must establish the original classification;
+    // the fixture message cannot substitute for native form-control evidence.
+    let inspected = driver.inspect_current();
+    let folder = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/browser-qualification");
+    std::fs::create_dir_all(&folder).unwrap();
+    let name = format!(
+        "same-site-frame-readiness-{}-{}.json",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
-            .walls
+            .as_nanos()
+    );
+    use std::io::Write;
+    let mut evidence = std::fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(folder.join(name))
+        .unwrap();
+    evidence.write_all(serde_json::to_vec_pretty(&serde_json::json!({"source_kind":"two_fictional_loopback_origins","initial_ready":initial_ready,"ready":ready,"wait_ms":started.elapsed().as_millis(),"initial_walls":initial.walls,"initial_field_count":initial.schema.fields.len(),"final_walls":inspected.as_ref().ok().map(|page|&page.walls),"final_field_count":inspected.as_ref().ok().map(|page|page.schema.fields.len()),"inspection_error":inspected.as_ref().err().map(ToString::to_string),"premise":"origin/source-bound child DOMContentLoaded plus two animation frames; classification still needs native evidence"})).unwrap().as_slice()).unwrap();
+    let page = inspected.unwrap();
+    assert!(
+        ready,
+        "The owned child form did not reach its independent fixture readiness checkpoint"
+    );
+    assert!(page.schema.fields.is_empty());
+    assert!(
+        page.walls
             .iter()
-            .any(|wall| wall == waypoint_browser::INACCESSIBLE_FRAME_FORM_REVIEW));
-    });
-    stop.store(true, Ordering::Relaxed);
-    for thread in threads {
-        thread.join().unwrap();
-    }
-    if let Err(error) = outcome {
-        std::panic::resume_unwind(error);
-    }
+            .any(|wall| wall == waypoint_browser::INACCESSIBLE_FRAME_FORM_REVIEW),
+        "{:?}",
+        page.walls
+    );
+    driver
+        .execute(&BrowserCommand::Click {
+            selector: "#hide".into(),
+        })
+        .unwrap();
+    assert!(!driver
+        .inspect_current()
+        .unwrap()
+        .walls
+        .iter()
+        .any(|wall| wall == waypoint_browser::INACCESSIBLE_FRAME_FORM_REVIEW));
+    assert_eq!(parent.posts() + child.posts(), 0);
+    drop(driver);
+    parent.finish();
+    child.finish();
 }
 
 #[test]
@@ -5531,7 +5499,8 @@ fn autocomplete_choices_are_not_mistaken_for_selected_text_fields() {
 #[ignore = "launches a real browser (Edge/Chrome)"]
 fn a_real_browser_submits_the_packet_and_returns_a_qualified_receipt() {
     let url = file_url("form_ok.html");
-    let mut driver = CdpDriver::launch(vec![upload_dir()]).expect("launch browser");
+    let upload = tempfile::tempdir().unwrap();
+    let mut driver = CdpDriver::launch(vec![upload.path().to_owned()]).expect("launch browser");
 
     let live = driver.open(&url).expect("open fixture");
     assert!(live.walls.is_empty());
@@ -5539,7 +5508,7 @@ fn a_real_browser_submits_the_packet_and_returns_a_qualified_receipt() {
 
     let digest = live_form_schema_digest(&live);
     ws.approve_packet(&id, &live.origin, &digest, NOW).unwrap();
-    let export = upload_dir().join(PACKET_FILE);
+    let export = upload.path().join(PACKET_FILE);
     ws.export_packet(&id, &export).expect("export packet");
     assert!(export.is_file(), "the packet file must exist for upload");
 
@@ -5563,24 +5532,23 @@ fn a_real_browser_submits_the_packet_and_returns_a_qualified_receipt() {
         ws.job(&id).unwrap().unwrap().state,
         ApplicationState::Confirmed
     );
-    let _ = std::fs::remove_file(&export);
 }
 
 #[test]
 #[ignore = "launches a real browser (Edge/Chrome)"]
 fn the_typed_text_and_the_attached_file_actually_reach_the_page() {
     let url = file_url("form_echo.html");
-    let mut driver = CdpDriver::launch(vec![upload_dir()]).expect("launch browser");
+    let upload = tempfile::tempdir().unwrap();
+    let mut driver = CdpDriver::launch(vec![upload.path().to_owned()]).expect("launch browser");
 
     let live = driver.open(&url).expect("open fixture");
     let (mut ws, id) = prepared_for(&url, "Mentored four engineers through promotion");
     let digest = live_form_schema_digest(&live);
     ws.approve_packet(&id, &live.origin, &digest, NOW).unwrap();
-    let export = upload_dir().join(PACKET_FILE);
+    let export = upload.path().join(PACKET_FILE);
     ws.export_packet(&id, &export).unwrap();
 
     let outcome = ws.submit_packet(&id, &mut driver, NOW + 1).unwrap();
-    let _ = std::fs::remove_file(&export);
     println!("outcome: {outcome:?}");
     println!("driver trace: {:#?}", driver.trace);
 
@@ -6218,7 +6186,8 @@ fn oversized_form_reports_manual_review() {
 #[test]
 #[ignore = "launches a real browser (Edge/Chrome)"]
 fn a_changed_page_voids_the_approval_against_a_real_site() {
-    let mut driver = CdpDriver::launch(vec![upload_dir()]).expect("launch browser");
+    let upload = tempfile::tempdir().unwrap();
+    let mut driver = CdpDriver::launch(vec![upload.path().to_owned()]).expect("launch browser");
     // Approve against the simple form...
     let original = driver.open(&file_url("form_ok.html")).expect("open v1");
     let digest = live_form_schema_digest(&original);
@@ -6226,7 +6195,7 @@ fn a_changed_page_voids_the_approval_against_a_real_site() {
     let (mut ws, id) = prepared_for(&file_url("form_ok.html"), "Ran a 40-service migration");
     ws.approve_packet(&id, &original.origin, &digest, NOW)
         .unwrap();
-    let export = upload_dir().join(PACKET_FILE);
+    let export = upload.path().join(PACKET_FILE);
     ws.export_packet(&id, &export).unwrap();
 
     // ...then the posting's page has grown an extra field.
@@ -6235,7 +6204,6 @@ fn a_changed_page_voids_the_approval_against_a_real_site() {
     ws.import_job(changed).unwrap();
 
     let outcome = ws.submit_packet(&id, &mut driver, NOW + 1).unwrap();
-    let _ = std::fs::remove_file(&export);
     println!("outcome: {outcome:?}");
     match outcome {
         SubmitOutcome::Refused {
