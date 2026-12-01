@@ -1,14 +1,14 @@
 """Reopen a cold workspace copy with the compiled app and verify its original unsent packet."""
 
 import argparse
-from email import policy
-from email.parser import BytesParser
+import hashlib
 import json
 import os
 from pathlib import Path
 import sys
 import tempfile
 
+from qualification_email import verify_pdf_draft
 from qualify_headless import headless_workspace, private_environment
 from qualify_rehearsal import digest, fictional_pdf, run
 import workspace_backup
@@ -73,12 +73,11 @@ def exercise(executable, folder):
         assert verified["status"] == "verified"
         retained = request("/api/attempts/email-draft", binding, raw=True)
         assert retained == draft
-        message = BytesParser(policy=policy.default).parsebytes(retained)
-        assert str(message["To"]) == recipient
-        assert [item.get_payload(decode=True) for item in message.iter_attachments()] == packets
+        expected = [(f"Fictional-{index}.pdf", hashlib.sha256(pdf).hexdigest()) for index, pdf in enumerate(packets)]
+        mime = verify_pdf_draft(retained, recipient, expected)
     assert workspace_backup.verify_or_restore(backup, budget, fingerprint)["manifest_sha256"] == fingerprint
     return {"binary_sha256": digest(executable), "workspace_files": capture["files"], "bytes": capture["bytes"],
-            "database": "SQLCipher and DPAPI" if encrypted else "SQLite", "restored_pdfs": len(packets),
+            "database": "SQLCipher and DPAPI" if encrypted else "SQLite", "restored_pdfs": mime["matched_pdfs"],
             "attempt_status": history[0]["status"],
             "verified_packet_files": verified["files"], "manifest_sha256": fingerprint, "teardown": teardown}
 

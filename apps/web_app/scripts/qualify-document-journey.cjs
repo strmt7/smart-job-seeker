@@ -91,6 +91,28 @@ async function until(check, milliseconds = 900000) { const end = Date.now() + mi
       evidence.documents.push(item);
       fs.writeFileSync(path.join(folder,'progress.private.json'),JSON.stringify(evidence,null,2));
     }
+    const recipient = 'document-review@fixture.invalid';
+    const previousAttempts = new Set((await api('/api/attempts/list', {id: job.id})).attempts.map(item => item.attempt_id));
+    const packet = await response('/api/email-draft', {
+      id: job.id, recipient, subject: 'Fictional document review', message: 'Prepared for local review.',
+      documents: evidence.documents.map(item => item.id),
+      visual_reviews: evidence.documents.map(item => ({
+        document_id: item.id, attempt_id: item.visual.attempt_id, reviewed: true,
+      })),
+    }, {redirect: 'error', signal: AbortSignal.timeout(30000)});
+    assert(packet.ok, 'The reviewed documents could not be prepared as an unsent draft');
+    const mime = Buffer.from(await packet.arrayBuffer());
+    const additions = (await api('/api/attempts/list', {id: job.id})).attempts.filter(item => !previousAttempts.has(item.attempt_id));
+    assert.equal(additions.length, 1);
+    const packetBinding = {id: job.id, attempt_id: additions[0].attempt_id};
+    const packetReview = await api('/api/attempts/review-summary', packetBinding);
+    assert.equal(packetReview.email_packet?.status, 'verified');
+    fs.writeFileSync(path.join(folder, 'reviewed-packet.private.eml'), mime, {flag: 'wx'});
+    evidence.email_packet = {
+      recipient, attempt_id: packetBinding.attempt_id, status: additions[0].status,
+      mime_sha256: crypto.createHash('sha256').update(mime).digest('hex'),
+      verified_files: packetReview.email_packet.files,
+    };
     const saved=await api('/api/draft/list',{id:job.id});assert.equal(saved.drafts.length,config.kinds.length);
     const before=await api('/api/draft/read',{id:job.id,draft_id:saved.drafts[0].id});assert.equal(before.current,true);
     const current=await api('/api/state');history.employment[0].description='Corrected fictional history.';history.employment[0].reviewed=false;
@@ -98,6 +120,8 @@ async function until(check, milliseconds = 900000) { const end = Date.now() + mi
     const stale=await api('/api/draft/read',{id:job.id,draft_id:saved.drafts[0].id});assert.equal(stale.current,false);
     for(const item of evidence.documents){const staleReview=await api('/api/documents/job-check-review',{job_id:job.id,document_id:item.id,attempt_id:item.visual.attempt_id});assert.equal(staleReview.context_current,false);}
     const refusal=await response('/api/letter/export-start',{id:job.id,kind:before.result.kind,text:evidence.documents.find(d=>d.kind===before.result.kind).reviewed,context_digest:before.result.digest,draft_id:saved.drafts[0].id,reviewed:true});assert.equal(refusal.status,400);evidence.stale_refusal=await refusal.json();
+    const retained = await response('/api/attempts/email-draft', packetBinding, {redirect: 'error', signal: AbortSignal.timeout(30000)});
+    assert(retained.ok && Buffer.from(await retained.arrayBuffer()).equals(mime), 'The recovered historical packet differs after the candidate correction');
     const unchanged=await response('/api/documents/download',{id:uploaded.id});assert(Buffer.from(await unchanged.arrayBuffer()).equals(templateBytes),'Original template changed');
     evidence.history=await api('/api/attempts/list',{id:job.id});assert(evidence.history.attempts.length>=config.kinds.length*2);
     const final=await api('/api/state');assert.equal(final.jobs.find(row=>row.job.id===job.id).job.state,'shortlisted');

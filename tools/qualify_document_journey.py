@@ -7,6 +7,7 @@ import re
 import shutil
 import tempfile
 
+from qualification_email import verify_pdf_draft
 from native_qualification_profile import add_profile_arguments, select_profile
 from owned_process import available_physical_bytes
 from qualify_history_ui import RamSamples
@@ -115,7 +116,7 @@ def main():
     folder = Path(tempfile.mkdtemp(prefix='document-journey-run-', dir=REPO / 'target'))
     print('Document journey qualification:', folder, flush=True)
     template = control / 'fictional.docx'
-    selected = list(paths.values())
+    selected = [*paths.values(), REPO / 'tools/qualification_email.py']
     if with_browser:
         selected.extend([args.browser, template])
     source = source_snapshot(REPO)
@@ -188,6 +189,17 @@ def main():
         selected_result = json.loads(result.read_bytes()) if result.is_file() else {}
         if selected_result.get('complete') is not True:
             raise RuntimeError('Missing or incomplete end-to-end document evidence')
+        if args.flow == 'documents':
+            packet = selected_result['email_packet']
+            expected = [(document['name'], document['sha256']) for document in selected_result['documents']]
+            with (native / 'reviewed-packet.private.eml').open('rb') as stream:
+                mime = stream.read(16 * 1024**2 + 1)
+            if len(mime) > 16 * 1024**2 or packet['recipient'] != 'document-review@fixture.invalid':
+                raise RuntimeError('Unexpected fictional email packet size or destination')
+            checked = verify_pdf_draft(mime, packet['recipient'], expected)
+            if checked['mime_sha256'] != packet['mime_sha256']:
+                raise RuntimeError('The retained MIME differs from the compiled-app draft')
+            receipt['email_packet'] = checked
         if with_model:
             if with_browser:
                 receipt['verified_model_stages'] = verify_browser_runtimes(selected_result, args.flow, profile)
