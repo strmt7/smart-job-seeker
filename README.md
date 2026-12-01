@@ -18,9 +18,10 @@ links the historical trial code and its results. [Cutover record](docs/g1/NATIVE
 The [application workflow checkpoint](docs/g1/UNMARKED_ARCHIVED_DROPDOWN_2026-11-20.md)
 records review outcomes and the scope of current verification.
 
-The [release readiness review](docs/RELEASE_READINESS_REVIEW_2026-11-20.md) describes
-current evidence and remaining work. The [execution plan](docs/STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
-and [active queue](docs/ACTIVE_DEVELOPMENT_PLAN.json) track development. The
+The [2 December release status and implementation plan](docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
+records verified workflows, outstanding gates and the Windows qualification
+commands. The [execution plan](docs/STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+and [active queue](docs/ACTIVE_DEVELOPMENT_PLAN.json) retain the full acceptance criteria. The
 [architecture review](docs/ARCHITECTURE_REVIEW_2026-12-01.md) explains the
 current design decisions and verification priorities. See the
 [interface contract](docs/design/2026-11-smart-jobseeker/README.md) for layout and

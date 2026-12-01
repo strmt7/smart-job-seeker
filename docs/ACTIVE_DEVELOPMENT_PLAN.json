@@ -7,6 +7,15 @@
   "assessment": "docs/RELEASE_READINESS_REVIEW_2026-11-20.md",
   "form_intelligence_plan": "docs/FORM_INTELLIGENCE_RELEASE_PLAN.md",
   "next_task": "R02",
+  "implementation_status": {
+    "date": "2026-12-02",
+    "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
+    "code_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
+    "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
+    "verified_development_inputs": 18,
+    "verified_held_out_inputs": 84,
+    "native_scored_on_this_intake": 0
+  },
   "architecture_review": {
     "baseline_source": "bc9609025153ca41999b9c8eaad47e1e4b82c68d",
     "line_review_status": "in_progress",

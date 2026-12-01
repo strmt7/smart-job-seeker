@@ -1,5 +1,8 @@
 # G6 — Release readiness (T044–T050)
 
+For the current product, measured outcomes and remaining work, see the
+[2 December release status and implementation plan](../RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md).
+
 Date: 2026-09-25. All statements below are backed by the recorded commands and outputs in this file's history and in CI-configurable scripts.
 
 ## T044 — Windows release packaging

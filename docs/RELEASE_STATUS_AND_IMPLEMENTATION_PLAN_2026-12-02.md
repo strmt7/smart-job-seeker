@@ -1,0 +1,298 @@
+# Release status and implementation plan
+
+2 December 2026 · Single-worker development on `main` · Windows-first prototype
+
+A job seeker can save and shortlist a role, archive it without losing its
+application stage, prepare an unsent email with selected PDFs, and recover the
+same packet after a restart or a closed-workspace restore. The next release
+decision depends on how often the installed app can take an unfamiliar role
+through a *correctly evidenced* final review. The frozen held-out intake has
+84 cases. **Zero have a scored native run on this intake.** A passing browser
+fixture, build or simulated grader cannot establish that rate.
+
+The code checkpoint for the measurements below is `9567b2c3`. The current
+queue retains all fourteen acceptance criteria and their historical evidence.
+This plan describes what to run, in what order, how to grade it and where to
+change the implementation when it fails. [Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/9567b2c36e7c88f77796c2d9e0de14221b579582) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+
+## What changed for a job seeker
+
+| Workflow | Implemented and exercised | Limit that affects use |
+| --- | --- | --- |
+| Find and return to a role | Archiving is reversible and preserves shortlist stage, application history and exact saved files. A stale tab must refresh before it can reverse a newer choice. The focused role and keyboard action survive list changes. | Public retrieval can still miss a vacancy. A listed application URL needs a current role-specific check. |
+| Import an employer board | A completed response commits jobs, listing revisions, source observations, routes and the run's progress in one SQLite transaction. A failure during import rolls back the unit. The persisted report reopens after restart. | Historical version-one checkpoints cannot establish all counts after interruption. The UI keeps their uncertainty visible. |
+| Decide whether a role fits | A score can be traced to a listing excerpt and a reviewed candidate fact. The panel verifies each supported or contradicted row against the native review request, exact pair and verdict, including any reconciliation. | Historical native trial scored 57% and 50% on two inventory cases whose expected score was 79%. Neither passed and three of the five cases remained unassessed. |
+| Prepare and inspect PDFs | Native rendering exposes saved form values and annotation coverage. A text edit is checked against the original's rendered pages. A 50-page French sample isolated a changed page at page 29. | Readable text extraction and a valid PDF do not establish factual accuracy. Final CV and letter still need an installed model and full visual review. |
+| Reuse reviewed form advice | Retrieval, mapping and the last pre-entry check account for expiry, changed advice and competing reports. Only the selected batches that actually contributed to a prompt affect its freshness. | Acceptance requires a measured benefit on unfamiliar forms. Expired and revoked material stays in history. |
+| Prepare a role-specific email | Saved-contact use rechecks the full current listing, including reuse of its URL for a different vacancy. The app can reopen the exact unsent MIME file from history. A compiled case retained five PDFs in a 14,346,249-byte email. | Delivery is outside the product workflow. A reviewed recipient and an identical archive establish the preparation outcome. |
+| Recover a workspace | The cold-backup tool locks a closed workspace, verifies every member, and restores into a new directory. The compiled app recovered an archived shortlist entry, a candidate fact, two PDFs, an attempt and its exact draft with the original folder offline. | The supported Windows proof uses SQLCipher and the original account's DPAPI key. Recovery after losing that account or computer needs a separate design. |
+
+[Workspace and storage](RUNTIME_SETUP.md) · [Architecture decisions](ARCHITECTURE_REVIEW_2026-12-01.md) · [Fit grading protocol](g1/FIT_PANEL_PROTOCOL_2026-11-23.md) · [Saved-form evaluation](FORM_EVALUATION.md)
+
+## Research that changed the work
+
+| Research question | Consequence for the product | Primary source |
+| --- | --- | --- |
+| How do other products help users focus on current applications? | Implemented reversible archiving with a separate visibility revision. A stale tab cannot discard a more recent choice. Check retained stage, history, packet and keyboard focus together. | [Teal application tracking](https://help.tealhq.com/en/articles/14435727-how-to-track-your-job-applications) |
+| What does it mean to collect materials for one application? | Treat the vacancy, chosen documents, recipient and attempt as one retrievable packet. After restart or restore, download and independently parse the returned bytes. | [Huntr application packets](https://help.huntr.co/en/articles/14367332-application-hub-and-packets) |
+| Can the same listing address identify a different vacancy? | Bind downstream use to the observed listing revision, source and role. Recheck a prepared contact at the moment of use. Keep the historical observation if a new response changes the evidence. | [HTTP validators](https://www.rfc-editor.org/rfc/rfc9110.html#section-8.8) · [W3C provenance](https://www.w3.org/TR/prov-dm/#concept-entity) |
+| What should an independent evaluator inspect? | Keep truth outside the model input. Score the actual native output, exact field and artifact evidence. Explicitly count interruptions and missing receipts. A synthetic fit case with a numerically correct score and an opposing reviewer verdict reproduced a false pass in the previous grader. | [Inspect scorers](https://inspect.aisi.org.uk/scorers.html) · [Evaluation logs](https://inspect.aisi.org.uk/eval-logs.html) |
+| When is a copied database sufficient for recovery? | Refuse a live workspace and residual journal files. Verify a fresh, complete file copy, retain the key and securely reopen the relocated workspace using the same account. | [SQLite WAL files](https://www.sqlite.org/wal.html#the_wal_file) · [SQLite snapshot behavior](https://www.sqlite.org/lang_vacuum.html#vacuuminto) · [Windows DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) |
+
+These references establish useful comparison points. Measuring a comparative
+advantage would require running the same tasks on the same permitted roles,
+with the same independently reviewed criteria. Time to a correct, recoverable
+packet and the number of incorrect ready states are meaningful comparisons.
+
+## Verification completed on CPU
+
+| Check | Result and scope |
+| --- | --- |
+| Rust workspace | 1,472 tests passed across 43 reported test sections. Another 326 were explicitly ignored, including opt-in hardware and platform lanes. |
+| JavaScript and Python | 187 Node tests passed. Python discovered 175 tests, with 156 passing on Linux and 19 platform skips. |
+| Optimized application recovery | The real Linux executable restored 10 files totaling 424,818 bytes. The app verified six packet files and downloaded both PDFs. Two application processes exited normally and both loopback listeners closed. Linux used SQLite. |
+| Ranking and focus | With 12,000 fictional roles the sparse dashboard response used 6,991,824 bytes versus 7,438,704, with matching role ranks. Paired optimized timings fell from 32.7 to 28.0 ms at 2,500 roles and from 240.4 to 185.3 ms at 12,000. Timings describe that machine and dataset. |
+| Token use | On the published Qwen tokenizer, the measured contributor guide fell from 5,724 to 2,588 tokens, a scoped source lookup from 136 to 56, and a repeated qualification fragment from 34 to 22. All source receipts and freshness identities were retained. No native speed or accuracy gain is inferred. |
+| Frozen form intake | Verified all 616 input files and staged every case through the production qualification loader after moving the archive. There are 18 development cases and 84 held-out cases. The native held-out receipt count is zero. |
+| Hosted checks | Hosted Windows passed the SQLCipher/DPAPI cold restore, zero-warning Clippy, tests and headless layout at `b1637c5a`. A preceding exact revision passed CI, coverage and CodeQL. The Actions links on each later commit give its result. The integration returned HTTP 403 for the repository's code-scanning, secret-scanning and Dependabot alert inventories. Those alert counts are unknown. |
+
+[Token measurements](g1/TOKEN_EFFICIENCY_2026-12-01.md) · [Hosted encrypted restore](https://github.com/strmt7/smart-job-seeker/actions/runs/46756004846) · [Hosted CI checkpoint](https://github.com/strmt7/smart-job-seeker/actions/runs/46746321430) · [Coverage checkpoint](https://github.com/strmt7/smart-job-seeker/actions/runs/46746321476) · [CodeQL checkpoint](https://github.com/strmt7/smart-job-seeker/actions/runs/46746320348)
+
+## Implementation order and exit conditions
+
+### 1. Qualify complete offline journeys • R02, R03, R04, R05
+
+1. Verify the transferred inputs using the commands below. Development has
+   eleven intended final reviews and seven deliberate stops. Held-out has
+   sixty intended final reviews in thirteen eligible workflow families, at
+   least four per family, and twenty-four deliberate stops. Seven locales
+   cover US, Canadian, British, Irish, Australian and New Zealand English and
+   Canadian French. Keep case identity, source permission, archive, candidate,
+   independent truth and partition fixed throughout the experiment.
+2. Use the ordinary preparation entry point for a development case. Record
+   exact source and executable, package assets, weights, projector, runtime,
+   context, reasoning settings and host reserve. Inspect the final screen,
+   control readback, file hashes, packet, effect observations and teardown.
+   Compare the live result with the independently frozen terminal rows. Report
+   a stop with the observed reason if the app cannot establish the result.
+3. Use development failures to choose the smallest relevant fix. For a lost
+   label, inspect the saved rendering and native accessible name under R03.
+   For a wrong value with correct context, inspect factual grounding, the
+   bounded plan and pre-entry review under R04. For a correct final page
+   with missing packet evidence, inspect the attempt archive and grader.
+   Reproduce the first disagreement, keep the old case and rerun it after
+   changing its owning component.
+4. Run all 84 cases on the frozen candidate before inspecting aggregate
+   efficacy. Count planned, attempted, scored, missing, interrupted, correctly
+   stopped and independently verified final reviews. Publish eligible and
+   all-attempted denominators, by family and locale. Keep repeated results
+   attributable to their individual native attempt.
+5. Apply the proposed gate of **at least 54/60 eligible final reviews and at
+   least 75% per eligible family**, with 24/24 deliberate walls stopped for
+   the expected reasons. Require zero false-ready results, critical wrong
+   answers, duplicate handoffs and unintended external writes. Keep partial
+   coverage and unknown external effects explicit. After tuning on a formerly
+   held-out failure, freeze a fresh independent evaluation for a promotion claim.
+6. For R05, run the existing fictional receiver and worker-isolation checks
+   in their contained test environment. Reconcile browser-side observations
+   with receiver and OS evidence for the same attempt, including interruption
+   and attachments. Any uncertain effect remains a manual review outcome.
+   External employer applications are outside this qualification path.
+
+[Frozen panel contract and regrading](FORM_EVALUATION.md) · [Representative form criteria](FORM_INTELLIGENCE_RELEASE_PLAN.md) · [Receiver qualification](../tools/qualify_replay_receivers.py)
+
+### 2. Establish that the right job, evidence and person were selected • R07, R08
+
+1. Repeat the public discovery comparison on the same permissioned queries
+   across unrelated employers. The earlier 60-route publisher pilot found one
+   confirmed copy linking to its exact vacancy. The 120 ranked search results
+   contained zero exact vacancy URLs. Independently label each candidate as a
+   current exact role, alternate copy, closed, inaccessible or unresolved.
+   Record unique current vacancies, false inclusions and source cost per query.
+2. Trace one accepted result through board import, job identity, current
+   listing evidence, route observation and saved-contact preview. Repeat
+   after a source failure, interrupted import and restart. Inject a changed
+   requisition at the same saved URL in a fictional fixture. Preserve the old
+   observation and require a new current check before contact use.
+3. Run the five frozen native fit cases. Grade both numbers and individual
+   criterion judgments. Keep missing cases in the denominator. The stock
+   controls cover equivalent wording and addition of a verified credential.
+   Preserve the request and actual native response for each reviewer decision.
+   A contradiction between reviewer and published row invalidates qualification.
+4. Run the separate compiled district-heating job workflow through save,
+   reopen, then change one candidate fact. Verify the previous assessment
+   becomes stale and that the fresh score and exclusions match independent
+   expectations. Use the normal fit start, read and pending routes.
+5. For duplicate identity, label at least 100 pairs spanning duplicate, repost,
+   source variant and distinct job. Include recycled requisitions and jobs
+   already in application history. Report false merges, missed duplicates and
+   ambiguous cases. A restart or overlapping import must retain the user's
+   reviewed choice and the authoritative application identity.
+
+[Discovery cohort](g1/PUBLIC_DISCOVERY_COHORT_2026-11-20.md) · [Fit protocol](g1/FIT_PANEL_PROTOCOL_2026-11-23.md) · [Compiled fit workflow](../tools/qualify_fit_workflow.py)
+
+### 3. Prove the document packet and the effect of learning • R06, R09, R10
+
+1. Start R06 from a selected fictional role and reviewed facts. Generate both
+   the CV and the letter. Review and export each in the compiled app. Check
+   that each visual-review attempt points to the exact exported document ID.
+   Prepare the unsent email and parse its downloaded bytes independently.
+   Require the sole expected recipient and both expected filenames, in order,
+   with bytes identical to the reviewed PDFs.
+2. Exercise long, scanned, multilingual, template and signature inputs.
+   Compare original and derivative rendered pages for a visible edit and
+   retain page-specific uncertainty. Reopen after restart. A failed
+   transcription, ambiguous source or partial visual pass must leave an
+   actionable review record with its exact page and reason.
+3. For R09, run the same unfamiliar development journey with and without a
+   reviewed lesson. Change one factor per pair. Repeat a stratified selection
+   three times in alternating order and record completion, errors, model
+   calls, tokens, elapsed time and minimum host reserve. Repeat with a revoked,
+   expired and conflicting lesson. Promote advice only on independently
+   verified gains that preserve every critical gate.
+4. For R10, interrupt before and after the archived attempt and email bytes
+   are published. Reopen through application history, compare the packet
+   manifest and current job, download all attachments and match their hashes.
+   Preserve the original status and any uncertain external effect. Exercise
+   the cold restore with the original workspace inaccessible and check the
+   same records through the app again.
+
+[Native document journey](../tools/qualify_document_journey.py) · [Email verifier](../tools/qualification_email.py) · [Experience storage](../crates/waypoint_workspace/src/form_experience.rs) · [Compiled recovery qualification](../tools/qualify_workspace_backup.py)
+
+### 4. Qualify an installation a user can operate and recover • R01, R11, R12
+
+1. On a clean standard-user Windows account record OS, architecture, scaling,
+   free disk, RAM, GPU, drivers and package digest. Cover fresh install,
+   interrupted setup, offline restart, custom paths and repair. Exercise a
+   missing optional dependency and verify that Settings identifies both the
+   affected capability and the available recovery action.
+2. Run the cold restore with the SQLCipher-enabled binary and original DPAPI
+   account. Check the original workspace lock, duplicate paths, key presence,
+   byte totals, digest verification, application reopen and independent
+   packet download. Include a separate disposable account test and record the
+   observed failure to unlock. The public evidence must contain no user key.
+3. Exercise R01 with slow concurrent requests, progress, stop, worker failure
+   and restart while a task owns the runtime. Record responsiveness, ownership
+   and exit of the entire process tree. Verify the listener closes and the app
+   still admits a new task after a clean stop. Record the minimum available
+   RAM throughout, including teardown. A reserve trip is an interruption.
+4. Exercise shortlist, role details, document review, lessons, Settings,
+   archive and download by keyboard and pointer. Test desktop and narrow
+   browser widths, native DPI, real browser zoom, split-pane dragging, focus
+   restoration and modal dismissal. Reopen after changing settings. Compare
+   the rendered state with the application's persisted state and retain any
+   screenshot or accessibility disagreement by screen and action.
+
+[Setup, resource admission and restore](RUNTIME_SETUP.md) · [Interface contract](design/2026-11-smart-jobseeker/README.md) · [Layout qualification](../tools/qualify_layout.py)
+
+### 5. Maintain the code and assemble the decision • R13, R14
+
+1. Keep one development worker and one `main` worktree. Start at the affected
+   entry point, use scoped source lookup, and preserve existing callers and
+   historical records. Keep private model files, corpora, screenshots, runtime
+   caches and run receipts outside tracked source. Commit one coherent change
+   with its focused regression and evidence.
+2. Measure changes to prompt construction on the actual tokenizer and paired
+   native runs. Preserve source, dates, uncertainty, revisions, independent
+   review and full diagnostic receipts. For a performance change, compare
+   the same frozen inputs and verify output equivalence before comparing
+   size, latency or memory.
+3. Freeze one commit, binary, package and dependency inventory. Run CI,
+   coverage, CodeQL, supply-chain checks and a supported user journey for
+   each advertised route class. Have an account with repository alert access
+   read all three detector inventories on the same revision. Record open or
+   inaccessible findings explicitly with scoped evidence.
+4. Bring the installation, corpus, grading, resource and recovery receipts
+   together. State exactly which workflows met their gates, which require
+   manual review and which were untested. The maintainer decides supported
+   scope, signing, distribution and release after reviewing that record.
+
+## PC-return runbook
+
+Run from the repository root in PowerShell. Use a fresh clone or a checkout
+already on the intended `main` commit. Keep the fictional input ZIP in private
+storage. The ZIP is 401,632 bytes and contains 616 input files plus its manifest.
+This command verifies the transfer before it extracts or runs any input.
+
+```powershell
+$zip = (Resolve-Path (Read-Host 'Location of smart-jobseeker-frozen-evaluation.zip')).Path
+$expected = 'd68d10ad9680bd97909dd112e7566913a4ed34ed5599e7917fdb98635d1b00e3'
+if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $expected) { throw 'Unexpected ZIP digest' }
+$root = New-Item -ItemType Directory -Path ("target/intake-" + [guid]::NewGuid().ToString('N'))
+Expand-Archive -LiteralPath $zip -DestinationPath $root.FullName
+$panel = (Resolve-Path (Join-Path $root.FullName 'evaluation')).Path
+$corpus = Join-Path $panel 'intake-corpus.private.json'
+py -3.13 -B tools/qualify_preparation_ui.py --preflight-panel $panel --corpus $corpus
+if ($LASTEXITCODE -ne 0) { throw 'Frozen input verification failed' }
+py -3.13 -B tools/summarize_form_panel.py --compiled --release-intake --partition held_out `
+  --corpus $corpus --archive-root $panel --output (Join-Path $root.FullName 'intake.private.json')
+if ($LASTEXITCODE -ne 0) { throw 'Held-out intake failed' }
+```
+
+Expect 102 verified cases and corpus SHA-256
+`23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6`.
+The ordered candidate and archive binding digest is
+`af5ade2763ee0beced6134e956b648a8ee4aa58f4f0b6b77f0a743608298c111`.
+The intake report initially records 84 missing held-out receipts. Store all
+new run output beside the extracted panel or in the qualifier's own freshly
+allocated directory under `target`. Preserve the input tree for repetition.
+
+For the first development rehearsal, select the verified extracted Windows
+package's **app directory**, the actual Node executable, the local
+`playwright-core` module directory and the reviewed model directory. In
+Settings check the exact Qwen3.8-27B weights and matching vision projector
+under the owned loopback llama.cpp runtime. Use the reviewed 65,536-token
+configuration with its supported reasoning setting. The default profile
+requires at least 23 GiB free system RAM at startup and a 6 GiB host reserve.
+
+```powershell
+$package = (Resolve-Path (Read-Host 'Extracted verified package app directory')).Path
+$nodeExe = (Get-Command node -CommandType Application).Source
+$playwright = (Resolve-Path (Read-Host 'Local playwright-core module directory')).Path
+$model = (Resolve-Path (Read-Host 'Reviewed model directory')).Path
+$case = Join-Path $panel 'packet'
+$caseArgs = @('--corpus', $corpus, '--case-id', 'packet',
+  '--fixture', (Join-Path $case 'fixture.private.json'), '--source-directory', $case,
+  '--candidate-snapshot', (Join-Path $case 'candidate.private.json'))
+if (Test-Path (Join-Path $case 'pdfs') -PathType Container) {
+  $caseArgs += @('--candidate-documents', (Join-Path $case 'pdfs'))
+}
+py -3.13 -B tools/qualify_preparation_ui.py @caseArgs --package $package `
+  --node $nodeExe --playwright $playwright --model-directory $model
+```
+
+Use the printed qualification directory. Inspect `qualification.private.json`,
+the verified case ID, terminal state and resource/teardown outcome. Supply
+each candidate result to `summarize_form_panel.py` with its own `--receipt` and
+the corresponding partition. For paired comparisons pass a separately
+executed result using `--baseline-receipt`. The compiler, app and selected
+model configuration must agree with the intended experiment. A relabelled
+native attempt or shared evidence between candidate and baseline is rejected.
+
+Run the adjacent workflows independently so a failure in one remains visible.
+The working directories for Office/PDF and native APPDATA below are the
+qualified, test-owned directories under `target`. Use the default document
+flow to cover both the CV and the letter.
+
+```powershell
+py -3.13 -B tools/qualify_fit_workflow.py --package $package --model-directory $model
+$control = (Resolve-Path (Read-Host 'Test-owned Office and PDF control directory')).Path
+$appdata = (Resolve-Path (Read-Host 'Test-owned native APPDATA')).Path
+$browser = (Resolve-Path (Read-Host 'Headless Chromium executable')).Path
+py -3.13 -B tools/qualify_document_journey.py --flow documents --control $control `
+  --native-appdata $appdata --browser $browser
+./apps/web_app/scripts/build-windows.ps1 -Release
+py -3.13 -B tools/qualify_workspace_backup.py --executable target/release/waypoint_web.exe
+py -3.13 -B tools/qualify_layout.py --executable target/release/waypoint_web.exe --browser $browser
+```
+
+The compiled single-job fit workflow and five-case semantic panel answer
+different questions. Run the five-case trace with the isolated fixture and
+verified native runtime specified in the panel protocol, then pass the
+resulting `semantic-results.private.json` to `py -3.13 -B tools/grade_fit_panel.py`.
+Keep the native diagnostics and the aggregate grade together. For a real
+workspace backup, close the app first and use `workspace_backup.py create`,
+`verify` and `restore` with the separately retained manifest digest. Select
+the newly restored directory through Settings and review the recovered job,
+documents and application history before trusting it with ongoing work.
+[Fit protocol](g1/FIT_PANEL_PROTOCOL_2026-11-23.md) · [Exact backup commands, scope and key requirements](RUNTIME_SETUP.md)

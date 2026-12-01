@@ -1,5 +1,7 @@
 # Known limitations register (T050)
 
+The [2 December status and implementation plan](docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
+gives the current verification counts and open Windows and native-model gates.
 The [release readiness review](docs/RELEASE_READINESS_REVIEW_2026-11-20.md)
 and [architecture execution plan](docs/architecture/IMPLEMENTATION_2026-11-21.md)
 track current work. App inference and its qualification launchers use the
