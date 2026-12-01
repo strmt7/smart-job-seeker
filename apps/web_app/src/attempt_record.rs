@@ -108,7 +108,11 @@ pub(crate) fn record_email_file_at(
         .map_err(|error| format!("Cannot save email record. {error}"))
 }
 
-fn preserve_attempt_receipt(dir: &Path, filename: &str, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn preserve_attempt_receipt(
+    dir: &Path,
+    filename: &str,
+    bytes: &[u8],
+) -> Result<(), String> {
     use std::io::ErrorKind;
 
     crate::recorded_preview::directory(dir)?;

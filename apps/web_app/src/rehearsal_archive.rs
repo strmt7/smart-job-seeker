@@ -5,7 +5,7 @@ use crate::rehearsal_candidate::{
 };
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::{collections::BTreeMap, fs, io::Write, path::Path};
+use std::{collections::BTreeMap, fs, path::Path};
 use waypoint_domain::{sha256_hex, Sha256Digest};
 use waypoint_store::source_runs::{SourceRun, SourceRunReceipt};
 
@@ -276,30 +276,8 @@ fn preserve(root: &Path, name: &str, manifest: &Value) -> Result<SourceRunReceip
     if bytes.len() > MAX_MANIFEST_BYTES {
         return Err("The preparation manifest exceeds its size limit".into());
     }
-    let path = root.join(name);
-    match fs::symlink_metadata(&path) {
-        Ok(_) => {
-            // A retry can find the file after an interruption before the
-            // ledger commit. Reuse only the exact same bytes.
-            if !read(&path, bytes.len()).is_ok_and(|retained| retained == bytes) {
-                return Err(
-                    "The existing preparation manifest differs from recovered files".into(),
-                );
-            }
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            let mut file = tempfile::NamedTempFile::new_in(root)
-                .map_err(|_| "Cannot stage the preparation manifest")?;
-            file.write_all(&bytes)
-                .and_then(|_| file.as_file().sync_all())
-                .map_err(|_| "Cannot save the preparation manifest")?;
-            file.persist_noclobber(&path)
-                .map_err(|_| "Cannot preserve the preparation manifest")?;
-        }
-        Err(_) => {
-            return Err("Cannot preserve the preparation manifest".into());
-        }
-    }
+    crate::attempt_record::preserve_attempt_receipt(root, name, &bytes)
+        .map_err(|error| format!("Cannot preserve the preparation manifest. {error}"))?;
     Ok(SourceRunReceipt {
         sha256: Sha256Digest::new(sha256_hex(&bytes))
             .map_err(|_| "Cannot fingerprint the preparation manifest")?,
@@ -354,4 +332,39 @@ pub(crate) fn retained(
     Ok(
         json!({"status":"saved","name":INTERRUPTED_NAME,"sha256":receipt.sha256,"bytes":receipt.bytes,"files":files.len()}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn concurrent_publication_reuses_only_an_identical_preparation_manifest() {
+        const WRITERS: usize = 12;
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        let manifest = json!({"fixture": "saved artifact identity".repeat(8000)});
+        let start = std::sync::Barrier::new(WRITERS);
+        let receipts = std::thread::scope(|scope| {
+            let writers = (0..WRITERS)
+                .map(|_| {
+                    scope.spawn(|| {
+                        start.wait();
+                        preserve(root, INTERRUPTED_NAME, &manifest)
+                    })
+                })
+                .collect::<Vec<_>>();
+            writers
+                .into_iter()
+                .map(|writer| writer.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        let exact = preserve(root, INTERRUPTED_NAME, &manifest).unwrap();
+        for receipt in receipts {
+            assert_eq!(receipt.unwrap(), exact);
+        }
+        assert!(preserve(root, INTERRUPTED_NAME, &json!({"fixture": "different"})).is_err());
+        assert_eq!(preserve(root, INTERRUPTED_NAME, &manifest).unwrap(), exact);
+        assert_eq!(fs::read_dir(root).unwrap().count(), 1);
+    }
 }
