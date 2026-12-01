@@ -237,6 +237,48 @@ fn out_of_order_board_response_preserves_newer_listing_and_route() {
 }
 
 #[test]
+fn unchanged_board_refresh_preserves_reviewed_text_and_repairs_missing_text() {
+    let mut ws = Workspace::in_memory().unwrap();
+    let target = [DiscoveryTarget::new("ashby", "ashby")];
+    let source = r#"{"jobs":[{"id":"fixture","title":"Engineer","descriptionPlain":"Employer description","jobUrl":"https://jobs.ashbyhq.com/ashby/fixture"}]}"#;
+    let fetcher = StaticFetcher::default().route(ASHBY_URL, source);
+    assert_eq!(ws.discover(&target, &fetcher, 100).inserted, 1);
+    let job = ws.jobs().unwrap().remove(0);
+    assert_eq!(
+        ws.replace_reviewed_description(
+            &job.id,
+            Some("Employer description"),
+            "Reviewed description",
+            "101"
+        )
+        .unwrap(),
+        waypoint_store::ReviewedDescriptionResult::Updated
+    );
+    assert_eq!(ws.discover(&target, &fetcher, 102).unchanged, 1);
+    assert_eq!(
+        ws.job_description(&job.id).unwrap().as_deref(),
+        Some("Reviewed description")
+    );
+
+    ws.store.set_job_description(&job.id, None).unwrap();
+    assert_eq!(ws.discover(&target, &fetcher, 103).unchanged, 1);
+    assert_eq!(
+        ws.job_description(&job.id).unwrap().as_deref(),
+        Some("Employer description")
+    );
+
+    let revised = StaticFetcher::default().route(
+        ASHBY_URL,
+        &source.replace("Employer description", "New source observation"),
+    );
+    assert_eq!(ws.discover(&target, &revised, 104).updated, 1);
+    assert_eq!(
+        ws.job_description(&job.id).unwrap().as_deref(),
+        Some("New source observation")
+    );
+}
+
+#[test]
 fn lever_requirement_lists_contribute_to_ranked_evidence() {
     let mut ws = Workspace::in_memory().unwrap();
     let payload = r#"[{"id":"fixture-list","text":"Engineer","hostedUrl":"https://jobs.lever.co/spotify/fixture-list","descriptionPlain":"Join our team.","lists":[{"text":"Requirements","content":"<ul><li>Rust systems development</li></ul>"}]}]"#;

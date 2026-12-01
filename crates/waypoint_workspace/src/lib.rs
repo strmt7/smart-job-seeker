@@ -1390,11 +1390,10 @@ impl Workspace {
                     requisition_id: posting.requisition_id.clone(),
                     posted_at: posting.posted_at.clone(),
                 };
-                self.store.upsert_job(&job)?;
+                self.store
+                    .upsert_observed_job(&job, posting.description.as_deref())?;
                 self.store
                     .set_job_remote_evidence(&id, &hash, posting.remote_evidence)?;
-                self.store
-                    .set_job_description(&id, posting.description.as_deref())?;
                 self.store.find_possible_duplicates(&job)?;
                 self.store.record_observation(
                     &id,
@@ -1437,10 +1436,10 @@ impl Workspace {
                         if metadata_changed {
                             self.store.find_possible_duplicates(&corrected)?;
                         }
-                        // Repair a missing description if a previous import
-                        // stopped after writing the job row but before its text.
-                        self.store
-                            .set_job_description(&id, posting.description.as_deref())?;
+                        if let Some(description) = posting.description.as_deref() {
+                            self.store
+                                .restore_missing_job_description(&id, description)?;
+                        }
                         if let Some(url) = &existing.canonical_url {
                             if url != &posting.source_url {
                                 self.store.add_alias(&id, &posting.source_url)?;
@@ -1462,9 +1461,8 @@ impl Workspace {
                         merged.source = posting.source.clone();
                         merged.requisition_id = posting.requisition_id.clone();
                         merged.posted_at = posting.posted_at.clone();
-                        self.store.upsert_job(&merged)?;
                         self.store
-                            .set_job_description(&id, posting.description.as_deref())?;
+                            .upsert_observed_job(&merged, posting.description.as_deref())?;
                         self.store.find_possible_duplicates(&merged)?;
                         self.store.record_observation(
                             &id,

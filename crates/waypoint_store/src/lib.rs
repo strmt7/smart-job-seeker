@@ -591,6 +591,21 @@ impl Store {
         Ok(())
     }
 
+    /// Recover absent source text without replacing a saved description.
+    pub fn restore_missing_job_description(
+        &self,
+        id: &JobIdentityId,
+        description: &str,
+    ) -> Result<(), StoreError> {
+        self.conn.execute(
+            "INSERT INTO job_descriptions(job_id,content) VALUES(?1,?2)
+             ON CONFLICT(job_id) DO UPDATE SET content=excluded.content
+             WHERE job_descriptions.content IS NULL",
+            params![id.as_str(), description],
+        )?;
+        Ok(())
+    }
+
     pub fn job_description(&self, id: &JobIdentityId) -> Result<Option<String>, StoreError> {
         use rusqlite::OptionalExtension;
         Ok(self
@@ -1068,6 +1083,10 @@ impl Store {
     }
 
     pub fn upsert_job(&mut self, job: &StoredJob) -> Result<(), rusqlite::Error> {
+        self.write_job_row(job)
+    }
+
+    fn write_job_row(&self, job: &StoredJob) -> Result<(), rusqlite::Error> {
         self.conn.execute(
             "INSERT INTO jobs(id,title,employer,location,state,canonical_url,content_hash,first_seen,last_seen,remote,source,requisition_id,posted_at)
              VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)
@@ -1098,6 +1117,18 @@ impl Store {
             ],
         )?;
         Ok(())
+    }
+
+    /// A new source revision and its employer description commit together.
+    pub fn upsert_observed_job(
+        &self,
+        job: &StoredJob,
+        description: Option<&str>,
+    ) -> Result<(), StoreError> {
+        let transaction = self.conn.unchecked_transaction()?;
+        self.write_job_row(job)?;
+        self.set_job_description(&job.id, description)?;
+        transaction.commit()
     }
 
     /// Refresh only the observation timestamp if the saved listing still matches
@@ -1426,6 +1457,36 @@ mod tests {
             requisition_id: Some(id.to_string()),
             posted_at: None,
         }
+    }
+
+    #[test]
+    fn observed_job_revision_rolls_back_if_its_description_cannot_be_written() {
+        let store = Store::in_memory().unwrap();
+        let mut original = job("observed-role");
+        original.content_hash = Some(waypoint_domain::sha256_hex(b"fictional version one"));
+        store
+            .upsert_observed_job(&original, Some("Original description"))
+            .unwrap();
+        let mut updated = original.clone();
+        updated.title = "Updated role".into();
+        updated.content_hash = Some(waypoint_domain::sha256_hex(b"fictional version two"));
+        store
+            .conn
+            .execute_batch(
+                "CREATE TRIGGER fixture_description_refusal BEFORE UPDATE ON job_descriptions
+             BEGIN SELECT RAISE(ABORT, 'fictional write failure'); END",
+            )
+            .unwrap();
+        assert!(store
+            .upsert_observed_job(&updated, Some("Updated description"))
+            .is_err());
+        let retained = store.get_job(&original.id).unwrap().unwrap();
+        assert_eq!(retained.title, original.title);
+        assert_eq!(retained.content_hash, original.content_hash);
+        assert_eq!(
+            store.job_description(&original.id).unwrap().as_deref(),
+            Some("Original description")
+        );
     }
 
     #[test]
