@@ -50,6 +50,13 @@ On Windows, build the local web prototype from the repository root:
 ./target/debug/waypoint_web.exe
 ```
 
+**Using the workspace without a GPU.** Save a job, shortlist it and upload
+the PDFs you want to use. Prepare a local email draft for that role. Reopen
+its application history to check the recipient and download the saved draft.
+Archiving a job keeps its stage and files. These steps work before model
+setup. Fit assessment and AI drafting require a checked local model.
+[Workspace backup and restore](docs/RUNTIME_SETUP.md) · [Verified workflows](docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
+
 The build helper requires Rust and MSVC build tools; when no compatible OpenSSL developer installation is found, it can download and extract a pinned package into the local build cache. See [the web prototype instructions](apps/web_app/README.md) for dependencies, packaging, data storage and limitations. Smart Jobseeker has no application submission or application-email sending feature. However, a website can submit or transmit data in response to form interactions, including a button that does not look like submit. The prototype cannot yet prevent all such behavior; do not interact with real application forms when an application must not be sent. Draft preparation and an explicit fixed Gmail self-test are available.
 
 ## Workspace layout
