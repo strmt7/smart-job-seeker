@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 import errno
 import hashlib
 import json
@@ -13,7 +14,7 @@ from pathlib import Path, PurePosixPath
 import re
 import stat
 import time
-from typing import TypeVar
+from typing import BinaryIO, TypeVar
 
 from json_input import decode_json
 
@@ -86,6 +87,7 @@ def checked_root(path: Path) -> Path:
 
 
 def artifact(root: Path, name: PurePosixPath) -> tuple[Path, os.stat_result]:
+    ordinary(root, stat.S_ISDIR)
     parent = root
     for part in name.parts[:-1]:
         parent = parent / part
@@ -98,28 +100,42 @@ def file_identity(info: os.stat_result) -> tuple[int, ...]:
     return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
 
 
-def digest_file(path: Path, before: os.stat_result) -> str:
-    digest = hashlib.sha256()
-    expected = file_identity(before)
+@contextmanager
+def open_artifact(path: Path) -> Iterator[tuple[BinaryIO, os.stat_result]]:
     flags = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+
     def open_file(name, access):
         return open_or_stat(lambda: os.open(name, access | flags))
 
     with open(path, "rb", opener=open_file) as file:
-        if file_identity(os.fstat(file.fileno())) != expected:
-            raise OSError("Artifact changed before opening")
-        remaining = before.st_size
-        while remaining:
-            chunk = file.read(min(remaining, CHUNK_BYTES))
-            if not chunk:
-                raise OSError("Artifact changed during reading")
-            digest.update(chunk)
-            remaining -= len(chunk)
-        if file_identity(os.fstat(file.fileno())) != expected:
+        info = os.fstat(file.fileno())
+        if (not stat.S_ISREG(info.st_mode) or not info.st_ino
+                or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            raise OSError("The artifact has no ordinary open-file identity")
+        yield file, info
+
+
+def digest_file(file: BinaryIO, before: os.stat_result) -> str:
+    digest = hashlib.sha256()
+    remaining = before.st_size
+    while remaining:
+        chunk = file.read(min(remaining, CHUNK_BYTES))
+        if not chunk:
             raise OSError("Artifact changed during reading")
-    if file_identity(ordinary(path, stat.S_ISREG)) != expected:
-        raise OSError("Artifact changed after reading")
+        digest.update(chunk)
+        remaining -= len(chunk)
+    if file_identity(os.fstat(file.fileno())) != file_identity(before):
+        raise OSError("Artifact changed during reading")
     return digest.hexdigest()
+
+
+def check_current_artifact(root: Path, name: PurePosixPath, before: os.stat_result) -> None:
+    path, _ = artifact(root, name)
+    # Windows pathname and handle metadata can describe different file IDs
+    # or timestamps. Compare identities obtained the same way.
+    with open_artifact(path) as (_, current):
+        if file_identity(current) != file_identity(before):
+            raise OSError("Artifact changed after reading")
 
 
 def audit_copies(candidate: Path, retained: Path, inventory: dict[str, str],
@@ -143,22 +159,32 @@ def audit_copies(candidate: Path, retained: Path, inventory: dict[str, str],
                 source, source_info = artifact(candidate, relative)
                 copy, copy_info = artifact(retained, relative)
                 to_read = source_info.st_size + copy_info.st_size
-                if os.path.samestat(source_info, copy_info):
-                    row["status"] = "same_file"
-                elif source_info.st_size != copy_info.st_size:
+                if source_info.st_size != copy_info.st_size:
                     row["status"] = "different_size"
                 elif to_read > max_bytes - reserved:
                     row["status"] = "read_budget_exceeded"
                 else:
-                    reserved += to_read
-                    source_ok = digest_file(source, source_info) == expected
-                    copy_ok = digest_file(copy, copy_info) == expected
-                    row.update(
-                        bytes=source_info.st_size,
-                        candidate_matches=source_ok,
-                        retained_matches=copy_ok,
-                        status="verified_copy" if source_ok and copy_ok else "fingerprint_changed",
-                    )
+                    with (
+                        open_artifact(source) as (source_file, source_opened),
+                        open_artifact(copy) as (copy_file, copy_opened),
+                    ):
+                        if os.path.samestat(source_opened, copy_opened):
+                            row["status"] = "same_file"
+                        elif (source_opened.st_size != source_info.st_size
+                              or copy_opened.st_size != copy_info.st_size):
+                            raise OSError("Artifact size changed before opening")
+                        else:
+                            reserved += to_read
+                            source_ok = digest_file(source_file, source_opened) == expected
+                            copy_ok = digest_file(copy_file, copy_opened) == expected
+                            check_current_artifact(candidate, relative, source_opened)
+                            check_current_artifact(retained, relative, copy_opened)
+                            row.update(
+                                bytes=source_opened.st_size,
+                                candidate_matches=source_ok,
+                                retained_matches=copy_ok,
+                                status="verified_copy" if source_ok and copy_ok else "fingerprint_changed",
+                            )
             except OSError as error:
                 row["status"] = "unavailable"
                 row["error"] = error.strerror or str(error)

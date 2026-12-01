@@ -6,11 +6,12 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]):
-    from audit_artifact_copies import audit_copies, open_or_stat, read_inventory
+    from audit_artifact_copies import audit_copies, digest_file, open_or_stat, read_inventory
 
 
 def sha(content):
@@ -53,10 +54,11 @@ class ArtifactCopyAuditTests(unittest.TestCase):
         result = self.audit({"a": sha(b"old!"), "b": sha(b"short"),
                              "c": sha(b"original"), "missing": sha(b"lost")})
         [retained_changed, size_changed, both_changed, missing] = result["artifacts"]
-        self.assertEqual(retained_changed["status"], "fingerprint_changed")
+        self.assertEqual(retained_changed["status"], "fingerprint_changed", retained_changed)
         self.assertTrue(retained_changed["candidate_matches"])
         self.assertFalse(retained_changed["retained_matches"])
         self.assertEqual(size_changed["status"], "different_size")
+        self.assertEqual(both_changed["status"], "fingerprint_changed", both_changed)
         self.assertFalse(both_changed["candidate_matches"])
         self.assertFalse(both_changed["retained_matches"])
         self.assertEqual(missing["status"], "unavailable")
@@ -68,6 +70,42 @@ class ArtifactCopyAuditTests(unittest.TestCase):
         result = self.audit({"shared": sha(b"shared")})
         self.assertEqual(result["counts"], {"same_file": 1})
         self.assertEqual(result["reserved_read_bytes"], 0)
+
+    def test_reads_file_id_from_the_open_handle_when_path_metadata_disagrees(self):
+        self.pair("capture", b"fixture", b"fixture")
+        real_lstat = Path.lstat
+
+        def pathname_metadata(path):
+            info = real_lstat(path)
+            if path == self.candidate / "capture":
+                return SimpleNamespace(
+                    st_mode=info.st_mode, st_dev=info.st_dev, st_ino=0,
+                    st_size=info.st_size, st_mtime_ns=info.st_mtime_ns,
+                    st_ctime_ns=info.st_ctime_ns + 100,
+                )
+            return info
+
+        with patch.object(Path, "lstat", pathname_metadata):
+            result = self.audit({"capture": sha(b"fixture")})
+        self.assertEqual(result["counts"], {"verified_copy": 1}, result["artifacts"])
+
+    @unittest.skipUnless(os.name == "posix", "Fixture replaces a pathname while its handle is open")
+    def test_equal_bytes_at_a_replaced_path_do_not_keep_the_verified_file_identity(self):
+        self.pair("capture", b"fixture", b"fixture")
+        replacement = self.root / "replacement"
+        replacement.write_bytes(b"fixture")
+
+        def replaced_after_read(file, before):
+            digest = digest_file(file, before)
+            if replacement.exists():
+                replacement.replace(self.candidate / "capture")
+            return digest
+
+        with patch("audit_artifact_copies.digest_file", replaced_after_read):
+            result = self.audit({"capture": sha(b"fixture")})
+        row, = result["artifacts"]
+        self.assertEqual(row["status"], "unavailable")
+        self.assertEqual(row["error"], "Artifact changed after reading")
 
     def test_symlinked_directory_and_final_file_stay_unavailable(self):
         self.pair("entry", b"known", b"known")
