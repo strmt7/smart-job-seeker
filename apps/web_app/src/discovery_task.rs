@@ -11,12 +11,12 @@ use std::{
 };
 use waypoint_connectors::{discovery_provider, is_employer_board};
 use waypoint_workspace::{
-    DiscoveryTarget, FetchFailure, Fetcher, LiveFetcher, StaticFetcher, Workspace,
+    DiscoveryTarget, FetchFailure, Fetcher, LiveFetcher, Workspace, WorkspaceError,
 };
 
 const MAX_TARGETS: usize = 10;
 const CHECKPOINT_FAILED: &str =
-    "The board report could not be recorded. Some jobs may already have been imported.";
+    "The board run stopped while saving progress. The recorded history shows which boards committed.";
 const INVALID_CHECKPOINT: &str = "The saved board discovery report is invalid";
 
 struct Task {
@@ -24,8 +24,6 @@ struct Task {
     rx: Receiver<Message>,
     cancel: Arc<AtomicBool>,
     total: usize,
-    processed: usize,
-    skipped: usize,
     history: Vec<Value>,
     listing: Option<(String, String)>,
     durable: bool,
@@ -72,7 +70,7 @@ impl Checkpoint {
             }
         }
         serde_json::to_string(&Self {
-            version: 1,
+            version: 2,
             task_id: id.to_owned(),
             result,
         })
@@ -93,7 +91,7 @@ impl Checkpoint {
         let processed = result["processed"].as_u64().ok_or(INVALID_CHECKPOINT)?;
         let skipped = result["skipped"].as_u64().ok_or(INVALID_CHECKPOINT)?;
         let history = result["history"].as_array().ok_or(INVALID_CHECKPOINT)?;
-        if checkpoint.version != 1
+        if !matches!(checkpoint.version, 1 | 2)
             || checkpoint.task_id.is_empty()
             || checkpoint.task_id.len() > 128
             || !checkpoint
@@ -116,8 +114,10 @@ impl Checkpoint {
                 result["status"] = json!("failed");
                 result["error"] = json!(if processed == total {
                     "The app stopped after recording all board reports, before it recorded the run outcome."
-                } else {
+                } else if checkpoint.version == 1 {
                     "The app stopped before recording all board reports. Some jobs from those boards may already be saved."
+                } else {
+                    "The app stopped before finishing the run. Only the recorded boards committed their imports."
                 });
             }
             Some("complete") if processed == total || result["cancelled"] == true => {}
@@ -130,8 +130,25 @@ impl Checkpoint {
 
 impl Task {
     fn progress(&self, status: &str) -> Value {
-        json!({"status":status,"processed":self.processed,"skipped":self.skipped,
-            "total":self.total,"history":self.history})
+        self.progress_for(status, &self.history)
+    }
+
+    fn progress_for(&self, status: &str, history: &[Value]) -> Value {
+        let skipped = history
+            .iter()
+            .filter(|row| row["skipped"] == "rate_limited")
+            .count();
+        json!({"status":status,"processed":history.len(),"skipped":skipped,
+            "total":self.total,"history":history})
+    }
+
+    fn next_checkpoint(&self, report: &Value) -> Result<Option<String>, String> {
+        if !self.durable {
+            return Ok(None);
+        }
+        let mut history = self.history.clone();
+        history.push(report.clone());
+        Checkpoint::encode(&self.id, &self.progress_for("running", &history)).map(Some)
     }
 
     fn save(&self, ws: &Workspace, result: &Value) -> Result<(), String> {
@@ -141,19 +158,6 @@ impl Task {
                 .map_err(|error| error.to_string())?;
         }
         Ok(())
-    }
-
-    fn record(&mut self, ws: &Workspace, report: Value, skipped: bool) -> bool {
-        self.processed += 1;
-        self.skipped += usize::from(skipped);
-        self.history.push(report);
-        if self.save(ws, &self.progress("running")).is_ok() {
-            return true;
-        }
-        self.history.pop();
-        self.skipped -= usize::from(skipped);
-        self.processed -= 1;
-        false
     }
 
     fn checkpoint_failed(&self) -> Value {
@@ -263,8 +267,6 @@ fn start_with_fetcher(
         rx,
         cancel,
         total,
-        processed: 0,
-        skipped: 0,
         history: Vec::new(),
         listing,
         durable: workspace.is_some(),
@@ -410,31 +412,42 @@ pub fn poll(id: &str, ws: &mut Workspace) -> Result<Value, String> {
             } else {
                 None
             };
-            let fetcher = match result {
-                Ok(body) => StaticFetcher::default().route(&url, &body),
-                Err(error) => StaticFetcher::default().failing(&url, error),
-            };
-            let outcome = ws.discover(std::slice::from_ref(&target), &fetcher, observed_at);
-            let summary = if rate_limited {
-                format!("{} Provider returned HTTP 429; further boards from this provider will be skipped.", outcome.summary())
-            } else {
-                outcome.summary()
-            };
-            let report = json!({"source":target.source,"board":target.board,"summary":summary,"coverage":outcome.coverage,"has_more":more,"listing_check":listing_check});
-            if !task.record(ws, report.clone(), false) {
+            let report = ws.import_fetched_board(&target, &url, result, observed_at, |outcome| {
+                let summary = if rate_limited {
+                    format!("{} Provider returned HTTP 429; further boards from this provider will be skipped.", outcome.summary())
+                } else {
+                    outcome.summary()
+                };
+                let report = json!({"source":target.source,"board":target.board,"summary":summary,
+                    "coverage":outcome.coverage,"has_more":more,"listing_check":listing_check});
+                let checkpoint = task.next_checkpoint(&report).map_err(WorkspaceError::Journal)?;
+                Ok((report, checkpoint))
+            });
+            let Ok(report) = report else {
                 let result = task.checkpoint_failed();
                 return finish(&mut tasks, result);
+            };
+            task.history.push(report.clone());
+            let mut progress = task.progress("running");
+            for key in ["source", "board", "summary", "coverage", "has_more"] {
+                progress[key] = report[key].clone();
             }
-            Ok(
-                json!({"status":"running","source":report["source"],"board":report["board"],"processed":task.processed,"skipped":task.skipped,"total":task.total,"summary":report["summary"],"coverage":report["coverage"],"has_more":more,"history":task.history}),
-            )
+            Ok(progress)
         }
         Ok(Message::Skipped(target)) => {
             let report = json!({"source":target.source,"board":target.board,"summary":"Not attempted: this provider returned HTTP 429 earlier in this run.","skipped":"rate_limited"});
-            if !task.record(ws, report, true) {
+            let saved = task.next_checkpoint(&report).and_then(|checkpoint| {
+                if let Some(content) = checkpoint {
+                    ws.save_board_discovery_checkpoint(&content)
+                        .map_err(|error| error.to_string())?;
+                }
+                Ok(())
+            });
+            if saved.is_err() {
                 let result = task.checkpoint_failed();
                 return finish(&mut tasks, result);
             }
+            task.history.push(report);
             Ok(task.progress("running"))
         }
         Err(TryRecvError::Empty) => Ok(task.progress("running")),
@@ -488,6 +501,7 @@ pub fn cancel(id: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use waypoint_workspace::StaticFetcher;
     // These lifecycle fixtures exercise the same process-wide task slot.
     static TASK_FIXTURE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -580,8 +594,6 @@ mod tests {
                 rx,
                 cancel: Arc::new(AtomicBool::new(false)),
                 total: 2,
-                processed: 0,
-                skipped: 0,
                 history: Vec::new(),
                 listing: None,
                 durable: true,
@@ -606,7 +618,7 @@ mod tests {
                 assert_eq!(failed["status"], "failed");
                 assert_eq!(failed["error"], CHECKPOINT_FAILED);
                 assert_eq!(failed["history"], prefix["history"]);
-                assert_eq!(ws.job_count().unwrap(), 2);
+                assert_eq!(ws.job_count().unwrap(), 1);
             }
             drop(sender);
             TASK.lock().unwrap().take();
@@ -626,12 +638,25 @@ mod tests {
             assert!(result["error"]
                 .as_str()
                 .unwrap()
-                .contains("may already be saved"));
-            assert_eq!(
-                reopened.job_count().unwrap(),
-                if fail_checkpoint { 2 } else { 1 }
-            );
+                .contains("Only the recorded boards"));
+            assert_eq!(reopened.job_count().unwrap(), 1);
         }
+    }
+
+    #[test]
+    fn old_partial_discovery_preserves_uncertainty_about_unrecorded_imports() {
+        let ws = Workspace::in_memory().unwrap();
+        let checkpoint = json!({"version":1,"task_id":"legacy","result":{
+            "status":"running","total":2,"processed":1,"skipped":0,
+            "history":[{"source":"greenhouse","board":"fictional"}]}});
+        ws.save_board_discovery_checkpoint(&checkpoint.to_string())
+            .unwrap();
+        let (_, result) = Checkpoint::latest(&ws).unwrap().unwrap();
+        assert_eq!(result["processed"], 1);
+        assert!(result["error"]
+            .as_str()
+            .unwrap()
+            .contains("may already be saved"));
     }
 
     #[test]
@@ -724,8 +749,6 @@ mod tests {
             rx: receiver,
             cancel: Arc::new(AtomicBool::new(false)),
             total: 1,
-            processed: 0,
-            skipped: 0,
             history: Vec::new(),
             listing: None,
             durable: false,
@@ -907,8 +930,6 @@ mod tests {
             rx,
             cancel: Arc::new(AtomicBool::new(false)),
             total: 2,
-            processed: 1,
-            skipped: 0,
             history: vec![json!({"source":"greenhouse","board":"fixture","summary":"1 saved"})],
             listing: None,
             durable: false,

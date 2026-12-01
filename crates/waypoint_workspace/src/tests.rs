@@ -40,6 +40,72 @@ fn fetcher_all() -> StaticFetcher {
 }
 
 #[test]
+fn fetched_board_rolls_back_changes_to_existing_and_new_jobs_with_the_receipt() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::open(directory.path()).unwrap();
+    let target = DiscoveryTarget::new("greenhouse", "vercel");
+    let original = r#"{"jobs":[{"id":401,"title":"Original role","content":"Original duties","absolute_url":"https://boards.greenhouse.io/vercel/jobs/401"}]}"#;
+    ws.import_fetched_board(&target, GH_URL, Ok(original.into()), 100, |outcome| {
+        assert_eq!(outcome.inserted, 1);
+        Ok(((), Some("original board".into())))
+    })
+    .unwrap();
+    let job = ws.jobs().unwrap().remove(0);
+    ws.set_state(&job.id, ApplicationState::Shortlisted)
+        .unwrap();
+    let updated = greenhouse_payload("Revised role");
+    let error = ws.import_fetched_board(&target, GH_URL, Ok(updated.clone()), 101, |outcome| {
+        assert_eq!((outcome.inserted, outcome.updated), (1, 1));
+        Ok(((), Some(String::new()))) // Refused after the job and observation writes.
+    });
+    assert!(error.is_err());
+    assert_eq!(ws.last_outcome().unwrap().parsed, 1);
+    drop(ws);
+
+    let mut reopened = Workspace::open(directory.path()).unwrap();
+    assert_eq!(reopened.job_count().unwrap(), 1);
+    let retained = reopened.job(&job.id).unwrap().unwrap();
+    assert_eq!(retained.state, ApplicationState::Shortlisted);
+    assert_eq!(retained.title, job.title);
+    assert_eq!(retained.content_hash, job.content_hash);
+    assert_eq!(retained.last_seen, job.last_seen);
+    assert_eq!(
+        reopened.job_description(&job.id).unwrap().as_deref(),
+        Some("Original duties")
+    );
+    assert_eq!(
+        reopened
+            .latest_board_discovery_checkpoint()
+            .unwrap()
+            .as_deref(),
+        Some("original board")
+    );
+
+    let mismatch = reopened
+        .import_fetched_board(&target, LEVER_URL, Ok(updated.clone()), 102, |outcome| {
+            Ok((outcome.clone(), None))
+        })
+        .unwrap();
+    assert_eq!(mismatch.fetched, 0);
+    assert_eq!(
+        mismatch.coverage.sources[0].state,
+        SourceFetchState::NetworkError
+    );
+    assert_eq!(reopened.job_count().unwrap(), 1);
+    reopened
+        .import_fetched_board(&target, GH_URL, Ok(updated), 103, |outcome| {
+            assert_eq!((outcome.inserted, outcome.updated), (1, 1));
+            Ok(((), Some("retried board".into())))
+        })
+        .unwrap();
+    assert_eq!(reopened.job_count().unwrap(), 2);
+    assert_eq!(
+        reopened.job(&job.id).unwrap().unwrap().state,
+        ApplicationState::Shortlisted
+    );
+}
+
+#[test]
 fn rediscovery_clears_legacy_greenhouse_update_date_without_changing_state() {
     let mut ws = Workspace::in_memory().unwrap();
     let targets = [DiscoveryTarget::new("greenhouse", "vercel")];
@@ -175,8 +241,13 @@ fn european_lever_refresh_preserves_a_legacy_listing_and_its_user_state() {
     let old_posting = waypoint_connectors::parse_lever("spotify", european)
         .unwrap()
         .remove(0);
-    ws.persist_posting(&old_posting, 100, &mut DiscoveryOutcome::default())
-        .unwrap();
+    Workspace::persist_posting(
+        &mut ws.store,
+        &old_posting,
+        100,
+        &mut DiscoveryOutcome::default(),
+    )
+    .unwrap();
     let old_id = ws.jobs().unwrap().remove(0).id;
     assert!(ws
         .set_state(&old_id, ApplicationState::Shortlisted)
@@ -566,12 +637,12 @@ fn same_requisition_from_different_sources_does_not_overwrite_job() {
     let lever = parse_discovery_payload("lever", "shared", r#"[{"id":"same-id","text":"Backend Engineer","hostedUrl":"https://jobs.lever.co/shared/same-id","categories":{"location":"Berlin"}}]"#).unwrap().remove(0);
     let ashby = parse_discovery_payload("ashby", "shared", r#"{"jobs":[{"id":"same-id","title":"Data Engineer","jobUrl":"https://jobs.ashbyhq.com/shared/same-id","location":"Berlin"}]}"#).unwrap().remove(0);
     let mut outcome = DiscoveryOutcome::default();
-    ws.persist_posting(&lever, 100, &mut outcome).unwrap();
+    Workspace::persist_posting(&mut ws.store, &lever, 100, &mut outcome).unwrap();
     let mut existing = ws.jobs().unwrap().remove(0);
     existing.state = ApplicationState::Shortlisted;
     ws.store.upsert_job(&existing).unwrap();
-    ws.persist_posting(&ashby, 101, &mut outcome).unwrap();
-    ws.persist_posting(&ashby, 102, &mut outcome).unwrap();
+    Workspace::persist_posting(&mut ws.store, &ashby, 101, &mut outcome).unwrap();
+    Workspace::persist_posting(&mut ws.store, &ashby, 102, &mut outcome).unwrap();
     let jobs = ws.jobs().unwrap();
     assert_eq!(jobs.len(), 2);
     let lever_job = jobs.iter().find(|job| job.source == "lever").unwrap();

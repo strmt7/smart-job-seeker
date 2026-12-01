@@ -596,7 +596,15 @@ impl Store {
         id: &JobIdentityId,
         description: Option<&str>,
     ) -> Result<(), StoreError> {
-        self.conn.execute("INSERT INTO job_descriptions(job_id,content) VALUES(?1,?2) ON CONFLICT(job_id) DO UPDATE SET content=excluded.content", params![id.as_str(), description])?;
+        Self::write_job_description(&self.conn, id, description)
+    }
+
+    fn write_job_description(
+        connection: &Connection,
+        id: &JobIdentityId,
+        description: Option<&str>,
+    ) -> Result<(), StoreError> {
+        connection.execute("INSERT INTO job_descriptions(job_id,content) VALUES(?1,?2) ON CONFLICT(job_id) DO UPDATE SET content=excluded.content", params![id.as_str(), description])?;
         Ok(())
     }
 
@@ -1068,11 +1076,11 @@ impl Store {
     }
 
     pub fn upsert_job(&mut self, job: &StoredJob) -> Result<(), rusqlite::Error> {
-        self.write_job_row(job)
+        Self::write_job_row(&self.conn, job)
     }
 
-    fn write_job_row(&self, job: &StoredJob) -> Result<(), rusqlite::Error> {
-        self.conn.execute(
+    fn write_job_row(connection: &Connection, job: &StoredJob) -> Result<(), rusqlite::Error> {
+        connection.execute(
             "INSERT INTO jobs(id,title,employer,location,state,canonical_url,content_hash,first_seen,last_seen,remote,source,requisition_id,posted_at)
              VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)
              ON CONFLICT(id) DO UPDATE SET
@@ -1106,14 +1114,14 @@ impl Store {
 
     /// A new source revision and its employer description commit together.
     pub fn upsert_observed_job(
-        &self,
+        &mut self,
         job: &StoredJob,
         description: Option<&str>,
     ) -> Result<(), StoreError> {
-        let transaction = self.conn.unchecked_transaction()?;
-        self.write_job_row(job)?;
-        self.set_job_description(&job.id, description)?;
-        transaction.commit()
+        let revision = self.conn.savepoint()?;
+        Self::write_job_row(&revision, job)?;
+        Self::write_job_description(&revision, &job.id, description)?;
+        revision.commit()
     }
 
     /// Refresh only the observation timestamp if the saved listing still matches
@@ -1532,7 +1540,7 @@ mod tests {
 
     #[test]
     fn observed_job_revision_rolls_back_if_its_description_cannot_be_written() {
-        let store = Store::in_memory().unwrap();
+        let mut store = Store::in_memory().unwrap();
         let mut original = job("observed-role");
         original.content_hash = Some(waypoint_domain::sha256_hex(b"fictional version one"));
         store

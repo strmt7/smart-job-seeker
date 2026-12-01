@@ -26,5 +26,8 @@ waypoint_search = { path = "../waypoint_search" }
 waypoint_seal = { path = "../waypoint_seal" }
 waypoint_store = { path = "../waypoint_store" }
 
+[dev-dependencies]
+tempfile = "3"
+
 [lints]
 workspace = true

@@ -1254,127 +1254,147 @@ impl Workspace {
     ) -> DiscoveryOutcome {
         let mut outcome = DiscoveryOutcome::default();
         let mut scheduled = Scheduler::new(self.budgets);
-        let mut sources: Vec<SourceStatus> = Vec::with_capacity(targets.len());
-
         for target in targets {
-            let status = self.discover_one(target, fetcher, now_unix, &mut scheduled, &mut outcome);
-            sources.push(status);
+            let (mut status, postings) = self.discovery_postings(
+                target,
+                |url| fetcher.get(url),
+                now_unix,
+                &mut scheduled,
+                &mut outcome,
+            );
+            for posting in postings {
+                match Self::persist_posting(&mut self.store, &posting, now_unix, &mut outcome) {
+                    Ok(visible) => status.results += u64::from(visible),
+                    Err(error) => {
+                        status.state = SourceFetchState::NetworkError;
+                        status.detail = Some(format!("store error: {error}"));
+                    }
+                }
+            }
+            if status.results > 0 && status.state == SourceFetchState::Empty {
+                status.state = SourceFetchState::Ok;
+            }
+            outcome.coverage.sources.push(status);
         }
-
-        outcome.coverage = CoverageReport { sources };
-        self.coverage = outcome.coverage.clone();
-        self.last_outcome = Some(outcome.clone());
+        self.remember_discovery(&outcome);
         outcome
     }
 
-    fn discover_one(
+    fn remember_discovery(&mut self, outcome: &DiscoveryOutcome) {
+        self.coverage = outcome.coverage.clone();
+        self.last_outcome = Some(outcome.clone());
+    }
+
+    /// Commit a previously fetched board and its optional durable progress receipt
+    /// together. Only the exact registered request can supply the board response.
+    pub fn import_fetched_board<T>(
         &mut self,
         target: &DiscoveryTarget,
-        fetcher: &dyn Fetcher,
+        request_url: &str,
+        response: Result<String, FetchFailure>,
+        observed_at: i64,
+        report: impl FnOnce(&DiscoveryOutcome) -> Result<(T, Option<String>), WorkspaceError>,
+    ) -> Result<T, WorkspaceError> {
+        let mut outcome = DiscoveryOutcome::default();
+        let (mut status, postings) = self.discovery_postings(
+            target,
+            |permitted_url| {
+                if permitted_url == request_url {
+                    response
+                } else {
+                    Err(FetchFailure::Network(
+                        "Board response belongs to a different request".into(),
+                    ))
+                }
+            },
+            observed_at,
+            &mut Scheduler::new(self.budgets),
+            &mut outcome,
+        );
+        let value = self
+            .store
+            .atomic_write(|store| -> Result<T, WorkspaceError> {
+                for posting in postings {
+                    status.results += u64::from(Self::persist_posting(
+                        store,
+                        &posting,
+                        observed_at,
+                        &mut outcome,
+                    )?);
+                }
+                if status.results > 0 {
+                    status.state = SourceFetchState::Ok;
+                }
+                outcome.coverage.sources.push(status);
+                let (value, checkpoint) = report(&outcome)?;
+                if let Some(content) = checkpoint {
+                    store.save_board_discovery_checkpoint(&content)?;
+                }
+                Ok(value)
+            })?;
+        self.remember_discovery(&outcome);
+        Ok(value)
+    }
+
+    fn discovery_postings(
+        &self,
+        target: &DiscoveryTarget,
+        fetch: impl FnOnce(&str) -> Result<String, FetchFailure>,
         now_unix: i64,
         scheduled: &mut Scheduler,
         outcome: &mut DiscoveryOutcome,
-    ) -> SourceStatus {
-        let checked_at = Some(now_unix.to_string());
-
-        // 1. Permission gate. A forbidden source is reported, never skipped
-        //    silently: "we did not search this because policy forbids it".
+    ) -> (SourceStatus, Vec<RawPosting>) {
+        let status = |state, detail| SourceStatus {
+            source: target.source.clone(),
+            state,
+            results: 0,
+            last_checked: Some(now_unix.to_string()),
+            detail,
+        };
+        let failed = |state, detail| (status(state, Some(detail)), Vec::new());
         let request = match discovery_plan(&self.registry, &target.source, &target.board) {
-            Ok(r) => r,
-            Err(e) => {
-                return SourceStatus {
-                    source: target.source.clone(),
-                    state: SourceFetchState::Unsupported,
-                    results: 0,
-                    last_checked: checked_at,
-                    detail: Some(format!("not permitted by the source registry: {e}")),
-                }
+            Ok(request) => request,
+            Err(error) => {
+                return failed(
+                    SourceFetchState::Unsupported,
+                    format!("not permitted by the source registry: {error}"),
+                )
             }
         };
-
-        // 2. Bounded workers. Refusal is degradation, not an empty result.
         if !scheduled.acquire_fetch() {
             outcome.budget_refused += 1;
-            return SourceStatus {
-                source: target.source.clone(),
-                state: SourceFetchState::NetworkError,
-                results: 0,
-                last_checked: checked_at,
-                detail: Some("fetch refused: bounded-worker budget exhausted".into()),
-            };
+            return failed(
+                SourceFetchState::NetworkError,
+                "fetch refused: bounded-worker budget exhausted".into(),
+            );
         }
-        let body = fetcher.get(&request.url);
+        let body = fetch(&request.url);
         scheduled.release_fetch();
-
-        // 3. Fetch classification.
         let body = match body {
-            Ok(b) => b,
-            Err(FetchFailure::AccessDenied(m)) => {
-                return SourceStatus {
-                    source: target.source.clone(),
-                    state: SourceFetchState::AccessDenied,
-                    results: 0,
-                    last_checked: checked_at,
-                    detail: Some(m),
-                }
+            Ok(body) => body,
+            Err(FetchFailure::AccessDenied(error)) => {
+                return failed(SourceFetchState::AccessDenied, error)
             }
-            Err(FetchFailure::Network(m)) => {
-                return SourceStatus {
-                    source: target.source.clone(),
-                    state: SourceFetchState::NetworkError,
-                    results: 0,
-                    last_checked: checked_at,
-                    detail: Some(m),
-                }
+            Err(FetchFailure::Network(error)) => {
+                return failed(SourceFetchState::NetworkError, error)
             }
         };
         outcome.fetched += 1;
-
-        // 4. Parse. A parse failure is adapter drift, not "no jobs today".
-        let postings = parse_discovery_payload(&target.source, &target.board, &body);
-        let postings = match postings {
-            Ok(p) => p,
-            Err(e) => {
+        match parse_discovery_payload(&target.source, &target.board, &body) {
+            Ok(postings) => {
+                outcome.parsed += postings.len();
+                (status(SourceFetchState::Empty, None), postings)
+            }
+            Err(error) => {
                 outcome.drift += 1;
-                return SourceStatus {
-                    source: target.source.clone(),
-                    state: SourceFetchState::ParserDrift,
-                    results: 0,
-                    last_checked: checked_at,
-                    detail: Some(e),
-                };
+                failed(SourceFetchState::ParserDrift, error)
             }
-        };
-        outcome.parsed += postings.len();
-        let mut persisted = 0u64;
-        let mut failure_detail: Option<String> = None;
-
-        for posting in postings {
-            match self.persist_posting(&posting, now_unix, outcome) {
-                Ok(true) => persisted += 1,
-                Ok(false) => {}
-                Err(e) => failure_detail = Some(format!("store error: {e}")),
-            }
-        }
-
-        SourceStatus {
-            source: target.source.clone(),
-            state: if failure_detail.is_some() {
-                SourceFetchState::NetworkError
-            } else if persisted == 0 {
-                SourceFetchState::Empty
-            } else {
-                SourceFetchState::Ok
-            },
-            results: persisted,
-            last_checked: checked_at,
-            detail: failure_detail,
         }
     }
 
     /// Persist one parsed posting. Returns whether it is now visible as a job.
     fn persist_posting(
-        &mut self,
+        store: &mut Store,
         posting: &RawPosting,
         now_unix: i64,
         outcome: &mut DiscoveryOutcome,
@@ -1404,7 +1424,7 @@ impl Workspace {
         let lever_eu_board = (posting.source == "lever")
             .then(|| posting.employer_namespace.strip_prefix("lever-eu:"))
             .flatten();
-        let (mut id, mut existing) = match self.store.get_job(&primary)? {
+        let (mut id, mut existing) = match store.get_job(&primary)? {
             Some(job)
                 if job.source == posting.source
                     && (posting.source != "lever"
@@ -1413,8 +1433,8 @@ impl Workspace {
             {
                 (primary, Some(job))
             }
-            Some(_) => (scoped.clone(), self.store.get_job(&scoped)?),
-            None => match self.store.get_job(&scoped)? {
+            Some(_) => (scoped.clone(), store.get_job(&scoped)?),
+            None => match store.get_job(&scoped)? {
                 Some(job) => (scoped, Some(job)),
                 None => (primary, None),
             },
@@ -1429,8 +1449,7 @@ impl Workspace {
             );
             let legacy_scoped = source_scoped_id("lever", &key);
             for legacy in [JobIdentityId::new(key)?, legacy_scoped] {
-                if let Some(job) = self
-                    .store
+                if let Some(job) = store
                     .get_job(&legacy)?
                     .filter(|job| is_lever_eu_listing(job, board))
                 {
@@ -1472,12 +1491,10 @@ impl Workspace {
                     requisition_id: posting.requisition_id.clone(),
                     posted_at: posting.posted_at.clone(),
                 };
-                self.store
-                    .upsert_observed_job(&job, posting.description.as_deref())?;
-                self.store
-                    .set_job_remote_evidence(&id, &hash, posting.remote_evidence)?;
-                self.store.find_possible_duplicates(&job)?;
-                self.store.record_observation(
+                store.upsert_observed_job(&job, posting.description.as_deref())?;
+                store.set_job_remote_evidence(&id, &hash, posting.remote_evidence)?;
+                store.find_possible_duplicates(&job)?;
+                store.record_observation(
                     &id,
                     &now,
                     &format!("discover:{}", posting.source),
@@ -1513,18 +1530,17 @@ impl Workspace {
                             corrected.requisition_id = posting.requisition_id.clone();
                         }
                         if corrected.last_seen != existing.last_seen || metadata_changed {
-                            self.store.upsert_job(&corrected)?;
+                            store.upsert_job(&corrected)?;
                         }
                         if metadata_changed {
-                            self.store.find_possible_duplicates(&corrected)?;
+                            store.find_possible_duplicates(&corrected)?;
                         }
                         if let Some(description) = posting.description.as_deref() {
-                            self.store
-                                .restore_missing_job_description(&id, description)?;
+                            store.restore_missing_job_description(&id, description)?;
                         }
                         if let Some(url) = &existing.canonical_url {
                             if url != &posting.source_url {
-                                self.store.add_alias(&id, &posting.source_url)?;
+                                store.add_alias(&id, &posting.source_url)?;
                             }
                         }
                     }
@@ -1543,10 +1559,9 @@ impl Workspace {
                         merged.source = posting.source.clone();
                         merged.requisition_id = posting.requisition_id.clone();
                         merged.posted_at = posting.posted_at.clone();
-                        self.store
-                            .upsert_observed_job(&merged, posting.description.as_deref())?;
-                        self.store.find_possible_duplicates(&merged)?;
-                        self.store.record_observation(
+                        store.upsert_observed_job(&merged, posting.description.as_deref())?;
+                        store.find_possible_duplicates(&merged)?;
+                        store.record_observation(
                             &id,
                             &now,
                             &format!("discover:{}", posting.source),
@@ -1555,17 +1570,16 @@ impl Workspace {
                         )?;
                         if let Some(url) = &existing.canonical_url {
                             if url != &posting.source_url {
-                                self.store.add_alias(&id, &posting.source_url)?;
+                                store.add_alias(&id, &posting.source_url)?;
                             }
                         }
                     }
                 }
-                self.store
-                    .set_job_remote_evidence(&id, &hash, posting.remote_evidence)?;
+                store.set_job_remote_evidence(&id, &hash, posting.remote_evidence)?;
             }
         }
         if matches!(posting.source.as_str(), "ashby" | "lever") {
-            self.store.set_job_application_route(
+            store.set_job_application_route(
                 &id,
                 &posting.source,
                 &posting.source_url,
