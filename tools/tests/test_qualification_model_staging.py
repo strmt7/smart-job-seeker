@@ -79,7 +79,8 @@ class ReviewedModelStagingTests(unittest.TestCase):
             preparation.install_tool(control, self.source, "llama-cpp", prefix, {name: "0" * 64}, "failed")
         self.assertFalse(pointer.exists())
         inventory = {name: models.digest(binary)}
-        selected = preparation.install_tool(control, self.source, "llama-cpp", prefix, inventory, "good")
+        same_package = self.source / ".." / self.source.name
+        selected = preparation.install_tool(control, same_package, "llama-cpp", prefix, inventory, "good")
         self.assertEqual(models.digest(selected / binary.name), inventory[name])
         self.assertEqual(json.loads(pointer.read_bytes()), {"id": "good"})
 

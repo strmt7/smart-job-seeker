@@ -263,6 +263,11 @@ def grade_model_unavailable(root, terminal):
 def copy_runtime(package, inventory, prefix, destination):
     if not inventory or len(inventory) > 4000:
         raise ValueError(f"Invalid bundled inventory for {prefix}")
+    if package.is_symlink() or package.is_junction() or not package.is_dir():
+        raise ValueError("Select an ordinary extracted package directory")
+    # Windows can supply an 8.3 spelling for the user's temporary directory.
+    # Resolve the selected root before checking each inventory member against it.
+    package = package.resolve(strict=True)
     total = 0
     for relative, sha in inventory.items():
         path = Path(relative)
