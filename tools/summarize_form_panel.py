@@ -10,11 +10,16 @@ import runpy
 
 from form_corpus import (MAX_BYTES, MAX_CANDIDATE_BYTES, SHA, bind_case, evaluate_saved_preview, exact_count,
                          model_evidence, read_corpus, validate_corpus)
+from json_input import decode_json
 from qualify_preparation_ui import (ORIGINAL_CANDIDATE_NAME, PROFILE, archive_record,
                                     grade_frozen_case, verify_seeded_candidate)
 
 REPO = Path(__file__).resolve().parents[1]
 RECEIPT_BYTES = 32 * 1024**2
+PREPARATION_MANIFEST = 'preparation-manifest.json'
+PREPARATION_MANIFEST_BYTES = 512 * 1024
+PREPARATION_MAX_FILES = 2_000
+PREPARATION_MAX_BYTES = 384 * 1024**2
 PARTITIONS = ('development', 'held_out')
 # Held-out composition from the stable release execution plan.
 RELEASE_INTAKE_MINIMA = {'eligible': 60, 'manual': 24, 'families': 10, 'per_family': 4, 'locales': 2}
@@ -54,6 +59,90 @@ def private_object(path, root, limit=RECEIPT_BYTES):
     if not isinstance(value, dict):
         raise ValueError('Qualification metadata must be an object')
     return path, value, hashlib.sha256(raw).hexdigest()
+
+
+def preparation_file_matches(path, size, expected):
+    remaining = size
+    digest = hashlib.sha256()
+    with path.open('rb') as stream:
+        while remaining:
+            block = stream.read(min(remaining, 1024**2))
+            if not block:
+                return False
+            digest.update(block)
+            remaining -= len(block)
+        return not stream.read(1) and digest.hexdigest() == expected
+
+
+def verify_compiled_preparation(record, terminal, snapshot, source_attempt):
+    """Recheck the retained files before crediting a compiled final review."""
+    preview = terminal['result']['preview']
+    reference = preview.get('preparation_archive')
+    if not isinstance(reference, dict) or reference.get('status') != 'saved':
+        raise ValueError('Saved preparation has no verified file inventory')
+    size, expected = reference.get('bytes'), reference.get('sha256')
+    if (reference.get('name') != PREPARATION_MANIFEST or type(size) is not int
+            or not 1 <= size <= PREPARATION_MANIFEST_BYTES
+            or not isinstance(expected, str) or not SHA.fullmatch(expected)):
+        raise ValueError('Saved preparation has an invalid inventory reference')
+    inventory = record / PREPARATION_MANIFEST
+    if private_file(inventory, record) != inventory:
+        raise ValueError('Saved preparation inventory path changed')
+    with inventory.open('rb') as stream:
+        raw = stream.read(size + 1)
+    if len(raw) != size or hashlib.sha256(raw).hexdigest() != expected:
+        raise ValueError('Saved preparation inventory differs from its receipt')
+    try:
+        manifest = decode_json(raw)
+    except (ValueError, RecursionError) as error:
+        raise ValueError('Saved preparation inventory could not be decoded') from error
+    identity = ('job_id', 'attempt_id', 'request_sha256', 'source_page', 'candidate_snapshot_sha256')
+    source = terminal.get('source_page')
+    request = terminal.get('request_sha256')
+    if (not isinstance(manifest, dict) or not exact_count(manifest.get('schema'), 1)
+            or manifest.get('scope') != 'saved_form_preparation'
+            or manifest.get('run_status') != terminal['status'] or manifest.get('final_review_recorded') is not True
+            or not isinstance(source, dict) or source.get('attempt_id') != source_attempt
+            or not isinstance(request, str) or not SHA.fullmatch(request)
+            or any(name not in terminal or manifest.get(name) != terminal[name] for name in identity)):
+        raise ValueError('Saved preparation inventory belongs to a different run')
+    files = manifest.get('files')
+    if (not isinstance(files, dict) or len(files) > PREPARATION_MAX_FILES
+            or not exact_count(reference.get('files'), len(files))
+            or not {'original-job.json', 'original-job.txt'} <= files.keys()):
+        raise ValueError('Saved preparation inventory has an incomplete file list')
+
+    required = {'screenshots/rehearsal-candidate.json': terminal['candidate_snapshot_sha256']}
+    required.update({f'screenshots/{view["image"]}': view['sha256'] for view in preview['views']})
+    documents = snapshot.get('documents', [])
+    if not isinstance(documents, list) or len(documents) > 16:
+        raise ValueError('Saved preparation has an invalid document selection')
+    for index, document in enumerate(documents):
+        if not isinstance(document, dict):
+            raise ValueError('Saved preparation has an invalid document selection')
+        name, digest = document.get('filename'), document.get('sha256')
+        if (name not in ('resume.pdf', 'cover-letter.pdf', f'supporting-{index}.pdf')
+                or not isinstance(digest, str) or not SHA.fullmatch(digest)):
+            raise ValueError('Saved preparation has an invalid document selection')
+        required[f'materials/rehearsal-documents/{name}'] = digest
+    if not required.keys() <= files.keys():
+        raise ValueError('Saved preparation inventory omits a required artifact')
+
+    total = 0
+    for name, item in files.items():
+        if ('\\' in name or ':' in name or any(part in ('', '.', '..') for part in name.split('/'))
+                or not isinstance(item, dict)):
+            raise ValueError('Saved preparation inventory contains an invalid file')
+        size, expected = item.get('bytes'), item.get('sha256')
+        if (type(size) is not int or size < 0 or not isinstance(expected, str) or not SHA.fullmatch(expected)
+                or expected != required.get(name, expected)):
+            raise ValueError('Saved preparation inventory contains an invalid file reference')
+        total += size
+        if total > PREPARATION_MAX_BYTES:
+            raise ValueError('Saved preparation inventory exceeds its read budget')
+        path = record / name
+        if private_file(path, record) != path or not preparation_file_matches(path, size, expected):
+            raise ValueError('A retained preparation file differs from its inventory')
 
 
 def native_evidence_digest(value):
@@ -348,9 +437,18 @@ def compiled_case_result(path, receipt, root, corpus, case):
     binary = {key: receipt[key] for key in ('app_sha256', 'browser_sha256')} if identity_bound else None
     workflow = grade['workflow_completion']
     outcome = workflow if regraded['passed'] else 'not_qualified'
-    issues = grade['journey']['issues']
+    issues = list(grade['journey']['issues'])
     if outcome != workflow:
-        issues = [*issues, 'Observed workflow used a model configuration outside the reviewed profile']
+        issues.append('Observed workflow used a model configuration outside the reviewed profile')
+    if workflow == 'verified_declared_final_review':
+        try:
+            verify_compiled_preparation(record, terminal, snapshot, fixture['copy_id'])
+        except ValueError as error:
+            issues.append(str(error))
+            outcome = 'not_qualified'
+        except OSError:
+            issues.append('Saved preparation files are missing or unreadable')
+            outcome = 'not_qualified'
     result = dict(outcome=outcome, observed_workflow_completion=workflow, collection_complete=True,
                   fields=grade['fields'], false_ready=grade['journey']['false_ready'], issues=issues,
                   critical_entry_or_uncertainty=grade['critical_entry_or_uncertainty'],

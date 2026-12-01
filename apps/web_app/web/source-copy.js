@@ -12,9 +12,27 @@
     }
   }
   function count(value) { return Number.isSafeInteger(value) && value >= 0 ? value : null; }
+  function preparationArchiveIssue(preview) {
+    const archive = preview?.preparation_archive;
+    if (archive?.status === 'incomplete') {
+      return typeof archive.error === 'string' && archive.error.trim()
+        ? archive.error.slice(0, 400) : 'The file inventory could not be saved. Check the available files in the application record.';
+    }
+    const source = preview?.rehearsal?.candidate_source;
+    const candidateScopes = ['saved_candidate_materials', 'saved_candidate_contacts'];
+    if (!candidateScopes.includes(preview?.rehearsal?.scope) && !candidateScopes.includes(source?.scope)) return null;
+    const readback = preview?.verified_candidate_inputs;
+    const fingerprint = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+    if (archive?.status === 'saved' && archive.name === 'preparation-manifest.json'
+        && fingerprint(archive.sha256) && count(archive.bytes) > 0 && archive.bytes <= 512 * 1024
+        && count(archive.files) > 0 && archive.files <= 2000
+        && fingerprint(source?.snapshot_sha256) && source.snapshot_sha256 === readback?.snapshot_sha256
+        && source.scope === readback?.scope) return null;
+    return 'The saved inputs or file inventory could not be verified. Review the saved evidence.';
+  }
   function verifiedReviewIndex(preview) {
     const replay = preview?.replay;
-    if (preview?.preparation_archive?.status === 'incomplete'
+    if (preparationArchiveIssue(preview)
         || !Array.isArray(preview?.views) || preview.truncated !== false || preview.uninspected_frames !== 0
         || replay?.external_delivery !== 'not_performed_by_replay' || replay.blocked !== 0
         || replay.cached_non_read_replies !== 0 || replay.unmanaged_child_sessions !== 0
@@ -130,10 +148,11 @@
     if (typeof preview?.source_page?.attempt_id === 'string') {
       section.append(el('p', `Source page record ${preview.source_page.attempt_id}.`, 'footnote'));
     }
-    if (preview?.preparation_archive?.status === 'saved') {
+    const archiveIssue = preparationArchiveIssue(preview);
+    if (archiveIssue) {
+      section.append(el('p', archiveIssue, 'review-label'));
+    } else if (preview?.preparation_archive?.status === 'saved') {
       section.append(el('p', 'File inventory saved as preparation-manifest.json in the application record.', 'footnote'));
-    } else if (preview?.preparation_archive?.status === 'incomplete') {
-      section.append(el('p', 'The file inventory could not be saved. Check the available files in the application record.', 'review-label'));
     }
     const currentProfile=options.currentCandidateProfile!==undefined?options.currentCandidateProfile:preview?.candidate_profile_current;
     const currentFacts=options.currentCandidateFacts!==undefined?options.currentCandidateFacts:preview?.candidate_facts_current;
@@ -820,7 +839,10 @@
       const rehearsal = preview?.rehearsal;
       const name = rehearsal ? 'Saved-page autofill rehearsal' : 'Recorded preview';
       let result = value.current_source === false ? `${name} saved for the earlier job link.` : `${name} saved in application records.`;
-      if (verifiedReviewIndex(preview) >= 0) {
+      const archiveIssue = preparationArchiveIssue(preview);
+      if (archiveIssue) {
+        result = `Preparation needs review. ${archiveIssue}`;
+      } else if (verifiedReviewIndex(preview) >= 0) {
         result = value.current_source === false
           ? 'Final review verified for the earlier job link.' : 'Final review verified in the saved copy.';
       } else if (rehearsal?.halted === true) {
@@ -1022,7 +1044,8 @@
       if (saved && !(own && state.active)) {
         messages.push(description(saved));
         const preview = saved.result?.preview;
-        const pending = preview?.rehearsal?.halted === true && verifiedReviewIndex(preview) < 0;
+        const pending = Boolean(preparationArchiveIssue(preview))
+          || preview?.rehearsal?.halted === true && verifiedReviewIndex(preview) < 0;
         if (saved.status !== 'complete' || saved.result?.needs_review || pending || saved.record_saved === false) {
           status.classList.add('review-label');
         }

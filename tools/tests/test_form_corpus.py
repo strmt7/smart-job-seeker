@@ -637,7 +637,17 @@ class SavedJourneyCorpusTests(unittest.TestCase):
             image = view['image']
             (evidence / image).write_bytes((self.root / image).read_bytes())
 
-        original = self.write('original.json', '{"job_id":"old","schema":3,"contacts":{},"history":"checked"}')
+        attachment = evidence.parent / 'materials/rehearsal-documents/resume.pdf'
+        attachment.parent.mkdir(parents=True)
+        attachment.write_bytes(b'%PDF-1.4 fictional retained resume')
+        pdf_sha = corpus.sha(attachment)
+        self.case['expected_fields'][1]['expected']['sha256'] = pdf_sha
+        self.fields[1]['attachment']['sha256'] = pdf_sha
+        self.summary['comparisons'][1]['attachment']['sha256'] = pdf_sha
+        original = self.write('original.json', json.dumps({
+            'job_id': 'old', 'schema': 3, 'contacts': {}, 'history': 'checked',
+            'documents': [{'filename': 'resume.pdf', 'sha256': pdf_sha, 'size': attachment.stat().st_size}],
+        }))
         native = evidence / 'rehearsal-candidate.json'
         native.write_bytes(original.read_bytes().replace(b'"old"', b'"seeded"'))
         self.case['candidate_snapshot_sha256'] = corpus.sha(original)
@@ -668,8 +678,29 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         terminal = {
             'status': 'complete', 'kind': 'recorded_preview', 'record_saved': True,
             'task_id': attempt, 'attempt_id': attempt, 'job_id': 'seeded',
+            'request_sha256': 'e' * 64, 'source_page': {'attempt_id': copy, 'inventory_sha256': '4' * 64},
             'candidate_snapshot_sha256': corpus.sha(native), 'result': {'preview': self.preview},
         }
+        files = {'screenshots/rehearsal-candidate.json': native}
+        for name in ('original-job.json', 'original-job.txt'):
+            posting_path = evidence.parent / name
+            posting_path.write_bytes(b'fictional original posting')
+            files[name] = posting_path
+        files.update({f'screenshots/{view["image"]}': evidence / view['image'] for view in self.views})
+        files['materials/rehearsal-documents/resume.pdf'] = attachment
+        inventory = evidence.parent / 'preparation-manifest.json'
+        manifest_bytes = json.dumps({
+            'schema': 1, 'scope': 'saved_form_preparation', 'run_status': 'complete',
+            'final_review_recorded': True,
+            **{name: terminal[name] for name in (
+                'job_id', 'attempt_id', 'request_sha256', 'source_page', 'candidate_snapshot_sha256',
+            )},
+            'files': {name: {'sha256': corpus.sha(path), 'bytes': path.stat().st_size} for name, path in files.items()},
+        }).encode()
+        inventory.write_bytes(manifest_bytes)
+        reference = {'status': 'saved', 'name': inventory.name, 'bytes': len(manifest_bytes),
+                     'sha256': corpus.sha(inventory), 'files': len(files)}
+        self.preview['preparation_archive'] = reference
         terminal_path = self.write('compiled/terminal.private.json', json.dumps(terminal))
         recovery = {
             'task_id': attempt, 'candidate_snapshot_sha256': corpus.sha(native), 'app_closed': True,
@@ -753,6 +784,31 @@ class SavedJourneyCorpusTests(unittest.TestCase):
                 self.assertEqual(result['cases'][0]['observed_workflow_completion'], 'verified_declared_final_review')
                 self.assertEqual(any('outside the reviewed profile' in issue
                                      for issue in result['cases'][0]['issues']), not qualified)
+
+        def regrade_retained():
+            self.write('compiled/terminal.private.json', json.dumps(terminal))
+            evaluation = panel.grade_frozen_case(compiled, binding, terminal)
+            self.assertTrue(evaluation['passed'], 'Preserve the captured screen outcome')
+            receipt.update(complete=True, terminal_sha256=corpus.sha(terminal_path), evaluation=evaluation)
+            self.write('compiled/qualification.private.json', json.dumps(receipt))
+            result = panel.summarize(path, [received], 'held_out', self.root, compiled=True)
+            self.assertEqual(result['counts']['scored'], 1)
+            self.assertEqual(result['counts']['verified_final_reviews'], 0)
+            self.assertEqual(result['counts']['unqualified_journeys'], 1)
+            self.assertEqual(result['cases'][0]['observed_workflow_completion'], 'verified_declared_final_review')
+            return result['cases'][0]['issues']
+
+        self.preview['model_admission']['context_tokens'] = 65536
+        self.preview.pop('preparation_archive')
+        self.assertIn('Saved preparation has no verified file inventory', regrade_retained())
+        self.preview['preparation_archive'] = {'status': 'saved'}
+        self.assertIn('Saved preparation has an invalid inventory reference', regrade_retained())
+        self.preview['preparation_archive'] = reference
+        inventory.write_bytes(manifest_bytes.replace(b'seeded', b'edited'))
+        self.assertIn('Saved preparation inventory differs from its receipt', regrade_retained())
+        inventory.write_bytes(manifest_bytes)
+        attachment.write_bytes(attachment.read_bytes().replace(b'resume', b'letter'))
+        self.assertIn('A retained preparation file differs from its inventory', regrade_retained())
 
         reviewed = by_context[65536]
         unreviewed = by_context[32768]

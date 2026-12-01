@@ -383,10 +383,12 @@ function harness(api, onFinished, latest = () => null) {
   const isolatedReplay = {external_delivery:'not_performed_by_replay',blocked:0,
     cached_non_read_replies:0,unmanaged_child_sessions:0,unreplayed_transports:0,
     network_isolation:{loopback_exempt:false},isolation_recheck:{manifest_sha256:digest}};
-  const summaryPreview = (final_review, final_summary, options = {}, replay = isolatedReplay, preparation_archive) => {
+  const summaryPreview = (final_review, final_summary, options = {}, replay = isolatedReplay, preparation_archive, savedCandidate) => {
     const panel = harness(async () => {}).preview({views:[preview.views[0],{...terminal,final_review,final_summary}],
       truncated:false,uninspected_frames:0,replay,manifest_sha256:digest,preparation_archive,
-      rehearsal:{scope:'fictional_saved_form',halted:true,sections:[{view:1,status:'stopped',reason:'no_editable_fields',review_view:2}]}},options);
+      verified_candidate_inputs:savedCandidate?.readback,
+      rehearsal:{scope:savedCandidate?.source.scope || 'fictional_saved_form',candidate_source:savedCandidate?.source,
+        halted:true,sections:[{view:1,status:'stopped',reason:'no_editable_fields',review_view:2}]}},options);
     button(panel,'Open review view')?.listeners.click();
     return panel;
   };
@@ -413,6 +415,29 @@ function harness(api, onFinished, latest = () => null) {
     assert(find(disputed,node => node.textContent==='Summary needs review'));
     assert.equal(find(disputed,node => node.textContent==='Summary answers verified'),undefined);
   }
+  const candidateSource = {scope:'saved_candidate_materials',snapshot_sha256:'e'.repeat(64),contacts_selected:true};
+  const boundInputs = {source:candidateSource,readback:candidateSource};
+  const inventory = {status:'saved',name:'preparation-manifest.json',bytes:650,sha256:digest,files:4};
+  const boundReview = summaryPreview(true,verifiedRecord,{},isolatedReplay,inventory,boundInputs);
+  assert(find(boundReview,node => node.textContent==='Summary answers verified'));
+  for (const [archive, candidate] of [
+    [undefined,boundInputs],
+    [{status:'saved'},boundInputs],
+    [inventory,{source:candidateSource}],
+    [inventory,{source:candidateSource,readback:{...candidateSource,snapshot_sha256:'f'.repeat(64)}}],
+  ]) {
+    const historical = summaryPreview(true,verifiedRecord,{},isolatedReplay,archive,candidate);
+    assert(find(historical,node => node.textContent==='Summary needs review'));
+    assert(find(historical,node => node.textContent==='The saved inputs or file inventory could not be verified. Review the saved evidence.'));
+    assert.equal(find(historical,node => node.textContent==='Summary answers verified'),undefined);
+    const historicalSelect = find(historical,node => node.tag==='select');
+    historicalSelect.value='0';
+    historicalSelect.listeners.change();
+    assert(button(historical,'Open review view'));
+  }
+  const failedInventory = summaryPreview(true,verifiedRecord,{},isolatedReplay,
+    {status:'incomplete',error:'Fictional PDF was unavailable.'},boundInputs);
+  assert(find(failedInventory,node => node.textContent==='Fictional PDF was unavailable.'));
   const checkedFiles = summaryPreview(false,{...summaryRecord,attachment_matched_count:1,
     comparisons:[{key:{sections:['Documents'],label:'Cover letter'},status:'attachment_content_unverified',
       attachment:{status:'different'}}]});
