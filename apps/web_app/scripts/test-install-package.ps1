@@ -18,6 +18,41 @@ $rejectedOverflow = $false
 try { Assert-InstallSpace ([UInt64]::MaxValue) ([UInt64]::MaxValue) } catch { $rejectedOverflow = $true }
 if (-not $rejectedOverflow) { throw 'Overflowing package size was not rejected.' }
 
+function Assert-InstallerEnumerationDisposal($InstallerAst) {
+    $definition = $InstallerAst.Find({
+        param($node)
+        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-InstallerDirectoryPrefix'
+    }, $true)
+    if (-not $definition) { throw 'Installer directory prefix helper is missing.' }
+    $enumeration = '[IO.Directory]::EnumerateFileSystemEntries($Directory).GetEnumerator()'
+    if (-not $definition.Extent.Text.Contains($enumeration)) { throw 'Installer directory enumeration is missing.' }
+    & {
+        Invoke-Expression $definition.Extent.Text.Replace($enumeration, '$cursor')
+        foreach ($failAt in @(-1, 0)) {
+            $cursor = [pscustomobject]@{ Entries=@('one', 'two', 'three'); Index=-1; Disposed=$false; FailAt=$failAt }
+            Add-Member -InputObject $cursor -MemberType ScriptMethod -Name MoveNext -Value {
+                $this.Index++
+                if ($this.Index -eq $this.FailAt) { throw 'Fictional enumeration error' }
+                return ($this.Index -lt $this.Entries.Count)
+            }
+            Add-Member -InputObject $cursor -MemberType ScriptProperty -Name Current -Value { $this.Entries[$this.Index] }
+            Add-Member -InputObject $cursor -MemberType ScriptMethod -Name Dispose -Value { $this.Disposed = $true }
+            $failed = $false
+            try { $entries = @(Get-InstallerDirectoryPrefix 'unused' 2) }
+            catch {
+                if ($_.Exception.Message -notmatch 'Fictional enumeration error') { throw }
+                $failed = $true
+            }
+            if (-not $cursor.Disposed -or $failed -ne ($failAt -eq 0)) {
+                throw 'Installer did not consistently dispose its directory enumerator.'
+            }
+            if (-not $failed -and ($cursor.Index -ne 1 -or ($entries -join ',') -ne 'one,two')) {
+                throw 'Installer directory enumeration exceeded its requested prefix.'
+            }
+        }
+    }
+}
+
 function Assert-InstallerMoveRetries($InstallerAst, [string]$Root) {
     $definition = $InstallerAst.Find({
         param($node)
@@ -80,6 +115,7 @@ $targetRoot = (Resolve-Path -LiteralPath $targetPath).Path
 $testRoot = Join-Path $targetRoot ('waypoint-installer-fixture-' + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $testRoot | Out-Null
 try {
+    Assert-InstallerEnumerationDisposal $ast
     Assert-InstallerMoveRetries $ast $testRoot
     $shortcutFunction = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-WaypointShortcutPath' }, $true)
     if (-not $shortcutFunction) { throw 'Start Menu shortcut path helper is missing.' }

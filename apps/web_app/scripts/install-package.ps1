@@ -304,6 +304,17 @@ function Test-InstallerPythonCache([string]$Path, [string]$Relative, $Expected) 
     return $true
 }
 
+function Get-InstallerDirectoryPrefix([string]$Directory, [int]$Limit) {
+    $entries = [IO.Directory]::EnumerateFileSystemEntries($Directory).GetEnumerator()
+    try {
+        for ($index = 0; $index -lt $Limit -and $entries.MoveNext(); $index++) {
+            $entries.Current
+        }
+    } finally {
+        $entries.Dispose()
+    }
+}
+
 function Test-InstallerRuntimeCache([string]$Path, [string]$Relative, $Expected) {
     $office = [IO.Path]::Combine('dependencies', 'libreoffice')
     if ($Relative -ne [IO.Path]::Combine($office, 'share', 'uno_packages')) {
@@ -314,7 +325,7 @@ function Test-InstallerRuntimeCache([string]$Path, [string]$Relative, $Expected)
     # The old conversion worker made an empty shared deployment cache.
     $directory = $Path
     foreach ($name in @('cache', 'uno_packages')) {
-        $entries = @([IO.Directory]::EnumerateFileSystemEntries($directory) | Select-Object -First 2)
+        $entries = @(Get-InstallerDirectoryPrefix $directory 2)
         if ($entries.Count -eq 0) { return $true }
         if ($entries.Count -ne 1 -or [IO.Path]::GetFileName($entries[0]) -ne $name) { return $false }
         $directory = $entries[0]
@@ -322,8 +333,7 @@ function Test-InstallerRuntimeCache([string]$Path, [string]$Relative, $Expected)
         if (-not ($attributes -band [IO.FileAttributes]::Directory) -or
             ($attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
     }
-    $entry = [IO.Directory]::EnumerateFileSystemEntries($directory) | Select-Object -First 1
-    return ($null -eq $entry)
+    return (@(Get-InstallerDirectoryPrefix $directory 1).Count -eq 0)
 }
 
 function Get-InstallerTree([string]$Directory, $Expected, [Collections.Generic.List[string]]$RuntimeCaches) {
