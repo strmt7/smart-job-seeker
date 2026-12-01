@@ -193,21 +193,27 @@ def archive_record(root, attempt):
     return record
 
 
-def reviewed_model_matches(observed):
+def reviewed_model_matches(observed, *, minimum_completions=1):
     catalogue = json.loads(CATALOGUE.read_bytes())
     return (observed.get("model_engine") == "llama.cpp"
             and observed.get("model_load_mode") == "none"
             and observed["model_digest"] == catalogue["weights"]["sha256"]
             and observed["projector_digest"] == catalogue["projector"]["sha256"]
             and observed["context_length"] == 65_536 and observed["reasoning_effort"] == "xhigh"
-            and observed["verified_completions"] > 0)
+            and observed["verified_completions"] >= minimum_completions)
 
 
 def grade_frozen_case(root, binding, terminal):
     preview = terminal["result"]["preview"]
     record = archive_record(root, terminal["attempt_id"])
     evaluation = evaluate_saved_preview(binding, preview, evidence_root=record / "screenshots")
-    return {"passed": case_passed(evaluation) and reviewed_model_matches(evaluation),
+    case = binding["case"]
+    empty_manual_stop = (evaluation["workflow_completion"] == "verified_declared_manual_review"
+                         and not case["expected_fields"]
+                         and case["workflow"]["terminal"]["reason"] == "no_editable_fields"
+                         and not case["workflow"]["terminal"]["barriers"])
+    return {"passed": case_passed(evaluation)
+            and reviewed_model_matches(evaluation, minimum_completions=0 if empty_manual_stop else 1),
             "case": evaluation, "memory": preview["model_admission"].get("memory")}
 
 

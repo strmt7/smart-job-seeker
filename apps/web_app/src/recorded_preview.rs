@@ -425,6 +425,18 @@ fn render_archive<'a>(
                 notices.push(bounded_text(&error.to_string()));
             }
         }
+        // An empty top-level view can still own an editable child frame.
+        // Wait for the complete census before recording the manual stop.
+        if !truncated && uninspected == 0 && single_empty_page(&views) {
+            if let Some(run) = rehearsal.as_mut().filter(|run| run.sections.is_empty()) {
+                run.record_section_stop(
+                    1,
+                    waypoint_browser::RecordedSectionStop::NoEditableFields,
+                    &[],
+                );
+                run.halted = true;
+            }
+        }
         let report = driver
             .rehearsal_replay_report()
             .map_err(|error| error.to_string())?;
@@ -463,6 +475,19 @@ fn render_archive<'a>(
         });
     }
     result
+}
+
+#[cfg(any(windows, test))]
+fn single_empty_page(views: &[Value]) -> bool {
+    let [page] = views else {
+        return false;
+    };
+    page["kind"] == "page"
+        && page["scope_view"] == 1
+        && page["section"] == 1
+        && page["field_count"] == 0
+        && page["wall_count"] == 0
+        && page["independent_entry"]["blocked"].as_bool() == Some(false)
 }
 
 #[cfg(windows)]
@@ -2744,6 +2769,31 @@ fn save_field_images(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn empty_page_stop_requires_one_unblocked_top_level_view() {
+        use super::single_empty_page;
+        use serde_json::json;
+
+        let empty = json!({"kind":"page","scope_view":1,"section":1,"field_count":0,
+                           "wall_count":0,"independent_entry":{"blocked":false}});
+        assert!(single_empty_page(std::slice::from_ref(&empty)));
+        assert!(!single_empty_page(&[]));
+        assert!(!single_empty_page(&[empty.clone(), empty.clone()]));
+        for (key, value) in [
+            ("kind", json!("frame")),
+            ("scope_view", json!(2)),
+            ("section", json!(2)),
+            ("field_count", json!(1)),
+            ("wall_count", json!(1)),
+            ("independent_entry", json!({"blocked":true})),
+            ("independent_entry", json!(null)),
+        ] {
+            let mut view = empty.clone();
+            view[key] = value;
+            assert!(!single_empty_page(&[view]), "{key}");
+        }
+    }
+
     #[test]
     fn inventory_entry_requires_a_retained_body_and_accepts_legacy_records() {
         use super::Inventory;

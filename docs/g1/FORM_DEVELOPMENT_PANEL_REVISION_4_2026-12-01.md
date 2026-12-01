@@ -42,3 +42,9 @@ when the selected PDF's type conflicts with an explicit field label or a
 non-inferred section heading. Correct choices and the advisory heading control
 still pass. All six attachment-planner tests passed. This measures the
 deterministic decision check. Model-driven attachment results remain pending.
+
+An empty saved page now records a manual stop once the full frame census
+confirms a single unblocked page with zero editable controls. The compiled
+grader's regression accepts this independently proven stop with zero model
+generations and the reviewed runtime identity. It rejects a different context
+length and a claimed final review. [WAI status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html)

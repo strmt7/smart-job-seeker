@@ -842,6 +842,45 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         view['independent_entry']['barriers'] = ['Unrelated wall']
         self.assertFalse(corpus.case_passed(self.score()))
 
+    def test_compiled_empty_page_stop_needs_runtime_identity_without_a_completion(self):
+        self.case['expected_fields'] = []
+        self.case['workflow'] = {'sections': [[]], 'terminal': {
+            'kind': 'manual_review', 'reason': 'no_editable_fields',
+            'document_url_sha256': self.current, 'barriers': [],
+        }}
+        view = self.view(1, 1, [], self.current)
+        self.preview['views'] = [view]
+        self.preview['rehearsal'].update(fields=[], sections=[
+            {'status': 'stopped', 'view': 1, 'reason': 'no_editable_fields'},
+        ])
+        catalogue = json.loads(CATALOGUE.read_bytes())
+        admission = self.preview['model_admission']
+        admission.update(weights_sha256=catalogue['weights']['sha256'],
+                         projector_sha256=catalogue['projector']['sha256'],
+                         context_tokens=65536, reasoning_effort='xhigh',
+                         load_mode='none', verified_completions=0)
+        attempt = '1' * 32
+        evidence = self.root / 'workspace/application-records' / f'fixture-{attempt}' / 'screenshots'
+        evidence.mkdir(parents=True)
+        (evidence / view['image']).write_bytes((self.root / view['image']).read_bytes())
+        binding = self.bind()
+        terminal = {'attempt_id': attempt, 'result': {'preview': self.preview}}
+
+        def grade():
+            return panel.grade_frozen_case(self.root, binding, terminal)
+
+        result = grade()
+        self.assertTrue(result['passed'])
+        self.assertEqual(result['case']['workflow_completion'], 'verified_declared_manual_review')
+        self.assertEqual(result['case']['verified_completions'], 0)
+        admission['context_tokens'] = 32768
+        self.assertFalse(grade()['passed'])
+        admission['context_tokens'] = 65536
+        view['final_review'] = True
+        result = grade()
+        self.assertFalse(result['passed'])
+        self.assertTrue(result['case']['journey']['false_ready'])
+
     def test_terminal_document_requires_the_matching_archived_transition(self):
         stop = self.preview['rehearsal']['sections'][-1]
         receipt = stop.pop('document_transition')
