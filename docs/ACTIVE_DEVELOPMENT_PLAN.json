@@ -10,7 +10,9 @@
   "implementation_status": {
     "date": "2026-12-02",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
+    "code_checkpoint": "e0e0c74e4550c1c442664611ac4617333af65ca0",
+    "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
+    "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
     "verified_development_inputs": 18,
     "verified_held_out_inputs": 84,

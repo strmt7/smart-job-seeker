@@ -10,17 +10,18 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 84 cases. **Zero have a scored native run on this intake.** A passing browser
 fixture, build or simulated grader cannot establish that rate.
 
-The code checkpoint for the measurements below is `9567b2c3`. The current
-queue retains all fourteen acceptance criteria and their historical evidence.
+The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
+`acc24cee`, and the product checks below cover `e0e0c74e`. The queue retains
+all fourteen acceptance criteria and their historical evidence.
 This plan describes what to run, in what order, how to grade it and where to
-change the implementation when it fails. [Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/9567b2c36e7c88f77796c2d9e0de14221b579582) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+change the implementation when it fails. [Product checkpoint](https://github.com/strmt7/smart-job-seeker/commit/e0e0c74e4550c1c442664611ac4617333af65ca0) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
 ## What changed for a job seeker
 
 | Workflow | Implemented and exercised | Limit that affects use |
 | --- | --- | --- |
 | Find and return to a role | Archiving is reversible and preserves shortlist stage, application history and exact saved files. A stale tab must refresh before it can reverse a newer choice. The focused role and keyboard action survive list changes. | Public retrieval can still miss a vacancy. A listed application URL needs a current role-specific check. |
-| Import an employer board | A completed response commits jobs, listing revisions, source observations, routes and the run's progress in one SQLite transaction. A failure during import rolls back the unit. The persisted report reopens after restart. | Historical version-one checkpoints cannot establish all counts after interruption. The UI keeps their uncertainty visible. |
+| Import an employer board | Jobs, listing revisions, source observations, routes and run progress commit in one transaction. The completion screen distinguishes returned postings, genuinely empty responses, rejected postings and unavailable boards. The report reopens after restart. | Earlier reports can lack the parsed and rejected counts needed to verify that a board returned no listed jobs. The UI keeps that uncertainty visible. |
 | Decide whether a role fits | A score can be traced to a listing excerpt and a reviewed candidate fact. The panel verifies each supported or contradicted row against the native review request, exact pair and verdict, including any reconciliation. | Historical native trial scored 57% and 50% on two inventory cases whose expected score was 79%. Neither passed and three of the five cases remained unassessed. |
 | Prepare and inspect PDFs | Native rendering exposes saved form values and annotation coverage. A text edit is checked against the original's rendered pages. A 50-page French sample isolated a changed page at page 29. | Readable text extraction and a valid PDF do not establish factual accuracy. Final CV and letter still need an installed model and full visual review. |
 | Reuse reviewed form advice | Retrieval, mapping and the last pre-entry check account for expiry, changed advice and competing reports. Only the selected batches that actually contributed to a prompt affect its freshness. | Acceptance requires a measured benefit on unfamiliar forms. Expired and revoked material stays in history. |
@@ -38,6 +39,7 @@ change the implementation when it fails. [Code checkpoint](https://github.com/st
 | Can the same listing address identify a different vacancy? | Bind downstream use to the observed listing revision, source and role. Recheck a prepared contact at the moment of use. Keep the historical observation if a new response changes the evidence. | [HTTP validators](https://www.rfc-editor.org/rfc/rfc9110.html#section-8.8) · [W3C provenance](https://www.w3.org/TR/prov-dm/#concept-entity) |
 | What should an independent evaluator inspect? | Keep truth outside the model input. Score the actual native output, exact field and artifact evidence. Explicitly count interruptions and missing receipts. A synthetic fit case with a numerically correct score and an opposing reviewer verdict reproduced a false pass in the previous grader. | [Inspect scorers](https://inspect.aisi.org.uk/scorers.html) · [Evaluation logs](https://inspect.aisi.org.uk/eval-logs.html) |
 | When is a copied database sufficient for recovery? | Refuse a live workspace and residual journal files. Verify a fresh, complete file copy, retain the key and securely reopen the relocated workspace using the same account. | [SQLite WAL files](https://www.sqlite.org/wal.html#the_wal_file) · [SQLite snapshot behavior](https://www.sqlite.org/lang_vacuum.html#vacuuminto) · [Windows DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) |
+| Can a user keep the model on a second drive? | Windows hard links require the same volume. The qualification tools now copy to the test volume when needed, verify the copied files against the catalogue and remove an incomplete revision before retry. | [Microsoft hard links and junctions](https://learn.microsoft.com/en-us/windows/win32/fileio/hard-links-and-junctions) |
 
 These references establish useful comparison points. Measuring a comparative
 advantage would require running the same tasks on the same permitted roles,
@@ -48,15 +50,17 @@ packet and the number of incorrect ready states are meaningful comparisons.
 
 | Check | Result and scope |
 | --- | --- |
-| Rust workspace | 1,472 tests passed across 43 reported test sections. Another 326 were explicitly ignored, including opt-in hardware and platform lanes. |
-| JavaScript and Python | 187 Node tests passed. Python discovered 175 tests, with 156 passing on Linux and 19 platform skips. |
+| Rust workspace | 1,474 tests passed across 43 reported test sections. Another 326 were explicitly ignored, including opt-in hardware and platform lanes. |
+| Reopened board search | Direct connections from this cloud host to the Indeed Flex Greenhouse and Sport Alliance Lever EU feeds were refused. Both source failures survived restart with the diagnostic connection addresses removed. At 1,280 and 412 pixels the compiled UI showed that both boards could not be verified. Neither result establishes whether the employer had vacancies. |
+| JavaScript and Python | 187 Node tests passed. Of 182 Python tool tests, 163 passed on Linux with 19 platform skips. The hosted Windows run passed 180 with two skips, then passed all 17 browser-worker and 89 recorded-replay checks. |
 | Optimized application recovery | The real Linux executable restored 10 files totaling 424,818 bytes. The app verified six packet files and downloaded both PDFs. Two application processes exited normally and both loopback listeners closed. Linux used SQLite. |
 | Ranking and focus | With 12,000 fictional roles the sparse dashboard response used 6,991,824 bytes versus 7,438,704, with matching role ranks. Paired optimized timings fell from 32.7 to 28.0 ms at 2,500 roles and from 240.4 to 185.3 ms at 12,000. Timings describe that machine and dataset. |
 | Token use | On the published Qwen tokenizer, the measured contributor guide fell from 5,724 to 2,588 tokens, a scoped source lookup from 136 to 56, and a repeated qualification fragment from 34 to 22. All source receipts and freshness identities were retained. No native speed or accuracy gain is inferred. |
 | Frozen form intake | Verified all 616 input files and staged every case through the production qualification loader after moving the archive. There are 18 development cases and 84 held-out cases. The native held-out receipt count is zero. |
+| Fit controls and model staging | The fit controller staged the five frozen inputs and kept the scoring oracle out of the model directory. With the model unavailable, the compiled fit workflow stopped, preserved a missing assessment across restart and closed both listeners. A transfer across two real filesystems copied and verified 589,824 bytes of fictional model data. Full-size model loading and native fit scores still need the target PC. |
 | Hosted checks | Hosted Windows passed the SQLCipher/DPAPI cold restore, zero-warning Clippy, tests and headless layout at `b1637c5a`. A preceding exact revision passed CI, coverage and CodeQL. The Actions links on each later commit give its result. The integration returned HTTP 403 for the repository's code-scanning, secret-scanning and Dependabot alert inventories. Those alert counts are unknown. |
 
-[Token measurements](g1/TOKEN_EFFICIENCY_2026-12-01.md) · [Hosted encrypted restore](https://github.com/strmt7/smart-job-seeker/actions/runs/46756004846) · [Hosted CI checkpoint](https://github.com/strmt7/smart-job-seeker/actions/runs/46746321430) · [Coverage checkpoint](https://github.com/strmt7/smart-job-seeker/actions/runs/46746321476) · [CodeQL checkpoint](https://github.com/strmt7/smart-job-seeker/actions/runs/46746320348)
+[Token measurements](g1/TOKEN_EFFICIENCY_2026-12-01.md) · [Windows tool and replay checks](https://github.com/strmt7/smart-job-seeker/actions/runs/46763194529/job/143056879097) · [Hosted encrypted restore](https://github.com/strmt7/smart-job-seeker/actions/runs/46756004846) · [Hosted CI checkpoint](https://github.com/strmt7/smart-job-seeker/actions/runs/46746321430) · [Coverage checkpoint](https://github.com/strmt7/smart-job-seeker/actions/runs/46746321476) · [CodeQL checkpoint](https://github.com/strmt7/smart-job-seeker/actions/runs/46746320348)
 
 ## Implementation order and exit conditions
 
@@ -119,10 +123,12 @@ packet and the number of incorrect ready states are meaningful comparisons.
    controls cover equivalent wording and addition of a verified credential.
    Preserve the request and actual native response for each reviewer decision.
    A contradiction between reviewer and published row invalidates qualification.
-4. Run the separate compiled district-heating job workflow through save,
-   reopen, then change one candidate fact. Verify the previous assessment
-   becomes stale and that the fresh score and exclusions match independent
-   expectations. Use the normal fit start, read and pending routes.
+4. Run the separate compiled district-heating workflow with its licence
+   control. Reopen the stored assessment, add the frozen Category C fact and
+   confirm that the previous score becomes stale. Request a fresh assessment
+   on the same job and selected runtime. The independently expected score
+   changes from 55% (40–70% range) to 70% (70–70% range). The other three
+   criterion judgments and their supporting facts must survive the change.
 5. For duplicate identity, label at least 100 pairs spanning duplicate, repost,
    source variant and distinct job. Include recycled requisitions and jobs
    already in application history. Report false merges, missed duplicates and
@@ -275,7 +281,9 @@ qualified, test-owned directories under `target`. Use the default document
 flow to cover both the CV and the letter.
 
 ```powershell
-py -3.13 -B tools/qualify_fit_workflow.py --package $package --model-directory $model
+py -3.13 -B tools/qualify_fit_panel.py --preflight-only
+py -3.13 -B tools/qualify_fit_panel.py --package $package --model-directory $model
+py -3.13 -B tools/qualify_fit_workflow.py --licence-control --package $package --model-directory $model
 $control = (Resolve-Path (Read-Host 'Test-owned Office and PDF control directory')).Path
 $appdata = (Resolve-Path (Read-Host 'Test-owned native APPDATA')).Path
 $browser = (Resolve-Path (Read-Host 'Headless Chromium executable')).Path
@@ -287,12 +295,14 @@ py -3.13 -B tools/qualify_layout.py --executable target/release/waypoint_web.exe
 ```
 
 The compiled single-job fit workflow and five-case semantic panel answer
-different questions. Run the five-case trace with the isolated fixture and
-verified native runtime specified in the panel protocol, then pass the
-resulting `semantic-results.private.json` to `py -3.13 -B tools/grade_fit_panel.py`.
-Keep the native diagnostics and the aggregate grade together. For a real
+different questions. Regrade the five-case run by passing its printed
+directory to `py -3.13 -B tools/grade_fit_panel.py`. After a confirmed
+interruption, the same command can recover consecutive per-case checkpoints.
+It reports numerical observations while runtime teardown and model
+qualification remain unverified. Keep native diagnostics and the aggregate
+grade together. For a real
 workspace backup, close the app first and use `workspace_backup.py create`,
 `verify` and `restore` with the separately retained manifest digest. Select
 the newly restored directory through Settings and review the recovered job,
 documents and application history before trusting it with ongoing work.
-[Fit protocol](g1/FIT_PANEL_PROTOCOL_2026-11-23.md) · [Exact backup commands, scope and key requirements](RUNTIME_SETUP.md)
+[Fit controller checkpoint](https://github.com/strmt7/smart-job-seeker/commit/acc24cee0fd7de2008ef475e29b464a7488a74c9) · [Fit protocol](g1/FIT_PANEL_PROTOCOL_2026-11-23.md) · [Exact backup commands, scope and key requirements](RUNTIME_SETUP.md)
