@@ -35,3 +35,10 @@ The compiled-preparation ledger has 11 eligible final reviews and seven
 expected manual reviews. All 18 compiled receipts are pending. The 60 eligible
 held-out journeys and 24 deliberate manual or failure cases remain a separate
 release gate. [Stable release requirements](../STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md#r02--independent-end-to-end-corpus-and-promotion-rules)
+
+A controlled response through the production attachment planner previously
+accepted three conflicting proposals. The planner now withholds those choices
+when the selected PDF's type conflicts with an explicit field label or a
+non-inferred section heading. Correct choices and the advisory heading control
+still pass. All six attachment-planner tests passed. This measures the
+deterministic decision check. Model-driven attachment results remain pending.

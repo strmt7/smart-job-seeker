@@ -3,8 +3,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use waypoint_applications::form_mapping::{FormFieldType, FormSchema};
+use waypoint_applications::form_mapping::{FormField, FormFieldType, FormSchema};
 use waypoint_inference::Inference;
+
+use crate::rehearsal_candidate::Role;
 
 const MAX_UPLOADS: usize = 16;
 const MAX_PROMPT_BYTES: usize = 8_000;
@@ -14,12 +16,16 @@ const MAX_PROMPT_BYTES: usize = 8_000;
 pub(crate) struct DocumentOption<'a> {
     pub id: &'a str,
     pub description: &'a str,
+    #[serde(skip_serializing)]
+    pub role: Role,
 }
 
 #[derive(Debug, Serialize)]
 pub(crate) struct Decision {
     pub selector: String,
     pub document_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review_reason: Option<&'static str>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -49,16 +55,44 @@ fn valid_id(id: &str) -> bool {
         && id != "review"
 }
 
+fn explicit_role(label: &str) -> Option<Role> {
+    match label
+        .trim()
+        .trim_end_matches([':', '*'])
+        .trim_end()
+        .to_lowercase()
+        .as_str()
+    {
+        "cv" | "resume" | "résumé" | "curriculum vitae" => Some(Role::Cv),
+        "cover letter" | "lettre de motivation" => Some(Role::CoverLetter),
+        _ => None,
+    }
+}
+
+fn conflicts_with_explicit_role(field: &FormField, role: Role) -> bool {
+    let subject = std::iter::once(field.label.as_str());
+    let named_sections = field
+        .context
+        .sections
+        .iter()
+        .filter(|section| !section.inferred)
+        .map(|section| section.label.as_str());
+    subject
+        .chain(named_sections)
+        .filter_map(explicit_role)
+        .any(|expected| expected != role)
+}
+
 pub(crate) fn propose(
     inference: &mut dyn Inference,
     schema: &FormSchema,
     documents: &[DocumentOption<'_>],
 ) -> Result<Plan, String> {
-    let mut document_ids = BTreeSet::new();
+    let mut document_roles = BTreeMap::new();
     if documents.len() > MAX_UPLOADS
         || documents.iter().any(|d| {
             !valid_id(d.id)
-                || !document_ids.insert(d.id)
+                || document_roles.insert(d.id, d.role).is_some()
                 || d.description.trim().is_empty()
                 || d.description.len() > 300
                 || d.description.chars().any(char::is_control)
@@ -93,11 +127,12 @@ pub(crate) fn propose(
             plan.decisions.push(Decision {
                 selector: field.selector.clone(),
                 document_id: None,
+                review_reason: None,
             });
             continue;
         }
         let id = format!("upload-{index}");
-        targets.insert(id.clone(), field.selector.as_str());
+        targets.insert(id.clone(), *field);
         fields.push(json!({"id":id,"label":field.label,"sections":field.context.sections}));
     }
     if targets.is_empty() {
@@ -123,22 +158,31 @@ pub(crate) fn propose(
     }
     let mut seen = BTreeSet::new();
     for decision in response.decisions {
-        let Some(selector) = targets.get(&decision.field) else {
+        let Some(field) = targets.get(&decision.field) else {
             return Err("Document matching referenced an unknown control".into());
         };
         if !seen.insert(decision.field) {
             return Err("Document matching repeated a control".into());
         }
-        let document_id = if decision.document == "review" {
-            None
-        } else if document_ids.contains(decision.document.as_str()) {
-            Some(decision.document)
+        let (document_id, review_reason) = if decision.document == "review" {
+            (None, None)
         } else {
-            return Err("Document matching referenced an unavailable document".into());
+            let role = document_roles
+                .get(decision.document.as_str())
+                .ok_or("Document matching referenced an unavailable document")?;
+            if conflicts_with_explicit_role(field, *role) {
+                (
+                    None,
+                    Some("The proposed document conflicts with the form's stated document type."),
+                )
+            } else {
+                (Some(decision.document), None)
+            }
         };
         plan.decisions.push(Decision {
-            selector: (*selector).to_owned(),
+            selector: field.selector.clone(),
             document_id,
+            review_reason,
         });
     }
     Ok(plan)
@@ -231,10 +275,12 @@ mod tests {
             DocumentOption {
                 id: "cv",
                 description: "Candidate's resume PDF",
+                role: Role::Cv,
             },
             DocumentOption {
                 id: "certificate",
                 description: "Candidate's professional licence certificate PDF",
+                role: Role::Supporting,
             },
         ]
     }
@@ -271,6 +317,55 @@ mod tests {
         assert!(!fake.prompt.contains("Identity document"));
         let empty = propose(&mut Fake::new(json!(null)), &schema, &[]).unwrap();
         assert!(empty.decisions.iter().all(|d| d.document_id.is_none()));
+    }
+    #[test]
+    fn a_proposal_cannot_override_a_named_document_role() {
+        let mut letter = field("#letter", "Choose a PDF", false);
+        letter.context.sections[0].label = "Cover letter".into();
+        let mut inferred = field("#inferred", "Attach", false);
+        inferred.context.sections[0].label = "Cover letter".into();
+        inferred.context.sections[0].inferred = true;
+        let mut conflicting = field("#conflict", "Cover letter", false);
+        conflicting.context.sections[0].label = "Curriculum vitae".into();
+        let schema = form(vec![
+            letter,
+            field("#cv", "Résumé", false),
+            inferred,
+            field("#correct", "Curriculum vitae", false),
+            conflicting,
+            field("#french-letter", "Lettre de motivation", false),
+        ]);
+        let [cv, _] = documents();
+        let documents = [
+            cv,
+            DocumentOption {
+                id: "letter",
+                description: "Candidate's cover letter PDF",
+                role: Role::CoverLetter,
+            },
+        ];
+        let mut fake = Fake::new(json!({"decisions":[
+            {"field":"upload-0","document":"cv"}, {"field":"upload-1","document":"letter"},
+            {"field":"upload-2","document":"cv"}, {"field":"upload-3","document":"cv"},
+            {"field":"upload-4","document":"letter"}, {"field":"upload-5","document":"letter"}
+        ]}));
+        let plan = propose(&mut fake, &schema, &documents).unwrap();
+        let proposed: Vec<_> = plan
+            .decisions
+            .iter()
+            .map(|d| d.document_id.as_deref())
+            .collect();
+        assert_eq!(
+            proposed,
+            [None, None, Some("cv"), Some("cv"), None, Some("letter")]
+        );
+        for decision in &plan.decisions {
+            assert_eq!(
+                decision.review_reason.is_some(),
+                decision.document_id.is_none()
+            );
+        }
+        assert!(!fake.prompt.contains("\"role\":"));
     }
     #[test]
     fn rejects_unknown_controls_documents_duplicate_and_incomplete_model_output() {
@@ -329,19 +424,23 @@ mod tests {
             vec![DocumentOption {
                 id: "review",
                 description: "Resume",
+                role: Role::Cv,
             }],
             vec![DocumentOption {
                 id: "cv",
                 description: "",
+                role: Role::Cv,
             }],
             vec![
                 DocumentOption {
                     id: "cv",
                     description: "Resume",
+                    role: Role::Cv,
                 },
                 DocumentOption {
                     id: "cv",
                     description: "Certificate",
+                    role: Role::Supporting,
                 },
             ],
         ] {

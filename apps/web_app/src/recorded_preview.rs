@@ -1928,6 +1928,7 @@ impl<'a> Rehearsal<'a> {
                         |(doc, description)| crate::attachment_mapping::DocumentOption {
                             id: &doc.id,
                             description,
+                            role: doc.selection.role,
                         },
                     )
                     .collect()
@@ -1936,10 +1937,12 @@ impl<'a> Rehearsal<'a> {
                     crate::attachment_mapping::DocumentOption {
                         id: "resume",
                         description: "The fictional candidate's resume/CV PDF",
+                        role: crate::rehearsal_candidate::Role::Cv,
                     },
                     crate::attachment_mapping::DocumentOption {
                         id: "cover_letter",
                         description: "The fictional candidate's cover letter PDF",
+                        role: crate::rehearsal_candidate::Role::CoverLetter,
                     },
                 ]
             };
