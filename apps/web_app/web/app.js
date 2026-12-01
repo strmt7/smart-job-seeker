@@ -2514,6 +2514,7 @@ const experienceList=document.querySelector('#experience-list');
 const relatedExperienceList=document.querySelector('#experience-related-list');
 const relatedExperienceStatus=document.querySelector('#experience-related-status');
 let relatedExperienceRequest=0;
+let experienceListRequest=0;
 function lessonCalendarDate(date){
  const year=String(date.getFullYear()).padStart(4,'0');
  const month=String(date.getMonth()+1).padStart(2,'0');
@@ -2543,10 +2544,14 @@ document.querySelector('#experience-related').addEventListener('click',async()=>
   relatedExperienceStatus.textContent=data.experiences.length?'Related observations are hints; check the current form. Search again after changing or removing a lesson.':'No related lessons found.';
  }catch(error){if(request===relatedExperienceRequest)relatedExperienceStatus.textContent=`Could not find related lessons: ${error.message}`;}
 });
-async function loadExperiences(){
+async function loadExperiences(restore=null){
+ const request=++experienceListRequest;
  experienceStatus.textContent='Loading lessons…';
  try{
   const data=await api('/api/form-experiences/list',{});
+  if(request!==experienceListRequest)return;
+  const restoreFocus=restore && experiencePanel.open && document.activeElement===restore.button;
+  let replacementButton=null;
   experienceList.replaceChildren();
   for(const item of data.experiences){
    const row=element('div',null,'notice experience-record');
@@ -2559,20 +2564,29 @@ async function loadExperiences(){
    if(expiry)row.append(element('p',`${expired?'Expired on':'Expires on'} ${expiry.toLocaleString()}`,'footnote'));
    if(e.note)row.append(element('p',`Context: ${e.note}`));
    const actions=[];
+   let changing=false;
    const action=(text,operation,changes)=>{
     const button=element('button',text);
     button.type='button';
+    if(restoreFocus && item.id===restore.id && operation===restore.operation)replacementButton=button;
     actions.push(button);
     button.addEventListener('click',async()=>{
+     if(changing)return;
      try{
       const payload=changes();
       if(!payload)return;
-      for(const action of actions)action.disabled=true;
+      changing=true;
+      button.setAttribute('aria-disabled','true');
+      for(const other of actions)other.disabled=other!==button;
       await api(`/api/form-experiences/${operation}`,{...payload,id:item.id,revision:item.revision,confirmed:true});
       clearRelatedExperiences();
-      await loadExperiences();
+      await loadExperiences({id:item.id,operation,button});
      }catch(error){experienceStatus.textContent=error.message;}
-     finally{for(const action of actions)action.disabled=false;}
+     finally{
+      changing=false;
+      button.removeAttribute('aria-disabled');
+      for(const action of actions)action.disabled=false;
+     }
     });
     row.append(button);
    };
@@ -2601,9 +2615,12 @@ async function loadExperiences(){
    experienceList.append(row);
   }
   experienceStatus.textContent=data.experiences.length?`${data.experiences.length} reviewed lessons. Relevant lessons may be supplied to the local model during form inspection; verify every suggestion.`:'No reviewed lessons yet.';
- }catch(error){experienceStatus.textContent=`Could not load lessons: ${error.message}`;}
+  if(restoreFocus)(replacementButton || experiencePanel.querySelector('summary'))?.focus();
+ }catch(error){if(request===experienceListRequest)experienceStatus.textContent=`Could not load lessons: ${error.message}`;}
 }
-experiencePanel.addEventListener('toggle',()=>{if(experiencePanel.open)loadExperiences();});
+experiencePanel.addEventListener('toggle',()=>{
+ if(experiencePanel.open)void loadExperiences();else experienceListRequest++;
+});
 experienceForm.addEventListener('submit',async event=>{
  event.preventDefault();const fields=new FormData(experienceForm),button=experienceForm.querySelector('button');
  if(!fields.has('confirmed'))return;

@@ -12,20 +12,34 @@ const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
 const start = source.indexOf("const experiencePanel=document.querySelector('#experience-panel');");
 assert.ok(start >= 0);
 const requests = [];
-const control = (type='',text='') => ({type, textContent:text, children:[], disabled:false, checked:false, value:'',
+const mockDocument={activeElement:null};
+const control = (type='',text='') => ({type, textContent:text, children:[], attributes:{}, disabled:false, checked:false, value:'',
  addEventListener(event, cb){ this[event]=cb; }, replaceChildren(){ this.children=[]; },
  append(...children){ this.children.push(...children); }, reportValidity(){return true;},
+ setAttribute(name,value){this.attributes[name]=value;}, removeAttribute(name){delete this.attributes[name];},
+ focus(){mockDocument.activeElement=this;},
 });
 const controls = new Map();
 const get = key => { if(!controls.has(key)) controls.set(key, control()); return controls.get(key); };
+Object.assign(mockDocument,{querySelector:get,createElement:control});
+const panel=get('#experience-panel');
+panel.open=true;
+panel.querySelector=get;
 const formControl = get('#experience-form');
 formControl.elements = {confirmed:control(), use_note_in_model:control(), note:control(), expires_on:control()};
 formControl.querySelector = () => control();
 const data = new Map([['stage','enter_information'],['control','text'],['platform','workable'],['observation','ambiguous_label'],['response','inspect_context'],['outcome','unknown'],['confirmed','on']]);
 class FormDataStub { get(key){ return data.get(key) ?? null; } has(key){ return data.has(key); } }
 let listed = {experiences:[],as_of:0};
-const context = {document:{querySelector:get,createElement:control}, FormData:FormDataStub,
- api:async(path, payload)=>{requests.push({path,payload}); return listed;}, element:control, window:{confirm:()=>true}};
+let delayChange=false, changeResponse, delayLists=false;
+const listResponses=[];
+const context = {document:mockDocument, FormData:FormDataStub,
+ api:async(path, payload)=>{
+  requests.push({path,payload});
+  if(delayChange&&path==='/api/form-experiences/correct-expiry')return new Promise(resolve=>{changeResponse=resolve;});
+  if(delayLists&&path==='/api/form-experiences/list')return new Promise(resolve=>{listResponses.push(resolve);});
+  return listed;
+ }, element:control, window:{confirm:()=>true}};
 vm.runInNewContext(source.slice(start), context);
 (async()=>{
  await get('#experience-related').click();
@@ -58,11 +72,48 @@ vm.runInNewContext(source.slice(start), context);
  await saveExpiry.click();
  assert.ok(!requests.some(request=>request.path==='/api/form-experiences/correct-expiry'));
  expiryInput.value='';
+ delayChange=true;
+ saveExpiry.focus();
+ const saving=saveExpiry.click();
+ assert.equal(mockDocument.activeElement,saveExpiry);
+ assert.equal(saveExpiry.attributes['aria-disabled'],'true');
  await saveExpiry.click();
+ assert.equal(requests.filter(request=>request.path==='/api/form-experiences/correct-expiry').length,1);
+ changeResponse({revision:5});
+ await saving;
  const corrected=requests.find(request=>request.path==='/api/form-experiences/correct-expiry');
  assert.equal(corrected.payload.id,'reviewed');
  assert.equal(corrected.payload.revision,4);
  assert.equal(corrected.payload.expires_at,null);
  assert.equal(corrected.payload.confirmed,true);
+ const [refreshed]=get('#experience-list').children;
+ const refreshedExpiry=refreshed.children.find(child=>child.textContent==='Save expiry');
+ assert.notEqual(refreshedExpiry,saveExpiry);
+ assert.equal(mockDocument.activeElement,refreshedExpiry);
+ const nextDate=refreshed.children.find(child=>child.children.some(input=>input.type==='date')).children[0];
+ nextDate.value='2042-06-03';
+ const secondSave=refreshedExpiry.click();
+ const other=get('#another-control');
+ other.focus();
+ changeResponse({revision:6});
+ await secondSave;
+ assert.equal(mockDocument.activeElement,other);
+
+ delayLists=true;
+ const stale=context.loadExperiences();
+ const fresh=context.loadExperiences();
+ listResponses[1]({experiences:[],as_of:0});
+ await fresh;
+ listResponses[0](listed);
+ await stale;
+ assert.equal(get('#experience-list').children.length,0);
+
+ delayLists=false;
+ await context.loadExperiences();
+ const remove=get('#experience-list').children[0].children.find(child=>child.textContent==='Remove lesson');
+ remove.focus();
+ listed={experiences:[],as_of:deadline};
+ await remove.click();
+ assert.equal(mockDocument.activeElement,get('summary'));
  console.log('Form lesson platform and expiry UI checks passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
