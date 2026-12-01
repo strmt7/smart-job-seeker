@@ -13,3 +13,13 @@ NIST's paired binary outcome reference distinguishes the two directions of chang
 The NIST page returned the expected content with HTTP 200 through the installed Crawl4AI research tool. The native receipt is under ignored `target/continuation-2026-12-01/paired-evaluation/`. The November 30 native receipt supports the HELM reference.
 
 The 47 form-corpus tests passed. A synthetic compiled case paired a verified 64K observation with a 32K run that reached the same expected review. The paired score recorded one baseline-only verification. Separate control cases retained a false-ready result and an interruption. The CLI smoke check ran on the six-case frozen panel with a fictional interrupted baseline and no candidate receipts. It reported six planned cases and zero scored pairs. [Paired invocation](FORM_EVALUATION.md#compiled-windows-preparation)
+
+## Round 7 · Bind application checks to a listing revision
+
+The HTTP semantics standard distinguishes a resource address from validation of its representation. The W3C provenance model defines entities with fixed aspects so an observation can be tied to the version that was used. Apply both distinctions inside the local application check. The same URL can point to an edited description or requisition. A new sighting or a move to the shortlist can leave the underlying role unchanged. Both standards were verified in native HTTP 200 captures. [HTTP validators](https://www.rfc-editor.org/rfc/rfc9110.html#section-8.8) · [W3C provenance entities](https://www.w3.org/TR/prov-dm/#concept-entity)
+
+1. Bind checks of a saved listing or source-reported application link to the current source, exact listing URL, role details and separately stored description. Include the same binding when an acknowledged result is retried.
+2. Verify the current version and, for board application links, the exact saved route before displaying contacts, model advice or the inspection message. Load these inputs in one read snapshot. Preserve the existing review disposition and sticky stale result if a revision mismatch is observed.
+3. Use the existing loopback status fixtures to verify a changed URL, changed route, edited description and changed requisition. Verify that a newer sighting with the same role stays current and that restoring an older description after a stale response cannot revive it.
+
+Twenty-two application-check tests passed, including the same-URL edit and stale retry. The headless loopback contact check also passed when explicitly enabled. The native source receipts are under ignored `target/continuation-2026-12-01/listing-revisions/`.

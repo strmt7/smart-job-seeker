@@ -5,8 +5,10 @@ use serde_json::Value;
 use std::sync::{mpsc, Mutex};
 use url::Url;
 use waypoint_applications::driver::BrowserDriver;
+use waypoint_domain::Sha256Digest;
 #[cfg(any(windows, test))]
 use waypoint_inference::Inference;
+use waypoint_store::StoredJob;
 
 #[derive(Clone)]
 struct CheckResult {
@@ -16,11 +18,46 @@ struct CheckResult {
     inference: Option<Value>,
 }
 
+#[derive(Clone)]
+pub(crate) struct SavedListingBinding {
+    pub(crate) listing_url: String,
+    pub(crate) source_route: bool,
+    revision: Sha256Digest,
+}
+
+impl SavedListingBinding {
+    pub(crate) fn capture(
+        job: &StoredJob,
+        description: Option<&str>,
+        source_route: bool,
+    ) -> Result<Self, &'static str> {
+        Ok(Self {
+            listing_url: job.canonical_url.clone().ok_or("Job has no URL")?,
+            source_route,
+            revision: listing_revision(job, description),
+        })
+    }
+
+    pub(crate) fn matches(&self, job: &StoredJob, description: Option<&str>) -> bool {
+        self.revision == listing_revision(job, description)
+    }
+}
+
+fn listing_revision(job: &StoredJob, description: Option<&str>) -> Sha256Digest {
+    let listing = serde_json::json!({
+        "source": job.source, "url": job.canonical_url, "requisition": job.requisition_id,
+        "title": job.title, "employer": job.employer, "location": job.location,
+        "remote": job.remote, "posted_at": job.posted_at, "content_hash": job.content_hash,
+        "description": description,
+    });
+    Sha256Digest::of(&listing.to_string())
+}
+
 struct Task {
     id: String,
     job_id: String,
     url: String,
-    route_binding: Option<(String, String)>,
+    listing_binding: Option<SavedListingBinding>,
     receiver: mpsc::Receiver<CheckResult>,
     result: Option<CheckResult>,
 }
@@ -31,7 +68,7 @@ struct CompletedCheck {
     job_id: String,
     url: String,
     result: CheckResult,
-    route_binding: Option<(String, String)>,
+    listing_binding: Option<SavedListingBinding>,
 }
 static COMPLETED: Mutex<Option<CompletedCheck>> = Mutex::new(None);
 pub const STALE_CHECK: &str =
@@ -790,12 +827,12 @@ pub fn start(id: String, job_id: String, url: String, allow_external: bool) -> R
     start_bound(id, job_id, url, allow_external, None, None)
 }
 
-pub fn start_bound(
+pub(crate) fn start_bound(
     id: String,
     job_id: String,
     url: String,
     allow_external: bool,
-    route_binding: Option<(String, String)>,
+    listing_binding: Option<SavedListingBinding>,
     model: Option<NativeSelection>,
 ) -> Result<(), String> {
     let mut task = TASK.lock().map_err(|_| "Application check unavailable")?;
@@ -804,7 +841,10 @@ pub fn start_bound(
     }
     let (sender, receiver) = mpsc::channel();
     let inspected_url = url.clone();
-    let initial_page_label = if route_binding.is_some() {
+    let initial_page_label = if listing_binding
+        .as_ref()
+        .is_some_and(|binding| binding.source_route)
+    {
         "application page"
     } else {
         "listing"
@@ -1054,7 +1094,7 @@ pub fn start_bound(
         id,
         job_id,
         url: inspected_url,
-        route_binding,
+        listing_binding,
         receiver,
         result: None,
     });
@@ -1131,21 +1171,21 @@ fn contacts(id: &str) -> Result<Vec<Value>, String> {
     evidence(id).map(|(contacts, _)| contacts)
 }
 
-pub fn route_binding(id: &str) -> Result<Option<(String, String)>, String> {
+pub(crate) fn listing_binding(id: &str) -> Result<Option<SavedListingBinding>, String> {
     let task = TASK.lock().map_err(|_| "Application check unavailable")?;
     if let Some(current) = task.as_ref().filter(|task| task.id == id) {
-        return Ok(current.route_binding.clone());
+        return Ok(current.listing_binding.clone());
     }
     COMPLETED
         .lock()
         .map_err(|_| "Application check unavailable")?
         .as_ref()
         .filter(|completed| completed.id == id)
-        .map(|completed| completed.route_binding.clone())
+        .map(|completed| completed.listing_binding.clone())
         .ok_or_else(|| "Application check not found".into())
 }
 
-/// Once observed stale, a result and its contacts must not revive on URL rollback.
+/// A stale result stays invalid when the prior listing or link is restored.
 pub fn invalidate(id: &str) -> Result<(), String> {
     let invalidate = |result: &mut CheckResult| {
         result.message = STALE_CHECK.into();
@@ -1199,7 +1239,7 @@ pub fn acknowledge(id: &str) -> Result<(), String> {
         job_id: current.job_id.clone(),
         url: current.url.clone(),
         result: result.clone(),
-        route_binding: current.route_binding.clone(),
+        listing_binding: current.listing_binding.clone(),
     });
     *task = None;
     Ok(())
@@ -2418,7 +2458,7 @@ mod tests {
             id: "fictional-interrupted-check".into(),
             job_id: "fictional-job".into(),
             url: "https://example.org/job".into(),
-            route_binding: None,
+            listing_binding: None,
             receiver,
             result: None,
         });
@@ -2445,19 +2485,40 @@ mod tests {
         assert!(!needs_save);
         acknowledge("fictional-interrupted-check").unwrap();
     }
+    fn check_status_reply(
+        ws: &mut waypoint_workspace::Workspace,
+        task_id: &str,
+    ) -> serde_json::Value {
+        use std::io::{Read, Write};
+        use std::net::{TcpListener, TcpStream};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let body = serde_json::json!({"task_id":task_id}).to_string();
+        write!(client,"POST /api/application-check/status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+        let (mut server, _) = listener.accept().unwrap();
+        crate::serve(&mut server, ws, &mut None, "fixture", port).unwrap();
+        drop(server);
+        let mut response = String::new();
+        client.read_to_string(&mut response).unwrap();
+        assert!(response.starts_with("HTTP/1.1 200 OK"));
+        serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap()
+    }
+
     #[test]
     fn current_route_contacts_survive_status_replay() {
-        use std::io::{Read, Write};
         let _guard = TASK_TEST_LOCK.lock().unwrap();
         let mut ws = waypoint_workspace::Workspace::in_memory().unwrap();
-        let job = crate::manual_job::add(&mut ws, &serde_json::json!({"url":"https://example.org/job","title":"Role","employer":"Fixture"}), 1).unwrap();
+        let added = crate::manual_job::add(&mut ws, &serde_json::json!({"url":"https://example.org/job","title":"Role","employer":"Fixture"}), 1).unwrap();
+        let id = waypoint_domain::JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
+        let mut job = ws.job(&id).unwrap().unwrap();
         let (sender, receiver) = std::sync::mpsc::channel();
         drop(sender);
         *TASK.lock().unwrap() = Some(Task {
             id: "contact-check".into(),
-            job_id: job["id"].as_str().unwrap().into(),
+            job_id: id.as_str().into(),
             url: "https://example.org/job".into(),
-            route_binding: None,
+            listing_binding: Some(super::SavedListingBinding::capture(&job, None, false).unwrap()),
             receiver,
             result: Some(CheckResult {
                 message: "The application page's fields or review signals changed during the check; inspect it again. Earlier inspection: 8 fields; later inspection: 9 fields. These snapshots may be incomplete. A possible CAPTCHA or verification challenge was observed in at least one inspection. Manual review needed.".into(),
@@ -2466,26 +2527,19 @@ mod tests {
                 inference: Some(serde_json::json!({"engine":"llama.cpp","stopped":true})),
             }),
         });
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        for _ in 0..2 {
-            let mut client = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-            let body = serde_json::json!({"task_id":"contact-check"}).to_string();
-            write!(client,"POST /api/application-check/status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
-            let (mut server, _) = listener.accept().unwrap();
-            crate::serve(&mut server, &mut ws, &mut None, "fixture", port).unwrap();
-            drop(server);
-            let mut response = String::new();
-            client.read_to_string(&mut response).unwrap();
-            let result: serde_json::Value =
-                serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+        for attempt in 0..2 {
+            let result = check_status_reply(&mut ws, "contact-check");
             assert_eq!(result["current"], true);
             assert_eq!(result["contacts"][0]["address"], "jobs@example.invalid");
             let message = result["result"].as_str().unwrap();
             assert!(message.contains("Earlier inspection: 8 fields; later inspection: 9 fields"));
             assert!(message.contains("possible CAPTCHA or verification challenge"));
+            if attempt == 0 {
+                job.last_seen = Some("2".into());
+                job.state = waypoint_domain::ApplicationState::Shortlisted;
+                ws.import_job(job.clone()).unwrap();
+            }
         }
-        let id = waypoint_domain::JobIdentityId::new(job["id"].as_str().unwrap()).unwrap();
         assert!(ws
             .manual_review_reasons(&id)
             .unwrap()
@@ -2495,7 +2549,6 @@ mod tests {
 
     #[test]
     fn source_route_check_is_bound_to_listing_and_route_on_replay() {
-        use std::io::{Read, Write};
         let _guard = TASK_TEST_LOCK.lock().unwrap();
         let mut ws = waypoint_workspace::Workspace::in_memory().unwrap();
         let target = [waypoint_workspace::DiscoveryTarget::new("ashby", "ashby")];
@@ -2516,7 +2569,7 @@ mod tests {
             id: "source-check".into(),
             job_id: job.id.as_str().into(),
             url: route.into(),
-            route_binding: Some(("ashby".into(), listing.into())),
+            listing_binding: Some(super::SavedListingBinding::capture(&job, None, true).unwrap()),
             receiver,
             result: Some(CheckResult {
                 message: "Fictional inspection".into(),
@@ -2525,19 +2578,8 @@ mod tests {
                 inference: None,
             }),
         });
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
         for attempt in 0..3 {
-            let mut client = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-            let body = serde_json::json!({"task_id":"source-check"}).to_string();
-            write!(client,"POST /api/application-check/status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
-            let (mut server, _) = listener.accept().unwrap();
-            crate::serve(&mut server, &mut ws, &mut None, "fixture", port).unwrap();
-            drop(server);
-            let mut response = String::new();
-            client.read_to_string(&mut response).unwrap();
-            let result: serde_json::Value =
-                serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+            let result = check_status_reply(&mut ws, "source-check");
             assert_eq!(result["source_route"], true);
             assert_eq!(result["listing_url"], listing);
             assert_eq!(result["current"], attempt == 0);
@@ -2555,18 +2597,23 @@ mod tests {
 
     #[test]
     fn changed_listing_is_reported_stale_on_status_and_replay() {
-        use std::io::{Read, Write};
         let _guard = TASK_TEST_LOCK.lock().unwrap();
         let mut ws = waypoint_workspace::Workspace::in_memory().unwrap();
-        let job = crate::manual_job::add(&mut ws, &serde_json::json!({"url":"https://example.org/new","title":"Role","employer":"Fixture"}), 1).unwrap();
-        let job_id = job["id"].as_str().unwrap().to_owned();
+        let added = crate::manual_job::add(&mut ws, &serde_json::json!({"url":"https://example.org/old","title":"Role","employer":"Fixture"}), 1).unwrap();
+        let id = waypoint_domain::JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
+        let original = ws.job(&id).unwrap().unwrap();
+        let mut changed = original.clone();
+        changed.canonical_url = Some("https://example.org/new".into());
+        ws.import_job(changed).unwrap();
         let (sender, receiver) = std::sync::mpsc::channel();
         drop(sender);
         *TASK.lock().unwrap() = Some(Task {
             id: "stale-check".into(),
-            job_id,
+            job_id: id.as_str().into(),
             url: "https://example.org/old".into(),
-            route_binding: None,
+            listing_binding: Some(
+                super::SavedListingBinding::capture(&original, None, false).unwrap(),
+            ),
             receiver,
             result: Some(CheckResult {
                 message: "3 fields detected on old page".into(),
@@ -2575,19 +2622,8 @@ mod tests {
                 inference: Some(serde_json::json!({"engine":"llama.cpp","stopped":true})),
             }),
         });
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
         for attempt in 0..2 {
-            let mut client = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-            let body = serde_json::json!({"task_id":"stale-check"}).to_string();
-            write!(client,"POST /api/application-check/status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
-            let (mut server, _) = listener.accept().unwrap();
-            crate::serve(&mut server, &mut ws, &mut None, "fixture", port).unwrap();
-            drop(server);
-            let mut response = String::new();
-            client.read_to_string(&mut response).unwrap();
-            let result: serde_json::Value =
-                serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+            let result = check_status_reply(&mut ws, "stale-check");
             assert_eq!(result["current"], false);
             assert_eq!(result["contacts"], serde_json::json!([]));
             assert!(result["inference"].is_null());
@@ -2597,14 +2633,66 @@ mod tests {
                 .contains("listing changed"));
             assert!(!result["result"].as_str().unwrap().contains("3 fields"));
             if attempt == 0 {
-                let job_id =
-                    waypoint_domain::JobIdentityId::new(job["id"].as_str().unwrap()).unwrap();
-                let mut restored = ws.job(&job_id).unwrap().unwrap();
-                restored.canonical_url = Some("https://example.org/old".into());
-                ws.import_job(restored).unwrap();
+                ws.import_job(original.clone()).unwrap();
             }
         }
     }
+
+    #[test]
+    fn same_url_description_change_invalidates_an_acknowledged_result() {
+        let _guard = TASK_TEST_LOCK.lock().unwrap();
+        let mut ws = waypoint_workspace::Workspace::in_memory().unwrap();
+        let url = "https://example.org/careers?job=208";
+        let previous = "Earlier description for the selected role.";
+        let replacement = "The original role requirements have changed.";
+        let added = crate::manual_job::add(&mut ws, &serde_json::json!({
+            "url":url,"title":"Role","employer":"Fixture","description":previous,"requisition_id":"208",
+        }), 1).unwrap();
+        let id = waypoint_domain::JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
+        let job = ws.job(&id).unwrap().unwrap();
+        let binding = super::SavedListingBinding::capture(&job, Some(previous), false).unwrap();
+        let mut other_role = job.clone();
+        other_role.requisition_id = Some("209".into());
+        assert!(!binding.matches(&other_role, Some(previous)));
+        let (sender, receiver) = std::sync::mpsc::channel();
+        drop(sender);
+        let task = "edition-check";
+        *TASK.lock().unwrap() = Some(Task {
+            id: task.into(),
+            job_id: id.as_str().into(),
+            url: url.into(),
+            listing_binding: Some(binding),
+            receiver,
+            result: Some(CheckResult {
+                message: "Fictional inspection of the original role".into(),
+                review: true,
+                contacts: vec![serde_json::json!({"address":"old@example.invalid"})],
+                inference: Some(serde_json::json!({"engine":"llama.cpp","stopped":true})),
+            }),
+        });
+        let initial = check_status_reply(&mut ws, task);
+        assert_eq!(initial["current"], true);
+        assert_eq!(initial["contacts"][0]["address"], "old@example.invalid");
+        assert!(!initial["inference"].is_null());
+        assert_eq!(
+            ws.replace_reviewed_description(&id, Some(previous), replacement, "2")
+                .unwrap(),
+            waypoint_store::ReviewedDescriptionResult::Updated
+        );
+        assert_eq!(ws.job(&id).unwrap().unwrap().content_hash, job.content_hash);
+        let stale = check_status_reply(&mut ws, task);
+        assert_eq!(stale["current"], false);
+        assert_eq!(stale["result"], super::STALE_CHECK);
+        assert_eq!(stale["contacts"], serde_json::json!([]));
+        assert!(stale["inference"].is_null());
+        assert_eq!(
+            ws.replace_reviewed_description(&id, Some(replacement), previous, "3")
+                .unwrap(),
+            waypoint_store::ReviewedDescriptionResult::Updated
+        );
+        assert_eq!(check_status_reply(&mut ws, task), stale);
+    }
+
     #[test]
     fn detected_fields_report_signals_without_confirming_an_application() {
         use waypoint_applications::form_mapping::{FormField, FormFieldType};
@@ -2968,12 +3056,23 @@ mod tests {
             .any(|contact| contact["address"] == "careers@example.invalid"));
         acknowledge("fixture-email-worker").unwrap();
         assert_eq!(super::contacts("fixture-email-worker").unwrap(), contacts);
+        let mut workspace = waypoint_workspace::Workspace::in_memory().unwrap();
+        let added = crate::manual_job::add(
+            &mut workspace,
+            &serde_json::json!({
+                "url":"https://example.invalid/job", "title":"Role", "employer":"Fixture"
+            }),
+            1,
+        )
+        .unwrap();
+        let id = waypoint_domain::JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
+        let job = workspace.job(&id).unwrap().unwrap();
         super::start_bound(
             "fixture-email-route".into(),
             "fictional-job".into(),
             format!("http://127.0.0.1:{port}/application"),
             false,
-            Some(("fixture".into(), "https://example.invalid/job".into())),
+            Some(super::SavedListingBinding::capture(&job, None, true).unwrap()),
             None,
         )
         .unwrap();

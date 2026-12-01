@@ -3238,31 +3238,33 @@ fn serve_request(
             }
             let job_id = JobIdentityId::new(body["id"].as_str().ok_or("missing id")?)
                 .map_err(|e| e.to_string())?;
-            let job = ws
-                .job(&job_id)
-                .map_err(|e| e.to_string())?
-                .ok_or("Job not found")?;
-            if job.source == "jobicy" {
-                return Err(
-                    "Jobicy supplies a listing; open it to find the employer application URL"
-                        .into(),
-                );
-            }
-            waypoint_workspace::default_registry()
-                .check_public_route(&job.source, waypoint_policy::Operation::Read)
-                .map_err(|e| e.to_string())?;
-            let listing_url = job.canonical_url.ok_or("Job has no URL")?;
             let source_route = body["source_application"].as_bool().unwrap_or(false);
-            let (url, binding) = if source_route {
-                let routes = ws.job_application_routes().map_err(|e| e.to_string())?;
-                let url = routes
-                    .get(job_id.as_str())
-                    .cloned()
-                    .ok_or("Source application link is unavailable; refresh the listing")?;
-                (url, Some((job.source.clone(), listing_url)))
-            } else {
-                (listing_url, None)
-            };
+            let (url, binding) =
+                ws.read_snapshot(|ws| -> Result<_, request_error::RequestError> {
+                    let job = ws.job(&job_id)?.ok_or("Job not found")?;
+                    if job.source == "jobicy" {
+                        return Err(
+                        "Jobicy supplies a listing; open it to find the employer application URL"
+                            .into(),
+                    );
+                    }
+                    waypoint_workspace::default_registry()
+                        .check_public_route(&job.source, waypoint_policy::Operation::Read)
+                        .map_err(|e| e.to_string())?;
+                    let description = ws.job_description(&job_id)?;
+                    let binding = application_check::SavedListingBinding::capture(
+                        &job,
+                        description.as_deref(),
+                        source_route,
+                    )?;
+                    let url = if source_route {
+                        ws.job_application_route(&job_id)?
+                            .ok_or("Source application link is unavailable; refresh the listing")?
+                    } else {
+                        binding.listing_url.clone()
+                    };
+                    Ok((url, binding))
+                })?;
             if !url.starts_with("https://") || !waypoint_connectors::is_public_host_url(&url) {
                 return Err("Application URL is not a public HTTPS URL".into());
             }
@@ -3273,7 +3275,7 @@ fn serve_request(
                 job_id.as_str().to_owned(),
                 url,
                 allow_external,
-                binding,
+                Some(binding),
                 model_preferences::for_native(ws)?,
             )?;
             json_reply(stream, "200 OK", json!({"task_id":id}));
@@ -3294,32 +3296,32 @@ fn serve_request(
             match application_check::poll(id)? {
                 Some((job_id, checked_url, result, review)) => {
                     let job_id = JobIdentityId::new(&job_id).map_err(|e| e.to_string())?;
-                    let job = ws.job(&job_id).map_err(|e| e.to_string())?;
-                    let binding = application_check::route_binding(id)?;
-                    let routes = if binding.is_some() {
-                        Some(ws.job_application_routes().map_err(|e| e.to_string())?)
-                    } else {
-                        None
-                    };
-                    let current = result != application_check::STALE_CHECK
-                        && job.as_ref().is_some_and(|job| match &binding {
-                            Some((source, listing)) => {
-                                job.source == *source
-                                    && job.canonical_url.as_deref() == Some(listing.as_str())
-                                    && routes
-                                        .as_ref()
-                                        .and_then(|routes| routes.get(job_id.as_str()))
-                                        == Some(&checked_url)
+                    let binding = application_check::listing_binding(id)?;
+                    let (job_exists, same_listing) =
+                        ws.read_snapshot(|ws| -> Result<_, request_error::RequestError> {
+                            let job = ws.job(&job_id)?;
+                            let Some((job, binding)) = job.as_ref().zip(binding.as_ref()) else {
+                                return Ok((job.is_some(), false));
+                            };
+                            let url = if binding.source_route {
+                                ws.job_application_route(&job_id)?
+                            } else {
+                                job.canonical_url.clone()
+                            };
+                            if url.as_deref() != Some(checked_url.as_str()) {
+                                return Ok((true, false));
                             }
-                            None => job.canonical_url.as_deref() == Some(checked_url.as_str()),
-                        });
+                            let description = ws.job_description(&job_id)?;
+                            Ok((true, binding.matches(job, description.as_deref())))
+                        })?;
+                    let current = result != application_check::STALE_CHECK && same_listing;
                     let message = if current {
                         result
                     } else {
                         application_check::invalidate(id)?;
                         application_check::STALE_CHECK.into()
                     };
-                    if review && job.is_some() {
+                    if review && job_exists {
                         ws.mark_manual_review(&job_id, &message, now())
                             .map_err(|e| e.to_string())?;
                     }
@@ -3329,10 +3331,11 @@ fn serve_request(
                         (Vec::new(), None)
                     };
                     application_check::acknowledge(id)?;
+                    let source_route = binding.as_ref().filter(|binding| binding.source_route);
                     json_reply(
                         stream,
                         "200 OK",
-                        json!({"status":"complete","result":message,"checked_url":checked_url,"current":current,"contacts":contacts,"source_route":binding.is_some(),"listing_url":binding.as_ref().map(|(_, listing)| listing),"inference":inference}),
+                        json!({"status":"complete","result":message,"checked_url":checked_url,"current":current,"contacts":contacts,"source_route":source_route.is_some(),"listing_url":source_route.map(|binding| &binding.listing_url),"inference":inference}),
                     );
                 }
                 None => json_reply(stream, "200 OK", json!({"status":"running"})),
