@@ -109,7 +109,7 @@ fn native_history_api_preserves_checked_records_and_cancellation() {
         inspection_pending_revision: 0,
         experience_revisions: vec![],
         url: url.into(),
-        route_binding: None,
+        listing_binding: None,
         profile_digest: Sha256Digest::of(&profile.to_string()),
         preview,
         driver,

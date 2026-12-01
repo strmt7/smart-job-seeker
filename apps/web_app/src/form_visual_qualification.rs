@@ -80,7 +80,7 @@ fn live_form_visual_api_checks_reviewed_values_and_freshness() {
         inspection_pending_revision: 0,
         experience_revisions: vec![],
         url: url.to_string(),
-        route_binding: None,
+        listing_binding: None,
         profile_digest: Sha256Digest::of("fixture"),
         preview,
         driver,

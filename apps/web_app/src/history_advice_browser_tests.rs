@@ -40,7 +40,7 @@ fn history_advice_binding_rejects_changed_information_and_late_results() {
         inspection_pending_revision: 0,
         experience_revisions: vec![],
         url,
-        route_binding: None,
+        listing_binding: None,
         profile_digest: Sha256Digest::of(&profile.to_string()),
         preview: form_preview::FormPreview {
             schema: live.schema,

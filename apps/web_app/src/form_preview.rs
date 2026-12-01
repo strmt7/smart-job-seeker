@@ -590,12 +590,12 @@ pub fn apply_reviewed_text_fields_with_replacements(
     review: (
         &FormPreview,
         &ReviewedReplacements,
-        Option<&(String, String)>,
+        Option<&crate::saved_listing_binding::SavedListingBinding>,
     ),
     grant: &mut ApprovalGrant,
     context: FillContext<'_>,
 ) -> Result<usize, String> {
-    let (preview, replacements, route_binding) = review;
+    let (preview, replacements, listing_binding) = review;
     let FillContext {
         intent,
         packet_digest,
@@ -613,7 +613,7 @@ pub fn apply_reviewed_text_fields_with_replacements(
     if !matches!(
         job.state,
         ApplicationState::Shortlisted | ApplicationState::Prepared
-    ) || !crate::form_destination_current(ws, &job, url, route_binding)?
+    ) || !crate::form_destination_current(ws, &job, url, listing_binding)?
     {
         return Err("Job or destination changed; review again".into());
     }
@@ -1912,8 +1912,10 @@ mod tests {
         let listing = "https://jobs.ashbyhq.com/ashby/fixture";
         let route = "https://jobs.ashbyhq.com/ashby/fixture/application";
         let board = "https://api.ashbyhq.com/posting-api/job-board/ashby";
+        let earlier = "Original requirements";
+        let revised = "Updated requirements";
         let body = format!(
-            r#"{{"jobs":[{{"id":"fixture","title":"Engineer","jobUrl":"{listing}","applyUrl":"{route}"}}]}}"#
+            r#"{{"jobs":[{{"id":"fixture","title":"Engineer","jobUrl":"{listing}","applyUrl":"{route}","descriptionPlain":"{earlier}"}}]}}"#
         );
         let mut ws = Workspace::in_memory().unwrap();
         let target = [waypoint_workspace::DiscoveryTarget::new("ashby", "ashby")];
@@ -1978,7 +1980,9 @@ mod tests {
             consumed: false,
             expired: false,
         };
-        let binding = ("ashby".to_owned(), listing.to_owned());
+        let binding =
+            crate::saved_listing_binding::SavedListingBinding::capture(&job, Some(earlier), true)
+                .unwrap();
         let changed = body.replace(route, "https://jobs.ashbyhq.com/ashby/fixture/new");
         let fetcher = waypoint_workspace::StaticFetcher::default().route(board, &changed);
         ws.discover(&target, &fetcher, 101);
@@ -2006,6 +2010,20 @@ mod tests {
         assert!(!grant.consumed);
         let fetcher = waypoint_workspace::StaticFetcher::default().route(board, &body);
         ws.discover(&target, &fetcher, 103);
+        assert_eq!(
+            ws.replace_reviewed_description(&job.id, Some(earlier), revised, "104")
+                .unwrap(),
+            waypoint_store::ReviewedDescriptionResult::Updated
+        );
+        let error = attempt(&mut ws, &mut driver, &mut grant).unwrap_err();
+        assert!(error.contains("Job or destination changed"), "{error}");
+        assert!(driver.written.is_empty());
+        assert!(!grant.consumed);
+        assert_eq!(
+            ws.replace_reviewed_description(&job.id, Some(revised), earlier, "105")
+                .unwrap(),
+            waypoint_store::ReviewedDescriptionResult::Updated
+        );
         let error = attempt(&mut ws, &mut driver, &mut grant).unwrap_err();
         assert!(
             error.contains("Network observation was unavailable before filling"),
@@ -3810,7 +3828,7 @@ origin: "https://example.invalid".into(),
             inspection_pending_revision: 0,
             experience_revisions: vec![],
             url: url.to_string(),
-            route_binding: None,
+            listing_binding: None,
             profile_digest: Sha256Digest::of("fixture"),
             preview,
             driver,
@@ -3967,7 +3985,7 @@ origin: "https://example.invalid".into(),
             inspection_pending_revision: 0,
             experience_revisions: vec![],
             url: url.to_string(),
-            route_binding: None,
+            listing_binding: None,
             profile_digest: Sha256Digest::of("fixture"),
             preview,
             driver,
@@ -4098,7 +4116,7 @@ origin: "https://example.invalid".into(),
             inspection_pending_revision: 0,
             experience_revisions: vec![],
             url: url.to_string(),
-            route_binding: None,
+            listing_binding: None,
             profile_digest: Sha256Digest::of("fixture"),
             preview,
             driver,

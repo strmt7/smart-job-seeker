@@ -115,6 +115,7 @@ mod review_inference;
 mod runtime_memory;
 mod runtime_setup;
 mod runtime_start;
+mod saved_listing_binding;
 mod saved_listing_evidence;
 mod search_planner;
 #[cfg(windows)]
@@ -269,7 +270,7 @@ struct ReviewSession {
     inspection_pending_revision: i64,
     experience_revisions: Vec<(String, u64)>,
     url: String,
-    route_binding: Option<(String, String)>,
+    listing_binding: Option<saved_listing_binding::SavedListingBinding>,
     profile_digest: Sha256Digest,
     preview: form_preview::FormPreview,
     driver: waypoint_browser::CdpDriver,
@@ -297,18 +298,14 @@ fn form_destination_current(
     ws: &Workspace,
     job: &waypoint_store::StoredJob,
     url: &str,
-    binding: Option<&(String, String)>,
+    binding: Option<&saved_listing_binding::SavedListingBinding>,
 ) -> Result<bool, String> {
-    match binding {
-        None => Ok(job.canonical_url.as_deref() == Some(url)),
-        Some((source, listing)) => Ok(job.source == *source
-            && job.canonical_url.as_deref() == Some(listing.as_str())
-            && ws
-                .job_application_route(&job.id)
-                .map_err(|e| e.to_string())?
-                .as_deref()
-                == Some(url)),
-    }
+    let Some(binding) = binding else {
+        return Ok(cfg!(test) && job.canonical_url.as_deref() == Some(url));
+    };
+    binding
+        .matches_destination(ws, job, url)
+        .map_err(|error| error.to_string())
 }
 
 fn current_attachment_groups(
@@ -1493,7 +1490,7 @@ fn history_inputs(
     if !matches!(
         job.state,
         ApplicationState::Shortlisted | ApplicationState::Prepared
-    ) || !form_destination_current(ws, &job, &session.url, session.route_binding.as_ref())?
+    ) || !form_destination_current(ws, &job, &session.url, session.listing_binding.as_ref())?
     {
         return Err("Job or destination changed; inspect again".into());
     }
@@ -1634,7 +1631,7 @@ fn answer_inputs(
     if !matches!(
         job.state,
         ApplicationState::Shortlisted | ApplicationState::Prepared
-    ) || !form_destination_current(ws, &job, &session.url, session.route_binding.as_ref())?
+    ) || !form_destination_current(ws, &job, &session.url, session.listing_binding.as_ref())?
     {
         return Err("Job changed; inspect the form again".into());
     }
@@ -2457,7 +2454,7 @@ fn settle_form_recapture(
                     ws,
                     &current_job,
                     &returned.url,
-                    returned.route_binding.as_ref(),
+                    returned.listing_binding.as_ref(),
                 )
                 .unwrap_or(false)
             }) && ws
@@ -3278,7 +3275,7 @@ fn serve_request(
                         .check_public_route(&job.source, waypoint_policy::Operation::Read)
                         .map_err(|e| e.to_string())?;
                     let description = ws.job_description(&job_id)?;
-                    let binding = application_check::SavedListingBinding::capture(
+                    let binding = saved_listing_binding::SavedListingBinding::capture(
                         &job,
                         description.as_deref(),
                         source_route,
@@ -3329,16 +3326,7 @@ fn serve_request(
                             let Some((job, binding)) = job.as_ref().zip(binding.as_ref()) else {
                                 return Ok((job.is_some(), false));
                             };
-                            let url = if binding.source_route {
-                                ws.job_application_route(&job_id)?
-                            } else {
-                                job.canonical_url.clone()
-                            };
-                            if url.as_deref() != Some(checked_url.as_str()) {
-                                return Ok((true, false));
-                            }
-                            let description = ws.job_description(&job_id)?;
-                            Ok((true, binding.matches(job, description.as_deref())))
+                            Ok((true, binding.matches_destination(ws, job, &checked_url)?))
                         })?;
                     let current = result != application_check::STALE_CHECK && same_listing;
                     let message = if current {
@@ -5010,15 +4998,19 @@ fn serve_request(
             waypoint_workspace::default_registry()
                 .check_public_route(&job.source, waypoint_policy::Operation::Read)
                 .map_err(|e| e.to_string())?;
-            let listing = job.canonical_url.ok_or("Job has no application URL")?;
-            let (url, route_binding) = if body["source_application"].as_bool() == Some(true) {
-                let route = ws
-                    .job_application_route(&id)
-                    .map_err(|e| e.to_string())?
-                    .ok_or("Source application link is unavailable; refresh the listing")?;
-                (route, Some((job.source.clone(), listing)))
+            let description = ws.job_description(&id)?;
+            let source_route = body["source_application"].as_bool() == Some(true);
+            let listing_binding = saved_listing_binding::SavedListingBinding::capture(
+                &job,
+                description.as_deref(),
+                source_route,
+            )
+            .map_err(|_| "Job has no application URL")?;
+            let url = if source_route {
+                ws.job_application_route(&id)?
+                    .ok_or("Source application link is unavailable; refresh the listing")?
             } else {
-                (listing, None)
+                listing_binding.listing_url.clone()
             };
             if !url.starts_with("https://") || !waypoint_connectors::is_public_host_url(&url) {
                 return Err("Application URL is not a public HTTPS URL".into());
@@ -5044,7 +5036,7 @@ fn serve_request(
                 profile,
                 model,
                 visible,
-                (pending_revision, experiences, route_binding),
+                (pending_revision, experiences, Some(listing_binding)),
             ) {
                 if let Err(cleanup) = form_task::finish_pending(ws, &id, &task_id, pending_revision)
                 {
@@ -5080,7 +5072,7 @@ fn serve_request(
                     ws,
                     &job,
                     &inspection.url,
-                    inspection.route_binding.as_ref(),
+                    inspection.listing_binding.as_ref(),
                 )?;
                 Ok((!current)
                     .then(|| "Job or destination changed. Inspect the application again.".into()))
@@ -5093,7 +5085,7 @@ fn serve_request(
                 job_id,
                 pending_revision,
                 url,
-                route_binding,
+                listing_binding,
                 profile_digest,
                 visible,
                 experience_revisions,
@@ -5152,8 +5144,13 @@ fn serve_request(
                 }
             };
             if let Some(record) = &mut record {
-                if let Some((source, _)) = &route_binding {
-                    if let Err(error) = record.source_application_route(source, &url, now()) {
+                if let Some(binding) = listing_binding
+                    .as_ref()
+                    .filter(|binding| binding.source_route)
+                {
+                    if let Err(error) =
+                        record.source_application_route(&binding.source, &url, now())
+                    {
                         preview
                             .manual_review
                             .push(format!("Source route record incomplete: {error}"));
@@ -5180,7 +5177,7 @@ fn serve_request(
             json_reply(
                 stream,
                 "200 OK",
-                json!({"status":"complete","fields":preview.fields_for_review(),"model_review_selectors":preview.model_review_selectors,"repeated_label_selectors":preview.repeated_label_selectors(),"suggestions":preview.suggestions,"manual_review":preview.manual_review,"session_id":session_id,"origin":preview.schema.origin,"expires_in_seconds":ttl.as_secs(),"visible":visible,"source_route":route_binding.is_some(),"fill_attempted":false,"screenshot":screenshot,"links":links,"other_links":other_links,"other_links_available":other_links_available,"inference":inference}),
+                json!({"status":"complete","fields":preview.fields_for_review(),"model_review_selectors":preview.model_review_selectors,"repeated_label_selectors":preview.repeated_label_selectors(),"suggestions":preview.suggestions,"manual_review":preview.manual_review,"session_id":session_id,"origin":preview.schema.origin,"expires_in_seconds":ttl.as_secs(),"visible":visible,"source_route":listing_binding.as_ref().is_some_and(|binding| binding.source_route),"fill_attempted":false,"screenshot":screenshot,"links":links,"other_links":other_links,"other_links_available":other_links_available,"inference":inference}),
             );
             *session = Some(ReviewSession {
                 id: session_id,
@@ -5189,7 +5186,7 @@ fn serve_request(
                 inspection_pending_revision: pending_revision,
                 experience_revisions: experience_revisions.clone(),
                 url,
-                route_binding,
+                listing_binding,
                 profile_digest,
                 preview,
                 driver,
@@ -5747,7 +5744,7 @@ fn serve_request(
                 ws,
                 &job,
                 &current.url,
-                current.route_binding.as_ref(),
+                current.listing_binding.as_ref(),
             )? {
                 return Err("Job or destination changed; inspect again".into());
             }
@@ -6655,7 +6652,7 @@ fn serve_request(
                             ws,
                             job,
                             &current.url,
-                            current.route_binding.as_ref(),
+                            current.listing_binding.as_ref(),
                         )?
                     } else {
                         false
@@ -6726,7 +6723,7 @@ fn serve_request(
                     json_reply(
                         stream,
                         "200 OK",
-                        json!({"status":"complete","fields":current.preview.fields_for_review(),"model_review_selectors":current.preview.model_review_selectors,"repeated_label_selectors":current.preview.repeated_label_selectors(),"suggestions":current.preview.suggestions,"manual_review":current.preview.manual_review,"session_id":current.id,"origin":current.preview.schema.origin,"expires_in_seconds":remaining_session_seconds(current.ttl,current.created.elapsed()),"visible":current.visible,"source_route":current.route_binding.is_some(),"fill_attempted":current.fill_attempted,"screenshot":screenshot,"links":links,"other_links":other_links,"other_links_available":other_links_available,"inference":inference}),
+                        json!({"status":"complete","fields":current.preview.fields_for_review(),"model_review_selectors":current.preview.model_review_selectors,"repeated_label_selectors":current.preview.repeated_label_selectors(),"suggestions":current.preview.suggestions,"manual_review":current.preview.manual_review,"session_id":current.id,"origin":current.preview.schema.origin,"expires_in_seconds":remaining_session_seconds(current.ttl,current.created.elapsed()),"visible":current.visible,"source_route":current.listing_binding.as_ref().is_some_and(|binding| binding.source_route),"fill_attempted":current.fill_attempted,"screenshot":screenshot,"links":links,"other_links":other_links,"other_links_available":other_links_available,"inference":inference}),
                     );
                     *session = Some(current);
                 }
@@ -7822,7 +7819,7 @@ fn serve_request(
                 (
                     &current.preview,
                     &replacements,
-                    current.route_binding.as_ref(),
+                    current.listing_binding.as_ref(),
                 ),
                 &mut grant,
                 form_preview::FillContext {
@@ -8098,7 +8095,7 @@ fn serve_request(
                 ws,
                 &job,
                 &current.url,
-                current.route_binding.as_ref(),
+                current.listing_binding.as_ref(),
             )? {
                 return Err("Job or destination changed; inspect again".into());
             }
@@ -8517,7 +8514,7 @@ fn serve_request(
                 ws,
                 &saved_job,
                 &current.url,
-                current.route_binding.as_ref(),
+                current.listing_binding.as_ref(),
             )? {
                 return Err("Job or destination changed; inspect the application again".into());
             }
@@ -8567,7 +8564,7 @@ fn serve_request(
                     Some(current) => {
                         let completed = (body["session_id"].as_str() == Some(current.id.as_str()))
                             .then_some(&current.completed_selectors);
-                        json!({"active":true,"session_id":current.id,"job_id":current.job_id.as_str(),"visible":current.visible,"source_route":current.route_binding.is_some(),"fill_attempted":current.fill_attempted,"completed_selectors":completed})
+                        json!({"active":true,"session_id":current.id,"job_id":current.job_id.as_str(),"visible":current.visible,"source_route":current.listing_binding.as_ref().is_some_and(|binding| binding.source_route),"fill_attempted":current.fill_attempted,"completed_selectors":completed})
                     }
                     None => {
                         json!({"active":false,"inspection":pending_inspection.map(|(task,job)| json!({"task":task,"job":job})),"navigation":pending_navigation.map(|(task,job)| json!({"task":task,"job":job})),"recapture":form_capture_task::pending()?})
@@ -9640,7 +9637,7 @@ mod tests {
             inspection_pending_revision: revision,
             experience_revisions: vec![],
             url,
-            route_binding: None,
+            listing_binding: None,
             profile_digest: Sha256Digest::of("fixture"),
             preview,
             driver,
@@ -9796,7 +9793,7 @@ mod tests {
             inspection_pending_revision: 0,
             experience_revisions: vec![],
             url,
-            route_binding: None,
+            listing_binding: None,
             profile_digest: Sha256Digest::of("fixture"),
             preview,
             driver,
@@ -10945,7 +10942,7 @@ mod tests {
                 inspection_pending_revision: 1,
                 experience_revisions: vec![],
                 url: url.to_string(),
-                route_binding: None,
+                listing_binding: None,
                 profile_digest: Sha256Digest::of("fixture"),
                 preview,
                 driver,
@@ -14033,8 +14030,12 @@ mod tests {
         let fetcher = waypoint_workspace::StaticFetcher::default().route(board, &body);
         assert_eq!(ws.discover(&target, &fetcher, 100).inserted, 1);
         let job = ws.jobs().unwrap().remove(0);
-        let binding = ("ashby".to_owned(), listing.to_owned());
+        let binding =
+            saved_listing_binding::SavedListingBinding::capture(&job, None, true).unwrap();
+        let direct =
+            saved_listing_binding::SavedListingBinding::capture(&job, None, false).unwrap();
         assert!(form_destination_current(&ws, &job, route, Some(&binding)).unwrap());
+        assert!(form_destination_current(&ws, &job, listing, Some(&direct)).unwrap());
         assert!(!form_destination_current(
             &ws,
             &job,
@@ -14042,23 +14043,15 @@ mod tests {
             Some(&binding)
         )
         .unwrap());
-        assert!(!form_destination_current(
-            &ws,
-            &job,
-            route,
-            Some(&("other".into(), listing.into()))
-        )
-        .unwrap());
-        assert!(!form_destination_current(
-            &ws,
-            &job,
-            route,
-            Some(&(
-                "ashby".into(),
-                "https://jobs.ashbyhq.com/ashby/other".into()
-            ))
-        )
-        .unwrap());
+        let mut unrelated_source = job.clone();
+        unrelated_source.source = "other".into();
+        assert!(!form_destination_current(&ws, &unrelated_source, route, Some(&binding)).unwrap());
+        let mut different_listing = job.clone();
+        different_listing.canonical_url = Some("https://jobs.ashbyhq.com/ashby/other".into());
+        assert!(!form_destination_current(&ws, &different_listing, route, Some(&binding)).unwrap());
+        let mut newer_sighting = job.clone();
+        newer_sighting.last_seen = Some("101".into());
+        assert!(form_destination_current(&ws, &newer_sighting, route, Some(&binding)).unwrap());
         let changed = body.replace(route, "https://jobs.ashbyhq.com/ashby/fixture/new");
         let fetcher = waypoint_workspace::StaticFetcher::default().route(board, &changed);
         ws.discover(&target, &fetcher, 101);
@@ -14245,7 +14238,7 @@ mod tests {
             inspection_pending_revision: 0,
             experience_revisions: vec![],
             url,
-            route_binding: None,
+            listing_binding: None,
             profile_digest: Sha256Digest::of(&profile.to_string()),
             preview,
             driver,
@@ -14386,7 +14379,7 @@ mod tests {
             inspection_pending_revision: 0,
             experience_revisions: vec![],
             url,
-            route_binding: None,
+            listing_binding: None,
             profile_digest: Sha256Digest::of(&profile.to_string()),
             preview,
             driver,
@@ -14885,7 +14878,7 @@ mod tests {
             inspection_pending_revision: 0,
             experience_revisions: vec![],
             url,
-            route_binding: None,
+            listing_binding: None,
             profile_digest: Sha256Digest::of(&profile.to_string()),
             preview,
             driver,
@@ -15034,7 +15027,7 @@ mod tests {
             inspection_pending_revision: 0,
             experience_revisions: vec![],
             url,
-            route_binding: None,
+            listing_binding: None,
             profile_digest: Sha256Digest::of(&profile.to_string()),
             preview,
             driver,
@@ -15173,7 +15166,7 @@ mod tests {
             inspection_pending_revision: 0,
             experience_revisions: vec![],
             url,
-            route_binding: None,
+            listing_binding: None,
             profile_digest: Sha256Digest::of(&profile.to_string()),
             preview,
             driver,
@@ -15374,7 +15367,7 @@ mod tests {
                 inspection_pending_revision,
                 experience_revisions: vec![],
                 url,
-                route_binding: None,
+                listing_binding: None,
                 profile_digest: Sha256Digest::of(&profile.to_string()),
                 preview,
                 driver,

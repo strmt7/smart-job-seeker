@@ -1,5 +1,8 @@
 //! One background form inspection with a leased transfer to the server owner.
-use crate::{doc_suggest, form_preview, model_preferences::NativeSelection};
+use crate::{
+    doc_suggest, form_preview, model_preferences::NativeSelection,
+    saved_listing_binding::SavedListingBinding,
+};
 use std::sync::{
     atomic::{AtomicBool, AtomicU8, Ordering},
     Arc, Condvar, Mutex,
@@ -235,7 +238,7 @@ pub struct Finished {
     pub job_id: JobIdentityId,
     pub pending_revision: i64,
     pub url: String,
-    pub route_binding: Option<(String, String)>,
+    pub(crate) listing_binding: Option<SavedListingBinding>,
     pub profile_digest: Sha256Digest,
     pub visible: bool,
     pub experience_revisions: Vec<(String, u64)>,
@@ -420,7 +423,7 @@ struct Task {
     job_id: JobIdentityId,
     pending_revision: i64,
     url: String,
-    route_binding: Option<(String, String)>,
+    listing_binding: Option<SavedListingBinding>,
     profile_digest: Sha256Digest,
     visible: bool,
     cancelled: Arc<AtomicBool>,
@@ -443,7 +446,7 @@ impl Task {
             job_id: self.job_id.clone(),
             pending_revision: self.pending_revision,
             url: self.url.clone(),
-            route_binding: self.route_binding.clone(),
+            listing_binding: self.listing_binding.clone(),
             profile_digest: self.profile_digest.clone(),
             visible: self.visible,
             experience_revisions: vec![],
@@ -800,7 +803,7 @@ pub fn start_bound(
     profile: serde_json::Value,
     reason: Option<String>,
     visible: bool,
-    review: (i64, Vec<ExperienceMatch>, Option<(String, String)>),
+    review: (i64, Vec<ExperienceMatch>, Option<SavedListingBinding>),
 ) -> Result<(), String> {
     start_with_source(
         id,
@@ -938,9 +941,9 @@ pub(crate) fn start_with_source(
     profile: serde_json::Value,
     source: ModelSource,
     visible: bool,
-    review: (i64, Vec<ExperienceMatch>, Option<(String, String)>),
+    review: (i64, Vec<ExperienceMatch>, Option<SavedListingBinding>),
 ) -> Result<(), String> {
-    let (pending_revision, experiences, route_binding) = review;
+    let (pending_revision, experiences, listing_binding) = review;
     let mut task = TASK.lock().map_err(|_| "Form inspection unavailable")?;
     if task.is_some() {
         return Err("A form inspection is running or awaiting its result".into());
@@ -958,7 +961,7 @@ pub(crate) fn start_with_source(
         job_id: job_id.clone(),
         pending_revision,
         url: url.clone(),
-        route_binding: route_binding.clone(),
+        listing_binding: listing_binding.clone(),
         profile_digest: profile_digest.clone(),
         visible,
         cancelled,
@@ -1064,7 +1067,7 @@ pub(crate) fn start_with_source(
             job_id,
             pending_revision,
             url,
-            route_binding,
+            listing_binding,
             profile_digest,
             visible,
             experience_revisions: used_revisions,
@@ -1303,7 +1306,7 @@ mod tests {
 
     #[test]
     #[ignore = "starts an owned headless browser on a fictional static form"]
-    fn changed_destination_releases_pending_review_after_browser_close() {
+    fn revised_listing_releases_pending_review_after_browser_close() {
         struct Drain;
         impl Drop for Drain {
             fn drop(&mut self) {
@@ -1315,10 +1318,12 @@ mod tests {
         let _drain = Drain;
         let mut ws = waypoint_workspace::Workspace::in_memory().unwrap();
         let url = "https://example.org/careers?job=101";
+        let earlier = "Original requirements for this fictional role.";
+        let revised = "Updated requirements for this fictional role.";
         let added = crate::manual_job::add(
             &mut ws,
             &serde_json::json!({
-                "url":url, "title":"Engineer", "employer":"Fixture",
+                "url":url, "title":"Engineer", "employer":"Fixture", "description":earlier,
             }),
             1,
         )
@@ -1339,6 +1344,7 @@ mod tests {
         let preview =
             form_preview::suggest_without_model(form, &serde_json::json!({}), url).unwrap();
         let binding = Sha256Digest::of("fictional profile");
+        let saved_listing = SavedListingBinding::capture(&original, Some(earlier), false).unwrap();
         let delivery = Arc::new(Delivery::default());
         let cancelled = Arc::new(AtomicBool::new(false));
         let worker = {
@@ -1348,7 +1354,7 @@ mod tests {
                 job_id: job_id.clone(),
                 pending_revision,
                 url: url.into(),
-                route_binding: None,
+                listing_binding: Some(saved_listing.clone()),
                 profile_digest: binding.clone(),
                 visible: false,
                 experience_revisions: vec![],
@@ -1365,7 +1371,7 @@ mod tests {
             job_id: job_id.clone(),
             pending_revision,
             url: url.into(),
-            route_binding: None,
+            listing_binding: Some(saved_listing),
             profile_digest: binding,
             visible: false,
             cancelled,
@@ -1377,9 +1383,11 @@ mod tests {
             assert!(Instant::now() < deadline, "Form never became ready");
             std::thread::sleep(Duration::from_millis(5));
         }
-        let mut changed = original.clone();
-        changed.canonical_url = Some("https://example.org/careers?job=102".into());
-        ws.import_job(changed).unwrap();
+        assert_eq!(
+            ws.replace_reviewed_description(&job_id, Some(earlier), revised, "3")
+                .unwrap(),
+            waypoint_store::ReviewedDescriptionResult::Updated
+        );
         let status = |ws: &mut waypoint_workspace::Workspace| -> serde_json::Value {
             let mut response = Vec::new();
             let request = crate::http_server::Request {
@@ -1417,7 +1425,11 @@ mod tests {
         assert_eq!(saved.len(), 1);
         assert!(saved[0].reason.contains("Job or destination changed"));
         assert_eq!(cancel(task_id).unwrap()["status"], "finished");
-        ws.import_job(original).unwrap();
+        assert_eq!(
+            ws.replace_reviewed_description(&job_id, Some(revised), earlier, "4")
+                .unwrap(),
+            waypoint_store::ReviewedDescriptionResult::Updated
+        );
         assert_eq!(status(&mut ws), failure);
         assert_eq!(
             ws.manual_review_reasons(&job_id).unwrap()[0].revision,
@@ -2081,7 +2093,7 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
             job_id: JobIdentityId::new("fixture-job").unwrap(),
             pending_revision: 0,
             url: "https://example.invalid/job".into(),
-            route_binding: None,
+            listing_binding: None,
             profile_digest: Sha256Digest::of("fixture"),
             visible: false,
             cancelled: Arc::new(AtomicBool::new(false)),
@@ -2176,7 +2188,7 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
             job_id: job_id.clone(),
             pending_revision: 0,
             url: "https://example.org/temporary".into(),
-            route_binding: None,
+            listing_binding: None,
             profile_digest: Sha256Digest::of("fixture"),
             visible: false,
             cancelled: Arc::new(AtomicBool::new(false)),
@@ -2251,7 +2263,7 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
             job_id: job_id.clone(),
             pending_revision,
             url: "https://example.org/job".into(),
-            route_binding: None,
+            listing_binding: None,
             profile_digest: Sha256Digest::of("fictional-profile"),
             visible: false,
             cancelled: Arc::new(AtomicBool::new(false)),
@@ -2541,7 +2553,7 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
                     job_id: job_id.clone(),
                     pending_revision,
                     url: url.clone(),
-                    route_binding: None,
+                    listing_binding: None,
                     profile_digest: profile_digest.clone(),
                     visible: false,
                     experience_revisions: vec![],
@@ -2558,7 +2570,7 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
                 job_id: job_id.clone(),
                 pending_revision,
                 url,
-                route_binding: None,
+                listing_binding: None,
                 profile_digest,
                 visible: false,
                 cancelled,
@@ -3296,34 +3308,42 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
             .iter()
             .all(|entry| !entry.contains("submitted")));
     }
+    fn source_fixture_binding(listing: &str) -> SavedListingBinding {
+        let mut workspace = waypoint_workspace::Workspace::in_memory().unwrap();
+        let added = crate::manual_job::add(
+            &mut workspace,
+            &serde_json::json!({"url":listing,"title":"Engineer","employer":"Fixture"}),
+            1,
+        )
+        .unwrap();
+        let job_id = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
+        let mut job = workspace.job(&job_id).unwrap().unwrap();
+        job.source = "ashby".into();
+        SavedListingBinding::capture(&job, None, true).unwrap()
+    }
+
     #[test]
     #[ignore = "starts one headless browser against a fictional local fixture"]
     fn background_inspection_returns_the_live_form_without_filling() {
         let _guard = TEST_LOCK.lock().unwrap();
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/form-preview.html");
         let url = url::Url::from_file_path(path).unwrap().to_string();
+        let listing = source_fixture_binding("https://example.invalid/listing");
         start_bound(
             "inspection-fixture".into(),
             JobIdentityId::new("fixture-job").unwrap(),
             url,
             serde_json::json!({}),
-            Some("fictional memory guard failure".into()),
+            Some("Local model unavailable: fictional memory guard failure".into()),
             false,
-            (
-                0,
-                vec![],
-                Some(("ashby".into(), "https://example.invalid/listing".into())),
-            ),
+            (0, vec![], Some(listing.clone())),
         )
         .unwrap();
         assert!(busy());
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         loop {
             if let Some(finished) = poll("inspection-fixture").unwrap() {
-                assert_eq!(
-                    finished.route_binding,
-                    Some(("ashby".into(), "https://example.invalid/listing".into()))
-                );
+                assert_eq!(finished.listing_binding.as_ref(), Some(&listing));
                 let (driver, preview) = finished.result.unwrap();
                 assert!(!preview.schema.fields.is_empty());
                 assert!(preview.suggestions.is_empty());
@@ -3355,6 +3375,7 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
             .strip_suffix("/application")
             .expect("listing route")
             .to_owned();
+        let binding = source_fixture_binding(&listing);
         start_bound(
             "live-source-form".into(),
             JobIdentityId::new("fictional-job").unwrap(),
@@ -3362,7 +3383,7 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
             serde_json::json!({}),
             None,
             false,
-            (0, vec![], Some(("ashby".into(), listing.clone()))),
+            (0, vec![], Some(binding.clone())),
         )
         .unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
@@ -3373,7 +3394,7 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
             assert!(std::time::Instant::now() < deadline);
             std::thread::sleep(std::time::Duration::from_millis(100));
         };
-        assert_eq!(finished.route_binding, Some(("ashby".into(), listing)));
+        assert_eq!(finished.listing_binding, Some(binding));
         let (driver, preview) = finished.result.unwrap();
         println!(
             "Fields: {}; suggestions: {}; review reasons: {}",

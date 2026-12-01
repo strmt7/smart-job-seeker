@@ -264,7 +264,7 @@ mod tests {
                 inspection_pending_revision: 0,
                 experience_revisions: vec![],
                 url: url.to_string(),
-                route_binding: None,
+                listing_binding: None,
                 profile_digest: Sha256Digest::of(&json!({}).to_string()),
                 preview,
                 driver,

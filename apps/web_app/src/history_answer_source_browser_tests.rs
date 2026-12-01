@@ -84,7 +84,7 @@ fn history_sources_survive_reviewed_fill_and_archive_without_stale_reuse() {
         inspection_pending_revision: pending,
         experience_revisions: vec![],
         url,
-        route_binding: None,
+        listing_binding: None,
         profile_digest: Sha256Digest::of(&profile.to_string()),
         preview: form_preview::FormPreview {
             schema: live.schema,

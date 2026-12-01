@@ -1,14 +1,13 @@
 //! A single, read-only browser check. Finding controls is not proof that the
 //! page is an application or that an application can be completed.
 use crate::model_preferences::NativeSelection;
+use crate::saved_listing_binding::SavedListingBinding;
 use serde_json::Value;
 use std::sync::{mpsc, Mutex};
 use url::Url;
 use waypoint_applications::driver::BrowserDriver;
-use waypoint_domain::Sha256Digest;
 #[cfg(any(windows, test))]
 use waypoint_inference::Inference;
-use waypoint_store::StoredJob;
 
 #[derive(Clone)]
 struct CheckResult {
@@ -16,41 +15,6 @@ struct CheckResult {
     review: bool,
     contacts: Vec<Value>,
     inference: Option<Value>,
-}
-
-#[derive(Clone)]
-pub(crate) struct SavedListingBinding {
-    pub(crate) listing_url: String,
-    pub(crate) source_route: bool,
-    revision: Sha256Digest,
-}
-
-impl SavedListingBinding {
-    pub(crate) fn capture(
-        job: &StoredJob,
-        description: Option<&str>,
-        source_route: bool,
-    ) -> Result<Self, &'static str> {
-        Ok(Self {
-            listing_url: job.canonical_url.clone().ok_or("Job has no URL")?,
-            source_route,
-            revision: listing_revision(job, description),
-        })
-    }
-
-    pub(crate) fn matches(&self, job: &StoredJob, description: Option<&str>) -> bool {
-        self.revision == listing_revision(job, description)
-    }
-}
-
-fn listing_revision(job: &StoredJob, description: Option<&str>) -> Sha256Digest {
-    let listing = serde_json::json!({
-        "source": job.source, "url": job.canonical_url, "requisition": job.requisition_id,
-        "title": job.title, "employer": job.employer, "location": job.location,
-        "remote": job.remote, "posted_at": job.posted_at, "content_hash": job.content_hash,
-        "description": description,
-    });
-    Sha256Digest::of(&listing.to_string())
 }
 
 struct Task {

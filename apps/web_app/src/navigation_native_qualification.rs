@@ -93,7 +93,7 @@ fn native_rescan_rebinds_the_form_and_expires_uncollected_navigation() {
         inspection_pending_revision: 0,
         experience_revisions: vec![],
         url: initial.into(),
-        route_binding: None,
+        listing_binding: None,
         profile_digest: Sha256Digest::of(&profile.to_string()),
         preview,
         driver,
