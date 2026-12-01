@@ -27,3 +27,13 @@ skills also preserved the projected scores. The workspace test checks
 excluded ordering, a missing description, Unicode whitespace and an exact
 matched skill. These measurements describe the local Linux fixture.
 [Workspace ranking tests](../../crates/waypoint_workspace/src/tests.rs)
+
+## Saved-job archive projection
+
+A second compiled Linux comparison used the 12,000-listing workspace and
+archived 240 roles through the authenticated route. Sending defaults on every
+row grew the response from 6,982,944 to 7,438,704 bytes. Sending visibility
+only for rows with revision history reduced the response to 6,991,824 bytes.
+Each build produced the same digest for listing order, fit scores and related
+review fields. The 240 archived roles retained their saved visibility and each
+process released its loopback listener. [Dashboard projection](../../apps/web_app/src/workspace_read.rs)
