@@ -430,25 +430,34 @@ fn extract_coverage_mode(
             .ok_or("PDF extractor returned invalid blank-page coverage")?;
         last = number;
     }
-    let mut image_lists = Vec::new();
-    for key in ["mixed_image_pages", "image_inventory_unknown_pages"] {
+    let page_list = |key: &str, excluded: &[serde_json::Value], error: &'static str| {
         let list = result[key]
             .as_array()
             .filter(|list| list.len() <= pages as usize)
-            .ok_or("PDF extractor returned invalid image coverage")?;
+            .ok_or(error)?;
         let mut previous = 0;
         for value in list {
             let number = value
                 .as_u64()
-                .filter(|number| *number > previous && *number <= pages && !empty.contains(value))
-                .ok_or("PDF extractor returned invalid image coverage")?;
+                .filter(|number| {
+                    *number > previous && *number <= pages && !excluded.contains(value)
+                })
+                .ok_or(error)?;
             previous = number;
         }
-        image_lists.push(list);
-    }
+        Ok::<_, &'static str>(list)
+    };
+    let image_error = "PDF extractor returned invalid image coverage";
+    let mixed = page_list("mixed_image_pages", empty, image_error)?;
+    let unknown = page_list("image_inventory_unknown_pages", empty, image_error)?;
+    let form = page_list(
+        "form_widget_pages",
+        blank,
+        "PDF extractor returned invalid form coverage",
+    )?;
     Ok((
         text.to_owned(),
-        serde_json::json!({"pages":pages,"pages_without_selectable_text":empty,"structurally_blank_pages":blank,"pages_with_images_and_text":image_lists[0],"pages_with_unknown_image_inventory":image_lists[1]}),
+        serde_json::json!({"pages":pages,"pages_without_selectable_text":empty,"structurally_blank_pages":blank,"pages_with_images_and_text":mixed,"pages_with_unknown_image_inventory":unknown,"pages_with_form_fields":form}),
         page_texts,
     ))
 }

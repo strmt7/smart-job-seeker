@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync('apps/web_app/web/app.js','utf8');
 const code=source.slice(source.indexOf('async function followConversion('),source.indexOf('function conversionError('));
-const coverage=source.split('\n').find(line=>line.startsWith('function pdfExtractionCoverageNotice('));
+const coverage=source.match(/^function pdfExtractionCoverageNotice\(coverage\) \{[\s\S]*?^\}/m)?.[0];
 async function run(status,scope,accepted_revision_view=false,pdf_coverage=null,reason_code=null){
  let report,previewed=false;
  const resume={after:item=>{report=item;}};

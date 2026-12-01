@@ -4,6 +4,7 @@ import json
 import sys
 try:
     from pypdf import PdfReader
+    from pypdf.generic import DictionaryObject
     configure_pypdf_stream_limits()
     payload = sys.stdin.buffer.read(10 * 1024 * 1024 + 1)
     if not payload.startswith(b"%PDF-") or len(payload) > 10 * 1024 * 1024:
@@ -49,7 +50,17 @@ try:
     structurally_blank_pages = []
     mixed_image_pages = []
     image_inventory_unknown_pages = []
+    form_widget_pages = []
     for index, page in enumerate(reader.pages, 1):
+        for reference in page.annotations or ():
+            annotation = reference.get_object()
+            if not isinstance(annotation, DictionaryObject) or annotation.get('/Subtype') != '/Widget':
+                continue
+            flags = annotation.get('/F', 0)
+            if isinstance(flags, int) and flags & (1 | 2 | 32):
+                continue  # Invisible, Hidden, or NoView.
+            form_widget_pages.append(index)
+            break
         inline_image = [False]
         def observe_operator(operator, operands, ctm, text_matrix):
             if operator == b"INLINE IMAGE":
@@ -74,7 +85,12 @@ try:
     result = "\n".join(parts).strip()
     if not result and sys.argv[1:] != ["allow-empty"]:
         raise ValueError("No selectable text was found; scanned PDFs need OCR")
-    response = {"text": result, "page_texts": parts, "page_count": len(reader.pages), "empty_text_pages": empty_pages, "structurally_blank_pages": structurally_blank_pages, "mixed_image_pages": mixed_image_pages, "image_inventory_unknown_pages": image_inventory_unknown_pages}
+    response = {
+        "text": result, "page_texts": parts, "page_count": len(reader.pages),
+        "empty_text_pages": empty_pages, "structurally_blank_pages": structurally_blank_pages,
+        "mixed_image_pages": mixed_image_pages, "image_inventory_unknown_pages": image_inventory_unknown_pages,
+        "form_widget_pages": form_widget_pages,
+    }
     sys.stdout.buffer.write(json.dumps(response, ensure_ascii=False).encode("utf-8"))
 except ImportError:
     print("PDF extraction requires pypdf in the selected Python runtime. Open Settings > Local tools and setup > Set up PDF tools. If WAYPOINT_PDF_PYTHON is set, correct or remove that override first.")

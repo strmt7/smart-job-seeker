@@ -5,7 +5,7 @@ const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
 const line = source.split('\n').find(value => value.startsWith('function renderDocumentSuggestions('));
 assert.ok(line, 'document review renderer must exist');
 const node = (tag,text='',className='') => ({tag,textContent:text,className,children:[],append(...items){this.children.push(...items);},addEventListener(){}});
-const notice=source.split('\n').find(value=>value.startsWith('function pdfExtractionCoverageNotice('));
+const notice=source.match(/^function pdfExtractionCoverageNotice\(coverage\) \{[\s\S]*?^\}/m)?.[0];
 const documentNotice=source.split('\n').find(value=>value.startsWith('function documentExtractionCoverageNotice('));
 const render = vm.runInNewContext(`${notice}\n${documentNotice}\n(${line})`,{element:node,document:{createElement:tag=>node(tag)}});
 const panel=node('div');

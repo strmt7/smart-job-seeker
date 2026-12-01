@@ -22,6 +22,12 @@ try:
     if mode not in ('', 'geometry', 'top', 'bottom', 'left', 'right'):
         raise ValueError('Unsupported page region')
     document = pdfium.PdfDocument(data)
+    form_type = document.get_formtype()
+    if form_type == pdfium.raw.FORMTYPE_ACRO_FORM:
+        # Draw saved form appearances without a JavaScript platform or XFA.
+        document.init_forms(pdfium.raw.FPDF_FORMFILLINFO(version=2, xfa_disabled=True))
+    elif form_type != pdfium.raw.FORMTYPE_NONE:
+        raise ValueError('Dynamic PDF forms need external review')
     count = len(document)
     if count < 1 or count > 50 or index < 0 or index >= count:
         raise ValueError('Page is unavailable or document exceeds 50 pages')

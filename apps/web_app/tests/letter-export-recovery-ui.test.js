@@ -11,7 +11,7 @@ function checkDraftFraming(){
  const selection=source.split('\n').find(item=>item.startsWith('function draftSelectionSummary('));
  const selected=source.split('\n').find(item=>item.startsWith('function selectedFactsDetails('));
  const factText=source.split('\n').find(item=>item.startsWith('function draftFactText('));
- const coverage=source.split('\n').find(item=>item.startsWith('function pdfExtractionCoverageNotice('));
+ const coverage=source.match(/^function pdfExtractionCoverageNotice\(coverage\) \{[\s\S]*?^\}/m)?.[0];
  const style=source.split('\n').find(item=>item.startsWith('function showTemplateStyleSample('));
  assert.ok(line);
  assert.ok(evidence && selection && selected && coverage && style);

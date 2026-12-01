@@ -6,7 +6,7 @@ const start = source.indexOf('function templateTextCheck(');
 const end = source.indexOf('\nasync function followTemplateSuggestion', start);
 assert.ok(start >= 0 && end > start);
 const context = {};
-const coverage=source.split('\n').find(line=>line.startsWith('function pdfExtractionCoverageNotice('));
+const coverage=source.match(/^function pdfExtractionCoverageNotice\(coverage\) \{[\s\S]*?^\}/m)?.[0];
 vm.runInNewContext(`${coverage}\n${source.slice(start, end)}`, context);
 assert.match(context.templateTextCheck({docx_name:'cv.docx',text_check:{status:'matches'}}), /does not verify layout/);
 assert.match(context.templateTextCheck({docx_name:'cv.docx',text_check:{status:'matches',accepted_revision_view:true}}), /temporary accepted view.*saved DOCX keeps its revision history/);

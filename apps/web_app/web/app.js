@@ -2103,7 +2103,31 @@ function batchTemplateSuggestions({text, documentResult, jobSelect, changes, ren
  return section;
 }
 function documentExtractionCoverageNotice(coverage){if(coverage?.kind==='docx'){const f=coverage.footnote_references,e=coverage.endnote_references,u=coverage.unresolved_note_references,h=coverage.header_footer_parts,messages=[];if(!Number.isSafeInteger(f)||f<0||!Number.isSafeInteger(e)||e<0||!Number.isSafeInteger(u)||u<0||u>f+e)messages.push('DOCX note coverage is unavailable. Review the original document.');else if(f+e>0)messages.push(`DOCX contains ${f} footnote and ${e} endnote reference(s). ${u?`${u} note reference(s) could not be resolved. `:''}Resolved note text is appended once after the main text; verify reading order and review the original document.`);if(!Number.isSafeInteger(h)||h<0||typeof coverage.header_footer_usage_verified!=='boolean')messages.push('DOCX header and footer extraction coverage is unavailable; review the original document.');else if(h>0&&!coverage.header_footer_usage_verified)messages.push(`Text was extracted from ${h} header or footer part(s), which may include unused template content. Check each excerpt against the visible document before accepting it.`);return messages.length?messages.join(' '):null;}return pdfExtractionCoverageNotice(coverage);}
-function pdfExtractionCoverageNotice(coverage){if(!coverage || !Array.isArray(coverage.pages_without_selectable_text))return null;const blank=Array.isArray(coverage.structurally_blank_pages)?coverage.structurally_blank_pages:[],unknown=coverage.pages_without_selectable_text.filter(page=>!blank.includes(page));const messages=[];if(unknown.length)messages.push(`No selectable text was found on PDF ${unknown.length===1?'page':'pages'} ${unknown.join(', ')} of ${coverage.pages}. These pages may be blank or scanned; inspect them and use OCR or a text-based copy if needed.`);if(blank.length)messages.push(`PDF ${blank.length===1?'page':'pages'} ${blank.join(', ')} ${blank.length===1?'has':'have'} no page content or annotations and ${blank.length===1?'appears':'appear'} blank.`);const mixed=coverage.pages_with_images_and_text,unchecked=coverage.pages_with_unknown_image_inventory;if(Array.isArray(mixed)&&mixed.length)messages.push(`PDF ${mixed.length===1?'page':'pages'} ${mixed.join(', ')} also ${mixed.length===1?'contains':'contain'} images. These may contain text missing from the extraction; inspect the original page.`);if(Array.isArray(unchecked)&&unchecked.length)messages.push(`Image content could not be checked on PDF ${unchecked.length===1?'page':'pages'} ${unchecked.join(', ')}; inspect the original.`);return messages.length?messages.join(' '):null;}
+function pdfExtractionCoverageNotice(coverage) {
+ if (!coverage || !Array.isArray(coverage.pages_without_selectable_text)) return null;
+ const blank = Array.isArray(coverage.structurally_blank_pages) ? coverage.structurally_blank_pages : [];
+ const formPages = Array.isArray(coverage.pages_with_form_fields) ? coverage.pages_with_form_fields : [];
+ const unknown = coverage.pages_without_selectable_text.filter(page => !blank.includes(page) && !formPages.includes(page));
+ const messages = [];
+ if (unknown.length) {
+  messages.push(`No selectable text was found on PDF ${unknown.length === 1 ? 'page' : 'pages'} ${unknown.join(', ')} of ${coverage.pages}. These pages may be blank or scanned. Inspect them and use OCR or a text-based copy if needed.`);
+ }
+ if (blank.length) {
+  messages.push(`PDF ${blank.length === 1 ? 'page' : 'pages'} ${blank.join(', ')} ${blank.length === 1 ? 'has' : 'have'} no page content or annotations and ${blank.length === 1 ? 'appears' : 'appear'} blank.`);
+ }
+ const mixed = coverage.pages_with_images_and_text;
+ if (Array.isArray(mixed) && mixed.length) {
+  messages.push(`PDF ${mixed.length === 1 ? 'page' : 'pages'} ${mixed.join(', ')} also ${mixed.length === 1 ? 'contains' : 'contain'} images. These may contain text missing from the extraction. Inspect the original page.`);
+ }
+ const unchecked = coverage.pages_with_unknown_image_inventory;
+ if (Array.isArray(unchecked) && unchecked.length) {
+  messages.push(`Image content could not be checked on PDF ${unchecked.length === 1 ? 'page' : 'pages'} ${unchecked.join(', ')}. Inspect the original.`);
+ }
+ if (formPages.length) {
+  messages.push(`PDF ${formPages.length === 1 ? 'page' : 'pages'} ${formPages.join(', ')} ${formPages.length === 1 ? 'contains' : 'contain'} form fields. Review the rendered PDF for values missing from the text extraction.`);
+ }
+ return messages.length ? messages.join(' ') : null;
+}
 function bindDocumentReview(id) {
   let changed = false;
   for (const selector of ['#document-preview', '#pdf-preview', '#document-job-check', '#document-review-task']) {
