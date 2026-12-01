@@ -1957,6 +1957,7 @@ mod tests {
                 reviewed: true,
                 enabled: true,
                 observed_at: 1,
+                expires_at: None,
                 platform: None,
                 stage: Stage::EnterInformation,
                 control: Control::Text,

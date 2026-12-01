@@ -871,7 +871,7 @@
     {
       "id": "R09",
       "priority": "P1",
-      "status": "planned",
+      "status": "in_progress",
       "depends_on": [
         "R02",
         "R04"
@@ -898,7 +898,10 @@
         "Compare no optional guidance, selected curated guidance and automatic retrieval on identical held-out cases; pin the selected procedure version and include malicious and stale lessons.",
         "Promote only independently measured improvements without critical regressions; preserve intelligence and authorization boundaries."
       ],
-      "next_action": "Propose narrow structured lessons from retained failures/corrections with provenance and dependencies.",
+      "next_action": "Propose narrow structured lessons from retained failures and corrections with provenance and dependencies. Use the same frozen journeys to compare selected guidance, automatic retrieval and no optional guidance in owned native sessions. Include past expiry, changed revisions and conflicting reports.",
+      "completed_scopes": [
+        "Reviewed lessons can have an optional expiry date. The exact cutoff applies during retrieval, mapping and the final prefill check. The encrypted observation remains available for review and revision. Existing lessons without a date retain their prior eligibility."
+      ],
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {

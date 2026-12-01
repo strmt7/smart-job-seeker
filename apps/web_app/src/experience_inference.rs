@@ -16,16 +16,12 @@ pub struct ExperienceInference<'a> {
 
 impl<'a> ExperienceInference<'a> {
     pub fn new(inner: &'a mut dyn Inference, experiences: &[ExperienceMatch]) -> Self {
+        let as_of = crate::now();
         Self {
             inner,
             experiences: experiences
                 .iter()
-                .filter(|item| {
-                    item.experience.version == 1
-                        && item.experience.reviewed
-                        && item.experience.enabled
-                        && item.experience.observed_at > 0
-                })
+                .filter(|item| item.experience.is_usable_at(as_of))
                 .take(10)
                 .cloned()
                 .collect(),
@@ -38,7 +34,16 @@ impl<'a> ExperienceInference<'a> {
         }
     }
 
-    fn hints_for_batch(&self, max_note_bytes: usize) -> (String, usize, usize) {
+    fn in_batch(&self, item: &ExperienceMatch, as_of: i64) -> bool {
+        item.experience.is_usable_at(as_of)
+            && match item.experience.control {
+                Control::Text => self.text_batch,
+                Control::Choice => self.choice_batch,
+                Control::Upload | Control::Navigation => false,
+            }
+    }
+
+    fn hints_for_batch(&self, as_of: i64, max_note_bytes: usize) -> (String, usize, usize) {
         let mut note_budget = max_note_bytes;
         let mut included = 0usize;
         let mut omitted = 0usize;
@@ -47,11 +52,7 @@ impl<'a> ExperienceInference<'a> {
         for item in self
             .experiences
             .iter()
-            .filter(|item| match item.experience.control {
-                Control::Text => self.text_batch,
-                Control::Choice => self.choice_batch,
-                Control::Upload | Control::Navigation => false,
-            })
+            .filter(|item| self.in_batch(item, as_of))
         {
             let mut hint = serde_json::json!({"stage":item.experience.stage,"control":item.experience.control,"observation":item.experience.observation,"response":item.experience.response,"reported_outcome":item.experience.outcome,"platform_relation":if item.same_platform { "same_known_platform" } else { "not_established" }});
             let mut note_size = None;
@@ -93,15 +94,10 @@ impl<'a> ExperienceInference<'a> {
         (text, included, omitted)
     }
 
-    fn batch_has_conflicting_reports(&self) -> bool {
-        let included = |item: &ExperienceMatch| match item.experience.control {
-            Control::Text => self.text_batch,
-            Control::Choice => self.choice_batch,
-            Control::Upload | Control::Navigation => false,
-        };
+    fn batch_has_conflicting_reports(&self, as_of: i64) -> bool {
         self.experiences
             .iter()
-            .filter(|item| included(item))
+            .filter(|item| self.in_batch(item, as_of))
             .any(|item| {
                 let opposite = match item.experience.outcome {
                     Outcome::Helped => Outcome::DidNotHelp,
@@ -110,7 +106,7 @@ impl<'a> ExperienceInference<'a> {
                 };
                 self.experiences
                     .iter()
-                    .filter(|other| included(other))
+                    .filter(|other| self.in_batch(other, as_of))
                     .any(|other| {
                         item.experience.control == other.experience.control
                             && item.experience.stage == other.experience.stage
@@ -140,7 +136,8 @@ impl<'a> ExperienceInference<'a> {
         if task != "form_mapping" {
             return Cow::Borrowed(prompt);
         }
-        let (hints, mut included, mut omitted) = self.hints_for_batch(768);
+        let as_of = crate::now();
+        let (hints, mut included, mut omitted) = self.hints_for_batch(as_of, 768);
         if hints.is_empty() {
             return Cow::Borrowed(prompt);
         }
@@ -150,7 +147,7 @@ impl<'a> ExperienceInference<'a> {
         let mut enriched = render(&hints);
         // Keep categorical lessons if dropping optional notes is sufficient.
         if enriched.len() > crate::suggestions::MAX_MAPPING_PROMPT && included > 0 {
-            let (categorical, note_included, note_omitted) = self.hints_for_batch(0);
+            let (categorical, note_included, note_omitted) = self.hints_for_batch(as_of, 0);
             enriched = render(&categorical);
             included = note_included;
             omitted = note_omitted;
@@ -160,7 +157,7 @@ impl<'a> ExperienceInference<'a> {
             return Cow::Borrowed(prompt);
         }
         self.attempted_with_hints = true;
-        self.conflicting_reports_attempted |= self.batch_has_conflicting_reports();
+        self.conflicting_reports_attempted |= self.batch_has_conflicting_reports(as_of);
         self.included_note_attempts += included;
         self.omitted_note_attempts += omitted;
         Cow::Owned(enriched)
@@ -233,6 +230,38 @@ pub(crate) mod tests {
     struct Capture(Vec<String>);
 
     #[test]
+    fn a_reviewed_lesson_can_expire_between_mapping_requests() {
+        let cutoff = crate::now() + 3600;
+        let item = ExperienceMatch {
+            id: "fixture".into(),
+            revision: 1,
+            same_platform: false,
+            experience: Experience {
+                version: 1,
+                reviewed: true,
+                enabled: true,
+                observed_at: 1,
+                expires_at: Some(cutoff),
+                platform: None,
+                stage: Stage::EnterInformation,
+                control: Control::Text,
+                observation: Observation::AmbiguousLabel,
+                response: Response::InspectContext,
+                outcome: Outcome::Unknown,
+                note: Some("fictional note expiring with the lesson".into()),
+                use_note_in_model: true,
+            },
+        };
+        let mut capture = Capture(Vec::new());
+        let mut model = ExperienceInference::new(&mut capture, &[item]);
+        model.set_context_tags(&["form_text"]);
+        let (hints, included, _) = model.hints_for_batch(cutoff - 1, 768);
+        assert!(hints.contains("fictional note expiring with the lesson"));
+        assert_eq!(included, 1);
+        assert_eq!(model.hints_for_batch(cutoff, 768), (String::new(), 0, 0));
+    }
+
+    #[test]
     fn long_current_page_omits_experience_without_exceeding_budget() {
         let item = ExperienceMatch {
             id: "fixture".into(),
@@ -243,6 +272,7 @@ pub(crate) mod tests {
                 reviewed: true,
                 enabled: true,
                 observed_at: 1,
+                expires_at: None,
                 platform: Some(Platform::Lever),
                 stage: Stage::EnterInformation,
                 control: Control::Text,
@@ -276,6 +306,7 @@ pub(crate) mod tests {
                 reviewed: true,
                 enabled: true,
                 observed_at: 1,
+                expires_at: None,
                 platform: Some(Platform::Lever),
                 stage: Stage::EnterInformation,
                 control: Control::Text,
@@ -311,6 +342,7 @@ pub(crate) mod tests {
                 reviewed: true,
                 enabled: true,
                 observed_at: 1,
+                expires_at: None,
                 platform: None,
                 stage: Stage::EnterInformation,
                 control: Control::Text,
@@ -376,6 +408,7 @@ pub(crate) mod tests {
                 reviewed: true,
                 enabled: true,
                 observed_at: 1,
+                expires_at: None,
                 platform: Some(Platform::Lever),
                 stage: Stage::EnterInformation,
                 control: Control::Text,
@@ -449,6 +482,7 @@ pub(crate) mod tests {
             reviewed: true,
             enabled: true,
             observed_at: 1,
+            expires_at: None,
             platform: Some(Platform::Lever),
             stage: Stage::EnterInformation,
             control: Control::Text,
@@ -476,7 +510,7 @@ pub(crate) mod tests {
         let mut capture = Capture(Vec::new());
         let mut model = ExperienceInference::new(&mut capture, &[first, second, conflict, later]);
         model.set_context_tags(&["form_text"]);
-        let (text, included, omitted) = model.hints_for_batch(768);
+        let (text, included, omitted) = model.hints_for_batch(crate::now(), 768);
         let hints: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(hints.as_array().unwrap().len(), 3);
         assert!(hints
@@ -486,7 +520,7 @@ pub(crate) mod tests {
             .any(|hint| hint["stage"] == "review"));
         assert!(!text.contains("private"));
         assert_eq!((included, omitted), (0, 0));
-        assert!(model.batch_has_conflicting_reports());
+        assert!(model.batch_has_conflicting_reports(crate::now()));
     }
 
     #[test]
@@ -496,6 +530,7 @@ pub(crate) mod tests {
             reviewed: true,
             enabled: true,
             observed_at: 1,
+            expires_at: None,
             platform: None,
             stage: Stage::EnterInformation,
             control: Control::Text,
@@ -548,6 +583,7 @@ pub(crate) mod tests {
             reviewed: true,
             enabled: true,
             observed_at: 1,
+            expires_at: None,
             platform: None,
             stage: Stage::EnterInformation,
             control: Control::Text,

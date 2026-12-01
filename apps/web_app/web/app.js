@@ -1762,7 +1762,7 @@ function showFormPreview(job,result,previous=null){setWorkspaceView('application
  async function reviewAfterFillFailure(error,fill){
   notify(error.message);
   const noFieldsFilled=/^No fields were filled because (?:the attempt record could not be (?:created|written)|an existing value needs review|a replacement answer changed|network observation was unavailable):/.test(error.message) || error.message.startsWith('No fields were filled: the phone-country control needs manual review.');
-  const lessonsChanged=/^(?:The lessons used for these suggestions changed; inspect the current page again|Form lessons could not be checked; inspect the current page again)(?:;|$)/.test(error.message);
+  const lessonsChanged=/^(?:The lessons used for these suggestions changed(?:; inspect| or expired\. Inspect) the current page again|Form lessons could not be checked; inspect the current page again)(?:;|$)/.test(error.message);
   if(noFieldsFilled||lessonsChanged){visualPanel.replaceChildren(element('p',`${lessonsChanged?'No fields were filled in this attempt. ':''}${error.message} The review session remains open.`, 'review-label'));await refresh().catch(()=>{});fill.disabled=lessonsChanged||error.message.startsWith('No fields were filled because network observation was unavailable:');return;}
   panel.append(element('p','Fill did not complete. Fields may have changed; inspect the browser before continuing.','review-label'));
   if(error.message.includes('The form changed after filling; inspect the new fields and review it again')){const lesson=element('button','Review a lesson from this change');lesson.type='button';lesson.addEventListener('click',prepareChangedFormLesson);panel.append(lesson);}
@@ -2514,6 +2514,18 @@ const experienceList=document.querySelector('#experience-list');
 const relatedExperienceList=document.querySelector('#experience-related-list');
 const relatedExperienceStatus=document.querySelector('#experience-related-status');
 let relatedExperienceRequest=0;
+function lessonCalendarDate(date){
+ const year=String(date.getFullYear()).padStart(4,'0');
+ const month=String(date.getMonth()+1).padStart(2,'0');
+ const day=String(date.getDate()).padStart(2,'0');
+ return `${year}-${month}-${day}`;
+}
+function lessonExpiryTimestamp(value){
+ if(!value)return null;
+ const date=new Date(`${value}T00:00:00`);
+ if(!Number.isFinite(date.getTime()) || lessonCalendarDate(date)!==value)throw new Error('Choose a valid expiry date');
+ return date.getTime()/1000;
+}
 function clearRelatedExperiences(){relatedExperienceRequest++;relatedExperienceList.replaceChildren();relatedExperienceStatus.textContent='';}
 function prepareChangedFormLesson(){experienceForm.elements.stage.value='enter_information';experienceForm.elements.platform.value='';experienceForm.elements.observation.value='form_changed';experienceForm.elements.response.value='inspect_manually';experienceForm.elements.outcome.value='unknown';experienceForm.elements.confirmed.checked=false;experienceForm.elements.use_note_in_model.checked=false;clearRelatedExperiences();experienceStatus.textContent='Review the control type and any existing note. No lesson has been saved.';experiencePanel.open=true;location.hash='#applications-section';syncWorkspaceNavigation();experiencePanel.scrollIntoView();}
 experienceForm.addEventListener('change',clearRelatedExperiences);
@@ -2540,45 +2552,53 @@ async function loadExperiences(){
    const row=element('div',null,'notice experience-record');
    const e=item.experience;
    const label=x=>String(x||'unknown').replaceAll('_',' ');
-   row.append(element('p',`${e.enabled?'Enabled':'Disabled'} · ${label(e.stage)} · ${label(e.control)} · ${label(e.platform)}: ${label(e.observation)} → ${label(e.response)} · reported outcome: ${label(e.outcome)}`));
+   const expiry=Number.isSafeInteger(e.expires_at)?new Date(e.expires_at*1000):null;
+   const expired=expiry && e.expires_at<=data.as_of;
+   const state=e.enabled?(expired?'Expired':'Enabled'):'Disabled';
+   row.append(element('p',`${state} · ${label(e.stage)} · ${label(e.control)} · ${label(e.platform)}: ${label(e.observation)} → ${label(e.response)} · reported outcome: ${label(e.outcome)}`));
+   if(expiry)row.append(element('p',`${expired?'Expired on':'Expires on'} ${expiry.toLocaleString()}`,'footnote'));
    if(e.note)row.append(element('p',`Context: ${e.note}`));
+   const actions=[];
+   const action=(text,operation,changes)=>{
+    const button=element('button',text);
+    button.type='button';
+    actions.push(button);
+    button.addEventListener('click',async()=>{
+     try{
+      const payload=changes();
+      if(!payload)return;
+      for(const action of actions)action.disabled=true;
+      await api(`/api/form-experiences/${operation}`,{...payload,id:item.id,revision:item.revision,confirmed:true});
+      clearRelatedExperiences();
+      await loadExperiences();
+     }catch(error){experienceStatus.textContent=error.message;}
+     finally{for(const action of actions)action.disabled=false;}
+    });
+    row.append(button);
+   };
    const editLabel=element('label','Correct reported outcome');
    const edit=document.createElement('select');
    for(const [value,text] of [['unknown','Not established'],['helped','Helped in this case'],['did_not_help','Did not help']]){const option=document.createElement('option');option.value=value;option.textContent=text;edit.append(option);}
    edit.value=e.outcome;editLabel.append(edit);row.append(editLabel);
-   const saveOutcome=element('button','Save corrected outcome');saveOutcome.type='button';
-   saveOutcome.addEventListener('click',async()=>{
-    saveOutcome.disabled=saveNote.disabled=remove.disabled=toggleEnabled.disabled=true;
-    try{await api('/api/form-experiences/correct-outcome',{id:item.id,revision:item.revision,outcome:edit.value,confirmed:true});clearRelatedExperiences();await loadExperiences();}
-    catch(error){experienceStatus.textContent=error.message;saveOutcome.disabled=saveNote.disabled=remove.disabled=toggleEnabled.disabled=false;}
-   });
-   row.append(saveOutcome);
+   action('Save corrected outcome','correct-outcome',()=>({outcome:edit.value}));
    const noteLabel=element('label','Correct context (optional)');
    const noteInput=document.createElement('input');noteInput.maxLength=280;noteInput.value=e.note||'';noteLabel.append(noteInput);row.append(noteLabel);
    const modelNoteLabel=element('label',null,'experience-note-permission');
    const modelNote=document.createElement('input');modelNote.type='checkbox';modelNote.checked=Boolean(e.use_note_in_model);
    modelNoteLabel.append(modelNote,element('span','Allow the local model to consider this note'));row.append(modelNoteLabel);
-   const saveNote=element('button','Save corrected context');saveNote.type='button';
-   saveNote.addEventListener('click',async()=>{
-    saveNote.disabled=saveOutcome.disabled=remove.disabled=toggleEnabled.disabled=true;
-    try{await api('/api/form-experiences/correct-note',{id:item.id,revision:item.revision,note:noteInput.value.trim()||null,use_note_in_model:modelNote.checked,confirmed:true});clearRelatedExperiences();await loadExperiences();}
-    catch(error){experienceStatus.textContent=error.message;saveNote.disabled=saveOutcome.disabled=remove.disabled=toggleEnabled.disabled=false;}
+   action('Save corrected context','correct-note',()=>({note:noteInput.value.trim()||null,use_note_in_model:modelNote.checked}));
+   const expiryLabel=element('label','Stop using from (optional)');
+   const expiryInput=document.createElement('input');
+   const savedDate=expiry?lessonCalendarDate(expiry):'';
+   expiryInput.type='date';expiryInput.max='9999-12-31';expiryInput.value=savedDate;
+   expiryLabel.append(expiryInput);row.append(expiryLabel);
+   action('Save expiry','correct-expiry',()=>{
+    if(!expiryInput.reportValidity() || expiryInput.value===savedDate)return null;
+    return {expires_at:lessonExpiryTimestamp(expiryInput.value)};
    });
-   row.append(saveNote);
-   const remove=element('button','Remove lesson');remove.type='button';
-   remove.addEventListener('click',async()=>{
-    if(!window.confirm('Remove this lesson from future use? Old encrypted backups may still contain it.'))return;
-    remove.disabled=saveOutcome.disabled=saveNote.disabled=toggleEnabled.disabled=true;
-    try{await api('/api/form-experiences/revoke',{id:item.id,revision:item.revision,confirmed:true});clearRelatedExperiences();await loadExperiences();}
-    catch(error){experienceStatus.textContent=error.message;remove.disabled=saveOutcome.disabled=saveNote.disabled=toggleEnabled.disabled=false;}
-   });
-   const toggleEnabled=element('button',e.enabled?'Disable lesson':'Enable lesson');toggleEnabled.type='button';
-   toggleEnabled.addEventListener('click',async()=>{
-    toggleEnabled.disabled=remove.disabled=saveOutcome.disabled=saveNote.disabled=true;
-    try{await api('/api/form-experiences/set-enabled',{id:item.id,revision:item.revision,enabled:!e.enabled,confirmed:true});clearRelatedExperiences();await loadExperiences();}
-    catch(error){experienceStatus.textContent=error.message;toggleEnabled.disabled=remove.disabled=saveOutcome.disabled=saveNote.disabled=false;}
-   });
-   row.append(toggleEnabled,remove);experienceList.append(row);
+   action(e.enabled?'Disable lesson':'Enable lesson','set-enabled',()=>({enabled:!e.enabled}));
+   action('Remove lesson','revoke',()=>window.confirm('Remove this lesson from future use? Old encrypted backups may still contain it.')?{}:null);
+   experienceList.append(row);
   }
   experienceStatus.textContent=data.experiences.length?`${data.experiences.length} reviewed lessons. Relevant lessons may be supplied to the local model during form inspection; verify every suggestion.`:'No reviewed lessons yet.';
  }catch(error){experienceStatus.textContent=`Could not load lessons: ${error.message}`;}
@@ -2589,8 +2609,8 @@ experienceForm.addEventListener('submit',async event=>{
  if(!fields.has('confirmed'))return;
  button.disabled=true;experienceStatus.textContent='Saving lesson…';
  try{
-  await api('/api/form-experiences/save',{confirmed:true,experience:{stage:fields.get('stage'),control:fields.get('control'),platform:fields.get('platform')||null,observation:fields.get('observation'),response:fields.get('response'),outcome:fields.get('outcome'),note:String(fields.get('note')||'').trim()||null,use_note_in_model:fields.has('use_note_in_model')}});
-  experienceForm.elements.confirmed.checked=false;experienceForm.elements.use_note_in_model.checked=false;experienceForm.elements.note.value='';clearRelatedExperiences();await loadExperiences();
+  await api('/api/form-experiences/save',{confirmed:true,experience:{stage:fields.get('stage'),control:fields.get('control'),platform:fields.get('platform')||null,observation:fields.get('observation'),response:fields.get('response'),outcome:fields.get('outcome'),note:String(fields.get('note')||'').trim()||null,use_note_in_model:fields.has('use_note_in_model'),expires_at:lessonExpiryTimestamp(fields.get('expires_on'))}});
+  experienceForm.elements.confirmed.checked=false;experienceForm.elements.use_note_in_model.checked=false;experienceForm.elements.note.value='';experienceForm.elements.expires_on.value='';clearRelatedExperiences();await loadExperiences();
  }catch(error){experienceStatus.textContent=`Could not save lesson: ${error.message}`;}
  finally{button.disabled=false;}
 });

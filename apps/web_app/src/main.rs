@@ -460,10 +460,11 @@ fn experience_snapshot_current(
     revisions: &[(String, u64)],
     current: &[waypoint_workspace::form_experience::ExperienceMatch],
 ) -> bool {
+    let as_of = now();
     revisions.iter().all(|(id, revision)| {
-        current
-            .iter()
-            .any(|item| item.id == *id && item.revision == *revision && item.experience.enabled)
+        current.iter().any(|item| {
+            item.id == *id && item.revision == *revision && item.experience.is_usable_at(as_of)
+        })
     })
 }
 
@@ -489,7 +490,7 @@ fn protect_navigation_experience_snapshot(
             .is_some_and(|items| experience_selection_current(revisions, &preview.schema, items));
     if !unchanged {
         preview.suggestions.clear();
-        preview.manual_review.push("The selected lessons changed or could not be checked during inspection; suggestions were discarded. Inspect again.".into());
+        preview.manual_review.push("The selected lessons changed, expired or could not be checked during inspection. Suggestions were discarded. Inspect again.".into());
     }
     unchanged
 }
@@ -504,12 +505,13 @@ fn navigation_experiences(
     ws.job(id)
         .map_err(|e| e.to_string())?
         .ok_or("Job not found")?;
+    let as_of = now();
     Ok(ws
         .form_experiences()
         .map_err(|e| e.to_string())?
         .into_iter()
         .filter(|item| {
-            item.experience.enabled
+            item.experience.is_usable_at(as_of)
                 && matches!(
                     item.experience.stage,
                     Stage::EnterInformation | Stage::Review
@@ -2719,7 +2721,11 @@ fn serve_request(
         }
         "/api/form-experiences/list" => {
             let entries = ws.form_experiences().map_err(|e| e.to_string())?;
-            json_reply(stream, "200 OK", json!({"experiences":entries}));
+            json_reply(
+                stream,
+                "200 OK",
+                json!({"experiences":entries,"as_of":now()}),
+            );
         }
         "/api/form-experiences/related" => {
             use waypoint_workspace::form_experience::{Control, Platform, Stage};
@@ -2824,6 +2830,29 @@ fn serve_request(
                 .ok_or("Choose whether the local model may use this note")?;
             let revision = ws
                 .correct_form_experience_note(id, revision, note, use_note_in_model)
+                .map_err(|e| e.to_string())?;
+            json_reply(stream, "200 OK", json!({"revision":revision}));
+        }
+        "/api/form-experiences/correct-expiry" => {
+            if form_task::busy()
+                || session
+                    .as_ref()
+                    .is_some_and(|s| s.created.elapsed() <= s.ttl)
+            {
+                return Err("Close the active form review before changing lessons".into());
+            }
+            if body["confirmed"] != true {
+                return Err("Confirm the corrected expiry".into());
+            }
+            let id = body["id"].as_str().ok_or("Missing experience ID")?;
+            let revision = body["revision"]
+                .as_u64()
+                .ok_or("Missing experience revision")?;
+            let expires_at =
+                serde_json::from_value(body.get("expires_at").ok_or("Missing expiry")?.clone())
+                    .map_err(|_| "Invalid expiry")?;
+            let revision = ws
+                .correct_form_experience_expiry(id, revision, expires_at, now())
                 .map_err(|e| e.to_string())?;
             json_reply(stream, "200 OK", json!({"revision":revision}));
         }
@@ -5107,7 +5136,7 @@ fn serve_request(
                 let current = ws.form_experiences().map_err(|e| e.to_string())?;
                 if !experience_selection_current(&experience_revisions, &preview.schema, &current) {
                     preview.suggestions.clear();
-                    preview.manual_review.push("The selected lessons changed during inspection; suggestions were discarded. Inspect again.".into());
+                    preview.manual_review.push("The selected lessons changed or expired during inspection. Suggestions were discarded. Inspect again.".into());
                 }
             }
             if !preview.manual_review.is_empty() {
@@ -7589,7 +7618,7 @@ fn serve_request(
             if !current.experience_revisions.is_empty() {
                 let stale_reason = match ws.form_experiences() {
                     Ok(lessons) if experience_selection_current(&current.experience_revisions, &current.preview.schema, &lessons) => None,
-                    Ok(_) => Some("The lessons used for these suggestions changed; inspect the current page again"),
+                    Ok(_) => Some("The lessons used for these suggestions changed or expired. Inspect the current page again"),
                     Err(_) => Some("Form lessons could not be checked; inspect the current page again"),
                 };
                 if let Some(reason) = stale_reason {
@@ -12811,7 +12840,7 @@ mod tests {
         let worker = std::thread::spawn(move || {
             let mut workspace = Workspace::open(&path).unwrap();
             let mut session = None;
-            for _ in 0..17 {
+            for _ in 0..24 {
                 let (mut stream, _) = listener.accept().unwrap();
                 if let Err(error) = serve(
                     &mut stream,
@@ -12832,7 +12861,8 @@ mod tests {
             stream.read_to_string(&mut response).unwrap();
             serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap()
         };
-        let experience = json!({"stage":"enter_information","control":"text","platform":"workable","observation":"form_changed","response":"verify_value_again","outcome":"did_not_help","note":"Check the preceding section"});
+        let expiry = now() + 24 * 3600;
+        let experience = json!({"stage":"enter_information","control":"text","platform":"workable","observation":"form_changed","response":"verify_value_again","outcome":"did_not_help","note":"Check the preceding section","expires_at":expiry});
         assert!(send(
             "/api/form-experiences/save",
             json!({"experience":experience})
@@ -12845,6 +12875,8 @@ mod tests {
         let listed = send("/api/form-experiences/list", json!({}));
         assert_eq!(listed["experiences"].as_array().unwrap().len(), 1);
         assert_eq!(listed["experiences"][0]["id"], saved["id"]);
+        assert_eq!(listed["experiences"][0]["experience"]["expires_at"], expiry);
+        assert!(listed["as_of"].as_i64().unwrap() < expiry);
         assert_eq!(
             listed["experiences"][0]["experience"]["observation"],
             "form_changed"
@@ -12907,10 +12939,49 @@ mod tests {
             json!({"confirmed":true,"id":saved["id"],"revision":disabled["revision"],"enabled":true}),
         );
         assert_eq!(enabled["revision"], 5);
+        let change_expiry = "/api/form-experiences/correct-expiry";
+        for (confirmed, cutoff) in [(false, expiry + 3600), (true, 2)] {
+            assert!(send(
+                change_expiry,
+                json!({"confirmed":confirmed,"id":saved["id"],
+                "revision":enabled["revision"],"expires_at":cutoff})
+            )["error"]
+                .is_string());
+        }
+        let moved = send(
+            change_expiry,
+            json!({"confirmed":true,"id":saved["id"],
+            "revision":enabled["revision"],"expires_at":expiry + 3600}),
+        );
+        assert_eq!(moved["revision"], 6);
+        let with_new_expiry = send("/api/form-experiences/list", json!({}));
+        let entry = &with_new_expiry["experiences"][0]["experience"];
+        assert_eq!(entry["expires_at"], expiry + 3600);
+        assert_eq!(
+            entry["observed_at"],
+            listed["experiences"][0]["experience"]["observed_at"]
+        );
+        assert_eq!(entry["note"], "Check the grouping");
+        assert!(send(
+            change_expiry,
+            json!({"confirmed":true,"id":saved["id"],
+            "revision":enabled["revision"],"expires_at":null})
+        )["error"]
+            .is_string());
+        let cleared = send(
+            change_expiry,
+            json!({"confirmed":true,"id":saved["id"],
+            "revision":moved["revision"],"expires_at":null}),
+        );
+        assert_eq!(cleared["revision"], 7);
+        let after_clear = send("/api/form-experiences/list", json!({}));
+        assert!(after_clear["experiences"][0]["experience"]
+            .get("expires_at")
+            .is_none());
         assert_eq!(
             send(
                 "/api/form-experiences/revoke",
-                json!({"confirmed":true,"id":saved["id"],"revision":enabled["revision"]})
+                json!({"confirmed":true,"id":saved["id"],"revision":cleared["revision"]})
             )["ok"],
             true
         );
@@ -12950,6 +13021,7 @@ mod tests {
             reviewed: true,
             enabled: true,
             observed_at: 1,
+            expires_at: None,
             platform: None,
             stage: Stage::Review,
             control: Control::Text,
@@ -13023,6 +13095,7 @@ mod tests {
                 reviewed: true,
                 enabled: true,
                 observed_at: 1,
+                expires_at: None,
                 platform: None,
                 stage: Stage::EnterInformation,
                 control: Control::Text,
@@ -13049,6 +13122,12 @@ mod tests {
         assert!(!experience_snapshot_current(
             &snapshot,
             std::slice::from_ref(&disabled)
+        ));
+        let mut expired = item.clone();
+        expired.experience.expires_at = Some(2);
+        assert!(!experience_snapshot_current(
+            &snapshot,
+            std::slice::from_ref(&expired)
         ));
         assert!(!experience_snapshot_current(&snapshot, &[]));
         let selected = form_task::used_experience_revisions(std::slice::from_ref(&item), true);
@@ -13091,6 +13170,7 @@ mod tests {
         for current in [
             Some(vec![changed]),
             Some(vec![disabled]),
+            Some(vec![expired]),
             Some(vec![]),
             None,
         ] {
@@ -14458,6 +14538,7 @@ mod tests {
             reviewed: true,
             enabled: true,
             observed_at: 1,
+            expires_at: None,
             platform: None,
             stage: Stage::EnterInformation,
             control: Control::Text,

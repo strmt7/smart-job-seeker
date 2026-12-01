@@ -2,6 +2,7 @@
 //! never executable instructions, answers, selectors, or approvals.
 use super::{Workspace, WorkspaceError};
 use serde::{Deserialize, Serialize};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -60,6 +61,9 @@ pub struct Experience {
     pub reviewed: bool,
     pub enabled: bool,
     pub observed_at: i64,
+    /// Optional exclusive cutoff in Unix seconds. The observation stays stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<i64>,
     /// Optional public platform identifier, not an employer, URL or selector.
     pub platform: Option<Platform>,
     pub stage: Stage,
@@ -74,6 +78,18 @@ pub struct Experience {
     /// Explicit permission to include this note in local model context.
     #[serde(default)]
     pub use_note_in_model: bool,
+}
+
+impl Experience {
+    pub fn is_usable_at(&self, as_of: i64) -> bool {
+        self.version == 1
+            && self.reviewed
+            && self.enabled
+            && self.observed_at > 0
+            && self
+                .expires_at
+                .is_none_or(|cutoff| as_of > 0 && as_of < cutoff)
+    }
 }
 
 /// Known categories are weak hints; tenant-specific behavior must still be inspected.
@@ -100,6 +116,14 @@ fn validate(experience: &Experience) -> Result<(), WorkspaceError> {
     if experience.version != 1 || !experience.reviewed || experience.observed_at <= 0 {
         return Err(WorkspaceError::Export(
             "Experience must have a supported version, review and observation time".into(),
+        ));
+    }
+    if experience
+        .expires_at
+        .is_some_and(|cutoff| cutoff <= experience.observed_at || cutoff > 253_402_300_799)
+    {
+        return Err(WorkspaceError::Export(
+            "The expiry must be after the observation and within the supported calendar".into(),
         ));
     }
     if experience.note.as_ref().is_some_and(|note| {
@@ -182,6 +206,22 @@ impl Workspace {
         self.save_form_experience(id, expected, &experience)
     }
 
+    /// Change the cutoff without rewriting the observation or enabled state.
+    pub fn correct_form_experience_expiry(
+        &self,
+        id: &str,
+        expected: u64,
+        expires_at: Option<i64>,
+        as_of: i64,
+    ) -> Result<u64, WorkspaceError> {
+        let mut experience = self.read_experience_at_revision(id, expected)?;
+        if expires_at.is_some_and(|cutoff| as_of <= 0 || cutoff <= as_of) {
+            return Err(WorkspaceError::Export("Choose a future expiry date".into()));
+        }
+        experience.expires_at = expires_at;
+        self.save_form_experience(id, expected, &experience)
+    }
+
     /// Enable or disable a reviewed experience without changing its content.
     pub fn set_form_experience_enabled(
         &self,
@@ -222,6 +262,9 @@ impl Workspace {
         control: Control,
         platform: Option<Platform>,
     ) -> Result<Vec<ExperienceMatch>, WorkspaceError> {
+        let as_of = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |time| time.as_secs() as i64);
         let mut matches = Vec::new();
         for entry in self.form_experiences()? {
             let ExperienceMatch {
@@ -230,7 +273,10 @@ impl Workspace {
                 experience,
                 ..
             } = entry;
-            if !experience.enabled || experience.stage != stage || experience.control != control {
+            if !experience.is_usable_at(as_of)
+                || experience.stage != stage
+                || experience.control != control
+            {
                 continue;
             }
             let same_platform = platform.is_some()
@@ -347,6 +393,26 @@ pub fn select_experience_hints(mut matches: Vec<ExperienceMatch>) -> Vec<Experie
     selected
 }
 
+#[test]
+fn lesson_expiry_reads_legacy_records_and_uses_an_exclusive_cutoff() {
+    let legacy = serde_json::json!({"version":1,"reviewed":true,"enabled":true,"observed_at":1,
+        "platform":null,"stage":"enter_information","control":"text","observation":"ambiguous_label",
+        "response":"inspect_context","outcome":"unknown","note":null,"use_note_in_model":false});
+    let mut experience: Experience = serde_json::from_value(legacy.clone()).unwrap();
+    assert!(experience.is_usable_at(500));
+    assert_eq!(serde_json::to_value(&experience).unwrap(), legacy);
+    experience.expires_at = Some(500);
+    validate(&experience).unwrap();
+    assert!(experience.is_usable_at(499));
+    assert!(!experience.is_usable_at(500));
+    assert!(!experience.is_usable_at(501));
+    assert!(!experience.is_usable_at(0));
+    for bad_date in [1, i64::MAX] {
+        experience.expires_at = Some(bad_date);
+        assert!(validate(&experience).is_err());
+    }
+}
+
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
@@ -357,6 +423,7 @@ mod tests {
             reviewed: true,
             enabled: true,
             observed_at: 1,
+            expires_at: None,
             platform: Some(Platform::Lever),
             stage: Stage::EnterInformation,
             control: Control::Text,
@@ -367,6 +434,39 @@ mod tests {
             use_note_in_model: false,
         }
     }
+
+    #[test]
+    fn expired_lessons_remain_in_storage_and_can_be_revised() {
+        let mut ws = Workspace::in_memory().unwrap();
+        ws.store = Store::in_memory()
+            .unwrap()
+            .with_sealer(waypoint_seal::platform_sealer().unwrap());
+        let id = "00000000000000000000000000000001";
+        let mut expired = lesson();
+        expired.expires_at = Some(2);
+        expired.note = Some("Fictional scoped observation".into());
+        assert_eq!(ws.save_form_experience(id, 0, &expired).unwrap(), 1);
+        assert_eq!(ws.form_experiences().unwrap()[0].experience, expired);
+        assert!(ws
+            .related_form_experiences(expired.stage, expired.control, expired.platform)
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            ws.correct_form_experience_expiry(id, 1, None, 100).unwrap(),
+            2
+        );
+        let related = ws
+            .related_form_experiences(expired.stage, expired.control, expired.platform)
+            .unwrap();
+        assert_eq!(
+            related[0].experience,
+            Experience {
+                expires_at: None,
+                ..expired
+            }
+        );
+    }
+
     #[test]
     fn revisions_revocation_and_matching_are_current() {
         let mut ws = Workspace::in_memory().unwrap();

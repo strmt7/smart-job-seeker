@@ -610,6 +610,7 @@ pub(crate) fn relevant_experiences(
 ) -> Vec<ExperienceMatch> {
     use waypoint_applications::form_mapping::FormFieldType as Field;
     use waypoint_workspace::form_experience::{Control, Stage};
+    let as_of = crate::now();
     let field_control = |field: &waypoint_applications::form_mapping::FormField| {
         if field.sensitive {
             return None;
@@ -650,11 +651,7 @@ pub(crate) fn relevant_experiences(
         // Prefer observations made while entering information. A review-stage
         // observation can still provide advisory context if none exist there.
         let eligible = |item: &&ExperienceMatch| {
-            item.experience.enabled
-                && item.experience.reviewed
-                && item.experience.version == 1
-                && item.experience.observed_at > 0
-                && item.experience.control == control
+            item.experience.is_usable_at(as_of) && item.experience.control == control
         };
         let stage = if experiences
             .iter()
@@ -1777,6 +1774,7 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
                 reviewed: true,
                 enabled: true,
                 observed_at: 1,
+                expires_at: None,
                 platform: None,
                 stage: Stage::EnterInformation,
                 control,
@@ -1899,6 +1897,7 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
                 reviewed: true,
                 enabled: true,
                 observed_at,
+                expires_at: None,
                 platform: Some(platform),
                 stage: Stage::EnterInformation,
                 control,
@@ -2660,6 +2659,7 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
                 reviewed: true,
                 enabled: true,
                 observed_at: 1,
+                expires_at: None,
                 platform: None,
                 stage: Stage::EnterInformation,
                 control: Control::Text,
