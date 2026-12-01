@@ -2235,6 +2235,14 @@ function pdfExtractionCoverageNotice(coverage) {
  if (formPages.length) {
   messages.push(`PDF ${formPages.length === 1 ? 'page' : 'pages'} ${formPages.join(', ')} ${formPages.length === 1 ? 'contains' : 'contain'} form fields. Review the rendered PDF for values missing from the text extraction.`);
  }
+ const annotations = coverage.pages_with_display_annotations;
+ if (Array.isArray(annotations) && annotations.length) {
+  messages.push(`PDF ${annotations.length === 1 ? 'page' : 'pages'} ${annotations.join(', ')} ${annotations.length === 1 ? 'has' : 'have'} annotations that may appear on screen. Compare the rendered PDF with the extracted text for annotation wording and markings.`);
+ }
+ const annotationUnknown = coverage.pages_with_unknown_annotation_inventory;
+ if (Array.isArray(annotationUnknown) && annotationUnknown.length) {
+  messages.push(`Some annotations or form fields could not be checked on PDF ${annotationUnknown.length === 1 ? 'page' : 'pages'} ${annotationUnknown.join(', ')}. Review the rendered PDF.`);
+ }
  return messages.length ? messages.join(' ') : null;
 }
 function bindDocumentReview(id) {

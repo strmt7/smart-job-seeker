@@ -17,6 +17,9 @@ assert.match(notice({pages:1,pages_without_selectable_text:[],pages_with_images_
 assert.match(notice({pages:1,pages_without_selectable_text:[],pages_with_unknown_image_inventory:[1]}),/could not be checked/);
 assert.match(notice({pages:2,pages_without_selectable_text:[],pages_with_form_fields:[1,2]}),/PDF pages 1, 2 contain form fields.*review the rendered pdf/i);
 assert.doesNotMatch(notice({pages:1,pages_without_selectable_text:[1],pages_with_form_fields:[1]}),/blank or scanned/);
+assert.match(notice({pages:1,pages_without_selectable_text:[],pages_with_display_annotations:[1]}),/PDF page 1 has annotations that may appear on screen.*Compare the rendered PDF with the extracted text/);
+assert.match(notice({pages:4,pages_without_selectable_text:[],pages_with_display_annotations:[1,3],pages_with_unknown_annotation_inventory:[2,4]}),/PDF pages 1, 3 have annotations.*Some annotations or form fields could not be checked on PDF pages 2, 4/);
+assert.equal(notice({pages:1,pages_without_selectable_text:[],pages_with_display_annotations:[],pages_with_unknown_annotation_inventory:[]}),null);
 
 assert.ok(source.includes("pdfExtractionCoverageNotice(draft.template_pdf_coverage)"));
 assert.ok(source.includes("Review scanned template transcription"));

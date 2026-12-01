@@ -474,9 +474,25 @@ fn extract_coverage_mode(
         blank,
         "PDF extractor returned invalid form coverage",
     )?;
+    let annotation_error = "PDF extractor returned invalid annotation coverage";
+    let annotations = page_list("display_annotation_pages", empty, annotation_error)?;
+    let annotation_unknown = page_list(
+        "annotation_inventory_unknown_pages",
+        blank,
+        annotation_error,
+    )?;
     Ok((
         text.to_owned(),
-        serde_json::json!({"pages":pages,"pages_without_selectable_text":empty,"structurally_blank_pages":blank,"pages_with_images_and_text":mixed,"pages_with_unknown_image_inventory":unknown,"pages_with_form_fields":form}),
+        serde_json::json!({
+            "pages": pages,
+            "pages_without_selectable_text": empty,
+            "structurally_blank_pages": blank,
+            "pages_with_images_and_text": mixed,
+            "pages_with_unknown_image_inventory": unknown,
+            "pages_with_form_fields": form,
+            "pages_with_display_annotations": annotations,
+            "pages_with_unknown_annotation_inventory": annotation_unknown,
+        }),
         page_texts,
     ))
 }
