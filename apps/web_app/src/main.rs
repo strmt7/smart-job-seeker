@@ -2549,6 +2549,10 @@ fn public_asset(path: &str) -> Option<(&'static str, &'static str)> {
             "text/javascript; charset=utf-8",
             include_str!("../web/layout.js"),
         )),
+        "/workspace-navigation.js" => Some((
+            "text/javascript; charset=utf-8",
+            include_str!("../web/workspace-navigation.js"),
+        )),
         "/workspace-opening.js" => Some((
             "text/javascript; charset=utf-8",
             include_str!("../web/workspace-opening.js"),

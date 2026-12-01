@@ -32,7 +32,7 @@ if (!fs.existsSync(executable) || !fs.existsSync(browserExecutable))
   throw Error('Build the app and select an installed Chromium executable first');
 const root = repo,
   scratch = fs.mkdtempSync(path.join(root, 'target', 'layout-matrix-'));
-const child = spawn(executable, [], {
+const child = spawn(executable, ['--headless'], {
   env: {
     ...process.env,
     APPDATA: path.join(scratch, 'appdata'),
@@ -41,7 +41,7 @@ const child = spawn(executable, [], {
     WAYPOINT_NO_TRAY: '1',
   },
   windowsHide: true,
-  stdio: ['ignore', 'pipe', 'pipe'],
+  stdio: ['pipe', 'pipe', 'pipe'],
 });
 process.once('exit', () => child.kill());
 fs.writeFileSync(
@@ -191,6 +191,10 @@ async function bounded(operation, label, milliseconds = 15000) {
         }
         if (u.pathname === '/api/documents/preview-start')
           return route.fulfill({ json: { task_id: 'fictional-preview' } });
+        if (u.pathname === '/api/listing-description') {
+          const { id } = route.request().postDataJSON();
+          return route.fulfill({ json: { job_id: id, description: 'Fictional duties for the saved role.', truncated: false } });
+        }
         if (u.pathname === '/api/documents/preview-status')
           return route.fulfill({
             json: { status: 'complete', page: { page: 0, pages: 1, image: png } },
@@ -198,7 +202,7 @@ async function bounded(operation, label, milliseconds = 15000) {
         const file = u.pathname === '/' ? 'index.html' : u.pathname.slice(1);
         if (
           options['source-assets'] &&
-          ['index.html', 'app.js', 'layout.js', 'candidate-history.js', 'history-mapping.js', 'style.css', 'workspace-theme.css'].includes(file)
+          ['index.html', 'app.js', 'layout.js', 'workspace-navigation.js', 'candidate-history.js', 'history-mapping.js', 'style.css', 'workspace-theme.css'].includes(file)
         )
           return route.fulfill({
             path: path.join(root, 'apps/web_app/web', file),
@@ -265,6 +269,7 @@ async function bounded(operation, label, milliseconds = 15000) {
           box = dialog?.getBoundingClientRect();
         const view = document.querySelector('aside').dataset.view;
         const section = {
+          job: '#selected-job',
           profile: '#profile-section',
           documents: '#documents-section',
           settings: '#settings-section',
@@ -341,7 +346,7 @@ async function bounded(operation, label, milliseconds = 15000) {
       for (const factor of [0.8, 1, 1.25, 1.5, 2, 4]) {
         if (width / factor < 319 || height / factor < 239 || options.quick) continue;
         await zoom(factor);
-        for (const view of ['profile', 'documents', 'settings', 'applications']) {
+        for (const view of ['job', 'profile', 'documents', 'settings', 'applications']) {
           await page.evaluate((view) => {
             setWorkspaceView(view);
             document.querySelector('#profile-editor').open = true;
@@ -669,8 +674,14 @@ async function bounded(operation, label, milliseconds = 15000) {
         if(child.exitCode!==null||child.signalCode!==null)return resolve();
         child.once('exit',resolve);child.once('error',reject);
       });
-      if(child.exitCode===null&&child.signalCode===null)child.kill();
-      await bounded(exited,'Local app shutdown',5000);
+      if(child.exitCode===null&&child.signalCode===null)child.stdin.end();
+      try { await bounded(exited,'Local app shutdown',10000); }
+      catch(error) {
+        child.kill();
+        await bounded(exited,'Forced local app shutdown',5000);
+        throw error;
+      }
+      if (child.exitCode !== 0) throw Error(`Local app exited with ${child.exitCode ?? child.signalCode}`);
     }catch(error){cleanupErrors.push(error.message);}
     if(cleanupErrors.length)process.exitCode=1;
     const redact=text=>String(text).replace(/[a-f0-9]{64}/gi,'[redacted]');

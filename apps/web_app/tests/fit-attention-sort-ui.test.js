@@ -8,16 +8,16 @@ assert.equal(constraintReviewLabel({unknown_constraints:['salary: not stated']})
 assert.equal(constraintReviewLabel({unknown_constraints:[' ', null]}), null);
 assert.equal(constraintReviewLabel({unknown_constraints:[]}), null);
 assert.equal(constraintReviewLabel({}), null);
-const noticeStart = source.indexOf("if(constraintReviewLabel(row))selectedPanel.append(");
-const noticeEnd = source.indexOf("if(needsReview)", noticeStart);
+const noticeStart = source.indexOf("if (constraintReviewLabel(row)) {");
+const noticeEnd = source.indexOf("if (reviewEntry) {", noticeStart);
 assert.ok(noticeStart >= 0 && noticeEnd > noticeStart);
 for (const [unknown, shown] of [[['salary: not stated'], true], [[], false]]) {
   const selectedPanel = {children:[], append(node){this.children.push(node);}};
   vm.runInNewContext(source.slice(noticeStart,noticeEnd), {
-    selectedPanel, row:{unknown_constraints:unknown}, constraintReviewLabel,
+    panel: selectedPanel, row:{unknown_constraints:unknown}, constraintReviewLabel,
     element:(_tag,text,cls)=>({text,cls})
   });
-  assert.equal(selectedPanel.children.some(node=>node.text.includes('Search criteria need review')), shown);
+  assert.equal(selectedPanel.children.some(node=>node.text.includes('review search criteria')), shown);
 }
 const rows = ['clear', 'unknown', 'conflict', 'missing', 'excluded'].map(id => ({job:{id,title:id,employer:'E',location:''}, ...(id === 'excluded' ? {excluded_reasons:['constraint']} : {})}));
 const nodes = {'#filter':{value:''},'#review-only':{checked:false},'#sort-reviewed':{},'#sort-attention':{},'#sort-default':{},'#sort-reviewed-status':{}};

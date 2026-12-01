@@ -1,4 +1,4 @@
-//! Dashboard and document reads from the active workspace.
+//! Dashboard, listing and document reads from the active workspace.
 
 use crate::http_server::Request;
 use crate::request_error::RequestError;
@@ -10,6 +10,7 @@ use waypoint_workspace::Workspace;
 
 pub(crate) enum Route {
     State,
+    ListingDescription,
     Document,
     Duplicates,
 }
@@ -18,6 +19,7 @@ impl Route {
     pub(crate) fn select(request: &Request) -> Option<Self> {
         match (request.method.as_str(), request.path.as_str()) {
             ("GET", "/api/state") => Some(Self::State),
+            ("POST", "/api/listing-description") => Some(Self::ListingDescription),
             ("POST", "/api/documents/download") => Some(Self::Document),
             ("POST", "/api/duplicates/review-page") => Some(Self::Duplicates),
             _ => None,
@@ -29,6 +31,18 @@ impl Route {
             Self::State => Read::State {
                 sealing: ws.sealing_status(),
             },
+            Self::ListingDescription => {
+                let body: Value =
+                    serde_json::from_slice(&request.body).map_err(|_| "invalid JSON")?;
+                let job = JobIdentityId::new(body["id"].as_str().ok_or("Missing job ID")?)
+                    .map_err(|error| error.to_string())?;
+                let content_hash = match body.get("content_hash") {
+                    Some(Value::String(hash)) => Some(hash.clone()),
+                    Some(Value::Null) => None,
+                    _ => return Err("Missing listing content revision".into()),
+                };
+                Read::ListingDescription { job, content_hash }
+            }
             Self::Document => {
                 let body: Value =
                     serde_json::from_slice(&request.body).map_err(|_| "invalid JSON")?;
@@ -55,9 +69,20 @@ impl Route {
 
 #[derive(Serialize, Deserialize)]
 pub(crate) enum Read {
-    State { sealing: String },
-    Document { id: String },
-    Duplicates { job: JobIdentityId, after: String },
+    State {
+        sealing: String,
+    },
+    ListingDescription {
+        job: JobIdentityId,
+        content_hash: Option<String>,
+    },
+    Document {
+        id: String,
+    },
+    Duplicates {
+        job: JobIdentityId,
+        after: String,
+    },
 }
 
 impl Read {
@@ -65,6 +90,18 @@ impl Read {
         match self {
             Self::State { sealing } => {
                 let value = ws.read_snapshot(|workspace| project(workspace, sealing))?;
+                crate::json_reply(stream, "200 OK", value);
+            }
+            Self::ListingDescription { job, content_hash } => {
+                let value = ws.read_snapshot(|workspace| {
+                    let saved = workspace.job(&job)?.ok_or("This listing is no longer saved")?;
+                    if saved.content_hash != content_hash {
+                        return Err(RequestError::from("The listing changed. Refresh saved jobs before reading it."));
+                    }
+                    let description = workspace.job_description(&job)?.unwrap_or_default();
+                    let end = description.floor_char_boundary(description.len().min(30_000));
+                    Ok(json!({"job_id":job,"description":&description[..end],"truncated":end<description.len()}))
+                })?;
                 crate::json_reply(stream, "200 OK", value);
             }
             Self::Document { id } => {
@@ -166,5 +203,70 @@ fn match_basis(skills: &[String], description_available: bool) -> &'static str {
         "no_description"
     } else {
         "text_overlap"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn listing_description_reads_current_role_without_splitting_utf8() {
+        let mut ws = Workspace::in_memory().unwrap();
+        let result = crate::manual_job::add(
+            &mut ws,
+            &json!({"url":"https://example.test/role","title":"Engineer","employer":"Fixture"}),
+            1,
+        )
+        .unwrap();
+        let id = JobIdentityId::new(result["id"].as_str().unwrap()).unwrap();
+        let saved = ws.job(&id).unwrap().unwrap();
+        let current = Read::ListingDescription {
+            job: id.clone(),
+            content_hash: saved.content_hash.clone(),
+        };
+        let mut response = Vec::new();
+        current.reply(&ws, &mut response).unwrap();
+        let empty = String::from_utf8(response).unwrap();
+        let empty: Value = serde_json::from_str(empty.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(empty["description"], "");
+        assert_eq!(empty["truncated"], false);
+
+        let prefix = "a".repeat(29_999);
+        let body = format!("{prefix}é onward");
+        let imported = waypoint_store::StoredJob {
+            id: JobIdentityId::new("fixture-import").unwrap(),
+            canonical_url: Some("https://example.test/imported".into()),
+            ..saved
+        };
+        ws.import_manual_job(imported.clone(), Some(&body)).unwrap();
+        let mut response = Vec::new();
+        Read::ListingDescription {
+            job: imported.id.clone(),
+            content_hash: imported.content_hash,
+        }
+        .reply(&ws, &mut response)
+        .unwrap();
+        let response = String::from_utf8(response).unwrap();
+        let value: Value =
+            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(value["job_id"], imported.id.as_str());
+        assert_eq!(value["description"], prefix);
+        assert_eq!(value["truncated"], true);
+
+        for (job, reason) in [
+            (id, "listing changed"),
+            (JobIdentityId::new("missing").unwrap(), "no longer saved"),
+        ] {
+            let mut response = Vec::new();
+            let error = Read::ListingDescription {
+                job,
+                content_hash: Some("older-revision".into()),
+            }
+            .reply(&ws, &mut response)
+            .unwrap_err();
+            assert!(String::from(error).contains(reason));
+            assert!(response.is_empty());
+        }
     }
 }

@@ -40,8 +40,11 @@ async function until(check, milliseconds = 900000) { const end = Date.now() + mi
     for(const kind of config.kinds) {
       delete evidence['/api/draft/status'];
       await page.goto(config.url,{waitUntil:'networkidle'});
+      await page.getByRole('navigation', { name: 'Workspace sections' })
+        .getByRole('link', { name: 'Applications' }).click();
+      await page.locator('#application-job .ai-draft-actions summary').click();
       const draftStarted = performance.now();
-      await page.getByRole('button',{name:kind==='cv'?'Draft CV':'Draft cover letter',exact:true}).click();
+      await page.locator('#application-job').getByRole('button', { name: kind === 'cv' ? 'Draft CV' : 'Draft cover letter', exact: true }).click();
       const panel = page.locator('#packet'), label=kind==='cv'?'CV':'Cover letter';
       await until(async()=>{const terminal=evidence['/api/draft/status'];if(terminal?.status==='failed')throw Error('Draft failed: '+terminal.error);return terminal?.status==='complete'&&panel.getByRole('textbox',{name:`Editable ${label} draft`,exact:true}).isVisible();}, 3600000);
       const draftElapsedMs = Math.round(performance.now() - draftStarted);

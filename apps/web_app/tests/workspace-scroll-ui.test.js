@@ -1,38 +1,86 @@
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const vm = require('node:vm');
-const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
-const start = source.indexOf('function setWorkspaceView(view){');
-const end = source.indexOf('\nsetWorkspaceView(workspaceViewForHash(location.hash));', start);
-const pane = { dataset: { view: 'documents' }, scrollTop: 450 };
-const sections = new Map();
-const location = { hash: '#settings-section' };
-const context = vm.createContext({
-  location,
-  workspaceViewForHash: (hash) => (hash === '#settings-section' ? 'settings' : 'profile'),
-  history: {
-    replaceState(_state, _title, hash) {
-      location.hash = hash;
-    },
-  },
-  document: {
-    querySelector: () => pane,
-    querySelectorAll: () => [],
-    getElementById: (id) => {
-      if (!sections.has(id)) sections.set(id, {});
-      return sections.get(id);
-    },
-  },
+const { install, viewForHash } = require('../web/workspace-navigation.js');
+
+const targets = ['job-details', 'profile', 'qualifications', 'preferences', 'documents', 'applications', 'settings']
+  .map(name => `${name}-section`);
+const visits = [];
+const rootEvents = {};
+const hash = { hash: '#documents-section' };
+const makeLink = id => ({
+  hash: `#${id}`,
+  addEventListener(_type, onClick) { this.click = onClick; },
+  setAttribute(name, value) { this[name] = value; },
+  removeAttribute(name) { delete this[name]; },
+  scrollIntoView() {},
 });
-vm.runInContext(source.slice(start, end), context);
-context.setWorkspaceView('settings');
-assert.equal(pane.scrollTop, 0, 'opening another workspace section resets its old scroll');
-assert.equal(sections.get('settings-section').hidden, false);
-pane.scrollTop = 140;
-context.setWorkspaceView('settings');
-assert.equal(pane.scrollTop, 140, 'refreshing the current section preserves reading position');
-context.setWorkspaceView('profile');
+const settingsShortcut = makeLink('profile-section');
+const links = targets.filter(id => id !== 'qualifications-section' && id !== 'preferences-section').map(makeLink);
+const regions = Object.fromEntries([...targets, 'workspace-pane', 'jobs-pane', 'jump-to-workspace', 'jump-to-jobs'].map(id => [id, {
+  addEventListener(_type, onClick) { this.click = onClick; },
+  scrollIntoView(options) { visits.push([id, 'scroll', options.behavior, options.block]); },
+  focus(options) { visits.push([id, 'focus', options.preventScroll]); },
+}]));
+const pane = regions['workspace-pane'];
+pane.dataset = {};
+pane.querySelectorAll = selector => selector === '.workspace-nav a' ? links : [settingsShortcut];
+const nav = install({
+  document: { getElementById: id => regions[id] },
+  history: {
+    replaceState(_state, _title, target) { hash.hash = target; visits.push(['replace', target]); },
+    pushState(_state, _title, target) { hash.hash = target; visits.push(['push', target]); },
+  },
+  location: hash,
+  addEventListener(event, callback) { rootEvents[event] = callback; },
+});
+
+assert.equal(pane.dataset.view, 'documents');
+assert.equal(links.find(link => link.hash === '#documents-section')['aria-current'], 'location');
+assert.equal(regions['job-details-section'].hidden, true);
+for (const key of ['#local-tools', '#settings-email', '#settings-storage']) assert.equal(viewForHash(key), 'settings');
+for (const key of ['#profile-section', '#qualifications-section', '#preferences-section']) assert.equal(viewForHash(key), 'profile');
+assert.equal(viewForHash(''), 'job');
+assert.equal(viewForHash('#unrecognized'), 'job');
+
+pane.scrollTop = 500;
+nav.show('settings');
 assert.equal(pane.scrollTop, 0);
-console.log(
-  'Workspace navigation resets stale scroll while preserving the current reading position.',
-);
+assert.equal(regions['settings-section'].hidden, false);
+assert.deepEqual(visits.pop(), ['replace', '#settings-section']);
+pane.scrollTop = 140;
+nav.show('settings');
+assert.equal(pane.scrollTop, 140);
+nav.show('__proto__');
+assert.equal(pane.dataset.view, 'settings');
+
+const jobLink = links.find(link => link.hash === '#job-details-section');
+let prevented = false;
+const navigate = link => link.click({ currentTarget: link, preventDefault() { prevented = true; } });
+jobLink.click({ currentTarget: jobLink, ctrlKey: true, preventDefault() { throw Error('A modified click must keep its default behavior'); } });
+assert.equal(pane.dataset.view, 'settings');
+navigate(jobLink);
+assert.equal(prevented, true);
+assert.equal(pane.dataset.view, 'job');
+assert.equal(regions['job-details-section'].hidden, false);
+assert.equal(links.filter(link => link['aria-current']).length, 1);
+assert.deepEqual(visits.pop(), ['push', '#job-details-section']);
+
+hash.hash = '#settings-storage';
+rootEvents.hashchange();
+assert.equal(pane.dataset.view, 'settings');
+assert.equal(hash.hash, '#settings-storage');
+navigate(settingsShortcut);
+assert.equal(pane.dataset.view, 'profile');
+assert.equal(regions['qualifications-section'].hidden, false);
+assert.equal(regions['preferences-section'].hidden, false);
+assert.deepEqual(visits.splice(0), [
+  ['push', '#profile-section'], ['workspace-pane', 'scroll', 'instant', 'start'], ['workspace-pane', 'focus', true],
+]);
+
+regions['jump-to-workspace'].click();
+regions['jump-to-jobs'].click();
+nav.focusRegion('settings-email');
+assert.deepEqual(visits, [
+  ['workspace-pane', 'scroll', 'instant', 'start'], ['workspace-pane', 'focus', true],
+  ['jobs-pane', 'scroll', 'instant', 'start'], ['jobs-pane', 'focus', true],
+]);
+console.log('Workspace navigation, links, history, scroll and region focus checks passed.');
