@@ -33,3 +33,13 @@ The form status endpoint takes ownership of a completed browser and removes the 
 3. Exercise the ownership transition with a blocked cleanup callback. Test the actual status route using an owned headless browser and a fictional form while the saved destination changes.
 
 Twenty form-worker tests and the explicitly enabled headless route fixture passed. The ownership test verified that a temporary read error keeps the result ready and that a rejected handoff exposes its reason only after the owner completes cleanup. The browser fixture changed the saved route, collected a single durable review reason, and verified the same terminal failure after restoring the route.
+
+## Round 9 · Keep fit reviews with the selected requisition
+
+Schema.org defines identifiers as properties of an item. Google's JobPosting guidance identifies this value as the hiring organization's identifier for that job. Two vacancies can reuse a title, description and employer while carrying separate requisitions. The saved fit digest currently covers the text and candidate inputs. An old review can carry over if those inputs match after the role changes. The review revision also needs the assessment input identity so a stale confirmation cannot approve a replacement with an identical rubric. [Schema.org identifier](https://schema.org/identifier) · [Google JobPosting identifier](https://developers.google.com/search/docs/appearance/structured-data/job-posting)
+
+1. Add the saved source, canonical URL and requisition to the fit input digest. Keep these fields outside the bounded model prompt. Reuse the current listing text format and compute the semantic pool directly from the excerpt.
+2. Include the input digest, job ID and model provenance in the review revision. Use the existing stale assessment behavior for older digests. A fresh sighting time or shortlist action alone should leave the fit current.
+3. Check that the bounded prompt stays identical when the requisition or listing URL changes. Verify that the fit digest and the confirmation revision change. Verify the supported legacy stale behavior through the existing assessment reader.
+
+Ninety-three fit-related tests passed on Linux. The portable tests confirmed an unchanged prompt with a changed requisition or URL, and a distinct confirmation revision for new inputs, model provenance or job identity. The Windows reader regression covers both older digest versions. The Schema.org capture returned HTTP 200 and is under ignored `target/continuation-2026-12-01/fit-role-identity/`.

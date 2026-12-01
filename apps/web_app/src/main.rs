@@ -735,18 +735,29 @@ fn fit_assessment_digest(
     instructions: &str,
     facts_digest: &str,
 ) -> Result<(Vec<String>, String, String), String> {
-    let (_, listing, _) = fit_listing_digest(ws, job_id, facts, instructions)?;
-    let pool = fit_semantic_pool(facts, &listing);
+    let job = ws
+        .job(job_id)
+        .map_err(|e| e.to_string())?
+        .ok_or("Job not found")?;
     let description = ws
         .job_description(job_id)
         .map_err(|e| e.to_string())?
         .unwrap_or_default();
+    let remote = ws.job_remote_status(job_id).map_err(|e| e.to_string())?;
+    let (listing, _) = fit_listing_excerpt(&fit_listing_text(&job, &description, remote));
+    let pool = fit_semantic_pool(facts, &listing);
     let profile: Value = match ws.candidate_profile().map_err(|e| e.to_string())? {
         Some(text) => serde_json::from_str(&text).map_err(|_| "stored profile is invalid")?,
         None => json!({}),
     };
     let full_instructions = profile_fit_instructions(&profile)?;
-    let digest = Sha256Digest::of(&json!({"scoring_version":"criteria-v2-semantic-pool-v76","active_facts_digest":facts_digest,"facts":facts,"pool":pool,"instructions":instructions,"listing":listing,"full_description":description,"full_instructions":full_instructions}).to_string()).as_str().to_owned();
+    let inputs = json!({
+        "scoring_version":"criteria-v2-semantic-pool-v77",
+        "role":{"source":job.source,"url":job.canonical_url,"requisition":job.requisition_id},
+        "active_facts_digest":facts_digest,"facts":facts,"pool":pool,"instructions":instructions,
+        "listing":listing,"full_description":description,"full_instructions":full_instructions,
+    });
+    let digest = Sha256Digest::of(&inputs.to_string()).as_str().to_owned();
     Ok((pool, listing, digest))
 }
 
@@ -927,11 +938,23 @@ fn full_job_listing(ws: &Workspace, job_id: &JobIdentityId) -> Result<String, St
         .job_description(job_id)
         .map_err(|e| e.to_string())?
         .unwrap_or_default();
-    let remote = fit_remote_status_text(ws.job_remote_status(job_id).map_err(|e| e.to_string())?);
-    Ok(format!(
+    let remote = ws.job_remote_status(job_id).map_err(|e| e.to_string())?;
+    Ok(fit_listing_text(&job, &description, remote))
+}
+
+fn fit_listing_text(
+    job: &waypoint_store::StoredJob,
+    description: &str,
+    remote: Option<bool>,
+) -> String {
+    format!(
         "Title: {}\nEmployer: {}\nLocation: {}\nRemote status: {}\nDescription: {}",
-        job.title, job.employer, job.location, remote, description
-    ))
+        job.title,
+        job.employer,
+        job.location,
+        fit_remote_status_text(remote),
+        description
+    )
 }
 
 fn fit_listing_digest(
@@ -1195,7 +1218,10 @@ fn load_draft_result(ws: &Workspace, job: &JobIdentityId, id: &str) -> Result<Va
 
 fn fit_review_revision(value: &Value) -> String {
     Sha256Digest::of(
-        &json!({"assessment":value["assessment"],"user_review":value["user_review"]}).to_string(),
+        &json!({
+            "job_id": value["job_id"], "input_digest": value["input_digest"], "model": value["model"],
+            "assessment": value["assessment"], "user_review": value["user_review"],
+        }).to_string(),
     )
     .as_str()
     .to_owned()
@@ -10653,16 +10679,21 @@ mod tests {
         let facts_digest = ws.active_facts_digest().unwrap();
         let (pool, listing, current_digest) =
             fit_assessment_digest(&ws, &id, &facts, &instructions, &facts_digest).unwrap();
-        let previous_digest = Sha256Digest::of(&json!({"scoring_version":"criteria-v2-semantic-pool-v69","active_facts_digest":facts_digest,"facts":facts,"pool":pool,"instructions":instructions,"listing":listing,"full_description":"Python required","full_instructions":""}).to_string()).as_str().to_owned();
-        assert_ne!(previous_digest, current_digest);
-        ws.save_fit_assessment(
-            &id,
-            json!({"input_digest":previous_digest,"assessment":{"score":0},"model":"fixture"})
-                .to_string()
-                .as_bytes(),
-        )
-        .unwrap();
-        assert_eq!(read_fit(&ws, &id).unwrap()["status"], "stale");
+        for version in [
+            "criteria-v2-semantic-pool-v69",
+            "criteria-v2-semantic-pool-v76",
+        ] {
+            let previous_digest = Sha256Digest::of(&json!({"scoring_version":version,"active_facts_digest":facts_digest,"facts":facts,"pool":pool,"instructions":instructions,"listing":listing,"full_description":"Python required","full_instructions":""}).to_string()).as_str().to_owned();
+            assert_ne!(previous_digest, current_digest);
+            ws.save_fit_assessment(
+                &id,
+                json!({"input_digest":previous_digest,"assessment":{"score":0},"model":"fixture"})
+                    .to_string()
+                    .as_bytes(),
+            )
+            .unwrap();
+            assert_eq!(read_fit(&ws, &id).unwrap()["status"], "stale");
+        }
     }
 
     #[test]
@@ -11721,6 +11752,55 @@ mod tests {
             .unwrap();
         let (_, _, _, after) = fit_inputs(&ws, &id).unwrap();
         assert_ne!(before, after);
+    }
+
+    #[test]
+    fn fit_assessment_tracks_requisition_and_url_without_changing_the_prompt() {
+        let mut ws = Workspace::in_memory().unwrap();
+        let added = manual_job::add(
+            &mut ws,
+            &json!({
+                "url":"https://example.org/careers?job=101","title":"Engineer","employer":"Example",
+                "requisition_id":"101","description":"Fictional role",
+            }),
+            1,
+        )
+        .unwrap();
+        let id = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
+        let (_, _, _, model_text, original_digest) = fit_assessment_inputs(&ws, &id).unwrap();
+        let mut original = ws.job(&id).unwrap().unwrap();
+        original.last_seen = Some("2".into());
+        original.state = ApplicationState::Shortlisted;
+        ws.import_job(original.clone()).unwrap();
+        assert_eq!(fit_assessment_inputs(&ws, &id).unwrap().4, original_digest);
+        let mut changed_requisition = original.clone();
+        changed_requisition.requisition_id = Some("102".into());
+        let mut changed_url = original;
+        changed_url.canonical_url = Some("https://example.org/careers?job=102".into());
+        for changed in [changed_requisition, changed_url] {
+            ws.import_job(changed).unwrap();
+            let (_, _, _, current_text, digest) = fit_assessment_inputs(&ws, &id).unwrap();
+            assert_eq!(current_text, model_text);
+            assert_ne!(digest, original_digest);
+        }
+    }
+
+    #[test]
+    fn fit_review_revision_binds_inputs_model_and_job_even_for_the_same_rubric() {
+        let saved = json!({
+            "job_id":"fictional-job","input_digest":"original inputs","model":{"profile_sha256":"first"},
+            "assessment":{"score":80,"rubric":[]},"user_review":null,
+        });
+        let original = fit_review_revision(&saved);
+        for (field, replacement) in [
+            ("job_id", json!("other job")),
+            ("input_digest", json!("different role inputs")),
+            ("model", json!({"profile_sha256":"second"})),
+        ] {
+            let mut changed = saved.clone();
+            changed[field] = replacement;
+            assert_ne!(fit_review_revision(&changed), original);
+        }
     }
 
     #[test]
