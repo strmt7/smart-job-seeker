@@ -340,15 +340,15 @@ and an isolated saved view after the workspace reopens.
 ### Fictional development panel
 
 The generator builds an immutable input directory from the tracked fictional
-forms. Revision 4 is the default and contains 18 workflow families with 11
-declared final reviews and seven declared manual reviews. Use `--revision 1`,
-`--revision 2` or `--revision 3` to reproduce the earlier corpora and their
+forms. Revision 5 is the default and contains 18 workflow families with 11
+declared final reviews and seven declared manual reviews. Use `--revision`
+with a value from `1` to `4` to reproduce the earlier corpora and their
 published digests. The independent headless verifier checks rendered control
 inventories, frame ownership, document transitions, native values after each
-section, terminal rows and retained PDF bytes. Revision 4 adds independently
-scoped documents and work history, native radio and delayed validation,
-inactive contacts, an unconfirmed custom choice, and three manual stops.
-[Fictional forms](../tools/tests/fixtures/form_panel) · [Revision 1](g1/FORM_DEVELOPMENT_PANEL_2026-11-30.md) · [Revision 2](PRODUCT_DIFFERENTIATION_PLAN_2026-11-30.md#development-panel-revision-2) · [Revision 3](g1/FORM_DEVELOPMENT_PANEL_REVISION_3_2026-12-01.md) · [Revision 4](g1/FORM_DEVELOPMENT_PANEL_REVISION_4_2026-12-01.md)
+section, terminal rows and retained PDF bytes. Revision 5 uses the compiled
+inspector's section-qualified control labels while retaining the same source
+archives, candidate snapshots and independent terminal rows from revision 4.
+[Fictional forms](../tools/tests/fixtures/form_panel) · [Revision 1](g1/FORM_DEVELOPMENT_PANEL_2026-11-30.md) · [Revision 2](PRODUCT_DIFFERENTIATION_PLAN_2026-11-30.md#development-panel-revision-2) · [Revision 3](g1/FORM_DEVELOPMENT_PANEL_REVISION_3_2026-12-01.md) · [Revisions 4–5](g1/FORM_DEVELOPMENT_PANEL_REVISION_4_2026-12-01.md)
 
 ```bash
 panel="$(python3.13 -B tools/freeze_form_development_panel.py)"

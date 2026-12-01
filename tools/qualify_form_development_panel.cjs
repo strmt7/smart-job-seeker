@@ -7,7 +7,7 @@ const path = require('node:path');
 const digest = value => createHash('sha256').update(value).digest('hex');
 const parse = bytes => JSON.parse(bytes.toString('utf8'));
 
-async function observeControls(page, fields) {
+async function observeControls(page, fields, recordedLabels = false) {
     const observed = await page.locator('input, select, textarea, [role="combobox"]').evaluateAll(elements => {
         const active = [];
         const inactive = [];
@@ -64,6 +64,11 @@ async function observeControls(page, fields) {
         selector: field.control.logical.selector, sections: field.control.sections,
         kind: field.kind, required: field.required, label: field.label,
     }));
+    if (recordedLabels) {
+        for (const control of observed.active) {
+            if (control.kind !== 'radio') control.label = [...control.sections, control.label].join(' — ');
+        }
+    }
     assert.deepEqual(observed.active, expected);
     return observed;
 }
@@ -198,7 +203,7 @@ async function fillAndWaitForValidity(root, input, field) {
     }
 }
 
-async function driveSection(page, documents, fields, conditional, terminal) {
+async function driveSection(page, documents, fields, conditional, terminal, recordedLabels) {
     if (!fields.length) {
         const { active, inactive } = await observeControls(page, fields);
         return { initial: active, inactive, native_after_entry: [] };
@@ -221,7 +226,7 @@ async function driveSection(page, documents, fields, conditional, terminal) {
     }
 
     const before = conditional ? fields.filter(field => conditional.before.includes(field.id)) : fields;
-    const initial = await observeControls(root, before);
+    const initial = await observeControls(root, before, recordedLabels);
     const observation = { initial: initial.active };
     for (const field of fields) {
         const input = root.locator(field.control.logical.selector);
@@ -239,14 +244,14 @@ async function driveSection(page, documents, fields, conditional, terminal) {
             if (conditional?.trigger === field.id) {
                 const added = fields.find(field => !conditional.before.includes(field.id));
                 await root.locator(added.control.logical.selector).waitFor();
-                observation.expanded = (await observeControls(root, fields)).active;
+                observation.expanded = (await observeControls(root, fields, recordedLabels)).active;
             }
         } else {
             const pending = await fillAndWaitForValidity(root, input, field);
             if (pending) (observation.pending_validation ??= []).push({ field: field.id, ...pending });
         }
     }
-    const after = await observeControls(root, fields);
+    const after = await observeControls(root, fields, recordedLabels);
     assert.deepEqual(after.inactive, initial.inactive);
     if (after.inactive.length) observation.inactive = after.inactive;
     observation.native_after_entry = await readSectionValues(root, fields, documents, terminal);
@@ -302,7 +307,7 @@ async function verifyManualReview(page, terminal, values) {
     return observation;
 }
 
-async function checkCase(browser, panel, testCase, result) {
+async function checkCase(browser, panel, testCase, result, recordedLabels) {
     const folder = path.join(panel, testCase.id);
     const archive = path.join(folder, 'source-page', 'archive');
     const manifestBytes = await fs.readFile(path.join(archive, 'replay.json'));
@@ -362,7 +367,8 @@ async function checkCase(browser, panel, testCase, result) {
             if (index > 0) await page.locator('#next').click();
             const fields = ids.map(id => expected.find(field => field.id === id));
             const conditional = testCase.workflow.conditional_steps?.find(step => step.section === index + 1);
-            lastObservation = await driveSection(page, documents, fields, conditional, testCase.workflow.terminal);
+            lastObservation = await driveSection(page, documents, fields, conditional,
+                                                 testCase.workflow.terminal, recordedLabels);
             const logical = fields[0]?.control.logical;
             if (index === 0) Object.assign(result, lastObservation);
             else {
@@ -403,7 +409,7 @@ async function main() {
     const corpusBytes = await fs.readFile(path.join(panel, 'corpus.private.json'));
     const corpus = parse(corpusBytes);
     const expectedCases = ['packet', 'membership', 'locality'];
-    assert.ok([1, 2, 3, 4].includes(corpus.revision));
+    assert.ok([1, 2, 3, 4, 5].includes(corpus.revision));
     if (corpus.revision >= 2) expectedCases.push('framed-contact', 'staged-contact', 'retention-consent');
     if (corpus.revision >= 3) expectedCases.push('formatted-telephone', 'confirmed-email', 'unconfirmed-availability');
     if (corpus.revision >= 4) {
@@ -423,7 +429,7 @@ async function main() {
             const result = { case: testCase.id, family: testCase.family, passed: false };
             receipt.cases.push(result);
             try {
-                await checkCase(browser, panel, testCase, result);
+                await checkCase(browser, panel, testCase, result, corpus.revision >= 5);
                 result.passed = true;
             } catch (error) {
                 result.error = String(error.message).slice(0, 4000);

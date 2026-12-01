@@ -65,17 +65,32 @@ class FormDevelopmentPanelTests(unittest.TestCase):
         self.assertEqual(report["by_locale"]["fr"]["expected_manual_reviews"], 1)
 
     def test_earlier_revisions_reproduce_their_published_digests(self):
-        for revision, expected in (
-            (1, "34cb169680844610f76265d02e2d47faa8fdf6c02a0cbd613bf4aa1e97b7cde2"),
-            (2, "ba7f7a102dab12f91ef7e8a5d16358abf2eb28b21acc74b430541ccead55e634"),
-            (3, "0176a57b94ee6176328b206723bf450f8a328b3a211b70c5a9c609ef18b6deeb"),
+        for revision, count, expected in (
+            (1, 3, "34cb169680844610f76265d02e2d47faa8fdf6c02a0cbd613bf4aa1e97b7cde2"),
+            (2, 6, "ba7f7a102dab12f91ef7e8a5d16358abf2eb28b21acc74b430541ccead55e634"),
+            (3, 9, "0176a57b94ee6176328b206723bf450f8a328b3a211b70c5a9c609ef18b6deeb"),
+            (4, 18, "03158acf5b97330ec2410f5ed45f54ef7aaac90fb892332819996ed8da87ca90"),
         ):
             with self.subTest(revision=revision):
                 previous = self.root / f"revision-{revision}"
                 previous.mkdir()
                 original = stage_panel(previous, revision=revision)
-                self.assertEqual(original["cases"], self.corpus["cases"][:revision * 3])
+                self.assertEqual(len(original["cases"]), count)
                 self.assertEqual(sha(previous / "corpus.private.json"), expected)
+                for earlier, current in zip(original["cases"], self.corpus["cases"]):
+                    for key in ("id", "input_manifest_sha256", "candidate_snapshot_sha256", "workflow"):
+                        self.assertEqual(earlier[key], current[key])
+
+    def test_scoped_recorded_labels_preserve_independent_terminal_rows(self):
+        cases = {case["id"]: case for case in self.corpus["cases"]}
+        packet = cases["packet"]
+        self.assertEqual(packet["expected_fields"][0]["label"], "Applicant contact — Email address")
+        self.assertEqual(packet["expected_fields"][1]["label"], "Reference contact — Email address")
+        self.assertEqual(packet["workflow"]["terminal"]["rows"][0]["key"]["label"], "Email address")
+        radio = cases["residence-radio"]
+        self.assertEqual(radio["expected_fields"][0]["label"], "Country of residence")
+        self.assertEqual(radio["expected_fields"][0]["control"]["sections"], ["Country of residence"])
+        self.assertEqual(radio["workflow"]["terminal"]["rows"][0]["key"]["sections"], ["Country of residence"])
 
     def test_partition_cannot_rename_a_shared_template_or_drop_its_ancestry(self):
         packet, membership = self.corpus["cases"][:2]

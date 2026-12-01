@@ -13,7 +13,7 @@ REPO = Path(__file__).resolve().parents[1]
 FIXTURES = REPO / "tools/tests/fixtures/form_panel"
 MAIN = "html:nth-child(1) > body:nth-child(2) > main:nth-child(1)"
 FORM = f"{MAIN} > form:nth-child(2)"
-REVISIONS = (1, 2, 3, 4)
+REVISIONS = (1, 2, 3, 4, 5)
 
 
 def json_bytes(value):
@@ -166,12 +166,23 @@ def stage_panel(root, revision=REVISIONS[-1]):
         cases.extend(stage_typed_cases(root))
     if revision >= 4:
         cases.extend(stage_extended_cases(root))
+    if revision >= 5:
+        bind_recorded_labels(cases)
     corpus = {"schema": 6, "revision": revision, "corpus_id": "fictional-preparation-development",
               "cases": cases}
     validate_corpus(corpus)
     with (root / "corpus.private.json").open("xb") as stream:
         stream.write(json_bytes(corpus))
     return corpus
+
+
+def bind_recorded_labels(cases):
+    # Recorded control labels include their verified section captions. Review rows
+    # keep the independent rendered leaf label and separate section identity.
+    for case in cases:
+        for field in case["expected_fields"]:
+            if field["kind"] != "radio":
+                field["label"] = " — ".join([*field["control"]["sections"], field["label"]])
 
 
 def stage_additional_cases(root):

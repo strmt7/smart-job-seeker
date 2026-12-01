@@ -55,3 +55,30 @@ metadata checks. The new archive check rejected the shared entry bytes across
 partitions and separately rejected a damaged archive. The held-out panel
 still needs independently authored families and native receipts.
 [Archive intake](../FORM_EVALUATION.md#schema-6--exact-saved-candidate-input) · [WebArena-Verified](https://github.com/ServiceNow/webarena-verified)
+
+## Revision 5 recorded control labels
+
+A read-only run of the compiled form inspector identified a difference in
+label representation. The inspector records verified sections alongside its
+qualified control labels. Revision 5 makes that representation explicit in
+the independent expected field inventory. Archive bodies, candidate inputs
+and final-review rows reproduce from revision 4. All 18 passed independent
+Chromium preflight and archive intake. The new corpus SHA-256 is
+`f0a0b9513eb2b2a38fcfec10c6213387866fc3412d4c1911137d986ee116d3bf`.
+
+The compiled inspector's read-only run covered 21 fixture documents. All 31
+observed controls matched the declared label, type, requiredness and section
+path. That run covers ordinary initial inspection. The conditional province
+and recorded custom combobox were exercised by the independent preflight.
+
+Named native radio groups now carry their section identity into review and
+retain the original option labels. The Chromium regression also checks a
+group whose members belong to distinct sections and requires manual review.
+Optional controls with verified native disabled or read-only states stay
+outside the edit inventory. The regression exercises both refusal to enter
+those controls and a later ARIA-only lock that still requires review.
+[WAI grouping](https://www.w3.org/WAI/tutorials/forms/grouping/) · [Effective disabled state](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/disabled) · [Native read-only state](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/readonly)
+
+The installed Windows rehearsal and the reviewed model still need to run all
+18 cases. The independent results cover the archived browser flows and the
+exercised native control inventory and transition rules.
