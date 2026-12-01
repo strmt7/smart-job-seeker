@@ -477,8 +477,15 @@ impl OwnedBrowserChild {
                         None
                     }
                 };
+                let mut root_identity = None;
                 if let Some(process) = &process {
                     if let Some(pid) = process.pid() {
+                        root_identity = processkit::process_info(pid)
+                            .ok()
+                            .flatten()
+                            .and_then(|info| info.start_time())
+                            .filter(|time| *time > 0)
+                            .map(|time| (pid, time));
                         #[cfg(test)]
                         if delay != 0 {
                             std::thread::sleep(Duration::from_millis(delay));
@@ -493,7 +500,7 @@ impl OwnedBrowserChild {
                         let _ = ready.send(Err("Browser process identity unavailable".into()));
                     }
                 }
-                let stopped = drain_browser_job(&runtime, group, process);
+                let stopped = drain_browser_job(&runtime, group, process, root_identity);
                 drop(runtime);
                 let _ = completed.send(stopped.and_then(|()| profile.close()));
             })
@@ -558,21 +565,37 @@ impl OwnedBrowserChild {
 }
 
 #[cfg(windows)]
+fn confirms_browser_root_exit(identity: Option<(u32, u64)>) -> bool {
+    let Some((pid, creation_time)) = identity else {
+        return false;
+    };
+    match processkit::process_info(pid) {
+        Ok(None) => true,
+        Ok(Some(info)) => info.start_time().is_some_and(|current| {
+            // A query handle may still exist after the process has left the
+            // snapshot. An earlier creation token binds the process we owned.
+            current != creation_time || info.ppid().is_none()
+        }),
+        Err(_) => false,
+    }
+}
+
+#[cfg(windows)]
 fn drain_browser_job(
     runtime: &tokio::runtime::Runtime,
     group: processkit::ProcessGroup,
     process: Option<processkit::RunningProcess>,
+    root_identity: Option<(u32, u64)>,
 ) -> Result<(), String> {
     let killed = group
         .kill_all()
         .map_err(|error| format!("Could not stop the browser job: {error}"));
-    let waited = process.map_or(Ok(()), |process| {
+    let waited = process.map(|mut process| {
         runtime.block_on(async {
-            tokio::time::timeout(Duration::from_secs(2), process.wait())
-                .await
-                .map_err(|_| "Browser process exit was not observed".to_owned())?
-                .map(|_| ())
-                .map_err(|error| format!("Could not observe browser process exit: {error}"))
+            // The browser has closed stdin and discards both output streams.
+            // The borrowed wait observes the root without a full stream drain.
+            let mut processes = [&mut process];
+            tokio::time::timeout(Duration::from_secs(2), processkit::wait_any(&mut processes)).await
         })
     });
     let deadline = Instant::now() + Duration::from_secs(1);
@@ -586,6 +609,15 @@ fn drain_browser_job(
     };
     // Close the kill-on-close handle even when exit verification fails.
     drop(group);
+    let waited = match waited {
+        None | Some(Ok(Ok(_))) => Ok(()),
+        Some(Ok(Err(error))) => Err(format!("Could not observe browser process exit: {error}")),
+        Some(Err(_)) if killed.is_ok() && drained.is_ok() && confirms_browser_root_exit(root_identity) => Ok(()),
+        Some(Err(_)) => Err(match &drained {
+            Ok(()) => "Browser process exit was not observed. The browser job was empty at the following check.".into(),
+            Err(error) => format!("Browser process exit was not observed. {error}"),
+        }),
+    };
     killed.and(waited).and(drained)
 }
 
@@ -1648,13 +1680,17 @@ mod tests {
                     .is_some_and(|info| info.start_time() == start && info.ppid().is_some())
             };
             assert!(identities.iter().copied().all(alive));
+            let original_root = Some((identities[0].0, identities[0].1.unwrap()));
+            assert!(!confirms_browser_root_exit(original_root));
+            assert!(!confirms_browser_root_exit(None));
             let members = browser.child.members().unwrap();
             assert!(pids.iter().all(|pid| members.contains(pid)));
 
             if !keep_file_open {
                 std::fs::write(path.join("exit-root"), b"exit").unwrap();
                 let deadline = Instant::now() + Duration::from_secs(5);
-                while !browser.child.exited().unwrap() {
+                while !browser.child.exited().unwrap() || !confirms_browser_root_exit(original_root)
+                {
                     assert!(Instant::now() < deadline, "Fixture root did not exit");
                     std::thread::sleep(Duration::from_millis(10));
                 }
@@ -1695,6 +1731,7 @@ mod tests {
                 );
                 std::thread::sleep(Duration::from_millis(10));
             }
+            assert!(confirms_browser_root_exit(original_root));
             assert!(browser.ws_url.is_empty());
             drop(locked);
         }
