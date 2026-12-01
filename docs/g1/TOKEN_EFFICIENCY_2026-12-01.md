@@ -1,0 +1,35 @@
+# Token efficiency on CPU
+
+1 December 2026. The CPU round removed exact repetition in model inputs and
+made development context available in smaller reads.
+
+| Input | Before → after bytes | Before → after bare text tokens | Retained evidence |
+| --- | ---: | ---: | --- |
+| Three fictional reviewed qualifications, including one exact copy | 176 → 112 | 34 → 22 | Both distinct qualifications reach the text model. All three claim records still participate in freshness checks. |
+| Source search for retained listing contact evidence in `saved_listing_binding.rs` and `contact_advice.rs` | 475 → 153 | 136 → 56 | Both modes returned the same ranked locations and scores. Both wrote a full source-bound private receipt. |
+| Default contributor guide, against `48e30241` | 27,317 → 12,558 | 5,724 → 2,588 | Common rules stay in the entry guide. Task-specific requirements and original references are reachable from it. |
+
+The first row counts the compact JSON fact array from the inventory regression.
+The second compares standard output from two searches of the same pinned scope,
+index and query, with and without `--locations-only`. The third compares the
+raw Markdown files. Counts use `tokenizers` 0.23.3 on CPU, with special tokens
+disabled and the published Qwen3.8-27B `tokenizer.json` at SHA-256
+`0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3`.
+These counts apply to the measured text fragments. Native chat rendering,
+reasoning, visual tokens and latency require their own runtime measurements.
+[Qwen tokenizer](https://huggingface.co/Qwen/Qwen3.8-27B/resolve/main/tokenizer.json) · [llama.cpp native tokenization and usage](https://github.com/ggml-org/llama.cpp/tree/master/tools/server)
+
+Fit selects and accounts for distinct texts while retaining the number of
+reviewed records. A repeat can free room for a different qualification, so the
+total prompt can grow on a crowded profile. An earlier assessment or draft whose
+projected inputs change is subject to the existing freshness check. Search
+planning keeps its existing source coverage and uses one copy of each text
+within that input window.
+
+Compare further changes on paired runs with the same GGUF bytes, context,
+renderer, reasoning effort, source inputs and decoding settings. Use native
+`usage.prompt_tokens` for complete requests, recording retries, resource use
+and exact terminal outcomes. Verify that fit and writing retain supported
+claims, search retains privacy and usable query coverage, and form and research
+retain required observations and citations. Accept savings only after the
+original held-out success and manual-stop requirements pass.

@@ -65,6 +65,16 @@ requires the original logon credential and computer. A consistent database
 snapshot and a restorable private workspace therefore need their own evidence.
 [SQLite VACUUM INTO](https://www.sqlite.org/lang_vacuum.html#vacuuminto) · [Microsoft DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata)
 
+## Token efficiency
+
+Keep candidate history and its freshness checks intact while projecting each
+exact qualification once into text-only model inputs. Give coding agents a
+short common guide and load task-specific qualification rules and source excerpts
+as needed. For discovery, fit, writing, form assistance and public research,
+keep independent reviews, exact citations, visual evidence and bounded budgets.
+Qualify further prompt or call reductions on matched native journeys before
+changing those contracts. [CPU measurements and native acceptance criteria](g1/TOKEN_EFFICIENCY_2026-12-01.md)
+
 ## Verification boundaries
 
 - The compiled CPU routes establish behavior for fictional workspaces and

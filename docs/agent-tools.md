@@ -1,11 +1,16 @@
 # Development agent tools and coverage
 
+Use the section that applies to the task. The [repository instructions](../AGENTS.md)
+set the common requirements for development, evidence and resource ownership.
+
 ## Development host observations
 
 Run `./tools/audit_development_host.ps1` at a completed checkpoint.
 It retains a new private JSON snapshot under `target/` and prints compact counts,
 available RAM and inspection errors. Use the owned native run receipt for
-model teardown evidence. `-ExtraIdentifier` may add a known task-owned private
+model teardown evidence. `tools/tests/test_owned_process_lifecycle.py` covers
+native controller shutdown in the agent-tool CI job without browsers, models
+or network access. `-ExtraIdentifier` may add a known task-owned private
 cache identifier to the repository-path filter. Matching processes are candidates
 for ownership review, not proof of staleness. The tool never stops processes,
 unloads models or changes services, tasks or startup entries. Raw command lines,
@@ -14,6 +19,169 @@ the snapshot. A single snapshot is not a memory-leak qualification.
 
 These tools assist development and research. They are separate from the Rust
 application, do not process candidate data by default, and do not submit jobs.
+
+## Component boundaries
+
+The [architecture map](architecture/CURRENT_ARCHITECTURE_2026-11-21.md) and
+[source audit](architecture/SOURCE_AUDIT_2026-11-21.md) bind the November 21 review
+to its original revision. The [handoff](waypoint-handoff/) contains
+`agent/MASTER_PLAN.md`, 50 gated tasks T001–T050 in `agent/backlog.json`, the
+handoff AGENTS rules, schemas and fixtures. Consult [implementation status](../IMPLEMENTATION_STATUS.md)
+and [known limitations](../KNOWN_LIMITATIONS.md) for current progress. Gate evidence lives in
+`docs/g0/` for licenses and permissions, `docs/g1/` for hardware measurements,
+and `docs/g6/` for release audits and the SBOM.
+
+- `waypoint_search` enforces explicitly unknown constraints and
+  `waypoint_research` refuses private candidate information in queries.
+  `waypoint_policy` and `crates/waypoint_policy/data/source_permissions.json`
+  govern operations by source.
+- `waypoint_net` bounds general public fetches, uses HTTPS and OS-native TLS,
+  and validates resolved addresses. Literal-loopback inference, fixed-purpose
+  package and Gmail clients, and browser transport have scoped authority and
+  lifecycle rules. `crates/waypoint_inference/src/runtime_http.rs` enforces
+  the inference address boundary.
+- `waypoint_workspace` owns permission checks, bounded fetching, parsing,
+  identity and deduplication, storage and ranking. Its `work.rs` coordinates
+  candidate facts, prepared packets, one-use approval and DOCX export with
+  correction propagation. Surface source degradation explicitly.
+- `waypoint_browser` owns the real `BrowserDriver`. It uses Chrome DevTools
+  Protocol with a throwaway profile, reads the live DOM, uses native input
+  events, attaches files and clicks by box model with bounded inspection.
+  Route CAPTCHA and login walls to manual review.
+- `waypoint_seal` protects candidate material at rest through the Windows DPAPI
+  FFI in its platform module. The three-call boundary checks self-described
+  envelopes `magic | version | backend | payload` and refuses a foreign backend.
+- `apps/web_app/src/model_listener.rs` uses the native Windows owner table to
+  verify TCP ownership and port release for llama.cpp. Bind the FFI call to the
+  initialized bounded buffer and check both IP families.
+- `waypoint_store` keeps released migrations immutable. Add the next version for
+  changes. Version 3 added claims, packets and grants, and version 4 added the
+  submission journal. Persist grant consumption so restart cannot restore
+  allowance. Keep the journal append-only with SQLite triggers rejecting UPDATE
+  and DELETE. `waypoint_applications` defines the application journal,
+  uncertain-state recovery and typed form mapping. `waypoint_materials` owns
+  correction propagation.
+- `apps/web_app` is the web and tray entry point. Keep the retired native GUI in
+  Git history. The [README](../README.md#workspace-layout) maps the other crates.
+
+## Native inference and form qualification
+
+- Keep agent augmentation model-agnostic: shared perception, browser/document
+  tools, reasoning/validation, bounded internet-assisted repair, validated learning
+  and recovery should improve any compatible local model. Qualify capabilities
+  explicitly; do not tie the architecture to one model or pretend unavailable
+  vision/tools work. The user-selected default family is Qwen; optimize and
+  qualify its current suitable local release, while preserving explicit custom
+  selections and generic adapters for other and future models. Do not silently
+  fall back to an older model. A default choice is not evidence of superiority;
+  retain all comparative failures and qualify actual workflow outcomes.
+- Native llama.cpp is the required inference runtime for every local model.
+  Use 65,536 tokens as the default target and bind the actual native context.
+  Report an explicitly selected, qualified alternate context with its capacity
+  and tradeoffs. Production builds use the owned llama.cpp runtime. Keep
+  historical comparisons reproducible and require native llama.cpp evidence for
+  each workflow before closing migration qualification.
+- Use the owned native runtime for development qualification too. The
+  [runtime cutover record](g1/NATIVE_QUALIFICATION_CUTOVER_2026-11-25.md)
+  identifies the Git revisions with historical comparison code and results.
+  Preserve user-owned model files, stored selections and application records.
+  The reviewed-model import copies explicitly selected GGUF files without starting a service.
+- Keep requested context capacity separate from effective native context and
+  measured task quality. Larger windows/cache quantization need actual allocation,
+  host-headroom and long-input outcome evidence. Keep cache, context, effort,
+  task budgets and ownership consistent across consumers; changing one constant
+  is not product integration. Never modify an unrelated shared daemon to make a
+  profile fit.
+- Record device enumeration, backend loading, layer placement, process GPU use,
+  memory accounting and native decode as separate observations. Report a failed
+  runtime probe at the stage that failed. Compare speed with matching model
+  bytes, context, cache and reasoning, using native generation time and token counts.
+  Attribute published measurements to the specific adapter, model and conditions
+  in the original result. Preserve unresolved differences in a local reproduction.
+- When changing local-model capabilities, prompts, inference profiles or learned
+  procedures, use [local model qualification](../.agents/skills/local-model-qualification/SKILL.md).
+  Verify the effective native renderer/parser, actual visual/tool responses and
+  advertised reasoning effort. A successful request or a correct final answer
+  alone does not establish enabled thinking. Developer guidance is not runtime
+  prompt wiring or evidence of a measured model improvement.
+- For label, group, control or rendered value recognition, use
+  [form perception](../.agents/skills/form-perception/SKILL.md). Bind native
+  observations and crops to the same current frame. Keep expected answers out
+  of visual reading prompts, and grade completed journeys with independent truth.
+- Use the highest effort the selected runtime advertises for every local model
+  generation, including structured text and visual readback. Preserve native
+  reasoning evidence and explicit token, runtime and host-resource bounds.
+  If a model has no reasoning control, report its actual capability. If a
+  model advertises named levels whose order is unknown, require verified
+  metadata before selecting an effort.
+
+## Build, test and qualification commands
+
+Run from the repository root. CI on `main` runs formatting, strict Clippy,
+workspace tests, the web/tray release build, audit and dependency policy checks.
+Preserve the policy in `deny.toml`. Keep at least the handoff’s 115-test floor
+and add adversarial tests for each state-changing feature.
+
+```bash
+cargo test --workspace                 # ignored live tests require explicit selection
+cargo clippy --all-targets -- -D warnings
+cargo fmt --all -- --check
+./apps/web_app/scripts/build-windows.ps1 -Release # canonical Windows web/tray binary
+cargo deny check licenses bans sources
+cargo audit --deny warnings
+# Browser fixtures on a dedicated CI runner (Edge/Chrome required).
+cargo test -p waypoint_browser --test cdp_live -- --ignored --test-threads=1 --skip public_listing_navigation_probe --skip identified_public_navigation_probe --skip generic_click_can_trigger_scripted_form_submission_on_loopback --skip inert_private_form_structure_qualification
+#   set WAYPOINT_BROWSER_NO_SANDBOX=1 when the Chromium sandbox is unavailable (containers)
+# live ATS board fetch tests (network):
+cargo test -p waypoint_connectors -- --ignored
+```
+
+Qualify the current default model through the owned production path described in
+[local model qualification](../.agents/skills/local-model-qualification/SKILL.md).
+Select a specific owned native qualification case. Keep its declared
+denominator, independent expected results and actual runtime exit evidence.
+
+The browser command above matches the fixture-only CI selection. `--ignored`
+alone also selects public-navigation probes, a private-input qualification and a
+scripted-submit diagnostic that demonstrates an open limitation. Those require
+separate inputs and evidence; never count the diagnostic as a passing no-send
+check. Keep their tests and historical results intact. Use the configured
+packaged headless engine as well as supported installed browsers where relevant;
+process observers must bind profile identity, creation time and ancestry rather
+than assume executable names. A failed run is not permission to stop unrelated
+processes or delete unverified profiles.
+
+For Windows workspace validation, prefer
+`./apps/web_app/scripts/build-windows.ps1 -Workspace -Test` and
+`./apps/web_app/scripts/build-windows.ps1 -Workspace -Clippy`. These resolve or
+provision the same private OpenSSL SDK as the app build. Do not infer its library
+subdirectory from the host or set an unverified `OPENSSL_LIB_DIR`; the helper
+checks supported layouts. Set `RUST_TEST_THREADS=4` for a bounded workspace test
+run; ignored live tests still require explicit selection.
+
+Windows/MSVC is the primary toolchain. The web interface uses JavaScript; document
+operations may use the configured local Python worker. Python and Node are also
+used by development tools and tests. Do not add WSL or Docker as product requirements.
+
+## Headless and live browser rules
+
+Use the headless boundaries in the repository instructions for every development
+session. Follow this browser procedure on the affected runners.
+
+- Windows can show firewall permission dialogs for an unrestricted headless
+  browser. Use private pipes and the isolated headless engine for local
+  rehearsals, including unattended runs. Unrestricted network comparisons
+  require explicit selection on a dedicated non-interactive Windows runner.
+  Preserve the separate test counts. Compare Windows firewall event records
+  before and after live desktop qualification and investigate new records tied
+  to the owned runtime. Leave host firewall settings intact.
+- Run the unrestricted `cdp_live` suite on a dedicated runner. On a Windows
+  desktop, use the build helper or owned qualification launcher. The build helper
+  requires an isolated browser for all test children. Use saved-copy,
+  recorded-frame or [isolated rendered-form vision checks](LOCAL_VISION_QUALIFICATION.md)
+  on the desktop.
+  Use Playwright's existing pipe connection for interface and browser-zoom
+  checks, including extension setup. Keep those checks in owned headless jobs.
 
 ## Retained artifact copies
 
@@ -37,7 +205,9 @@ unresolved. Invalid input exits with status 2.
 ## CocoIndex Code
 
 With CPython 3.13 available, run `py -3.13 -B tools/cocoindex_agent_search.py install`,
-then `index`, then `search --limit 5 "question"`. Installation is explicit;
+then `index`, then `search --limit 5 --locations-only "question"`.
+This prints paths, line ranges and scores with a full private search receipt.
+Use `search --limit 5 "question"` when excerpts would help. Installation is explicit;
 it creates a dedicated environment and may download packages and an embedding
 model. The direct package version is pinned, but transitive Python dependencies
 are not hash-locked. An existing exact-version executable can instead be named
@@ -58,7 +228,7 @@ altering that checkout or its providers:
 
 ```powershell
 py -3.13 -B tools/cocoindex_agent_search.py --repo <absolute-git-root> --prefix docs/catalog/index.md index
-py -3.13 -B tools/cocoindex_agent_search.py --repo <absolute-git-root> --prefix docs/catalog/index.md search --limit 5 "relevant question"
+py -3.13 -B tools/cocoindex_agent_search.py --repo <absolute-git-root> --prefix docs/catalog/index.md search --limit 5 --locations-only "relevant question"
 ```
 
 Use the same root/prefixes for indexing and search. Root and normalized prefixes
