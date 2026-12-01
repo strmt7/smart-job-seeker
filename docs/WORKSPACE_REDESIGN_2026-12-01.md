@@ -36,3 +36,11 @@ The populated Documents view placed import controls and PDF configuration before
 1. Keep file import open for an empty library, with the size limit and errors by the picker. In a populated library put browse and preview first, and keep file intake and PDF reading modes behind separately named disclosures. Preserve pending conversion recovery and native pane resizing.
 2. Keep extracted text, PDF pages, readability, visual findings and saved evidence in Documents. Bind open review panes to the selected document and keep the latest extraction intent when reads finish out of order. Exercise opening a document review while an application draft remains available in its own workspace.
 3. Give Profile, Documents, Applications and Settings the same destination hierarchy. Present the storage path and sealing status together, and keep settings navigation in the order of its actual sections. Check error, empty and populated states and repeat narrow and high-zoom layout tests.
+
+## Round 14 · Recover a briefly locked Windows installation
+
+The hosted installer fixture intermittently received an access-denied error while renaming the existing program folder in a repair. Microsoft lists denied access, existing destinations and open handles among rename failures. Windows distinguishes sharing and lock violations with separate error codes. [Directory.Move](https://learn.microsoft.com/en-us/dotnet/api/system.io.directory.move) · [Windows error codes](https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--0-499-) · [IOException](https://learn.microsoft.com/en-us/dotnet/api/system.io.ioexception)
+
+1. Retry only the existing guarded rename for the three observed or documented Windows access and lock errors. Keep the installer mutex and recheck the owned paths each time. Stop if the destination appears or the retry budget expires.
+2. Exercise transient and persistent faults, a permanent error and a newly occupied destination against the same helper. Verify the successful rename retains its files and a failed rename leaves the original source available.
+3. Rerun the Windows installer and hosted build from the published commit. Keep clean-account installation and native model execution as separate release gates.

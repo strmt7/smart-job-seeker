@@ -410,9 +410,24 @@ function Enter-InstallerLock([string]$Directory) {
 }
 
 function Move-InstallerDirectory([string]$Directory, [string]$Destination) {
-    Assert-InstallerDirectory $Directory
-    Assert-InstallerDirectory ([IO.Path]::GetDirectoryName($Destination))
-    [IO.Directory]::Move($Directory, $Destination)
+    $parent = [IO.Path]::GetDirectoryName($Destination)
+    $delays = @(100, 200, 400, 800)
+    # Windows access denied, sharing violation and lock violation HRESULTs.
+    $retryable = @(0x80070005, 0x80070020, 0x80070021)
+    for ($attempt = 0; $attempt -le $delays.Count; $attempt++) {
+        Assert-InstallerDirectory $Directory
+        Assert-InstallerDirectory $parent
+        try {
+            [IO.Directory]::Move($Directory, $Destination)
+            return
+        } catch {
+            if ($attempt -eq $delays.Count -or $_.Exception.GetBaseException().HResult -notin $retryable -or
+                (Test-Path -LiteralPath $Destination)) {
+                throw
+            }
+        }
+        Start-Sleep -Milliseconds $delays[$attempt]
+    }
 }
 
 function Preserve-InstallerRuntimeCaches([string]$Directory, $PackageTree, [Collections.Generic.List[string]]$Caches, [string]$Destination) {

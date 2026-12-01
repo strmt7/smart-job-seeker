@@ -17,12 +17,70 @@ if (-not $rejectedSpace) { throw 'Insufficient disk space was not rejected.' }
 $rejectedOverflow = $false
 try { Assert-InstallSpace ([UInt64]::MaxValue) ([UInt64]::MaxValue) } catch { $rejectedOverflow = $true }
 if (-not $rejectedOverflow) { throw 'Overflowing package size was not rejected.' }
+
+function Assert-InstallerMoveRetries($InstallerAst, [string]$Root) {
+    $definition = $InstallerAst.Find({
+        param($node)
+        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Move-InstallerDirectory'
+    }, $true)
+    if (-not $definition) { throw 'Installer rename helper is missing.' }
+    $rename = '[IO.Directory]::Move($Directory, $Destination)'
+    if (-not $definition.Extent.Text.Contains($rename)) { throw 'Installer rename call is missing.' }
+    & {
+        $injected = @'
+$state.Attempts++
+if ($state.Attempts -le $case.Errors.Count) {
+    if ($case.Occupy) {
+        [IO.Directory]::CreateDirectory($Destination) | Out-Null
+        [IO.File]::WriteAllText((Join-Path $Destination 'claimed.txt'), 'A different directory')
+    }
+    throw [IO.IOException]::new('Fictional Windows rename error', $case.Errors[($state.Attempts - 1)])
+}
+[IO.Directory]::Move($Directory, $Destination)
+'@
+        Invoke-Expression $definition.Extent.Text.Replace($rename, $injected)
+        function Assert-InstallerDirectory([string]$Directory) {
+            if (-not [IO.Directory]::Exists($Directory)) { throw 'Expected an existing fixture directory.' }
+            $state.PathChecks++
+        }
+        function Start-Sleep([int]$Milliseconds) { $state.Delays.Add($Milliseconds) }
+        $scenarios = @(
+            @{Name='transient'; Errors=@(0x80070005,0x80070020,0x80070021); Attempts=4; Delays='100,200,400'; succeeds=$true},
+            @{Name='persistent'; Errors=@(0x80070020) * 5; Attempts=5; Delays='100,200,400,800'},
+            @{Name='permanent'; Errors=@(0x80070003); Attempts=1; Delays=''},
+            @{Name='occupied'; Errors=@(0x80070005); Attempts=1; Delays=''; Occupy=$true}
+        )
+        foreach ($case in $scenarios) {
+            $source = Join-Path $Root ("rename-" + $case.Name)
+            $destination = $source + '-destination'
+            [IO.Directory]::CreateDirectory($source) | Out-Null
+            [IO.File]::WriteAllText((Join-Path $source 'original.txt'), 'Original fixture')
+            $state = @{Attempts=0; PathChecks=0; Delays=[Collections.Generic.List[int]]::new()}
+            $moved = $false
+            try { Move-InstallerDirectory $source $destination; $moved = $true }
+            catch { if ($_.Exception.Message -notmatch 'Fictional Windows rename error') { throw } }
+            if ($moved -ne [bool]$case.succeeds -or $state.Attempts -ne $case.Attempts -or
+                $state.PathChecks -ne 2 * $case.Attempts -or ($state.Delays -join ',') -ne $case.Delays) {
+                throw "Unexpected installer rename result for $($case.Name)."
+            }
+            $preserved = if ($moved) { $destination } else { $source }
+            if ([IO.File]::ReadAllText((Join-Path $preserved 'original.txt')) -ne 'Original fixture') {
+                throw "Installer rename lost the original file for $($case.Name)."
+            }
+            if ($case.Occupy -and [IO.File]::ReadAllText((Join-Path $destination 'claimed.txt')) -ne 'A different directory') {
+                throw 'Installer rename overwrote an unrelated destination.'
+            }
+        }
+    }
+}
+
 $targetPath = Join-Path $PSScriptRoot '../../../target'
 New-Item -ItemType Directory -Path $targetPath -Force | Out-Null
 $targetRoot = (Resolve-Path -LiteralPath $targetPath).Path
 $testRoot = Join-Path $targetRoot ('waypoint-installer-fixture-' + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $testRoot | Out-Null
 try {
+    Assert-InstallerMoveRetries $ast $testRoot
     $shortcutFunction = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-WaypointShortcutPath' }, $true)
     if (-not $shortcutFunction) { throw 'Start Menu shortcut path helper is missing.' }
     Invoke-Expression $shortcutFunction.Extent.Text
