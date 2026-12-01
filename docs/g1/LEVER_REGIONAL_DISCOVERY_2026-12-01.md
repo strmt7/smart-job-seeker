@@ -62,14 +62,31 @@ Five employer boards supplied a frozen set of 60 posting routes across
 Lever and Greenhouse. All 60 initial reads returned HTTP 200 after robots
 checks. Fifty-nine met the literal role-title check and contained form and
 file-input markup. The last route matched its saved role after normalizing
-whitespace. Twelve frozen role-and-location queries returned 119 FreeSerp
-links and found zero of the 12 known listing or application URLs. The role
-and route labels came from the employer feeds. Other search results still
-need relevance labels. These observations cover the initial public reads.
+whitespace. Twelve frozen role-and-location queries returned 120 ranked
+FreeSerp results. The earlier total of 119 groups results by host and path
+within each query, combining two different query strings. The exact
+listing or application URL appeared in zero of the 12 searches. The role
+and route labels came from the employer feeds.
 [Lever postings](https://github.com/lever/postings-api) · [Greenhouse job boards](https://developers.greenhouse.io/job-board.html) · [FreeSerp API](https://freeserp.ai/docs.php)
+
+Reviewing the returned titles and excerpts against the employer data found one
+publisher-confirmed copy at rank three. The OLX listing linked to the exact
+same Lever posting path and shared seven description excerpts with the
+employer feed. Another result resembled a target vacancy, but its source
+returned HTTP 403. Nine selected results received read-only checks. Four
+returned HTTP 404, two HTTP 200 pages lacked the advertised vacancy, and one
+HTTP 200 result was the employer's broader listings page. These observations
+describe the frozen query set. [NIST test collection methodology](https://trec.nist.gov/overview.html)
+
+The confirmed OLX copy uses `Aplikuj teraz` followed by a screen-reader
+new-tab warning. Smart Jobseeker recognizes the Polish application link and
+keeps its full accessible name for review. The query-bearing destination
+still requires the user to select it. [W3C new-window warning technique](https://www.w3.org/WAI/WCAG22/Techniques/general/G201)
 
 The route plan SHA-256 is
 `1e1aa0008a6b20004f411c5a935a3cd774791d7d20c063b7fb7c23a1d26e246d`.
 The search plan SHA-256 is
 `7bae3498e40c670a6d28b464178cd91db303882d81b340415150f252c36d6cdd`.
-The native responses and assessment receipts stay outside Git.
+The ranked relevance receipt SHA-256 is
+`7192227bdbe21af664f5ba3a5be51031ef7a0e2e590edacbcdfac9b7504da590`.
+The native responses and receipts stay outside Git.

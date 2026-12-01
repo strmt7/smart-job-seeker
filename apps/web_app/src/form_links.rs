@@ -308,6 +308,8 @@ fn final_action_label(label: &str) -> bool {
         "finish application",
         "confirm application",
         "complete application",
+        "wyślij aplikację",
+        "wyślij zgłoszenie",
     ]
     .iter()
     .any(|phrase| text.contains(phrase))
@@ -2120,7 +2122,7 @@ mod tests {
                 Ok("https://jobs.example.org/role".into())
             }
             fn application_links(&mut self) -> Result<Vec<String>, DriverError> {
-                Ok(vec!["/next".into(), "/apply".into()])
+                Ok(vec!["/next".into(), "/step".into(), "/apply".into()])
             }
             fn page_links(
                 &mut self,
@@ -2133,6 +2135,14 @@ mod tests {
                     waypoint_applications::driver::PageLink {
                         url: "/next".into(),
                         label: "Submit application".into(),
+                    },
+                    waypoint_applications::driver::PageLink {
+                        url: "/step".into(),
+                        label: "Aplikuj teraz".into(),
+                    },
+                    waypoint_applications::driver::PageLink {
+                        url: "/step".into(),
+                        label: "Wyślij aplikację (opens in a new tab)".into(),
                     },
                     waypoint_applications::driver::PageLink {
                         url: "/apply".into(),
@@ -2275,13 +2285,17 @@ mod tests {
     fn cross_origin_candidates_require_a_public_permitted_non_submit_route() {
         let mut driver = Links(vec![
             "https://boards.greenhouse.io/example/jobs/1?gh_jid=1".into(),
+            "https://jobs.eu.lever.co/fixture/posting-42?source=listing".into(),
             "https://linkedin.com/jobs/1".into(),
             "https://127.0.0.1/apply".into(),
             "/apply?submit=true".into(),
         ]);
         assert_eq!(
             candidates(&mut driver).unwrap(),
-            ["https://boards.greenhouse.io/example/jobs/1?gh_jid=1"]
+            [
+                "https://boards.greenhouse.io/example/jobs/1?gh_jid=1",
+                "https://jobs.eu.lever.co/fixture/posting-42?source=listing",
+            ]
         );
         assert!(check_job_and_destination(
             "jobicy",

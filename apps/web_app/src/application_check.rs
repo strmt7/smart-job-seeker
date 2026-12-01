@@ -2904,6 +2904,7 @@ mod tests {
             "https://unknown.example/apply",
             "https://boards.greenhouse.io/example/submit",
             "https://boards.greenhouse.io/example/apply?token=abc",
+            "https://jobs.eu.lever.co/fixture/posting-42?source=listing",
         ] {
             assert!(
                 super::vetted_application_destination(

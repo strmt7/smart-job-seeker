@@ -5854,9 +5854,9 @@ fn native_choices_reject_ambiguous_values_and_detect_event_mutations() {
 #[ignore = "launches a real browser with a local fixture"]
 fn application_links_use_the_accessible_label_without_navigating() {
     let mut driver = CdpDriver::launch(vec![upload_dir()]).expect("launch browser");
-    driver
-        .open(&file_url("application_accessible_links.html"))
-        .expect("open fixture");
+    let fixture = file_url("application_accessible_links.html");
+    driver.open(&fixture).expect("open fixture");
+    let opened = driver.current_url().expect("read fixture address");
     let page_links = driver.page_links().expect("read page links");
     assert!(page_links
         .iter()
@@ -5870,6 +5870,10 @@ fn application_links_use_the_accessible_label_without_navigating() {
     assert!(page_links
         .iter()
         .any(|link| link.url == "missing.html" && link.label == "Label unavailable"));
+    assert!(page_links.iter().any(|link| {
+        link.url == "polish-via-board.html?source=listing"
+            && link.label == "Aplikuj teraz opens in a new tab"
+    }));
     let links = driver.application_links().expect("read links");
     assert_eq!(
         links,
@@ -5882,9 +5886,13 @@ fn application_links_use_the_accessible_label_without_navigating() {
             "german.html",
             "french.html",
             "spanish.html",
-            "portuguese.html"
+            "portuguese.html",
+            "polish.html",
+            "polish-via-board.html?source=listing",
+            "english-new-tab.html"
         ]
     );
+    assert_eq!(driver.current_url().unwrap(), opened);
     assert!(driver
         .trace
         .iter()

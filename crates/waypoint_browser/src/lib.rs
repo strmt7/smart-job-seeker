@@ -8161,7 +8161,20 @@ fn application_links_from_document(root: &Value) -> Vec<String> {
             let label = label.to_lowercase();
             // Decorative arrows and punctuation are often part of a link's accessible name.
             // Keep the vocabulary conservative: this only proposes a destination, not a submission.
-            let normalized = label.trim_matches(|c: char| !c.is_alphanumeric());
+            let mut normalized = label.trim_matches(|c: char| !c.is_alphanumeric());
+            // A new-tab warning is part of the full accessible name, which
+            // is kept by page_links. Use just the action for classification.
+            if let Some(action) = attrs
+                .get("target")
+                .filter(|target| target.eq_ignore_ascii_case("_blank"))
+                .and_then(|_| {
+                    normalized
+                        .strip_suffix(" opens in a new tab")
+                        .or_else(|| normalized.strip_suffix(" (opens in a new tab"))
+                })
+            {
+                normalized = action.trim_end_matches(|c: char| !c.is_alphanumeric());
+            }
             let words: Vec<_> = normalized.split_whitespace().collect();
             let candidate = matches!(
                 words.as_slice(),
@@ -8180,6 +8193,8 @@ fn application_links_from_document(root: &Value) -> Vec<String> {
                 "solicitar empleo",
                 "candidatar-se",
                 "candidatar-me",
+                "aplikuj",
+                "aplikuj teraz",
             ]
             .contains(&normalized);
             if candidate {
