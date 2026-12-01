@@ -272,12 +272,39 @@ def copy_runtime(package, inventory, prefix, destination):
         original = package / path
         if original.resolve() != original or not original.is_file():
             raise ValueError(f"Bundled file changed in {prefix}")
-        total += original.stat().st_size
-        if total > 600 * 2**20 or digest(original) != sha:
-            raise ValueError(f"Bundled bytes changed or exceed the limit for {prefix}")
+        size = original.stat().st_size
+        total += size
+        if total > 600 * 2**20:
+            raise ValueError(f"Bundled bytes exceed the limit for {prefix}")
         target = destination / relative[len(prefix) + 1:]
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(original, target)
+        with original.open("rb") as source, target.open("xb") as staged:
+            remaining = size
+            while remaining:
+                chunk = source.read(min(remaining, 1024**2))
+                if not chunk:
+                    raise ValueError(f"Bundled file changed during staging in {prefix}")
+                staged.write(chunk)
+                remaining -= len(chunk)
+            if source.read(1):
+                raise ValueError(f"Bundled file grew during staging in {prefix}")
+        if digest(target) != sha:
+            raise ValueError(f"Staged file differs from its bundled inventory for {prefix}")
+
+
+def install_tool(control, package, tool, prefix, files, instance):
+    tool_root = control / "runtime-tools" / instance
+    destination = tool_root / "app" / prefix
+    copy_runtime(package, files, prefix, destination)
+    (tool_root / "inventory.json").write_text(json.dumps({"tool": tool, "files": files}), encoding="utf-8")
+    (control / f"tool-{tool}.json").write_text(json.dumps({"id": instance}), encoding="utf-8")
+    return destination
+
+
+def prepare_native_model(root, package, included, model_directory):
+    control = root / "appdata/smart-job-seeker-control"
+    install_tool(control, package, "llama-cpp", "dependencies/llama-cpp", included["llama_cpp_files"], "2" * 32)
+    stage_reviewed_model(root, model_directory)
 
 
 def prepare_runtime(root, package, model_directory):
@@ -290,20 +317,9 @@ def prepare_runtime(root, package, model_directory):
     (control / "pdf-runtime.json").write_text(
         json.dumps({"id": runtime_id, "kind": "portable"}), encoding="utf-8"
     )
-    def install_tool(tool, prefix, files, instance):
-        tool_root = control / "runtime-tools" / instance
-        destination = tool_root / "app" / prefix
-        copy_runtime(package, files, prefix, destination)
-        (tool_root / "inventory.json").write_text(
-            json.dumps({"tool": tool, "files": files}), encoding="utf-8"
-        )
-        (control / f"tool-{tool}.json").write_text(json.dumps({"id": instance}), encoding="utf-8")
-        return destination
-
-    browser = install_tool("browser", "dependencies/chromium", included["chromium_files"], runtime_id)
+    browser = install_tool(control, package, "browser", "dependencies/chromium", included["chromium_files"], runtime_id)
     if model_directory:
-        install_tool("llama-cpp", "dependencies/llama-cpp", included["llama_cpp_files"], "2" * 32)
-        stage_reviewed_model(root, model_directory)
+        prepare_native_model(root, package, included, model_directory)
     return browser / "chrome-headless-shell.exe"
 
 

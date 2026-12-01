@@ -344,14 +344,55 @@ def grade_report(by_id, oracle, report):
     }
 
 
+def read_native_panel(path, case_ids, fixture_digest):
+    """Recover retained observations if the supervisor stopped before finalization."""
+    limit = 16 * 1024**2
+    if not path.is_dir():
+        return read_json(path, limit)[0], "native_report"
+    retained = []
+    expected_names = {f"semantic-case-{i:02}.private.json": case_id for i, case_id in enumerate(case_ids, 1)}
+    members = []
+    for member in path.glob("semantic-case-*.private.json"):
+        if member.name not in expected_names or len(members) >= len(expected_names):
+            raise ValueError("Unexpected or nonconsecutive native fit checkpoint")
+        members.append(member)
+    remaining = limit
+    for member in sorted(members):
+        expected = f"semantic-case-{len(retained) + 1:02}.private.json"
+        if member.name != expected or member.is_symlink() or member.is_junction() or not member.is_file():
+            raise ValueError("Unexpected or nonconsecutive native fit checkpoint")
+        size = member.stat().st_size
+        if not 0 < size <= remaining:
+            raise ValueError("Retained fit checkpoints exceed the qualification input limit")
+        checkpoint, _ = read_json(member, size)
+        remaining -= size
+        row = checkpoint["case"]
+        if (checkpoint.get("fixture_sha256") != fixture_digest or checkpoint.get("runtime_cleanup_pending") is not True
+                or row.get("id") != expected_names[member.name]):
+            raise ValueError("Retained checkpoint differs from its frozen fit case")
+        retained.append(row)
+    final = path / "semantic-results.private.json"
+    if final.is_symlink() or final.is_junction():
+        raise ValueError("Unexpected redirected final native fit report")
+    if final.is_file():
+        report, _ = read_json(final, limit)
+        if retained and report.get("cases") != retained:
+            raise ValueError("Final native report and retained fit checkpoints disagree")
+        return report, "native_report"
+    if not retained:
+        raise ValueError("The fit directory has no native observations")
+    return {"fixture_sha256": fixture_digest, "cases": retained}, "checkpoints_without_runtime_teardown"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("report", type=Path, help="Native semantic-results.private.json")
+    parser.add_argument("report", type=Path, help="Native report or stopped run directory with per-case checkpoints")
     arguments = parser.parse_args()
     try:
         cases, oracle = load_panel()
-        report, _ = read_json(arguments.report, 16 * 1024 * 1024)
+        report, evidence = read_native_panel(arguments.report, cases, oracle["fixture_sha256"])
         grade = grade_report(cases, oracle, report)
+        grade["evidence"] = evidence
     except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError) as error:
         parser.exit(2, f"Invalid fit qualification input. {error}\n")
     print(json.dumps(grade, indent=2))

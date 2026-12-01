@@ -22,10 +22,23 @@ the behavioral test types described by the CheckList authors.
 | Accessibility testing | Accept one of the two screen readers and verify the experience shortfall. Credit the Playwright evidence. | 57%, 57–57% |
 | Staff scheduling | Accept English and credit work across depots. Verify the recorded maximum roster size falls short of the explicit experience requirement. | 57%, 57–57% |
 
-Run the existing `trace_native_fit_and_evidence_controls` test with an owned
-runtime and an exact copy of the input file in the isolated qualification
-directory. The test invokes the production assessor for all five cases. Pass
-its `semantic-results.private.json` to `tools/grade_fit_panel.py`. Preserve
+Verify the frozen inputs on CPU, then run all five cases on Windows with the
+verified package and reviewed managed model directory. The controller stages
+only the input file for the assessor. Its private directory holds the native
+diagnostics, per-case checkpoints, aggregate grade and process receipt.
+
+```powershell
+py -3.13 -B tools/qualify_fit_panel.py --preflight-only
+py -3.13 -B tools/qualify_fit_panel.py --package $package --model-directory $model
+```
+
+The controller invokes `trace_native_fit_and_evidence_controls` with the
+production assessor, an isolated APPDATA and TEMP, and a 6 GiB host reserve.
+Pass the printed run directory or its `semantic-results.private.json` to
+`tools/grade_fit_panel.py` for independent regrading. If the run stopped
+before the final report, the grader reads its consecutive per-case checkpoints.
+It preserves observed numerical grades and counts missing cases. Runtime
+teardown and model qualification stay unverified. Preserve
 the controller's source, native artifact and process receipts alongside the
 grader output. The grader checks the complete source span, exact candidate
 fact, scoring version, weight, score and range. It reports planned cases,
@@ -56,3 +69,11 @@ records, mismatched settings and incorrect completion totals. They also cover
 correct scores with an omitted, out-of-order, unrelated or incomplete
 qualification check. Live panel qualification and a matched comparison run
 remain open.
+
+The separate compiled district-heating workflow exercises the user-facing
+save and reopen path. With `--licence-control`, it adds a single verified
+Category C licence after restart, checks the old score is stale, and requests
+a fresh assessment on the same job and selected runtime. The frozen control
+expects 55% with a 40–70% range initially and 70% with a 70–70% range after
+the new fact. Every criterion and its cited evidence are graded both times.
+[Compiled workflow](../../tools/qualify_fit_workflow.py) · [Changed-fact control](../../tools/tests/fixtures/fit/workflow-licence-control.json)

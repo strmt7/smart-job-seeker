@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]):
     import qualify_model_preferences as models
+    import qualify_preparation_ui as preparation
 
 
 class ReviewedModelStagingTests(unittest.TestCase):
@@ -65,6 +66,22 @@ class ReviewedModelStagingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "disk space"):
                 models.stage_reviewed_model(self.root, self.source)
         self.assertFalse(self.cache.exists())
+
+    def test_native_runtime_selection_requires_the_actual_staged_inventory(self):
+        prefix = "dependencies/llama-cpp"
+        name = f"{prefix}/llama-server.exe"
+        binary = self.source / name
+        binary.parent.mkdir(parents=True)
+        binary.write_bytes(b"Fictional runtime file")
+        control = self.root / "private-control"
+        pointer = control / "tool-llama-cpp.json"
+        with self.assertRaisesRegex(ValueError, "Staged file differs"):
+            preparation.install_tool(control, self.source, "llama-cpp", prefix, {name: "0" * 64}, "failed")
+        self.assertFalse(pointer.exists())
+        inventory = {name: models.digest(binary)}
+        selected = preparation.install_tool(control, self.source, "llama-cpp", prefix, inventory, "good")
+        self.assertEqual(models.digest(selected / binary.name), inventory[name])
+        self.assertEqual(json.loads(pointer.read_bytes()), {"id": "good"})
 
 
 if __name__ == "__main__":

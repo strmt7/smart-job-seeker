@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]):
     import grade_fit_panel as panel
+    import qualify_fit_panel as native_panel
     import qualify_fit_workflow as workflow
 
 
@@ -44,6 +45,22 @@ def review(items):
 
 
 class FitWorkflowTests(unittest.TestCase):
+    def test_licence_control_changes_one_criterion_and_leaves_baseline_truth_frozen(self):
+        data, baseline, binding = workflow.frozen_case()
+        fact, revised, digest = workflow.licence_control(baseline, binding)
+        self.assertNotIn(fact, data["facts"])
+        self.assertEqual(len(digest), 64)
+        self.assertEqual((baseline["score"], revised["score"]), (55, 70))
+        self.assertEqual(revised["range"], {"lower": 70, "upper": 70})
+        for before, after in zip(baseline["items"], revised["items"], strict=True):
+            if before["id"] == "licence":
+                self.assertIsNone(before["fact"])
+                self.assertEqual(after, {**before, "status": "supported", "fact": fact})
+            else:
+                self.assertEqual(after, before)
+        with self.assertRaisesRegex(ValueError, "original frozen baseline"):
+            workflow.licence_control(baseline, {**binding, "input": "different"})
+
     def test_frozen_workflow_requires_per_criterion_evidence_and_unique_coverage(self):
         data, truth, _ = workflow.frozen_case()
         assessment = {
@@ -73,6 +90,46 @@ class FitWorkflowTests(unittest.TestCase):
 
 
 class FitPanelTests(unittest.TestCase):
+    def test_controller_stages_input_without_truth_and_checks_the_actual_selected_model(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cases, oracle, fixture = native_panel.stage_panel(Path(folder))
+            self.assertEqual(list(Path(folder).iterdir()), [fixture])
+            self.assertEqual(set(cases), set(oracle["cases"]))
+            self.assertEqual(fixture.read_bytes(), (panel.FIXTURES / "assessment-cases.json").read_bytes())
+        catalogue = {"weights": {"sha256": "a" * 64}, "projector": {"sha256": "b" * 64}}
+        runtime = {"engine": "llama.cpp", "backend": "Vulkan", "load_mode": "none", "reasoning_effort": "xhigh",
+                   "context_tokens": 65536, "weights_sha256": "a" * 64, "projector_sha256": "b" * 64}
+        self.assertTrue(native_panel.selected_runtime(runtime, catalogue))
+        for key in runtime:
+            self.assertFalse(native_panel.selected_runtime({**runtime, key: None}, catalogue))
+
+    def test_stopped_checkpoints_keep_observed_grades_without_runtime_credit(self):
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name)
+            for index, row in enumerate(self.report["cases"][:2], 1):
+                member = folder / f"semantic-case-{index:02}.private.json"
+                member.write_text(json.dumps({"case": row, "fixture_sha256": self.oracle["fixture_sha256"],
+                                              "runtime_cleanup_pending": True}), encoding="utf-8")
+            partial, evidence = panel.read_native_panel(folder, self.cases, self.oracle["fixture_sha256"])
+            grade = self.grade(partial)
+            self.assertEqual(evidence, "checkpoints_without_runtime_teardown")
+            self.assertEqual((grade["planned"], grade["recorded"], grade["assessed"], grade["passed"]), (5, 2, 2, 0))
+            self.assertFalse(grade["qualified"] or grade["runtime_stopped"])
+            self.assertTrue(grade["cases"]["inventory-analyst"]["numeric_passed"])
+            final = folder / "semantic-results.private.json"
+            final.write_text(json.dumps(self.report), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "disagree"):
+                panel.read_native_panel(folder, self.cases, self.oracle["fixture_sha256"])
+            final.write_text(json.dumps({**self.report, "cases": self.report["cases"][:2]}), encoding="utf-8")
+            self.assertEqual(panel.read_native_panel(folder, self.cases, self.oracle["fixture_sha256"])[1],
+                             "native_report")
+            final.unlink()
+            with self.assertRaisesRegex(ValueError, "frozen fit case"):
+                panel.read_native_panel(folder, self.cases, "wrong fixture")
+            (folder / "semantic-case-01.private.json").unlink()
+            with self.assertRaisesRegex(ValueError, "nonconsecutive"):
+                panel.read_native_panel(folder, self.cases, self.oracle["fixture_sha256"])
+
     def setUp(self):
         self.cases, self.oracle = panel.load_panel()
         native_call = {

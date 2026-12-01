@@ -1,0 +1,15 @@
+{
+  "baseline_input_sha256": "14120e3dee0455e5ba7a0547ced9ee363eaf90e992cff6102482088975eda441",
+  "baseline_truth_sha256": "5da226758d56f2514846f86c032186fe4b7c1953eb4a552390985245f1598f6f",
+  "fact": "I hold a current Category C driving licence.",
+  "changed_criterion": "licence",
+  "status": "supported",
+  "score": 70,
+  "range": { "lower": 70, "upper": 70 },
+  "basis": {
+    "supported_weight": 7,
+    "unknown_weight": 0,
+    "contradicted_weight": 3,
+    "total_weight": 10
+  }
+}
