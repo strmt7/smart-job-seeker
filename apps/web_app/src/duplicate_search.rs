@@ -416,6 +416,7 @@ fn validate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::duplicate_review::{search_inputs, search_inputs_scope, search_page_inputs};
     use waypoint_inference::{CapabilityReport, InferenceError, UsageReport};
     #[test]
     fn saved_comparison_surfaces_different_requisitions_without_deciding_identity() {
@@ -527,7 +528,7 @@ mod tests {
         let first = crate::manual_job::add(&mut ws, &json!({"url":"https://example.org/a","title":"Research Scientist","employer":"Example Labs","description":description}), 1).unwrap();
         crate::manual_job::add(&mut ws, &json!({"url":"https://example.org/b","title":"Research Scientist","employer":"Example Labs"}), 1).unwrap();
         let id = waypoint_domain::JobIdentityId::new(first["id"].as_str().unwrap()).unwrap();
-        let inputs = crate::duplicate_search_inputs(&ws, &id).unwrap();
+        let inputs = search_inputs(&ws, &id).unwrap();
         assert_eq!(inputs.source_texts_shortened, 1);
         let original = format!("{}{}", "😀".repeat(900), "a".repeat(901));
         let sample = sample_listing(&original);
@@ -543,7 +544,7 @@ mod tests {
             let first = crate::manual_job::add(&mut ws, &json!({"url":"https://example.org/a","title":"Research Scientist","employer":"Example Labs","description":description}), 1).unwrap();
             crate::manual_job::add(&mut ws, &json!({"url":"https://example.org/b","title":"Office Administrator","employer":"Example Labs"}), 1).unwrap();
             let id = waypoint_domain::JobIdentityId::new(first["id"].as_str().unwrap()).unwrap();
-            crate::duplicate_search_inputs(&ws, &id).unwrap()
+            search_inputs(&ws, &id).unwrap()
         }
         let a = inputs("first");
         let b = inputs("other");
@@ -560,12 +561,10 @@ mod tests {
             crate::manual_job::add(&mut ws, &json!({"url":format!("https://example.org/other-global-{index}"),"title":"Platform Engineer","employer":"Unrelated Name"}), 1).unwrap();
         }
         let id = waypoint_domain::JobIdentityId::new(target["id"].as_str().unwrap()).unwrap();
-        let first = crate::duplicate_search_inputs_scope(&ws, &id, Some(""), true).unwrap();
+        let first = search_inputs_scope(&ws, &id, Some(""), true).unwrap();
         assert!(first.all_jobs);
         assert_eq!(first.candidates.len(), 12);
-        let second =
-            crate::duplicate_search_inputs_scope(&ws, &id, first.next_cursor.as_deref(), true)
-                .unwrap();
+        let second = search_inputs_scope(&ws, &id, first.next_cursor.as_deref(), true).unwrap();
         assert_eq!(second.candidates.len(), 3);
         assert!(second.next_cursor.is_none());
         assert!(first
@@ -576,7 +575,7 @@ mod tests {
             .candidates
             .iter()
             .all(|(_, text)| text.contains("Unrelated Name")));
-        let related = crate::duplicate_search_inputs_scope(&ws, &id, Some(""), false).unwrap();
+        let related = search_inputs_scope(&ws, &id, Some(""), false).unwrap();
         assert!(related.candidates.is_empty());
         assert_ne!(first.digest, related.digest);
     }
@@ -588,10 +587,10 @@ mod tests {
             crate::manual_job::add(&mut ws, &json!({"url":format!("https://example.org/page-{index}"),"title":format!("Sales role {index}"),"employer":"Fictional Acme"}), 1).unwrap();
         }
         let id = waypoint_domain::JobIdentityId::new(target["id"].as_str().unwrap()).unwrap();
-        let first = crate::duplicate_search_inputs_page(&ws, &id, Some("")).unwrap();
+        let first = search_page_inputs(&ws, &id, Some("")).unwrap();
         assert_eq!(first.candidates.len(), 12);
         let cursor = first.next_cursor.as_deref().unwrap();
-        let second = crate::duplicate_search_inputs_page(&ws, &id, Some(cursor)).unwrap();
+        let second = search_page_inputs(&ws, &id, Some(cursor)).unwrap();
         assert_eq!(second.candidates.len(), 2);
         assert!(second.next_cursor.is_none());
         assert_ne!(first.digest, second.digest);
@@ -719,7 +718,7 @@ mod tests {
         };
         let first = add(&mut ws, "https://example.org/a", "Nurse");
         let second = add(&mut ws, "https://example.org/b", "Research scientist");
-        let input = crate::duplicate_search_inputs(&ws, &first).unwrap();
+        let input = search_inputs(&ws, &first).unwrap();
         assert!(input.candidates.iter().any(|(id, _)| id == second.as_str()));
         *TASK.lock().unwrap() = Some(Task {
             id: "retry-fixture".into(),
@@ -801,7 +800,7 @@ mod tests {
         )
         .unwrap();
         let id = waypoint_domain::JobIdentityId::new(first["id"].as_str().unwrap()).unwrap();
-        let input = crate::duplicate_search_inputs_scope(&ws, &id, Some(""), true).unwrap();
+        let input = search_inputs_scope(&ws, &id, Some(""), true).unwrap();
         assert_eq!(input.candidates.len(), 1);
         *TASK.lock().unwrap() = Some(Task {
             id: "global-fixture".into(),
@@ -873,7 +872,7 @@ mod tests {
             crate::manual_job::add(&mut ws, &json!({"url":format!("https://example.org/cancel-{i}"),"title":"Position","employer":format!("Employer {i}")}), 1).unwrap();
         }
         let id = waypoint_domain::JobIdentityId::new(first["id"].as_str().unwrap()).unwrap();
-        let input = crate::duplicate_search_inputs_scope(&ws, &id, Some(""), true).unwrap();
+        let input = search_inputs_scope(&ws, &id, Some(""), true).unwrap();
         assert_eq!(input.candidates.len(), 4);
         let original_ids: Vec<_> = input.candidates.iter().map(|(id, _)| id.clone()).collect();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -928,9 +927,7 @@ mod tests {
         );
         assert_eq!(result["added"], 1);
         assert_eq!(result["page_after"], "");
-        let retry =
-            crate::duplicate_search_inputs_scope(&ws, &id, result["page_after"].as_str(), true)
-                .unwrap();
+        let retry = search_inputs_scope(&ws, &id, result["page_after"].as_str(), true).unwrap();
         let remaining: Vec<_> = retry.candidates.iter().map(|(id, _)| id.clone()).collect();
         assert_eq!(remaining.len(), 3);
         assert!(!remaining.contains(&original_ids[0]));

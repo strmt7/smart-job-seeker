@@ -159,6 +159,7 @@ fn validate(value: Value, first: &str, second: &str) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::duplicate_review::compare_inputs;
 
     #[test]
     fn comparison_binds_full_listing_when_model_input_is_shortened() {
@@ -172,7 +173,7 @@ mod tests {
                 waypoint_domain::JobIdentityId::new(second["id"].as_str().unwrap()).unwrap();
             ws.add_ai_duplicates(&first, &[(second.as_str().into(), "Possible match".into())])
                 .unwrap();
-            crate::duplicate_inputs(&ws, &first, &second).unwrap()
+            compare_inputs(&ws, &first, &second).unwrap()
         }
         let before = input("first ending");
         let after = input("other ending");
@@ -217,7 +218,7 @@ mod tests {
             &[(second.as_str().to_owned(), "Possible match".into())],
         )
         .unwrap();
-        let input = crate::duplicate_inputs(&ws, &first, &second).unwrap();
+        let input = compare_inputs(&ws, &first, &second).unwrap();
         *TASK.lock().unwrap() = Some(Task {
             id: "fixture-compare".into(),
             first_id: input.first_id,
