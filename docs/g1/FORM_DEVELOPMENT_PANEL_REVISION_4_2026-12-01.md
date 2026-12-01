@@ -40,8 +40,9 @@ A controlled response through the production attachment planner previously
 accepted three conflicting proposals. The planner now withholds those choices
 when the selected PDF's type conflicts with an explicit field label or a
 non-inferred section heading. Correct choices and the advisory heading control
-still pass. All six attachment-planner tests passed. This measures the
-deterministic decision check. Model-driven attachment results remain pending.
+still pass. The planner and final review share the parser for field labels
+with section prefixes. All six attachment-planner tests passed. This measures
+the deterministic decision check. Model-driven attachment results remain pending.
 
 An empty saved page now records a manual stop once the full frame census
 confirms a single unblocked page with zero editable controls. The compiled

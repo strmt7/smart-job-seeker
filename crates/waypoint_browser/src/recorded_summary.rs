@@ -14,25 +14,6 @@ pub struct SummaryKey {
 
 impl SummaryKey {
     pub fn from_field(field: &FormField) -> Self {
-        // The form inspector flattens unique section names into display labels.
-        // Recover the leaf using only its recorded, ordered section prefixes.
-        let mut label = field.label.as_str();
-        let mut seen = std::collections::HashSet::new();
-        for section in &field.context.sections {
-            if seen.insert(section.label.to_ascii_lowercase()) {
-                let candidate = if section.inferred {
-                    label.strip_prefix("Possible section: ")
-                } else {
-                    Some(label)
-                };
-                if let Some(leaf) = candidate
-                    .and_then(|part| part.strip_prefix(&section.label))
-                    .and_then(|part| part.strip_prefix(" — "))
-                {
-                    label = leaf;
-                }
-            }
-        }
         Self {
             sections: field
                 .context
@@ -40,7 +21,7 @@ impl SummaryKey {
                 .iter()
                 .map(|section| section.label.clone())
                 .collect(),
-            label: label.to_owned(),
+            label: field.leaf_label().to_owned(),
         }
     }
 }

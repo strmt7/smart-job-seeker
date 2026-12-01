@@ -70,7 +70,7 @@ fn explicit_role(label: &str) -> Option<Role> {
 }
 
 fn conflicts_with_explicit_role(field: &FormField, role: Role) -> bool {
-    let subject = std::iter::once(field.label.as_str());
+    let subject = std::iter::once(field.leaf_label());
     let named_sections = field
         .context
         .sections
@@ -329,7 +329,7 @@ mod tests {
         conflicting.context.sections[0].label = "Curriculum vitae".into();
         let schema = form(vec![
             letter,
-            field("#cv", "Résumé", false),
+            field("#cv", "Professional qualifications — Résumé", false),
             inferred,
             field("#correct", "Curriculum vitae", false),
             conflicting,

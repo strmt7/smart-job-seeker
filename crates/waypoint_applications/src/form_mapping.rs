@@ -91,6 +91,30 @@ pub struct FormField {
     pub context: FormFieldContext,
 }
 
+impl FormField {
+    /// Recover the field's label from its known, ordered section prefixes.
+    pub fn leaf_label(&self) -> &str {
+        let mut label = self.label.as_str();
+        let mut seen = std::collections::HashSet::new();
+        for section in &self.context.sections {
+            if seen.insert(section.label.to_ascii_lowercase()) {
+                let candidate = if section.inferred {
+                    label.strip_prefix("Possible section: ")
+                } else {
+                    Some(label)
+                };
+                if let Some(leaf) = candidate
+                    .and_then(|part| part.strip_prefix(&section.label))
+                    .and_then(|part| part.strip_prefix(" — "))
+                {
+                    label = leaf;
+                }
+            }
+        }
+        label
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FormSchema {
     pub origin: String,
