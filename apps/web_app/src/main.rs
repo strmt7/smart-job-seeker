@@ -5040,7 +5040,26 @@ fn serve_request(
                 json_reply(stream, "200 OK", json!({"status":"failed","error":error}));
                 return Ok(());
             }
-            let Some(finished) = form_task::poll(task_id)? else {
+            let Some(finished) = form_task::poll_for_review(task_id, |inspection| {
+                let Some(job) = ws
+                    .job(&inspection.job_id)
+                    .map_err(|error| error.to_string())?
+                else {
+                    return Ok(Some("Job no longer exists".into()));
+                };
+                let current = matches!(
+                    job.state,
+                    ApplicationState::Shortlisted | ApplicationState::Prepared
+                ) && form_destination_current(
+                    ws,
+                    &job,
+                    &inspection.url,
+                    inspection.route_binding.as_ref(),
+                )?;
+                Ok((!current)
+                    .then(|| "Job or destination changed. Inspect the application again.".into()))
+            })?
+            else {
                 json_reply(stream, "200 OK", form_task::progress(task_id)?);
                 return Ok(());
             };
@@ -5070,17 +5089,6 @@ fn serve_request(
                     preview.suggestions.clear();
                     preview.manual_review.push("The selected lessons changed during inspection; suggestions were discarded. Inspect again.".into());
                 }
-            }
-            let job = ws
-                .job(&job_id)
-                .map_err(|e| e.to_string())?
-                .ok_or("Job no longer exists")?;
-            if !matches!(
-                job.state,
-                ApplicationState::Shortlisted | ApplicationState::Prepared
-            ) || !form_destination_current(ws, &job, &url, route_binding.as_ref())?
-            {
-                return Err("Job or destination changed; inspect again".into());
             }
             if !preview.manual_review.is_empty() {
                 ws.mark_manual_review(&job_id, "Application needs manual review", now())

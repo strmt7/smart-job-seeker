@@ -23,3 +23,13 @@ The HTTP semantics standard distinguishes a resource address from validation of 
 3. Use the existing loopback status fixtures to verify a changed URL, changed route, edited description and changed requisition. Verify that a newer sighting with the same role stays current and that restoring an older description after a stale response cannot revive it.
 
 Twenty-two application-check tests passed, including the same-URL edit and stale retry. The headless loopback contact check also passed when explicitly enabled. The native source receipts are under ignored `target/continuation-2026-12-01/listing-revisions/`.
+
+## Round 8 · Recover a rejected form inspection
+
+The form status endpoint takes ownership of a completed browser and removes the task before checking whether the saved job and destination are current. If the check refuses the result, the pending review can remain in the workspace with no terminal task to collect. Rust's condition variable documentation describes rechecking the guarded predicate after a wakeup. Use the existing ownership handoff to record a rejection under the delivery lock and let the worker close its browser. The documentation capture returned HTTP 200 with the expected content. [Rust condition variables](https://doc.rust-lang.org/std/sync/struct.Condvar.html#method.wait_timeout_while)
+
+1. Validate job state and destination while a ready inspection still belongs to the worker. A transient store error leaves the ready result available for retry until the existing deadline.
+2. Send a refusal through the worker's close-and-fail path. Keep the existing pending review until the worker has closed the browser and the app can persist a terminal disposition. Retain the same failure when the response is retried.
+3. Exercise the ownership transition with a blocked cleanup callback. Test the actual status route using an owned headless browser and a fictional form while the saved destination changes.
+
+Twenty form-worker tests and the explicitly enabled headless route fixture passed. The ownership test verified that a temporary read error keeps the result ready and that a rejected handoff exposes its reason only after the owner completes cleanup. The browser fixture changed the saved route, collected a single durable review reason, and verified the same terminal failure after restoring the route.

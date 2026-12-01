@@ -248,6 +248,7 @@ enum DeliveryState<T> {
     #[default]
     Pending,
     Ready(Box<T>, Instant),
+    Rejected(Box<T>, String),
     Collected,
     Closing,
     Failed(String),
@@ -292,21 +293,24 @@ impl<T> Delivery<T> {
             })
             .unwrap_or_else(|error| error.into_inner());
 
-        if !matches!(*state, DeliveryState::Ready(..)) {
-            return;
-        }
-        let DeliveryState::Ready(finished, _) =
-            std::mem::replace(&mut *state, DeliveryState::Closing)
-        else {
-            unreachable!("matched the ready inspection under its delivery lock")
+        let previous = std::mem::replace(&mut *state, DeliveryState::Closing);
+        let (finished, mut reason) = match previous {
+            DeliveryState::Rejected(finished, reason) => (finished, reason),
+            DeliveryState::Ready(finished, _) => {
+                let reason = if cancelled.load(Ordering::Acquire) {
+                    reasons.0
+                } else {
+                    reasons.1
+                };
+                (finished, reason.to_owned())
+            }
+            other => {
+                *state = other;
+                return;
+            }
         };
         drop(state);
 
-        let mut reason = if cancelled.load(Ordering::Acquire) {
-            reasons.0.to_owned()
-        } else {
-            reasons.1.to_owned()
-        };
         if let Err(error) = close(*finished) {
             reason.push_str(&format!(" Browser cleanup was not confirmed: {error}"));
         }
@@ -321,13 +325,26 @@ impl<T> Delivery<T> {
     }
 
     pub(crate) fn collect(&self, cancelled: &AtomicBool) -> Result<Option<Box<T>>, String> {
+        self.collect_for_review(cancelled, |_| Ok(None))
+    }
+
+    fn collect_for_review(
+        &self,
+        cancelled: &AtomicBool,
+        rejection_reason: impl FnOnce(&T) -> Result<Option<String>, String>,
+    ) -> Result<Option<Box<T>>, String> {
         let mut state = self
             .state
             .lock()
             .map_err(|_| "Review delivery unavailable")?;
-        if cancelled.load(Ordering::Acquire)
-            || !matches!(*state, DeliveryState::Ready(_, deadline) if Instant::now() < deadline)
-        {
+        let DeliveryState::Ready(finished, deadline) = &*state else {
+            return Ok(None);
+        };
+        if cancelled.load(Ordering::Acquire) || Instant::now() >= *deadline {
+            return Ok(None);
+        }
+        let rejection = rejection_reason(finished)?;
+        if Instant::now() >= *deadline {
             return Ok(None);
         }
         let DeliveryState::Ready(finished, _) =
@@ -335,8 +352,14 @@ impl<T> Delivery<T> {
         else {
             unreachable!("matched the ready inspection under its delivery lock")
         };
+        let accepted = if let Some(reason) = rejection {
+            *state = DeliveryState::Rejected(finished, reason);
+            None
+        } else {
+            Some(finished)
+        };
         self.changed.notify_one();
-        Ok(Some(finished))
+        Ok(accepted)
     }
 
     pub(crate) fn settled_failure(
@@ -408,10 +431,6 @@ struct Task {
 impl Task {
     fn request_stop(&self) {
         self.delivery.request_stop(&self.cancelled);
-    }
-
-    fn collect(&self) -> Result<Option<Box<Finished>>, String> {
-        self.delivery.collect(&self.cancelled)
     }
 
     fn settled_failure(&mut self) -> Result<Option<String>, String> {
@@ -1077,7 +1096,7 @@ pub fn progress(id: &str) -> Result<serde_json::Value, String> {
             .state
             .lock()
             .map_err(|_| "Form inspection unavailable")?,
-        DeliveryState::Closing
+        DeliveryState::Rejected(..) | DeliveryState::Closing
     );
     let phase = if task.cancelled.load(Ordering::Acquire) || closing {
         "stopping"
@@ -1124,13 +1143,24 @@ pub fn shutdown() -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
 pub fn poll(id: &str) -> Result<Option<Finished>, String> {
+    poll_for_review(id, |_| Ok(None))
+}
+
+pub(crate) fn poll_for_review(
+    id: &str,
+    rejection_reason: impl FnOnce(&Finished) -> Result<Option<String>, String>,
+) -> Result<Option<Finished>, String> {
     let mut tasks = TASK.lock().map_err(|_| "Form inspection unavailable")?;
     let task = tasks
         .as_mut()
         .filter(|task| task.id == id)
         .ok_or("Form inspection not found")?;
-    if let Some(finished) = task.collect()? {
+    if let Some(finished) = task
+        .delivery
+        .collect_for_review(&task.cancelled, rejection_reason)?
+    {
         // The worker relinquished the browser, so joining only finishes the
         // in-memory transfer. Cancellation and expiry close on the worker.
         if task
@@ -1206,6 +1236,194 @@ mod tests {
     use waypoint_applications::form_mapping::{
         BrowserCommand, FormField, FormFieldType, FormSchema,
     };
+
+    #[test]
+    fn rejected_delivery_settles_after_owner_finishes_cleanup() {
+        let delivery = Arc::new(Delivery::default());
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let (closing, close_started) = std::sync::mpsc::channel();
+        let (release, can_close) = std::sync::mpsc::channel();
+        let mut worker = Some({
+            let delivery = delivery.clone();
+            let cancelled = cancelled.clone();
+            std::thread::spawn(move || {
+                delivery.publish(
+                    Ok("fictional browser"),
+                    &cancelled,
+                    Duration::from_secs(5),
+                    ("Stopped", "Expired"),
+                    |value| {
+                        assert_eq!(value, "fictional browser");
+                        closing.send(std::thread::current().id()).unwrap();
+                        can_close
+                            .recv_timeout(Duration::from_secs(3))
+                            .map_err(|error| error.to_string())
+                    },
+                );
+            })
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !matches!(*delivery.state.lock().unwrap(), DeliveryState::Ready(..)) {
+            assert!(Instant::now() < deadline, "Delivery did not become ready");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let error =
+            delivery.collect_for_review(&cancelled, |_| Err("Temporary read failure".into()));
+        assert_eq!(error.unwrap_err(), "Temporary read failure");
+        assert!(matches!(
+            *delivery.state.lock().unwrap(),
+            DeliveryState::Ready(..)
+        ));
+        assert!(delivery
+            .collect_for_review(&cancelled, |_| Ok(Some("Destination changed".into())))
+            .unwrap()
+            .is_none());
+        let owner = close_started.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(owner, worker.as_ref().unwrap().thread().id());
+        assert!(delivery
+            .settled_failure(&mut worker, "Unexpected")
+            .unwrap()
+            .is_none());
+        assert!(delivery.collect(&cancelled).unwrap().is_none());
+        release.send(()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !worker.as_ref().unwrap().is_finished() {
+            assert!(Instant::now() < deadline, "Owner did not finish cleanup");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            delivery
+                .settled_failure(&mut worker, "Unexpected")
+                .unwrap()
+                .as_deref(),
+            Some("Destination changed")
+        );
+        assert!(worker.is_none());
+    }
+
+    #[test]
+    #[ignore = "starts an owned headless browser on a fictional static form"]
+    fn changed_destination_releases_pending_review_after_browser_close() {
+        struct Drain;
+        impl Drop for Drain {
+            fn drop(&mut self) {
+                let _ = shutdown();
+            }
+        }
+
+        let _guard = TEST_LOCK.lock().unwrap();
+        let _drain = Drain;
+        let mut ws = waypoint_workspace::Workspace::in_memory().unwrap();
+        let url = "https://example.org/careers?job=101";
+        let added = crate::manual_job::add(
+            &mut ws,
+            &serde_json::json!({
+                "url":url, "title":"Engineer", "employer":"Fixture",
+            }),
+            1,
+        )
+        .unwrap();
+        let job_id = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
+        let mut original = ws.job(&job_id).unwrap().unwrap();
+        original.state = waypoint_domain::ApplicationState::Shortlisted;
+        ws.import_job(original.clone()).unwrap();
+        let task_id = "fictional-changed-destination";
+        let pending_revision = begin_pending(&ws, &job_id, task_id, 2).unwrap();
+
+        let fixture =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/form-month.html");
+        let mut driver = waypoint_browser::CdpDriver::launch(vec![]).unwrap();
+        let form = driver
+            .open(url::Url::from_file_path(fixture).unwrap().as_str())
+            .unwrap();
+        let preview =
+            form_preview::suggest_without_model(form, &serde_json::json!({}), url).unwrap();
+        let binding = Sha256Digest::of("fictional profile");
+        let delivery = Arc::new(Delivery::default());
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let worker = {
+            let delivery = delivery.clone();
+            let cancelled = cancelled.clone();
+            let finished = Finished {
+                job_id: job_id.clone(),
+                pending_revision,
+                url: url.into(),
+                route_binding: None,
+                profile_digest: binding.clone(),
+                visible: false,
+                experience_revisions: vec![],
+                inference: None,
+                result: Ok((driver, preview)),
+            };
+            std::thread::spawn(move || {
+                delivery.finish(finished, &cancelled, Duration::from_secs(12))
+            })
+        };
+        *TASK.lock().unwrap() = Some(Task {
+            id: task_id.into(),
+            delivery: delivery.clone(),
+            job_id: job_id.clone(),
+            pending_revision,
+            url: url.into(),
+            route_binding: None,
+            profile_digest: binding,
+            visible: false,
+            cancelled,
+            phase: Arc::new(AtomicU8::new(3)),
+            worker: Some(worker),
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !matches!(*delivery.state.lock().unwrap(), DeliveryState::Ready(..)) {
+            assert!(Instant::now() < deadline, "Form never became ready");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let mut changed = original.clone();
+        changed.canonical_url = Some("https://example.org/careers?job=102".into());
+        ws.import_job(changed).unwrap();
+        let status = |ws: &mut waypoint_workspace::Workspace| -> serde_json::Value {
+            let mut response = Vec::new();
+            let request = crate::http_server::Request {
+                method: "POST".into(),
+                path: "/api/form/inspect-status".into(),
+                filename: String::new(),
+                body: serde_json::json!({"task_id":task_id})
+                    .to_string()
+                    .into_bytes(),
+            };
+            let mut session = None;
+            crate::serve_request(&mut response, request, ws, &mut session, None).unwrap();
+            assert!(session.is_none());
+            let response = String::from_utf8(response).unwrap();
+            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap()
+        };
+        let deadline = Instant::now() + Duration::from_secs(12);
+        let failure = loop {
+            let reply = status(&mut ws);
+            if reply["status"] == "failed" {
+                break reply;
+            }
+            assert_eq!(reply["status"], "running");
+            assert!(
+                Instant::now() < deadline,
+                "Rejected inspection did not settle"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let error = failure["error"].as_str().unwrap();
+        assert!(error.contains("Job or destination changed"));
+        assert!(!error.contains("cleanup was not confirmed"));
+        assert!(!busy());
+        let saved = ws.manual_review_reasons(&job_id).unwrap();
+        assert_eq!(saved.len(), 1);
+        assert!(saved[0].reason.contains("Job or destination changed"));
+        assert_eq!(cancel(task_id).unwrap()["status"], "finished");
+        ws.import_job(original).unwrap();
+        assert_eq!(status(&mut ws), failure);
+        assert_eq!(
+            ws.manual_review_reasons(&job_id).unwrap()[0].revision,
+            saved[0].revision
+        );
+    }
 
     #[test]
     fn discovery_scroll_target_is_one_safe_same_page_anchor() {
