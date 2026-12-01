@@ -659,8 +659,10 @@ fn search_plan_coverage(
     };
     let full = profile_fit_instructions(&profile)?;
     let (total, oversized) = ws.reviewed_fact_coverage(1000).map_err(|e| e.to_string())?;
+    let prompt_facts = search_planner::prompt_qualifications(facts).len();
     Ok(
         json!({"reviewed_total":total,"included":facts.len(),"oversized":oversized,
+        "prompt_facts":prompt_facts,"repeated":facts.len() - prompt_facts,
         "over_limit":total.saturating_sub(oversized).saturating_sub(facts.len()),
         "instructions_used_chars":instructions.chars().count(),"instructions_total_chars":full.chars().count()}),
     )
@@ -10259,6 +10261,14 @@ mod tests {
         assert_eq!(pool.available, 3);
         assert_eq!(pool.duplicate_texts, 1);
         assert_eq!(workspace.active_facts_digest().unwrap(), original);
+        let (search_facts, instructions, digest, _) = search_plan_context(&workspace).unwrap();
+        let coverage = search_plan_coverage(&workspace, &search_facts, &instructions).unwrap();
+        assert_eq!(coverage["reviewed_total"], 3);
+        assert_eq!(coverage["included"], 3);
+        assert_eq!(coverage["prompt_facts"], 2);
+        assert_eq!(coverage["repeated"], 1);
+        assert_eq!(coverage["over_limit"], 0);
+        assert!(check_search_plan_binding(&workspace, &json!({"plan_digest":digest})).is_ok());
 
         let mut crowded = vec![repeated.to_owned(); 20];
         let distinct = "Fictional candidate managed a weekday shift.";

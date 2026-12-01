@@ -23,8 +23,8 @@ Fit selects and accounts for distinct texts while retaining the number of
 reviewed records. A repeat can free room for a different qualification, so the
 total prompt can grow on a crowded profile. An earlier assessment or draft whose
 projected inputs change is subject to the existing freshness check. Search
-planning keeps its existing source coverage and uses one copy of each text
-within that input window.
+planning reports reviewed record coverage and the number of distinct texts sent
+to the model. Each repeated text needs one entry within that input window.
 
 Compare further changes on paired runs with the same GGUF bytes, context,
 renderer, reasoning effort, source inputs and decoding settings. Use native
