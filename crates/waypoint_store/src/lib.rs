@@ -1416,15 +1416,68 @@ impl Store {
             .map(|n: i64| n as u64)
     }
 
-    /// Export full store bytes with a manifest; used by restore tests and
-    /// backup creation. Real secure deletion limits are documented.
-    pub fn backup_to(&mut self, path: &std::path::Path) -> Result<(), rusqlite::Error> {
-        self.conn.execute(
-            "VACUUM INTO ?1",
-            params![path.to_string_lossy().to_string()],
-        )?;
-        Ok(())
+    /// Publish a consistent store snapshot at a new path. Encrypted stores
+    /// retain the original database key.
+    pub fn backup_to(&mut self, destination: &std::path::Path) -> Result<(), rusqlite::Error> {
+        use std::{fs, io, path::Path};
+
+        match fs::symlink_metadata(destination) {
+            Ok(_) => {
+                return Err(backup_destination_error(
+                    io::ErrorKind::AlreadyExists.into(),
+                ))
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+            Err(error) => return Err(backup_destination_error(error)),
+        }
+        let parent = destination
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let mut builder = tempfile::Builder::new();
+        builder.prefix(".workspace-backup-");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            builder.permissions(fs::Permissions::from_mode(0o700));
+        }
+        // Keep SQLite sidecars inside the same owned directory.
+        let staging = builder
+            .tempdir_in(parent)
+            .map_err(backup_destination_error)?;
+        let copy = tempfile::NamedTempFile::new_in(staging.path())
+            .map_err(backup_destination_error)?
+            .into_temp_path();
+        let sqlite_path = copy
+            .to_str()
+            .ok_or_else(|| rusqlite::Error::InvalidPath(copy.to_path_buf()))?;
+        self.conn.execute("VACUUM INTO ?1", [sqlite_path])?;
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&copy)
+            .map_err(backup_destination_error)?
+            .sync_all()
+            .map_err(|error| {
+                rusqlite::Error::SqliteFailure(
+                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_IOERR_FSYNC),
+                    Some(format!("Could not flush the database backup: {error}")),
+                )
+            })?;
+        copy.persist_noclobber(destination)
+            .map_err(|failure| backup_destination_error(failure.error))
     }
+}
+
+fn backup_destination_error(error: std::io::Error) -> rusqlite::Error {
+    let message = if error.kind() == std::io::ErrorKind::AlreadyExists {
+        "The backup destination already exists".into()
+    } else {
+        format!("Could not prepare or publish the database backup: {error}")
+    };
+    rusqlite::Error::SqliteFailure(
+        rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),
+        Some(message),
+    )
 }
 
 // required for .optional()
@@ -2469,16 +2522,147 @@ mod tests {
 
     #[test]
     fn backup_produces_a_restorable_copy() {
-        let dir = std::env::temp_dir();
-        let backup = dir.join(format!("wp-backup-{}.sqlite", std::process::id()));
-        {
-            let mut s = Store::in_memory().unwrap();
-            s.upsert_job(&job("a")).unwrap();
-            s.backup_to(&backup).unwrap();
-        }
-        let restored = Store::open(&backup).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("αρχείο εργασίας.sqlite3");
+        let backup = dir.path().join("copie vérifiée.sqlite3");
+        let mut store = Store::open(&source).unwrap();
+        let saved = job("backup-job");
+        store.upsert_job(&saved).unwrap();
+        store
+            .set_job_description(&saved.id, Some("Fictional retained description"))
+            .unwrap();
+        store.conn.execute_batch("PRAGMA user_version=11").unwrap();
+        let original = std::fs::read(&source).unwrap();
+
+        store.backup_to(&backup).unwrap();
+        let restored = Store::open_existing_read_only(&backup, None).unwrap();
         assert_eq!(restored.job_count().unwrap(), 1);
-        let _ = std::fs::remove_file(&backup);
+        assert_eq!(
+            restored.job_description(&saved.id).unwrap().as_deref(),
+            Some("Fictional retained description")
+        );
+        assert_eq!(
+            restored
+                .conn
+                .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
+                .unwrap(),
+            11
+        );
+        assert_eq!(std::fs::read(&source).unwrap(), original);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn backup_preserves_an_occupied_destination_even_when_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let backup = dir.path().join("backup.sqlite3");
+        let mut store = Store::in_memory().unwrap();
+        store.upsert_job(&job("backup-job")).unwrap();
+        for existing in [b"".as_slice(), b"Unrelated fictional file"] {
+            std::fs::write(&backup, existing).unwrap();
+            let error = store.backup_to(&backup).unwrap_err();
+            assert_eq!(
+                error.sqlite_error_code(),
+                Some(rusqlite::ErrorCode::CannotOpen)
+            );
+            assert_eq!(error.to_string(), "The backup destination already exists");
+            assert_eq!(std::fs::read(&backup).unwrap(), existing);
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        }
+    }
+
+    #[test]
+    fn failed_backup_leaves_destination_available_for_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let backup = dir.path().join("backup.sqlite3");
+        let mut store = Store::in_memory().unwrap();
+        store.upsert_job(&job("backup-job")).unwrap();
+        store.conn.execute_batch("BEGIN IMMEDIATE").unwrap();
+        assert!(store.backup_to(&backup).is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        store.conn.execute_batch("ROLLBACK").unwrap();
+        store.backup_to(&backup).unwrap();
+        let restored = Store::open_existing_read_only(&backup, None).unwrap();
+        assert_eq!(restored.job_count().unwrap(), 1);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn competing_backups_publish_one_complete_copy() {
+        use std::{sync::Barrier, thread};
+
+        let dir = tempfile::tempdir().unwrap();
+        let backup = dir.path().join("backup.sqlite3");
+        let stores = ["first", "second"].map(|id| {
+            let saved = job(id);
+            let mut store = Store::in_memory().unwrap();
+            store.upsert_job(&saved).unwrap();
+            store.set_job_description(&saved.id, Some(id)).unwrap();
+            (saved.id, store)
+        });
+        let start = Barrier::new(stores.len());
+        let attempts = thread::scope(|scope| {
+            stores
+                .map(|(id, mut store)| {
+                    let (backup, start) = (&backup, &start);
+                    scope.spawn(move || {
+                        start.wait();
+                        (id, store.backup_to(backup))
+                    })
+                })
+                .map(|worker| worker.join().unwrap())
+        });
+        let restored = Store::open_existing_read_only(&backup, None).unwrap();
+        assert_eq!(restored.job_count().unwrap(), 1);
+        assert_eq!(
+            attempts.iter().filter(|(_, result)| result.is_ok()).count(),
+            1
+        );
+        for (id, result) in attempts {
+            let description = restored.job_description(&id).unwrap();
+            assert_eq!(
+                description.as_deref(),
+                result.is_ok().then_some(id.as_str())
+            );
+            if let Err(error) = result {
+                assert_eq!(error.to_string(), "The backup destination already exists");
+            }
+        }
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[cfg(feature = "sqlcipher")]
+    #[test]
+    fn encrypted_backup_requires_the_original_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("εργασία.sqlite3");
+        let backup = dir.path().join("copie chiffrée.sqlite3");
+        let key = [47; 32];
+        let mut store = Store::open_encrypted(&source, &key).unwrap();
+        let saved = job("encrypted-backup");
+        let description = "Fictional encrypted job description";
+        store.upsert_job(&saved).unwrap();
+        store
+            .set_job_description(&saved.id, Some(description))
+            .unwrap();
+        let original = std::fs::read(&source).unwrap();
+
+        store.backup_to(&backup).unwrap();
+        let encrypted = std::fs::read(&backup).unwrap();
+        assert!(!encrypted.starts_with(b"SQLite format 3\0"));
+        assert!(!encrypted
+            .windows(description.len())
+            .any(|window| window == description.as_bytes()));
+        assert!(Store::open_encrypted(&backup, &[81; 32]).is_err());
+        let restored = Store::open_encrypted(&backup, &key).unwrap();
+        assert_eq!(restored.job_count().unwrap(), 1);
+        assert_eq!(
+            restored.job_description(&saved.id).unwrap().as_deref(),
+            Some(description)
+        );
+        assert_eq!(std::fs::read(&source).unwrap(), original);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
     }
 }
 
