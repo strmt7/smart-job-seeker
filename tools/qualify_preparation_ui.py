@@ -9,7 +9,7 @@ import shutil
 import tempfile
 from urllib.parse import urlsplit
 
-from form_corpus import (archived_transition_binds, bind_case, case_passed,
+from form_corpus import (MAX_CANDIDATE_BYTES, archived_transition_binds, bind_case, case_passed,
                          evaluate_saved_preview, image_bound, model_evidence)
 from qualify_model_preferences import CATALOGUE, stage_reviewed_model
 from qualify_private_rehearsal import source_snapshot
@@ -21,6 +21,7 @@ ENTRY = "https://example.org/fictional-preparation"
 EMAIL = "avery.rowan@fixture.invalid"
 REVIEW_ROWS = {"Applicant email address": EMAIL, "Resume": "resume.pdf"}
 PROFILE = REPO / "apps/web_app/data/rehearsal-profile.json"
+ORIGINAL_CANDIDATE_NAME = "frozen-original-candidate.private.json"
 
 
 def private_file(path):
@@ -97,7 +98,12 @@ def stage_frozen_case(root, args):
     case = binding["case"]
     entry_url = json.loads(manifest.read_bytes())["entry_url"]
     url = urlsplit(entry_url)
-    original = json.loads(candidate.read_bytes())
+    with candidate.open("rb") as stream:
+        candidate_bytes = stream.read(MAX_CANDIDATE_BYTES + 1)
+    if (len(candidate_bytes) > MAX_CANDIDATE_BYTES
+            or hashlib.sha256(candidate_bytes).hexdigest() != case["candidate_snapshot_sha256"]):
+        raise ValueError("Frozen candidate snapshot changed during staging")
+    original = json.loads(candidate_bytes)
     contacts = original["contacts"]
     history = fixture.get("checked_history")
     documents = original.get("documents", [])
@@ -156,7 +162,18 @@ def stage_frozen_case(root, args):
     draft = {"url": entry_url, "entry": entry, "files": files,
              "history": history, "contacts": contacts or None, "documents": pdfs}
     (root / "frozen-source.private.json").write_text(json.dumps(draft), encoding="utf-8")
+    with (root / ORIGINAL_CANDIDATE_NAME).open("xb") as stream:
+        stream.write(candidate_bytes)
     return binding, corpus, original
+
+
+def verify_seeded_candidate(original, seeded, job_id):
+    expected = dict(original, job_id=job_id)
+    # Snapshot omits an empty documents vector when the application serializes it.
+    if expected.get("documents") == [] and isinstance(seeded, dict) and "documents" not in seeded:
+        del expected["documents"]
+    if json.dumps(seeded, sort_keys=True, allow_nan=False) != json.dumps(expected, sort_keys=True, allow_nan=False):
+        raise ValueError("The seeded candidate differs from the frozen snapshot")
 
 
 def bind_seeded_case(root, frozen, corpus, original):
@@ -165,11 +182,8 @@ def bind_seeded_case(root, frozen, corpus, original):
     candidate_bytes = candidate.read_bytes()
     seeded = json.loads(candidate_bytes)
     seeded_sha = hashlib.sha256(candidate_bytes).hexdigest()
-    expected = dict(original, job_id=fixture["job_id"])
-    # Snapshot omits an empty documents vector when the application serializes it.
-    if expected.get("documents") == [] and isinstance(seeded, dict) and "documents" not in seeded:
-        del expected["documents"]
-    if seeded != expected or seeded_sha != fixture["candidate_snapshot_sha256"]:
+    verify_seeded_candidate(original, seeded, fixture["job_id"])
+    if seeded_sha != fixture["candidate_snapshot_sha256"]:
         raise ValueError("The seeded candidate differs from the frozen snapshot")
     if fixture.get("candidate_profile_sha256") != frozen["case"]["profile_sha256"]:
         raise ValueError("The seeded contact profile differs from the frozen truth")
@@ -394,7 +408,8 @@ def main():
         scenario = "history" if model_directory else "history-review"
     else:
         scenario = "interrupt" if args.interrupt else "complete" if model_directory else "stop"
-    receipt = {"receipt_version": 2, "complete": False, "scenario": scenario, "sources": qualifier, "steps": [],
+    receipt = {"receipt_version": 3 if args.fixture else 2, "complete": False, "scenario": scenario,
+               "sources": qualifier, "steps": [],
                "source_sha256": hashlib.sha256(json.dumps(sources, sort_keys=True).encode()).hexdigest()}
     try:
         if args.fixture:

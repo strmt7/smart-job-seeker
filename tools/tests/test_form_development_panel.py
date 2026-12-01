@@ -12,7 +12,7 @@ TOOLS = Path(__file__).resolve().parents[1]
 with patch.object(sys, "path", [str(TOOLS), *sys.path]):
     from form_corpus import sha, validate_corpus
     from freeze_form_development_panel import REPO, json_bytes, stage_panel
-    from qualify_preparation_ui import stage_frozen_case
+    from qualify_preparation_ui import ORIGINAL_CANDIDATE_NAME, stage_frozen_case
     from summarize_form_panel import summarize, verify_archive_intake
 
 
@@ -36,6 +36,7 @@ class FormDevelopmentPanelTests(unittest.TestCase):
             candidate_documents=documents if documents.is_dir() else None,
         )
         bound, _, snapshot = stage_frozen_case(folder, args)
+        self.assertEqual((folder / ORIGINAL_CANDIDATE_NAME).read_bytes(), args.candidate_snapshot.read_bytes())
         draft = json.loads((folder / "frozen-source.private.json").read_bytes())
         self.assertEqual(draft["contacts"], snapshot["contacts"] or None)
         self.assertNotIn("expected_fields", draft)

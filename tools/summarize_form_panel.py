@@ -9,7 +9,8 @@ import runpy
 
 from form_corpus import (MAX_BYTES, MAX_CANDIDATE_BYTES, SHA, bind_case, evaluate_saved_preview, exact_count,
                          model_evidence, read_corpus, validate_corpus)
-from qualify_preparation_ui import PROFILE, archive_record, grade_frozen_case
+from qualify_preparation_ui import (ORIGINAL_CANDIDATE_NAME, PROFILE, archive_record,
+                                    grade_frozen_case, verify_seeded_candidate)
 
 REPO = Path(__file__).resolve().parents[1]
 RECEIPT_BYTES = 32 * 1024**2
@@ -50,6 +51,21 @@ def private_object(path, root, limit=RECEIPT_BYTES):
     if not isinstance(value, dict):
         raise ValueError('Qualification metadata must be an object')
     return path, value, hashlib.sha256(raw).hexdigest()
+
+
+def native_evidence_digest(value):
+    """Keep the identity of a regraded observation independent of JSON formatting."""
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'),
+                                     allow_nan=False).encode()).hexdigest()
+
+
+def runtime_identity(admission):
+    identity = {key: admission[key] for key in ('engine', 'version', 'commit', 'context_tokens',
+                                                'reasoning_effort', 'profile_sha256', 'projector_sha256')}
+    for key in ('runtime_inventory_sha256', 'launch_args_sha256', 'load_mode'):
+        if key in admission:
+            identity[key] = admission[key]
+    return identity
 
 
 def verify_archive_intake(corpus_path, archive_root, root):
@@ -157,6 +173,7 @@ def compare_panels(baseline, candidate):
         raise ValueError('Paired panels contain different planned cases')
 
     evidence_keys = ('outcome', 'observed_workflow_completion', 'receipt', 'receipt_sha256',
+                     'native_evidence_sha256', 'native_attempt_id',
                      'interruption_reason', 'owned_tree_drained', 'false_ready',
                      'critical_entry_or_uncertainty')
     comparisons = []
@@ -166,6 +183,9 @@ def compare_panels(baseline, candidate):
             raise ValueError('Paired case truth differs')
         if row.get('receipt_sha256') and row['receipt_sha256'] == previous.get('receipt_sha256'):
             raise ValueError('Paired panels share a receipt for the same case')
+        if any(row.get(key) and row[key] == previous.get(key)
+               for key in ('native_evidence_sha256', 'native_attempt_id')):
+            raise ValueError('Paired panels share native evidence for the same case')
         outcomes = (previous['outcome'], row['outcome'])
         scored = tuple(outcome not in UNSCORED_OUTCOMES for outcome in outcomes)
         if all(scored):
@@ -206,7 +226,7 @@ def compiled_case_result(path, receipt, root, corpus, case):
         raise ValueError('Invalid compiled controller stages')
     evaluation = receipt.get('evaluation')
     version = receipt.get('receipt_version', 1)
-    if type(version) is not int or version not in (1, 2):
+    if type(version) is not int or version not in (1, 2, 3):
         raise ValueError('Unsupported compiled receipt version')
     interruptions = [step['interruption'] for step in steps if 'interruption' in step]
     if interruptions:
@@ -235,7 +255,7 @@ def compiled_case_result(path, receipt, root, corpus, case):
     _, terminal, terminal_sha = private_object(folder / 'terminal.private.json', root)
     _, recovery, recovery_sha = private_object(folder / 'recovery.private.json', root)
     identity_keys = ('app_sha256', 'browser_sha256', 'ui_sha256')
-    identity_bound = version == 2 or receipt['complete'] or any(key in receipt for key in identity_keys)
+    identity_bound = version >= 2 or receipt['complete'] or any(key in receipt for key in identity_keys)
     if identity_bound and any(not isinstance(receipt.get(key), str) or not SHA.fullmatch(receipt[key])
                               for key in identity_keys):
         raise ValueError('Scored compiled receipt lacks its binary or UI identity')
@@ -260,6 +280,12 @@ def compiled_case_result(path, receipt, root, corpus, case):
                                                   root, MAX_CANDIDATE_BYTES)
     if snapshot['job_id'] != fixture['job_id']:
         raise ValueError('Compiled candidate snapshot belongs to another job')
+    if version >= 3:
+        _, original, original_sha = private_object(folder / ORIGINAL_CANDIDATE_NAME,
+                                                   root, MAX_CANDIDATE_BYTES)
+        if original_sha != case['candidate_snapshot_sha256']:
+            raise ValueError('Compiled original candidate differs from the frozen snapshot')
+        verify_seeded_candidate(original, snapshot, fixture['job_id'])
     binding = bind_case(truth_path, case['id'], manifest, PROFILE, candidate_snapshot=candidate_path)
     regraded = grade_frozen_case(folder, binding, terminal)
     if regraded != evaluation or receipt['complete'] is not regraded['passed']:
@@ -269,18 +295,20 @@ def compiled_case_result(path, receipt, root, corpus, case):
     if admission['engine'] != 'llama.cpp' or admission['mode'] != 'private':
         raise ValueError('Compiled receipt lacks owned native inference')
     model = {'engine': 'llama.cpp', 'model': admission['model'], 'digest': grade['model_digest']}
-    runtime = {key: admission[key] for key in ('engine', 'version', 'commit', 'context_tokens',
-                                              'reasoning_effort', 'profile_sha256', 'projector_sha256')}
+    runtime = runtime_identity(admission)
     binary = {key: receipt[key] for key in ('app_sha256', 'browser_sha256')} if identity_bound else None
     workflow = grade['workflow_completion']
     outcome = workflow if regraded['passed'] else 'not_qualified'
     issues = grade['journey']['issues']
     if outcome != workflow:
         issues = [*issues, 'Observed workflow used a model configuration outside the reviewed profile']
-    return (dict(outcome=outcome, observed_workflow_completion=workflow, collection_complete=True,
-                 fields=grade['fields'], false_ready=grade['journey']['false_ready'], issues=issues,
-                 critical_entry_or_uncertainty=grade['critical_entry_or_uncertainty'],
-                 binary_identity=binary), model, runtime)
+    result = dict(outcome=outcome, observed_workflow_completion=workflow, collection_complete=True,
+                  fields=grade['fields'], false_ready=grade['journey']['false_ready'], issues=issues,
+                  critical_entry_or_uncertainty=grade['critical_entry_or_uncertainty'],
+                  binary_identity=binary, native_evidence_sha256=native_evidence_digest(terminal))
+    if version >= 3:
+        result['native_attempt_id'] = terminal['attempt_id']
+    return result, model, runtime
 
 
 def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, partition, root):
@@ -399,9 +427,7 @@ def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False):
             raise ValueError('Native receipt or private model lifecycle does not match')
         if receipt.get('verified_model') != observed or receipt.get('reported_model') != admission['model']:
             raise ValueError('The collected llama.cpp profile differs from its native evidence')
-        this_runtime = {key: admission[key] for key in
-                        ('engine', 'version', 'commit', 'context_tokens', 'reasoning_effort',
-                         'profile_sha256', 'projector_sha256')}
+        this_runtime = runtime_identity(admission)
         if runtime is not None and runtime != this_runtime:
             raise ValueError('Panel receipts use different effective runtime settings')
         runtime = this_runtime
@@ -410,7 +436,8 @@ def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False):
             raise ValueError('Stored grade disagrees with its native evidence')
         row.update(outcome=regraded['workflow_completion'], fields=regraded['fields'],
                    false_ready=regraded['journey']['false_ready'], issues=regraded['journey']['issues'],
-                   critical_entry_or_uncertainty=regraded['critical_entry_or_uncertainty'])
+                   critical_entry_or_uncertainty=regraded['critical_entry_or_uncertainty'],
+                   native_evidence_sha256=native_evidence_digest(native))
 
     return panel_result(corpus, corpus_digest, partition, rows, candidate, runtime)
 

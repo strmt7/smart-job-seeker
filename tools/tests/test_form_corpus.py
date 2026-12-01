@@ -537,6 +537,8 @@ class SavedJourneyCorpusTests(unittest.TestCase):
                                ('load_mode', 'mmap'), ('load_mode', None)]:
             with self.subTest(field=field), self.assertRaises(ValueError):
                 corpus.model_evidence({**admission, field: invalid})
+        admission.update(launch)
+        grade = self.score()
         images = self.root / 'automatic-rehearsal/screenshots'
         images.mkdir(parents=True)
         for view in self.views:
@@ -551,10 +553,50 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         summary = panel.summarize(self.root / 'corpus.json', [path], 'held_out', self.root)
         self.assertEqual(summary['counts']['verified_final_reviews'], 1)
         self.assertEqual(summary['runtime']['profile_sha256'], admission['profile_sha256'])
+        self.assertEqual(summary['runtime']['load_mode'], 'none')
+        self.assertEqual({key: summary['runtime'][key] for key in launch}, launch)
+
+        # A re-encoded controller receipt and native report still describe one run.
+        native.write_text(json.dumps(self.preview, sort_keys=True, indent=2), encoding='utf-8')
+        receipt['native_result_sha256'] = corpus.sha(native)
+        rewritten = self.write('rewritten-receipt.private.json', json.dumps(receipt, sort_keys=True))
+        duplicate = panel.summarize(self.root / 'corpus.json', [rewritten], 'held_out', self.root)
+        with self.assertRaisesRegex(ValueError, 'share native evidence'):
+            panel.compare_panels(summary, duplicate)
+
         receipt['verified_model']['projector_digest'] = 'a' * 64
         self.write(path.name, json.dumps(receipt))
         with self.assertRaisesRegex(ValueError, 'profile differs'):
             panel.summarize(self.root / 'corpus.json', [path], 'held_out', self.root)
+
+    def test_native_panel_rejects_different_launch_options_with_the_same_profile(self):
+        second = dict(self.case, id='second', family='other-layout')
+        path = self.write('pair.json', json.dumps({'schema': 5, 'revision': 1, 'corpus_id': 'launch-panel',
+                                                  'cases': [self.case, second]}))
+        receipts = []
+        for case, launch in [('complete', 'a' * 64), ('second', 'b' * 64)]:
+            folder = self.root / case
+            screenshots = folder / 'automatic-rehearsal/screenshots'
+            screenshots.mkdir(parents=True)
+            for view in self.views:
+                image = view['image']
+                (screenshots / image).write_bytes((self.root / image).read_bytes())
+            admission = self.preview['model_admission']
+            admission.update(runtime_inventory_sha256='e' * 64, launch_args_sha256=launch)
+            result = self.write(f'{case}/automatic-rehearsal.private.json', json.dumps(self.preview))
+            binding = corpus.bind_case(path, case, self.manifest, self.profile)
+            grade = corpus.evaluate_saved_preview(binding, self.preview, evidence_root=screenshots)
+            receipts.append(self.write(f'{case}/qualification.private.json', json.dumps({
+                'source_scope': 'working-tree-build-inputs-v1', 'sources': {'source.rs': 'a' * 64},
+                'engine': 'llama.cpp', 'model': 'fictional.gguf', 'digest': admission['weights_sha256'],
+                'reported_model': admission['model'], 'verified_model': corpus.model_evidence(admission),
+                'complete': True, 'native_result_sha256': corpus.sha(result), 'evaluation': grade,
+                'run': {'exit_code': 0, 'tests': {'executed_tests': 1, 'ignored_tests': 0}},
+            })))
+        for receipt in receipts:
+            self.assertEqual(panel.summarize(path, [receipt], 'held_out', self.root)['counts']['verified_final_reviews'], 1)
+        with self.assertRaisesRegex(ValueError, 'different effective runtime settings'):
+            panel.summarize(path, receipts, 'held_out', self.root)
 
     def test_compiled_panel_counts_an_unqualified_run_separately_from_an_interruption(self):
         attempt = '1' * 32
@@ -713,6 +755,42 @@ class SavedJourneyCorpusTests(unittest.TestCase):
             panel.compare_panels(reviewed, reviewed)
         with self.assertRaisesRegex(ValueError, 'same frozen partition'):
             panel.compare_panels(reviewed, dict(unreviewed, corpus_sha256='0' * 64))
+
+        original_copy = self.write('compiled/' + panel.ORIGINAL_CANDIDATE_NAME, original.read_text())
+        receipt['receipt_version'] = 3
+        self.write('compiled/qualification.private.json', json.dumps(receipt))
+        strict = panel.summarize(path, [received], 'held_out', self.root, compiled=True)
+        self.assertEqual(strict['cases'][0]['native_attempt_id'], attempt)
+        terminal['copied_result_marker'] = True
+        self.write('compiled/terminal.private.json', json.dumps(terminal))
+        receipt['terminal_sha256'] = corpus.sha(terminal_path)
+        self.write('compiled/qualification.private.json', json.dumps(receipt))
+        duplicate = panel.summarize(path, [received], 'held_out', self.root, compiled=True)
+        with self.assertRaisesRegex(ValueError, 'share native evidence'):
+            panel.compare_panels(strict, duplicate)
+        original_copy.write_bytes(original.read_bytes() + b'\n')
+        with self.assertRaisesRegex(ValueError, 'original candidate differs'):
+            panel.summarize(path, [received], 'held_out', self.root, compiled=True)
+        original_copy.write_bytes(original.read_bytes())
+
+        native.write_bytes(native.read_bytes().replace(b'"checked"', b'"changed history"'))
+        snapshot_sha = corpus.sha(native)
+        rebound['candidate_snapshot_sha256'] = snapshot_sha
+        self.write('compiled/frozen-truth.private.json', json.dumps({
+            'schema': 6, 'corpus_id': 'compiled-panel', 'revision': 1, 'cases': [rebound, other],
+        }))
+        self.write('compiled/fixture.private.json', json.dumps({
+            'job_id': 'seeded', 'copy_id': copy, 'candidate_snapshot_sha256': snapshot_sha,
+            'candidate_profile_sha256': self.case['profile_sha256'],
+        }))
+        terminal['candidate_snapshot_sha256'] = recovery['candidate_snapshot_sha256'] = snapshot_sha
+        self.write('compiled/terminal.private.json', json.dumps(terminal))
+        self.write('compiled/recovery.private.json', json.dumps(recovery))
+        receipt.update(seeded_case=panel.compiled_binding(rebound, corpus.sha(truth)),
+                       terminal_sha256=corpus.sha(terminal_path), ui_sha256=corpus.sha(recovery_path))
+        self.write('compiled/qualification.private.json', json.dumps(receipt))
+        with self.assertRaisesRegex(ValueError, 'seeded candidate differs'):
+            panel.summarize(path, [received], 'held_out', self.root, compiled=True)
 
     def test_bypassed_section_and_mutated_terminal_image_fail(self):
         self.preview['rehearsal']['sections'][0]['to'] = 1

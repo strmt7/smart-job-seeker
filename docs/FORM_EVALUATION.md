@@ -208,9 +208,10 @@ py -3.13 -B tools/summarize_form_panel.py `
 The summary regrades complete receipts against their retained native report
 and screenshot evidence. It requires one source snapshot, model digest and
 effective runtime configuration across the received results. For llama.cpp this
-includes the projector and runtime profile digests. Duplicate case receipts
-and mixed candidates are refused. Use separate panels with the same frozen
-corpus when comparing engines or repeating experiments.
+includes the projector and runtime profile digests and, when reported, the
+runtime inventory, stable launch options and load mode. Duplicate case
+receipts and mixed candidates are refused. Use separate panels with the same
+frozen corpus when comparing engines or repeating experiments.
 
 The panel records planned, received and scored cases, expected and verified
 manual outcomes, verified final reviews, unqualified journeys, harness
@@ -251,19 +252,24 @@ key under a different model configuration, the report retains
 `observed_workflow_completion` and counts the case as unqualified. A
 controller failure or interruption contributes its own count.
 Each panel uses one set of build inputs, controller sources and observed
-model settings. Version 2 receipts bind the app and browser binaries and the
-recovery result for every scored journey. Historical unsuccessful receipts
-without binary hashes remain visible with an empty binary identity.
+model settings. Version 2 and later receipts bind the app and browser binaries
+and the recovery result for every scored journey. Version 3 frozen-case
+receipts retain the exact approved candidate snapshot beside the controller
+receipt. Regrading checks its digest against the original corpus and verifies
+that the app only rebound the candidate to its assigned job ID. Older
+receipts remain readable under their original evidence requirements.
 Keep compiled panels separate from direct native probe
 panels and keep each retry in its own panel.
 
 For a paired comparison, repeat `--baseline-receipt` for the first
 collection and `--receipt` for the second. Both collections use the exact
 same `--corpus`, `--partition` and execution method. The tool regrades each
-collection independently and refuses a receipt shared between them. The
-comparison reports verified outcomes in each direction among cases scored
-in both collections, then accounts for cases scored in only one collection
-and cases awaiting scores in both. Each row retains its receipt identity,
+collection independently and rejects shared receipts or native observations,
+including copies of a native report with different JSON formatting. Version 3
+compiled receipts also identify the app attempt. The comparison reports
+verified outcomes in each direction among cases scored in both collections,
+then accounts for cases scored in only one collection and cases awaiting
+scores in both. Each row retains its receipt and native evidence identities,
 interruption details and observed errors where available. An expected manual
 review that meets the truth key counts as verified.
 
