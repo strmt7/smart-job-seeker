@@ -3,6 +3,7 @@ const { spawn } = require('node:child_process'),
   fs = require('node:fs'),
   path = require('node:path');
 const { parseArgs } = require('node:util'),
+  { setTimeout: delay } = require('node:timers/promises'),
   os = require('node:os'),
   crypto = require('node:crypto');
 const { values: options } = parseArgs({
@@ -78,8 +79,60 @@ async function bounded(operation, label, milliseconds = 15000) {
     clearTimeout(timer);
   }
 }
+async function checkSavedEmailDownload(address) {
+  const url = new URL(address);
+  const headers = {'Content-Type': 'application/json', 'X-Workspace-Token': url.hash.slice(1)};
+  const startup = AbortSignal.timeout(30000);
+  for (;;) {
+    const response = await fetch(new URL('/api/workspace/status', url.origin), {
+      headers, redirect: 'error', signal: startup,
+    });
+    if (!response.ok) throw Error(`The workspace health check returned HTTP ${response.status}`);
+    const {status} = await response.json();
+    if (status === 'ready') break;
+    if (status !== 'opening') throw Error('The fictional workspace could not open');
+    await delay(50, undefined, {signal: startup});
+  }
+  const request = async (route, value) => {
+    const response = await fetch(new URL(route, url.origin), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(value),
+      redirect: 'error',
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!response.ok) throw Error(`The ${route} check returned HTTP ${response.status}`);
+    return response;
+  };
+  const saved = await request('/api/jobs/add', {
+    url: 'https://email-layout.fixture.invalid/role',
+    title: 'Fictional archival engineer',
+    employer: 'Fictional layout qualification',
+  });
+  const {id} = await saved.json();
+  await (await request('/api/shortlist', {id})).json();
+  const draft = await request('/api/email-draft', {
+    id, recipient: 'hiring@example.invalid', subject: 'Fictional résumé',
+    message: 'A fictional draft kept in the application archive.', documents: [],
+  });
+  const original = Buffer.from(await draft.arrayBuffer());
+  if (!original.length) throw Error('The fictional draft is empty');
+  const history = await (await request('/api/attempts/list', {id})).json();
+  const attempt = history.attempts.find(record => record.status === 'email_draft_saved');
+  if (!attempt || !/^[a-f0-9]{32}$/.test(attempt.attempt_id)) throw Error('The draft is missing from history');
+  const input = {id, attempt_id: attempt.attempt_id};
+  const review = await (await request('/api/attempts/review-summary', input)).json();
+  if (review.email_packet?.status !== 'verified' || review.email_packet.files !== 3)
+    throw Error('The saved email packet could not be verified');
+  const read = await request('/api/attempts/email-draft', input);
+  if (read.headers.get('cache-control') !== 'no-store' ||
+      !Buffer.from(await read.arrayBuffer()).equals(original))
+    throw Error('The saved email download did not return the exact message');
+  return {verifiedFiles: review.email_packet.files, mimeBytes: original.length};
+}
+
 (async () => {
-  let completed=false,fatal=null;
+  let completed=false,fatal=null,savedEmail=null;
   try {
     const address = await new Promise((resolve, reject) => {
       let out = '';
@@ -111,6 +164,10 @@ async function bounded(operation, label, milliseconds = 15000) {
       child.once('exit', onExit);
       child.once('error', onError);
     });
+    if (!options['source-assets']) {
+      phase = 'saved-email-download';
+      savedEmail = await checkSavedEmailDownload(address);
+    }
     const origin = new URL(address).origin,
       extensionPath = path.join(scratch, 'extension'),
       profile = path.join(scratch, 'browser');
@@ -685,7 +742,7 @@ async function bounded(operation, label, milliseconds = 15000) {
     }catch(error){cleanupErrors.push(error.message);}
     if(cleanupErrors.length)process.exitCode=1;
     const redact=text=>String(text).replace(/[a-f0-9]{64}/gi,'[redacted]');
-    fs.writeFileSync(path.join(scratch,'results.json'),JSON.stringify({completed,phase,build,cases,failures,scriptErrors:errors.map(redact),error:fatal?redact(fatal.stack||fatal.message):null,cleanup:{errors:cleanupErrors.map(redact),appExited:child.exitCode!==null||child.signalCode!==null}},null,2));
+    fs.writeFileSync(path.join(scratch,'results.json'),JSON.stringify({completed,phase,build,cases,savedEmail,failures,scriptErrors:errors.map(redact),error:fatal?redact(fatal.stack||fatal.message):null,cleanup:{errors:cleanupErrors.map(redact),appExited:child.exitCode!==null||child.signalCode!==null}},null,2));
     console.log(JSON.stringify({scratch,completed,compiledAssets:!options['source-assets'],cases:cases.length,failures:failures.length,scriptErrors:errors.length,phase,cleanupErrors:cleanupErrors.length,examples:failures.slice(0,5)}));
     if(fatal)console.error(redact(fatal.stack||fatal.message));
   }
