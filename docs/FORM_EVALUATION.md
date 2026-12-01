@@ -331,13 +331,16 @@ and an isolated saved view after the workspace reopens.
 
 ### Fictional development panel
 
-The generator builds an immutable input directory from the tracked
-fictional forms. Revision 2 includes six workflow families and defaults to
-the expanded corpus. Use `--revision 1` to reproduce the original three
-cases and their frozen digest. The independent headless verifier drives the
-authored forms and checks rendered control inventories, frame ownership,
-document transitions, terminal rows and retained PDF bytes.
-[Fictional forms](../tools/tests/fixtures/form_panel) · [Revision 1](g1/FORM_DEVELOPMENT_PANEL_2026-11-30.md) · [Revision 2](PRODUCT_DIFFERENTIATION_PLAN_2026-11-30.md#development-panel-revision-2)
+The generator builds an immutable input directory from the tracked fictional
+forms. Revision 3 is the default and contains nine workflow families with six
+declared final reviews and three declared manual reviews. Use `--revision 1`
+or `--revision 2` to reproduce the earlier three- and six-family corpora and
+their frozen digests. The independent headless verifier checks rendered control
+inventories, frame ownership, document transitions, native values after each
+section, terminal rows and retained PDF bytes. Revision 3 adds a masked
+telephone, two separately scoped contact confirmations and required month and
+number controls whose answers remain unknown.
+[Fictional forms](../tools/tests/fixtures/form_panel) · [Revision 1](g1/FORM_DEVELOPMENT_PANEL_2026-11-30.md) · [Revision 2](PRODUCT_DIFFERENTIATION_PLAN_2026-11-30.md#development-panel-revision-2) · [Revision 3](WORKSPACE_REDESIGN_2026-12-01.md#round-12--check-native-field-types-and-confirm-earlier-values)
 
 ```bash
 panel="$(python3.13 -B tools/freeze_form_development_panel.py)"

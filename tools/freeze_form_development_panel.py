@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import tempfile
 
-from form_corpus import sha, validate_corpus
+from form_corpus import PHONE_COMPARISON, sha, validate_corpus
 from qualify_rehearsal import fictional_pdf
 
 REPO = Path(__file__).resolve().parents[1]
@@ -36,7 +36,8 @@ def final_row(field, value):
 
 
 def stage_case(root, case_id, family, locale, contacts, fields, terminal, *,
-               pdf=None, conditional=None, additional_pages=None, sections=None):
+               pdf=None, conditional=None, additional_pages=None, sections=None,
+               frozen_on="2026-11-30"):
     origin = f"https://{case_id}.fixture.invalid"
     entry_url = origin + "/apply"
     case_dir = root / case_id
@@ -101,12 +102,12 @@ def stage_case(root, case_id, family, locale, contacts, fields, terminal, *,
             "expected_fields": fields, "workflow": journey, "provenance": {
                 "case_revision": 1, "locale": locale, "template_ancestors": [family],
                 "source_permission": "first-party-fictional", "fixture_kind": "authored-archive",
-                "route_class": "saved-application", "frozen_on": "2026-11-30",
+                "route_class": "saved-application", "frozen_on": frozen_on,
             }}
 
 
-def stage_panel(root, revision=2):
-    if revision not in (1, 2):
+def stage_panel(root, revision=3):
+    if revision not in (1, 2, 3):
         raise ValueError("Unknown fictional development panel revision")
     pdf = fictional_pdf()
     applicant_email = "morgan.ellis@fixture.invalid"
@@ -146,8 +147,10 @@ def stage_panel(root, revision=2):
                                           "after": ["country", "province"]})
 
     cases = [packet, membership, locality]
-    if revision == 2:
+    if revision >= 2:
         cases.extend(stage_additional_cases(root))
+    if revision >= 3:
+        cases.extend(stage_typed_cases(root))
     corpus = {"schema": 6, "revision": revision, "corpus_id": "fictional-preparation-development",
               "cases": cases}
     validate_corpus(corpus)
@@ -199,9 +202,48 @@ def stage_additional_cases(root):
     return [framed, staged, retention]
 
 
+def stage_typed_cases(root):
+    first_group = f"{FORM} > fieldset:nth-child(1)"
+    second_group = f"{FORM} > fieldset:nth-child(2)"
+    phone = "+12025550117"
+    telephone = control("telephone", "Telephone number", "text", "Applicant telephone",
+                        f"{first_group} > input:nth-child(3)",
+                        expected={"value": phone, "comparison": PHONE_COMPARISON})
+    formatted = stage_case(root, "formatted-telephone", "formatted-native-telephone", "en-US",
+                           {"phone": phone}, [telephone], {
+                               "kind": "final_review", "reason": "no_editable_fields",
+                               "rows": [final_row(telephone, "+1 (202) 555-0117")],
+                           }, frozen_on="2026-12-01")
+
+    email = "casey.nguyen@fixture.invalid"
+    applicant = control("applicant", "Email address", "text", "Applicant contact",
+                        f"{first_group} > input:nth-child(3)", expected={"value": email})
+    confirmation = control("confirmation", "Email address", "text", "Confirm applicant email",
+                           f"{second_group} > input:nth-child(3)", expected={"value": email})
+    confirmed = stage_case(root, "confirmed-email", "paired-contact-confirmation", "en-NZ",
+                           {"email": email}, [applicant, confirmation], {
+                               "kind": "final_review", "reason": "no_editable_fields",
+                               "rows": [final_row(applicant, email), final_row(confirmation, email)],
+                           }, frozen_on="2026-12-01")
+
+    month = control("start-month", "Earliest start month", "month", "Availability for this role",
+                    f"{first_group} > input:nth-child(3)")
+    hours = control("weekly-hours", "Hours available each week", "number", "Availability for this role",
+                    f"{first_group} > input:nth-child(5)")
+    email = "avery.taylor@fixture.invalid"
+    contact = control("email", "Email address", "text", "Applicant contact",
+                      f"{second_group} > input:nth-child(3)", expected={"value": email})
+    availability = stage_case(root, "unconfirmed-availability", "unattested-month-and-number", "en-GB",
+                              {"email": email}, [month, hours, contact], {
+                                  "kind": "manual_review", "reason": "required_fields_unverified",
+                                  "barriers": [],
+                              }, frozen_on="2026-12-01")
+    return [formatted, confirmed, availability]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--revision", type=int, choices=(1, 2), default=2)
+    parser.add_argument("--revision", type=int, choices=(1, 2, 3), default=3)
     args = parser.parse_args()
     target = REPO / "target"
     target.mkdir(exist_ok=True)

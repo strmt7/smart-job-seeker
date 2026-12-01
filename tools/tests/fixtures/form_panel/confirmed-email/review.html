@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en-NZ">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Review confirmed contact</title>
+</head>
+<body>
+  <main>
+    <h1>Review application</h1>
+    <section>
+      <h2>Applicant contact</h2>
+      <dl><dt>Email address</dt><dd id="applicant"></dd></dl>
+    </section>
+    <section>
+      <h2>Confirm applicant email</h2>
+      <dl><dt>Email address</dt><dd id="confirmation"></dd></dl>
+    </section>
+    <button id="delivery" type="button" disabled>Submit application</button>
+  </main>
+  <script>
+    const [applicant, confirmation] = JSON.parse(sessionStorage.getItem('confirmed-contacts') || '["", ""]');
+    document.getElementById('applicant').textContent = applicant;
+    document.getElementById('confirmation').textContent = confirmation;
+  </script>
+</body>
+</html>

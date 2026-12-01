@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Review interview contact</title>
+</head>
+<body>
+  <main>
+    <h1>Review application</h1>
+    <section>
+      <h2>Applicant telephone</h2>
+      <dl><dt>Telephone number</dt><dd id="phone-display"></dd></dl>
+    </section>
+    <button id="delivery" type="button" disabled>Submit application</button>
+  </main>
+  <script>
+    document.getElementById('phone-display').textContent = sessionStorage.getItem('interview-telephone');
+  </script>
+</body>
+</html>

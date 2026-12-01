@@ -21,8 +21,10 @@ async function observeControls(page, fields) {
             }
             let kind = 'text';
             if (element instanceof HTMLSelectElement) kind = 'select';
-            if (element instanceof HTMLInputElement && element.type === 'file') kind = 'file';
-            if (element instanceof HTMLInputElement && element.type === 'checkbox') kind = 'unsupported';
+            if (element instanceof HTMLInputElement) {
+                if (['file', 'radio', 'month', 'number'].includes(element.type)) kind = element.type;
+                if (element.type === 'checkbox') kind = 'unsupported';
+            }
             return {
                 selector: parts.join(' > '), sections, kind, required: element.required,
                 label: Array.from(element.labels).map(label => label.innerText.trim()).join(' '),
@@ -70,7 +72,48 @@ async function verifyReview(page, testCase) {
     });
 }
 
-async function driveSection(page, folder, fields, conditional) {
+async function readSectionValues(root, fields, terminal) {
+    await observeControls(root, fields);
+    const values = [];
+    for (const field of fields) {
+        const input = root.locator(field.control.logical.selector);
+        const observed = await input.evaluate(async element => {
+            const option = element instanceof HTMLSelectElement ? element.selectedOptions[0] : null;
+            const file = element instanceof HTMLInputElement ? element.files?.[0] : null;
+            return {
+                type: element.type, value: element.value, valid: element.validity.valid,
+                checked: ['checkbox', 'radio'].includes(element.type) ? element.checked : null,
+                option: option ? { label: option.label, value: option.value } : null,
+                file: file ? Array.from(new Uint8Array(await file.arrayBuffer())) : null,
+            };
+        });
+        const { type, value, valid, checked, option, file } = observed;
+        const attachment = file ? digest(Buffer.from(file)) : null;
+        if (field.answerability === 'unknown') {
+            if (checked !== null) assert.equal(checked, false, field.id);
+            else assert.equal(value, '', field.id);
+            assert.equal(attachment, null, field.id);
+            if (field.required) assert.equal(valid, false, field.id);
+        } else {
+            assert.equal(valid, true, field.id);
+            if (field.kind === 'file') {
+                assert.equal(attachment, field.expected.sha256, field.id);
+            } else if (field.kind === 'select') {
+                assert.deepEqual(option, { label: field.expected.value, value: field.expected.option_value }, field.id);
+            } else if (field.expected.comparison === 'international_telephone_presentation') {
+                assert.equal(type, 'tel', field.id);
+                assert.equal(value, terminal.rows.find(row => row.field === field.id).value, field.id);
+            } else {
+                assert.equal(value, field.expected.value, field.id);
+            }
+        }
+        values.push({ field: field.id, type, value: field.kind === 'file' ? null : value,
+                      valid, checked, option, attachment_sha256: attachment });
+    }
+    return values;
+}
+
+async function driveSection(page, folder, fields, conditional, terminal) {
     const identity = fields[0].control.logical;
     await page.waitForURL(identity.document_url);
     for (const field of fields) {
@@ -93,12 +136,11 @@ async function driveSection(page, folder, fields, conditional) {
     for (const field of fields) {
         const input = root.locator(field.control.logical.selector);
         if (field.answerability === 'unknown') {
-            if (field.kind === 'unsupported') assert.equal(await input.isChecked(), false);
-            else assert.equal(await input.inputValue(), '');
+            continue;
         } else if (field.kind === 'file') {
             await input.setInputFiles(path.join(folder, 'pdfs', 'resume.pdf'));
         } else if (field.kind === 'select') {
-            assert.deepEqual(await input.selectOption({ label: field.expected.value }), [field.expected.option_value]);
+            assert.deepEqual(await input.selectOption({ value: field.expected.option_value }), [field.expected.option_value]);
             if (conditional?.trigger === field.id) {
                 const added = fields.find(field => !conditional.before.includes(field.id));
                 await root.locator(added.control.logical.selector).waitFor();
@@ -106,9 +148,10 @@ async function driveSection(page, folder, fields, conditional) {
             }
         } else {
             await input.fill(field.expected.value);
-            assert.equal(await input.inputValue(), field.expected.value);
+            await input.blur();
         }
     }
+    observation.native_after_entry = await readSectionValues(root, fields, terminal);
     return observation;
 }
 
@@ -169,7 +212,7 @@ async function checkCase(browser, panel, testCase, result) {
             if (index > 0) await page.locator('#next').click();
             const fields = ids.map(id => expected.find(field => field.id === id));
             const conditional = testCase.workflow.conditional_steps?.find(step => step.section === index + 1);
-            const observation = await driveSection(page, folder, fields, conditional);
+            const observation = await driveSection(page, folder, fields, conditional, testCase.workflow.terminal);
             const logical = fields[0].control.logical;
             if (index === 0) Object.assign(result, observation);
             else {
@@ -212,8 +255,9 @@ async function main() {
     const corpusBytes = await fs.readFile(path.join(panel, 'corpus.private.json'));
     const corpus = parse(corpusBytes);
     const expectedCases = ['packet', 'membership', 'locality'];
-    if (corpus.revision === 2) expectedCases.push('framed-contact', 'staged-contact', 'retention-consent');
-    else assert.equal(corpus.revision, 1);
+    assert.ok([1, 2, 3].includes(corpus.revision));
+    if (corpus.revision >= 2) expectedCases.push('framed-contact', 'staged-contact', 'retention-consent');
+    if (corpus.revision >= 3) expectedCases.push('formatted-telephone', 'confirmed-email', 'unconfirmed-availability');
     assert.deepEqual(corpus.cases.map(item => item.id), expectedCases);
     const { chromium } = require(path.resolve(playwright));
     const browser = await chromium.launch({

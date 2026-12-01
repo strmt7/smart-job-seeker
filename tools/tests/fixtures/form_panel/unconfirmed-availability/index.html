@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <link rel="icon" href="data:,">
+  <title>Availability and hours</title>
+  <style>
+    body { font: 18px system-ui; margin: 32px; }
+    form { max-width: 36rem; }
+    label, input { display: block; margin: 8px 0; }
+    input, button { font: inherit; padding: 6px; }
+    button { margin-top: 16px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Availability for this role</h1>
+    <form>
+      <fieldset>
+        <legend>Availability for this role</legend>
+        <label for="month">Earliest start month</label>
+        <input id="month" type="month" min="2026-12" required>
+        <label for="hours">Hours available each week</label>
+        <input id="hours" type="number" min="8" max="48" step="2" required>
+      </fieldset>
+      <fieldset>
+        <legend>Applicant contact</legend>
+        <label for="email">Email address</label>
+        <input id="email" type="email" autocomplete="email" required>
+      </fieldset>
+      <button id="review" type="button" disabled>Review application</button>
+    </form>
+  </main>
+  <script>
+    const form = document.querySelector('form');
+    const review = document.getElementById('review');
+    form.addEventListener('submit', event => event.preventDefault());
+    form.addEventListener('input', () => { review.disabled = !form.checkValidity(); });
+  </script>
+</body>
+</html>

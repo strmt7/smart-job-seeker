@@ -45,24 +45,30 @@ class FormDevelopmentPanelTests(unittest.TestCase):
         self.assertEqual({row["id"]: self.stage(row["id"]) for row in self.corpus["cases"]}, {
             "packet": "final_review", "membership": "manual_review", "locality": "final_review",
             "framed-contact": "final_review", "staged-contact": "final_review", "retention-consent": "manual_review",
+            "formatted-telephone": "final_review", "confirmed-email": "final_review",
+            "unconfirmed-availability": "manual_review",
         })
         report = summarize(self.root / "corpus.private.json", [], "development", self.root, compiled=True)
-        self.assertEqual(report["counts"]["eligible_final_reviews"], 4)
+        self.assertEqual(report["counts"]["eligible_final_reviews"], 6)
         self.assertEqual(report["counts"]["eligible_final_receipts_received"], 0)
         self.assertEqual(report["counts"]["eligible_final_cases_scored"], 0)
-        self.assertEqual(report["counts"]["expected_manual_reviews"], 2)
-        self.assertEqual(report["counts"]["missing_receipts"], 6)
+        self.assertEqual(report["counts"]["expected_manual_reviews"], 3)
+        self.assertEqual(report["counts"]["missing_receipts"], 9)
         self.assertEqual(report["counts"]["scored"], 0)
-        self.assertEqual(len(report["by_family"]), 6)
+        self.assertEqual(len(report["by_family"]), 9)
         self.assertEqual(report["by_locale"]["fr"]["expected_manual_reviews"], 1)
 
-    def test_original_revision_reproduces_its_published_digest(self):
-        previous = self.root / "revision-one"
-        previous.mkdir()
-        original = stage_panel(previous, revision=1)
-        self.assertEqual(original["cases"], self.corpus["cases"][:3])
-        self.assertEqual(sha(previous / "corpus.private.json"),
-                         "34cb169680844610f76265d02e2d47faa8fdf6c02a0cbd613bf4aa1e97b7cde2")
+    def test_earlier_revisions_reproduce_their_published_digests(self):
+        for revision, expected in (
+            (1, "34cb169680844610f76265d02e2d47faa8fdf6c02a0cbd613bf4aa1e97b7cde2"),
+            (2, "ba7f7a102dab12f91ef7e8a5d16358abf2eb28b21acc74b430541ccead55e634"),
+        ):
+            with self.subTest(revision=revision):
+                previous = self.root / f"revision-{revision}"
+                previous.mkdir()
+                original = stage_panel(previous, revision=revision)
+                self.assertEqual(original["cases"], self.corpus["cases"][:revision * 3])
+                self.assertEqual(sha(previous / "corpus.private.json"), expected)
 
     def test_partition_cannot_rename_a_shared_template_or_drop_its_ancestry(self):
         packet, membership = self.corpus["cases"][:2]
