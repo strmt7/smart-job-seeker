@@ -283,6 +283,14 @@ same underlying layout. Development and held-out cases must have disjoint
 input digests, families and declared ancestors. Historical corpora without
 provenance retain their original validation.
 
+Run the optional `--archive-root` check in `tools/summarize_form_panel.py`
+before collecting held-out receipts. Point it to the private directory
+containing `<case-id>/source-page/inventory.json` and the matching `archive/`
+for every case in both partitions. The check verifies the frozen replay with
+the production archive parser and rejects an identical entry page across
+partitions, including when its origin or family name differs. Continue to
+declare shared template ancestry for variations in the same underlying layout.
+
 For a checked-history rehearsal, retain the fictional candidate snapshot
 before evaluation and pass its path with `--candidate-snapshot` under
 `target/`. Keep the checked history in the fixture and all expected answers

@@ -5,6 +5,7 @@ from collections import Counter
 import hashlib
 import json
 from pathlib import Path
+import runpy
 
 from form_corpus import (MAX_BYTES, MAX_CANDIDATE_BYTES, SHA, bind_case, evaluate_saved_preview, exact_count,
                          model_evidence, read_corpus, validate_corpus)
@@ -49,6 +50,46 @@ def private_object(path, root, limit=RECEIPT_BYTES):
     if not isinstance(value, dict):
         raise ValueError('Qualification metadata must be an object')
     return path, value, hashlib.sha256(raw).hexdigest()
+
+
+def verify_archive_intake(corpus_path, archive_root, root):
+    """Verify the archived entry bodies independently of URLs and ancestry labels."""
+    archive_root = Path(archive_root)
+    if archive_root.is_symlink() or archive_root.is_junction():
+        raise ValueError('Use an ordinary private archive directory')
+    archives = archive_root.resolve(strict=True)
+    if not archives.is_relative_to(root) or not archives.is_dir():
+        raise ValueError('Keep panel archives under the private root')
+    corpus, corpus_digest = read_corpus(private_file(corpus_path, root))
+    cases, partitions = validate_corpus(corpus)
+    archive_type = runpy.run_path(str(REPO / 'crates/waypoint_browser/src/rehearsal_replay.py'))['Archive']
+    bodies = {}
+    for case_id, case in cases.items():
+        captured = archives / case_id / 'source-page'
+        source = captured / 'inventory.json'
+        resolved, inventory, _ = private_object(source, archives, 128 * 1024)
+        if resolved != source:
+            raise ValueError(f'Redirected archive inventory for {case_id}')
+        files = inventory.get('files')
+        entry = inventory.get('entry')
+        name = 'replay.json'
+        if (not exact_count(inventory.get('schema'), 1) or not isinstance(files, dict) or len(files) > 516
+                or not isinstance(entry, str) or entry == name or entry not in files
+                or files.get(name) != case['input_manifest_sha256']):
+            raise ValueError(f'Archive inventory differs from frozen case {case_id}')
+        path = captured / 'archive' / name
+        if private_file(path, archives) != path:
+            raise ValueError(f'Redirected archive manifest for {case_id}')
+        try:
+            archive_type(path.parent, name, files, entry)
+        except (ValueError, OSError) as error:
+            raise ValueError(f'Archive validation failed for {case_id}: {error}') from error
+        partition = case['partition']
+        previous_partition, previous_id = bodies.setdefault(files[entry], (partition, case_id))
+        if previous_partition != partition:
+            raise ValueError(f'Exact entry body reused across partitions by {previous_id} and {case_id}')
+    return {'corpus_sha256': corpus_digest, 'entries_checked': len(cases),
+            'distinct_entry_bodies': len(bodies), 'partitions': partitions}
 
 
 def counts(rows):
@@ -383,6 +424,8 @@ def main():
                         help='Regrade a separate baseline collection from the same frozen partition')
     parser.add_argument('--compiled', action='store_true',
                         help='Regrade compiled Windows preparation receipts')
+    parser.add_argument('--archive-root', type=Path,
+                        help='Verify every frozen archive before accounting for the selected partition')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     root = (REPO / 'target').resolve(strict=True)
@@ -390,7 +433,12 @@ def main():
         output = args.output.resolve()
         if not output.is_relative_to(root) or args.output.is_symlink() or args.output.is_junction():
             raise ValueError('Keep panel results private under target')
+        intake = verify_archive_intake(args.corpus, args.archive_root, root) if args.archive_root else None
         summary = summarize(args.corpus, args.receipt, args.partition, root, compiled=args.compiled)
+        if intake is not None:
+            if intake['corpus_sha256'] != summary['corpus_sha256']:
+                raise ValueError('Frozen corpus changed after archive intake')
+            summary['archive_intake'] = intake
         if args.baseline_receipt:
             baseline = summarize(args.corpus, args.baseline_receipt, args.partition, root, compiled=args.compiled)
             summary['comparison'] = compare_panels(baseline, summary)

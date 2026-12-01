@@ -48,3 +48,10 @@ confirms a single unblocked page with zero editable controls. The compiled
 grader's regression accepts this independently proven stop with zero model
 generations and the reviewed runtime identity. It rejects a different context
 length and a claimed final review. [WAI status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html)
+
+Archive intake verified 18 distinct entry bodies in the development panel.
+A controlled copy with a different origin, manifest and family passed the
+metadata checks. The new archive check rejected the shared entry bytes across
+partitions and separately rejected a damaged archive. The held-out panel
+still needs independently authored families and native receipts.
+[Archive intake](../FORM_EVALUATION.md#schema-6--exact-saved-candidate-input) · [WebArena-Verified](https://github.com/ServiceNow/webarena-verified)

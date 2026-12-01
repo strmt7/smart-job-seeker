@@ -11,9 +11,9 @@ from unittest.mock import patch
 TOOLS = Path(__file__).resolve().parents[1]
 with patch.object(sys, "path", [str(TOOLS), *sys.path]):
     from form_corpus import sha, validate_corpus
-    from freeze_form_development_panel import REPO, stage_panel
+    from freeze_form_development_panel import REPO, json_bytes, stage_panel
     from qualify_preparation_ui import stage_frozen_case
-    from summarize_form_panel import summarize
+    from summarize_form_panel import summarize, verify_archive_intake
 
 
 class FormDevelopmentPanelTests(unittest.TestCase):
@@ -86,6 +86,37 @@ class FormDevelopmentPanelTests(unittest.TestCase):
         del membership["provenance"]
         with self.assertRaisesRegex(ValueError, "case metadata"):
             validate_corpus(self.corpus)
+
+    def test_archive_intake_checks_entry_bytes_when_origin_and_family_differ(self):
+        case = next(row for row in self.corpus["cases"] if row["id"] == "closed-vacancy")
+        case["partition"] = "held_out"
+        corpus = self.root / "corpus.private.json"
+        corpus.write_bytes(json_bytes(self.corpus))
+        report = verify_archive_intake(corpus, self.root, self.root)
+        self.assertEqual(report["entries_checked"], 18)
+        self.assertEqual(report["distinct_entry_bodies"], 18)
+        self.assertEqual(report["partitions"], {"development": 17, "held_out": 1})
+
+        captured = self.root / "closed-vacancy/source-page"
+        entry = captured / "archive/index.html"
+        entry.write_bytes((self.root / "membership/source-page/archive/index.html").read_bytes())
+        manifest_path = captured / "archive/replay.json"
+        manifest = json.loads(manifest_path.read_bytes())
+        manifest["resources"][0]["body_sha256"] = sha(entry)
+        manifest_path.write_bytes(json_bytes(manifest))
+        case["input_manifest_sha256"] = sha(manifest_path)
+        corpus.write_bytes(json_bytes(self.corpus))
+        inventory_path = captured / "inventory.json"
+        inventory = json.loads(inventory_path.read_bytes())
+        inventory["files"].update({"index.html": sha(entry), "replay.json": sha(manifest_path)})
+        inventory_path.write_bytes(json_bytes(inventory))
+
+        validate_corpus(self.corpus)
+        with self.assertRaisesRegex(ValueError, "Exact entry body reused across partitions"):
+            verify_archive_intake(corpus, self.root, self.root)
+        entry.write_bytes(entry.read_bytes() + b"\n")
+        with self.assertRaisesRegex(ValueError, "Archive validation failed for closed-vacancy: replay_body_changed"):
+            verify_archive_intake(corpus, self.root, self.root)
 
     def test_archive_body_change_is_rejected_before_runner_or_model_start(self):
         for case, file in (("locality", "review.html"), ("framed-contact", "contact.html"),
