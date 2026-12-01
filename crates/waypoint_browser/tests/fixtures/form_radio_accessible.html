@@ -9,6 +9,10 @@
   <span id="schedule-one">Day</span><input id="day" type="radio" name="schedule" aria-labelledby="schedule-one" checked>
   <span id="schedule-two">Evening</span><input id="evening" type="radio" name="schedule" aria-labelledby="schedule-two" onchange="this.setAttribute('data-seen',String(this.checked))">
 </fieldset>
+<fieldset><legend>Interview window</legend>
+  <div role="group" aria-label="Morning session"><label><input type="radio" name="window"> Before noon</label></div>
+  <div role="group" aria-label="Afternoon session"><label><input type="radio" name="window"> After noon</label></div>
+</fieldset>
 <fieldset aria-label="Travel preference">
   <input id="travel-no" type="radio" name="travel" aria-label="No" checked>
   <input id="travel-yes" type="radio" name="travel" aria-label="Yes" onchange="this.setAttribute('data-seen',String(this.checked))">

@@ -3988,7 +3988,36 @@ fn selects_accessibly_labelled_native_radio_groups() {
     let live = driver
         .open(&file_url("form_radio_accessible.html"))
         .unwrap();
-    assert_eq!(live.walls, vec!["an unavailable field needs manual review"]);
+    assert!(live
+        .walls
+        .iter()
+        .any(|wall| wall == "an unavailable field needs manual review"));
+    assert!(live
+        .walls
+        .iter()
+        .any(|wall| wall == "a radio group spans multiple section identities; review it manually"));
+    let split = live
+        .schema
+        .fields
+        .iter()
+        .find(|field| field.label == "Interview window")
+        .unwrap();
+    assert!(split.sensitive);
+    assert!(split.context.sections.is_empty());
+    let schedule = live
+        .schema
+        .fields
+        .iter()
+        .find(|field| field.label == "Schedule")
+        .unwrap();
+    assert_eq!(schedule.context.sections.len(), 1);
+    assert_eq!(schedule.context.sections[0].label, "Schedule");
+    assert_eq!(
+        schedule.field_type,
+        FormFieldType::Radio {
+            options: vec!["Day".into(), "Evening".into()],
+        }
+    );
     let group = live
         .schema
         .fields
@@ -4121,6 +4150,20 @@ fn selects_accessibly_labelled_native_radio_groups() {
 fn controls_reject_an_aria_disabled_ancestor_after_inspection() {
     let mut driver = CdpDriver::launch(vec![]).expect("launch browser");
     let live = driver.open(&file_url("form_aria_locked.html")).unwrap();
+    assert!(live.walls.is_empty(), "{:?}", live.walls);
+    for selector in ["#inactive-name", "#reviewed-name"] {
+        assert!(live
+            .schema
+            .fields
+            .iter()
+            .all(|field| field.selector != selector));
+        assert!(driver
+            .execute(&BrowserCommand::Fill {
+                selector: selector.into(),
+                value: PacketValue::Text("Fictional overwrite".into()),
+            })
+            .is_err());
+    }
     let options = &live
         .schema
         .fields

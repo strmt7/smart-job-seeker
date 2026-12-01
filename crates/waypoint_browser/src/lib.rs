@@ -3343,6 +3343,8 @@ impl CdpDriver {
             }
             const path = parts.join(' > ');
             const nativeDisabled = this.matches(':disabled');
+            const nativeReadOnly = (this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement) &&
+                this.hasAttribute('readonly') && this.willValidate === false;
             const available = !nativeDisabled && this.readOnly !== true && !this.closest('[aria-disabled="true" i], [aria-readonly="true" i]');
             let inactiveForm = false;
             if (!visible && inactiveContainer && !this.getClientRects().length) {
@@ -3360,7 +3362,7 @@ impl CdpDriver {
                         Array.prototype.every.call(references, control => inactiveContainer.contains(control));
                 }
             }
-            return path.length <= 4096 ? {visible, path, available, nativeDisabled, needsReview, dialogObscured, inactiveForm} : null;
+            return path.length <= 4096 ? {visible, path, available, nativeDisabled, nativeReadOnly, needsReview, dialogObscured, inactiveForm} : null;
         }"#.replace("/*RECORDED_TAB_SCOPE*/", RECORDED_TAB_SCOPE),
         "arguments":[{"value":inspect_inactive_container},{"value":FORM_CONTROL_INSPECTION_LIMIT}],"returnByValue":true}));
         let released = self
@@ -3408,6 +3410,10 @@ impl CdpDriver {
             available,
             native_disabled: value
                 .get("nativeDisabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            native_read_only: value
+                .get("nativeReadOnly")
                 .and_then(Value::as_bool)
                 .unwrap_or(false),
             needs_review,
@@ -5025,6 +5031,7 @@ impl CdpDriver {
                     path,
                     available,
                     native_disabled,
+                    native_read_only,
                     needs_review,
                     dialog_obscured,
                     inactive_form,
@@ -5125,7 +5132,13 @@ impl CdpDriver {
                             wall_flags.push("a custom control needs manual review: A dialog covers a form field; resolve it in the visible browser, then inspect again".into());
                         }
                     }
-                    if rendered && !available {
+                    // Proven optional native inactive controls are outside the
+                    // edit inventory. Required controls and unresolved locks
+                    // still need review before independently entering fields.
+                    if rendered
+                        && !available
+                        && (required || !(native_disabled || native_read_only))
+                    {
                         wall_flags.push(if required {
                             "a required field is disabled or read-only".into()
                         } else {
@@ -5540,103 +5553,105 @@ impl CdpDriver {
             }
             let mut section_path = Vec::new();
             let mut section_context_complete = !group_scan_incomplete;
-            if input_type != "radio" {
-                if let Some(groups) = field_containers.get(&control.node_id) {
-                    if groups.len() > 8 {
+            if let Some(groups) = field_containers.get(&control.node_id) {
+                if groups.len() > 8 {
+                    section_context_complete = false;
+                    walls.push("field group nesting exceeds the inspection limit".into());
+                }
+                let mut context = Vec::new();
+                for (group_id, legend, group_ref, heading, ambiguous, inferred) in
+                    groups.iter().take(8)
+                {
+                    if *ambiguous {
                         section_context_complete = false;
-                        walls.push("field group nesting exceeds the inspection limit".into());
+                        walls.push(
+                            "a section heading is ambiguous; review the form manually".into(),
+                        );
+                        continue;
                     }
-                    let mut context = Vec::new();
-                    for (group_id, legend, group_ref, heading, ambiguous, inferred) in
-                        groups.iter().take(8)
-                    {
-                        if *ambiguous {
-                            section_context_complete = false;
-                            walls.push(
-                                "a section heading is ambiguous; review the form manually".into(),
-                            );
-                            continue;
-                        }
-                        let verified_heading = if let Some(node) = heading {
-                            let text = if let Some(text) = checked_section_headings.get(node) {
-                                text.clone()
-                            } else if checked_section_headings.len() < 32 {
-                                let text = self
-                                    .with_review_timeout(|driver| {
-                                        driver.rendered_section_heading(*node)
-                                    })
-                                    .ok()
-                                    .flatten();
-                                checked_section_headings.insert(*node, text.clone());
-                                text
-                            } else {
-                                None
-                            };
-                            if text.is_none() {
-                                section_context_complete = false;
-                                walls.push("a section heading could not be verified; review the form manually".into());
-                                continue;
-                            }
+                    let verified_heading = if let Some(node) = heading {
+                        let text = if let Some(text) = checked_section_headings.get(node) {
+                            text.clone()
+                        } else if checked_section_headings.len() < 32 {
+                            let text = self
+                                .with_review_timeout(|driver| {
+                                    driver.rendered_section_heading(*node)
+                                })
+                                .ok()
+                                .flatten();
+                            checked_section_headings.insert(*node, text.clone());
                             text
                         } else {
                             None
                         };
-                        let group = if let Some(ids) = group_ref {
-                            let parts: Vec<_> = ids.split_whitespace().collect();
-                            if ids.len() <= 512 && !parts.is_empty() && parts.len() <= 16 {
-                                parts
-                                    .iter()
-                                    .map(|id| referenced.get(*id).and_then(Option::as_ref))
-                                    .collect::<Option<Vec<_>>>()
-                                    .map(|parts| {
-                                        parts
-                                            .into_iter()
-                                            .map(String::as_str)
-                                            .collect::<Vec<_>>()
-                                            .join(" ")
-                                    })
-                            } else {
-                                None
-                            }
-                        } else {
-                            verified_heading.or_else(|| Some(legend.clone()))
-                        };
-                        if let Some(group) =
-                            group.filter(|group| !group.trim().is_empty() && group.len() <= 500)
-                        {
-                            // Keep structural identity even when the display path deduplicates
-                            // an equal legend. Repeated records may have identical labels.
-                            section_path.push(waypoint_applications::form_mapping::FormSection {
-                                id: format!("group:{group_id}"),
-                                label: group.clone(),
-                                inferred: *inferred,
-                            });
-                            if !label.eq_ignore_ascii_case(&group)
-                                && !context.iter().any(|existing: &String| {
-                                    existing
-                                        .strip_prefix("Possible section: ")
-                                        .unwrap_or(existing)
-                                        .eq_ignore_ascii_case(&group)
-                                })
-                            {
-                                context.push(if *inferred {
-                                    format!("Possible section: {group}")
-                                } else {
-                                    group
-                                });
-                            }
-                        } else {
+                        if text.is_none() {
                             section_context_complete = false;
                             walls.push(
-                                "a field group has an unresolved or ambiguous accessible label"
+                                "a section heading could not be verified; review the form manually"
                                     .into(),
                             );
+                            continue;
                         }
+                        text
+                    } else {
+                        None
+                    };
+                    let group = if let Some(ids) = group_ref {
+                        let parts: Vec<_> = ids.split_whitespace().collect();
+                        if ids.len() <= 512 && !parts.is_empty() && parts.len() <= 16 {
+                            parts
+                                .iter()
+                                .map(|id| referenced.get(*id).and_then(Option::as_ref))
+                                .collect::<Option<Vec<_>>>()
+                                .map(|parts| {
+                                    parts
+                                        .into_iter()
+                                        .map(String::as_str)
+                                        .collect::<Vec<_>>()
+                                        .join(" ")
+                                })
+                        } else {
+                            None
+                        }
+                    } else {
+                        verified_heading.or_else(|| Some(legend.clone()))
+                    };
+                    if let Some(group) =
+                        group.filter(|group| !group.trim().is_empty() && group.len() <= 500)
+                    {
+                        // Keep structural identity even when the display path deduplicates
+                        // an equal legend. Repeated records may have identical labels.
+                        section_path.push(waypoint_applications::form_mapping::FormSection {
+                            id: format!("group:{group_id}"),
+                            label: group.clone(),
+                            inferred: *inferred,
+                        });
+                        if !label.eq_ignore_ascii_case(&group)
+                            && !context.iter().any(|existing: &String| {
+                                existing
+                                    .strip_prefix("Possible section: ")
+                                    .unwrap_or(existing)
+                                    .eq_ignore_ascii_case(&group)
+                            })
+                        {
+                            context.push(if *inferred {
+                                format!("Possible section: {group}")
+                            } else {
+                                group
+                            });
+                        }
+                    } else {
+                        section_context_complete = false;
+                        walls.push(
+                            "a field group has an unresolved or ambiguous accessible label".into(),
+                        );
                     }
-                    if !context.is_empty() {
-                        context.push(label);
-                        label = context.join(" — ");
-                    }
+                }
+                // Radio options keep their leaf labels. The aggregate field
+                // carries the verified sections separately for final review.
+                if input_type != "radio" && !context.is_empty() {
+                    context.push(label);
+                    label = context.join(" — ");
                 }
             }
 
@@ -5876,6 +5891,11 @@ impl CdpDriver {
                         if let FormFieldType::Radio { options } = &mut field.field_type {
                             options.push(label.clone());
                         }
+                        if field.context.sections != section_path {
+                            field.context.sections.clear();
+                            field.sensitive = true;
+                            walls.push("a radio group spans multiple section identities; review it manually".into());
+                        }
                         field.sensitive |= sensitive || shared_container;
                         field.required |= required;
                     } else {
@@ -5906,7 +5926,10 @@ impl CdpDriver {
                         let index = fields.len();
                         radio_groups.insert(key, index);
                         fields.push(FormField {
-                            context: Default::default(),
+                            context: waypoint_applications::form_mapping::FormFieldContext {
+                                sections: section_path,
+                                select_prompt: None,
+                            },
                             selector: selector.clone(),
                             label: group_label.clone(),
                             field_type: FormFieldType::Radio {
@@ -7949,6 +7972,7 @@ struct ControlVisibility {
     path: String,
     available: bool,
     native_disabled: bool,
+    native_read_only: bool,
     needs_review: bool,
     dialog_obscured: bool,
     inactive_form: bool,

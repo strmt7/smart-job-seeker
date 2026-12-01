@@ -8,6 +8,8 @@
 <label>Attachment <input id="file" type="file"></label>
 <div id="editor" role="textbox" aria-label="Notes" contenteditable="true"></div>
 </div>
+<fieldset disabled><legend>Inactive details</legend><label>Earlier name <input id="inactive-name"></label></fieldset>
+<label>Reviewed name <input id="reviewed-name" value="Fictional candidate" readonly></label>
 <label>Option state <select id="option-lock" onchange="document.getElementById('d-single').setAttribute('aria-disabled','true')"><option>Open</option><option>Lock option</option></select></label>
 <label>State <select id="lock" onchange="document.getElementById('controls').setAttribute('aria-disabled','TRUE');document.getElementById('d-single').setAttribute('aria-disabled','true')"><option>Open</option><option>Lock</option></select></label>
 </body></html>
