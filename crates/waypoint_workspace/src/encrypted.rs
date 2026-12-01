@@ -8,12 +8,6 @@ fn error(message: impl std::fmt::Display) -> WorkspaceError {
     WorkspaceError::Export(format!("Encrypted workspace: {message}"))
 }
 
-fn random_tag() -> Result<String, WorkspaceError> {
-    let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes).map_err(|_| error("random generation failed"))?;
-    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
-}
-
 fn read_key(path: &Path, sealer: &dyn Sealer) -> Result<Zeroizing<[u8; 32]>, WorkspaceError> {
     let metadata = std::fs::symlink_metadata(path)?;
     if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > 16384 {
@@ -36,17 +30,14 @@ fn create_key(
     let mut key = Zeroizing::new([0u8; 32]);
     getrandom::fill(key.as_mut()).map_err(|_| error("random generation failed"))?;
     let sealed = sealer.seal(key.as_ref()).map_err(error)?;
-    let staging = dir.join(format!(".workspace-key-{}.tmp", random_tag()?));
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&staging)?;
-    file.write_all(&sealed)?;
-    file.sync_all()?;
-    drop(file);
-    // A hard link fails if another process created the destination first.
-    std::fs::hard_link(&staging, target)?;
-    std::fs::remove_file(&staging)?;
+    let mut staged = tempfile::Builder::new()
+        .prefix(".workspace-key-")
+        .tempfile_in(dir)?;
+    staged.write_all(&sealed)?;
+    staged.as_file().sync_all()?;
+    staged
+        .persist_noclobber(target)
+        .map_err(|failure| failure.error)?;
     Ok(key)
 }
 
@@ -107,12 +98,14 @@ impl Workspace {
             create_key(dir, &key_path, sealer.as_ref())?
         };
         if !encrypted.exists() && plain.exists() {
-            let staging = dir.join(format!(".jobs-encrypted-{}.tmp", random_tag()?));
-            Store::export_plaintext_to_encrypted(&plain, &staging, &key).map_err(error)?;
+            let staging = tempfile::Builder::new()
+                .prefix(".workspace-migration-")
+                .tempdir_in(dir)?;
+            let database = staging.path().join("jobs.encrypted.sqlite3");
+            Store::export_plaintext_to_encrypted(&plain, &database, &key).map_err(error)?;
             // Validate schema and migrations before publishing the new path.
-            drop(Store::open_encrypted(&staging, &key)?);
-            std::fs::hard_link(&staging, &encrypted)?;
-            std::fs::remove_file(&staging)?;
+            drop(Store::open_encrypted(&database, &key)?);
+            std::fs::hard_link(&database, &encrypted)?;
         }
         let mut store = Store::open_encrypted(&encrypted, &key)?.with_sealer(sealer);
         let sealed_now = store.seal_existing_rows()?;
@@ -148,17 +141,48 @@ impl SourceRunAccess {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_plaintext_migration_can_retry_with_the_sealed_key() {
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path();
+        let plain = dir.join("jobs.sqlite3");
+        let encrypted = dir.join("jobs.encrypted.sqlite3");
+        let key = dir.join("workspace-key.dpapi");
+        {
+            let mut workspace = Workspace::open(dir).unwrap();
+            workspace
+                .add_fact("fictional retained experience", FactOrigin::UserAttested)
+                .unwrap();
+        }
+        let original = std::fs::read(&plain).unwrap();
+        let incomplete = b"SQLite format 3\0incomplete fictional fixture";
+        std::fs::write(&plain, incomplete).unwrap();
+        assert!(Workspace::open_encrypted(dir).is_err());
+        assert_eq!(std::fs::read(&plain).unwrap(), incomplete);
+        assert!(!encrypted.exists());
+        assert_eq!(std::fs::read_dir(dir).unwrap().count(), 3);
+        let sealed = std::fs::read(&key).unwrap();
+
+        std::fs::write(&plain, &original).unwrap();
+        let workspace = Workspace::open_encrypted(dir).unwrap();
+        assert_eq!(std::fs::read(&key).unwrap(), sealed);
+        assert_eq!(std::fs::read(&plain).unwrap(), original);
+        assert_eq!(
+            workspace.facts().unwrap()[0].text,
+            "fictional retained experience"
+        );
+        drop(workspace);
+        assert_eq!(std::fs::read_dir(dir).unwrap().count(), 4);
+    }
+
     #[test]
     fn encrypted_workspace_preserves_plaintext_source_and_reopens() {
-        let dir = std::env::temp_dir().join(format!(
-            "waypoint-workspace-cipher-{}-{}",
-            std::process::id(),
-            random_tag().unwrap()
-        ));
-        std::fs::create_dir(&dir).unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path();
         let original = dir.join("jobs.sqlite3");
         {
-            let mut ws = Workspace::open(&dir).unwrap();
+            let mut ws = Workspace::open(dir).unwrap();
             ws.add_fact("fictional migrated qualification", FactOrigin::UserAttested)
                 .unwrap();
             let job_id = JobIdentityId::new("fictional-migrated-job").unwrap();
@@ -182,18 +206,18 @@ mod tests {
             )
             .unwrap();
             assert!(
-                Workspace::open_encrypted(&dir).is_err(),
+                Workspace::open_encrypted(dir).is_err(),
                 "second workspace must be refused"
             );
         }
-        let mut ws = Workspace::open_encrypted(&dir).unwrap();
+        let mut ws = Workspace::open_encrypted(dir).unwrap();
         assert!(ws.sealing_status().contains("plaintext"));
         assert_eq!(
             ws.facts().unwrap()[0].text,
             "fictional migrated qualification"
         );
         assert!(original.exists());
-        assert!(Workspace::open(&dir).is_err());
+        assert!(Workspace::open(dir).is_err());
         let encrypted_bytes = std::fs::read(ws.db_path.as_ref().unwrap()).unwrap();
         assert!(!encrypted_bytes.starts_with(b"SQLite format 3"));
         let position = b"fictional-private-position-description";
@@ -243,15 +267,15 @@ mod tests {
         let indexer = ws.duplicate_indexer().unwrap();
         drop(ws);
         assert!(
-            Workspace::open_encrypted(&dir).is_err(),
+            Workspace::open_encrypted(dir).is_err(),
             "indexer must keep the workspace locked"
         );
         drop(indexer);
         assert!(
-            Workspace::open(&dir).is_err(),
+            Workspace::open(dir).is_err(),
             "plaintext build must not reopen the retained old database"
         );
-        let reopened = Workspace::open_encrypted(&dir).unwrap();
+        let reopened = Workspace::open_encrypted(dir).unwrap();
         let facts = reopened.facts().unwrap();
         assert!(facts
             .iter()
@@ -259,15 +283,5 @@ mod tests {
         assert!(facts
             .iter()
             .any(|f| f.text == "fictional concurrent update"));
-        drop(reopened);
-        for name in [
-            "jobs.sqlite3",
-            "jobs.encrypted.sqlite3",
-            "workspace-key.dpapi",
-            ".workspace.lock",
-        ] {
-            std::fs::remove_file(dir.join(name)).unwrap();
-        }
-        std::fs::remove_dir(dir).unwrap();
     }
 }

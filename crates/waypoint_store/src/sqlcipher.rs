@@ -115,30 +115,50 @@ impl Store {
             return Err("Source is not a plaintext SQLite database".into());
         }
         // Refuse overwrite even if the destination is an empty or partial file.
-        std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(destination)?;
-        let conn = Connection::open(source)?;
-        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        let key = key_text(key);
+        match std::fs::symlink_metadata(destination) {
+            Ok(_) => return Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists).into()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            Err(error) => return Err(error.into()),
+        }
+        let parent = destination
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let staging = tempfile::Builder::new()
+            .prefix(".workspace-export-")
+            .tempdir_in(parent)?;
+        // Keep SQLite sidecars in the same owned temporary directory.
+        let encrypted = tempfile::NamedTempFile::new_in(staging.path())?.into_temp_path();
+        let filename = encrypted
+            .to_str()
+            .ok_or("The encrypted export path is not valid UTF-8")?;
+        let conn = Connection::open_with_flags(source, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        let encoded_key = key_text(key);
         conn.execute(
             "ATTACH DATABASE ?1 AS encrypted KEY ?2",
-            params![destination.to_string_lossy().as_ref(), key.as_str()],
+            params![filename, encoded_key.as_str()],
         )?;
         conn.execute_batch("BEGIN EXCLUSIVE;")?;
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         conn.query_row("SELECT sqlcipher_export('encrypted')", [], |_| Ok(()))?;
         conn.execute_batch(&format!(
             "PRAGMA encrypted.user_version={version}; COMMIT; DETACH DATABASE encrypted;"
         ))?;
         drop(conn);
-        let test = Connection::open(destination)?;
-        let statement = Zeroizing::new(format!("PRAGMA key = '{}';", key.as_str()));
-        test.execute_batch(&statement)?;
+        let test = Connection::open_with_flags(&encrypted, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        Self::apply_encryption_key(&test, key)?;
         let integrity: String = test.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
         if integrity != "ok" {
             return Err("Encrypted database integrity check failed".into());
         }
+        drop(test);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&encrypted)?
+            .sync_all()?;
+        encrypted
+            .persist_noclobber(destination)
+            .map_err(|failure| failure.error)?;
         Ok(())
     }
 }
@@ -274,5 +294,102 @@ mod tests {
         std::fs::remove_file(source).unwrap();
         std::fs::remove_file(target).unwrap();
         std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_encrypted_export_leaves_its_destination_available_for_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("original.sqlite3");
+        let destination = dir.path().join("encrypted.sqlite3");
+        let partial = b"SQLite format 3\0incomplete fictional fixture";
+        std::fs::write(&source, partial).unwrap();
+        let key = [73u8; 32];
+        assert!(Store::export_plaintext_to_encrypted(&source, &destination, &key).is_err());
+        assert_eq!(std::fs::read(&source).unwrap(), partial);
+        assert!(
+            !destination.exists(),
+            "a partial destination blocks the retry"
+        );
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+
+        std::fs::remove_file(&source).unwrap();
+        {
+            let conn = Connection::open(&source).unwrap();
+            conn.execute_batch("CREATE TABLE retained(value TEXT); INSERT INTO retained VALUES('fictional workspace'); PRAGMA user_version=9;").unwrap();
+        }
+        Store::export_plaintext_to_encrypted(&source, &destination, &key).unwrap();
+        let conn =
+            Connection::open_with_flags(&destination, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        Store::apply_encryption_key(&conn, &key).unwrap();
+        assert_eq!(
+            conn.query_row("SELECT value FROM retained", [], |row| row
+                .get::<_, String>(0))
+                .unwrap(),
+            "fictional workspace"
+        );
+        assert_eq!(
+            conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
+                .unwrap(),
+            9
+        );
+    }
+
+    #[test]
+    fn competing_encrypted_exports_publish_one_verified_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("Αρχικό αρχείο.sqlite3");
+        let destination = dir.path().join("copie chiffrée.sqlite3");
+        {
+            let conn = Connection::open(&source).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE retained(value TEXT);
+                 INSERT INTO retained VALUES('fictional workspace');
+                 PRAGMA user_version=9;",
+            )
+            .unwrap();
+        }
+        let original = std::fs::read(&source).unwrap();
+        let keys = [[81; 32], [47; 32]];
+        let start = std::sync::Barrier::new(keys.len());
+        let attempts = std::thread::scope(|scope| {
+            keys.map(|key| {
+                let (source, destination, start) = (&source, &destination, &start);
+                scope.spawn(move || {
+                    start.wait();
+                    Store::export_plaintext_to_encrypted(source, destination, &key).map_err(
+                        |error| {
+                            assert_eq!(
+                                error
+                                    .downcast_ref::<std::io::Error>()
+                                    .map(std::io::Error::kind),
+                                Some(std::io::ErrorKind::AlreadyExists),
+                                "{error}"
+                            );
+                        },
+                    )
+                })
+            })
+            .map(|worker| worker.join().unwrap())
+        });
+        assert_eq!(attempts.iter().filter(|result| result.is_ok()).count(), 1);
+        let winner = attempts.iter().position(Result::is_ok).unwrap();
+        {
+            let conn = Connection::open_with_flags(&destination, OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .unwrap();
+            Store::apply_encryption_key(&conn, &keys[winner]).unwrap();
+            assert_eq!(
+                conn.query_row("SELECT value FROM retained", [], |row| row
+                    .get::<_, String>(0))
+                    .unwrap(),
+                "fictional workspace"
+            );
+            assert_eq!(
+                conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))
+                    .unwrap(),
+                9
+            );
+        }
+        assert_eq!(std::fs::read(&source).unwrap(), original);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
     }
 }
