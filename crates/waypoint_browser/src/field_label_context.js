@@ -115,11 +115,13 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
                 if (paintedText && (style.clipPath !== 'none' || style.clip !== 'auto' || style.contentVisibility === 'hidden')) return null;
                 if (inferredCaption && ((style.maskImage && style.maskImage !== 'none')
                     || parent.getAttribute('aria-hidden') === 'true')) return null;
-                const clipX = /^(hidden|clip|scroll|auto)$/.test(style.overflowX);
-                const clipY = /^(hidden|clip|scroll|auto)$/.test(style.overflowY);
+                const paintContainment = style.display !== 'contents' && /(?:^|\s)(paint|strict|content)(?:\s|$)/.test(style.contain);
+                const clipX = paintContainment || /^(hidden|clip|scroll|auto)$/.test(style.overflowX);
+                const clipY = paintContainment || /^(hidden|clip|scroll|auto)$/.test(style.overflowY);
                 let clip = bounds;
-                if (inferredCaption && (clipX || clipY) && !(region === controlRegion && parent === element)) {
-                    if ((style.overflowX === 'clip' || style.overflowY === 'clip') && style.overflowClipMargin !== '0px') return null;
+                if ((inferredCaption || paintContainment) && (clipX || clipY) && !(region === controlRegion && parent === element)) {
+                    if ((paintContainment || style.overflowX === 'clip' || style.overflowY === 'clip')
+                        && style.overflowClipMargin !== '0px') return null;
                     // Overflow clips the contents inside the border and scrollbars.
                     const x = bounds.left + parent.clientLeft, y = bounds.top + parent.clientTop;
                     clip = {left:x, top:y, right:x + parent.clientWidth, bottom:y + parent.clientHeight};
@@ -131,7 +133,8 @@ function waypointFieldLabelContext(tightFileLabels = false, projectInline = true
                     || style.rotate !== 'none' || style.scale !== 'none' || Number(style.zoom) !== 1)) return null;
                 if (clipX && (rect.left < clip.left || rect.right > clip.right)) return null;
                 if (clipY && (rect.top < clip.top || rect.bottom > clip.bottom)) return null;
-                parent = parent.parentElement;
+                // Clipping follows the rendered tree across slots and hosts.
+                parent = parent.assignedSlot || parent.parentElement || parent.getRootNode().host || null;
             }
             if (parent) return null;
             left = Math.min(left, rect.left); top = Math.min(top, rect.top);

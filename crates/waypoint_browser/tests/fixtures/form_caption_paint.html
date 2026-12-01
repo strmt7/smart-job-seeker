@@ -1,0 +1,57 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Fictional dispatch preferences</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 20px 20px 20px 250px; font: 16px system-ui; }
+  .row { display: flex; align-items: center; gap: 12px; width: 400px; height: 48px; }
+  .row span { flex: 0 0 175px; color: #b51a24; white-space: nowrap; }
+  .row select { flex: 0 0 106px; }
+  .shift { margin-left: -178px; }
+  .clip { display: block; width: 270px; overflow: hidden; }
+  .paint { width: 270px; contain: paint; }
+</style>
+
+<div class="row">
+  <span>Current dispatch zone</span>
+  <select id="visible"><option>Choose a zone</option></select>
+</div>
+
+<div id="visible-host">
+  <template shadowrootmode="open">
+    <style>
+      div { display: flex; align-items: center; gap: 12px; height: 48px; }
+      span { flex: 0 0 175px; color: #b51a24; white-space: nowrap; }
+      select { flex: 0 0 106px; }
+    </style>
+    <div><span>Current service zone</span><select id="shown"><option>Choose a zone</option></select></div>
+  </template>
+</div>
+
+<div id="clipped-host" class="clip">
+  <template shadowrootmode="open">
+    <style>
+      div { display: flex; align-items: center; gap: 12px; width: 400px; height: 48px; margin-left: -178px; }
+      span { flex: 0 0 175px; color: #b51a24; white-space: nowrap; }
+      select { flex: 0 0 106px; }
+    </style>
+    <div><span>Former billing zone</span><select id="shadow"><option>Choose a zone</option></select></div>
+  </template>
+</div>
+
+<div id="slotted-host">
+  <template shadowrootmode="open">
+    <div style="width: 270px; overflow: hidden;"><slot></slot></div>
+  </template>
+  <div class="row shift">
+    <span>Former mail zone</span>
+    <select id="slotted"><option>Choose a zone</option></select>
+  </div>
+</div>
+
+<div class="paint">
+  <div class="row shift">
+    <span>Former supply zone</span>
+    <select id="contained"><option>Choose a zone</option></select>
+  </div>
+</div>

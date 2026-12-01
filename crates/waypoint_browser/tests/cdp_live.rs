@@ -57,6 +57,65 @@ fn native_detail_preserves_primary_images_and_refuses_unseen_controls() {
     driver.execute(&BrowserCommand::Close).unwrap();
 }
 
+#[test]
+#[ignore = "checks the fixed recorded-caption query against rendered fictional controls"]
+fn recorded_caption_geometry_follows_composed_paint_ancestors() {
+    use serde_json::json;
+    use std::time::Duration;
+    use waypoint_browser::cdp::{BrowserProcess, Cdp};
+
+    let browser = BrowserProcess::launch(Duration::from_secs(20)).unwrap();
+    let mut cdp = Cdp::new(browser.connect().unwrap()).unwrap();
+    let fixture = loopback::HttpFixture::start(include_str!("fixtures/form_caption_paint.html"));
+    open_protocol_fixture(&mut cdp, &format!("{}/fixture", fixture.origin));
+    let query = include_str!("../src/field_label_context.js");
+    let expression = format!(
+        r#"(() => {{
+            const context = ({query});
+            const cases = [
+                [document, 'visible'],
+                [document.querySelector('#visible-host').shadowRoot, 'shown'],
+                [document.querySelector('#clipped-host').shadowRoot, 'shadow'],
+                [document, 'slotted'],
+                [document, 'contained'],
+            ];
+            const painted = (root, element) => {{
+                const box = element.getBoundingClientRect();
+                return root.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === element;
+            }};
+            return cases.map(([root, id]) => {{
+                const control = root.getElementById(id);
+                return {{
+                    caption: context.call(control, false, false, 'caption'),
+                    detail: context.call(control, false, false, 'recorded')?.adjacent_caption ?? null,
+                    captionPainted: painted(root, control.previousElementSibling),
+                    controlPainted: painted(root, control),
+                }};
+            }});
+        }})()"#,
+    );
+    let result = cdp
+        .call(
+            "Runtime.evaluate",
+            json!({"expression": expression, "returnByValue": true}),
+        )
+        .unwrap();
+    drop(cdp);
+    drop(browser);
+    assert_eq!(fixture.posts(), 0);
+    assert_eq!(
+        result["result"]["value"],
+        json!([
+            {"caption": "Current dispatch zone", "detail": "Current dispatch zone", "captionPainted": true, "controlPainted": true},
+            {"caption": "Current service zone", "detail": "Current service zone", "captionPainted": true, "controlPainted": true},
+            {"caption": null, "detail": null, "captionPainted": false, "controlPainted": true},
+            {"caption": null, "detail": null, "captionPainted": false, "controlPainted": true},
+            {"caption": null, "detail": null, "captionPainted": false, "controlPainted": true},
+        ]),
+        "{result}"
+    );
+}
+
 fn fixtures_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
 }
