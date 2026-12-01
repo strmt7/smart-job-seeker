@@ -3075,15 +3075,19 @@ fn serve_request(
                 Some((job_id, checked_url, result, review)) => {
                     let job_id = JobIdentityId::new(&job_id).map_err(|e| e.to_string())?;
                     let binding = application_check::listing_binding(id)?;
-                    let (job_exists, same_listing) =
+                    let (job_exists, listing_identity) =
                         ws.read_snapshot(|ws| -> Result<_, request_error::RequestError> {
                             let job = ws.job(&job_id)?;
                             let Some((job, binding)) = job.as_ref().zip(binding.as_ref()) else {
-                                return Ok((job.is_some(), false));
+                                return Ok((job.is_some(), None));
                             };
-                            Ok((true, binding.matches_destination(ws, job, &checked_url)?))
+                            let identity = binding
+                                .matches_destination(ws, job, &checked_url)?
+                                .then(|| saved_listing_binding::display_identity(job));
+                            Ok((true, identity))
                         })?;
-                    let current = result != application_check::STALE_CHECK && same_listing;
+                    let current =
+                        result != application_check::STALE_CHECK && listing_identity.is_some();
                     let message = if current {
                         result
                     } else {
@@ -3101,14 +3105,51 @@ fn serve_request(
                     };
                     application_check::acknowledge(id)?;
                     let source_route = binding.as_ref().filter(|binding| binding.source_route);
+                    let revision = binding
+                        .as_ref()
+                        .filter(|_| current)
+                        .map(|binding| binding.revision().as_str());
                     json_reply(
                         stream,
                         "200 OK",
-                        json!({"status":"complete","result":message,"checked_url":checked_url,"current":current,"contacts":contacts,"source_route":source_route.is_some(),"listing_url":source_route.map(|binding| &binding.listing_url),"inference":inference}),
+                        json!({"status":"complete","result":message,"checked_url":checked_url,
+                            "current":current,"listing_identity":listing_identity.filter(|_| current),
+                            "listing_revision":revision,"contacts":contacts,"source_route":source_route.is_some(),
+                            "listing_url":source_route.map(|binding| &binding.listing_url),"inference":inference}),
                     );
                 }
                 None => json_reply(stream, "200 OK", json!({"status":"running"})),
             }
+        }
+        "/api/application-check/contact-current" => {
+            let id = JobIdentityId::new(body["id"].as_str().ok_or("Missing listing id")?)
+                .map_err(|_| "Invalid listing id")?;
+            let checked_url = body["checked_url"]
+                .as_str()
+                .filter(|url| !url.is_empty() && url.len() <= 2048)
+                .ok_or("Invalid checked URL")?;
+            let source_route = body["source_application"]
+                .as_bool()
+                .ok_or("Missing checked route kind")?;
+            let revision = Sha256Digest::new(
+                body["listing_revision"]
+                    .as_str()
+                    .ok_or("Missing listing revision")?,
+            )
+            .map_err(|_| "Invalid listing revision")?;
+            let current = ws.read_snapshot(|ws| -> Result<_, request_error::RequestError> {
+                let Some(job) = ws.job(&id)? else {
+                    return Ok(false);
+                };
+                Ok(saved_listing_binding::matches_checked_destination(
+                    ws,
+                    &job,
+                    checked_url,
+                    source_route,
+                    &revision,
+                )?)
+            })?;
+            json_reply(stream, "200 OK", json!({"current":current}));
         }
         "/api/discover/start" => {
             check_search_plan_binding(ws, &body)?;

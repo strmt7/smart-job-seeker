@@ -8,17 +8,21 @@ const node = (tag, text) => ({tag, text, children: [], listeners: {}, append(...
 const context = {URL, element: node, pendingApplicationCheck: () => null, api: async (path, body) => { calls.push({path, body}); return {task_id: 'task'}; }, sessionStorage: {setItem() {}}, followApplicationCheck: async () => {}, followFormInspection: async () => {}, notify() {}, document: {querySelector: () => ({checked: false})}};
 vm.runInNewContext(source, context);
 vm.runInNewContext(script.slice(script.indexOf('function applicationCheckMessage('), script.indexOf('function routeContactActions(')), context);
-const job = {id: 'fictional', state: 'shortlisted', canonical_url: 'https://jobs.example/role'};
+const identity = {id: 'fictional', canonical_url: 'https://jobs.example/role', title: 'Engineer', requisition_id: '200', content_hash: 'old'};
+const job = {...identity, state: 'shortlisted'};
 const link = context.sourceApplicationLink({source_application_url: 'https://jobs.example/role/application'}, job);
 assert.equal(link.children[0].href, 'https://jobs.example/role/application');
 assert.match(link.children[3].text, /Check its current status/);
 for (const url of ['https://other.example/apply', 'https://jobs.example/apply?token=secret', 'javascript:alert(1)', 'https://person@jobs.example/apply']) {
   assert.equal(context.sourceApplicationLink({source_application_url: url}, job), null);
 }
-const check = {current: true, sourceRoute: true, listingUrl: job.canonical_url, url: 'https://jobs.example/role/application', text: 'Fictional result'};
+const check = {current: true, sourceRoute: true, listing: identity, revision: 'a'.repeat(64), listingUrl: job.canonical_url, url: 'https://jobs.example/role/application', text: 'Fictional result'};
 assert.equal(context.applicationCheckMessage(check, job, {source_application_url: check.url}), 'Fictional result');
 assert.match(context.applicationCheckMessage(check, job, {source_application_url: 'https://jobs.example/role/new'}), /out of date/);
 assert.match(context.applicationCheckMessage(check, {canonical_url: 'https://jobs.example/other'}, {source_application_url: check.url}), /out of date/);
+const changed = {...job, title: 'Technician', requisition_id: '201', content_hash: 'new'};
+assert.match(context.applicationCheckMessage(check, changed, {source_application_url: check.url}), /out of date.*Earlier check.*Fictional result/);
+assert.equal(context.applicationCheckMessage(check, {...job,state:'prepared',last_seen:'100'}, {source_application_url: check.url}), 'Fictional result');
 const selectedStart = script.indexOf('if (applicationChecks.has(job.id)) {');
 const selectedEnd = script.indexOf('if (constraintReviewLabel(row))', selectedStart);
 assert.ok(selectedStart >= 0 && selectedEnd > selectedStart);

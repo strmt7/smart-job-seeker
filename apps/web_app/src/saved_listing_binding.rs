@@ -1,3 +1,4 @@
+use serde_json::{json, Value};
 use waypoint_domain::Sha256Digest;
 use waypoint_store::StoredJob;
 use waypoint_workspace::{Workspace, WorkspaceError};
@@ -25,8 +26,13 @@ impl SavedListingBinding {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn matches(&self, job: &StoredJob, description: Option<&str>) -> bool {
         self.revision == listing_revision(job, description)
+    }
+
+    pub(crate) fn revision(&self) -> &Sha256Digest {
+        &self.revision
     }
 
     pub(crate) fn matches_destination(
@@ -35,25 +41,125 @@ impl SavedListingBinding {
         job: &StoredJob,
         checked_url: &str,
     ) -> Result<bool, WorkspaceError> {
-        let destination_matches = if self.source_route {
-            workspace.job_application_route(&job.id)?.as_deref() == Some(checked_url)
-        } else {
-            job.canonical_url.as_deref() == Some(checked_url)
-        };
-        if !destination_matches {
-            return Ok(false);
-        }
-        let description = workspace.job_description(&job.id)?;
-        Ok(self.matches(job, description.as_deref()))
+        matches_checked_destination(
+            workspace,
+            job,
+            checked_url,
+            self.source_route,
+            &self.revision,
+        )
     }
 }
 
-fn listing_revision(job: &StoredJob, description: Option<&str>) -> Sha256Digest {
-    let listing = serde_json::json!({
-        "job_id": job.id, "source": job.source, "url": job.canonical_url,
-        "requisition": job.requisition_id, "title": job.title, "employer": job.employer,
+/// Only fields already available in the dashboard. The independent description
+/// is verified against the complete binding before reuse of a checked contact.
+pub(crate) fn display_identity(job: &StoredJob) -> Value {
+    json!({
+        "id": job.id, "source": job.source, "canonical_url": job.canonical_url,
+        "requisition_id": job.requisition_id, "title": job.title, "employer": job.employer,
         "location": job.location, "remote": job.remote, "posted_at": job.posted_at,
-        "content_hash": job.content_hash, "description": description,
-    });
+        "content_hash": job.content_hash,
+    })
+}
+
+pub(crate) fn matches_checked_destination(
+    workspace: &Workspace,
+    job: &StoredJob,
+    checked_url: &str,
+    source_route: bool,
+    revision: &Sha256Digest,
+) -> Result<bool, WorkspaceError> {
+    let destination_matches = if source_route {
+        workspace.job_application_route(&job.id)?.as_deref() == Some(checked_url)
+    } else {
+        job.canonical_url.as_deref() == Some(checked_url)
+    };
+    if !destination_matches {
+        return Ok(false);
+    }
+    let description = workspace.job_description(&job.id)?;
+    Ok(listing_revision(job, description.as_deref()) == *revision)
+}
+
+fn listing_revision(job: &StoredJob, description: Option<&str>) -> Sha256Digest {
+    let listing = json!({"identity":display_identity(job),"description":description});
     Sha256Digest::of(&listing.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        io::{Read, Write},
+        net::{TcpListener, TcpStream},
+    };
+    use waypoint_workspace::{DiscoveryTarget, StaticFetcher};
+
+    #[test]
+    fn checked_contact_preflight_requires_the_same_description_and_destination() {
+        let mut ws = Workspace::in_memory().unwrap();
+        let listing = "https://jobs.ashbyhq.com/ashby/fixture";
+        let route = "https://jobs.ashbyhq.com/ashby/fixture/application";
+        let body = json!({"jobs":[{
+            "id":"fixture","title":"Fictional engineer","jobUrl":listing,"applyUrl":route
+        }]})
+        .to_string();
+        let fetcher = StaticFetcher::default()
+            .route("https://api.ashbyhq.com/posting-api/job-board/ashby", &body);
+        assert_eq!(
+            ws.discover(&[DiscoveryTarget::new("ashby", "ashby")], &fetcher, 100)
+                .inserted,
+            1
+        );
+        let job = ws.jobs().unwrap().remove(0);
+        let description = ws.job_description(&job.id).unwrap();
+        let check = SavedListingBinding::capture(&job, description.as_deref(), true).unwrap();
+        let identity = display_identity(&job);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let verify = |workspace: &mut Workspace,
+                      destination: &str,
+                      source: bool,
+                      revision: &Sha256Digest| {
+            let body = json!({
+                "id":job.id,"checked_url":destination,"source_application":source,
+                "listing_revision":revision.as_str()
+            })
+            .to_string();
+            let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            write!(client, "POST /api/application-check/contact-current HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+            let (mut server, _) = listener.accept().unwrap();
+            crate::serve(&mut server, workspace, &mut None, "fixture-token", port).unwrap();
+            drop(server);
+            let mut response = String::new();
+            client.read_to_string(&mut response).unwrap();
+            assert!(response.starts_with("HTTP/1.1 200"));
+            let payload: Value =
+                serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+            payload["current"].as_bool().unwrap()
+        };
+        assert!(verify(&mut ws, route, true, check.revision()));
+        assert!(!verify(&mut ws, listing, true, check.revision()));
+        assert!(!verify(&mut ws, route, false, check.revision()));
+        assert!(verify(&mut ws, listing, false, check.revision()));
+
+        assert_eq!(
+            ws.replace_reviewed_description(
+                &job.id,
+                description.as_deref(),
+                "Fictional revised description",
+                "101",
+            )
+            .unwrap(),
+            waypoint_store::ReviewedDescriptionResult::Updated
+        );
+        let job = ws.job(&job.id).unwrap().unwrap();
+        assert_eq!(display_identity(&job), identity);
+        assert!(!verify(&mut ws, route, true, check.revision()));
+        assert!(!verify(&mut ws, listing, false, check.revision()));
+        let updated =
+            SavedListingBinding::capture(&job, Some("Fictional revised description"), true)
+                .unwrap();
+        assert!(verify(&mut ws, route, true, updated.revision()));
+    }
 }

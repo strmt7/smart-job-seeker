@@ -62,7 +62,22 @@ const message = document.querySelector('#message'); let timer;
 function notify(text) { message.textContent=text; message.classList.add('visible'); clearTimeout(timer); timer=setTimeout(()=>message.classList.remove('visible'),5000); }
 async function api(path, body) { const options={headers:{'X-Workspace-Token':token}}; if(body){options.method='POST';options.headers['Content-Type']='application/json';options.body=JSON.stringify(body);} const response=await fetch(path,options); const data=await response.json(); if(!response.ok){const error=new Error(data.error || 'Request failed');error.httpStatus=response.status;throw error;} return data; }
 function pendingApplicationCheck(){try{const pending=JSON.parse(sessionStorage.getItem('waypoint-application-check')||'null');return pending && typeof pending.task==='string' && typeof pending.job==='string'?pending:null;}catch(_){return null;}}
-function applicationCheckState(result){if(result.status!=='complete'||typeof result.checked_url!=='string'||typeof result.result!=='string'||typeof result.current!=='boolean')throw new Error('Application check result is incomplete');const check={url:result.checked_url,text:result.result,current:result.current,contacts:Array.isArray(result.contacts)?result.contacts.slice(0,16):[]};if(result.source_route===true){if(typeof result.listing_url!=='string')throw new Error('Application check result is incomplete');check.sourceRoute=true;check.listingUrl=result.listing_url;}return check;}
+function applicationCheckState(result){
+ if(result.status!=='complete'||typeof result.checked_url!=='string'||typeof result.result!=='string'||typeof result.current!=='boolean')throw new Error('Application check result is incomplete');
+ const check={url:result.checked_url,text:result.result,current:result.current,contacts:Array.isArray(result.contacts)?result.contacts.slice(0,16):[]};
+ if(result.source_route===true){
+  if(typeof result.listing_url!=='string')throw new Error('Application check result is incomplete');
+  check.sourceRoute=true;
+  check.listingUrl=result.listing_url;
+ }
+ if(result.current){
+  const identity=result.listing_identity;
+  if(!identity||typeof identity!=='object'||Array.isArray(identity)||typeof identity.id!=='string'||typeof identity.canonical_url!=='string'||typeof result.listing_revision!=='string'||!/^[0-9a-f]{64}$/.test(result.listing_revision))throw new Error('Application check result is incomplete');
+  check.listing=identity;
+  check.revision=result.listing_revision;
+ }
+ return check;
+}
 async function followApplicationCheck(task,job){if(applicationCheckFollowing)return;applicationCheckFollowing=true;try{let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/application-check/status',{task_id:task});}while(result.status==='running');const check=applicationCheckState(result);sessionStorage.removeItem('waypoint-application-check');applicationChecks.set(job,check);await refresh();}finally{applicationCheckFollowing=false;}}
 let applicationCheckRecovering=false;
 async function recoverPendingApplicationCheck(){
@@ -396,8 +411,58 @@ function reviewReasonManager(job){
  return box;
 }
 function sourceApplicationLink(row,job){if(!row.source_application_url||!job.canonical_url)return null;try{const source=new URL(job.canonical_url),route=new URL(row.source_application_url);if(source.protocol!=='https:'||route.protocol!=='https:'||route.origin!==source.origin||source.username||source.password||route.username||route.password||route.search||route.hash)return null;const box=element('div'),link=element('a','View source-reported application');link.href=route.href;link.target='_blank';link.rel='noopener noreferrer';const check=element('button','Check source application page');check.type='button';check.addEventListener('click',async()=>{let pending=pendingApplicationCheck();try{if(pending&&pending.job!==job.id)throw new Error('Resume the pending application check first');if(!pending){const started=await api('/api/application-check/start',{id:job.id,source_application:true});pending={task:started.task_id,job:job.id};sessionStorage.setItem('waypoint-application-check',JSON.stringify(pending));}await followApplicationCheck(pending.task,pending.job);}catch(e){if(e.message==='Application check not found')sessionStorage.removeItem('waypoint-application-check');notify(`${e.message}${pendingApplicationCheck()?' · Use Resume application check to retry.':''}`);renderJobs();try{await recoverPendingApplicationCheck();}catch(error){notify(`Could not recover application check: ${error.message}`);}}});box.append(link,check);if(['shortlisted','prepared'].includes(job.state)){const inspect=element('button','Inspect source application form');inspect.type='button';inspect.addEventListener('click',async()=>{inspect.disabled=true;notify('Inspecting source application; this may take a while');try{const started=await api('/api/form/inspect-start',{id:job.id,source_application:true,visible:document.querySelector('#manual-browser').checked,require_no_session:true});sessionStorage.setItem('waypoint-form-inspection',JSON.stringify({task:started.task_id,job:job.id}));await followFormInspection(started.task_id,job.id);}catch(e){notify(e.message);await refresh().catch(()=>{});await recoverReviewSession();}finally{inspect.disabled=false;}});box.append(inspect);}box.append(element('p','The source supplied this application link. Check its current status before using it.','footnote'));return box;}catch(_){return null;}}
-function applicationCheckMessage(check,job,row){const current=check.sourceRoute?check.listingUrl===job.canonical_url && check.url===row?.source_application_url:check.url===job.canonical_url;return check.current && current?check.text:'The application check is out of date; inspect the current listing again.';}
-function routeContactActions(check,job,row){const current=check.sourceRoute?check.listingUrl===job.canonical_url && check.url===row?.source_application_url:check.url===job.canonical_url;if(!check.current||!current||!Array.isArray(check.contacts)||!check.contacts.length)return null;const box=element('div','','fit-review');box.append(element('p','Unverified contacts from inspected pages. Check the source before addressing an application.','footnote'));for(const contact of check.contacts){if(typeof contact.address!=='string'||!contact.address)continue;const row=element('div','','web-candidate'),button=element('button','Use in unsent email draft');button.type='button';row.append(element('p',contact.address));if(contact.observed_on==='application page'||contact.observed_on==='listing')row.append(element('p',`Found on the ${contact.observed_on}.`,'footnote'));if(typeof contact.page_text_excerpt==='string'&&contact.page_text_excerpt)row.append(element('p',`Page text: ${contact.page_text_excerpt}`,'footnote'));else if(typeof contact.label==='string'&&contact.label)row.append(element('p',`Link label: ${contact.label}`,'footnote'));row.append(button);button.addEventListener('click',()=>showEmailDraft(job,null,contact.address));box.append(row);}return box;}
+function applicationCheckMatches(check,job,row){
+ if(!check.current||!check.listing||!check.revision)return false;
+ const destinationMatches=check.sourceRoute
+  ?check.listingUrl===job.canonical_url&&check.url===row?.source_application_url
+  :check.url===job.canonical_url;
+ return destinationMatches&&Object.entries(check.listing).every(([key,value])=>job[key]===value);
+}
+function applicationCheckMessage(check,job,row){
+ if(applicationCheckMatches(check,job,row))return check.text;
+ const stale='The application check is out of date. Inspect the current listing again.';
+ return check.revision?`${stale} Earlier check was “${check.text}”`:stale;
+}
+function routeContactActions(check,job,row){
+ if(!applicationCheckMatches(check,job,row)||!Array.isArray(check.contacts)||!check.contacts.length)return null;
+ const box=element('div','','fit-review');
+ box.append(element('p','Unverified contacts from inspected pages. Check the source before addressing an application.','footnote'));
+ for(const contact of check.contacts){
+  if(typeof contact.address!=='string'||!contact.address)continue;
+  const contactRow=element('div','','web-candidate'),button=element('button','Use in unsent email draft');
+  button.type='button';
+  contactRow.append(element('p',contact.address));
+  if(contact.observed_on==='application page'||contact.observed_on==='listing')contactRow.append(element('p',`Found on the ${contact.observed_on}.`,'footnote'));
+  if(typeof contact.page_text_excerpt==='string'&&contact.page_text_excerpt)contactRow.append(element('p',`Page text: ${contact.page_text_excerpt}`,'footnote'));
+  else if(typeof contact.label==='string'&&contact.label)contactRow.append(element('p',`Link label: ${contact.label}`,'footnote'));
+  let checking=false;
+  button.addEventListener('click',async()=>{
+   if(checking)return;
+   if(!check.current){notify('Inspect the current application page again before drafting.');return;}
+   checking=true;
+   button.setAttribute('aria-disabled','true');
+   try{
+    const result=await api('/api/application-check/contact-current',{
+     id:job.id,checked_url:check.url,source_application:check.sourceRoute===true,listing_revision:check.revision
+    });
+    if(result.current!==true){
+     check.current=false;
+     if(button.isConnected)notify('The saved listing changed. Inspect the current application page again before drafting.');
+    }else if(button.isConnected&&check.current){
+     showEmailDraft(job,null,contact.address);
+    }
+   }catch(_){
+    if(button.isConnected)notify('Contact verification failed. Check the original listing before drafting.');
+   }finally{
+    checking=false;
+    button.removeAttribute('aria-disabled');
+   }
+  });
+  contactRow.append(button);
+  box.append(contactRow);
+ }
+ return box;
+}
 function materialArchiveNotice(flag){return flag===true?'A document was saved, but its manifest entry is incomplete. Inspect the materials folder and manifest before using this record.':null;}
 function listingSnapshotNotice(status){if(status==='matches')return 'The saved listing snapshot matches the current workspace listing; the live vacancy may have changed.';if(status==='changed')return 'The current workspace listing differs from this attempt’s saved listing. Review the original before continuing.';return 'The saved listing could not be compared with the current workspace listing.';}
 function renderAttemptReviewSummary(panel,summary,downloadDraft){

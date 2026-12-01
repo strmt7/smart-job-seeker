@@ -2615,6 +2615,7 @@ mod tests {
         let id = waypoint_domain::JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
         let job = ws.job(&id).unwrap().unwrap();
         let binding = super::SavedListingBinding::capture(&job, Some(previous), false).unwrap();
+        let revision = binding.revision().as_str().to_owned();
         let mut other_role = job.clone();
         other_role.requisition_id = Some("209".into());
         assert!(!binding.matches(&other_role, Some(previous)));
@@ -2636,6 +2637,11 @@ mod tests {
         });
         let initial = check_status_reply(&mut ws, task);
         assert_eq!(initial["current"], true);
+        assert_eq!(
+            initial["listing_identity"],
+            crate::saved_listing_binding::display_identity(&job)
+        );
+        assert_eq!(initial["listing_revision"], revision);
         assert_eq!(initial["contacts"][0]["address"], "old@example.invalid");
         assert!(!initial["inference"].is_null());
         assert_eq!(
@@ -2646,6 +2652,8 @@ mod tests {
         assert_eq!(ws.job(&id).unwrap().unwrap().content_hash, job.content_hash);
         let stale = check_status_reply(&mut ws, task);
         assert_eq!(stale["current"], false);
+        assert!(stale["listing_identity"].is_null());
+        assert!(stale["listing_revision"].is_null());
         assert_eq!(stale["result"], super::STALE_CHECK);
         assert_eq!(stale["contacts"], serde_json::json!([]));
         assert!(stale["inference"].is_null());
