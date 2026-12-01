@@ -5,12 +5,15 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from collections.abc import Callable
+import errno
 import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
 import re
 import stat
+import time
+from typing import TypeVar
 
 from json_input import decode_json
 
@@ -20,6 +23,8 @@ MAX_FILES = 25_000
 DEFAULT_READ_BYTES = 1024 * 1024 * 1024
 CHUNK_BYTES = 1024 * 1024
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
+WINDOWS_TEMPORARY_ACCESS_ERRORS = {5, 32, 33}
+T = TypeVar("T")
 
 
 def relative_name(name: str) -> PurePosixPath:
@@ -31,7 +36,7 @@ def relative_name(name: str) -> PurePosixPath:
 
 def read_inventory(path: Path) -> dict[str, str]:
     ordinary(path, stat.S_ISREG)
-    with path.open("rb") as file:
+    with open_or_stat(lambda: path.open("rb")) as file:
         data = file.read(MAX_INVENTORY_BYTES + 1)
     if len(data) > MAX_INVENTORY_BYTES:
         raise ValueError("The inventory exceeds its byte limit")
@@ -46,8 +51,23 @@ def read_inventory(path: Path) -> dict[str, str]:
     return files
 
 
+def open_or_stat(operation: Callable[[], T]) -> T:
+    # Windows readers can briefly meet an exclusive handle on a new file.
+    for delay in (.025, .050, .100):
+        try:
+            return operation()
+        except OSError as error:
+            winerror = getattr(error, "winerror", None)
+            if winerror not in WINDOWS_TEMPORARY_ACCESS_ERRORS and not (
+                os.name == "nt" and winerror is None and error.errno in {errno.EACCES, errno.EPERM}
+            ):
+                raise
+            time.sleep(delay)
+    return operation()
+
+
 def ordinary(path: Path, expected_type: Callable[[int], bool]) -> os.stat_result:
-    info = path.lstat()
+    info = open_or_stat(path.lstat)
     if not expected_type(info.st_mode) or (
         getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
     ):
@@ -82,7 +102,10 @@ def digest_file(path: Path, before: os.stat_result) -> str:
     digest = hashlib.sha256()
     expected = file_identity(before)
     flags = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    with open(path, "rb", opener=lambda name, access: os.open(name, access | flags)) as file:
+    def open_file(name, access):
+        return open_or_stat(lambda: os.open(name, access | flags))
+
+    with open(path, "rb", opener=open_file) as file:
         if file_identity(os.fstat(file.fileno())) != expected:
             raise OSError("Artifact changed before opening")
         remaining = before.st_size
@@ -136,8 +159,13 @@ def audit_copies(candidate: Path, retained: Path, inventory: dict[str, str],
                         retained_matches=copy_ok,
                         status="verified_copy" if source_ok and copy_ok else "fingerprint_changed",
                     )
-            except (OSError, ValueError):
+            except OSError as error:
                 row["status"] = "unavailable"
+                row["error"] = error.strerror or str(error)
+                row["os_error"] = getattr(error, "winerror", error.errno)
+            except ValueError as error:
+                row["status"] = "unavailable"
+                row["error"] = str(error)
         counts[row["status"]] += 1
         rows.append(row)
     return {

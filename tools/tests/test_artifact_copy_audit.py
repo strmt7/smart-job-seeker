@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]):
-    from audit_artifact_copies import audit_copies, read_inventory
+    from audit_artifact_copies import audit_copies, open_or_stat, read_inventory
 
 
 def sha(content):
@@ -40,7 +40,7 @@ class ArtifactCopyAuditTests(unittest.TestCase):
         self.pair("report.json", b"original", b"retained")
         files = {"capture/source.html": sha(b"recorded"), "report.json": sha(b"original")}
         result = self.audit(files, {"report.json"})
-        self.assertEqual(result["counts"], {"verified_copy": 1, "protected": 1})
+        self.assertEqual(result["counts"], {"verified_copy": 1, "protected": 1}, result["artifacts"])
         self.assertEqual(result["reserved_read_bytes"], 16)
         self.assertEqual((self.candidate / "report.json").read_bytes(), b"original")
         self.assertEqual((self.retained / "report.json").read_bytes(), b"retained")
@@ -88,8 +88,29 @@ class ArtifactCopyAuditTests(unittest.TestCase):
         self.pair("large", b"12345", b"12345")
         self.pair("small", b"1", b"1")
         result = self.audit({"large": sha(b"12345"), "small": sha(b"1")}, budget=6)
-        self.assertEqual(result["counts"], {"read_budget_exceeded": 1, "verified_copy": 1})
+        self.assertEqual(result["counts"], {"read_budget_exceeded": 1, "verified_copy": 1}, result["artifacts"])
         self.assertEqual(result["reserved_read_bytes"], 2)
+
+    def test_short_windows_sharing_failures_are_retried_before_reads(self):
+        sharing = OSError("temporary fixture share lock")
+        sharing.winerror = 32
+        calls = []
+
+        def eventually_available():
+            calls.append(None)
+            if len(calls) < 3:
+                raise sharing
+            return "available"
+
+        def unexpected_failure():
+            raise PermissionError("fixture access")
+
+        with patch("audit_artifact_copies.time.sleep") as pause:
+            self.assertEqual(open_or_stat(eventually_available), "available")
+            self.assertEqual(pause.call_count, 2)
+            with self.assertRaises(PermissionError):
+                open_or_stat(unexpected_failure)
+            self.assertEqual(pause.call_count, 2)
 
     def test_manifest_paths_and_root_aliases_are_checked(self):
         path = self.root / "receipt.private.json"
