@@ -289,17 +289,23 @@ function Test-InstallerPythonCache([string]$Path, [string]$Relative, $Expected) 
     } elseif ($parent -ne $library -and -not $parent.StartsWith(($library + $separator), [StringComparison]::OrdinalIgnoreCase)) {
         return $false
     }
-    foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries($Path)) {
-        if ([IO.File]::GetAttributes($entry) -band ([IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint)) {
-            return $false
+    $entries = [IO.Directory]::EnumerateFileSystemEntries($Path).GetEnumerator()
+    try {
+        while ($entries.MoveNext()) {
+            $entry = $entries.Current
+            if ([IO.File]::GetAttributes($entry) -band ([IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint)) {
+                return $false
+            }
+            $name = [IO.Path]::GetFileName($entry)
+            $match = [regex]::Match($name, '^(?<module>.+)\.cpython-(?<version>[0-9]{2,5}t?)(?:\.opt-[12])?\.pyc$', [Text.RegularExpressions.RegexOptions]::IgnoreCase)
+            if (-not $match.Success) { return $false }
+            $source = [IO.Path]::Combine($parent, ($match.Groups['module'].Value + '.py'))
+            $runtime = [IO.Path]::Combine($python, ('python' + $match.Groups['version'].Value + '.dll'))
+            if (-not $Expected.ContainsKey($source) -or $Expected[$source] -or
+                -not $Expected.ContainsKey($runtime) -or $Expected[$runtime]) { return $false }
         }
-        $name = [IO.Path]::GetFileName($entry)
-        $match = [regex]::Match($name, '^(?<module>.+)\.cpython-(?<version>[0-9]{2,5}t?)(?:\.opt-[12])?\.pyc$', [Text.RegularExpressions.RegexOptions]::IgnoreCase)
-        if (-not $match.Success) { return $false }
-        $source = [IO.Path]::Combine($parent, ($match.Groups['module'].Value + '.py'))
-        $runtime = [IO.Path]::Combine($python, ('python' + $match.Groups['version'].Value + '.dll'))
-        if (-not $Expected.ContainsKey($source) -or $Expected[$source] -or
-            -not $Expected.ContainsKey($runtime) -or $Expected[$runtime]) { return $false }
+    } finally {
+        $entries.Dispose()
     }
     return $true
 }
@@ -343,23 +349,29 @@ function Get-InstallerTree([string]$Directory, $Expected, [Collections.Generic.L
     $pending = [Collections.Generic.Stack[string]]::new()
     $pending.Push($Directory)
     while ($pending.Count) {
-        foreach ($path in [IO.Directory]::EnumerateFileSystemEntries($pending.Pop())) {
-            $attributes = [IO.File]::GetAttributes($path)
-            if (($attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-                throw "Installation trees cannot contain links: $path"
-            }
-            $isDirectory = ($attributes -band [IO.FileAttributes]::Directory) -ne 0
-            $relative = $path.Substring($prefix.Length)
-            if ($null -ne $Expected -and (-not $Expected.ContainsKey($relative) -or $Expected[$relative] -ne $isDirectory)) {
-                if ($null -ne $RuntimeCaches -and $isDirectory -and -not $Expected.ContainsKey($relative) -and
-                    (Test-InstallerRuntimeCache $path $relative $Expected)) {
-                    $RuntimeCaches.Add($relative)
-                    continue
+        $entries = [IO.Directory]::EnumerateFileSystemEntries($pending.Pop()).GetEnumerator()
+        try {
+            while ($entries.MoveNext()) {
+                $path = $entries.Current
+                $attributes = [IO.File]::GetAttributes($path)
+                if (($attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+                    throw "Installation trees cannot contain links: $path"
                 }
-                throw "A file or folder is outside this package inventory: $relative"
+                $isDirectory = ($attributes -band [IO.FileAttributes]::Directory) -ne 0
+                $relative = $path.Substring($prefix.Length)
+                if ($null -ne $Expected -and (-not $Expected.ContainsKey($relative) -or $Expected[$relative] -ne $isDirectory)) {
+                    if ($null -ne $RuntimeCaches -and $isDirectory -and -not $Expected.ContainsKey($relative) -and
+                        (Test-InstallerRuntimeCache $path $relative $Expected)) {
+                        $RuntimeCaches.Add($relative)
+                        continue
+                    }
+                    throw "A file or folder is outside this package inventory: $relative"
+                }
+                $paths.Add($relative, $isDirectory)
+                if ($isDirectory) { $pending.Push($path) }
             }
-            $paths.Add($relative, $isDirectory)
-            if ($isDirectory) { $pending.Push($path) }
+        } finally {
+            $entries.Dispose()
         }
     }
     return ,$paths

@@ -18,7 +18,7 @@ $rejectedOverflow = $false
 try { Assert-InstallSpace ([UInt64]::MaxValue) ([UInt64]::MaxValue) } catch { $rejectedOverflow = $true }
 if (-not $rejectedOverflow) { throw 'Overflowing package size was not rejected.' }
 
-function Assert-InstallerEnumerationDisposal($InstallerAst) {
+function Assert-InstallerEnumerationDisposal($InstallerAst, [string]$Root) {
     $definition = $InstallerAst.Find({
         param($node)
         $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-InstallerDirectoryPrefix'
@@ -27,9 +27,8 @@ function Assert-InstallerEnumerationDisposal($InstallerAst) {
     $enumeration = '[IO.Directory]::EnumerateFileSystemEntries($Directory).GetEnumerator()'
     if (-not $definition.Extent.Text.Contains($enumeration)) { throw 'Installer directory enumeration is missing.' }
     & {
-        Invoke-Expression $definition.Extent.Text.Replace($enumeration, '$cursor')
-        foreach ($failAt in @(-1, 0)) {
-            $cursor = [pscustomobject]@{ Entries=@('one', 'two', 'three'); Index=-1; Disposed=$false; FailAt=$failAt }
+        function New-FixtureDirectoryCursor([string[]]$Entries, [int]$FailAt = -1) {
+            $cursor = [pscustomobject]@{ Entries=$Entries; Index=-1; Disposed=$false; FailAt=$FailAt }
             Add-Member -InputObject $cursor -MemberType ScriptMethod -Name MoveNext -Value {
                 $this.Index++
                 if ($this.Index -eq $this.FailAt) { throw 'Fictional enumeration error' }
@@ -37,6 +36,11 @@ function Assert-InstallerEnumerationDisposal($InstallerAst) {
             }
             Add-Member -InputObject $cursor -MemberType ScriptProperty -Name Current -Value { $this.Entries[$this.Index] }
             Add-Member -InputObject $cursor -MemberType ScriptMethod -Name Dispose -Value { $this.Disposed = $true }
+            return $cursor
+        }
+        Invoke-Expression $definition.Extent.Text.Replace($enumeration, '$cursor')
+        foreach ($failAt in @(-1, 0)) {
+            $cursor = New-FixtureDirectoryCursor @('one', 'two', 'three') $failAt
             $failed = $false
             try { $entries = @(Get-InstallerDirectoryPrefix 'unused' 2) }
             catch {
@@ -49,6 +53,45 @@ function Assert-InstallerEnumerationDisposal($InstallerAst) {
             if (-not $failed -and ($cursor.Index -ne 1 -or ($entries -join ',') -ne 'one,two')) {
                 throw 'Installer directory enumeration exceeded its requested prefix.'
             }
+        }
+        foreach ($scan in @(
+            @{ name='Test-InstallerPythonCache'; path='$Path' },
+            @{ name='Get-InstallerTree'; path='$pending.Pop()' }
+        )) {
+            $scanner = $InstallerAst.Find({
+                param($node)
+                $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $scan.name
+            }, $true)
+            $call = '[IO.Directory]::EnumerateFileSystemEntries(' + $scan.path + ').GetEnumerator()'
+            if (-not $scanner -or -not $scanner.Extent.Text.Contains($call)) {
+                throw "Installer scan is missing an owned enumerator: $($scan.name)"
+            }
+            Invoke-Expression $scanner.Extent.Text.Replace($call, '$cursor')
+        }
+        function Assert-InstallerDirectory([string]$Directory) {
+            if (-not [IO.Directory]::Exists($Directory)) { throw 'Expected an existing scan fixture.' }
+        }
+        $fixture = Join-Path $Root 'enumeration-disposal'
+        [IO.Directory]::CreateDirectory($fixture) | Out-Null
+        $unexpected = Join-Path $fixture 'unexpected.txt'
+        [IO.File]::WriteAllText($unexpected, 'Fictional unrecognized member')
+        $parent = [IO.Path]::Combine('dependencies', 'python', 'Lib')
+        $expected = @{}
+        $expected[$parent] = $true
+        $cache = [IO.Path]::Combine($parent, '__pycache__')
+        $cursor = New-FixtureDirectoryCursor @($unexpected, 'unreachable')
+        if ((Test-InstallerPythonCache $fixture $cache $expected) -or -not $cursor.Disposed -or $cursor.Index -ne 0) {
+            throw 'Rejecting a Python cache must release the directory scan.'
+        }
+        $cursor = New-FixtureDirectoryCursor @($unexpected, 'unreachable')
+        $rejected = $false
+        try { $null = Get-InstallerTree $fixture @{} $null }
+        catch {
+            if ($_.Exception.Message -notmatch 'outside this package inventory') { throw }
+            $rejected = $true
+        }
+        if (-not $rejected -or -not $cursor.Disposed -or $cursor.Index -ne 0) {
+            throw 'Rejecting a program tree must release the directory scan.'
         }
     }
 }
@@ -115,7 +158,7 @@ $targetRoot = (Resolve-Path -LiteralPath $targetPath).Path
 $testRoot = Join-Path $targetRoot ('waypoint-installer-fixture-' + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $testRoot | Out-Null
 try {
-    Assert-InstallerEnumerationDisposal $ast
+    Assert-InstallerEnumerationDisposal $ast $testRoot
     Assert-InstallerMoveRetries $ast $testRoot
     $shortcutFunction = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Get-WaypointShortcutPath' }, $true)
     if (-not $shortcutFunction) { throw 'Start Menu shortcut path helper is missing.' }
