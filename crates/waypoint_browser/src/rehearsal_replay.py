@@ -515,6 +515,8 @@ class Archive:
         if (not first or first['body_file'] != entry or not 200 <= first['status'] < 300
                 or not any(h['name'].lower() == 'content-type' and h['value'].split(';')[0].lower() in ('text/html', 'application/xhtml+xml') for h in first['headers'])):
             raise ReplayError('invalid_replay_entry')
+        self.entry_document_sha256s = frozenset(item['body_sha256'] for item in documents
+                                                 if item['url'] == initial)
 
     def body(self, name, expected):
         path = self.root.joinpath(*relative(name).parts)

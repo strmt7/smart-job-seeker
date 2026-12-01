@@ -174,6 +174,8 @@ class ReplayTests(unittest.TestCase):
         self.fixture.add(url,'alternate.html',b'<!doctype html>Alternate document',headers=headers)
         self.fixture.resources[-1].update(request_origin_absent=True,request_accept='application/xhtml+xml')
         archive=self.fixture.archive({'schema':2})
+        self.assertEqual(archive.entry_document_sha256s,
+                         {item['body_sha256'] for item in self.fixture.resources})
         for accept in ['text/html','application/xhtml+xml']:
             result,_=archive.response({'url':url,'method':'GET','headers':{'Accept':accept}},'Document');self.assertIsNotNone(result)
         for kind,accept in [('Document','*/*'),('Other','text/html'),('XHR','text/html')]:

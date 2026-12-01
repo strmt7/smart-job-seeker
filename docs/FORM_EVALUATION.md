@@ -292,10 +292,13 @@ provenance retain their original validation.
 Run the optional `--archive-root` check in `tools/summarize_form_panel.py`
 before collecting held-out receipts. Point it to the private directory
 containing `<case-id>/source-page/inventory.json` and the matching `archive/`
-for every case in both partitions. The check verifies the frozen replay with
-the production archive parser and rejects an identical entry page across
-partitions, including when its origin or family name differs. Continue to
-declare shared template ancestry for variations in the same underlying layout.
+for every case in both partitions. The production archive parser verifies the
+frozen replay and supplies every validated HTML body for the opening request,
+including alternate responses selected by `Accept`. The check rejects an
+identical opening body across partitions, including when its origin or family
+name differs. Multiple variants with identical bytes count once per case.
+Continue to declare shared template ancestry for variations in the same
+underlying layout. [HTTP content negotiation and Vary](https://www.rfc-editor.org/rfc/rfc9110.html#section-12.5.5)
 
 Before collecting release-candidate receipts, verify the held-out composition
 against the minimums in the stable release plan. [Release panel criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md#r02--independent-end-to-end-corpus-and-promotion-rules)

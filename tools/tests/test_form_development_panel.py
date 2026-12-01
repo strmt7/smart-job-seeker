@@ -143,6 +143,47 @@ class FormDevelopmentPanelTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Archive validation failed for closed-vacancy: replay_body_changed"):
             verify_archive_intake(corpus, self.root, self.root)
 
+    def test_archive_intake_checks_alternate_opening_representations(self):
+        case = next(row for row in self.corpus["cases"] if row["id"] == "closed-vacancy")
+        case["partition"] = "held_out"
+        captured = self.root / "closed-vacancy/source-page"
+        manifest_path = captured / "archive/replay.json"
+        manifest = json.loads(manifest_path.read_bytes())
+        manifest["schema"] = 2
+        entry = manifest["resources"][0]
+        entry["headers"].append({"name": "Vary", "value": "Origin, Accept"})
+        entry.update(request_origin_absent=True, request_accept="text/html")
+        alternate = dict(entry, body_file="alternate.html", request_accept="application/xhtml+xml")
+        manifest["resources"].append(alternate)
+        body = captured / "archive/alternate.html"
+        inventory_path = captured / "inventory.json"
+        inventory = json.loads(inventory_path.read_bytes())
+        corpus = self.root / "corpus.private.json"
+
+        def bind_alternate(data):
+            body.write_bytes(data)
+            alternate["body_sha256"] = sha(body)
+            manifest_path.write_bytes(json_bytes(manifest))
+            case["input_manifest_sha256"] = sha(manifest_path)
+            inventory["files"].update({"alternate.html": sha(body), "replay.json": sha(manifest_path)})
+            inventory_path.write_bytes(json_bytes(inventory))
+            corpus.write_bytes(json_bytes(self.corpus))
+
+        bind_alternate((self.root / "membership/source-page/archive/index.html").read_bytes())
+        with self.assertRaisesRegex(ValueError, "Exact entry body reused across partitions"):
+            verify_archive_intake(corpus, self.root, self.root)
+
+        bind_alternate(b"<!doctype html><title>Distinct alternate fixture</title>")
+        report = verify_archive_intake(corpus, self.root, self.root)
+        self.assertEqual(report["entries_checked"], 18)
+        self.assertEqual(report["distinct_entry_bodies"], 19)
+        self.assertEqual(report["reused_entries"], [])
+
+        bind_alternate((captured / "archive/index.html").read_bytes())
+        report = verify_archive_intake(corpus, self.root, self.root)
+        self.assertEqual(report["distinct_entry_bodies"], 18)
+        self.assertEqual(report["reused_entries"], [])
+
     def test_release_intake_checks_eligible_family_and_locale_coverage(self):
         eligible = [dict(case=f"run-{number}", expected="final_review", family=f"family-{number % 10}",
                          provenance={"locale": "en-US" if number < 30 else "de-DE"}) for number in range(60)]

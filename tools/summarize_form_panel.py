@@ -99,14 +99,15 @@ def verify_archive_intake(corpus_path, archive_root, root):
         if private_file(path, archives) != path:
             raise ValueError(f'Redirected archive manifest for {case_id}')
         try:
-            archive_type(path.parent, name, files, entry)
+            archive = archive_type(path.parent, name, files, entry)
         except (ValueError, OSError) as error:
             raise ValueError(f'Archive validation failed for {case_id}: {error}') from error
         partition = case['partition']
-        previous_partition, matching = bodies.setdefault(files[entry], (partition, []))
-        if previous_partition != partition:
-            raise ValueError(f'Exact entry body reused across partitions by {matching[0]} and {case_id}')
-        matching.append(case_id)
+        for digest in sorted(archive.entry_document_sha256s):
+            previous_partition, matching = bodies.setdefault(digest, (partition, []))
+            if previous_partition != partition:
+                raise ValueError(f'Exact entry body reused across partitions by {matching[0]} and {case_id}')
+            matching.append(case_id)
     reused = [dict(partition=partition, entry_sha256=digest, cases=matching)
               for digest, (partition, matching) in bodies.items() if len(matching) > 1]
     return {'corpus_sha256': corpus_digest, 'entries_checked': len(cases),
