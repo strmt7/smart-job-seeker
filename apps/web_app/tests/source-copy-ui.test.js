@@ -66,6 +66,21 @@ function harness(api, onFinished, latest = () => null) {
   assert.equal(button(panel, 'Save page copy').disabled, false);
 })().catch(error => { console.error(error); process.exitCode = 1; });
 (async () => {
+  for (const [outcome, inventory, expected] of [
+    ['failed','saved',/Fictional original failure.*stopped-preparation-manifest\.json/],
+    ['cancelled','saved',/Stopped\..*stopped-preparation-manifest\.json/],
+    ['failed','unavailable',/Fictional original failure.*inventory is unavailable/],
+  ]) {
+    const saved = harness(async () => ({job_id:'fictional-job',attempt_id:'fictional-attempt',details:{
+      kind:'recorded_preview',status:outcome,error:'Fictional original failure',
+      retained_preparation:{status:inventory,name:'stopped-preparation-manifest.json'},
+    }})).saved('fictional-job','fictional-attempt');
+    saved.open = true;
+    await saved.listeners.toggle();
+    assert.match(saved.children[1].children[0].textContent,expected);
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });
+(async () => {
   const pendingDetails = [];
   const archived = harness((route, body) => {
     assert.equal(route, '/api/attempts/source-page-details');

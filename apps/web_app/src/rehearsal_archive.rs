@@ -11,6 +11,7 @@ use waypoint_store::source_runs::{SourceRun, SourceRunReceipt};
 
 const NAME: &str = "preparation-manifest.json";
 const INTERRUPTED_NAME: &str = "interrupted-preparation-manifest.json";
+const STOPPED_NAME: &str = "stopped-preparation-manifest.json";
 const MAX_MANIFEST_BYTES: usize = 512 * 1024;
 const MAX_POSTING_BYTES: usize = 2 * 1024 * 1024;
 const MAX_FILES: usize = 2000;
@@ -202,10 +203,7 @@ pub(crate) fn publish(
     )
 }
 
-/// Only called after the previous browser and model have been reconciled.
-/// These hashes describe the files seen at recovery, without inferring entry
-/// verification or adopting an uncommitted final report.
-pub(crate) fn recover(root: &Path, run: &SourceRun) -> Result<SourceRunReceipt, String> {
+fn retained_files(root: &Path) -> Result<BTreeMap<String, Artifact>, String> {
     directory(root)?;
     let mut inventory = Inventory {
         root,
@@ -254,6 +252,13 @@ pub(crate) fn recover(root: &Path, run: &SourceRun) -> Result<SourceRunReceipt, 
             false,
         )?;
     }
+    Ok(inventory.files)
+}
+
+/// Only called after the previous browser and model have been reconciled.
+/// These hashes describe the files seen at recovery.
+pub(crate) fn recover(root: &Path, run: &SourceRun) -> Result<SourceRunReceipt, String> {
+    let files = retained_files(root)?;
     preserve(
         root,
         INTERRUPTED_NAME,
@@ -265,8 +270,33 @@ pub(crate) fn recover(root: &Path, run: &SourceRun) -> Result<SourceRunReceipt, 
             "request_sha256": run.request_sha256,
             "run_status": "interrupted",
             "final_review_recorded": false,
-            "files": inventory.files,
+            "files": files,
         }),
+    )
+}
+
+/// Bind retained bytes to a drained failure or cancellation. The report's
+/// failure reason remains authoritative even if this inventory is unavailable.
+pub(crate) fn publish_stopped(root: &Path, report: &Value) -> Result<Value, String> {
+    let files = retained_files(root)?;
+    let count = files.len();
+    let receipt = preserve(
+        root,
+        STOPPED_NAME,
+        &json!({
+            "schema": 1,
+            "scope": "retained_files_after_stop",
+            "job_id": report["job_id"],
+            "attempt_id": report["attempt_id"],
+            "request_sha256": report["request_sha256"],
+            "run_status": report["status"],
+            "source_page": report["source_page"],
+            "final_review_recorded": false,
+            "files": files,
+        }),
+    )?;
+    Ok(
+        json!({"status":"saved","name":STOPPED_NAME,"sha256":receipt.sha256,"bytes":receipt.bytes,"files":count}),
     )
 }
 
@@ -286,7 +316,15 @@ fn preserve(root: &Path, name: &str, manifest: &Value) -> Result<SourceRunReceip
 }
 
 pub(crate) fn verify(root: &Path, reference: &Value) -> Result<(), String> {
-    if reference["name"] != NAME {
+    verify_named(root, NAME, reference)
+}
+
+pub(crate) fn verify_stopped(root: &Path, reference: &Value) -> Result<(), String> {
+    verify_named(root, STOPPED_NAME, reference)
+}
+
+fn verify_named(root: &Path, name: &str, reference: &Value) -> Result<(), String> {
+    if reference["name"] != name {
         return Err("Invalid preparation manifest filename".into());
     }
     let size = reference["bytes"]
@@ -294,7 +332,7 @@ pub(crate) fn verify(root: &Path, reference: &Value) -> Result<(), String> {
         .filter(|size| (1..=MAX_MANIFEST_BYTES as u64).contains(size))
         .ok_or("Invalid preparation manifest reference")? as usize;
     let data =
-        read(&root.join(NAME), size).map_err(|_| "The preparation manifest is unavailable")?;
+        read(&root.join(name), size).map_err(|_| "The preparation manifest is unavailable")?;
     if data.len() != size || reference["sha256"] != sha256_hex(&data) {
         return Err("The saved preparation manifest changed".into());
     }

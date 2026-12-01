@@ -144,7 +144,7 @@ struct PreparedCapture {
     job: JobIdentityId,
     workspace: PathBuf,
     source_url: String,
-    replay: bool,
+    kind: SourceRunKind,
     record: crate::attempt_record::AttemptRecord,
     root: PathBuf,
     request_sha256: Sha256Digest,
@@ -755,7 +755,6 @@ fn prepare_capture(
         None
     };
     control.check_running()?;
-    let preview = replay.is_some();
     let include_materials = !replay.as_ref().is_some_and(|source| source.rehearse);
     let mut record = crate::attempt_record::AttemptRecord::start_with_materials(
         ws,
@@ -823,7 +822,7 @@ fn prepare_capture(
         job: job.clone(),
         workspace,
         source_url: url,
-        replay: preview,
+        kind: command.kind(),
         record,
         root,
         request_sha256: Sha256Digest::of(&input),
@@ -1425,7 +1424,8 @@ pub(crate) fn verified_report(
     {
         return Err("The saved page report has changed".into());
     }
-    let value: Value = serde_json::from_slice(&bytes).map_err(|_| "Invalid saved page report")?;
+    let mut value: Value =
+        serde_json::from_slice(&bytes).map_err(|_| "Invalid saved page report")?;
     if value["task_id"] != run.task_id
         || value["attempt_id"] != run.task_id
         || value["job_id"] != run.job_id.as_str()
@@ -1445,6 +1445,19 @@ pub(crate) fn verified_report(
     let archive = &value["result"]["preview"]["preparation_archive"];
     if archive["status"] == "saved" {
         crate::rehearsal_archive::verify(directory, archive)?;
+    }
+    if run.kind == SourceRunKind::Rehearsal
+        && matches!(
+            run.state,
+            SourceRunState::Failed | SourceRunState::Cancelled
+        )
+        && value["retained_preparation"]["status"] == "saved"
+    {
+        if let Err(error) =
+            crate::rehearsal_archive::verify_stopped(directory, &value["retained_preparation"])
+        {
+            value["retained_preparation"] = json!({"status":"unavailable","error":error});
+        }
     }
     Ok(value)
 }
@@ -1565,7 +1578,7 @@ fn finalize(
         if !drained {
             return Err("Owned page-copy teardown is unverified".into());
         }
-        if !task.replay && result["archive_written"] == true {
+        if task.kind == SourceRunKind::Copy && result["archive_written"] == true {
             let digest = crate::recorded_preview::inventory_digest(&task.root)?;
             if result["archive_inventory_sha256"] != digest {
                 return Err("The page copy inventory differs from its worker receipt".into());
@@ -1591,7 +1604,7 @@ fn finalize(
         "request_sha256":binding.map(Sha256Digest::as_str),
         "source_url_sha256":waypoint_domain::sha256_hex(task.source_url.as_bytes()),
     });
-    if task.replay {
+    if task.kind != SourceRunKind::Copy {
         value["kind"] = json!("recorded_preview");
     }
     if let Some(snapshot) = &task.candidate_snapshot_sha256 {
@@ -1636,6 +1649,19 @@ fn finalize(
             value["result"]["preview"]["preparation_archive"] = archive;
         }
     }
+    if task.kind == SourceRunKind::Rehearsal
+        && drained
+        && binding.is_some()
+        && value.get("result").is_none()
+    {
+        let archive = task
+            .root
+            .parent()
+            .ok_or("The rehearsal record is unavailable".to_owned())
+            .and_then(|root| crate::rehearsal_archive::publish_stopped(root, &value));
+        value["retained_preparation"] = archive
+            .unwrap_or_else(|error| json!({"status":"unavailable","error":bounded_error(&error)}));
+    }
     value = with_current_source(ws, value);
     let event = task.record.event(json!({
         "type":"source_capture_result","time":crate::now(),"task_id":id,
@@ -1644,7 +1670,7 @@ fn finalize(
     }));
     let status = task.record.status("manual_review", crate::now());
     let metadata_saved = event.is_ok() && status.is_ok();
-    if !task.replay
+    if task.kind == SourceRunKind::Copy
         && (value["status"] != "complete"
             || value["result"]["needs_review"] == true
             || value["current_source"] != true
@@ -1669,7 +1695,7 @@ fn finalize(
             value["error"] =
                 json!("The page-copy report could not be saved. Partial evidence was retained.");
         }
-        if !task.replay && value["review_flag_saved"].is_null() {
+        if task.kind == SourceRunKind::Copy && value["review_flag_saved"].is_null() {
             value["review_flag_saved"] = json!(ws
                 .mark_manual_review(&task.job, "Saved page copy needs review", crate::now())
                 .is_ok());
@@ -2309,7 +2335,7 @@ mod tests {
             job,
             workspace: ws.db_path.clone().unwrap(),
             source_url: "https://example.org/fictional".into(),
-            replay: false,
+            kind: SourceRunKind::Copy,
             record,
             root,
             request_sha256: Sha256Digest::of("fictional request"),
@@ -2504,7 +2530,7 @@ mod tests {
             job: job.clone(),
             workspace: ws.db_path.clone().unwrap(),
             source_url: url.into(),
-            replay: false,
+            kind: SourceRunKind::Copy,
             record,
             root: source,
             request_sha256: Sha256Digest::of("fictional active-preparation source"),
@@ -3040,6 +3066,135 @@ mod tests {
     }
 
     #[test]
+    fn a_drained_rehearsal_without_worker_output_preserves_only_retained_files() {
+        for (state, reason) in [
+            (
+                SourceRunState::Failed,
+                "Fictional worker stopped after writing answers",
+            ),
+            (SourceRunState::Cancelled, CANCELLED),
+        ] {
+            let (folder, ws, mut task) = fixture();
+            task.kind = SourceRunKind::Rehearsal;
+            // The snapshot used to stage the request is no longer available.
+            // Recovery may still document the raw files left by the worker.
+            task.candidate_snapshot_sha256 = Some(waypoint_domain::sha256_hex(b"missing input"));
+            let request = task.request_sha256.clone();
+            assert!(ws
+                .reserve_source_run(ID, ID, &task.job, SourceRunKind::Rehearsal, &request, 2)
+                .unwrap());
+            assert!(ws.bind_source_run(ID, &request).unwrap());
+            if state == SourceRunState::Cancelled {
+                assert!(ws.stop_source_run(ID).unwrap());
+            }
+            let root = task.record.test_directory().to_path_buf();
+            let answer = "answers/progress-entries-001.json";
+            let answer_bytes = br#"{"scope":"fictional_partial_entries"}"#;
+            std::fs::write(root.join(answer), answer_bytes).unwrap();
+            std::fs::write(root.join("worker-result.json"), br#"{"status":"complete"}"#).unwrap();
+            let (value, receipt) = finalize(
+                &ws,
+                &mut task,
+                Err(reason.into()),
+                false,
+                true,
+                Some(&request),
+            );
+            assert_eq!(value["status"], state.name());
+            assert_eq!(value["error"], reason);
+            assert!(value["result"].is_null());
+            let reference = &value["retained_preparation"];
+            assert_eq!(reference["status"], "saved");
+            let inventory = root.join(reference["name"].as_str().unwrap());
+            let bytes = std::fs::read(&inventory).unwrap();
+            assert_eq!(reference["sha256"], waypoint_domain::sha256_hex(&bytes));
+            let manifest: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(manifest["job_id"], task.job.as_str());
+            assert_eq!(manifest["attempt_id"], ID);
+            assert_eq!(manifest["request_sha256"], request.as_str());
+            assert_eq!(manifest["run_status"], state.name());
+            assert_eq!(manifest["final_review_recorded"], false);
+            assert_eq!(
+                manifest["files"][answer]["sha256"],
+                waypoint_domain::sha256_hex(answer_bytes)
+            );
+            assert!(manifest["files"].get("worker-result.json").is_none());
+            assert!(ws
+                .finish_source_run(
+                    ID,
+                    Some(&request),
+                    &SourceRunOutcome {
+                        state,
+                        receipt,
+                        error: Some(reason.into()),
+                        runtime_drained: true,
+                    },
+                    3
+                )
+                .unwrap());
+            let job = task.job.clone();
+            drop(task);
+            drop(ws);
+            let reopened = Workspace::open(folder.path()).unwrap();
+            let status = || status_from_disk(&reopened, StatusQuery::Task(ID)).unwrap();
+            assert_eq!(status()["retained_preparation"], *reference);
+            let details = crate::attempt_record::source_page_details(&reopened, &job, ID).unwrap();
+            assert_eq!(details["details"]["retained_preparation"], *reference);
+            assert!(details["details"]["preview"].is_null());
+
+            let mut changed = bytes;
+            changed[0] ^= 1;
+            std::fs::write(inventory, changed).unwrap();
+            let after_change = status();
+            assert_eq!(after_change["status"], state.name());
+            assert_eq!(after_change["error"], reason);
+            assert_eq!(
+                after_change["retained_preparation"]["status"],
+                "unavailable"
+            );
+            let details = crate::attempt_record::source_page_details(&reopened, &job, ID).unwrap();
+            assert_eq!(details["details"]["error"], reason);
+            assert_eq!(
+                details["details"]["retained_preparation"]["status"],
+                "unavailable"
+            );
+        }
+    }
+
+    #[test]
+    fn retaining_files_requires_a_bound_drained_run_and_preserves_a_publication_error() {
+        for (drained, bound) in [(false, true), (true, false), (true, true)] {
+            let (_folder, ws, mut task) = fixture();
+            task.kind = SourceRunKind::Rehearsal;
+            let root = task.record.test_directory();
+            let output = root.join("stopped-preparation-manifest.json");
+            if drained && bound {
+                // A directory at the fixed destination cannot be replaced.
+                std::fs::create_dir(&output).unwrap();
+            }
+            let request = task.request_sha256.clone();
+            let (value, receipt) = finalize(
+                &ws,
+                &mut task,
+                Err("Fictional original failure".into()),
+                false,
+                drained,
+                bound.then_some(&request),
+            );
+            assert_eq!(value["status"], "failed");
+            assert_eq!(value["error"], "Fictional original failure");
+            assert!(receipt.is_some());
+            if drained && bound {
+                assert_eq!(value["retained_preparation"]["status"], "unavailable");
+                assert!(output.is_dir());
+            } else {
+                assert!(value["retained_preparation"].is_null());
+                assert!(!output.exists());
+            }
+        }
+    }
+
+    #[test]
     fn pending_reports_recovery_until_the_worker_is_collected() {
         let (_dir, ws, task) = fixture();
         reserve_fixture(&ws, &task);
@@ -3305,7 +3460,7 @@ mod tests {
     #[test]
     fn rehearsal_reopen_verifies_linked_pdf_review_and_current_context() {
         let (dir, ws, mut task) = fixture();
-        task.replay = true;
+        task.kind = SourceRunKind::Rehearsal;
         let review_id = "a123456789abcdef0123456789abcdef";
         let pdf = b"%PDF-fictional review specimen";
         let pdf_digest = waypoint_domain::sha256_hex(pdf);

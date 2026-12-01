@@ -796,15 +796,22 @@
     }
   }
   function retainedArchiveNotice(archive) {
-    if (archive?.status === 'saved') return 'Retained files are listed in interrupted-preparation-manifest.json.';
+    if (archive?.status === 'saved') {
+      const name = archive.name === 'stopped-preparation-manifest.json'
+        ? archive.name : 'interrupted-preparation-manifest.json';
+      return `Retained files are listed in ${name}.`;
+    }
     if (archive?.status === 'unavailable') return 'The retained file inventory is unavailable. Check the application record folder.';
     return '';
   }
   function description(value) {
-    if (value.status === 'cancelled') return value.candidate_input_invalidated ? 'Saved candidate information changed or became unavailable. Start a fresh rehearsal; available files remain in application records.' : 'Stopped. Available files remain in application records.';
     if (value.status !== 'complete') {
       const notice = retainedArchiveNotice(value.retained_preparation);
-      const error = value.error || 'The page copy could not finish. Available files remain in application records.';
+      const error = value.status === 'cancelled'
+        ? (value.candidate_input_invalidated
+          ? 'Saved candidate information changed or became unavailable. Start a fresh rehearsal. Available files remain in application records.'
+          : 'Stopped. Available files remain in application records.')
+        : value.error || 'The page copy could not finish. Available files remain in application records.';
       return notice ? `${error} ${notice}` : error;
     }
     if (value.kind === 'recorded_preview') {
@@ -1121,8 +1128,8 @@
         }
         const saved = record.details;
         const options = { api, jobId, attemptId, inline: true, renderEvidence: dependencies.renderEvidence };
-        if (saved.status === 'interrupted' && saved.retained_preparation) {
-          body.replaceChildren(el('p', retainedArchiveNotice(saved.retained_preparation), 'review-label'));
+        if (['interrupted', 'failed', 'cancelled'].includes(saved.status) && saved.retained_preparation) {
+          body.replaceChildren(el('p', description(saved), 'review-label'));
         } else if (saved.kind === 'recorded_preview' && saved.preview) {
           body.replaceChildren(previewView(saved.preview, el, options));
         } else if (saved.archive_written === true) {

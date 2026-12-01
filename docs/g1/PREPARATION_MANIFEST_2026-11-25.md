@@ -69,5 +69,18 @@ have SHA-256 values
 
 The subsequent [compiled native résumé journey](RECORDED_SELECT_ONLY_2026-11-25.md#compiled-native-résumé-completion)
 verified its final review and all 28 entries in the completed manifest.
-Failure without a retained worker result, email packaging and disk-pressure
-recovery still need qualification.
+
+## Failed or cancelled preparation after teardown
+
+A drained rehearsal can stop after writing files and before returning a
+worker result. The terminal report binds `stopped-preparation-manifest.json`
+to the job, attempt and request. The inventory describes which file bytes were
+retained at that point. The original stop and its reason remain visible. Entry
+verification and final review remain unverified. If publishing or reopening
+the inventory fails, the saved details report it as unavailable and retain the
+original outcome.
+
+Fictional workspace tests exercised failure, cancellation, reopening, an
+edited manifest and an occupied publication destination. Native failures with
+unconfirmed teardown, email packaging and disk-pressure recovery still need
+qualification.

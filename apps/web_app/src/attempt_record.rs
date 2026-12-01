@@ -1080,7 +1080,8 @@ fn source_page_copy_summary(
     match result {
         Ok(value)
             if value.get("candidate_snapshot_sha256").is_some()
-                || value.get("source_page").is_some() =>
+                || value.get("source_page").is_some()
+                || (run.is_some() && value["retained_preparation"].is_object()) =>
         {
             json!({"status":"deferred","details_available":true})
         }
@@ -1118,8 +1119,12 @@ fn project_source_page_copy(
     current_facts: Option<&str>,
 ) -> Value {
     if value["kind"] == "recorded_preview" {
-        if value["status"] == "interrupted" && value["retained_preparation"].is_object() {
-            return json!({"kind":"recorded_preview","status":value["status"],"retained_preparation":value["retained_preparation"]});
+        if matches!(
+            value["status"].as_str(),
+            Some("interrupted" | "failed" | "cancelled")
+        ) && value["retained_preparation"].is_object()
+        {
+            return json!({"kind":"recorded_preview","status":value["status"],"error":value["error"],"retained_preparation":value["retained_preparation"]});
         }
         let mut preview = value
             .pointer_mut("/result/preview")
@@ -1217,8 +1222,11 @@ impl SourcePage {
                 report.remove("retained_preparation");
             }
         }
-        let verified = if let (Some(run), Some(binding)) =
-            (&self.run, value.get("candidate_snapshot_sha256"))
+        let preview = value
+            .pointer("/result/preview")
+            .filter(|value| value.is_object());
+        let verified = if let (Some(run), Some(binding), Some(preview)) =
+            (&self.run, value.get("candidate_snapshot_sha256"), preview)
         {
             if run.kind != waypoint_store::source_runs::SourceRunKind::Rehearsal {
                 return Err("Candidate snapshot belongs to an offline rehearsal".into());
@@ -1230,7 +1238,7 @@ impl SourcePage {
                 &root.join("screenshots"),
                 self.job.as_str(),
                 binding,
-                value.pointer("/result/preview/rehearsal/candidate_source"),
+                preview.pointer("/rehearsal/candidate_source"),
             )?;
             Some(metadata)
         } else {
