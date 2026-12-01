@@ -13,7 +13,7 @@ with patch.object(sys, "path", [str(TOOLS), *sys.path]):
     from form_corpus import sha, validate_corpus
     from freeze_form_development_panel import REPO, json_bytes, stage_panel
     from qualify_preparation_ui import ORIGINAL_CANDIDATE_NAME, stage_frozen_case
-    from summarize_form_panel import summarize, verify_archive_intake
+    from summarize_form_panel import release_intake, summarize, verify_archive_intake
 
 
 class FormDevelopmentPanelTests(unittest.TestCase):
@@ -112,6 +112,7 @@ class FormDevelopmentPanelTests(unittest.TestCase):
         self.assertEqual(report["entries_checked"], 18)
         self.assertEqual(report["distinct_entry_bodies"], 18)
         self.assertEqual(report["partitions"], {"development": 17, "held_out": 1})
+        self.assertEqual(report["reused_entries"], [])
 
         captured = self.root / "closed-vacancy/source-page"
         entry = captured / "archive/index.html"
@@ -130,9 +131,46 @@ class FormDevelopmentPanelTests(unittest.TestCase):
         validate_corpus(self.corpus)
         with self.assertRaisesRegex(ValueError, "Exact entry body reused across partitions"):
             verify_archive_intake(corpus, self.root, self.root)
+        case["partition"] = "development"
+        corpus.write_bytes(json_bytes(self.corpus))
+        report = verify_archive_intake(corpus, self.root, self.root)
+        self.assertEqual(report["distinct_entry_bodies"], 17)
+        reused, = report["reused_entries"]
+        self.assertEqual(reused["partition"], "development")
+        self.assertEqual(set(reused["cases"]), {"closed-vacancy", "membership"})
+        self.assertEqual(reused["entry_sha256"], sha(entry))
         entry.write_bytes(entry.read_bytes() + b"\n")
         with self.assertRaisesRegex(ValueError, "Archive validation failed for closed-vacancy: replay_body_changed"):
             verify_archive_intake(corpus, self.root, self.root)
+
+    def test_release_intake_checks_eligible_family_and_locale_coverage(self):
+        eligible = [dict(case=f"run-{number}", expected="final_review", family=f"family-{number % 10}",
+                         provenance={"locale": "en-US" if number < 30 else "de-DE"}) for number in range(60)]
+        manual = [dict(case=f"stop-{number}", expected="manual_review", family="manual-only",
+                       provenance={"locale": "ja-JP"}) for number in range(24)]
+        summary = {"partition": "held_out", "corpus_sha256": "a" * 64, "cases": eligible + manual}
+        group = {"partition": "held_out", "entry_sha256": "b" * 64, "cases": ["run-1", "run-2"]}
+        archives = {"corpus_sha256": summary["corpus_sha256"], "reused_entries": [group]}
+        report = release_intake(summary, archives)
+        self.assertTrue(report["meets_declared_minima"])
+        self.assertEqual(report["planned"], {"eligible": 60, "manual": 24, "families": 10, "locales": 2})
+        self.assertEqual(report["reused_entry_groups"], [group])
+        self.assertEqual(report["eligible_by_locale"], {"de-de": 30, "en-us": 30})
+
+        for row in eligible[30:]:
+            row["provenance"]["locale"] = "en-us"
+        for number in (9, 19, 29):
+            eligible[number]["family"] = "family-0"
+        summary["cases"].pop()
+        report = release_intake(summary, archives)
+        self.assertFalse(report["meets_declared_minima"])
+        self.assertEqual(report["remaining"], {"eligible": 0, "manual": 1, "families": 0, "locales": 1})
+        self.assertEqual(report["remaining_by_family"], {"family-9": 1})
+        with self.assertRaisesRegex(ValueError, "exact held-out corpus"):
+            release_intake(summary, dict(archives, corpus_sha256="c" * 64))
+        del eligible[0]["provenance"]
+        with self.assertRaisesRegex(ValueError, "provenance"):
+            release_intake(summary, archives)
 
     def test_archive_body_change_is_rejected_before_runner_or_model_start(self):
         for case, file in (("locality", "review.html"), ("framed-contact", "contact.html"),

@@ -15,6 +15,8 @@ from qualify_preparation_ui import (ORIGINAL_CANDIDATE_NAME, PROFILE, archive_re
 REPO = Path(__file__).resolve().parents[1]
 RECEIPT_BYTES = 32 * 1024**2
 PARTITIONS = ('development', 'held_out')
+# Held-out composition from the stable release execution plan.
+RELEASE_INTAKE_MINIMA = {'eligible': 60, 'manual': 24, 'families': 10, 'per_family': 4, 'locales': 2}
 INTERRUPTION_REASONS = ('host_ram_reserve', 'host_ram_unavailable', 'deadline',
                         'native_log_limit', 'command_log_limit')
 UNSCORED_OUTCOMES = {'missing_receipt', 'harness_failure'}
@@ -101,11 +103,38 @@ def verify_archive_intake(corpus_path, archive_root, root):
         except (ValueError, OSError) as error:
             raise ValueError(f'Archive validation failed for {case_id}: {error}') from error
         partition = case['partition']
-        previous_partition, previous_id = bodies.setdefault(files[entry], (partition, case_id))
+        previous_partition, matching = bodies.setdefault(files[entry], (partition, []))
         if previous_partition != partition:
-            raise ValueError(f'Exact entry body reused across partitions by {previous_id} and {case_id}')
+            raise ValueError(f'Exact entry body reused across partitions by {matching[0]} and {case_id}')
+        matching.append(case_id)
+    reused = [dict(partition=partition, entry_sha256=digest, cases=matching)
+              for digest, (partition, matching) in bodies.items() if len(matching) > 1]
     return {'corpus_sha256': corpus_digest, 'entries_checked': len(cases),
-            'distinct_entry_bodies': len(bodies), 'partitions': partitions}
+            'distinct_entry_bodies': len(bodies), 'partitions': partitions, 'reused_entries': reused}
+
+
+def release_intake(summary, archives):
+    """Report declared held-out coverage before any model or workflow runs."""
+    if summary['partition'] != 'held_out' or archives['corpus_sha256'] != summary['corpus_sha256']:
+        raise ValueError('Release intake requires verified archives for the exact held-out corpus')
+    rows = summary['cases']
+    if not rows or any('provenance' not in row for row in rows):
+        raise ValueError('Release intake requires provenance for every schema 6 case')
+    eligible = [row for row in rows if row['expected'] == 'final_review']
+    families = Counter(row['family'] for row in eligible)
+    locales = Counter(row['provenance']['locale'].lower() for row in eligible)
+    observed = {'eligible': len(eligible), 'manual': sum(row['expected'] == 'manual_review' for row in rows),
+                'families': len(families), 'locales': len(locales)}
+    minimum = RELEASE_INTAKE_MINIMA
+    remaining = {key: max(0, minimum[key] - value) for key, value in observed.items()}
+    per_family = {key: minimum['per_family'] - value for key, value in sorted(families.items())
+                  if value < minimum['per_family']}
+    return {'required': dict(minimum), 'planned': observed, 'remaining': remaining,
+            'eligible_by_family': dict(sorted(families.items())),
+            'eligible_by_locale': dict(sorted(locales.items())), 'remaining_by_family': per_family,
+            'meets_declared_minima': not any(remaining.values()) and not per_family,
+            'reused_entry_groups': [group for group in archives['reused_entries']
+                                    if group['partition'] == 'held_out']}
 
 
 def counts(rows):
@@ -453,8 +482,12 @@ def main():
                         help='Regrade compiled Windows preparation receipts')
     parser.add_argument('--archive-root', type=Path,
                         help='Verify every frozen archive before accounting for the selected partition')
+    parser.add_argument('--release-intake', action='store_true',
+                        help='Report the held-out release composition and any reused opening archives')
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
+    if args.release_intake and (args.partition != 'held_out' or args.archive_root is None):
+        parser.error('--release-intake requires --partition held_out and --archive-root')
     root = (REPO / 'target').resolve(strict=True)
     try:
         output = args.output.resolve()
@@ -466,6 +499,8 @@ def main():
             if intake['corpus_sha256'] != summary['corpus_sha256']:
                 raise ValueError('Frozen corpus changed after archive intake')
             summary['archive_intake'] = intake
+            if args.release_intake:
+                summary['release_intake'] = release_intake(summary, intake)
         if args.baseline_receipt:
             baseline = summarize(args.corpus, args.baseline_receipt, args.partition, root, compiled=args.compiled)
             summary['comparison'] = compare_panels(baseline, summary)
@@ -477,6 +512,9 @@ def main():
     counts = summary['counts']
     if 'comparison' in summary:
         counts = dict(counts, comparison=summary['comparison']['counts'])
+    if 'release_intake' in summary:
+        release = summary['release_intake']
+        counts = dict(counts, release_intake={**release, 'reused_entry_groups': len(release['reused_entry_groups'])})
     print(json.dumps(counts))
 
 

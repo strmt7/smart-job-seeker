@@ -297,6 +297,24 @@ the production archive parser and rejects an identical entry page across
 partitions, including when its origin or family name differs. Continue to
 declare shared template ancestry for variations in the same underlying layout.
 
+Before collecting release-candidate receipts, verify the held-out composition
+against the minimums in the stable release plan. [Release panel criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md#r02--independent-end-to-end-corpus-and-promotion-rules)
+
+```powershell
+py -3.13 -B tools/summarize_form_panel.py --release-intake `
+  --corpus target/evaluation/corpus.private.json --partition held_out `
+  --archive-root target/evaluation/archives `
+  --output target/evaluation/release-intake.private.json
+```
+
+The intake report counts declared eligible and manual journeys and gives
+deficits for the overall case counts, eligible families, examples per family
+and eligible locales. It records exact opening-body reuse within the held-out
+partition so a reviewer can check the rest of the archived journey for shared
+layout or behavior. The composition report can run before any receipt exists.
+Reserve claims of workflow success for the independently regraded outcomes.
+[Datasheets for Datasets](https://arxiv.org/abs/1803.09010)
+
 For a checked-history rehearsal, retain the fictional candidate snapshot
 before evaluation and pass its path with `--candidate-snapshot` under
 `target/`. Keep the checked history in the fixture and all expected answers
