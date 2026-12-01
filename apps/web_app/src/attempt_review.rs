@@ -41,8 +41,8 @@ fn describe(kind: &str) -> Option<(&'static str, &'static str, bool)> {
         "review_session_closed" => ("Browser session closed", "The saved record cannot restore a browser session or establish what the site retained.", false),
         "fill_incomplete" => ("Field entry stopped", "Check the saved answer outcome and screenshots. Some earlier fields may have been entered; do not repeat the batch without inspecting the page.", true),
         "attachment_incomplete" | "attachment_verification_failed" => ("Attachment needs review", "Check which files the site retained before attaching again. A selected file is not proof of acceptance.", true),
-        "attachment_network_preflight_unavailable" | "fill_network_preflight_unavailable" | "fill_network_observation_unavailable" => ("Request observation unavailable", "Check the employer site before retrying. The record cannot establish whether requests occurred.", true),
-        "non_read_request_observed_during_fill" | "non_read_request_observed_during_attachment" => ("A request was observed", "Its purpose and delivery were not established. Check the site or mailbox before retrying any action.", true),
+        "attachment_network_preflight_unavailable" | "attachment_network_observation_unavailable" | "fill_network_preflight_unavailable" | "fill_network_observation_unavailable" => ("Request observation unavailable", "Check the employer site before retrying. The record cannot establish whether requests occurred.", true),
+        "attachment_network_request_observed" | "non_read_request_observed_during_fill" | "non_read_request_observed_during_attachment" => ("A request was observed", "Its purpose and delivery were not established. Check the site or mailbox before retrying any action.", true),
         "capture_incomplete" | "navigation_capture_incomplete" | "fill_screenshot_failed" | "attachment_viewport_unavailable" => ("Capture incomplete", "Some visual evidence is missing. Inspect the saved screenshots and current page before continuing.", true),
         "visual_page_changed" | "page_capture_changed" | "control_visual_stale" => ("Page changed during review", "Earlier screenshots or field checks may be stale. Inspect the current page again.", true),
         "custom_choice_verification_failed" => ("Choice could not be verified", "Check the selected option and any dependent questions on the current page.", true),
@@ -179,6 +179,8 @@ mod tests {
             &[
                 json!({"type":"fill_incomplete","time":10,"error":"fictional-private-answer"}),
                 json!({"type":"fill_commands_verified","time":2,"fields":[{"value":"fictional-private-answer"}]}),
+                json!({"type":"attachment_network_request_observed","time":12,"note":"fictional-private-answer"}),
+                json!({"type":"attachment_network_observation_unavailable","time":13,"note":"fictional-private-answer"}),
                 json!({"type":"review_session_closed","time":0}),
             ],
         );
@@ -192,11 +194,17 @@ mod tests {
             [
                 "fill_incomplete",
                 "fill_commands_verified",
+                "attachment_network_request_observed",
+                "attachment_network_observation_unavailable",
                 "review_session_closed"
             ]
         );
         assert!(summary.activity[0].needs_review);
-        assert_eq!(summary.activity[2].time, None);
+        assert!(summary.activity[2].needs_review);
+        assert!(summary.activity[3].needs_review);
+        assert_eq!(summary.activity[2].title, "A request was observed");
+        assert_eq!(summary.activity[3].title, "Request observation unavailable");
+        assert_eq!(summary.activity[4].time, None);
         assert_eq!(summary.coverage, "complete");
         let value = serde_json::to_string(&summary).unwrap();
         assert!(!value.contains("fictional-private-answer"));
