@@ -289,6 +289,12 @@ candidate snapshot. The existing `profile_sha256` identifies the native
 contact projection. Binding the full snapshot also covers the checked history
 that the actor uses to resolve employment and education questions.
 
+Declare an HTML date input with `kind` set to `date`. Its `expected.value`
+must be a real Gregorian calendar date in `YYYY-MM-DD` form and must match
+the observed native value exactly. Declare any displayed date separately
+in the terminal review rows. An unconfirmed date uses `expected: null`.
+[Native date control value](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/input/date#value)
+
 Schema 6 corpora can also bind provenance for every case. The `provenance`
 object records `case_revision`, `locale`, `template_ancestors`,
 `source_permission`, `fixture_kind`, `route_class` and `frozen_on` (an ISO

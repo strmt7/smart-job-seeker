@@ -889,6 +889,46 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Frozen candidate snapshot identity changed'):
             corpus.bind_case(path, 'complete', self.manifest, self.profile, candidate_snapshot=frozen)
 
+    def test_native_calendar_date_requires_exact_value_and_keeps_displayed_review_separate(self):
+        candidate_json = '{"schema":5,"contacts":{}}'
+        candidate = self.write('date-candidate.json', candidate_json)
+        self.write('rehearsal-candidate.json', candidate_json)
+        snapshot = corpus.sha(candidate)
+        self.case['candidate_snapshot_sha256'] = snapshot
+        self.preview['rehearsal']['candidate_source'] = {
+            'profile_sha256': self.case['profile_sha256'], 'snapshot_sha256': snapshot,
+        }
+        field = self.case['expected_fields'][0]
+        field.update(kind='date', expected={'value': '2028-02-29'})
+        self.views[0]['fields'][0]['kind'] = 'date'
+        self.fields[0].update(kind='date', native_value='2028-02-29')
+        self.case['workflow']['terminal']['rows'][0]['value'] = '29 February 2028'
+        self.summary['native_rows'][0]['answer']['value'] = '29 February 2028'
+        data = {'schema': 6, 'corpus_id': 'whole-application', 'revision': 1, 'cases': [self.case]}
+        path = self.write('corpus.json', json.dumps(data))
+        binding = corpus.bind_case(path, 'complete', self.manifest, self.profile, candidate_snapshot=candidate)
+
+        def evaluate():
+            return corpus.evaluate_saved_preview(binding, self.preview, evidence_root=self.root)
+
+        self.assertTrue(corpus.case_passed(evaluate()))
+        for value in ('2028-03-01', '29/02/2028'):
+            with self.subTest(observed=value):
+                self.fields[0]['native_value'] = value
+                self.assertFalse(evaluate()['field_gate_passed'])
+        self.fields[0].update(kind='text', native_value='2028-02-29')
+        self.assertFalse(evaluate()['field_gate_passed'])
+
+        for value in ('2027-02-29', '2028-2-29', '20280229', '2028-W09-2', '0000-01-01', '2028-02-29T00:00'):
+            with self.subTest(frozen=value):
+                field['expected']['value'] = value
+                with self.assertRaisesRegex(ValueError, 'canonical ISO calendar date'):
+                    corpus.validate_corpus(data)
+        field.update(answerability='unknown', expected=None)
+        self.case['workflow']['terminal'] = {'kind': 'manual_review', 'reason': 'required_fields_unverified',
+            'document_url_sha256': self.current, 'barriers': []}
+        corpus.validate_corpus(data)
+
     def test_select_requires_the_frozen_backing_value_when_declared(self):
         candidate = '{"schema":3,"contacts":{},"history":"checked entry"}'
         frozen = self.write('rehearsal-candidate.json', candidate)

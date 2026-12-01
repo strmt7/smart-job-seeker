@@ -37,6 +37,13 @@ def bounded_value(value):
             and not any(ord(c) < 32 and c not in '\r\n\t' or ord(c) == 127 for c in value))
 
 
+def canonical_iso_date(value):
+    try:
+        return date.fromisoformat(value).isoformat() == value
+    except ValueError:
+        return False
+
+
 PHONE_COMPARISON = 'international_telephone_presentation'
 
 
@@ -237,7 +244,7 @@ def validate_provenance(value):
                    for key in ('source_permission', 'fixture_kind', 'route_class'))
             or not isinstance(value['frozen_on'], str) or len(value['frozen_on']) != 10):
         raise ValueError('Invalid frozen case provenance')
-    if date.fromisoformat(value['frozen_on']).isoformat() != value['frozen_on']:
+    if not canonical_iso_date(value['frozen_on']):
         raise ValueError('Invalid frozen case date')
     ancestors = value['template_ancestors']
     if (not isinstance(ancestors, list) or not 1 <= len(ancestors) <= 16
@@ -303,6 +310,8 @@ def validate_corpus(corpus):
             kinds.append('number')
         if version >= 5:
             kinds.extend(('month', 'unsupported'))
+        if version >= 6:
+            kinds.append('date')
         for field in fields:
             if (not isinstance(field, dict) or set(field) != {'id', 'label', 'kind', 'answerability'} | ({'control', 'expected', 'required'} if version >= 2 else set())
                     or not isinstance(field['id'], str) or not ID.fullmatch(field['id']) or field['id'] in field_ids
@@ -330,6 +339,8 @@ def validate_corpus(corpus):
                       or 'comparison' in expected and (field['kind'] != 'text' or expected['comparison'] != PHONE_COMPARISON
                           or canonical_international_telephone(expected['value']) is None)):
                     raise ValueError('Missing independent expected value')
+                elif field['kind'] == 'date' and not canonical_iso_date(expected['value']):
+                    raise ValueError('Expected a canonical ISO calendar date')
         if version >= 5:
             if case['coverage_scope'] != 'declared_form':
                 raise ValueError('Whole-journey schemas require declared form truth')
