@@ -20,3 +20,13 @@ interception and paused-request disconnect. The selected Linux Chromium
 suite passed 137 tests. Four cases with separate public, private-capture or
 scripted-action requirements were outside that run. Hosted Windows remains
 a separate validation lane.
+
+## Loopback socket readiness
+
+The next Windows run timed out waiting for a fictional WebSocket to open
+and passed on an exact-source retry. The fixture now constructs its socket
+after the named loopback document is ready. It checks the constructor result
+and the browser's open state separately. The scoped server exits within the
+fixture's connection timeout even when no connection reaches it. The existing
+observation windows and outcomes are preserved. Three focused local repeats
+passed. [Windows first attempt](https://github.com/strmt7/smart-job-seeker/actions/runs/46673711000/job/142735644442) · [WebSocket states](https://websockets.spec.whatwg.org/#dom-websocket-readystate)

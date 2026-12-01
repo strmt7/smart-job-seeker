@@ -2795,75 +2795,112 @@ fn demonstrate_scripted_loopback_submission(method: &str, expected_path: &'stati
 #[test]
 #[ignore = "uses one browser and a loopback WebSocket to evaluate offline emulation"]
 fn offline_emulation_existing_websocket_qualification() {
-    use serde_json::{json, Value};
+    use serde_json::json;
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
     use waypoint_browser::cdp::{BrowserProcess, Cdp};
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let (tx, rx) = mpsc::channel();
-    let server = std::thread::spawn(move || {
-        let (stream, _) = listener.accept().unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(8)))
-            .unwrap();
-        let mut ws = tungstenite::accept(stream).unwrap();
-        let baseline = ws
-            .read()
-            .ok()
-            .is_some_and(|value| value.to_text().ok() == Some("baseline"));
-        tx.send(baseline).unwrap();
-        let message = ws.read().ok();
-        tx.send(message.is_some_and(|value| value.to_text().ok() == Some("fictional-test")))
-            .unwrap();
-    });
+
     let browser = BrowserProcess::launch(Duration::from_secs(20)).unwrap();
     let mut cdp = Cdp::new(browser.connect().unwrap()).unwrap();
+    let fixture =
+        loopback::HttpFixture::start("<!doctype html><title>Offline socket fixture</title>");
+    open_protocol_fixture(&mut cdp, &format!("{}/fixture", fixture.origin));
     cdp.call("Network.enable", json!({})).unwrap();
     cdp.call("Runtime.enable", json!({})).unwrap();
-    cdp.call("Runtime.evaluate", json!({"expression":format!("window.fixtureSocket = new WebSocket('ws://127.0.0.1:{port}');"),"returnByValue":true})).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(8);
-    loop {
-        let state = cdp
-            .call(
-                "Runtime.evaluate",
-                json!({"expression":"window.fixtureSocket.readyState","returnByValue":true}),
-            )
-            .unwrap();
-        if state.pointer("/result/value").and_then(Value::as_u64) == Some(1) {
-            break;
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    listener.set_nonblocking(true).unwrap();
+    let (tx, rx) = mpsc::channel();
+    let connection_timeout = Duration::from_secs(8);
+    std::thread::scope(|scope| {
+        let server = scope.spawn(move || {
+            let deadline = Instant::now() + connection_timeout;
+            let stream = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        assert!(
+                            Instant::now() < deadline,
+                            "fixture did not receive a connection"
+                        );
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    Err(error) => panic!("fixture listener failed: {error}"),
+                }
+            };
+            stream.set_nonblocking(false).unwrap();
+            stream.set_read_timeout(Some(connection_timeout)).unwrap();
+            stream.set_write_timeout(Some(connection_timeout)).unwrap();
+            let mut ws = tungstenite::accept(stream).expect("fixture WebSocket handshake failed");
+            let baseline = ws
+                .read()
+                .ok()
+                .is_some_and(|value| value.to_text().ok() == Some("baseline"));
+            if tx.send(baseline).is_ok() {
+                let message = ws.read().ok();
+                let _ = tx.send(
+                    message.is_some_and(|value| value.to_text().ok() == Some("fictional-test")),
+                );
+            }
+        });
+        let created = cdp.call("Runtime.evaluate", json!({
+            "expression":format!("window.fixtureSocket = new WebSocket('ws://127.0.0.1:{port}'); 'created'"),
+            "returnByValue":true
+        })).unwrap();
+        assert_eq!(
+            created["result"]["value"], "created",
+            "fixture socket construction failed: {created}"
+        );
+        let deadline = Instant::now() + connection_timeout;
+        loop {
+            let state = cdp
+                .call(
+                    "Runtime.evaluate",
+                    json!({
+                        "expression":"window.fixtureSocket.readyState", "returnByValue":true
+                    }),
+                )
+                .unwrap();
+            match state["result"]["value"].as_u64() {
+                Some(1) => break,
+                Some(0) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(30))
+                }
+                _ => panic!("fixture socket did not open: {state}"),
+            }
         }
-        assert!(Instant::now() < deadline, "fixture socket did not connect");
-        std::thread::sleep(Duration::from_millis(30));
-    }
-    cdp.call(
-        "Runtime.evaluate",
-        json!({"expression":"window.fixtureSocket.send('baseline')","returnByValue":true}),
-    )
-    .unwrap();
-    assert!(
-        rx.recv_timeout(Duration::from_secs(5)).unwrap(),
-        "loopback baseline not received"
-    );
-    cdp.call(
-        "Network.emulateNetworkConditions",
-        json!({"offline":true,"latency":0,"downloadThroughput":-1,"uploadThroughput":-1}),
-    )
-    .unwrap();
-    let result=cdp.call("Runtime.evaluate", json!({"expression":"window.fixtureSocket.send('fictional-test'); 'sent'","returnByValue":true})).unwrap();
-    let before_restore = rx.recv_timeout(Duration::from_secs(1)).ok();
-    cdp.call(
-        "Network.emulateNetworkConditions",
-        json!({"offline":false,"latency":0,"downloadThroughput":-1,"uploadThroughput":-1}),
-    )
-    .unwrap();
-    let received =
-        before_restore.unwrap_or_else(|| rx.recv_timeout(Duration::from_secs(9)).unwrap());
-    println!(
-        "send_result={} received_before_restore={before_restore:?} received_by_end={received}",
-        result["result"]["value"]
-    );
-    server.join().unwrap();
+        cdp.call(
+            "Runtime.evaluate",
+            json!({"expression":"window.fixtureSocket.send('baseline')","returnByValue":true}),
+        )
+        .unwrap();
+        assert!(
+            rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+            "loopback baseline not received"
+        );
+        cdp.call(
+            "Network.emulateNetworkConditions",
+            json!({"offline":true,"latency":0,"downloadThroughput":-1,"uploadThroughput":-1}),
+        )
+        .unwrap();
+        let result=cdp.call("Runtime.evaluate", json!({"expression":"window.fixtureSocket.send('fictional-test'); 'sent'","returnByValue":true})).unwrap();
+        let before_restore = rx.recv_timeout(Duration::from_secs(1)).ok();
+        cdp.call(
+            "Network.emulateNetworkConditions",
+            json!({"offline":false,"latency":0,"downloadThroughput":-1,"uploadThroughput":-1}),
+        )
+        .unwrap();
+        let received =
+            before_restore.unwrap_or_else(|| rx.recv_timeout(Duration::from_secs(9)).unwrap());
+        println!(
+            "send_result={} received_before_restore={before_restore:?} received_by_end={received}",
+            result["result"]["value"]
+        );
+        server.join().unwrap();
+    });
+    drop(cdp);
+    fixture.finish();
     // Observation only: this test does not establish cross-target isolation.
 }
 
