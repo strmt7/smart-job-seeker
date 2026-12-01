@@ -12065,6 +12065,18 @@ mod tests {
         let attempt_id = meta["attempt_id"].as_str().unwrap();
         let mut ws = Workspace::open(directory.path()).unwrap();
         let job = JobIdentityId::new("fictional-email").unwrap();
+        let summary =
+            || attempt_record::review_summary(directory.path(), &job, attempt_id).unwrap();
+        assert_eq!(
+            summary()["email_packet"],
+            json!({"status":"verified","files":9})
+        );
+        let visual_path = attempt.join("document-visual-0001.json");
+        let saved_visual = std::fs::read(&visual_path).unwrap();
+        std::fs::remove_file(&visual_path).unwrap();
+        assert_eq!(summary()["email_packet"]["status"], "unavailable");
+        assert!(attempt_record::gmail_review(&ws, &job, attempt_id).is_err());
+        std::fs::write(visual_path, saved_visual).unwrap();
         let review = attempt_record::gmail_review(&ws, &job, attempt_id).unwrap();
         assert_eq!(review["message"], "Hello");
         assert_eq!(review["attachments"][0]["name"], "resume.pdf");

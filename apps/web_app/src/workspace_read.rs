@@ -13,6 +13,7 @@ pub(crate) enum Route {
     ListingDescription,
     Document,
     Duplicates,
+    EmailDraft,
 }
 
 impl Route {
@@ -22,6 +23,7 @@ impl Route {
             ("POST", "/api/listing-description") => Some(Self::ListingDescription),
             ("POST", "/api/documents/download") => Some(Self::Document),
             ("POST", "/api/duplicates/review-page") => Some(Self::Duplicates),
+            ("POST", "/api/attempts/email-draft") => Some(Self::EmailDraft),
             _ => None,
         }
     }
@@ -63,6 +65,20 @@ impl Route {
                 };
                 Read::Duplicates { job, after }
             }
+            Self::EmailDraft => {
+                let body: Value =
+                    serde_json::from_slice(&request.body).map_err(|_| "invalid JSON")?;
+                let job = JobIdentityId::new(body["id"].as_str().ok_or("Missing job ID")?)
+                    .map_err(|error| error.to_string())?;
+                let attempt = body["attempt_id"].as_str().ok_or("Missing attempt ID")?;
+                if attempt.len() != 32 || !attempt.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                    return Err("Invalid email draft attempt".into());
+                }
+                Read::EmailDraft {
+                    job,
+                    attempt: attempt.to_owned(),
+                }
+            }
         })
     }
 }
@@ -82,6 +98,10 @@ pub(crate) enum Read {
     Duplicates {
         job: JobIdentityId,
         after: String,
+    },
+    EmailDraft {
+        job: JobIdentityId,
+        attempt: String,
     },
 }
 
@@ -116,6 +136,14 @@ impl Read {
                     Ok(workspace.duplicate_review_page(&job, &after)?)
                 })?;
                 crate::json_reply(stream, "200 OK", json!(page));
+            }
+            Self::EmailDraft { job, attempt } => {
+                if ws.job(&job)?.is_none() {
+                    return Err("Job not found".into());
+                }
+                let root = crate::attempt_record::archive_root(ws)?;
+                let bytes = crate::attempt_record::email_draft_at(root, &job, &attempt)?;
+                crate::document_reply(stream, &bytes);
             }
         }
         Ok(())

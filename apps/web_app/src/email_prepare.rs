@@ -6,6 +6,8 @@ use waypoint_domain::{ApplicationState, JobIdentityId, Sha256Digest};
 use waypoint_store::documents::DocumentInfo;
 use waypoint_workspace::Workspace;
 
+pub(crate) mod archive;
+
 const ATTACHMENT_BYTES: usize = 10 * 1024 * 1024;
 pub(crate) const DRAFT_BYTES: usize = 15 * 1024 * 1024;
 
@@ -331,11 +333,14 @@ impl Preparation {
                 requirements.evidence_linked = true;
             }
             let stored_name = record.material(name, bytes)?;
-            materials.push(GmailReviewAttachment {
-                name: name.clone(),
-                stored_name,
-                visual_review_file: visual,
-            });
+            materials.push(archive::Attachment::new(
+                GmailReviewAttachment {
+                    name: name.clone(),
+                    stored_name,
+                    visual_review_file: visual,
+                },
+                bytes,
+            ));
         }
         self.save_packet(ws, record, &mime, bound, materials, requirements)
             .map(|receipt| SavedDraft { receipt, mime })
@@ -347,7 +352,7 @@ impl Preparation {
         mut record: AttemptRecord,
         mime: &[u8],
         bound: Binding,
-        materials: Vec<GmailReviewAttachment>,
+        materials: Vec<archive::Attachment>,
         needs: ReviewNeeds,
     ) -> Result<Receipt, String> {
         let input = &self.request;
@@ -371,10 +376,23 @@ impl Preparation {
                 recipient: input.recipient.clone(),
                 subject: input.subject.clone(),
                 message: input.message.clone(),
-                attachments: materials,
+                attachments: materials
+                    .iter()
+                    .map(|attachment| attachment.review.clone())
+                    .collect(),
                 mime_sha256: mime_sha256.clone(),
             })?;
         }
+        let directory = attempt_record::attempt_directory(ws, &input.job, &self.attempt)?;
+        let reference = archive::publish(
+            &directory,
+            &input.job,
+            &self.attempt,
+            &self.revision,
+            mime,
+            &materials,
+            sender.is_some(),
+        )?;
         self.current(ws)?;
         record.event(json!({"type":"email_draft_created","time":self.timestamp,"sender":sender,"recipient":input.recipient,"subject":input.subject,"attachments":input.selected.len(),"mime_sha256":mime_sha256,"preparation_revision":self.revision,"sent":false}))?;
         let status = if needs.reasons().next().is_some() {
@@ -382,7 +400,7 @@ impl Preparation {
         } else {
             "email_draft_saved"
         };
-        record.status(status, self.timestamp)?;
+        record.complete_email_draft(status, self.timestamp, &reference)?;
         Ok(Receipt {
             attempt: self.attempt.clone(),
             revision: self.revision.clone(),
@@ -413,6 +431,29 @@ fn field<'a>(body: &'a Value, key: &str, missing: &'static str) -> Result<&'a st
 mod tests {
     use super::*;
 
+    fn download(ws: &Workspace, job: &JobIdentityId, attempt: &str) -> Result<Vec<u8>, String> {
+        let request = crate::http_server::Request {
+            method: "POST".into(),
+            path: "/api/attempts/email-draft".into(),
+            filename: String::new(),
+            body: serde_json::to_vec(&json!({"id":job, "attempt_id":attempt})).unwrap(),
+        };
+        let route = crate::workspace_read::Route::select(&request).unwrap();
+        let read = route
+            .bind(ws, &request)
+            .map_err(|error| error.to_string())?;
+        let mut reply = Vec::new();
+        read.reply(ws, &mut reply)
+            .map_err(|error| error.to_string())?;
+        let split = reply
+            .windows(4)
+            .position(|bytes| bytes == b"\r\n\r\n")
+            .unwrap();
+        assert!(reply[..split].starts_with(b"HTTP/1.1 200 OK"));
+        assert!(String::from_utf8_lossy(&reply[..split]).contains("Cache-Control: no-store"));
+        Ok(reply.split_off(split + 4))
+    }
+
     #[test]
     fn complete_local_packet_survives_refusal_of_a_stale_download() {
         let (_directory, ws, job, _) = crate::source_answer::tests::fixture();
@@ -436,5 +477,155 @@ mod tests {
             std::fs::read(attempt.join("email-draft.eml")).unwrap(),
             stored
         );
+        assert_eq!(download(&ws, &job, &preparation.attempt).unwrap(), stored);
+    }
+
+    #[test]
+    fn archived_draft_rechecks_mime_material_and_inventory_before_download() {
+        let (_directory, ws, job, _) = crate::source_answer::tests::fixture();
+        let pdf = include_bytes!("rehearsal-sample.pdf");
+        ws.add_document("fixture-email-pdf", "CV vérifié.pdf", pdf, 1)
+            .unwrap();
+        let request = json!({"id":job,"recipient":"hiring@example.invalid","subject":"Fictional role","message":"Fictional local draft","documents":["fixture-email-pdf"]});
+        let preparation = Preparation::admit(&ws, &request, false).unwrap();
+        let saved = preparation.save(&ws).unwrap();
+        let root = attempt_record::archive_root(&ws).unwrap();
+        let id = &preparation.attempt;
+        let directory = attempt_record::attempt_directory(&ws, &job, id).unwrap();
+        let summary = || attempt_record::review_summary(root, &job, id).unwrap();
+        assert_eq!(
+            summary()["email_packet"],
+            json!({"status":"verified","files":5})
+        );
+        assert_eq!(download(&ws, &job, id).unwrap(), saved.mime);
+        assert!(download(&ws, &JobIdentityId::new("other-job").unwrap(), id).is_err());
+        let material = std::fs::read_dir(directory.join("materials"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|path| path.extension().is_some_and(|ext| ext == "pdf"))
+            .unwrap();
+        for path in [
+            directory.join("email-draft.eml"),
+            material,
+            directory.join("email-packet-manifest.json"),
+        ] {
+            let original = std::fs::read(&path).unwrap();
+            let mut changed = original.clone();
+            *changed.last_mut().unwrap() ^= 1;
+            std::fs::write(&path, changed).unwrap();
+            assert_eq!(summary()["email_packet"]["status"], "unavailable");
+            assert!(download(&ws, &job, id).is_err());
+            std::fs::write(path, original).unwrap();
+        }
+        assert_eq!(download(&ws, &job, id).unwrap(), saved.mime);
+
+        let path = directory.join("attempt.json");
+        let mut old: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        old.as_object_mut().unwrap().remove("email_packet_manifest");
+        std::fs::write(path, serde_json::to_vec(&old).unwrap()).unwrap();
+        assert_eq!(summary()["email_packet"]["status"], "legacy");
+        assert!(download(&ws, &job, id).is_err());
+    }
+
+    #[test]
+    fn failed_inventory_publication_leaves_email_draft_incomplete() {
+        let (_directory, ws, job, _) = crate::source_answer::tests::fixture();
+        let request = json!({"id":job,"recipient":"hiring@example.invalid","subject":"Fictional role","message":"Fictional local draft","documents":[]});
+        let preparation = Preparation::admit(&ws, &request, false).unwrap();
+        let attempt = &preparation.attempt;
+        let root = attempt_record::archive_root(&ws).unwrap();
+        let record =
+            AttemptRecord::start_email_draft(&ws, &job, attempt, preparation.timestamp).unwrap();
+        let directory = attempt_record::attempt_directory(&ws, &job, attempt).unwrap();
+        std::fs::create_dir(directory.join("email-packet-manifest.json")).unwrap();
+        let mime = b"To: hiring@example.invalid\r\n\r\nFictional packet";
+        assert!(preparation
+            .save_packet(
+                &ws,
+                record,
+                mime,
+                preparation.current(&ws).unwrap(),
+                Vec::new(),
+                ReviewNeeds::default(),
+            )
+            .is_err());
+        assert_eq!(
+            std::fs::read(directory.join("email-draft.eml")).unwrap(),
+            mime
+        );
+        let summary = attempt_record::review_summary(root, &job, attempt).unwrap();
+        assert_eq!(summary["email_packet"]["status"], "incomplete");
+        assert!(download(&ws, &job, attempt).is_err());
+    }
+
+    #[test]
+    fn archived_pdf_must_match_the_attachment_used_to_build_mime() {
+        let (_directory, ws, job, _) = crate::source_answer::tests::fixture();
+        let request = json!({"id":job,"recipient":"hiring@example.invalid","subject":"Fictional role","message":"Fictional local draft","documents":[]});
+        let preparation = Preparation::admit(&ws, &request, false).unwrap();
+        let attempt = &preparation.attempt;
+        let mut record =
+            AttemptRecord::start_email_draft(&ws, &job, attempt, preparation.timestamp).unwrap();
+        let expected = b"%PDF-checked bytes";
+        let changed = b"%PDF-altered bytes";
+        let name = "fictional.pdf";
+        let stored_name = record.material(name, changed).unwrap();
+        let archive = archive::Attachment::new(
+            GmailReviewAttachment {
+                name: name.into(),
+                stored_name,
+                visual_review_file: None,
+            },
+            expected,
+        );
+        let mime = crate::email_draft::build(
+            "hiring@example.invalid",
+            "Fictional role",
+            "Fictional local draft",
+            &[(name.into(), expected.to_vec())],
+            attempt,
+        )
+        .unwrap();
+        let failure = preparation
+            .save_packet(
+                &ws,
+                record,
+                &mime,
+                preparation.current(&ws).unwrap(),
+                vec![archive],
+                ReviewNeeds::default(),
+            )
+            .err()
+            .unwrap();
+        assert!(failure.contains("differs from the prepared message"));
+        let root = attempt_record::archive_root(&ws).unwrap();
+        let summary = attempt_record::review_summary(root, &job, attempt).unwrap();
+        assert_eq!(summary["email_packet"]["status"], "incomplete");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn email_preparation_and_reopen_reject_a_linked_archive_folder() {
+        let (_directory, ws, job, _) = crate::source_answer::tests::fixture();
+        let external = tempfile::tempdir().unwrap();
+        let root = attempt_record::archive_root(&ws).unwrap();
+        let archives = root.join("application-records");
+        let moved = external.path().join("moved-records");
+        std::fs::rename(&archives, &moved).unwrap();
+        let before = std::fs::read_dir(&moved).unwrap().count();
+        std::os::unix::fs::symlink(&moved, &archives).unwrap();
+        let request = json!({"id":job,"recipient":"hiring@example.invalid","subject":"Fictional role","message":"Fictional local draft","documents":[]});
+        let preparation = Preparation::admit(&ws, &request, false).unwrap();
+        assert!(preparation.save(&ws).is_err());
+        assert_eq!(std::fs::read_dir(&moved).unwrap().count(), before);
+
+        std::fs::remove_file(&archives).unwrap();
+        std::fs::rename(&moved, &archives).unwrap();
+        preparation.save(&ws).unwrap();
+        std::fs::rename(&archives, &moved).unwrap();
+        std::os::unix::fs::symlink(&moved, &archives).unwrap();
+        let summary = attempt_record::review_summary(root, &job, &preparation.attempt).unwrap();
+        assert_eq!(summary["email_packet"]["status"], "unavailable");
+        assert!(download(&ws, &job, &preparation.attempt).is_err());
     }
 }

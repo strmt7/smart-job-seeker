@@ -398,9 +398,31 @@ function applicationCheckMessage(check,job,row){const current=check.sourceRoute?
 function routeContactActions(check,job,row){const current=check.sourceRoute?check.listingUrl===job.canonical_url && check.url===row?.source_application_url:check.url===job.canonical_url;if(!check.current||!current||!Array.isArray(check.contacts)||!check.contacts.length)return null;const box=element('div','','fit-review');box.append(element('p','Unverified contacts from inspected pages. Check the source before addressing an application.','footnote'));for(const contact of check.contacts){if(typeof contact.address!=='string'||!contact.address)continue;const row=element('div','','web-candidate'),button=element('button','Use in unsent email draft');button.type='button';row.append(element('p',contact.address));if(contact.observed_on==='application page'||contact.observed_on==='listing')row.append(element('p',`Found on the ${contact.observed_on}.`,'footnote'));if(typeof contact.page_text_excerpt==='string'&&contact.page_text_excerpt)row.append(element('p',`Page text: ${contact.page_text_excerpt}`,'footnote'));else if(typeof contact.label==='string'&&contact.label)row.append(element('p',`Link label: ${contact.label}`,'footnote'));row.append(button);button.addEventListener('click',()=>showEmailDraft(job,null,contact.address));box.append(row);}return box;}
 function materialArchiveNotice(flag){return flag===true?'A document was saved, but its manifest entry is incomplete. Inspect the materials folder and manifest before using this record.':null;}
 function listingSnapshotNotice(status){if(status==='matches')return 'The saved listing snapshot matches the current workspace listing; the live vacancy may have changed.';if(status==='changed')return 'The current workspace listing differs from this attempt’s saved listing. Review the original before continuing.';return 'The saved listing could not be compared with the current workspace listing.';}
-function renderAttemptReviewSummary(panel,summary){
+function renderAttemptReviewSummary(panel,summary,downloadDraft){
  if(!summary || typeof summary.available!=='boolean' || !['unavailable','partial','complete'].includes(summary.coverage) || !Array.isArray(summary.activity) || summary.activity.length>40 || summary.activity.some(item=>!item || typeof item.title!=='string' || item.title.length>200 || typeof item.guidance!=='string' || item.guidance.length>1000 || typeof item.needs_review!=='boolean'))throw new Error('Invalid saved review summary');
  panel.replaceChildren(element('p','Recent recorded activity. Earlier issues may have been resolved; the current form and submission status are not assessed.','footnote'));
+ const packet=summary.email_packet;
+ if(packet?.status==='verified'&&Number.isSafeInteger(packet.files)&&packet.files>=3){
+  const files=element('div','','answer-draft');
+  files.append(element('strong',`Saved email draft · ${packet.files} verified files`),element('p','Review the recipient and attachments before using this saved draft.','footnote'));
+  if(typeof downloadDraft==='function'){
+   const button=element('button','Download saved .eml'),status=element('p','','footnote');
+   button.type='button';status.setAttribute('role','status');
+   let downloading=false;
+   button.addEventListener('click',async()=>{
+    if(downloading)return;
+    downloading=true;button.setAttribute('aria-disabled','true');status.className='footnote';status.textContent='Verifying saved files…';
+    try{await downloadDraft();status.textContent='Download requested.';}
+    catch(error){status.textContent=error.message;status.className='review-label';}
+    finally{downloading=false;button.removeAttribute('aria-disabled');}
+   });
+   files.append(button,status);
+  }
+  panel.append(files);
+ }else if(packet){
+  const notice=packet.status==='incomplete'?'Email draft preparation stopped before the packet was saved.':packet.status==='legacy'?'This older draft has no saved file inventory.':'The saved email packet could not be verified. Inspect the saved files or prepare a fresh draft.';
+  panel.append(element('p',notice,'review-label'));
+ }
  if(!summary.available){panel.append(element('p','No activity log is available for this attempt. Review its saved answers, screenshots and materials.','review-label'));return;}
  if(summary.coverage!=='complete')panel.append(element('p','Only part of the activity log could be summarized. Older events or damaged entries may be missing.','review-label'));
  if(Number.isSafeInteger(summary.unreadable_events)&&summary.unreadable_events>0)panel.append(element('p',`${summary.unreadable_events} ${summary.unreadable_events===1?'entry':'entries'} could not be read completely.`,'review-label'));
@@ -415,8 +437,16 @@ function renderAttemptReviewSummary(panel,summary){
 }
 async function loadAttemptReviewSummary(panel,jobId,attemptId){
  panel.replaceChildren(element('p','Loading saved review summary…','footnote'));
- try{renderAttemptReviewSummary(panel,await api('/api/attempts/review-summary',{id:jobId,attempt_id:attemptId}));}
+ const input={id:jobId,attempt_id:attemptId};
+ try{renderAttemptReviewSummary(panel,await api('/api/attempts/review-summary',input),()=>downloadArchivedEmail(input));}
  catch(error){panel.replaceChildren(element('p',`Could not load the review summary: ${error.message}`,'review-label'));}
+}
+async function downloadArchivedEmail(input){
+ const response=await fetch('/api/attempts/email-draft',{method:'POST',headers:{'X-Workspace-Token':token,'Content-Type':'application/json'},body:JSON.stringify(input)});
+ if(!response.ok){const error=await response.json().catch(()=>({}));throw new Error(error.error||'The saved email draft could not be opened.');}
+ const objectUrl=URL.createObjectURL(await response.blob()),link=document.createElement('a');
+ link.href=objectUrl;link.download='application-draft.eml';link.click();
+ setTimeout(()=>URL.revokeObjectURL(objectUrl),1000);
 }
 function renderAttemptAnswers(panel,history){panel.classList.add('answer-history');panel.replaceChildren(element('p','Requested answers and recorded checks are snapshots. Sites can change values, and these records do not confirm submission.','footnote'));if(history.available===false){panel.append(element('p','This older attempt has no separate answer snapshots. Check its event log.','review-label'));return;}if(!Array.isArray(history.items))throw new Error('Invalid answer history');
   const preparation=history.preparation;

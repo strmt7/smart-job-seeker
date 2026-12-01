@@ -23,7 +23,7 @@ pub struct GmailReview {
     pub mime_sha256: String,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct GmailReviewAttachment {
     pub name: String,
     pub stored_name: String,
@@ -308,7 +308,14 @@ pub(crate) fn load_gmail_review_at(
         &attachments,
         attempt,
     )?;
-    let saved = read_bounded(&dir.join("email-draft.eml"), 15 * 1024 * 1024)?;
+    let saved = if attempt_info.get("email_packet_manifest").is_some() {
+        crate::email_prepare::archive::mime(&dir, job, attempt, &attempt_info)?
+    } else {
+        read_bounded(
+            &dir.join("email-draft.eml"),
+            crate::email_prepare::DRAFT_BYTES,
+        )?
+    };
     if packet.mime() != saved || waypoint_domain::sha256_hex(&saved) != review.mime_sha256 {
         return Err("Saved message or materials changed; prepare a new packet".into());
     }
@@ -1614,8 +1621,26 @@ pub(crate) fn attempt_directory_at(
 /// Summarize selected recorded events; never infer current completion or delivery.
 pub fn review_summary(root: &Path, job: &JobIdentityId, attempt: &str) -> Result<Value, String> {
     let directory = attempt_directory_at(root, job, attempt)?;
-    serde_json::to_value(crate::attempt_review::read(&directory)?)
-        .map_err(|_| "Cannot display saved review activity".into())
+    let info = read_attempt_metadata(&directory)?;
+    let mut summary = serde_json::to_value(crate::attempt_review::read(&directory)?)
+        .map_err(|_| "Cannot display saved review activity")?;
+    let packet = crate::email_prepare::archive::summary(&directory, job, attempt, &info);
+    if !packet.is_null() {
+        summary["email_packet"] = packet;
+    }
+    Ok(summary)
+}
+
+pub(crate) fn email_draft_at(
+    root: &Path,
+    job: &JobIdentityId,
+    attempt: &str,
+) -> Result<Vec<u8>, String> {
+    crate::recorded_preview::directory(&root.join("application-records"))
+        .map_err(|_| "The application records folder is invalid")?;
+    let directory = attempt_directory_at(root, job, attempt)?;
+    let info = read_attempt_metadata(&directory)?;
+    crate::email_prepare::archive::mime(&directory, job, attempt, &info)
 }
 
 #[cfg(test)]
@@ -2502,6 +2527,10 @@ impl AttemptRecord {
         let hash = Sha256Digest::of(id.as_str());
         let records = root.join("application-records");
         fs::create_dir_all(&records).map_err(|e| e.to_string())?;
+        if initial_status == "email_draft_incomplete" {
+            crate::recorded_preview::directory(&records)
+                .map_err(|_| "The application records folder is invalid")?;
+        }
         let dir = records.join(format!("{}-{attempt_id}", &hash.as_str()[..16]));
         fs::create_dir(&dir).map_err(|e| format!("Could not create a new attempt folder: {e}"))?;
         // Establish a discoverable incomplete record before writing the rest of
@@ -2753,7 +2782,16 @@ impl AttemptRecord {
         }
     }
     pub fn status(&mut self, status: &str, timestamp: i64) -> Result<(), String> {
-        self.update_status(status, timestamp, false)
+        self.update_status(status, timestamp, false, None)
+    }
+
+    pub(crate) fn complete_email_draft(
+        &mut self,
+        status: &str,
+        timestamp: i64,
+        reference: &crate::email_prepare::archive::Fingerprint,
+    ) -> Result<(), String> {
+        self.update_status(status, timestamp, false, Some(reference))
     }
 
     fn update_status(
@@ -2761,6 +2799,7 @@ impl AttemptRecord {
         status: &str,
         timestamp: i64,
         material_manifest_incomplete: bool,
+        email_packet: Option<&crate::email_prepare::archive::Fingerprint>,
     ) -> Result<(), String> {
         if !matches!(
             status,
@@ -2778,14 +2817,22 @@ impl AttemptRecord {
         }
         let mut meta: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
         let saving_email = meta["status"] == "email_draft_incomplete";
-        if meta["status"] != "manual_review" || status == "manual_review" {
+        if let Some(reference) = email_packet {
+            if !saving_email || !matches!(status, "email_draft_saved" | "manual_review") {
+                return Err("Invalid email draft completion".into());
+            }
+            meta["email_packet_manifest"] = json!(reference);
+            meta["note"] = json!("Email draft saved locally for review.");
+        } else if status == "email_draft_saved" || (saving_email && !material_manifest_incomplete) {
+            return Err("Email draft completion requires a packet inventory".into());
+        }
+        if (!saving_email || email_packet.is_some())
+            && (meta["status"] != "manual_review" || status == "manual_review")
+        {
             meta["status"] = json!(status);
         }
         if meta["status"] == "preparation_in_progress" {
             meta["note"] = json!("External submission is not monitored; this record does not prove whether an application was submitted.");
-        }
-        if saving_email {
-            meta["note"] = json!("Email draft saved locally for review.");
         }
         if material_manifest_incomplete {
             meta["material_manifest_incomplete"] = json!(true);
@@ -2794,6 +2841,9 @@ impl AttemptRecord {
         let mut tmp = tempfile::NamedTempFile::new_in(&self.dir).map_err(|e| e.to_string())?;
         serde_json::to_writer_pretty(&mut tmp, &meta).map_err(|e| e.to_string())?;
         tmp.flush().map_err(|e| e.to_string())?;
+        if email_packet.is_some() {
+            tmp.as_file().sync_all().map_err(|e| e.to_string())?;
+        }
         tmp.persist(path).map_err(|e| e.to_string())?;
         Ok(())
     }
@@ -2979,7 +3029,9 @@ impl AttemptRecord {
             // Keep it for recovery and independently mark the attempt for review.
             let timestamp = crate::now();
             let event_error = self.event(json!({"type":"material_manifest_incomplete","time":timestamp,"stored_name":filename,"note":"Material was saved but its manifest entry could not be completed; inspect the archive."})).err();
-            let status_error = self.update_status("manual_review", timestamp, true).err();
+            let status_error = self
+                .update_status("manual_review", timestamp, true, None)
+                .err();
             let mut details = error;
             if let Some(error) = event_error {
                 details.push_str(&format!("; archive event could not be saved: {error}"));
