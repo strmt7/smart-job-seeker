@@ -35,6 +35,7 @@ const STOPPED: &str = "Assessment was stopped";
 pub struct FactPool {
     pub facts: Vec<String>,
     pub available: usize,
+    pub duplicate_texts: usize,
 }
 
 pub struct FitListing {
@@ -407,7 +408,7 @@ fn assess_fit(
     instructions: &str,
     listing: &FitListing,
 ) -> Result<Value, String> {
-    let (selected, selection) = select_semantic_facts(
+    let (selected, mut selection) = select_semantic_facts(
         model,
         &pool.facts,
         pool.available,
@@ -424,6 +425,9 @@ fn assess_fit(
     );
     check_cancel(cancelled)?;
     let mut result = assessed?;
+    if pool.duplicate_texts != 0 {
+        selection["duplicate_texts"] = json!(pool.duplicate_texts);
+    }
     result["selection"] = selection;
     Ok(result)
 }
@@ -1515,7 +1519,16 @@ pub(crate) fn qualification_coverage(assessment: &Value) -> &'static str {
     ) else {
         return "unavailable";
     };
-    if available != bounded || selected > pool || pool > bounded {
+    // Older assessments counted every record in their selection.
+    let duplicates = match selection.get("duplicate_texts") {
+        Some(value) => value.as_u64(),
+        None => Some(0),
+    };
+    let Some(distinct) = duplicates.and_then(|n| bounded.checked_sub(n)) else {
+        return "unavailable";
+    };
+    if available != bounded || (bounded > 0 && distinct == 0) || selected > pool || pool > distinct
+    {
         return "unavailable";
     }
     let Some(facts) = selection["selected_facts"].as_array() else {
@@ -1556,7 +1569,7 @@ pub(crate) fn qualification_coverage(assessment: &Value) -> &'static str {
         || oversized_in_selection > 0
     {
         "limited"
-    } else if selected < bounded {
+    } else if selected < distinct {
         "selected"
     } else {
         "complete"
@@ -4255,6 +4268,14 @@ mod tests {
         a["selection"]["selected"] = json!(2);
         a["selection"]["selected_facts"] = json!(["one", "two"]);
         assert_eq!(qualification_coverage(&a), "selected");
+        let mut deduplicated = a.clone();
+        deduplicated["selection"]["pool"] = json!(2);
+        deduplicated["selection"]["duplicate_texts"] = json!(1);
+        assert_eq!(qualification_coverage(&deduplicated), "complete");
+        deduplicated["selection"]["duplicate_texts"] = json!(2);
+        assert_eq!(qualification_coverage(&deduplicated), "unavailable");
+        deduplicated["selection"]["duplicate_texts"] = json!("1");
+        assert_eq!(qualification_coverage(&deduplicated), "unavailable");
         a["selection"]["budget_truncated"] = json!(true);
         assert_eq!(qualification_coverage(&a), "limited");
         a["selection"]["budget_truncated"] = json!(false);
@@ -6739,7 +6760,7 @@ mod tests {
         )
         .unwrap();
         let id = waypoint_domain::JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
-        let (_, _, _, _, digest) = crate::fit_assessment_inputs(&ws, &id).unwrap();
+        let (_, _, _, digest) = crate::fit_assessment_inputs(&ws, &id).unwrap();
         *TASK.lock().unwrap() = Some(Task {
             id: "fixture-unsaved".into(),
             result: Some(Ok(json!({"score":60}))),
@@ -6943,6 +6964,7 @@ mod tests {
             FactPool {
                 facts: vec![],
                 available: 0,
+                duplicate_texts: 0,
             },
             String::new(),
             FitListing {

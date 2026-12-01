@@ -76,6 +76,7 @@ impl Case {
                 FactPool {
                     facts: self.facts.clone(),
                     available: self.facts.len(),
+                    duplicate_texts: 0,
                 },
                 "",
                 &FitListing {

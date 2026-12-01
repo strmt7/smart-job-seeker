@@ -720,12 +720,18 @@ fn fit_inputs(
 fn fit_assessment_inputs(
     ws: &Workspace,
     job_id: &JobIdentityId,
-) -> Result<(Vec<String>, usize, String, String, String), String> {
+) -> Result<(fit_task::FactPool, String, String, String), String> {
     let (facts, instructions) = fit_candidate_context(ws)?;
     let facts_digest = ws.active_facts_digest().map_err(|e| e.to_string())?;
     let (pool, listing, digest) =
         fit_assessment_digest(ws, job_id, &facts, &instructions, &facts_digest)?;
-    Ok((pool, facts.len(), instructions, listing, digest))
+    let distinct = facts.iter().collect::<std::collections::HashSet<_>>().len();
+    let pool = fit_task::FactPool {
+        facts: pool,
+        available: facts.len(),
+        duplicate_texts: facts.len() - distinct,
+    };
+    Ok((pool, instructions, listing, digest))
 }
 
 fn fit_assessment_digest(
@@ -993,7 +999,13 @@ fn select_fit_facts(facts: &[String], listing: &str) -> Vec<String> {
     }
     let terms = words(listing);
     let mut selected: Vec<(usize, usize)> = Vec::new();
+    let mut seen = HashSet::new();
     for (index, fact) in facts.iter().enumerate() {
+        // The model receives text. Equal claims from separate profile
+        // revisions still retain their own identity and history in storage.
+        if !seen.insert(fact.as_str()) {
+            continue;
+        }
         let score = words(fact).intersection(&terms).count();
         let at = selected
             .iter()
@@ -3692,9 +3704,8 @@ fn serve_request(
         "/api/fit/start" => {
             let job_id = JobIdentityId::new(body["id"].as_str().ok_or("missing id")?)
                 .map_err(|e| e.to_string())?;
-            let (facts, available, instructions, listing, digest) =
-                fit_assessment_inputs(ws, &job_id)?;
-            if facts.is_empty() && instructions.trim().is_empty() {
+            let (pool, instructions, listing, digest) = fit_assessment_inputs(ws, &job_id)?;
+            if pool.facts.is_empty() && instructions.trim().is_empty() {
                 return Err("Add reviewed qualifications or search instructions first".into());
             }
             let task_id = random_id()?;
@@ -3733,7 +3744,7 @@ fn serve_request(
                 fit_runtime,
                 job_id.as_str().to_owned(),
                 digest,
-                fit_task::FactPool { facts, available },
+                pool,
                 instructions,
                 fit_task::FitListing {
                     model_text: listing,
@@ -3755,7 +3766,7 @@ fn serve_request(
             if result["status"] == "complete" {
                 let job_id = JobIdentityId::new(result["job_id"].as_str().ok_or("missing job")?)
                     .map_err(|e| e.to_string())?;
-                let (_, _, instructions, listing, digest) = fit_assessment_inputs(ws, &job_id)?;
+                let (_, instructions, listing, digest) = fit_assessment_inputs(ws, &job_id)?;
                 if result["input_digest"].as_str() != Some(digest.as_str()) {
                     result = json!({"status":"failed","error":"Job or candidate inputs changed during assessment; assess again"});
                 } else if result["saved"].is_null() {
@@ -3828,7 +3839,7 @@ fn serve_request(
                 .ok_or("Saved assessment is unavailable")?;
             let mut saved: Value =
                 serde_json::from_slice(&bytes).map_err(|_| "Stored assessment is invalid")?;
-            let (_, _, _, _, digest) = fit_assessment_inputs(ws, &job_id)?;
+            let (_, _, _, digest) = fit_assessment_inputs(ws, &job_id)?;
             if saved["input_digest"].as_str() != Some(digest.as_str()) {
                 return Err("The assessment is stale; assess the current job again".into());
             }
@@ -10223,6 +10234,42 @@ mod tests {
     }
 
     #[test]
+    fn model_fact_pools_keep_one_exact_copy_without_losing_saved_claims() {
+        let mut workspace = Workspace::in_memory().unwrap();
+        let repeated = "Fictional candidate reconciled inventory across three depots.";
+        let corrected = "Fictional candidate managed a weekend shift.";
+        let first = workspace
+            .add_fact(repeated, FactOrigin::UserAttested)
+            .unwrap();
+        let old = workspace
+            .add_fact("Old fictional shift", FactOrigin::UserAttested)
+            .unwrap();
+        workspace.correct_fact(&old, corrected, 1).unwrap();
+        let again = workspace
+            .add_fact(repeated, FactOrigin::UserAttested)
+            .unwrap();
+        assert_ne!(first, again);
+        let original = workspace.active_facts_digest().unwrap();
+        let (facts, _) = fit_candidate_context(&workspace).unwrap();
+        assert_eq!(facts.iter().filter(|fact| *fact == repeated).count(), 2);
+        let saved = manual_job::add(&mut workspace, &json!({"url":"https://example.org/inventory","title":"Inventory supervisor","employer":"Fictional employer"}), 1).unwrap();
+        let job = JobIdentityId::new(saved["id"].as_str().unwrap()).unwrap();
+        let (pool, _, _, _) = fit_assessment_inputs(&workspace, &job).unwrap();
+        assert_eq!(pool.facts, [repeated, corrected]);
+        assert_eq!(pool.available, 3);
+        assert_eq!(pool.duplicate_texts, 1);
+        assert_eq!(workspace.active_facts_digest().unwrap(), original);
+
+        let mut crowded = vec![repeated.to_owned(); 20];
+        let distinct = "Fictional candidate managed a weekday shift.";
+        crowded.push(distinct.into());
+        assert_eq!(
+            select_fit_facts(&crowded, "Inventory supervisor"),
+            [repeated, distinct]
+        );
+    }
+
+    #[test]
     fn headless_startup_error_never_invokes_the_native_presenter() {
         present_startup_error("Fictional error", true, true, |_| {
             panic!("Headless startup must not show a native window")
@@ -10487,7 +10534,7 @@ mod tests {
         let prefix = "x".repeat(2000);
         ws.save_candidate_profile(&json!({"instructions":format!("{prefix} first")}).to_string())
             .unwrap();
-        let (_, _, instructions, listing, before) = fit_assessment_inputs(&ws, &id).unwrap();
+        let (_, instructions, listing, before) = fit_assessment_inputs(&ws, &id).unwrap();
         let coverage = fit_source_coverage(&ws, &id, &listing, &instructions).unwrap();
         assert_eq!(coverage["description_present"], true);
         assert!(coverage["listing_used_chars"].as_u64().unwrap() < 8000);
@@ -10497,7 +10544,7 @@ mod tests {
         assert!(coverage["instructions_total_chars"].as_u64().unwrap() > 2000);
         ws.save_candidate_profile(&json!({"instructions":format!("{prefix} changed")}).to_string())
             .unwrap();
-        let (_, _, new_instructions, new_listing, after) = fit_assessment_inputs(&ws, &id).unwrap();
+        let (_, new_instructions, new_listing, after) = fit_assessment_inputs(&ws, &id).unwrap();
         assert_eq!(instructions, new_instructions);
         assert_eq!(listing, new_listing);
         assert_ne!(before, after);
@@ -11549,19 +11596,19 @@ mod tests {
         )
         .unwrap();
         let id = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
-        let (_, _, _, model_text, original_digest) = fit_assessment_inputs(&ws, &id).unwrap();
+        let (_, _, model_text, original_digest) = fit_assessment_inputs(&ws, &id).unwrap();
         let mut original = ws.job(&id).unwrap().unwrap();
         original.last_seen = Some("2".into());
         original.state = ApplicationState::Shortlisted;
         ws.import_job(original.clone()).unwrap();
-        assert_eq!(fit_assessment_inputs(&ws, &id).unwrap().4, original_digest);
+        assert_eq!(fit_assessment_inputs(&ws, &id).unwrap().3, original_digest);
         let mut changed_requisition = original.clone();
         changed_requisition.requisition_id = Some("102".into());
         let mut changed_url = original;
         changed_url.canonical_url = Some("https://example.org/careers?job=102".into());
         for changed in [changed_requisition, changed_url] {
             ws.import_job(changed).unwrap();
-            let (_, _, _, current_text, digest) = fit_assessment_inputs(&ws, &id).unwrap();
+            let (_, _, current_text, digest) = fit_assessment_inputs(&ws, &id).unwrap();
             assert_eq!(current_text, model_text);
             assert_ne!(digest, original_digest);
         }
@@ -11687,7 +11734,7 @@ mod tests {
             .unwrap();
         ws.add_fact("Unreviewed fictional claim", FactOrigin::ModelInferred)
             .unwrap();
-        let (_, _, instructions, listing, _) = fit_assessment_inputs(&ws, &id).unwrap();
+        let (_, instructions, listing, _) = fit_assessment_inputs(&ws, &id).unwrap();
         let coverage = fit_source_coverage(&ws, &id, &listing, &instructions).unwrap();
         assert_eq!(coverage["reviewed_facts_total"], 503);
         assert_eq!(coverage["reviewed_facts_bounded"], 500);
@@ -11700,7 +11747,7 @@ mod tests {
         let mut ws = Workspace::in_memory().unwrap();
         let added = manual_job::add(&mut ws, &json!({"url":"https://example.org/no-description","title":"Engineer","employer":"Example"}), 1).unwrap();
         let id = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
-        let (_, _, instructions, listing, _) = fit_assessment_inputs(&ws, &id).unwrap();
+        let (_, instructions, listing, _) = fit_assessment_inputs(&ws, &id).unwrap();
         let coverage = fit_source_coverage(&ws, &id, &listing, &instructions).unwrap();
         assert_eq!(coverage["description_present"], false);
         let assessment = json!({"source_coverage":coverage,"requirement_audit":{"status":"completed","listing_truncated":false,"criterion_limit_reached":false,"audit_limit_reached":false},"rubric":[{"source":"listing","importance":"required","status":"supported"}]});
@@ -11716,7 +11763,7 @@ mod tests {
         );
         let added = manual_job::add(&mut ws, &json!({"url":"https://example.org/long-fit","title":"Engineer","employer":"Example","description":description}), 1).unwrap();
         let id = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
-        let (_, _, instructions, listing, _) = fit_assessment_inputs(&ws, &id).unwrap();
+        let (_, instructions, listing, _) = fit_assessment_inputs(&ws, &id).unwrap();
         assert_eq!(listing.chars().count(), 8000);
         assert!(listing.starts_with("Title: Engineer"));
         assert!(listing.contains("Final requirement: fluent Japanese."));
@@ -11773,7 +11820,7 @@ mod tests {
         );
         let saved = manual_job::add(&mut ws, &json!({"url":"https://example.org/long-saved-fit","title":"Engineer","employer":"Example","description":description}), 1).unwrap();
         let id = JobIdentityId::new(saved["id"].as_str().unwrap()).unwrap();
-        let (_, _, _, _, digest) = fit_assessment_inputs(&ws, &id).unwrap();
+        let (_, _, _, digest) = fit_assessment_inputs(&ws, &id).unwrap();
         ws.save_fit_assessment(
             &id,
             json!({"input_digest":digest,"assessment":{"score":50,"rubric":[]},"model":"fixture"})
@@ -11809,7 +11856,7 @@ mod tests {
         let id = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
         ws.add_fact("Fictional reviewed qualification", FactOrigin::UserAttested)
             .unwrap();
-        let (before_pool, _, _, _, before) = fit_assessment_inputs(&ws, &id).unwrap();
+        let (before_pool, _, _, before) = fit_assessment_inputs(&ws, &id).unwrap();
         ws.save_fit_assessment(
             &id,
             json!({"input_digest":before,"assessment":{"score":73},"model":"fixture"})
@@ -11820,8 +11867,8 @@ mod tests {
         assert_eq!(read_fit(&ws, &id).unwrap()["status"], "current");
         ws.add_fact(&"Long qualification ".repeat(100), FactOrigin::UserAttested)
             .unwrap();
-        let (after_pool, _, _, _, after) = fit_assessment_inputs(&ws, &id).unwrap();
-        assert_eq!(before_pool, after_pool);
+        let (after_pool, _, _, after) = fit_assessment_inputs(&ws, &id).unwrap();
+        assert_eq!(before_pool.facts, after_pool.facts);
         assert_ne!(before, after);
         assert_eq!(read_fit(&ws, &id).unwrap()["status"], "stale");
     }
@@ -11833,7 +11880,7 @@ mod tests {
         let mut ws = Workspace::open(dir.path()).unwrap();
         let added = manual_job::add(&mut ws, &json!({"url":"https://example.org/role","title":"Engineer","employer":"Example","description":"Fictional role"}), 1).unwrap();
         let id = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
-        let (_, _, _, _, digest) = fit_assessment_inputs(&ws, &id).unwrap();
+        let (_, _, _, digest) = fit_assessment_inputs(&ws, &id).unwrap();
         let saved = json!({"input_digest":digest,"assessment":{"score":73},"model":"fixture"});
         ws.save_fit_assessment(&id, saved.to_string().as_bytes())
             .unwrap();
@@ -11860,7 +11907,8 @@ mod tests {
         ws.add_fact("Fictional second qualification", FactOrigin::UserAttested)
             .unwrap();
         let save = |ws: &Workspace, selected: usize| {
-            let (_, available, _, _, digest) = fit_assessment_inputs(ws, &id).unwrap();
+            let (pool, _, _, digest) = fit_assessment_inputs(ws, &id).unwrap();
+            let available = pool.available;
             let assessment = json!({"score":75,"selection":{"method":"bounded_semantic_with_lexical_fallback","available_bounded":available,"pool":available,"selected":selected,"selected_facts":vec!["Fictional first qualification"; selected],"failed_batches":0,"budget_truncated":false,"selection_capped":false,"oversized_facts":0}});
             ws.save_fit_assessment(
                 &id,
@@ -11905,7 +11953,7 @@ mod tests {
             &json!({"instructions":"Fictional remote-only preference"}).to_string(),
         )
         .unwrap();
-        let (_, _, _, _, digest) = fit_assessment_inputs(&ws, &id).unwrap();
+        let (_, _, _, digest) = fit_assessment_inputs(&ws, &id).unwrap();
         let assessment = json!({"score":50,"score_range":{"lower":0,"upper":100},"selection":{"method":"bounded_semantic_with_lexical_fallback","available_bounded":1,"pool":1,"selected":0,"selected_facts":[],"failed_batches":0,"budget_truncated":false,"selection_capped":false,"oversized_facts":0},"preference_coverage":"included","preference_audit":{"status":"completed"},"rubric":[{"source":"preference","importance":"required","status":"contradicted","excerpt":"Fictional remote-only preference"},{"source":"listing","importance":"required","status":"unknown","excerpt":"Fictional requirement"}]});
         ws.save_fit_assessment(
             &id,
@@ -11955,7 +12003,7 @@ mod tests {
         ] {
             let added = manual_job::add(&mut ws, &json!({"url":url,"title":title,"employer":"Fixture","description":"Fictional role"}), 1).unwrap();
             let id = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
-            let (_, _, _, _, digest) = fit_assessment_inputs(&ws, &id).unwrap();
+            let (_, _, _, digest) = fit_assessment_inputs(&ws, &id).unwrap();
             ws.save_fit_assessment(
                 &id,
                 json!({"input_digest":digest,"assessment":{"score":73},"model":"fixture"})
