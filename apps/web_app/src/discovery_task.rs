@@ -8,7 +8,10 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use waypoint_workspace::{DiscoveryTarget, FetchFailure, Fetcher, StaticFetcher, Workspace};
+use waypoint_connectors::{discovery_provider, is_employer_board};
+use waypoint_workspace::{
+    DiscoveryTarget, FetchFailure, Fetcher, LiveFetcher, StaticFetcher, Workspace,
+};
 
 const MAX_TARGETS: usize = 10;
 struct Task {
@@ -50,14 +53,7 @@ pub fn pending() -> Result<Value, String> {
 struct BoundedFetcher;
 impl Fetcher for BoundedFetcher {
     fn get(&self, url: &str) -> Result<String, FetchFailure> {
-        match waypoint_net::get_capped(url, 15_000, 4 * 1024 * 1024) {
-            Ok(r) if (200..300).contains(&r.status) => Ok(r.text()),
-            Ok(r) if matches!(r.status, 401 | 403 | 404) => {
-                Err(FetchFailure::AccessDenied(format!("http {}", r.status)))
-            }
-            Ok(r) => Err(FetchFailure::Network(format!("http {}", r.status))),
-            Err(e) => Err(FetchFailure::Network(e.to_string())),
-        }
+        LiveFetcher { timeout_ms: 15_000 }.get_with_limit(url, 4 * 1024 * 1024)
     }
 }
 fn send_bounded(sender: &SyncSender<Message>, mut message: Message, cancel: &AtomicBool) -> bool {
@@ -105,14 +101,7 @@ fn start_with_fetcher(
                     && t.board.len() <= 200
                     && !t.board.chars().any(char::is_control)
             }
-            "greenhouse" | "lever" | "ashby" => {
-                !t.board.is_empty()
-                    && t.board.len() <= 100
-                    && t.board
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-            }
-            _ => false,
+            source => is_employer_board(source, &t.board),
         };
         if !valid {
             return Err("Invalid source or search term".into());
@@ -156,7 +145,8 @@ fn start_with_fetcher(
             if worker_cancel.load(Ordering::Acquire) {
                 break;
             }
-            if limited_sources.contains(&target.source) {
+            let provider = discovery_provider(&target.source);
+            if limited_sources.contains(provider) {
                 if !send_bounded(&tx, Message::Skipped(target), &worker_cancel) {
                     return;
                 }
@@ -168,7 +158,7 @@ fn start_with_fetcher(
                     let observed_at = crate::now();
                     let rate_limited = matches!(&result, Err(FetchFailure::Network(message)) if message == "http 429");
                     if rate_limited {
-                        limited_sources.insert(target.source.clone());
+                        limited_sources.insert(provider.to_owned());
                     }
                     if !send_bounded(
                         &tx,
@@ -212,12 +202,7 @@ fn listing_response_status(
     let Ok(body) = result else {
         return "unavailable";
     };
-    let parsed = match target.source.as_str() {
-        "greenhouse" => waypoint_connectors::parse_greenhouse(&target.board, body),
-        "lever" => waypoint_connectors::parse_lever(&target.board, body),
-        "ashby" => waypoint_connectors::parse_ashby(&target.board, body),
-        _ => return "unavailable",
-    };
+    let parsed = waypoint_workspace::parse_discovery_payload(&target.source, &target.board, body);
     match parsed {
         Ok(jobs) if jobs.iter().any(|job| job.source_url == checked_url) => "found",
         Ok(_) => "not_seen",
@@ -250,8 +235,8 @@ pub fn poll(id: &str, ws: &mut Workspace) -> Result<Value, String> {
                     .ok()
                     .and_then(|id| ws.job(&id).ok().flatten())
                     .is_some_and(|job| {
-                        job.source == target.source
-                            && job.canonical_url.as_deref() == Some(checked_url)
+                        job.canonical_url.as_deref() == Some(checked_url)
+                            && DiscoveryTarget::for_listing(&job).as_ref() == Some(&target)
                     });
                 let status = if !still_current {
                     "changed"
@@ -360,7 +345,7 @@ mod tests {
         impl Fetcher for RateLimited {
             fn get(&self, url: &str) -> Result<String, FetchFailure> {
                 self.0.fetch_add(1, Ordering::Relaxed);
-                if url.contains("greenhouse") {
+                if url.starts_with("https://api.eu.lever.co/") {
                     Err(FetchFailure::Network("http 429".into()))
                 } else {
                     Ok("[]".into())
@@ -371,9 +356,9 @@ mod tests {
         start_with_fetcher(
             "rate-limit".into(),
             vec![
-                DiscoveryTarget::new("greenhouse", "one"),
-                DiscoveryTarget::new("greenhouse", "two"),
-                DiscoveryTarget::new("lever", "three"),
+                DiscoveryTarget::new("lever-eu", "one"),
+                DiscoveryTarget::new("lever", "two"),
+                DiscoveryTarget::new("greenhouse", "three"),
             ],
             Arc::new(RateLimited(calls.clone())),
             None,
@@ -389,7 +374,7 @@ mod tests {
                 assert_eq!(result["skipped"], 1);
                 assert_eq!(result["total"], 3);
                 assert_eq!(result["history"][1]["skipped"], "rate_limited");
-                assert_eq!(result["history"][2]["source"], "lever");
+                assert_eq!(result["history"][2]["source"], "greenhouse");
                 assert_eq!(calls.load(Ordering::Relaxed), 2);
                 break;
             }
@@ -470,7 +455,7 @@ mod tests {
             "fixture",
         )
         .unwrap();
-        let fetcher=StaticFetcher::default().route(&plan.url,r#"[{"id":123,"title":"Engineer","location":{"name":"Remote"},"absolute_url":"https://example.com/job"}]"#);
+        let fetcher=StaticFetcher::default().route(&plan.url,r#"[{"id":123,"title":"Engineer","location":{"name":"Remote"},"absolute_url":"https://job-boards.greenhouse.io/fixture/jobs/123"}]"#);
         let failed_target = DiscoveryTarget::new("lever", "missing");
         start_with_fetcher(
             "fixture".into(),
@@ -511,7 +496,7 @@ mod tests {
         let listing_id = saved.id.as_str().to_owned();
         let listing_url = saved.canonical_url.unwrap();
         let target = DiscoveryTarget::new("greenhouse", "fixture");
-        let fetcher = StaticFetcher::default().route(&plan.url, r#"[{"id":123,"title":"Engineer","location":{"name":"Remote"},"absolute_url":"https://example.com/job"}]"#);
+        let fetcher = StaticFetcher::default().route(&plan.url, r#"[{"id":123,"title":"Engineer","location":{"name":"Remote"},"absolute_url":"https://job-boards.greenhouse.io/fixture/jobs/123"}]"#);
         start_with_fetcher(
             "listing-check".into(),
             vec![target],

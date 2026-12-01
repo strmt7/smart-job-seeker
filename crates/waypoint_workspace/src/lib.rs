@@ -17,9 +17,11 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+mod lever_discovery;
+
 use waypoint_connectors::{
-    discovery_plan, is_public_host_url, parse_ashby, parse_greenhouse, parse_jobicy, parse_lever,
-    RawPosting,
+    board_for_listing, discovery_plan, is_public_host_url, parse_ashby, parse_greenhouse,
+    parse_jobicy, parse_lever_board, RawPosting,
 };
 use waypoint_domain::{sha256_hex, ApplicationState, DomainError, JobIdentityId};
 use waypoint_inference::ResourceBudgets;
@@ -58,13 +60,24 @@ impl Default for LiveFetcher {
 
 impl Fetcher for LiveFetcher {
     fn get(&self, url: &str) -> Result<String, FetchFailure> {
-        match waypoint_net::get(url, self.timeout_ms) {
-            Ok(r) if (200..300).contains(&r.status) => Ok(r.text()),
-            Ok(r) if matches!(r.status, 401 | 403 | 404) => {
-                Err(FetchFailure::AccessDenied(format!("http {}", r.status)))
-            }
-            Ok(r) => Err(FetchFailure::Network(format!("http {}", r.status))),
-            Err(e) => Err(FetchFailure::Network(e.to_string())),
+        self.get_with_limit(url, waypoint_net::DEFAULT_MAX_BYTES)
+    }
+}
+
+impl LiveFetcher {
+    pub fn get_with_limit(&self, url: &str, max_bytes: usize) -> Result<String, FetchFailure> {
+        let response = match lever_discovery::get_board(url, self.timeout_ms, max_bytes) {
+            Some(response) => response?,
+            None => waypoint_net::get_capped(url, self.timeout_ms, max_bytes)
+                .map_err(|error| FetchFailure::Network(error.to_string()))?,
+        };
+        match response.status {
+            200..=299 => Ok(response.text()),
+            401 | 403 | 404 => Err(FetchFailure::AccessDenied(format!(
+                "http {}",
+                response.status
+            ))),
+            _ => Err(FetchFailure::Network(format!("http {}", response.status))),
         }
     }
 }
@@ -102,7 +115,7 @@ impl Fetcher for StaticFetcher {
 }
 
 /// What to discover, after the registry has been consulted.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct DiscoveryTarget {
     pub source: String,
     pub board: String,
@@ -114,6 +127,11 @@ impl DiscoveryTarget {
             source: source.to_string(),
             board: board.to_string(),
         }
+    }
+
+    pub fn for_listing(job: &StoredJob) -> Option<Self> {
+        let (source, board) = board_for_listing(&job.source, job.canonical_url.as_deref()?)?;
+        Some(Self::new(source, &board))
     }
 }
 
@@ -1277,7 +1295,7 @@ impl Workspace {
         outcome.fetched += 1;
 
         // 4. Parse. A parse failure is adapter drift, not "no jobs today".
-        let postings = parse_payload(&target.source, &target.board, &body);
+        let postings = parse_discovery_payload(&target.source, &target.board, &body);
         let postings = match postings {
             Ok(p) => p,
             Err(e) => {
@@ -1339,10 +1357,7 @@ impl Workspace {
             },
             &posting.source_url,
         );
-        let scoped_key = format!(
-            "source-scoped::{}",
-            sha256_hex(format!("{}:{}{}", posting.source.len(), posting.source, key).as_bytes())
-        );
+        let scoped = source_scoped_id(&posting.source, &key);
         let primary = match JobIdentityId::new(key) {
             Ok(id) => id,
             Err(_) => {
@@ -1350,14 +1365,45 @@ impl Workspace {
                 return Ok(false);
             }
         };
-        let scoped = JobIdentityId::new(scoped_key).expect("nonempty derived identity");
-        let primary_job = self.store.get_job(&primary)?;
-        let id = match primary_job.as_ref() {
-            Some(job) if job.source == posting.source => primary,
-            Some(_) => scoped,
-            None if self.store.get_job(&scoped)?.is_some() => scoped,
-            None => primary,
+        let lever_eu_board = (posting.source == "lever")
+            .then(|| posting.employer_namespace.strip_prefix("lever-eu:"))
+            .flatten();
+        let (mut id, mut existing) = match self.store.get_job(&primary)? {
+            Some(job)
+                if job.source == posting.source
+                    && (posting.source != "lever"
+                        || lever_eu_board.is_some()
+                        || !is_lever_eu_listing(&job, &posting.employer)) =>
+            {
+                (primary, Some(job))
+            }
+            Some(_) => (scoped.clone(), self.store.get_job(&scoped)?),
+            None => match self.store.get_job(&scoped)? {
+                Some(job) => (scoped, Some(job)),
+                None => (primary, None),
+            },
         };
+        // Keep the ID (and user work) of a European listing already stored
+        // before the feeds had separate namespaces.
+        if let Some(board) = lever_eu_board.filter(|_| existing.is_none()) {
+            let key = identity_key(
+                board,
+                posting.requisition_id.as_deref(),
+                &posting.source_url,
+            );
+            let legacy_scoped = source_scoped_id("lever", &key);
+            for legacy in [JobIdentityId::new(key)?, legacy_scoped] {
+                if let Some(job) = self
+                    .store
+                    .get_job(&legacy)?
+                    .filter(|job| is_lever_eu_listing(job, board))
+                {
+                    id = legacy;
+                    existing = Some(job);
+                    break;
+                }
+            }
+        }
         // Content hash covers the posting's *content* (with the source ref for
         // provenance), so "same requisition, changed title/location" is
         // detected as a new observation rather than a silent no-op.
@@ -1373,7 +1419,7 @@ impl Workspace {
         let hash = sha256_hex(content.as_bytes());
         let now = now_unix.to_string();
 
-        match self.store.get_job(&id)? {
+        match existing {
             None => {
                 let job = StoredJob {
                     id: id.clone(),
@@ -1591,10 +1637,28 @@ fn latest_seen(previous: Option<&str>, observed_at: i64) -> Option<String> {
     }
 }
 
-fn parse_payload(source: &str, board: &str, body: &str) -> Result<Vec<RawPosting>, String> {
+fn is_lever_eu_listing(job: &StoredJob, board: &str) -> bool {
+    DiscoveryTarget::for_listing(job)
+        .is_some_and(|target| target.source == "lever-eu" && target.board == board)
+}
+
+fn source_scoped_id(source: &str, key: &str) -> JobIdentityId {
+    let qualified = format!("{}:{source}{key}", source.len());
+    JobIdentityId::new(format!(
+        "source-scoped::{}",
+        sha256_hex(qualified.as_bytes())
+    ))
+    .expect("nonempty derived identity")
+}
+
+pub fn parse_discovery_payload(
+    source: &str,
+    board: &str,
+    body: &str,
+) -> Result<Vec<RawPosting>, String> {
     let parsed = match source {
         "greenhouse" => parse_greenhouse(board, body),
-        "lever" => parse_lever(board, body),
+        "lever" | "lever-eu" => parse_lever_board(source, board, body),
         "ashby" => parse_ashby(board, body),
         "jobicy" => parse_jobicy(body),
         other => return Err(format!("no adapter registered for source '{other}'")),

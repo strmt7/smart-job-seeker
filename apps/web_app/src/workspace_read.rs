@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::io::Write;
 use waypoint_domain::JobIdentityId;
-use waypoint_workspace::Workspace;
+use waypoint_workspace::{DiscoveryTarget, Workspace};
 
 pub(crate) enum Route {
     State,
@@ -149,6 +149,7 @@ fn project(ws: &Workspace, sealing: String) -> Result<Value, RequestError> {
             "match_basis":basis,
             "remote_status":row.remote_status,
             "observation":crate::listing_observation(&row.job, observed_now),
+            "source_board":DiscoveryTarget::for_listing(&row.job),
             "unknown_constraints":row.unknown_constraints,
         }));
     }
@@ -161,6 +162,7 @@ fn project(ws: &Workspace, sealing: String) -> Result<Value, RequestError> {
             "match_basis":basis,
             "remote_status":row.remote_status,
             "observation":crate::listing_observation(&row.job, observed_now),
+            "source_board":DiscoveryTarget::for_listing(&row.job),
             "unknown_constraints":row.unknown_constraints,
             "excluded_reasons":row.reasons,
         }));

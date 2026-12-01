@@ -807,6 +807,7 @@
       "evidence": [
         "docs/COMPETITIVE_RECHECK_2026-11-18.md",
         "docs/g1/PUBLIC_DISCOVERY_COHORT_2026-11-20.md",
+        "docs/g1/LEVER_REGIONAL_DISCOVERY_2026-12-01.md",
         "docs/g1/SEARCH_PROVIDER_RECOVERY_2026-11-18.md",
         "docs/g1/SEARCH_PAGE_RECOVERY_2026-11-18.md",
         "docs/g1/WORKFLOW_LIMITS_2026-11-18.md",
@@ -824,7 +825,7 @@
         "Retain original ads and verify actual application routes; classify freshness, closure, login/challenge and email-only outcomes.",
         "Measure labeled retrieval and route reachability; add sources only for measured coverage benefit."
       ],
-      "next_action": "Expand the independently labeled search and route cohort across employers. Separate discovery, recent observations, form reachability and review barriers. Portable regressions now cover explicit posting URL conflicts, capture age and role conflicts, same-origin query or fragment changes and delayed board observations. The earlier 12-query FreeSerp run found none of six reference vacancies in 106 links. The Greenhouse feed found all six among 85 saved jobs. One Lever board yielded 13 postings and a source-bound route with a partial offline preview.",
+      "next_action": "Expand the independently labeled search and route cohort across employers. Separate discovery, recent observations, form reachability and review barriers. The earlier 12-query FreeSerp run found none of six reference vacancies in 106 links. The Greenhouse feed found all six among 85 saved jobs. The regional Lever replay saved 10 global and 324 European postings from the same board slug and preserved separate records for two shared posting IDs. Verify direct app access from the target Windows host and measure reachability across multiple employers and locales.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package."
     },
     {

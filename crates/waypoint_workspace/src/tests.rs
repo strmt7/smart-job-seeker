@@ -134,6 +134,74 @@ fn lever_secondary_location_can_satisfy_location_filter() {
 }
 
 #[test]
+fn lever_feeds_preserve_separate_jobs_with_shared_posting_ids() {
+    let global = r#"[{"id":"shared","text":"US Engineer","hostedUrl":"https://jobs.lever.co/spotify/shared","applyUrl":"https://jobs.lever.co/spotify/shared/apply"}]"#;
+    let european = r#"[{"id":"shared","text":"EU Engineer","hostedUrl":"https://jobs.eu.lever.co/spotify/shared","applyUrl":"https://jobs.eu.lever.co/spotify/shared/apply"}]"#;
+    let fetcher = StaticFetcher::default().route(LEVER_URL, global).route(
+        "https://api.eu.lever.co/v0/postings/spotify?mode=json",
+        european,
+    );
+    let global_board = DiscoveryTarget::new("lever", "spotify");
+    let european_board = DiscoveryTarget::new("lever-eu", "spotify");
+    for targets in [
+        [global_board.clone(), european_board.clone()],
+        [european_board, global_board],
+    ] {
+        let mut ws = Workspace::in_memory().unwrap();
+        assert_eq!(ws.discover(&targets, &fetcher, 100).inserted, 2);
+        let jobs = ws.jobs().unwrap();
+        assert_eq!(jobs.len(), 2);
+        assert_ne!(jobs[0].id, jobs[1].id);
+        for job in &jobs {
+            assert_eq!(job.source, "lever");
+            let listing = job.canonical_url.as_deref().unwrap();
+            assert_eq!(
+                ws.job_application_route(&job.id).unwrap(),
+                Some(format!("{listing}/apply"))
+            );
+        }
+        assert_eq!(ws.discover(&targets, &fetcher, 200).unchanged, 2);
+    }
+}
+
+#[test]
+fn european_lever_refresh_preserves_a_legacy_listing_and_its_user_state() {
+    let european = r#"[{"id":"shared","text":"EU Engineer","hostedUrl":"https://jobs.eu.lever.co/spotify/shared"}]"#;
+    let global = european
+        .replace("EU Engineer", "US Engineer")
+        .replace("jobs.eu.lever.co", "jobs.lever.co");
+    let mut ws = Workspace::in_memory().unwrap();
+    let old_posting = waypoint_connectors::parse_lever("spotify", european)
+        .unwrap()
+        .remove(0);
+    ws.persist_posting(&old_posting, 100, &mut DiscoveryOutcome::default())
+        .unwrap();
+    let old_id = ws.jobs().unwrap().remove(0).id;
+    assert!(ws
+        .set_state(&old_id, ApplicationState::Shortlisted)
+        .unwrap());
+
+    let fetcher = StaticFetcher::default().route(LEVER_URL, &global).route(
+        "https://api.eu.lever.co/v0/postings/spotify?mode=json",
+        european,
+    );
+    let result = ws.discover(
+        &[
+            DiscoveryTarget::new("lever", "spotify"),
+            DiscoveryTarget::new("lever-eu", "spotify"),
+        ],
+        &fetcher,
+        101,
+    );
+    assert_eq!((result.inserted, result.unchanged), (1, 1));
+    assert_eq!(ws.job_count().unwrap(), 2);
+    let old = ws.job(&old_id).unwrap().unwrap();
+    assert_eq!(old.title, "EU Engineer");
+    assert_eq!(old.state, ApplicationState::Shortlisted);
+    assert_eq!(old.last_seen.as_deref(), Some("101"));
+}
+
+#[test]
 fn ashby_secondary_location_can_satisfy_location_filter() {
     let mut ws = Workspace::in_memory().unwrap();
     let payload = r#"{"jobs":[{"id":"fixture","title":"Engineer","jobUrl":"https://jobs.ashbyhq.com/ashby/fixture","isRemote":false,"location":"Berlin","secondaryLocations":[{"location":"Paris"}]}]}"#;
@@ -494,8 +562,8 @@ fn discovery_persists_parses_and_dedups_across_runs() {
 #[test]
 fn same_requisition_from_different_sources_does_not_overwrite_job() {
     let mut ws = Workspace::in_memory().unwrap();
-    let lever = parse_payload("lever", "shared", r#"[{"id":"same-id","text":"Backend Engineer","hostedUrl":"https://jobs.lever.co/shared/same-id","categories":{"location":"Berlin"}}]"#).unwrap().remove(0);
-    let ashby = parse_payload("ashby", "shared", r#"{"jobs":[{"id":"same-id","title":"Data Engineer","jobUrl":"https://jobs.ashbyhq.com/shared/same-id","location":"Berlin"}]}"#).unwrap().remove(0);
+    let lever = parse_discovery_payload("lever", "shared", r#"[{"id":"same-id","text":"Backend Engineer","hostedUrl":"https://jobs.lever.co/shared/same-id","categories":{"location":"Berlin"}}]"#).unwrap().remove(0);
+    let ashby = parse_discovery_payload("ashby", "shared", r#"{"jobs":[{"id":"same-id","title":"Data Engineer","jobUrl":"https://jobs.ashbyhq.com/shared/same-id","location":"Berlin"}]}"#).unwrap().remove(0);
     let mut outcome = DiscoveryOutcome::default();
     ws.persist_posting(&lever, 100, &mut outcome).unwrap();
     let mut existing = ws.jobs().unwrap().remove(0);

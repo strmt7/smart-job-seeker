@@ -3361,7 +3361,7 @@ fn serve_request(
         }
         "/api/discover/start" => {
             check_search_plan_binding(ws, &body)?;
-            let targets = body["targets"]
+            let mut targets = body["targets"]
                 .as_array()
                 .ok_or("missing boards")?
                 .iter()
@@ -3373,19 +3373,23 @@ fn serve_request(
                 })
                 .collect::<Result<Vec<_>, &str>>()?;
             let listing = if let Some(id) = body["listing_id"].as_str() {
-                if targets.len() != 1
-                    || !matches!(targets[0].source.as_str(), "greenhouse" | "lever" | "ashby")
-                {
+                let [requested] = targets.as_mut_slice() else {
                     return Err("Choose one supported source board to check a listing".into());
-                }
+                };
                 let id = JobIdentityId::new(id).map_err(|e| e.to_string())?;
                 let job = ws
                     .job(&id)
                     .map_err(|e| e.to_string())?
                     .ok_or("Job not found")?;
-                if job.source != targets[0].source {
-                    return Err("Listing source changed; refresh the job list".into());
+                let target = DiscoveryTarget::for_listing(&job)
+                    .ok_or("The saved listing has no supported source board")?;
+                // Older clients labeled both Lever regions as "lever".
+                let same_source = requested.source == target.source
+                    || (requested.source == "lever" && target.source == "lever-eu");
+                if !same_source || requested.board != target.board {
+                    return Err("Listing source board changed. Refresh the job list".into());
                 }
+                *requested = target;
                 Some((
                     id.as_str().to_owned(),
                     job.canonical_url.ok_or("Job has no URL")?,
@@ -4147,13 +4151,7 @@ fn serve_request(
         "/api/discover" => {
             let source = body["source"].as_str().ok_or("missing source")?;
             let board = body["board"].as_str().ok_or("missing board")?;
-            if !["greenhouse", "lever", "ashby"].contains(&source)
-                || board.is_empty()
-                || board.len() > 100
-                || !board
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
-            {
+            if !waypoint_connectors::is_employer_board(source, board) {
                 return Err("invalid source or board".into());
             }
             let outcome = ws.discover(
@@ -13990,16 +13988,24 @@ mod tests {
         let worker = std::thread::spawn(move || {
             let mut ws = Workspace::in_memory().unwrap();
             let body = r#"{"jobs":[{"id":"fixture","title":"Engineer","jobUrl":"https://jobs.ashbyhq.com/ashby/fixture","applyUrl":"https://jobs.ashbyhq.com/ashby/fixture/application"}]}"#;
+            let european = r#"[{"id":"fictional","text":"Engineer","hostedUrl":"https://jobs.eu.lever.co/example/fictional","applyUrl":"https://jobs.eu.lever.co/example/fictional/apply"}]"#;
             let fetcher = waypoint_workspace::StaticFetcher::default()
-                .route("https://api.ashbyhq.com/posting-api/job-board/ashby", body);
+                .route("https://api.ashbyhq.com/posting-api/job-board/ashby", body)
+                .route(
+                    "https://api.eu.lever.co/v0/postings/example?mode=json",
+                    european,
+                );
             assert_eq!(
                 ws.discover(
-                    &[waypoint_workspace::DiscoveryTarget::new("ashby", "ashby")],
+                    &[
+                        DiscoveryTarget::new("ashby", "ashby"),
+                        DiscoveryTarget::new("lever-eu", "example")
+                    ],
                     &fetcher,
                     100
                 )
                 .inserted,
-                1
+                2
             );
             let (mut stream, _) = listener.accept().unwrap();
             serve(&mut stream, &mut ws, &mut None, "test-token", port).unwrap();
@@ -14010,13 +14016,34 @@ mod tests {
         stream.read_to_string(&mut response).unwrap();
         let state: Value =
             serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+        let rows = state["jobs"].as_array().unwrap();
+        let ashby = rows
+            .iter()
+            .find(|row| row["job"]["source"] == "ashby")
+            .unwrap();
         assert_eq!(
-            state["jobs"][0]["job"]["canonical_url"],
+            ashby["job"]["canonical_url"],
             "https://jobs.ashbyhq.com/ashby/fixture"
         );
         assert_eq!(
-            state["jobs"][0]["source_application_url"],
+            ashby["source_application_url"],
             "https://jobs.ashbyhq.com/ashby/fixture/application"
+        );
+        assert_eq!(
+            ashby["source_board"],
+            json!({"source":"ashby","board":"ashby"})
+        );
+        let lever = rows
+            .iter()
+            .find(|row| row["job"]["source"] == "lever")
+            .unwrap();
+        assert_eq!(
+            lever["source_board"],
+            json!({"source":"lever-eu","board":"example"})
+        );
+        assert_eq!(
+            lever["source_application_url"],
+            "https://jobs.eu.lever.co/example/fictional/apply"
         );
         worker.join().unwrap();
     }

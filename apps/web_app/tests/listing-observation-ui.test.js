@@ -27,19 +27,20 @@ assert.match(text({status:'recent',age_seconds:1},null),/time unknown/);
 context.Date.now=()=>999000;
 assert.equal(context.filtered().length,4);
 filter.checked=false;assert.equal(context.filtered().length,4);
-const sourceBoard=vm.runInNewContext(`(${find('sourceBoardForRefresh')})`,{URL});
-for(const [source,url,board] of [
- ['greenhouse','https://job-boards.eu.greenhouse.io/unframe/jobs/5010248101','unframe'],
- ['lever','https://jobs.lever.co/example/fictional','example'],
- ['ashby','https://jobs.ashbyhq.com/example/fictional','example']
-])assert.equal(sourceBoard({source,canonical_url:url}).board,board);
-for(const job of [
- {source:'greenhouse',canonical_url:'https://job-boards.greenhouse.io.evil.test/example/jobs/1'},
- {source:'greenhouse',canonical_url:'https://job-boards.greenhouse.io/example'},
- {source:'lever',canonical_url:'https://user@jobs.lever.co/example/role'},
- {source:'ashby',canonical_url:'https://jobs.ashbyhq.com/a%20b/role'},
- {source:'user_supplied_url',canonical_url:'https://example.org/role'}
-])assert.equal(sourceBoard(job),null);
+const panels=[{},{}];
+const calls=[];
+const refreshBoard=vm.runInNewContext(`(${find('refreshSourceBoard')})`,{
+ element:(tag,label)=>({tag,label,addEventListener:(event,handler)=>{assert.equal(event,'click');calls.push(handler);}}),
+ document:{querySelector:selector=>panels[selector==='details.job-tools'?0:1]},
+ notify:()=>{},
+ startDiscovery:(targets,plan,id)=>calls.push(JSON.stringify({targets,plan,id}))
+});
+const selectedJob={id:'fictional',source:'lever',canonical_url:'https://jobs.eu.lever.co/example/role'};
+assert.equal(refreshBoard(selectedJob,null),null);
+assert.equal(refreshBoard(selectedJob,{source:'lever-eu',board:'example'}).label,'Refresh source board');
+calls.shift()();
+assert.ok(panels.every(panel=>panel.open));
+assert.deepEqual(JSON.parse(calls.shift()),{targets:[{source:'lever-eu',board:'example'}],plan:null,id:'fictional'});
 const resultText=vm.runInNewContext(`(${find('listingBoardCheckText')})`);
 assert.match(resultText({status:'found'}),/exact saved listing URL.*availability/i);
 assert.match(resultText({status:'not_seen'}),/does not establish closure/i);

@@ -561,6 +561,45 @@ pub fn parse_lever(company: &str, payload: &str) -> Result<Vec<RawPosting>, Conn
         .collect())
 }
 
+pub fn parse_lever_board(
+    feed: &str,
+    company: &str,
+    payload: &str,
+) -> Result<Vec<RawPosting>, ConnectorError> {
+    let host = match feed {
+        "lever" => "jobs.lever.co",
+        "lever-eu" => "jobs.eu.lever.co",
+        _ => return Err(ConnectorError::Parse("unknown Lever feed".into())),
+    };
+    let mut jobs = parse_lever(company, payload)?;
+    let namespace = format!("lever-eu:{company}");
+    for job in &mut jobs {
+        let listing = employer_listing_url(&job.source_url).filter(|url| {
+            let mut segments = url.path_segments().into_iter().flatten();
+            url.host_str() == Some(host)
+                && segments.next() == Some(company)
+                && segments
+                    .next()
+                    .is_some_and(|id| !id.is_empty() && Some(id) == job.requisition_id.as_deref())
+                && segments.next().is_none()
+        });
+        let Some(listing) = listing else {
+            return Err(ConnectorError::Parse(
+                "Lever returned a listing outside the requested feed or posting ID".into(),
+            ));
+        };
+        let listing_path = format!("{}/", listing.path());
+        job.application_url = job.application_url.take().filter(|url| {
+            url::Url::parse(url).is_ok_and(|parsed| parsed.path().starts_with(&listing_path))
+        });
+        if feed == "lever-eu" {
+            job.identity = identity_key(&namespace, job.requisition_id.as_deref(), &job.source_url);
+            job.employer_namespace.clone_from(&namespace);
+        }
+    }
+    Ok(jobs)
+}
+
 fn ashby_listing_id(board: &str, listing: &str) -> Option<String> {
     let url = url::Url::parse(listing).ok()?;
     if url.scheme() != "https"
@@ -747,6 +786,50 @@ pub struct DiscoveryRequest {
     pub url: String,
 }
 
+/// A feed selector can identify a regional endpoint of the same provider.
+pub fn discovery_provider(source: &str) -> &str {
+    match source {
+        "lever-eu" => "lever",
+        _ => source,
+    }
+}
+
+pub fn is_employer_board(source: &str, board: &str) -> bool {
+    matches!(source, "greenhouse" | "lever" | "lever-eu" | "ashby")
+        && (1..=100).contains(&board.len())
+        && board
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+fn employer_listing_url(listing: &str) -> Option<url::Url> {
+    let url = url::Url::parse(listing).ok()?;
+    (url.scheme() == "https"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.port().is_none())
+    .then_some(url)
+}
+
+/// Resolve the feed for a saved, provider-hosted listing.
+pub fn board_for_listing(source: &str, listing: &str) -> Option<(&'static str, String)> {
+    let url = employer_listing_url(listing)?;
+    let mut parts = url.path_segments()?;
+    let board = parts.next()?;
+    let entry = parts.next().filter(|entry| !entry.is_empty())?;
+    let feed = match (source, url.host_str()?) {
+        (
+            "greenhouse",
+            "boards.greenhouse.io" | "job-boards.greenhouse.io" | "job-boards.eu.greenhouse.io",
+        ) if entry == "jobs" && parts.next().is_some_and(|id| !id.is_empty()) => "greenhouse",
+        ("lever", "jobs.lever.co") => "lever",
+        ("lever", "jobs.eu.lever.co") => "lever-eu",
+        ("ashby", "jobs.ashbyhq.com") => "ashby",
+        _ => return None,
+    };
+    is_employer_board(feed, board).then(|| (feed, board.to_owned()))
+}
+
 /// Build a discovery request for `board`, or an error if the registry forbids
 /// discovery for that source. T015's broker re-checks at fetch time.
 pub fn discovery_plan(
@@ -754,14 +837,20 @@ pub fn discovery_plan(
     source: &str,
     board: &str,
 ) -> Result<DiscoveryRequest, ConnectorError> {
-    if let Err(e) = registry.check_public_route(source, Operation::Discover) {
+    if let Err(e) = registry.check_public_route(discovery_provider(source), Operation::Discover) {
         return Err(ConnectorError::NotPermitted(e.to_string()));
+    }
+    if source != "jobicy" && !is_employer_board(source, board) {
+        return Err(ConnectorError::NotPermitted(
+            "invalid employer board".into(),
+        ));
     }
     let url = match source {
         "greenhouse" => {
             format!("https://boards-api.greenhouse.io/v1/boards/{board}/jobs?content=true")
         }
         "lever" => format!("https://api.lever.co/v0/postings/{board}?mode=json"),
+        "lever-eu" => format!("https://api.eu.lever.co/v0/postings/{board}?mode=json"),
         "ashby" => format!("https://api.ashbyhq.com/posting-api/job-board/{board}"),
         "jobicy" => {
             if board.trim().chars().count() < 3
@@ -787,7 +876,7 @@ pub fn discovery_plan(
     Ok(DiscoveryRequest {
         source: match source {
             "greenhouse" => "greenhouse",
-            "lever" => "lever",
+            "lever" | "lever-eu" => "lever",
             "jobicy" => "jobicy",
             _ => "ashby",
         },
@@ -1149,6 +1238,75 @@ mod tests {
             discovery_plan(&r, "mystery", "x"),
             Err(ConnectorError::NotPermitted(_))
         ));
+        let plan = discovery_plan(&r, "lever-eu", "example").unwrap();
+        assert_eq!(plan.source, "lever");
+        assert_eq!(
+            plan.url,
+            "https://api.eu.lever.co/v0/postings/example?mode=json"
+        );
+        let no_lever = PermissionRegistry::from_json("[]").unwrap();
+        assert!(discovery_plan(&no_lever, "lever-eu", "example").is_err());
+        assert!(discovery_plan(&r, "lever-eu", "example?mode=xml").is_err());
+    }
+
+    #[test]
+    fn hosted_listings_resolve_to_their_own_feed() {
+        for (source, url, expected) in [
+            (
+                "greenhouse",
+                "https://job-boards.eu.greenhouse.io/example/jobs/123",
+                "greenhouse",
+            ),
+            ("lever", "https://jobs.lever.co/example/fictional", "lever"),
+            (
+                "lever",
+                "https://jobs.eu.lever.co/example/fictional",
+                "lever-eu",
+            ),
+            (
+                "ashby",
+                "https://jobs.ashbyhq.com/example/fictional",
+                "ashby",
+            ),
+        ] {
+            assert_eq!(
+                board_for_listing(source, url),
+                Some((expected, "example".into()))
+            );
+        }
+        for (source, url) in [
+            (
+                "greenhouse",
+                "https://job-boards.greenhouse.io.evil.test/example/jobs/1",
+            ),
+            (
+                "greenhouse",
+                "https://job-boards.greenhouse.io/example/jobs/",
+            ),
+            ("lever", "https://user@jobs.eu.lever.co/example/role"),
+            ("lever", "https://jobs.eu.lever.co:8443/example/role"),
+            ("lever", "https://jobs.eu.lever.co/example/"),
+            ("ashby", "https://jobs.ashbyhq.com/a%20b/role"),
+            ("user_supplied_url", "https://jobs.eu.lever.co/example/role"),
+        ] {
+            assert_eq!(board_for_listing(source, url), None, "{url}");
+        }
+    }
+
+    #[test]
+    fn lever_payload_is_bound_to_the_requested_region_board_and_posting() {
+        let body = r#"[{"id":"fictional","text":"Engineer","hostedUrl":"https://jobs.eu.lever.co/example/fictional","applyUrl":"https://jobs.eu.lever.co/example/other/apply"}]"#;
+        assert!(parse_lever_board("lever", "example", body).is_err());
+        assert!(parse_lever_board("lever-eu", "other", body).is_err());
+        assert!(parse_lever_board(
+            "lever-eu",
+            "example",
+            &body.replace("/example/fictional", "/example/other")
+        )
+        .is_err());
+        let results = parse_lever_board("lever-eu", "example", body).unwrap();
+        assert_eq!(results[0].source, "lever");
+        assert_eq!(results[0].application_url, None);
     }
 
     #[test]
