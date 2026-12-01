@@ -40,7 +40,9 @@ case also needs an independent `fit_qualification_check` call after its final
 assessment proposal, including when the assessor recovers through the
 listing-only path. The assessment must record a completed qualification check
 covering at least the number of supported or contradicted criteria in the
-oracle.
+oracle. The grader verifies the final proposal and review against their recorded
+UTF-8 byte lengths and SHA-256 digests. The review must contain the recorded
+number of distinct criterion IDs within that proposal and recognized judgments.
 
 Synthetic grader tests cover incorrect evidence, incomplete runs, omitted
 records, mismatched settings and incorrect completion totals. They also cover

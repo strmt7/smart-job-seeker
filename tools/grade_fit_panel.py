@@ -5,8 +5,11 @@ import hashlib
 import json
 from pathlib import Path
 
+from json_input import decode_json
+
 FIXTURES = Path(__file__).parent / "tests" / "fixtures" / "fit"
 WEIGHTS = {"required": 3, "preferred": 1}
+MAX_CRITERIA = 12  # The production assessor's limit, including any ignored preference placeholder.
 
 
 def read_json(path, limit):
@@ -14,7 +17,7 @@ def read_json(path, limit):
         raw = stream.read(limit + 1)
     if len(raw) > limit:
         raise ValueError(f"{path.name} exceeds the qualification input limit")
-    return json.loads(raw), hashlib.sha256(raw).hexdigest()
+    return decode_json(raw), hashlib.sha256(raw).hexdigest()
 
 
 def load_panel():
@@ -139,6 +142,38 @@ def native_call_matches_profile(call, runtime):
     )
 
 
+def retained_answer(call):
+    """Read the exact final answer recorded by the native response observer."""
+    text = call.get("response")
+    byte_count = call.get("response_bytes")
+    if not isinstance(text, str) or type(byte_count) is not int:
+        return {}
+    try:
+        raw = text.encode("utf-8")
+        if len(raw) != byte_count or hashlib.sha256(raw).hexdigest() != call.get("response_sha256"):
+            return {}
+        answer = decode_json(text)
+    except (ValueError, RecursionError):
+        return {}
+    return answer if isinstance(answer, dict) else {}
+
+
+def verified_review_items(call, expected_count, proposal_count):
+    items = retained_answer(call).get("items")
+    if not isinstance(items, list) or len(items) != expected_count:
+        return False
+    ids = set()
+    for item in items:
+        if not isinstance(item, dict):
+            return False
+        index = item.get("id")
+        if (type(index) is not int or not 1 <= index <= proposal_count or index in ids
+                or item.get("status") not in ("supported", "contradicted", "unknown")):
+            return False
+        ids.add(index)
+    return True
+
+
 def verifies_qualification_review(assessment, items, trace):
     review = assessment.get("qualification_check")
     if not isinstance(review, dict) or review.get("status") != "completed":
@@ -148,15 +183,27 @@ def verifies_qualification_review(assessment, items, trace):
     if type(checked) is not int or checked < expected:
         return False
 
-    # Retries and recovery may make more than one assessment call. The review
-    # must follow the final proposal, even when other stages ran in between.
-    reviewed = False
+    # A transport stop can still contain no valid final JSON. With retries,
+    # verify the final review after the final proposal and retain earlier failures.
+    final_review = None
     for call in reversed(trace):
         schema = call.get("schema")
         if schema in ("job_fit", "fit_isolated_listing"):
-            return reviewed
-        if schema == "fit_qualification_check":
-            reviewed = True
+            if final_review is None:
+                return False
+            criteria = retained_answer(call).get("criteria")
+            proposal_limit = 6 if schema == "fit_isolated_listing" else MAX_CRITERIA
+            return (
+                isinstance(criteria, list) and 0 < len(criteria) <= proposal_limit
+                and all(
+                    isinstance(item, dict) and isinstance(item.get("excerpt"), str)
+                    and bool(item["excerpt"].strip()) and item.get("importance") in ("required", "preferred")
+                    for item in criteria
+                )
+                and verified_review_items(final_review, checked, len(criteria))
+            )
+        if schema == "fit_qualification_check" and final_review is None:
+            final_review = call
     return False
 
 
@@ -238,7 +285,7 @@ def main():
         cases, oracle = load_panel()
         report, _ = read_json(arguments.report, 16 * 1024 * 1024)
         grade = grade_report(cases, oracle, report)
-    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError) as error:
         parser.exit(2, f"Invalid fit qualification input. {error}\n")
     print(json.dumps(grade, indent=2))
     return 0 if grade["qualified"] else 1

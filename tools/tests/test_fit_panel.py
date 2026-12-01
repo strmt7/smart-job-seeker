@@ -1,14 +1,46 @@
 """The frozen panel keeps provenance, uncertainty and incomplete trials visible."""
 
 import copy
+import hashlib
+import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
 with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]):
     import grade_fit_panel as panel
     import qualify_fit_workflow as workflow
+
+
+def recorded_response(text):
+    raw = text.encode("utf-8")
+    return {
+        "response": text,
+        "response_bytes": len(raw),
+        "response_sha256": hashlib.sha256(raw).hexdigest(),
+    }
+
+
+def recorded_json(value):
+    return recorded_response(json.dumps(value, ensure_ascii=False))
+
+
+def proposal(items):
+    return {
+        "summary": "Fictional évaluation",
+        "criteria": [
+            {"excerpt": item["text"], "importance": item["importance"], "source": "listing",
+             "status": item["status"], "fact_index": item["fact_index"], "explanation": "Fictional result"}
+            for item in items
+        ],
+    }
+
+
+def review(items):
+    return {"items": [{"id": index, "status": item["status"]}
+                      for index, item in enumerate(items, 1) if item["status"] != "unknown"]}
 
 
 class FitWorkflowTests(unittest.TestCase):
@@ -82,8 +114,9 @@ class FitPanelTests(unittest.TestCase):
                     "diagnostics": {
                         "status": "retained", "omitted_records": 0,
                         "records": [
-                            {**copy.deepcopy(native_call), "schema": schema}
-                            for schema in ("job_fit", "fit_qualification_check")
+                            {**copy.deepcopy(native_call), "schema": "job_fit", **recorded_json(proposal(items))},
+                            {**copy.deepcopy(native_call), "schema": "fit_qualification_check",
+                             **recorded_json(review(items))},
                         ],
                     },
                 }
@@ -133,11 +166,77 @@ class FitPanelTests(unittest.TestCase):
     def test_listing_only_recovery_can_still_have_a_verified_review(self):
         trace = self.report["cases"][0]["diagnostics"]["records"]
         trace[0]["schema"] = "fit_isolated_listing"
+        trace[0].update(recorded_json({"criteria": [
+            {"excerpt": item["text"], "importance": item["importance"]}
+            for item in self.oracle["cases"]["inventory-analyst"]
+        ]}))
         trace.insert(0, {**copy.deepcopy(trace[0]), "schema": "fit_fact_selection"})
         self.report["inference"]["verified_completions"] += 1
         grade = self.grade()
         self.assertTrue(grade["qualified"])
         self.assertTrue(grade["cases"]["inventory-analyst"]["qualification_review_verified"])
+
+    def test_scored_assessment_needs_intact_final_native_answers(self):
+        for name, response in (
+            ("missing review", {"response": None, "response_bytes": None, "response_sha256": None}),
+            ("changed review", {"response": '{"items":[]}'}),
+            ("wrong byte count", {"response_bytes": 1}),
+            ("wrong fingerprint", {"response_sha256": "b" * 64}),
+            ("malformed review", recorded_response("{unfinished")),
+            ("incomplete review", recorded_json({"items": [{"id": 1, "status": "supported"}]})),
+            ("repeated ID", recorded_json({"items": [{"id": 1, "status": "supported"}] * 2})),
+            ("unavailable ID", recorded_json({"items": [{"id": 999, "status": "supported"},
+                                                         {"id": 3, "status": "supported"}]})),
+            ("ID beyond this proposal", recorded_json({"items": [{"id": 4, "status": "supported"},
+                                                                  {"id": 3, "status": "supported"}]})),
+            ("boolean ID", recorded_json({"items": [{"id": True, "status": "supported"},
+                                                     {"id": 3, "status": "supported"}]})),
+            ("invalid status", recorded_json({"items": [{"id": 1, "status": "guessed"},
+                                                         {"id": 3, "status": "supported"}]})),
+            ("duplicate fields", recorded_response(
+                '{"items":[],"items":[{"id":1,"status":"supported"},{"id":3,"status":"supported"}]}'
+            )),
+        ):
+            with self.subTest(name=name):
+                report = copy.deepcopy(self.report)
+                report["cases"][0]["diagnostics"]["records"][1].update(response)
+                grade = self.grade(report)
+                self.assertEqual(grade["assessed"], 5)
+                self.assertTrue(grade["completion_count_reconciled"])
+                self.assertTrue(grade["cases"]["inventory-analyst"]["numeric_passed"])
+                self.assertFalse(grade["cases"]["inventory-analyst"]["qualification_review_verified"])
+                self.assertFalse(grade["qualified"])
+
+        proposal_text = self.report["cases"][0]["diagnostics"]["records"][0]["response"]
+        for response in (
+            recorded_json({"summary": "Fictional évaluation", "criteria": []}),
+            {"response_bytes": len(proposal_text)},
+        ):
+            with self.subTest(response=response):
+                report = copy.deepcopy(self.report)
+                report["cases"][0]["diagnostics"]["records"][0].update(response)
+                self.assertFalse(self.grade(report)["qualified"])
+
+    def test_completed_review_after_a_malformed_retry_can_still_qualify(self):
+        trace = self.report["cases"][0]["diagnostics"]["records"]
+        earlier_review = copy.deepcopy(trace[1])
+        earlier_review.update(recorded_response("{unusable"))
+        trace.insert(1, earlier_review)
+        self.report["inference"]["verified_completions"] += 1
+        self.assertTrue(self.grade()["qualified"])
+
+        trace.append(trace.pop(1))
+        grade = self.grade()
+        self.assertEqual(grade["assessed"], 5)
+        self.assertFalse(grade["cases"]["inventory-analyst"]["qualification_review_verified"])
+        self.assertFalse(grade["qualified"])
+
+    def test_fit_receipt_reader_does_not_replace_duplicate_evidence(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "fit.private.json"
+            path.write_bytes(b'{"inference":{"stopped":false,"stopped":true}}')
+            with self.assertRaisesRegex(ValueError, "duplicate properties"):
+                panel.read_json(path, 1024)
 
     def test_scope_errors_and_unsupported_credentials_fail_even_with_the_correct_score(self):
         for defect in (
