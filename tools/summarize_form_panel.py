@@ -284,6 +284,7 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
 
 
 def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False):
+    root = Path(root).resolve(strict=True)
     corpus, corpus_digest = read_corpus(private_file(corpus_path, root))
     cases, partitions = validate_corpus(corpus)
     if corpus['schema'] not in (5, 6):

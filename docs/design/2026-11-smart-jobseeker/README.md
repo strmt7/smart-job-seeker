@@ -1,5 +1,12 @@
 # Smart Jobseeker interface refinement — 2026-11-09
 
+The December workspace redesign adds a dedicated Job details destination,
+keeps the active role through filtering, and separates application preparation
+from document review. Its visual references retain the established palette and
+brand. The evidence records the wide and narrow comparisons, the owned
+Chromium zoom run, real local document routes, and the remaining Windows screen
+and state matrix. [Redesign plan](../../WORKSPACE_REDESIGN_2026-12-01.md) · [Validation](../../g6/WORKSPACE_REDESIGN_2026-12-01.md)
+
 The subsequent [shared image inspection](IMAGE_VIEWER.md) adds an original
 generated reference and a working viewer with mouse zoom, pan and native corner
 resizing. Its compiled headless checks include narrow layouts and actual browser

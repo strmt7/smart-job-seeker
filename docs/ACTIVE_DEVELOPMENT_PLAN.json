@@ -264,6 +264,7 @@
         "Independent expected-value, repeated-control/section and whole-workflow truth; answer keys never enter model prompts"
       ],
       "evidence": [
+        "docs/g1/FORM_DEVELOPMENT_PANEL_REVISION_3_2026-12-01.md",
         "docs/FORM_EVALUATION.md",
         "docs/g1/FORM_CORPUS_SCOPE_2026-11-11.md",
         "docs/g1/INDEPENDENT_ENTRY_EVIDENCE_2026-11-11.md",
@@ -354,7 +355,7 @@
         "Freeze employer/layout-family held-out partition before tuning.",
         "Regrade native receipts with tools/summarize_form_panel.py and report per-family field, workflow, abstention, error, missing-receipt, elapsed and resource denominators. Repeat model-sensitive promotion candidates."
       ],
-      "next_action": "Run the six frozen revision 2 development cases through compiled Windows preparation with the reviewed 64K native model. Four expect final review and two expect a manual stop. Use the paired evaluator for independent collections on the same corpus and report missing and interrupted runs alongside paired outcomes. Expand the development panel and freeze disjoint held-out template families. Report final review, manual review, teardown and first failure by family.",
+      "next_action": "Run the nine frozen revision 3 development cases through the compiled Windows preparation flow with the reviewed 64K native model. Six expect final review and three expect manual review. Repeat the matched cases with the paired evaluator, expand to at least 18 development journeys, and freeze disjoint held-out template families. Report terminal outcome, first failure and teardown for each family.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "2026-12-01: grounded paired evaluation regrades separate receipt collections against the same frozen partition. Synthetic controls retain false-ready and unscored cases and refuse a reused receipt. Reviewed native runs remain pending.",
@@ -1003,6 +1004,7 @@
         "Every setting functional and persisted; no invented status"
       ],
       "evidence": [
+        "docs/g6/WORKSPACE_REDESIGN_2026-12-01.md",
         "docs/g1/REVIEWED_QUALIFICATION_ANSWERS_2026-11-14.md"
       ],
       "execution_batch": "F",
@@ -1012,7 +1014,7 @@
         "Implement every displayed control with persisted observable behavior and consistent pressed/loading/stopped states.",
         "Inspect screenshots under drag bounds, narrow/wide sizes, real zoom, long text and available DPI/accessibility conditions."
       ],
-      "next_action": "Build complete screen/state/setting behavior matrix including setup, license/about, errors, recovery and manual review.",
+      "next_action": "Complete the screen and state matrix on the installed Windows app. Run supported Chrome and Edge DPI and browser-zoom checks, screen-reader follow-up, dependency setup and blocked states, storage changes, email rehearsal and the tray lifecycle. Use the cloud visual and endpoint receipts for the exercised workspace controls.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [
         "Apply shared style and interaction checks during every changed user flow; full interface acceptance remains a separate completion gate."
@@ -1041,6 +1043,7 @@
         "Change-directed checks, short evidence handoffs and verified cleanup"
       ],
       "evidence": [
+        "docs/g6/WORKSPACE_REDESIGN_2026-12-01.md",
         "docs/g1/NATIVE_FRAME_IDENTITY_2026-11-13.md",
         "docs/g1/REVIEWED_QUALIFICATION_ANSWERS_2026-11-14.md",
         "docs/g1/SAME_SITE_FRAME_FIXTURE_READINESS_2026-11-14.md",
@@ -1053,7 +1056,7 @@
         "Inventory disposable owned artifacts with dry-run retention; preserve referenced failures and unrelated resources.",
         "Select checks by actual changes; verify exit, host headroom and absence of unexpected persistent development registrations."
       ],
-      "next_action": "Maintain short current pointers, preserve historical evidence separately, reuse verified immutable inputs and inspect dry-run artifact retention before deleting anything. Extract production mechanisms only along changed code paths. Preserve the Windows PowerShell5.1 contract-suite Get-FileHash autoload failure from the inherited development environment; PowerShell7.6.9 full contract and real Clippy pass, but this is not a full clean-host qualification.",
+      "next_action": "Keep coverage and lifecycle receipts tied to exact source and paths. Continue extracting production owners along exercised paths, confirm the hosted Windows agent and browser suites, and validate dry-run retention without disturbing native evidence. The previous Windows PowerShell 5.1 Get-FileHash autoload limitation remains recorded separately.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [
         "Continuous ownership, bounded context and change-directed validation obligations are already applicable."

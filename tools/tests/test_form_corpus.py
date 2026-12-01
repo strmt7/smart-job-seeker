@@ -412,6 +412,16 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.assertTrue(result['journey']['false_ready'])
         self.assertIn('Saved preparation archive was incomplete', result['journey']['issues'])
 
+    def test_panel_normalizes_its_private_root_before_checking_files(self):
+        self.add_section('name', 'Name', 'text', {'value': 'Fictional name'}, 'Fictional name')
+        self.bind()
+        child = self.root / 'child'
+        child.mkdir()
+        result = panel.summarize(self.root / 'corpus.json', [], 'held_out', child / '..')
+        self.assertEqual(result['counts']['missing_receipts'], 1)
+        with self.assertRaisesRegex(ValueError, 'under the private root'):
+            panel.summarize(self.root / 'corpus.json', [], 'held_out', child)
+
     def test_panel_regrades_native_proof_and_preserves_every_planned_case(self):
         manual_input = self.write('manual-source.json', '{"route":"manual"}')
         manual = dict(self.case, id='manual', family='document-gate', expected_fields=[],

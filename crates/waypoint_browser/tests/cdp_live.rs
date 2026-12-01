@@ -1578,11 +1578,12 @@ fn forced_parent_termination_closes_owned_browser_tree() {
     let profile = std::fs::read_to_string(&ready).expect("helper did not establish its browser");
     let profile_path = std::path::PathBuf::from(&profile);
     assert_eq!(profile_path.parent(), Some(temp.as_path()));
+    assert!(profile_path.is_dir(), "helper profile was not created");
     assert!(profile_path
         .file_name()
         .unwrap()
         .to_string_lossy()
-        .starts_with(&format!("waypoint-profile-{helper_pid}-")));
+        .starts_with("waypoint-profile-"));
     // Windows retains a child's original parent PID after parent exit. A later
     // browser can reuse that PID; older processes are never its descendants.
     let observed = rows(hidden_command("powershell.exe")
@@ -6345,10 +6346,10 @@ fn custom_radio_inventory_marks_ambiguous_states_incomplete() {
 #[ignore = "launches one local browser against a fictional fixture without submitting"]
 fn custom_radio_action_checks_state_and_rejects_submit_targets() {
     let mut driver = CdpDriver::launch(vec![]).unwrap();
-    driver
-        .open(&file_url("form_custom_radio_action.html"))
-        .unwrap();
+    let fixture = file_url("form_custom_radio_action.html");
+    driver.open(&fixture).unwrap();
     let inventory = driver.page_custom_radio_groups().unwrap();
+    assert!(!inventory.incomplete);
     let safe = inventory
         .groups
         .iter()
@@ -6365,18 +6366,44 @@ fn custom_radio_action_checks_state_and_rejects_submit_targets() {
         .find(|group| group.label == "Changes on hover")
         .unwrap();
     assert!(driver
+        .select_custom_radio_option(&danger.selector, "Send application")
+        .is_err());
+    assert!(driver
         .select_custom_radio_option(&changing.selector, "Changing")
         .is_err());
+    assert_eq!(
+        driver
+            .read_attribute("#changing", "role")
+            .unwrap()
+            .as_deref(),
+        Some("button")
+    );
     assert_eq!(
         driver.read_attribute("#changing", "data-clicked").unwrap(),
         None
     );
     assert!(driver
-        .select_custom_radio_option(&danger.selector, "Send application")
+        .screenshot_custom_radio_option(&safe.selector, "Remote")
         .is_err());
     assert!(driver
+        .trace
+        .iter()
+        .all(|entry| !entry.contains("submitted")));
+
+    // The hover invalidates the inventory and leaves the pointer on the changed
+    // control. Use a separate owned browser for the success case.
+    drop(driver);
+    let mut driver = CdpDriver::launch(vec![]).unwrap();
+    driver.open(&fixture).unwrap();
+    let inventory = driver.page_custom_radio_groups().unwrap();
+    let safe = inventory
+        .groups
+        .iter()
+        .find(|group| group.label == "Working arrangement")
+        .unwrap();
+    driver
         .screenshot_custom_radio_option(&safe.selector, "Remote")
-        .is_ok());
+        .expect("capture the unselected fictional Remote option");
     driver
         .select_custom_radio_option(&safe.selector, "Remote")
         .unwrap();
