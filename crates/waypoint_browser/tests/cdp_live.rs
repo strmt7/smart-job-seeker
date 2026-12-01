@@ -3179,31 +3179,10 @@ fn paused_request_disconnect_qualification() {
     use std::time::{Duration, Instant};
     use waypoint_browser::cdp::{BrowserProcess, Cdp};
     let browser = BrowserProcess::launch(Duration::from_secs(20)).unwrap();
+    let mut cdp = Cdp::new(browser.connect().unwrap()).unwrap();
     let fixture =
         loopback::HttpFixture::start("<!doctype html><title>Fictional disconnect fixture</title>");
-    let mut cdp = Cdp::new(browser.connect().unwrap()).unwrap();
-    cdp.call("Page.enable", json!({})).unwrap();
-    cdp.call(
-        "Page.navigate",
-        json!({"url":format!("{}/fixture", fixture.origin)}),
-    )
-    .unwrap();
-    // A queued load event can belong to about:blank. Verify this document.
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        let ready = cdp.call("Runtime.evaluate", json!({
-            "expression":format!("location.href === {} && document.readyState === 'complete'", serde_json::to_string(&format!("{}/fixture", fixture.origin)).unwrap()),
-            "returnByValue":true
-        })).unwrap();
-        if ready["result"]["value"] == true {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "fictional document did not become ready: {ready}"
-        );
-        cdp.pump_checked(Duration::from_millis(50)).unwrap();
-    }
+    open_protocol_fixture(&mut cdp, &format!("{}/fixture", fixture.origin));
     let version = cdp.call("Browser.getVersion", json!({})).unwrap();
     let baseline = cdp.call("Runtime.evaluate", json!({
         "expression":"fetch('/fictional-submit',{method:'POST',body:'baseline'}).then(()=>true)",
@@ -3219,7 +3198,8 @@ fn paused_request_disconnect_qualification() {
         json!({"patterns":[{"urlPattern":"*","requestStage":"Request"}]}),
     )
     .unwrap();
-    cdp.call("Runtime.evaluate", json!({"expression":"void fetch('/fictional-submit',{method:'POST',body:'fixture'}).catch(()=>{}); 'queued'","returnByValue":true})).unwrap();
+    let queued = cdp.call("Runtime.evaluate", json!({"expression":"void fetch('/fictional-submit',{method:'POST',body:'fixture'}).catch(()=>{}); 'queued'","returnByValue":true})).unwrap();
+    assert_eq!(queued["result"]["value"], "queued", "{queued}");
     let deadline = Instant::now() + Duration::from_secs(5);
     while !cdp.saw_event("Fetch.requestPaused") && Instant::now() < deadline {
         cdp.pump_checked(Duration::from_millis(100)).unwrap();
@@ -3256,91 +3236,102 @@ fn paused_request_disconnect_qualification() {
     fixture.finish();
 }
 
+fn open_protocol_fixture(cdp: &mut waypoint_browser::cdp::Cdp, url: &str) {
+    use serde_json::json;
+    use std::time::{Duration, Instant};
+
+    cdp.call("Page.enable", json!({})).unwrap();
+    let navigation = cdp.call("Page.navigate", json!({"url":url})).unwrap();
+    assert!(
+        navigation["frameId"].as_str().is_some() && navigation["errorText"].is_null(),
+        "fixture navigation failed: {navigation}"
+    );
+    // Load events can belong to the initial document. Poll the current URL and DOM.
+    let expression = format!(
+        "location.href === {} && document.readyState === 'complete'",
+        serde_json::to_string(url).unwrap()
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let current = cdp
+            .call(
+                "Runtime.evaluate",
+                json!({"expression":expression,"returnByValue":true}),
+            )
+            .unwrap();
+        assert!(
+            current["exceptionDetails"].is_null(),
+            "fixture readiness evaluation failed: {current}"
+        );
+        if current["result"]["value"] == true {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "fictional document did not become ready: {current}"
+        );
+        cdp.pump_checked(Duration::from_millis(50)).unwrap();
+    }
+}
+
+fn wait_for_paused_fixture_worker(cdp: &mut waypoint_browser::cdp::Cdp) -> String {
+    use std::time::{Duration, Instant};
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Some((_, event)) = cdp.events.iter().find(|(name, event)| {
+            name == "Target.attachedToTarget" && event["params"]["targetInfo"]["type"] == "worker"
+        }) {
+            assert_eq!(
+                event["params"]["waitingForDebugger"], true,
+                "fixture worker started without waiting: {event}"
+            );
+            return event["params"]["sessionId"]
+                .as_str()
+                .expect("attached worker has no session")
+                .to_owned();
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the created fixture worker was not auto-attached"
+        );
+        cdp.pump_checked(Duration::from_millis(100)).unwrap();
+    }
+}
+
 #[test]
 #[ignore = "headless protocol experiment with a paused fictional worker and loopback server"]
 fn auto_attached_worker_fetch_domain_qualification() {
     use serde_json::json;
-    use std::io::{Read, Write};
     use std::sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
     };
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
     use waypoint_browser::cdp::{BrowserProcess, Cdp};
 
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    listener.set_nonblocking(true).unwrap();
-    let stopped = Arc::new(AtomicBool::new(false));
-    let received = Arc::new(AtomicBool::new(false));
-    let (worker_stop, worker_received) = (stopped.clone(), received.clone());
-    let server = std::thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(15);
-        while !worker_stop.load(Ordering::Relaxed) && Instant::now() < deadline {
-            match listener.accept() {
-                Ok((mut stream, _)) => {
-                    let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
-                    let mut request = [0u8; 4096];
-                    let size = stream.read(&mut request).unwrap_or(0);
-                    if request[..size].starts_with(b"GET /fictional-submit ") {
-                        worker_received.store(true, Ordering::Relaxed);
-                    }
-                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(20))
-                }
-                Err(_) => break,
-            }
-        }
-    });
     let browser = BrowserProcess::launch(Duration::from_secs(20)).unwrap();
     let mut cdp = Cdp::new(browser.connect().unwrap()).unwrap();
-    cdp.call("Page.enable", json!({})).unwrap();
-    cdp.call(
-        "Page.navigate",
-        json!({"url":format!("http://127.0.0.1:{port}/fixture")}),
-    )
-    .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !cdp.saw_event("Page.loadEventFired") && Instant::now() < deadline {
-        cdp.pump_checked(Duration::from_millis(100)).unwrap();
-    }
-    assert!(cdp.saw_event("Page.loadEventFired"));
+    let received = Arc::new(AtomicBool::new(false));
+    let observer = received.clone();
+    let fixture = loopback::HttpFixture::start_with_observer(
+        "<!doctype html><title>Fictional worker fixture</title>",
+        move |path| {
+            if path == "/fictional-submit" {
+                observer.store(true, Ordering::Relaxed);
+            }
+            Ok(())
+        },
+    );
+    open_protocol_fixture(&mut cdp, &format!("{}/fixture", fixture.origin));
     cdp.call(
         "Target.setAutoAttach",
         json!({"autoAttach":true,"waitForDebuggerOnStart":true,"flatten":true}),
     )
     .unwrap();
-    cdp.call("Runtime.evaluate", json!({"expression":"window.fixtureWorker = new Worker(URL.createObjectURL(new Blob([\"fetch('/fictional-submit').catch(()=>{})\"], {type:'text/javascript'}))); 'created'","returnByValue":true})).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !cdp.events.iter().any(|(name, event)| {
-        name == "Target.attachedToTarget"
-            && event
-                .pointer("/params/targetInfo/type")
-                .and_then(serde_json::Value::as_str)
-                == Some("worker")
-    }) && Instant::now() < deadline
-    {
-        cdp.pump_checked(Duration::from_millis(100)).unwrap();
-    }
-    let worker_session = cdp
-        .events
-        .iter()
-        .find(|(name, event)| {
-            name == "Target.attachedToTarget"
-                && event
-                    .pointer("/params/targetInfo/type")
-                    .and_then(serde_json::Value::as_str)
-                    == Some("worker")
-        })
-        .and_then(|(_, event)| {
-            event
-                .pointer("/params/sessionId")
-                .and_then(serde_json::Value::as_str)
-        })
-        .expect("worker was not auto-attached")
-        .to_owned();
+    let created = cdp.call("Runtime.evaluate", json!({"expression":"window.fixtureWorker = new Worker(URL.createObjectURL(new Blob([\"fetch('/fictional-submit').catch(()=>{})\"], {type:'text/javascript'}))); 'created'","returnByValue":true})).unwrap();
+    assert_eq!(created["result"]["value"], "created", "{created}");
+    let worker_session = wait_for_paused_fixture_worker(&mut cdp);
     assert!(
         !received.load(Ordering::Relaxed),
         "worker ran before interception setup"
@@ -3353,9 +3344,8 @@ fn auto_attached_worker_fetch_domain_qualification() {
         )
         .expect_err("worker Fetch support changed; reassess interception strategy");
     assert!(fetch_error.to_string().contains("wasn't found"));
-    stopped.store(true, Ordering::Relaxed);
     drop(cdp);
-    server.join().unwrap();
+    fixture.finish();
     assert!(
         !received.load(Ordering::Relaxed),
         "worker request reached server"
@@ -3370,9 +3360,11 @@ fn parent_fetch_interception_of_worker_request_qualification() {
         atomic::{AtomicBool, Ordering},
         Arc,
     };
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
     use waypoint_browser::cdp::{BrowserProcess, Cdp};
 
+    let browser = BrowserProcess::launch(Duration::from_secs(20)).unwrap();
+    let mut cdp = Cdp::new(browser.connect().unwrap()).unwrap();
     let received = Arc::new(AtomicBool::new(false));
     let worker_received = received.clone();
     let fixture = loopback::HttpFixture::start_with_observer("", move |path| {
@@ -3388,19 +3380,7 @@ fn parent_fetch_interception_of_worker_request_qualification() {
         .unwrap()
         .parse::<u16>()
         .unwrap();
-    let browser = BrowserProcess::launch(Duration::from_secs(20)).unwrap();
-    let mut cdp = Cdp::new(browser.connect().unwrap()).unwrap();
-    cdp.call("Page.enable", json!({})).unwrap();
-    cdp.call(
-        "Page.navigate",
-        json!({"url":format!("http://127.0.0.1:{port}/fixture")}),
-    )
-    .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !cdp.saw_event("Page.loadEventFired") && Instant::now() < deadline {
-        cdp.pump_checked(Duration::from_millis(100)).unwrap();
-    }
-    assert!(cdp.saw_event("Page.loadEventFired"));
+    open_protocol_fixture(&mut cdp, &format!("{}/fixture", fixture.origin));
     cdp.call(
         "Fetch.enable",
         json!({"patterns":[{"urlPattern":format!("http://127.0.0.1:{port}/fictional-submit"),"requestStage":"Request"}]}),
@@ -3414,39 +3394,14 @@ fn parent_fetch_interception_of_worker_request_qualification() {
     let worker_code =
         format!("fetch(\"http://127.0.0.1:{port}/fictional-submit\").catch(()=>{{}})");
     let expression = format!("window.fixtureWorker = new Worker(URL.createObjectURL(new Blob([{}], {{type:\"text/javascript\"}}))); \"created\"", serde_json::to_string(&worker_code).unwrap());
-    cdp.call(
-        "Runtime.evaluate",
-        json!({"expression":expression,"returnByValue":true}),
-    )
-    .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !cdp.events.iter().any(|(name, event)| {
-        name == "Target.attachedToTarget"
-            && event
-                .pointer("/params/targetInfo/type")
-                .and_then(serde_json::Value::as_str)
-                == Some("worker")
-    }) && Instant::now() < deadline
-    {
-        cdp.pump_checked(Duration::from_millis(100)).unwrap();
-    }
-    let worker_session = cdp
-        .events
-        .iter()
-        .find(|(name, event)| {
-            name == "Target.attachedToTarget"
-                && event
-                    .pointer("/params/targetInfo/type")
-                    .and_then(serde_json::Value::as_str)
-                    == Some("worker")
-        })
-        .and_then(|(_, event)| {
-            event
-                .pointer("/params/sessionId")
-                .and_then(serde_json::Value::as_str)
-        })
-        .expect("worker was not auto-attached")
-        .to_owned();
+    let created = cdp
+        .call(
+            "Runtime.evaluate",
+            json!({"expression":expression,"returnByValue":true}),
+        )
+        .unwrap();
+    assert_eq!(created["result"]["value"], "created", "{created}");
+    let worker_session = wait_for_paused_fixture_worker(&mut cdp);
     assert!(
         !received.load(Ordering::Relaxed),
         "worker ran before interception setup"
