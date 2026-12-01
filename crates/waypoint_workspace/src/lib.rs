@@ -31,6 +31,7 @@ use waypoint_search::{
     check_constraints_with_remote, dedup_decision, freshness, identity_key, CampaignConstraints,
     ConstraintOutcome, DedupDecision, EvidenceMatcher, Freshness,
 };
+use waypoint_store::job_visibility::{JobVisibility, JobVisibilityUpdate};
 use waypoint_store::{Store, StoreError, StoredJob};
 
 /// A source-level failure reason, kept as data so the UI can explain itself.
@@ -903,6 +904,23 @@ impl Workspace {
 
     pub fn job(&self, id: &JobIdentityId) -> Result<Option<StoredJob>, WorkspaceError> {
         Ok(self.store.get_job(id)?)
+    }
+
+    pub fn job_visibility_overrides(
+        &self,
+    ) -> Result<HashMap<String, JobVisibility>, WorkspaceError> {
+        Ok(self.store.job_visibility_overrides()?)
+    }
+
+    pub fn set_job_visibility(
+        &mut self,
+        id: &JobIdentityId,
+        archived: bool,
+        observed_revision: u64,
+    ) -> Result<JobVisibilityUpdate, WorkspaceError> {
+        Ok(self
+            .store
+            .set_job_visibility(id, archived, observed_revision)?)
     }
 
     pub fn job_application_routes(

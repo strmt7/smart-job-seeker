@@ -39,6 +39,11 @@ const data = marker => ({jobs:[],facts:[],reviews:[],documents:[],profile:{},sea
   context.profileLoaded=false;
   const fifth=context.refresh();deferred[4].resolve({...data('initial'),profile:{first_name:'Fictional'},profile_revision:'c'.repeat(64)});await fifth;
   assert.equal(context.profileEditBaseline.first_name,'Fictional');assert.equal(context.profileEditRevision,'c'.repeat(64));
+  const fenced=context.refresh();
+  context.stateRefreshApplied=context.stateRefreshIssued;
+  deferred[5].resolve(data('before visibility save'));
+  await fenced;
+  assert.equal(context.state.sealing,'initial');
   const template = {value:'',options:[],replaceChildren(...options){this.options=options;},append(option){this.options.push(option);}};
   context.setTemplateOptions(template,'missing-id',[{id:'present',name:'CV.pdf'}]);
   assert.equal(template.value,'missing-id');

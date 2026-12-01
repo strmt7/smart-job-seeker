@@ -2799,6 +2799,33 @@ fn serve_request(
             let result = manual_job::add(ws, &body, now())?;
             json_reply(stream, "200 OK", result);
         }
+        "/api/jobs/visibility" => {
+            use waypoint_store::job_visibility::{JobVisibilityUpdate, MAX_ARCHIVE_REVISION};
+
+            let job = JobIdentityId::new(body["id"].as_str().ok_or("Missing job ID")?)
+                .map_err(|error| error.to_string())?;
+            let archived = body["archived"].as_bool().ok_or("Missing archive choice")?;
+            let revision = body["archive_revision"]
+                .as_u64()
+                .filter(|revision| *revision <= MAX_ARCHIVE_REVISION)
+                .ok_or("Invalid archive revision")?;
+            match ws.set_job_visibility(&job, archived, revision)? {
+                JobVisibilityUpdate::Saved(visibility) => {
+                    json_reply(stream, "200 OK", json!(visibility));
+                }
+                JobVisibilityUpdate::Missing => return Err("Job not found".into()),
+                JobVisibilityUpdate::Stale => json_reply(
+                    stream,
+                    "409 Conflict",
+                    json!({"error":"Saved job visibility changed. Refresh saved jobs and try again."}),
+                ),
+                JobVisibilityUpdate::RevisionLimit => json_reply(
+                    stream,
+                    "409 Conflict",
+                    json!({"error":"This job has reached its visibility revision limit."}),
+                ),
+            }
+        }
         "/api/storage/status" => {
             let control = storage_settings::control_dir()?;
             let default = storage_settings::default_workspace()?;

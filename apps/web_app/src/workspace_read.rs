@@ -196,10 +196,15 @@ fn project(ws: &Workspace, sealing: String) -> Result<Value, RequestError> {
         }));
     }
     let routes = ws.job_application_routes()?;
+    let visibility = ws.job_visibility_overrides()?;
     for row in &mut jobs {
-        if let Some(route) = row["job"]["id"].as_str().and_then(|id| routes.get(id)) {
+        let id = row["job"]["id"].as_str().ok_or("Saved job has no ID")?;
+        let visibility = visibility.get(id).copied().unwrap_or_default();
+        if let Some(route) = routes.get(id) {
             row["source_application_url"] = json!(route);
         }
+        row["archived"] = json!(visibility.archived);
+        row["archive_revision"] = json!(visibility.archive_revision);
     }
     let facts: Vec<Value> = facts
         .iter()
@@ -239,6 +244,150 @@ fn match_basis(skills: &[String], description_available: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn archived_job_visibility_preserves_the_saved_role_and_its_review_history() {
+        let (_directory, mut ws, job, _) = crate::source_answer::tests::fixture();
+        let preparation = crate::email_prepare::Preparation::admit(
+            &ws,
+            &json!({
+                "id":job, "recipient":"hiring@example.invalid", "subject":"Fictional role",
+                "message":"Fictional saved draft", "documents":[],
+            }),
+            false,
+        )
+        .unwrap();
+        let draft = preparation.save(&ws).unwrap();
+        let other = crate::manual_job::add(
+            &mut ws,
+            &json!({"url":"https://example.invalid/another","title":"Another role","employer":"Example"}),
+            1,
+        )
+        .unwrap();
+        let other = other["id"].as_str().unwrap();
+        assert_eq!(
+            ws.add_ai_duplicates(&job, &[(other.into(), "Fictional candidate match".into())])
+                .unwrap(),
+            1
+        );
+
+        let call = |ws: &mut Workspace, method: &str, path: &str, body: Value, status: &str| {
+            let request = Request {
+                method: method.into(),
+                path: path.into(),
+                filename: String::new(),
+                body: serde_json::to_vec(&body).unwrap(),
+            };
+            let mut response = Vec::new();
+            if let Err(error) = crate::serve_request(&mut response, request, ws, &mut None, None) {
+                assert!(response.is_empty());
+                error.reply(&mut response);
+            }
+            assert!(response.starts_with(format!("HTTP/1.1 {status}\r\n").as_bytes()));
+            let split = response
+                .windows(4)
+                .position(|part| part == b"\r\n\r\n")
+                .unwrap();
+            response.split_off(split + 4)
+        };
+        let state = |ws: &mut Workspace| -> Value {
+            serde_json::from_slice(&call(ws, "GET", "/api/state", Value::Null, "200 OK")).unwrap()
+        };
+        let attempts = |ws: &mut Workspace| -> Value {
+            serde_json::from_slice(&call(
+                ws,
+                "POST",
+                "/api/attempts/list",
+                json!({"id":job}),
+                "200 OK",
+            ))
+            .unwrap()
+        };
+        let duplicates = |ws: &mut Workspace| -> Value {
+            serde_json::from_slice(&call(
+                ws,
+                "POST",
+                "/api/duplicates/review-page",
+                json!({"id":job}),
+                "200 OK",
+            ))
+            .unwrap()
+        };
+        let visibility =
+            |ws: &mut Workspace, archived: bool, revision: u64, status: &str| -> Value {
+                serde_json::from_slice(&call(
+                    ws,
+                    "POST",
+                    "/api/jobs/visibility",
+                    json!({"id":job,"archived":archived,"archive_revision":revision}),
+                    status,
+                ))
+                .unwrap()
+            };
+        let row = |state: &Value, id: &str| {
+            state["jobs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["job"]["id"] == id)
+                .unwrap()
+                .clone()
+        };
+        let observed_attempts = attempts(&mut ws);
+        let attempt = observed_attempts["attempts"][0]["attempt_id"]
+            .as_str()
+            .unwrap();
+        let pending_pairs = duplicates(&mut ws);
+        assert_eq!(pending_pairs["pairs"].as_array().unwrap().len(), 1);
+        let before = row(&state(&mut ws), job.as_str());
+        assert_eq!(before["archived"], false);
+        assert_eq!(before["archive_revision"], 0);
+
+        assert_eq!(
+            visibility(&mut ws, true, 0, "200 OK"),
+            json!({"archived":true,"archive_revision":1})
+        );
+        assert_eq!(
+            visibility(&mut ws, true, 0, "409 Conflict")["error"],
+            "Saved job visibility changed. Refresh saved jobs and try again."
+        );
+        assert_eq!(
+            visibility(&mut ws, false, 1 << 53, "400 Bad Request")["error"],
+            "Invalid archive revision"
+        );
+        let updated_state = state(&mut ws);
+        let archived = row(&updated_state, job.as_str());
+        assert_eq!(archived["archived"], true);
+        assert_eq!(archived["archive_revision"], 1);
+        assert_eq!(archived["job"], before["job"]);
+        assert_eq!(
+            archived["source_application_url"],
+            before["source_application_url"]
+        );
+        assert_eq!(row(&updated_state, other)["archived"], false);
+        assert_eq!(row(&updated_state, other)["archive_revision"], 0);
+        assert_eq!(attempts(&mut ws), observed_attempts);
+        assert_eq!(duplicates(&mut ws), pending_pairs);
+        assert_eq!(
+            call(
+                &mut ws,
+                "POST",
+                "/api/attempts/email-draft",
+                json!({"id":job,"attempt_id":attempt}),
+                "200 OK",
+            ),
+            draft.mime
+        );
+
+        assert_eq!(
+            visibility(&mut ws, false, 1, "200 OK"),
+            json!({"archived":false,"archive_revision":2})
+        );
+        let restored = row(&state(&mut ws), job.as_str());
+        assert_eq!(restored["archived"], false);
+        assert_eq!(restored["archive_revision"], 2);
+        assert_eq!(restored["job"], before["job"]);
+    }
 
     #[test]
     fn listing_description_reads_current_role_without_splitting_utf8() {

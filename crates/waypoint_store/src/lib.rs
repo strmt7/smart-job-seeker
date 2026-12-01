@@ -489,6 +489,13 @@ const MIGRATIONS: &[&str] = &[
     "CREATE INDEX finished_source_runs_by_job ON source_runs(job_id,sequence DESC)
        WHERE finished_at IS NOT NULL;
       UPDATE meta SET value='57' WHERE key='schema_version';",
+    // v58 — reversible workspace visibility, independent of application state.
+    "CREATE TABLE job_visibility(
+       job_id TEXT PRIMARY KEY NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+       archived INTEGER NOT NULL CHECK(archived IN (0,1)),
+       archive_revision INTEGER NOT NULL CHECK(archive_revision BETWEEN 1 AND 9007199254740991)
+     ) STRICT, WITHOUT ROWID;
+     UPDATE meta SET value='58' WHERE key='schema_version';",
 ];
 
 pub mod documents;
@@ -498,6 +505,7 @@ pub mod fit_assessments;
 pub mod form_experiences;
 pub mod generated_drafts;
 pub mod job_capture;
+pub mod job_visibility;
 pub mod mail_credentials;
 pub mod model_preferences;
 pub mod prefill_grants;

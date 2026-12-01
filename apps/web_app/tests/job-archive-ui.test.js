@@ -1,0 +1,178 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
+const line = signature => source.split('\n').find(value => value.startsWith(signature));
+const block = signature => {
+  const start = source.indexOf(`\n${signature}`) + 1;
+  assert.ok(start > 0, signature);
+  return source.slice(start, source.indexOf('\n}', start) + 2);
+};
+const row = (id, archived, archive_revision = 0) => ({
+  job: { id, title: `Fixture ${id}`, employer: 'Fictional Company', location: '', state: 'discovered' },
+  ...(archived === undefined ? {} : { archived, archive_revision }),
+});
+
+test('active, archived, and all filters preserve free-text results and active bulk selection', () => {
+  const visibility = { value: 'active' };
+  const query = { value: '' };
+  const context = {
+    state: { reviews: [], jobs: [row('legacy'), row('active', false), row('archive', true, 1)] },
+    document: { querySelector: key => ({
+      '#filter': query, '#job-visibility-filter': visibility, '#review-only': { checked: false },
+    })[key] },
+  };
+  vm.runInNewContext([line('function filteredJobRows('), line('function reconcileJobSelection(')].join('\n'), context);
+  const visible = () => context.filteredJobRows().map(item => item.job.id).join(',');
+  assert.equal(visible(), 'legacy,active');
+  visibility.value = 'archived';
+  assert.equal(visible(), 'archive');
+  visibility.value = 'all';
+  assert.equal(visible(), 'legacy,active,archive');
+  query.value = 'archive';
+  assert.equal(visible(), 'archive');
+  const selected = new Set(['legacy', 'archive', 'missing']);
+  context.reconcileJobSelection(selected, context.state.jobs);
+  assert.deepEqual([...selected], ['legacy']);
+});
+
+function visibilityFixture({ refresh, api } = {}) {
+  const actions = [];
+  const notices = [];
+  const requests = [];
+  const context = {
+    state: { jobs: [row('one', false)] },
+    stateRefreshIssued: 1,
+    stateRefreshApplied: 1,
+    selectedJobs: new Set(['one']),
+    reviewSelectedJobs: new Set(['one']),
+    jobVisibilityRequests: new Set(),
+    element(_tag, text) {
+      const attributes = new Map();
+      const button = {
+        text, attributes, dataset: {},
+        setAttribute: (key, value) => attributes.set(key, value),
+        removeAttribute: key => attributes.delete(key),
+        addEventListener(_key, listener) { this.click = listener; },
+      };
+      actions.push(button);
+      return button;
+    },
+    document: { querySelectorAll: () => actions },
+    api: (path, body) => {
+      requests.push({ path, ...body });
+      return api(body);
+    },
+    refresh: () => refresh(context),
+    notify: text => notices.push(text),
+    resetReviewedOrder() {},
+    renderJobs() {},
+    renderReviewQueue() {},
+    scheduleAutomaticFit() {},
+  };
+  vm.runInNewContext([block('function jobVisibilityButton('), block('function applySavedJobVisibility(')].join('\n'), context);
+  const button = () => context.jobVisibilityButton(context.state.jobs[0]);
+  return { context, button, requests, notices };
+}
+
+test('archive and restore confirm one revisioned transition and retain the accepted result on a read failure', async () => {
+  let finish;
+  const example = visibilityFixture({
+    api: body => new Promise(resolve => {
+      finish = () => resolve({ archived: body.archived, archive_revision: body.archive_revision + 1 });
+    }),
+    refresh: async () => { throw new Error('Fictional refresh failure'); },
+  });
+  const { context, button, requests, notices } = example;
+  context.stateRefreshIssued = 2;
+  const start = button();
+  const archived = start.click();
+  const reloaded = button();
+  await reloaded.click();
+  assert.equal(start.attributes.get('aria-disabled'), 'true');
+  assert.equal(reloaded.attributes.get('aria-disabled'), 'true');
+  assert.equal(requests.length, 1);
+  assert.deepEqual(requests[0], { path: '/api/jobs/visibility', id: 'one', archived: true, archive_revision: 0 });
+  finish();
+  await archived;
+  const saved = context.state.jobs[0];
+  assert.equal(saved.archived, true);
+  assert.equal(saved.archive_revision, 1);
+  assert.equal(saved.job.state, 'discovered');
+  assert.equal(context.stateRefreshApplied, 2);
+  assert.equal(context.selectedJobs.size + context.reviewSelectedJobs.size, 0);
+  assert.match(notices[0], /Job archived.*could not refresh/);
+  const restore = button();
+  assert.equal(restore.text, 'Restore job');
+  const restored = restore.click();
+  finish();
+  await restored;
+  assert.equal(context.state.jobs[0].archived, false);
+  assert.equal(context.state.jobs[0].archive_revision, 2);
+  assert.equal(context.state.jobs[0].job.state, 'discovered');
+});
+
+test('a stale action reloads the other window’s revision once and waits for another user action', async () => {
+  const error = Object.assign(new Error('Fictional conflict'), { httpStatus: 409 });
+  const { context, button, requests, notices } = visibilityFixture({
+    api: async () => { throw error; },
+    refresh: async ctx => { ctx.state.jobs = [row('one', true, 1)]; },
+  });
+  const stale = button();
+  await stale.click();
+  assert.equal(requests.length, 1);
+  assert.equal(context.state.jobs[0].archive_revision, 1);
+  assert.equal(button().text, 'Restore job');
+  assert.equal(stale.attributes.has('aria-disabled'), false);
+  assert.match(notices[0], /changed in another window/);
+});
+
+test('automatic assessments collect pending results and skip roles archived before admission', async () => {
+  const finished = [];
+  const checked = [];
+  const started = [];
+  const nodes = new Map();
+  const memory = new Map([['waypoint-auto-fit', JSON.stringify({ job: 'previous', task: 'existing' })]]);
+  const jobs = [row('previous', true, 1), row('racing', false), row('active', false)];
+  const context = {
+    autoFitRunning: false,
+    autoFitPaused: false,
+    autoFitRescan: false,
+    autoFitBasis: '',
+    autoFitAttempted: new Set(),
+    fitBatch: null,
+    state: { jobs, profile: { auto_assess_ai: 'on', instructions: 'Fictional criteria' }, facts: [] },
+    document: { querySelector(key) { if (!nodes.has(key)) nodes.set(key, {}); return nodes.get(key); } },
+    sessionStorage: {
+      getItem: key => memory.get(key),
+      setItem: (key, value) => memory.set(key, value),
+      removeItem: key => memory.delete(key),
+    },
+    setTimeout: resolve => resolve(),
+    updateSelection() {},
+    showAutomaticFit: id => finished.push(id),
+    async api(path, body) {
+      if (path === '/api/fit/batch') {
+        checked.push(...body.ids);
+        return { results: body.ids.map(id => ({ id, status: 'missing' })) };
+      }
+      if (path === '/api/fit/pending') {
+        jobs[1].archived = true;
+        return { active: false };
+      }
+      if (path === '/api/fit/start') {
+        started.push(body.id);
+        return { task_id: 'started' };
+      }
+      assert.equal(path, '/api/fit/status');
+      return { status: 'complete', saved: true };
+    },
+  };
+  vm.runInNewContext([block('function archivedJob('), block('async function runAutomaticFit(')].join('\n'), context);
+  await context.runAutomaticFit();
+  assert.deepEqual(checked, ['racing', 'active']);
+  assert.deepEqual(started, ['active']);
+  assert.deepEqual(finished, ['previous', 'active']);
+});

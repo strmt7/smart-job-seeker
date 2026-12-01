@@ -108,6 +108,8 @@ button { background: var(--accent); border-radius: 8px; }
 button:hover:not(:disabled) { filter: brightness(.94); }
 input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible,summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 .reviewed-sort button { background: var(--surface); color: var(--accent); border: 1px solid #bfd1c8; font-size: 12px; }
+.saved-job-visibility { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.saved-job-visibility select { width: auto; margin: 0; }
 .job-tools { background: var(--surface); border-color: var(--line); border-radius: 9px; }
 #jobs { padding: 0 18px; }
 .job { margin: 0 0 5px; padding: 13px 15px; background: transparent; border: 1px solid transparent; border-bottom-color: var(--line); border-radius: 0; }
@@ -244,7 +246,8 @@ button { max-width: 100%; overflow-wrap: anywhere; }
 button:active:not(:disabled) { filter: brightness(.87); transform: translateY(1px); }
 button:disabled { filter: none; transform: none; }
 #experience-list button[aria-disabled="true"],
-button[data-shortlist-job][aria-disabled="true"] { opacity: .5; cursor: wait; filter: none; transform: none; }
+button[data-shortlist-job][aria-disabled="true"],
+button[data-job-visibility][aria-disabled="true"] { opacity: .5; cursor: wait; filter: none; transform: none; }
 input,select,textarea,fieldset { min-width: 0; max-width: 100%; }
 input[type=checkbox],input[type=radio] { accent-color: var(--accent); }
 textarea { resize: vertical; min-height: min(76px,40dvh); max-height: min(840px,75dvh); }

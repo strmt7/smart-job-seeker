@@ -12,6 +12,8 @@ const limit = line('const FIT_BATCH_LIMIT');
 const update = line('function updateSelection()');
 const click = line("document.querySelector('#assess-selected').addEventListener");
 const restore = line("try{const pending=JSON.parse(sessionStorage.getItem('waypoint-fit-batch')");
+const archiveCheck = source.match(/^function archivedJob\([^\n]*\n[^\n]*\n}/m)?.[0];
+assert.ok(archiveCheck);
 assert.match(html, /Assess up to 100 selected jobs sequentially/);
 
 function context(size, saved = null) {
@@ -70,10 +72,15 @@ assert.equal(oversized.storage.has('waypoint-fit-batch'), false);
       throw Error(`Unexpected endpoint ${path}`);
     },
   });
-  vm.runInNewContext(line('async function runFitBatch()'), test);
+  vm.runInNewContext(`${archiveCheck}\n${line('async function runFitBatch()')}`, test);
   await test.runFitBatch();
   assert.equal(started, 100);
   assert.equal(maxActive, 1);
   assert.equal(test.fitBatch, null);
+  test.state.jobs = [{ job: { id: 'job-0' }, archived: true }];
+  test.fitBatch = { ids: ['job-0', 'job-1'], index: 0, failed: 0, task: null, stop: false };
+  await test.runFitBatch();
+  assert.equal(started, 101);
+  assert.match(test.document.querySelector('#fit-batch-status').textContent, /1 archived job skipped/);
   console.log('Selected fit batch limit, recovery and sequential execution checks passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
