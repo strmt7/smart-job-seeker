@@ -225,6 +225,14 @@ count as harness failures and carry zero scored fields. Record invocations
 and failed startup logs separately. A missing receipt alone does not
 establish whether the case ran.
 
+`final_review_rates` pairs the verified final-review count with the planned
+eligible cases, scored eligible cases, and all received receipts. Each rate
+includes its denominator. Empty denominators have a null fraction. A two-sided
+95% Wilson interval is available when every eligible case has a score. The
+interval describes binomial sampling uncertainty under independent outcomes.
+Shared environments and workflow families can affect that assumption.
+[NIST confidence intervals for proportions](https://www.itl.nist.gov/div898/handbook/prc/section2/prc241.htm)
+
 ### Compiled Windows preparation
 
 Freeze one schema 6 corpus before running its cases through

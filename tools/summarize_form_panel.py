@@ -4,6 +4,7 @@ import argparse
 from collections import Counter
 import hashlib
 import json
+from math import sqrt
 from pathlib import Path
 import runpy
 
@@ -138,6 +139,15 @@ def release_intake(summary, archives):
                                     if group['partition'] == 'held_out']}
 
 
+def wilson_95(verified, total):
+    proportion = verified / total
+    z = 1.959963984540054  # Two-sided 95% normal quantile.
+    weight = z * z / total
+    center = (proportion + weight / 2) / (1 + weight)
+    half_width = z * sqrt((proportion * (1 - proportion) + weight / 4) / total) / (1 + weight)
+    return {'lower': max(0.0, center - half_width), 'upper': min(1.0, center + half_width)}
+
+
 def counts(rows):
     outcomes = Counter(row['outcome'] for row in rows)
     facts = Counter()
@@ -147,6 +157,14 @@ def counts(rows):
     eligible = [row for row in rows if row['expected'] == 'final_review']
     eligible_received = sum(row['outcome'] != 'missing_receipt' for row in eligible)
     eligible_scored = sum(row['outcome'] not in UNSCORED_OUTCOMES for row in eligible)
+    verified = outcomes['verified_declared_final_review']
+    denominators = {'eligible_planned': len(eligible), 'eligible_scored': eligible_scored,
+                    'all_received': received}
+    rates = {name: {'denominator': total, 'fraction': verified / total if total else None}
+             for name, total in denominators.items()}
+    rates['eligible_wilson_95'] = (
+        wilson_95(verified, eligible_scored) if eligible and eligible_scored == len(eligible) else None
+    )
     return {
         'planned': len(rows),
         'eligible_final_reviews': len(eligible),
@@ -155,7 +173,8 @@ def counts(rows):
         'expected_manual_reviews': sum(row['expected'] == 'manual_review' for row in rows),
         'receipts_received': received,
         'scored': received - outcomes['harness_failure'],
-        'verified_final_reviews': outcomes['verified_declared_final_review'],
+        'verified_final_reviews': verified,
+        'final_review_rates': rates,
         'verified_manual_reviews': outcomes['verified_declared_manual_review'],
         'unqualified_journeys': outcomes['not_qualified'],
         'harness_failures': outcomes['harness_failure'],

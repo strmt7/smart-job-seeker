@@ -422,6 +422,22 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'under the private root'):
             panel.summarize(self.root / 'corpus.json', [], 'held_out', child)
 
+    def test_fully_scored_panel_reports_two_sided_wilson_intervals(self):
+        review = {'expected': 'final_review', 'outcome': 'verified_declared_final_review'}
+        unqualified = dict(review, outcome='not_qualified')
+        manual = {'expected': 'manual_review', 'outcome': 'verified_declared_manual_review'}
+        for verified, expected in ((0, (0.0, 0.060172)), (54, (0.798505, 0.953357)),
+                                   (60, (0.939828, 1.0))):
+            with self.subTest(verified=verified):
+                rows = [review] * verified + [unqualified] * (60 - verified) + [manual] * 24
+                rates = panel.counts(rows)['final_review_rates']
+                self.assertEqual(rates['eligible_planned'], {'denominator': 60, 'fraction': verified / 60})
+                self.assertEqual(rates['eligible_scored'], rates['eligible_planned'])
+                self.assertEqual(rates['all_received'], {'denominator': 84, 'fraction': verified / 84})
+                interval = rates['eligible_wilson_95']
+                self.assertAlmostEqual(interval['lower'], expected[0], places=6)
+                self.assertAlmostEqual(interval['upper'], expected[1], places=6)
+
     def test_panel_regrades_native_proof_and_preserves_every_planned_case(self):
         manual_input = self.write('manual-source.json', '{"route":"manual"}')
         manual = dict(self.case, id='manual', family='document-gate', expected_fields=[],
@@ -465,6 +481,14 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.assertEqual(result['counts']['harness_failures'], 1)
         self.assertEqual(result['counts']['missing_receipts'], 1)
         self.assertEqual(result['by_family']['other-journey']['missing_receipts'], 1)
+        rates = result['counts']['final_review_rates']
+        self.assertEqual(rates['eligible_planned'], {'denominator': 2, 'fraction': 0.5})
+        self.assertEqual(rates['eligible_scored'], {'denominator': 1, 'fraction': 1.0})
+        self.assertEqual(rates['all_received'], {'denominator': 2, 'fraction': 0.5})
+        self.assertIsNone(rates['eligible_wilson_95'])
+        missing_rates = result['by_family']['other-journey']['final_review_rates']
+        self.assertEqual(missing_rates['eligible_scored'], {'denominator': 0, 'fraction': None})
+        self.assertIsNone(missing_rates['eligible_wilson_95'])
         self.write('early-stop.json', json.dumps(dict(
             base, evaluation={'status': 'pending', 'binding': stopped},
         )))
