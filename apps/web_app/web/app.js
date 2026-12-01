@@ -1550,6 +1550,27 @@ document.querySelector('#sort-default').addEventListener('click',()=>{resetRevie
 document.querySelector('#manual-job-form').addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget,button=form.querySelector('button');button.disabled=true;try{const result=await api('/api/jobs/add',Object.fromEntries(new FormData(form)));await refresh();if(!result.existing)form.reset();notify(result.requisition_added?'Existing job updated with the requisition ID; duplicate evidence was refreshed.':result.existing?'This job is already in your workspace.':'Job added to your workspace.');}catch(e){notify(e.message);}finally{button.disabled=false;}});
 let discoveryFollowing=false;
 let shownDiscoveryId=null;
+function boardCompletionText(result) {
+ const counts={postings:0,empty:0,filtered:0,unverified:0};
+ for(const board of Array.isArray(result.history) ? result.history : []) {
+  if(board.skipped==='rate_limited')continue;
+  const sources=board.coverage?.sources;
+  const source=Array.isArray(sources) && sources.length===1 ? sources[0] : null;
+  if(source?.state==='ok' && Number.isSafeInteger(source.results) && source.results>0)counts.postings++;
+  else if(source?.state==='empty' && source.results===0 && board.parsed===0 && board.rejected_urls===0)counts.empty++;
+  else if(source?.state==='filtered')counts.filtered++;
+  else counts.unverified++;
+ }
+ const lines=[`${result.cancelled?'Stopped':'Finished'} with ${result.processed ?? 0} of ${result.total ?? '?'} board ${result.total===1?'report':'reports'}.`];
+ for(const [key,description] of [['postings','returned postings'],['empty','returned no listed jobs'],
+                                  ['filtered','returned postings the app could not import'],
+                                  ['unverified','could not be verified']]) {
+  const count=counts[key];
+  if(count)lines.push(`${count} ${count===1?'board':'boards'} ${description}.`);
+ }
+ if(Number.isSafeInteger(result.skipped) && result.skipped>0)lines.push(`${result.skipped} skipped after a provider rate limit.`);
+ return lines.join(' ');
+}
 function listingBoardCheckText(check){return {found:'At refresh time, the exact saved listing URL appeared in the board response. Availability and application access are unverified.',not_seen:'At refresh time, the exact saved listing URL was not in this board response. It may have moved or be absent from the response; this does not establish closure.',changed:'The saved listing changed or could not be checked; review it again.',unavailable:'The board response could not be checked for this listing.'}[check?.status]||'';}
 function renderDiscoveryHistory(history){const box=document.querySelector('#discovery-results');box.replaceChildren();for(const item of history || []){box.append(element('p',`${item.source}:${item.board} — ${item.summary}${item.source==='jobicy'?(item.has_more===true?' · First 50 only; more matches may exist.':' · First page only; listings are from the last 7 days.'):''}`));const check=listingBoardCheckText(item.listing_check);if(check)box.append(element('p',check,'review-label'));}}
 async function followDiscovery(id){
@@ -1562,7 +1583,7 @@ async function followDiscovery(id){
    progress.textContent=`Stopped after recording ${result.processed ?? 0} of ${result.total ?? '?'} board reports. ${reason}`;
    sessionStorage.removeItem('waypoint-discovery');shownDiscoveryId=id;notify(reason);break;
   }
-  if(result.status==='complete'){sessionStorage.removeItem('waypoint-discovery');shownDiscoveryId=id;const skipped=Number.isSafeInteger(result.skipped)?result.skipped:0;progress.textContent=`${result.cancelled?'Stopped':'Finished'} after ${result.processed ?? 0} of ${result.total ?? '?'} boards were processed.${skipped?` ${skipped} not attempted because their provider returned HTTP 429.`:''}`;break;}
+  if(result.status==='complete'){sessionStorage.removeItem('waypoint-discovery');shownDiscoveryId=id;progress.textContent=boardCompletionText(result);break;}
   await new Promise(resolve=>setTimeout(resolve,1000));
  }}catch(e){notify(e.message);if(e.message==='Discovery run not found')sessionStorage.removeItem('waypoint-discovery');if(sessionStorage.getItem('waypoint-discovery'))resume.hidden=false;}finally{discoveryFollowing=false;cancel.hidden=true;}
 }

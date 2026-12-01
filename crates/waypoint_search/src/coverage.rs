@@ -13,6 +13,8 @@ pub enum SourceFetchState {
     Ok,
     /// Completed; genuinely zero results.
     Empty,
+    /// The response contained postings that could not be admitted as usable jobs.
+    Filtered,
     /// Network/HTTP failure — last-known results may exist but are stale.
     NetworkError,
     /// 401/403/404 or auth wall.
@@ -32,6 +34,16 @@ pub struct SourceStatus {
     pub results: u64,
     pub last_checked: Option<String>,
     pub detail: Option<String>,
+}
+
+impl SourceStatus {
+    pub fn record_posting(&mut self, visible: bool) {
+        if visible {
+            self.results += 1;
+        } else if self.state == SourceFetchState::Ok {
+            self.state = SourceFetchState::Filtered;
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -58,15 +70,22 @@ impl CoverageReport {
 
     /// Any stale or failed source blocks a "fully verified" claim.
     pub fn all_fresh_and_ok(&self) -> bool {
-        self.sources
-            .iter()
-            .all(|s| matches!(s.state, SourceFetchState::Ok | SourceFetchState::Empty))
+        !self.sources.is_empty()
+            && self
+                .sources
+                .iter()
+                .all(|s| matches!(s.state, SourceFetchState::Ok | SourceFetchState::Empty))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_source_observations_cannot_verify_coverage() {
+        assert!(!CoverageReport::default().all_fresh_and_ok());
+    }
 
     #[test]
     fn summary_names_denominator_and_degraded_sources() {

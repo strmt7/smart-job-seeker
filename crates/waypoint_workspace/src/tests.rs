@@ -833,6 +833,31 @@ fn genuinely_empty_board_is_reported_as_empty_and_verified() {
 }
 
 #[test]
+fn returned_postings_with_unusable_addresses_are_never_a_verified_empty_board() {
+    let target = DiscoveryTarget::new("greenhouse", "vercel");
+    let payload = r#"{"jobs":[{"id":54,"title":"Fixture role","absolute_url":"about:blank",
+        "location":{"name":"Remote"},"updated_at":"2026-09-20"}]}"#;
+    let mut ws = Workspace::in_memory().unwrap();
+    let fetched = ws.discover(
+        std::slice::from_ref(&target),
+        &StaticFetcher::default().route(GH_URL, payload),
+        100,
+    );
+    let imported = ws
+        .import_fetched_board(&target, GH_URL, Ok(payload.into()), 101, |outcome| {
+            Ok((outcome.clone(), None))
+        })
+        .unwrap();
+    for outcome in [fetched, imported] {
+        assert_eq!((outcome.parsed, outcome.rejected_urls), (1, 1));
+        assert_eq!(outcome.coverage.sources[0].results, 0);
+        assert!(!outcome.coverage.all_fresh_and_ok());
+        assert_ne!(outcome.coverage.sources[0].state, SourceFetchState::Empty);
+    }
+    assert_eq!(ws.job_count().unwrap(), 0);
+}
+
+#[test]
 fn exhausted_fetch_budget_is_refused_and_reported() {
     let mut ws = Workspace::in_memory()
         .unwrap()
@@ -874,6 +899,8 @@ fn urls_arriving_inside_third_party_payloads_are_distrusted() {
 
     assert_eq!(out.rejected_urls, 2, "private URLs must be dropped");
     assert_eq!(out.inserted, 1);
+    assert_eq!(out.coverage.sources[0].results, 1);
+    assert!(!out.coverage.all_fresh_and_ok());
     assert_eq!(ws.job_count().unwrap(), 1);
     let stored = &ws.jobs().unwrap()[0];
     assert!(stored

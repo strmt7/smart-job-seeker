@@ -419,7 +419,8 @@ pub fn poll(id: &str, ws: &mut Workspace) -> Result<Value, String> {
                     outcome.summary()
                 };
                 let report = json!({"source":target.source,"board":target.board,"summary":summary,
-                    "coverage":outcome.coverage,"has_more":more,"listing_check":listing_check});
+                    "coverage":outcome.coverage,"parsed":outcome.parsed,"rejected_urls":outcome.rejected_urls,
+                    "has_more":more,"listing_check":listing_check});
                 let checkpoint = task.next_checkpoint(&report).map_err(WorkspaceError::Journal)?;
                 Ok((report, checkpoint))
             });
@@ -567,6 +568,8 @@ mod tests {
         assert_eq!(result["status"], "complete");
         assert_eq!(result["processed"], 1);
         assert_eq!(result["history"][0]["board"], "reported");
+        assert_eq!(result["history"][0]["parsed"], 1);
+        assert_eq!(result["history"][0]["rejected_urls"], 0);
         assert_eq!(result["history"][0]["coverage"]["sources"][0]["results"], 1);
         assert_eq!(ws.job_count().unwrap(), 1);
         COMPLETED.lock().unwrap().take();

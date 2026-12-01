@@ -1264,15 +1264,12 @@ impl Workspace {
             );
             for posting in postings {
                 match Self::persist_posting(&mut self.store, &posting, now_unix, &mut outcome) {
-                    Ok(visible) => status.results += u64::from(visible),
+                    Ok(visible) => status.record_posting(visible),
                     Err(error) => {
                         status.state = SourceFetchState::NetworkError;
                         status.detail = Some(format!("store error: {error}"));
                     }
                 }
-            }
-            if status.results > 0 && status.state == SourceFetchState::Empty {
-                status.state = SourceFetchState::Ok;
             }
             outcome.coverage.sources.push(status);
         }
@@ -1315,15 +1312,12 @@ impl Workspace {
             .store
             .atomic_write(|store| -> Result<T, WorkspaceError> {
                 for posting in postings {
-                    status.results += u64::from(Self::persist_posting(
+                    status.record_posting(Self::persist_posting(
                         store,
                         &posting,
                         observed_at,
                         &mut outcome,
                     )?);
-                }
-                if status.results > 0 {
-                    status.state = SourceFetchState::Ok;
                 }
                 outcome.coverage.sources.push(status);
                 let (value, checkpoint) = report(&outcome)?;
@@ -1383,7 +1377,12 @@ impl Workspace {
         match parse_discovery_payload(&target.source, &target.board, &body) {
             Ok(postings) => {
                 outcome.parsed += postings.len();
-                (status(SourceFetchState::Empty, None), postings)
+                let state = if postings.is_empty() {
+                    SourceFetchState::Empty
+                } else {
+                    SourceFetchState::Ok
+                };
+                (status(state, None), postings)
             }
             Err(error) => {
                 outcome.drift += 1;

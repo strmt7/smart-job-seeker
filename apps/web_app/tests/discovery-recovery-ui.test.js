@@ -4,7 +4,10 @@ const start=source.indexOf('let discoveryFollowing=false;'),end=source.indexOf("
 assert.ok(start>=0 && end>start);
 const nodes=new Map(),storage=new Map(),messages=[];
 function node(id){if(!nodes.has(id))nodes.set(id,{textContent:'',hidden:false,children:[],replaceChildren(...items){this.children=items;},append(item){this.children.push(item);}});return nodes.get(id);}
-const history=[{source:'greenhouse',board:'fixture',summary:'1 saved'},{source:'lever',board:'missing',summary:'1 degraded'}];let polls=0,pendingActive=true,interrupted=false;
+const history=[{source:'greenhouse',board:'fixture',summary:'1 saved',coverage:{sources:[{state:'ok',results:1}]}},
+ {source:'lever',board:'missing',summary:'1 degraded',coverage:{sources:[{state:'network_error',results:0}]}}];
+const completedText='Finished with 2 of 2 board reports. 1 board returned postings. 1 board could not be verified.';
+let polls=0,pendingActive=true,interrupted=false;
 const context={document:{querySelector:node},sessionStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},element:(_tag,text)=>({text}),notify:msg=>messages.push(msg),refresh:async()=>{},setTimeout:fn=>fn(),api:async(path)=>{
  if(path.endsWith('/start'))throw Error('Lost start response');
  if(path.endsWith('/pending'))return pendingActive?{active:true,task_id:'fixture'}:{active:false,last:{task_id:'fixture'}};
@@ -17,7 +20,7 @@ const context={document:{querySelector:node},sessionStorage:{getItem:k=>storage.
  assert.equal(storage.get('waypoint-discovery'),'fixture');assert.equal(node('#discovery-resume').hidden,false);
  await vm.runInNewContext('recoverDiscovery',context)();
  assert.equal(polls,3);assert.deepEqual(node('#discovery-results').children.map(x=>x.text),['greenhouse:fixture — 1 saved','lever:missing — 1 degraded']);
- assert.equal(node('#discovery-progress').textContent,'Finished after 2 of 2 boards were processed.');
+ assert.equal(node('#discovery-progress').textContent,completedText);
  assert.equal(storage.has('waypoint-discovery'),false);assert.ok(messages.includes('Lost start response'));assert.ok(messages.includes('Lost status response'));
  pendingActive=false;
  await vm.runInNewContext('recoverDiscovery',context)();assert.equal(polls,3);
@@ -30,8 +33,16 @@ const context={document:{querySelector:node},sessionStorage:{getItem:k=>storage.
   assert.equal(node('#discovery-results').children.length,wasInterrupted?1:2);
   assert.equal(node('#discovery-progress').textContent,wasInterrupted
    ? 'Stopped after recording 1 of 2 board reports. Some jobs may already be saved.'
-   : 'Finished after 2 of 2 boards were processed.');
+   : completedText);
  }
  assert.equal(polls,5);assert.equal(storage.has('waypoint-discovery'),false);
+ const summary=vm.runInNewContext('boardCompletionText',context);
+ const observed=(state,results,fields={})=>({...fields,coverage:{sources:[{state,results}]}});
+ const mixed=[observed('empty',0,{parsed:0,rejected_urls:0}),observed('filtered',0),observed('filtered',2),
+              observed('empty',0),{skipped:'rate_limited'}];
+ assert.equal(summary({status:'complete',total:5,processed:5,history:mixed,skipped:1}),
+  'Finished with 5 of 5 board reports. 1 board returned no listed jobs. 2 boards returned postings the app could not import. 1 board could not be verified. 1 skipped after a provider rate limit.');
+ assert.equal(summary({cancelled:true,total:2,processed:1,history:[observed('parser_drift',0)]}),
+  'Stopped with 1 of 2 board reports. 1 board could not be verified.');
  console.log('Board discovery recovery UI checks passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
