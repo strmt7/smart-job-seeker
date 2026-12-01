@@ -158,19 +158,82 @@ def retained_answer(call):
     return answer if isinstance(answer, dict) else {}
 
 
-def verified_review_items(call, expected_count, proposal_count):
-    items = retained_answer(call).get("items")
-    if not isinstance(items, list) or len(items) != expected_count:
+def pair_digest(requirement, fact):
+    pair = json.dumps([requirement, fact], separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(pair.encode()).hexdigest()
+
+
+def verdicts(call, limit, allowed):
+    answers = retained_answer(call).get("items")
+    if not isinstance(answers, list) or not 1 <= len(answers) <= limit:
+        return {}
+    result = {}
+    for answer in answers:
+        if not isinstance(answer, dict):
+            return {}
+        index, status = answer.get("id"), answer.get("status")
+        if type(index) is not int or not 1 <= index <= limit or index in result or status not in allowed:
+            return {}
+        result[index] = status
+    return result
+
+
+def last_review(calls, schema, fingerprint):
+    if not isinstance(fingerprint, str) or len(fingerprint) != 64 or any(c not in "0123456789abcdef" for c in fingerprint):
+        return {}
+    return next((call for call in reversed(calls) if call.get("schema") == schema
+                 and call.get("request", {}).get("prompt_sha256") == fingerprint), {})
+
+
+def confirms_row(row, binding, primary, followups):
+    index = binding["id"]
+    status = row["status"]
+    if "tiebreak_prompt_sha256" in binding:
+        call = last_review(followups, "fit_qualification_tiebreak", binding["tiebreak_prompt_sha256"])
+        if status != "supported" or verdicts(call, MAX_CRITERIA, ("supported", "unknown")).get(index) != status:
+            return False
+    if primary[index] == status:
+        return True
+    if status != "supported" or primary[index] != "unknown":
         return False
+    call = last_review(followups, "fit_qualification_evidence", binding.get("evidence_prompt_sha256"))
+    evidence = retained_answer(call)
+    return (evidence.get("status") == "supported" and evidence.get("basis") in ("direct", "equivalent")
+            and isinstance(evidence.get("reason"), str) and bool(evidence["reason"].strip())
+            and len(evidence["reason"].encode()) <= 400
+            and all(isinstance(evidence.get(key), str) and bool(evidence[key].strip()) and evidence[key] in row[field]
+                    for key, field in (("requirement_quote", "excerpt"), ("fact_quote", "qualification"))))
+
+
+def verified_review_items(review, rubric, call, followups, limit):
+    proof = review.get("proof")
+    if not isinstance(proof, dict) or not last_review([call], "fit_qualification_check", proof.get("prompt_sha256")):
+        return False
+    primary = verdicts(call, limit, ("supported", "contradicted", "unknown"))
+    bindings = proof.get("items")
+    if not isinstance(bindings, list) or not len(bindings) == len(primary) == review["checked"]:
+        return False
+    by_pair = {}
     ids = set()
-    for item in items:
-        if not isinstance(item, dict):
+    for binding in bindings:
+        if not isinstance(binding, dict):
             return False
-        index = item.get("id")
-        if (type(index) is not int or not 1 <= index <= proposal_count or index in ids
-                or item.get("status") not in ("supported", "contradicted", "unknown")):
+        index, pair = binding.get("id"), binding.get("pair_sha256")
+        if (type(index) is not int or index not in primary or index in ids or not isinstance(pair, str)
+                or len(pair) != 64 or any(c not in "0123456789abcdef" for c in pair) or pair in by_pair):
             return False
+        by_pair[pair] = binding
         ids.add(index)
+    if review.get("reconciled", 0) != sum("tiebreak_prompt_sha256" in item for item in bindings):
+        return False
+    for row in rubric:
+        if row.get("status") not in ("supported", "contradicted"):
+            continue
+        if not isinstance(row.get("qualification"), str) or not isinstance(row.get("excerpt"), str):
+            return False
+        binding = by_pair.get(pair_digest(row["excerpt"], row["qualification"]))
+        if binding is None or not confirms_row(row, binding, primary, followups):
+            return False
     return True
 
 
@@ -186,7 +249,9 @@ def verifies_qualification_review(assessment, items, trace):
     # A transport stop can still contain no valid final JSON. With retries,
     # verify the final review after the final proposal and retain earlier failures.
     final_review = None
-    for call in reversed(trace):
+    followups = []
+    for index in reversed(range(len(trace))):
+        call = trace[index]
         schema = call.get("schema")
         if schema in ("job_fit", "fit_isolated_listing"):
             if final_review is None:
@@ -200,10 +265,12 @@ def verifies_qualification_review(assessment, items, trace):
                     and bool(item["excerpt"].strip()) and item.get("importance") in ("required", "preferred")
                     for item in criteria
                 )
-                and verified_review_items(final_review, checked, len(criteria))
+                and isinstance(assessment.get("rubric"), list)
+                and verified_review_items(review, assessment["rubric"], final_review, followups, MAX_CRITERIA)
             )
         if schema == "fit_qualification_check" and final_review is None:
             final_review = call
+            followups = trace[index + 1:]
     return False
 
 

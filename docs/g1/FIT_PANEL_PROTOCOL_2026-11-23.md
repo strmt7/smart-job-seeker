@@ -42,7 +42,14 @@ listing-only path. The assessment must record a completed qualification check
 covering at least the number of supported or contradicted criteria in the
 oracle. The grader verifies the final proposal and review against their recorded
 UTF-8 byte lengths and SHA-256 digests. The review must contain the recorded
-number of distinct criterion IDs within that proposal and recognized judgments.
+number of distinct criterion IDs within the assessor's bound. Each supported
+or contradicted rubric row must match the independently reviewed requirement,
+candidate fact and verdict. The app records the exact review request digest
+and one digest per requirement–fact pair. When secondary evidence establishes
+support, the grader also checks the bound native call and its exact quotations.
+A reconciliation needs the native tie-break verdict for that item. Historical
+reports without these bindings keep their numeric assessments and cannot
+qualify a new model.
 
 Synthetic grader tests cover incorrect evidence, incomplete runs, omitted
 records, mismatched settings and incorrect completion totals. They also cover

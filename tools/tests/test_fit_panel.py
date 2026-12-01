@@ -124,6 +124,16 @@ class FitPanelTests(unittest.TestCase):
             ],
         }
 
+        for row in self.report["cases"]:
+            assessed = row["outcome"]["assessment"]
+            rows = assessed["rubric"]
+            proof = {"prompt_sha256": hashlib.sha256(row["id"].encode()).hexdigest(), "items": [
+                {"id": index, "pair_sha256": panel.pair_digest(item["excerpt"], item["qualification"])}
+                for index, item in enumerate(rows, 1) if item["status"] != "unknown"
+            ]}
+            assessed["qualification_check"]["proof"] = proof
+            row["diagnostics"]["records"][1]["request"]["prompt_sha256"] = proof["prompt_sha256"]
+
     def grade(self, report=None):
         return panel.grade_report(self.cases, self.oracle, self.report if report is None else report)
 
@@ -215,6 +225,66 @@ class FitPanelTests(unittest.TestCase):
             with self.subTest(response=response):
                 report = copy.deepcopy(self.report)
                 report["cases"][0]["diagnostics"]["records"][0].update(response)
+                self.assertFalse(self.grade(report)["qualified"])
+
+    def test_verdicts_must_match_the_actual_requirement_fact_and_request(self):
+        for defect in ("opposite verdict", "swapped pairs", "other prompt", "missing proof"):
+            with self.subTest(defect=defect):
+                report = copy.deepcopy(self.report)
+                case = report["cases"][0]
+                review = case["outcome"]["assessment"]["qualification_check"]
+                call = case["diagnostics"]["records"][1]
+                if defect == "opposite verdict":
+                    items = json.loads(call["response"])["items"]
+                    items[0]["status"] = "unknown"
+                    call.update(recorded_json({"items":items}))
+                elif defect == "swapped pairs":
+                    review["proof"]["items"][0]["pair_sha256"] = "a" * 64
+                elif defect == "other prompt":
+                    call["request"]["prompt_sha256"] = "b" * 64
+                else:
+                    del review["proof"]
+                result = self.grade(report)
+                self.assertTrue(result["cases"][case["id"]]["numeric_passed"])
+                self.assertFalse(result["qualified"])
+
+    def test_reconciled_support_needs_the_bound_secondary_native_response(self):
+        for kind in ("evidence", "tiebreak"):
+            with self.subTest(kind=kind):
+                report = copy.deepcopy(self.report)
+                case = report["cases"][0]
+                rubric = case["outcome"]["assessment"]["rubric"][0]
+                review = case["outcome"]["assessment"]["qualification_check"]
+                binding = review["proof"]["items"][0]
+                calls = case["diagnostics"]["records"]
+                primary = calls[1]
+                extra = copy.deepcopy(primary)
+                extra["request"]["prompt_sha256"] = "c" * 64
+                if kind == "evidence":
+                    binding["evidence_prompt_sha256"] = "c" * 64
+                    judgments = json.loads(primary["response"])
+                    judgments["items"][0]["status"] = "unknown"
+                    primary.update(recorded_json(judgments))
+                    extra["schema"] = "fit_qualification_evidence"
+                    extra.update(recorded_json({"status": "supported", "basis": "equivalent", "reason": "Fictional review",
+                                                "requirement_quote": rubric["excerpt"], "fact_quote": rubric["qualification"]}))
+                else:
+                    review["reconciled"] = 1
+                    binding["tiebreak_prompt_sha256"] = "c" * 64
+                    extra["schema"] = "fit_qualification_tiebreak"
+                    extra.update(recorded_json({"items": [{"id": binding["id"], "status": "supported"}]}))
+                calls.append(extra)
+                report["inference"]["verified_completions"] += 1
+                self.assertTrue(self.grade(report)["qualified"])
+                extra["request"]["prompt_sha256"] = "d" * 64
+                self.assertFalse(self.grade(report)["qualified"])
+                extra["request"]["prompt_sha256"] = "c" * 64
+                answer = json.loads(extra["response"])
+                if kind == "evidence":
+                    answer["fact_quote"] = "Unrelated fictional fact."
+                else:
+                    answer["items"][0]["id"] = 99
+                extra.update(recorded_json(answer))
                 self.assertFalse(self.grade(report)["qualified"])
 
     def test_completed_review_after_a_malformed_retry_can_still_qualify(self):
