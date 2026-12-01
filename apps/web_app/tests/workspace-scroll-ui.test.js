@@ -13,16 +13,15 @@ const makeLink = id => ({
   removeAttribute(name) { delete this[name]; },
   scrollIntoView() {},
 });
-const settingsShortcut = makeLink('profile-section');
 const links = targets.filter(id => id !== 'qualifications-section' && id !== 'preferences-section').map(makeLink);
-const regions = Object.fromEntries([...targets, 'workspace-pane', 'jobs-pane', 'jump-to-workspace', 'jump-to-jobs'].map(id => [id, {
+const regions = Object.fromEntries([...targets, 'profile-heading', 'workspace-pane', 'jobs-pane', 'jump-to-workspace', 'jump-to-jobs'].map(id => [id, {
   addEventListener(_type, onClick) { this.click = onClick; },
   scrollIntoView(options) { visits.push([id, 'scroll', options.behavior, options.block]); },
   focus(options) { visits.push([id, 'focus', options.preventScroll]); },
 }]));
 const pane = regions['workspace-pane'];
 pane.dataset = {};
-pane.querySelectorAll = selector => selector === '.workspace-nav a' ? links : [settingsShortcut];
+pane.querySelectorAll = () => links;
 const nav = install({
   document: { getElementById: id => regions[id] },
   history: {
@@ -68,13 +67,12 @@ hash.hash = '#settings-storage';
 rootEvents.hashchange();
 assert.equal(pane.dataset.view, 'settings');
 assert.equal(hash.hash, '#settings-storage');
-navigate(settingsShortcut);
+navigate(links.find(link => link.hash === '#profile-section'));
 assert.equal(pane.dataset.view, 'profile');
+assert.equal(regions['profile-heading'].hidden, false);
 assert.equal(regions['qualifications-section'].hidden, false);
 assert.equal(regions['preferences-section'].hidden, false);
-assert.deepEqual(visits.splice(0), [
-  ['push', '#profile-section'], ['workspace-pane', 'scroll', 'instant', 'start'], ['workspace-pane', 'focus', true],
-]);
+assert.deepEqual(visits.splice(0), [['push', '#profile-section']]);
 
 regions['jump-to-workspace'].click();
 regions['jump-to-jobs'].click();

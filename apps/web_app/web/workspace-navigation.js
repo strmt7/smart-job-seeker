@@ -4,7 +4,7 @@
 
   const views = {
     job: ['job-details-section'],
-    profile: ['profile-section', 'qualifications-section', 'preferences-section'],
+    profile: ['profile-section', 'profile-heading', 'qualifications-section', 'preferences-section'],
     documents: ['documents-section'],
     applications: ['applications-section'],
     settings: ['settings-section'],
@@ -56,17 +56,10 @@
       event.preventDefault();
       const link = event.currentTarget;
       show(viewForHash(link.hash), 'push');
-      if (!links.includes(link)) {
-        focusRegion('workspace-pane');
-      } else {
-        link.scrollIntoView({ behavior: 'instant', block: 'nearest' });
-      }
+      link.scrollIntoView({ behavior: 'instant', block: 'nearest' });
     }
 
     for (const link of links) link.addEventListener('click', openSection);
-    for (const link of pane.querySelectorAll('.settings-nav [data-workspace-link]')) {
-      link.addEventListener('click', openSection);
-    }
     document.getElementById('jump-to-jobs').addEventListener('click', () => focusRegion('jobs-pane'));
     document.getElementById('jump-to-workspace').addEventListener('click', () => focusRegion('workspace-pane'));
     window.addEventListener('hashchange', syncLocation);

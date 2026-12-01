@@ -74,7 +74,7 @@ async function until(check, milliseconds = 900000) { const end = Date.now() + mi
       const item={id:exported.id,kind,name:exported.name,sha256:crypto.createHash('sha256').update(bytes).digest('hex'),reviewed,draft_elapsed_ms:draftElapsedMs,draft_inference:draft.inference};
       fs.writeFileSync(path.join(folder,`${kind}.reviewed.txt`),reviewed);
       await panel.getByRole('button',{name:'Review PDF visually',exact:true}).click();
-      await panel.getByRole('button',{name:'Review PDF pages with local vision',exact:true}).click();
+      await page.locator('#document-review-task').getByRole('button',{name:'Review PDF pages with local vision',exact:true}).click();
       const visual = await until(async()=>{const found=evidence['/api/documents/visual-review-status'];if(found?.status==='failed')throw Error('PDF review failed: '+found.error);return found?.report?.document_sha256===item.sha256&&found;});
       assert.equal(visual.record_saved,true);assert.equal(visual.report.complete,true);assert(visual.report.pages>=1);assert.equal(visual.report.pages_inspected,visual.report.pages);
       assert(visual.report.findings.every(row=>row.image_capture?.sha256?.length===64 && row.image_capture?.bytes>0),'Exact model page images must be archived');

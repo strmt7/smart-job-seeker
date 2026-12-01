@@ -10,7 +10,7 @@ assert.equal(notice({pages:1,pages_without_selectable_text:[]}),null);
 assert.match(notice({pages:2,pages_without_selectable_text:[2],structurally_blank_pages:[2]}),/page 2 has no page content or annotations and appears blank/);
 assert.match(notice({pages:3,pages_without_selectable_text:[2,3],structurally_blank_pages:[2]}),/page 3 of 3.*page 2 has no page content/);
 assert.equal(notice(null),null);
-assert.match(source,/coverage:result\.coverage/);
+assert.match(source,/coverage:\s*result\.coverage/);
 console.log('PDF extraction coverage UI checks passed.');
 
 assert.match(notice({pages:1,pages_without_selectable_text:[],pages_with_images_and_text:[1]}),/page 1 also contains images.*missing from the extraction/);

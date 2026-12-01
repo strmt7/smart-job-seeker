@@ -9,6 +9,8 @@ vm.runInContext(summary,ctx);
 for(const name of ['renderSavedDocumentReview','appendSavedDocumentReviews'])vm.runInContext(source.split('\n').find(line=>line.startsWith(`function ${name}(`)),ctx);
 ctx.pendingDocumentVisual=ctx.pendingAtsCheck=()=>({doc:'second',job:'other-job'});
 ctx.notify=text=>notifications.push(text);
+ctx.beginDocumentReview=()=>{};
+ctx.bindDocumentReview=()=>{};
 vm.runInContext(source.slice(source.indexOf('function showDocumentJobCheck('),source.indexOf('function documentPreparationStatus(')),ctx);
 const report=id=>({document_id:id,job_id:'job-a',job_title:'Fictional role',document_sha256:'a'.repeat(64),requires_user_review:true,provenance:{status:'not_found',incomplete:true},visual:{status:'available',recorded:2,current_completed:1,incomplete:true},note:'Review the full PDF.'});
 const lines=ctx.documentJobCheckLines({...report('x'),provenance:{status:'found',context_current:false,incomplete:true}}).join(' ');

@@ -1,9 +1,72 @@
-const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),test=require('node:test');
-const src=fs.readFileSync('apps/web_app/web/app.js','utf8'),helper=src.split('\n').find(line=>line.startsWith('function savedListingReinspection('));
-function node(tag,text){return {tag,text,disabled:false,addEventListener(name,fn){this[name]=fn}}}
-test('saved job reinspection opens only the matching saved record',async()=>{
- let result={saved:{id:'job-1'}}, shown=0, rendered=0, calls=[];
- const ctx={element:node,api:async(path,body)=>{calls.push([path,body]);return {task_id:'task-1'}},sessionStorage:{setItem(){}},notify(){},followListingInspection:async()=>result,openJobDetails(id){ctx.activeJobId=id;rendered++},showReinspectionPreview(){shown++},document:{querySelector:()=>({})},offerListingRecovery:async()=>{},activeJobId:null};
- vm.runInNewContext(helper,ctx);const button=ctx.savedListingReinspection({id:'job-1',canonical_url:'https://example.org/job'});await button.click();assert.equal(calls[0][0],'/api/listing-inspect/start');assert.equal(calls[0][1].url,'https://example.org/job');assert.equal(shown,1);assert.equal(rendered,1);assert.equal(ctx.activeJobId,'job-1');
- result={saved:{id:'other'}};await button.click();assert.equal(shown,1);assert.equal(button.disabled,false);
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const test = require('node:test');
+const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
+const start = source.indexOf('function savedListingReinspection(');
+const end = source.indexOf('function showReinspectionPreview(', start);
+assert.ok(start >= 0 && end > start);
+
+function setup() {
+  const job = { id: 'job-1', title: 'Engineer', canonical_url: 'https://example.test/job' };
+  const row = { job };
+  const workspace = { dataset: { view: 'job' } };
+  const panel = {};
+  const requests = [], opened = [], previews = [], notices = [];
+  let finish;
+  const context = {
+    api: async (route, body) => { requests.push([route, body]); return { task_id: 'task-1' }; },
+    element: () => ({ disabled: false, addEventListener(_name, listener) { this.click = listener; } }),
+    sessionStorage: { setItem() {} }, activeJobId: job.id,
+    notify: message => notices.push(message),
+    document: { querySelector: selector => selector === '#workspace-pane' ? workspace : panel },
+    state: { jobs: [row] }, listingComparisons: new WeakMap(),
+    followListingInspection: () => new Promise(resolve => { finish = resolve; }),
+    openJobDetails: id => opened.push(id),
+    showReinspectionPreview: (target, result) => previews.push([target, result]),
+  };
+  vm.runInNewContext(source.slice(start, end), context);
+  const button = context.savedListingReinspection(job);
+  const click = async () => {
+    const pending = button.click();
+    await new Promise(resolve => setImmediate(resolve));
+    return { pending, finish };
+  };
+  return { job, row, workspace, panel, context, button, requests, opened, previews, notices, click };
+}
+
+test('inspection opens only the matching saved job', async () => {
+  const { job, row, panel, context, button, requests, opened, previews, click } = setup();
+  const operation = await click();
+  const result = { saved: { id: job.id } };
+  operation.finish(result);
+  await operation.pending;
+  assert.equal(requests[0][0], '/api/listing-inspect/start');
+  assert.equal(requests[0][1].url, job.canonical_url);
+  assert.deepEqual(opened, [job.id]);
+  assert.deepEqual(previews, [[panel, result]]);
+  assert.equal(context.listingComparisons.get(row), result);
+
+  const mismatch = await click();
+  mismatch.finish({ saved: { id: 'different-job' } });
+  await mismatch.pending;
+  assert.equal(previews.length, 1);
+  assert.equal(opened.length, 1);
+  assert.equal(button.disabled, false);
+});
+
+test('inspection finishing in the background preserves the chosen role and view', async () => {
+  const { job, row, workspace, context, opened, previews, notices, click } = setup();
+  const operation = await click();
+  context.activeJobId = 'job-2';
+  workspace.dataset.view = 'documents';
+  const result = { saved: { id: job.id } };
+  operation.finish(result);
+  await operation.pending;
+  assert.equal(context.activeJobId, 'job-2');
+  assert.equal(workspace.dataset.view, 'documents');
+  assert.deepEqual(opened, []);
+  assert.deepEqual(previews, []);
+  assert.equal(context.listingComparisons.get(row), result);
+  assert.match(notices.at(-1), /Inspection finished for Engineer/);
 });
