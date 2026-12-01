@@ -714,9 +714,30 @@ fn native_time_is_filled_and_verified_within_site_limits() {
     assert!(driver.execute(&fill("08:30")).is_err());
     assert!(driver.execute(&fill("2026-11-01")).is_err());
     assert_eq!(driver.text_value_snapshot("#time").unwrap().value, "");
+    assert_eq!(
+        driver.text_value_snapshot("#time-events").unwrap().value,
+        ""
+    );
     driver.ensure_text_replaceable("#time", "13:30").unwrap();
     driver.execute(&fill("13:30")).unwrap();
     driver.verify_text_value("#time", "13:30").unwrap();
+    assert_eq!(
+        driver.text_value_snapshot("#time-events").unwrap().value,
+        "IC"
+    );
+    driver.execute(&fill("13:30")).unwrap();
+    assert!(driver.execute(&fill("18:30")).is_err());
+    driver.verify_text_value("#time", "13:30").unwrap();
+    assert_eq!(
+        driver.text_value_snapshot("#time-events").unwrap().value,
+        "IC"
+    );
+    driver.execute(&fill("14:30")).unwrap();
+    driver.verify_text_value("#time", "14:30").unwrap();
+    assert_eq!(
+        driver.text_value_snapshot("#time-events").unwrap().value,
+        "ICIC"
+    );
     assert!(driver
         .trace
         .iter()
@@ -752,6 +773,14 @@ fn native_local_datetime_is_checked_and_retained() {
     driver
         .verify_text_value("#datetime", "2026-11-01T13:30")
         .unwrap();
+    driver.execute(&fill("2026-11-01T13:30")).unwrap();
+    assert_eq!(
+        driver
+            .text_value_snapshot("#datetime-events")
+            .unwrap()
+            .value,
+        "IC"
+    );
     assert!(driver
         .trace
         .iter()

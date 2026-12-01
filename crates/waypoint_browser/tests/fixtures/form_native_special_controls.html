@@ -5,4 +5,14 @@
 <label for="datetime">Appointment</label><input id="datetime" type="datetime-local" min="2026-11-01T09:00" max="2026-11-02T17:00">
 <label for="range">Preference</label><input id="range" type="range">
 <label for="color">Colour</label><input id="color" type="color">
-</form></body></html>
+</form>
+<div hidden><input id="time-events"><input id="datetime-events"></div>
+<script>
+for (const name of ['time', 'datetime']) {
+  const control = document.getElementById(name);
+  const observed = document.getElementById(`${name}-events`);
+  control.addEventListener('input', () => { observed.value += 'I'; });
+  control.addEventListener('change', () => { observed.value += 'C'; });
+}
+</script>
+</body></html>
