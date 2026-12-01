@@ -103,12 +103,35 @@ pub(crate) fn record_email_file_at(
         return Err("Invalid email record filename".into());
     }
     let dir = attempt_directory_at(root, job, attempt)?;
-    let mut file =
-        tempfile::NamedTempFile::new_in(&dir).map_err(|_| "Cannot write email record")?;
-    serde_json::to_writer_pretty(&mut file, value).map_err(|_| "Cannot write email record")?;
-    file.flush().map_err(|_| "Cannot write email record")?;
-    file.persist_noclobber(dir.join(filename))
-        .map_err(|_| "Cannot save email record")?;
+    let bytes = serde_json::to_vec_pretty(value).map_err(|_| "Cannot encode email record")?;
+    preserve_attempt_receipt(&dir, filename, &bytes)
+        .map_err(|error| format!("Cannot save email record. {error}"))
+}
+
+fn preserve_attempt_receipt(dir: &Path, filename: &str, bytes: &[u8]) -> Result<(), String> {
+    use std::io::ErrorKind;
+
+    crate::recorded_preview::directory(dir)?;
+    let destination = dir.join(filename);
+    match fs::symlink_metadata(&destination) {
+        Ok(_) => (),
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            let mut file = tempfile::NamedTempFile::new_in(dir)
+                .map_err(|_| "Cannot stage the attempt receipt")?;
+            file.write_all(bytes)
+                .and_then(|()| file.as_file().sync_all())
+                .map_err(|_| "Cannot write the attempt receipt")?;
+            match file.persist_noclobber(&destination) {
+                Ok(_) => (),
+                Err(error) if error.error.kind() == ErrorKind::AlreadyExists => (),
+                Err(_) => return Err("Cannot publish the attempt receipt".into()),
+            }
+        }
+        Err(_) => return Err("Cannot check the existing attempt receipt".into()),
+    }
+    if crate::recorded_preview::read(&destination, bytes.len())? != bytes {
+        return Err("The saved attempt receipt contains different bytes".into());
+    }
     Ok(())
 }
 
@@ -2357,23 +2380,10 @@ impl AttemptRecord {
         if report.len() > crate::job_capture::SOURCE_SUMMARY_BYTES {
             return Err("Page-copy summary exceeds its selected-report budget".into());
         }
-        crate::recorded_preview::directory(&self.dir)?;
-        let destination = self.dir.join("source-page-summary.json");
-        let mut file = tempfile::NamedTempFile::new_in(&self.dir)
-            .map_err(|_| "Cannot save page-copy summary")?;
-        file.write_all(report.as_bytes())
-            .and_then(|()| file.as_file().sync_all())
-            .map_err(|_| "Cannot save page-copy summary")?;
-        match file.persist_noclobber(&destination) {
-            Ok(_) => (),
-            Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => (),
-            Err(_) => return Err("Cannot preserve page-copy summary".into()),
-        }
         // An interrupted ledger commit can leave an immutable report behind.
         // Only the same report may recover its original receipt.
-        if crate::recorded_preview::read(&destination, report.len())? != report.as_bytes() {
-            return Err("The saved page-copy summary differs from its report".into());
-        }
+        preserve_attempt_receipt(&self.dir, "source-page-summary.json", report.as_bytes())
+            .map_err(|error| format!("Cannot preserve page-copy summary. {error}"))?;
         Ok(SourceRunReceipt {
             sha256: Sha256Digest::of(&report),
             bytes: report.len(),
@@ -2842,13 +2852,8 @@ impl AttemptRecord {
         if bytes.len() > 65536 {
             return Err("Document export receipt exceeds limit".into());
         }
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(self.dir.join("document-export.json"))
-            .map_err(|e| e.to_string())?;
-        file.write_all(&bytes).map_err(|e| e.to_string())?;
-        file.flush().map_err(|e| e.to_string())
+        preserve_attempt_receipt(&self.dir, "document-export.json", &bytes)
+            .map_err(|error| format!("Cannot save document export receipt. {error}"))
     }
     pub fn document_visual_evidence(
         &mut self,
@@ -3359,6 +3364,70 @@ pub fn capture_before_navigation(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn document_and_email_receipts_reuse_only_identical_publications() {
+        let root = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::open(root.path()).unwrap();
+        let added = crate::manual_job::add(
+            &mut ws,
+            &json!({"url":"https://fixture.invalid/role","title":"Role","employer":"Fictional"}),
+            1,
+        )
+        .unwrap();
+        let job = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
+        let attempt = "00000000000000000000000000000002";
+        let mut record = AttemptRecord::start(&ws, &job, attempt, 2)
+            .unwrap()
+            .unwrap();
+        let export = json!({"document_id":"fictional-cv", "pdf_sha256":"a".repeat(64)});
+        record.document_export_receipt(&export).unwrap();
+        record.document_export_receipt(&export).unwrap();
+        assert!(record
+            .document_export_receipt(&json!({"document_id":"another-cv"}))
+            .is_err());
+        let saved: Value =
+            serde_json::from_slice(&fs::read(record.dir.join("document-export.json")).unwrap())
+                .unwrap();
+        assert_eq!(saved, export);
+
+        let simulated = json!({"simulated":true,"email_sent":false});
+        let name = "email-rehearsal-fixture.json";
+        record_email_file_at(root.path(), &job, attempt, name, &simulated).unwrap();
+        record_email_file_at(root.path(), &job, attempt, name, &simulated).unwrap();
+        assert!(record_email_file_at(
+            root.path(),
+            &job,
+            attempt,
+            name,
+            &json!({"simulated":false})
+        )
+        .is_err());
+        let saved: Value =
+            serde_json::from_slice(&fs::read(record.dir.join(name)).unwrap()).unwrap();
+        assert_eq!(saved, simulated);
+
+        let incomplete = "email-rehearsal-incomplete.json";
+        let partial = br#"{"simulated":"#;
+        fs::write(record.dir.join(incomplete), partial).unwrap();
+        assert!(record_email_file_at(root.path(), &job, attempt, incomplete, &simulated).is_err());
+        assert_eq!(fs::read(record.dir.join(incomplete)).unwrap(), partial);
+
+        let simultaneous = "email-rehearsal-simultaneous.json";
+        let ready = std::sync::Barrier::new(2);
+        let publish = || {
+            ready.wait();
+            record_email_file_at(root.path(), &job, attempt, simultaneous, &simulated).unwrap();
+        };
+        std::thread::scope(|scope| {
+            let first = scope.spawn(publish);
+            publish();
+            first.join().unwrap();
+        });
+        let saved: Value =
+            serde_json::from_slice(&fs::read(record.dir.join(simultaneous)).unwrap()).unwrap();
+        assert_eq!(saved, simulated);
+    }
+
     #[test]
     fn large_page_result_loads_for_one_attempt_at_its_current_revision() {
         let root = tempfile::tempdir().unwrap();

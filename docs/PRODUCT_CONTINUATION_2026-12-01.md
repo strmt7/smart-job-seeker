@@ -62,6 +62,22 @@ Verify an identical refresh after local review, recovery of a missing descriptio
 
 The unchanged refresh preserved the reviewed text and the missing-text fixture recovered the employer description. A changed source observation installed its new description. A forced description write error left the previous job title, source digest and description consistent.
 
+## Round 11 · Recover saved attempt receipts
+
+Repeating a document or email receipt write previously returned a file-exists
+error even when the original publication had succeeded. The document export
+receipt also wrote directly to its final filename. Extend the page-copy
+publisher to stage and synchronize complete bytes before publishing the
+receipt. Check the existing file when callers repeat or race the same save.
+Only identical bytes can reuse the receipt. [Tempfile 3.27 publication contract](https://docs.rs/tempfile/3.27.0/tempfile/struct.NamedTempFile.html#method.persist_noclobber)
+
+The fictional regression reproduced the error on a repeated document receipt.
+After the change, document export, offline email and page-copy receipt checks
+accepted exact retries. The regression preserved conflicting and partial files
+and verified that two concurrent saves converged on one identical email
+receipt. The exercise used local files and an already constructed simulated
+result.
+
 ## Verified cloud checkpoint
 
 Code revision `04c9ca029959fbaec0bf14daa17171f2ed6004e4` passed the following checks on Linux. Seven new primary-source captures were verified and retained under ignored `target/continuation-2026-12-01/`.

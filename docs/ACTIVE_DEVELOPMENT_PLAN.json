@@ -936,7 +936,7 @@
         "Qualify inbox correlation and prepared email packages without application sending.",
         "Exercise final dispatch/confirmation/idempotency mechanisms only on fictional loopback forms/local mail server; retain explicit user-grant design."
       ],
-      "next_action": "Extend artifact custody to failed runs and email drafts. Saved page report publication can reuse an identical immutable report after an interrupted ledger commit. The browser reference library commits reservation and disposition atomically and blocks prior delivery history across known aliases. Bind canonical role, accepted PDF and destination to a durable attempt and independent receipt, and qualify startup recovery after an ambiguous effect. Measure populated history and qualify cancellation and disk-pressure recovery.",
+      "next_action": "Extend artifact custody to failed runs and email drafts. Page copy, document export and email receipt publication can reuse the same verified bytes after a repeated save. The browser reference library commits reservation and disposition atomically and blocks prior delivery history across known aliases. Bind canonical role, accepted PDF and destination to a durable attempt and independent receipt. Qualify startup recovery after an ambiguous effect, cancellation and disk pressure in a populated workspace.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
         "Bound failed-entry screenshots/readback now persist with entry_unverified, original failure and explicit unavailable states; full attempt/recovery/email gates remain open.",
