@@ -394,6 +394,13 @@ impl<'a> EvidenceMatcher<'a> {
         }
         (matched.len() as f32 / self.denominator as f32, matched)
     }
+
+    pub fn score_listing(&self, title: &str, description: &str) -> (f32, Vec<String>) {
+        if self.denominator == 0 {
+            return (0.0, Vec::new());
+        }
+        self.score(&format!("{title} {description}"))
+    }
 }
 
 pub fn evidence_overlap(profile_skills: &[String], text: &str) -> (f32, Vec<String>) {

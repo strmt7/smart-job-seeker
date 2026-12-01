@@ -1548,8 +1548,8 @@ impl Workspace {
     ) -> Result<RankedResults, WorkspaceError> {
         let mut results = RankedResults::default();
         let matcher = EvidenceMatcher::new(profile_skills);
-        self.store.visit_jobs_with_descriptions_and_remote(
-            |job, description, remote_evidence| {
+        self.store
+            .visit_rank_candidates(|job, description, remote_evidence| {
                 let remote_status = remote_evidence.or_else(|| job.remote.then_some(true));
                 let outcomes = check_constraints_with_remote(
                     constraints,
@@ -1577,44 +1577,49 @@ impl Workspace {
                 // Employer and location metadata are not evidence of the
                 // qualifications the role asks for. They remain available to
                 // constraints and model-assisted assessment separately.
-                let text = format!("{} {}", job.title, description);
-                let (score, matched_skills) = matcher.score(&text);
-                let observed_at = job
-                    .last_seen
-                    .as_deref()
-                    .and_then(|s| s.parse::<i64>().ok())
-                    .unwrap_or(0);
-                let fresh = freshness(observed_at, now_unix, STALE_AFTER_SECONDS);
-                let ranked = RankedJob {
-                    job: job.clone(),
-                    description_available: !description.trim().is_empty(),
-                    remote_status,
-                    unknown_constraints,
-                    score,
-                    matched_skills,
-                    freshness: fresh,
-                };
+                let (score, matched_skills) = matcher.score_listing(&job.title, description);
+                let description_available = !description.trim().is_empty();
                 if reasons.is_empty() {
-                    results.strict.push(ranked);
+                    let observed_at = job
+                        .last_seen
+                        .as_deref()
+                        .and_then(|s| s.parse::<i64>().ok())
+                        .unwrap_or(0);
+                    results.strict.push(RankedJob {
+                        job,
+                        description_available,
+                        remote_status,
+                        unknown_constraints,
+                        score,
+                        matched_skills,
+                        freshness: freshness(observed_at, now_unix, STALE_AFTER_SECONDS),
+                    });
                 } else {
                     results.excluded.push(ExcludedJob {
                         job,
                         reasons,
-                        description_available: ranked.description_available,
-                        remote_status: ranked.remote_status,
-                        unknown_constraints: ranked.unknown_constraints,
-                        score: ranked.score,
-                        matched_skills: ranked.matched_skills,
+                        description_available,
+                        remote_status,
+                        unknown_constraints,
+                        score,
+                        matched_skills,
                     });
                 }
-            },
-        )?;
+            })?;
         results.strict.sort_by(|a, b| {
             b.score
                 .partial_cmp(&a.score)
                 .unwrap_or(std::cmp::Ordering::Equal)
                 .then_with(|| a.job.employer.cmp(&b.job.employer))
                 .then_with(|| a.job.title.cmp(&b.job.title))
+                .then_with(|| a.job.id.as_str().cmp(b.job.id.as_str()))
+        });
+        results.excluded.sort_by(|a, b| {
+            b.job
+                .last_seen
+                .as_deref()
+                .unwrap_or_default()
+                .cmp(a.job.last_seen.as_deref().unwrap_or_default())
                 .then_with(|| a.job.id.as_str().cmp(b.job.id.as_str()))
         });
         Ok(results)

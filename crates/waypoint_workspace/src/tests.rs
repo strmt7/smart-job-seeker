@@ -850,6 +850,72 @@ fn same_requisition_under_a_new_url_becomes_an_alias_not_a_second_job() {
 }
 
 #[test]
+fn ranked_exclusions_keep_observation_order_and_exact_evidence() {
+    let mut ws = Workspace::in_memory().unwrap();
+    let hash = "a".repeat(64);
+    for (name, last_seen, description) in [
+        ("missing", None, None),
+        ("older", Some("1758900001"), Some("analysis")),
+        ("z-new", Some("1758900002"), Some("Rust services")),
+        ("a-new", Some("1758900002"), Some("\u{2003}\u{a0}")),
+    ] {
+        let id = JobIdentityId::new(name).unwrap();
+        ws.import_job(StoredJob {
+            id: id.clone(),
+            title: "Engineer".into(),
+            employer: "Fictional employer".into(),
+            location: "Toronto, Canada".into(),
+            state: ApplicationState::Discovered,
+            canonical_url: None,
+            content_hash: Some(hash.clone()),
+            first_seen: None,
+            last_seen: last_seen.map(str::to_owned),
+            remote: false,
+            source: "fictional".into(),
+            requisition_id: None,
+            posted_at: None,
+        })
+        .unwrap();
+        ws.store.set_job_description(&id, description).unwrap();
+        ws.store
+            .set_job_remote_evidence(&id, &hash, Some(false))
+            .unwrap();
+    }
+    let expected = ["a-new", "z-new", "older", "missing"];
+    let mut original_order = Vec::new();
+    ws.store
+        .visit_jobs_with_descriptions_and_remote(|job, _, _| {
+            original_order.push(job.id.as_str().to_owned());
+        })
+        .unwrap();
+    assert_eq!(original_order, expected);
+
+    let ranked = ws
+        .ranked(
+            &CampaignConstraints {
+                remote_only: true,
+                ..CampaignConstraints::default()
+            },
+            &["Rust".into()],
+            1_758_900_100,
+        )
+        .unwrap();
+    assert!(ranked.strict.is_empty());
+    assert_eq!(
+        ranked
+            .excluded
+            .iter()
+            .map(|row| row.job.id.as_str())
+            .collect::<Vec<_>>(),
+        expected
+    );
+    assert!(!ranked.excluded[0].description_available);
+    assert!(ranked.excluded[1].description_available);
+    assert_eq!(ranked.excluded[1].matched_skills, ["Rust"]);
+    assert!(!ranked.excluded[3].description_available);
+}
+
+#[test]
 fn ranked_separates_strict_results_from_the_excluded_bucket() {
     let mut ws = Workspace::in_memory().unwrap();
     ws.discover(&targets(), &fetcher_all(), 1_758_900_000);

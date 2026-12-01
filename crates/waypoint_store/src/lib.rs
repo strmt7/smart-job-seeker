@@ -1253,13 +1253,46 @@ impl Store {
         &self,
         mut visit: impl FnMut(StoredJob, Option<String>, Option<bool>),
     ) -> Result<(), rusqlite::Error> {
-        let mut stmt = self.conn.prepare("SELECT j.id,j.title,j.employer,j.location,j.state,j.canonical_url,j.content_hash,j.first_seen,j.last_seen,j.remote,j.source,j.requisition_id,j.posted_at,d.content,e.remote FROM jobs j LEFT JOIN job_descriptions d ON d.job_id=j.id LEFT JOIN job_remote_evidence e ON e.job_id=j.id AND e.content_hash=j.content_hash ORDER BY COALESCE(j.last_seen,'') DESC, j.id ASC")?;
+        let query = format!(
+            "{} ORDER BY COALESCE(j.last_seen,'') DESC, j.id ASC",
+            Self::JOBS_WITH_RANKING_EVIDENCE
+        );
+        self.visit_jobs_with_remote(&query, |job, description, remote| {
+            visit(job, description.map(str::to_owned), remote);
+        })
+    }
+
+    const JOBS_WITH_RANKING_EVIDENCE: &'static str =
+        "SELECT j.id,j.title,j.employer,j.location,j.state,
+        j.canonical_url,j.content_hash,j.first_seen,j.last_seen,j.remote,j.source,j.requisition_id,
+        j.posted_at,d.content,e.remote FROM jobs j
+        LEFT JOIN job_descriptions d ON d.job_id=j.id
+        LEFT JOIN job_remote_evidence e ON e.job_id=j.id AND e.content_hash=j.content_hash";
+
+    /// Stream ranking inputs without sorting or copying the listing descriptions.
+    pub fn visit_rank_candidates(
+        &self,
+        visit: impl FnMut(StoredJob, Option<&str>, Option<bool>),
+    ) -> Result<(), rusqlite::Error> {
+        self.visit_jobs_with_remote(Self::JOBS_WITH_RANKING_EVIDENCE, visit)
+    }
+
+    fn visit_jobs_with_remote(
+        &self,
+        query: &str,
+        mut visit: impl FnMut(StoredJob, Option<&str>, Option<bool>),
+    ) -> Result<(), rusqlite::Error> {
+        let mut stmt = self.conn.prepare(query)?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             let remote: Option<i64> = row.get(14)?;
+            let content = row.get_ref(13)?;
+            let description = content.as_str_or_null().map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(13, content.data_type(), Box::new(error))
+            })?;
             visit(
                 Self::row_to_job(row)?,
-                row.get(13)?,
+                description,
                 remote.map(|value| value != 0),
             );
         }
