@@ -5,6 +5,7 @@ use crate::request_error::RequestError;
 use flate2::{write::GzEncoder, Compression};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::io::{self, BufWriter, Write};
 use waypoint_domain::JobIdentityId;
 use waypoint_search::{freshness, Freshness};
@@ -13,6 +14,7 @@ use waypoint_workspace::{DiscoveryTarget, Workspace};
 
 pub(crate) enum Route {
     State { gzip: bool },
+    SharedState,
     Profile,
     ListingDescription,
     Document,
@@ -26,6 +28,7 @@ impl Route {
         match (request.method.as_str(), request.path.as_str()) {
             ("GET", "/api/state") => Some(Self::State { gzip: false }),
             ("GET", "/api/state?encoding=gzip") => Some(Self::State { gzip: true }),
+            ("GET", "/api/state?encoding=gzip&evidence=shared") => Some(Self::SharedState),
             ("GET", "/api/profile") => Some(Self::Profile),
             ("POST", "/api/listing-description") => Some(Self::ListingDescription),
             ("POST", "/api/documents/download") => Some(Self::Document),
@@ -41,6 +44,9 @@ impl Route {
             Self::State { gzip } => Read::State {
                 sealing: ws.sealing_status(),
                 gzip,
+            },
+            Self::SharedState => Read::SharedState {
+                sealing: ws.sealing_status(),
             },
             Self::Profile => Read::Profile,
             Self::ListingDescription => {
@@ -106,6 +112,9 @@ pub(crate) enum Read {
         sealing: String,
         gzip: bool,
     },
+    SharedState {
+        sealing: String,
+    },
     Profile,
     ListingDescription {
         job: JobIdentityId,
@@ -131,23 +140,12 @@ impl Read {
     pub(crate) fn reply(self, ws: &Workspace, stream: &mut impl Write) -> Result<(), RequestError> {
         match self {
             Self::State { sealing, gzip } => {
-                let snapshot = ws.read_snapshot(|workspace| project(workspace, sealing))?;
-                let body = if gzip {
-                    compress_snapshot(&snapshot)?
-                } else {
-                    // The response writer still accounts for the exact HTTP header size.
-                    let mut output = ByteBudget::new(Vec::new(), RESPONSE);
-                    serde_json::to_writer(&mut output, &snapshot)
-                        .map_err(|error| error.to_string())?;
-                    output.inner
-                };
-                crate::reply_bytes(
-                    stream,
-                    "200 OK",
-                    "application/json; charset=utf-8",
-                    gzip,
-                    &body,
-                );
+                let snapshot = ws.read_snapshot(|ws| project(ws, sealing, |list| list))?;
+                write_snapshot(stream, &snapshot, gzip)?;
+            }
+            Self::SharedState { sealing } => {
+                let snapshot = ws.read_snapshot(|ws| shared_snapshot(ws, sealing))?;
+                write_snapshot(stream, &snapshot, true)?;
             }
             Self::Profile => {
                 let profile = read_profile(ws)?;
@@ -204,7 +202,29 @@ impl Read {
 const MAX_COMPRESSED_STATE: usize = RESPONSE - 1024;
 const MAX_DECODED_STATE: usize = 2 * RESPONSE;
 
-fn compress_snapshot(snapshot: &Snapshot) -> Result<Vec<u8>, RequestError> {
+fn write_snapshot(
+    stream: &mut impl Write,
+    snapshot: &impl Serialize,
+    gzip: bool,
+) -> Result<(), RequestError> {
+    let body = if gzip {
+        compress_snapshot(snapshot)?
+    } else {
+        let mut output = ByteBudget::new(Vec::new(), RESPONSE);
+        serde_json::to_writer(&mut output, snapshot).map_err(|error| error.to_string())?;
+        output.inner
+    };
+    crate::reply_bytes(
+        stream,
+        "200 OK",
+        "application/json; charset=utf-8",
+        gzip,
+        &body,
+    );
+    Ok(())
+}
+
+fn compress_snapshot(snapshot: &impl Serialize) -> Result<Vec<u8>, RequestError> {
     let buffer = ByteBudget::new(Vec::new(), MAX_COMPRESSED_STATE);
     let encoder = GzEncoder::new(buffer, Compression::fast());
     let mut output = ByteBudget::new(
@@ -269,8 +289,8 @@ fn read_profile(ws: &Workspace) -> Result<SavedProfile, RequestError> {
 }
 
 #[derive(Serialize)]
-struct Snapshot {
-    jobs: Vec<SavedJob>,
+struct Snapshot<E> {
+    jobs: Vec<SavedJob<E>>,
     facts: Vec<Value>,
     documents: Vec<Value>,
     reviews: Vec<Value>,
@@ -282,18 +302,18 @@ struct Snapshot {
 }
 
 #[derive(Serialize)]
-struct SavedJob {
+struct SavedJob<E> {
     job: StoredJob,
     score: Option<f64>,
-    matched: Vec<String>,
+    matched: E,
     match_basis: &'static str,
     remote_status: Option<bool>,
     remote_location_matches: bool,
     observation: ListingObservation,
     source_board: Option<DiscoveryTarget>,
-    unknown_constraints: Vec<String>,
+    unknown_constraints: E,
     #[serde(skip_serializing_if = "Option::is_none")]
-    excluded_reasons: Option<Vec<String>>,
+    excluded_reasons: Option<E>,
     #[serde(skip_serializing_if = "Option::is_none")]
     jobicy_status_supported: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -327,7 +347,36 @@ fn listing_observation(job: &StoredJob, timestamp: i64) -> ListingObservation {
     }
 }
 
-fn project(ws: &Workspace, sealing: String) -> Result<Snapshot, RequestError> {
+#[derive(Serialize)]
+struct SharedSnapshot {
+    #[serde(flatten)]
+    state: Snapshot<usize>,
+    evidence_lists: Vec<Vec<String>>,
+}
+
+/// Preserve each list verbatim, including order and duplicates. Responses
+/// carry their own dictionary so indices never refer to a previous refresh.
+fn shared_snapshot(ws: &Workspace, sealing: String) -> Result<SharedSnapshot, RequestError> {
+    let mut groups = HashMap::new();
+    let state = project(ws, sealing, |list| {
+        let next = groups.len();
+        *groups.entry(list).or_insert(next)
+    })?;
+    let mut evidence_lists = vec![Vec::new(); groups.len()];
+    for (list, id) in groups {
+        evidence_lists[id] = list;
+    }
+    Ok(SharedSnapshot {
+        state,
+        evidence_lists,
+    })
+}
+
+fn project<E>(
+    ws: &Workspace,
+    sealing: String,
+    mut evidence: impl FnMut(Vec<String>) -> E,
+) -> Result<Snapshot<E>, RequestError> {
     let facts = ws.facts()?;
     let skills: Vec<String> = facts
         .iter()
@@ -351,7 +400,7 @@ fn project(ws: &Workspace, sealing: String) -> Result<Snapshot, RequestError> {
                            remote_status,
                            remote_location_matches,
                            unknown_constraints,
-                           excluded_reasons| {
+                           excluded_reasons: Option<Vec<String>>| {
         let basis = match_basis(&skills, description_available);
         let has_overlap = basis == "text_overlap";
         let id = job.id.as_str();
@@ -368,12 +417,12 @@ fn project(ws: &Workspace, sealing: String) -> Result<Snapshot, RequestError> {
             job,
             // Preserve the number emitted by the previous JSON value projection.
             score: has_overlap.then(|| f64::from(score)),
-            matched: if has_overlap { matched } else { Vec::new() },
+            matched: evidence(if has_overlap { matched } else { Vec::new() }),
             match_basis: basis,
             remote_status,
             remote_location_matches,
-            unknown_constraints,
-            excluded_reasons,
+            unknown_constraints: evidence(unknown_constraints),
+            excluded_reasons: excluded_reasons.map(&mut evidence),
         }
     };
     let mut jobs = Vec::with_capacity(ranked.strict.len() + ranked.excluded.len());
@@ -490,6 +539,51 @@ mod tests {
         writer.write_all(b"c").unwrap();
         assert!(writer.write_all(b"d").is_err());
         assert_eq!(writer.inner, b"abc");
+    }
+
+    #[test]
+    fn shared_evidence_expands_to_the_same_ranked_rows_and_workspace_metadata() {
+        let mut ws = Workspace::in_memory().unwrap();
+        ws.add_fact(
+            "precision calibration",
+            waypoint_workspace::FactOrigin::UserAttested,
+        )
+        .unwrap();
+        ws.save_candidate_profile(r#"{"search_remote_only":"on","auto_assess_ai":"off"}"#)
+            .unwrap();
+        for index in 0..5 {
+            let item = crate::manual_job::add(&mut ws, &json!({
+                "url":format!("https://example.invalid/{index}"),"title":"Calibration engineer",
+                "employer":format!("Fictional group {index}"),"description":"Precision calibration and verification",
+            }),1).unwrap();
+            assert!(item["id"].is_string());
+        }
+        let plain = project(&ws, String::from("fixture"), |list| list).unwrap();
+        let shared = shared_snapshot(&ws, String::from("fixture")).unwrap();
+        let mut expanded = serde_json::to_value(shared).unwrap();
+        let lists = expanded
+            .as_object_mut()
+            .unwrap()
+            .remove("evidence_lists")
+            .unwrap();
+        assert!(lists.as_array().unwrap().len() < plain.jobs.len());
+        for row in expanded["jobs"].as_array_mut().unwrap() {
+            for field in ["matched", "unknown_constraints", "excluded_reasons"] {
+                if let Some(value) = row.get_mut(field) {
+                    *value = lists[value.as_u64().unwrap() as usize].clone();
+                }
+            }
+        }
+        let mut expected = serde_json::to_value(plain).unwrap();
+        for state in [&mut expanded, &mut expected] {
+            for row in state["jobs"].as_array_mut().unwrap() {
+                row["observation"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("age_seconds");
+            }
+        }
+        assert_eq!(expanded, expected);
     }
 
     #[test]

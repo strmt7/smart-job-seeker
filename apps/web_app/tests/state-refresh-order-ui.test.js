@@ -2,15 +2,16 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
-const line = source.split('\n').find(value => value.startsWith('async function refresh('));
-assert.ok(line);
+const start = source.indexOf('async function readRankedWorkspace(');
+const end = source.indexOf("document.querySelector('#document-filter').addEventListener", start);
+assert.ok(start >= 0 && end > start);
 const deferred = [];
 const select = {value:'',replaceChildren(){},append(){}};
 const nodes = new Map();
 function node() { return {textContent:'',replaceChildren(){},append(){}}; }
 const form = {elements:{cv_template_id:select,cover_template_id:select,first_name:{value:''}}};
 const context = {
-  stateRefreshIssued:0,stateRefreshApplied:0,state:{},jobObservationSnapshotAt:0,profileEditBaseline:{first_name:'old draft base'},profileEditRevision:'a'.repeat(64),
+  performance, setTimeout, stateRefreshIssued:0,stateRefreshApplied:0,state:{},jobObservationSnapshotAt:0,profileEditBaseline:{first_name:'old draft base'},profileEditRevision:'a'.repeat(64),
   selectedJobs:new Set(),reviewSelectedJobs:new Set(),selectionReconciled:false,profileLoaded:true,
   api:()=>new Promise((resolve,reject)=>deferred.push({resolve,reject})),
   resetReviewedOrder(){},renderProfileSummary(){},reconcileJobSelection(){},updateReviewSelection(){},renderJobs(){},renderReviewQueue(){},renderDocuments(){},scheduleAutomaticFit(){},
@@ -19,7 +20,7 @@ const context = {
 };
 vm.createContext(context);
 vm.runInContext(source.split('\n').find(value => value.startsWith('function setTemplateOptions(')),context);
-vm.runInContext(line,context);
+vm.runInContext(source.slice(start, end),context);
 const data = marker => ({jobs:[],facts:[],reviews:[],documents:[],profile:{},sealing:marker});
 (async()=>{
   const first=context.refresh(),second=context.refresh();

@@ -243,7 +243,12 @@ async function checkSavedEmailDownload(address) {
           const routeOptions = options['source-assets'] ? {url: new URL('/api/state', u.origin).toString()} : {};
           const response = await route.fetch(routeOptions),
             data = await response.json();
-          data.jobs = jobs;
+          if (Array.isArray(data.evidence_lists)) {
+            data.evidence_lists = [[]];
+            data.jobs = jobs.map(job => ({...job, matched: 0, unknown_constraints: 0, excluded_reasons: 0}));
+          } else {
+            data.jobs = jobs;
+          }
           data.documents = [
             pdf,
             { id: 'fictional-docx', name: 'Fictional cover letter.docx', size: 17000 },

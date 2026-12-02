@@ -2290,7 +2290,90 @@ function documentRow(doc) {
   const item=element('div','','document-row'),identity=element('div','','document-identity'),fileIcon=element('span','','document-icon'),name=element('div','','document-name'),extension=doc.name.match(/\.([^.]+)$/)?.[1]?.toUpperCase() || 'FILE',button=element('button','Download');fileIcon.textContent=extension.slice(0,4);fileIcon.setAttribute('aria-hidden','true');name.append(element('strong',doc.name),element('small',`${extension} · ${Math.ceil(doc.size/1024)} KiB`));const readiness=documentPreparationStatus(doc);name.append(element('small',readiness,'document-status'));if(state.profile.cv_template_id===doc.id)name.append(element('small','Selected CV template','document-template'));if(state.profile.cover_template_id===doc.id)name.append(element('small','Selected cover-letter template','document-template'));identity.append(fileIcon,name);button.type='button';button.addEventListener('click',async()=>{button.disabled=true;try{const response=await fetch('/api/documents/download',{method:'POST',headers:{'X-Workspace-Token':token,'Content-Type':'application/json'},body:JSON.stringify({id:doc.id})});if(!response.ok){const error=await response.json();throw new Error(error.error || 'Download failed');}const url=URL.createObjectURL(await response.blob());const link=document.createElement('a');link.href=url;link.download=doc.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){notify(e.message);}finally{button.disabled=false;}});const extract=element('button','Review text');extract.type='button';extract.addEventListener('click',()=>{const mode=/\.pdf$/i.test(doc.name)?document.querySelector('#pdf-text-mode').value:'normal';void reviewDocumentText(doc,extract,{mode});});item.append(identity);if(/\.(txt|md|docx|pdf)$/i.test(doc.name))item.append(extract);item.append(button);if(/\.(pdf|docx)$/i.test(doc.name)){const ats=element('button','Check CV against job');ats.type='button';ats.addEventListener('click',()=>showAtsCheck(doc));item.append(ats);}if(/\.pdf$/i.test(doc.name)){const jobCheck=element('button','Check for job');jobCheck.type='button';jobCheck.addEventListener('click',()=>showDocumentJobCheck(doc));item.append(jobCheck);const visual=element('button','Review PDF visually');visual.type='button';visual.addEventListener('click',()=>showDocumentVisual(doc));item.append(visual);const preview=element('button','Preview PDF');preview.type='button';preview.addEventListener('click',()=>previewPdf(doc));item.append(preview);}if(/\.(docx|txt|md|png|jpe?g)$/i.test(doc.name)){const convert=element('button','Convert to PDF');convert.type='button';convert.addEventListener('click',async()=>{if(sessionStorage.getItem('waypoint-conversion')){notify('Resume the pending PDF conversion first.');return;}convert.disabled=true;notify(/\.md$/i.test(doc.name)?'Converting Markdown as plain text; this can take up to 60 seconds':'Converting locally; this can take up to 60 seconds');try{const started=await api('/api/documents/convert-pdf-start',{id:doc.id});sessionStorage.setItem('waypoint-conversion',started.task_id);updateConversionControl();await followConversion(started.task_id);}catch(e){conversionError(e);}finally{convert.disabled=false;}});item.append(convert);}
   return item;
 }
-async function refresh(){const sequence=++stateRefreshIssued;const next=await api('/api/state?encoding=gzip');if(sequence<=stateRefreshApplied)return;stateRefreshApplied=sequence;resetReviewedOrder();state=next;jobObservationSnapshotAt=Date.now();renderProfileSummary(state.profile || {});reconcileJobSelection(selectedJobs,state.jobs);selectionReconciled=true;const reviewEligible=new Set(state.jobs.filter(row=>activeWorkspaceJob(row)&&['shortlisted','prepared'].includes(row.job.state)).map(row=>row.job.id));for(const id of reviewSelectedJobs)if(!reviewEligible.has(id))reviewSelectedJobs.delete(id);updateReviewSelection();const form=document.querySelector('#profile-form');for(const key of ['cv_template_id','cover_template_id']){const select=form.elements[key],old=profileLoaded?select.value:(state.profile[key] || '');setTemplateOptions(select,old,state.documents);}if(!profileLoaded){for(const [key,value] of Object.entries(state.profile))if(form.elements[key])form.elements[key].value=value;profileEditRevision=typeof state.profile_revision==='string'?state.profile_revision:null;profileEditBaseline=Object.fromEntries(new FormData(form));globalThis.CandidateHistory?.load(state.profile.career_history||'');profileLoaded=true;}renderJobs();renderReviewQueue();const facts=document.querySelector('#facts');facts.replaceChildren();for(const fact of state.facts){facts.append(element('p',fact.text),qualificationCorrectionControl(fact));const split=qualificationSplitControl(fact);if(split)facts.append(split);}renderDocuments();document.querySelector('#sealing').textContent=state.sealing;scheduleAutomaticFit();}
+async function readRankedWorkspace() {
+  const deadline = performance.now() + 2000;
+  let delay = 100;
+  for (;;) {
+    try {
+      return await api('/api/state?encoding=gzip&evidence=shared');
+    } catch (error) {
+      if (error.code !== 'workspace_busy' || performance.now() + delay > deadline) throw error;
+      await new Promise(resolve => setTimeout(resolve, delay));
+      delay = Math.min(delay * 2, 500);
+    }
+  }
+}
+
+function decodeWorkspaceSnapshot(snapshot) {
+  // Plain responses are also used by integrations loading the source assets.
+  if (!Object.hasOwn(snapshot, 'evidence_lists')) return snapshot;
+  const lists = snapshot.evidence_lists;
+  const invalid = () => new Error('The saved-job evidence response is incomplete. Refresh the workspace.');
+  if (!Array.isArray(lists) || !Array.isArray(snapshot.jobs)) throw invalid();
+  for (const list of lists) {
+    if (!Array.isArray(list) || !list.every(text => typeof text === 'string')) throw invalid();
+    Object.freeze(list);
+  }
+  function evidence(index) {
+    if (!Number.isSafeInteger(index) || index < 0 || index >= lists.length) throw invalid();
+    return lists[index];
+  }
+  for (const row of snapshot.jobs) {
+    row.matched = evidence(row.matched);
+    row.unknown_constraints = evidence(row.unknown_constraints);
+    if (Object.hasOwn(row, 'excluded_reasons')) row.excluded_reasons = evidence(row.excluded_reasons);
+  }
+  delete snapshot.evidence_lists;
+  return snapshot;
+}
+
+async function refresh() {
+  const sequence = ++stateRefreshIssued;
+  const response = await readRankedWorkspace();
+  if (sequence <= stateRefreshApplied) return;
+  const next = decodeWorkspaceSnapshot(response);
+  stateRefreshApplied = sequence;
+  resetReviewedOrder();
+  state = next;
+  jobObservationSnapshotAt = Date.now();
+  renderProfileSummary(state.profile || {});
+  reconcileJobSelection(selectedJobs, state.jobs);
+  selectionReconciled = true;
+  const reviewEligible = new Set(state.jobs
+    .filter(row => activeWorkspaceJob(row) && ['shortlisted', 'prepared'].includes(row.job.state))
+    .map(row => row.job.id));
+  for (const id of reviewSelectedJobs) {
+    if (!reviewEligible.has(id)) reviewSelectedJobs.delete(id);
+  }
+  updateReviewSelection();
+
+  const form = document.querySelector('#profile-form');
+  for (const key of ['cv_template_id', 'cover_template_id']) {
+    const select = form.elements[key];
+    setTemplateOptions(select, profileLoaded ? select.value : state.profile[key] || '', state.documents);
+  }
+  if (!profileLoaded) {
+    for (const [key, value] of Object.entries(state.profile)) {
+      if (form.elements[key]) form.elements[key].value = value;
+    }
+    profileEditRevision = typeof state.profile_revision === 'string' ? state.profile_revision : null;
+    profileEditBaseline = Object.fromEntries(new FormData(form));
+    globalThis.CandidateHistory?.load(state.profile.career_history || '');
+    profileLoaded = true;
+  }
+  renderJobs();
+  renderReviewQueue();
+  const facts = document.querySelector('#facts');
+  facts.replaceChildren();
+  for (const fact of state.facts) {
+    facts.append(element('p', fact.text), qualificationCorrectionControl(fact));
+    const split = qualificationSplitControl(fact);
+    if (split) facts.append(split);
+  }
+  renderDocuments();
+  document.querySelector('#sealing').textContent = state.sealing;
+  scheduleAutomaticFit();
+}
 document.querySelector('#document-filter').addEventListener('input',renderDocuments);
 document.querySelector('#document-format-filter').addEventListener('change',renderDocuments);
 

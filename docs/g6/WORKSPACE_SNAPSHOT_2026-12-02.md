@@ -491,3 +491,42 @@ by repair, a form task and a wrong job. Email suggestions use the existing
 in-process replay window of ten minutes. A saved unsent email has a
 separate durable application record.
 [Email suggestion context](../../apps/web_app/src/email_answer.rs) · [Answer worker](../../apps/web_app/src/answer_task.rs) · [Browser recovery regression](../../apps/web_app/tests/email-answer-recovery-ui.test.js)
+
+### Sharing repeated evidence across ranked rows
+
+The browser requests a gzip snapshot in which each distinct list of
+matched qualifications, unknown constraints or exclusion reasons appears
+once. Each row points to the appropriate list. The browser checks every
+reference before applying the refresh and shares immutable arrays between
+rows. The plain and previous gzip requests still return full arrays.
+An explicit database-busy response can retry within two seconds. Other
+read failures retain their ordinary diagnostics.
+
+| Fictional workspace | Previous decoded bytes | Shared decoded bytes | Result through the normal browser |
+| --- | ---: | ---: | --- |
+| 50,000 jobs | 40,542,397 | 32,563,723 | Opened active and archived roles and their recorded details. |
+| 90,000 jobs | Above 64 MiB | 58,640,576 | Opened active and archived roles by keyboard at 1,280 and 412 pixels. |
+| 120,000 jobs | Above 64 MiB | Above 64 MiB | Both reads returned the complete size-limit diagnostic. |
+
+For the 50,000-job case, both legacy endpoints and the shared representation
+had the same rows, order and workspace metadata. The fixture included
+missing descriptions, Unicode qualifications, 3,102 excluded jobs and
+10,000 archived jobs. With the same Chromium build, viewport and completed
+interaction, one forced collection reported 45,283,592 bytes of used
+JavaScript heap before and 30,890,440 after. These figures come from one matched pair.
+
+For the 90,000-job comparison, each half of the original database fit
+through the previous build’s response. An independent reader reconstructed
+the global sort using score and employer/title/ID ties for eligible jobs
+and observation date and ID for excluded jobs. Every row and every position
+matched, including all 5,621 excluded jobs. Clock-driven observation age was
+removed from the row comparison. Seven distinct evidence lists were
+sufficient for this workload. All sixteen owned listeners closed.
+
+The optimized candidate SHA-256 was
+`897358669ed4fc8f57d3d2765a079839a1428fef5d168481dcc37ce5a34a083e`.
+Both the compiled and source-assets layout runs passed 90 resized cases.
+The source-assets run exercised the legacy response. Server-side ranked
+pages are still needed when unique rows exceed the decoded budget. The
+hosted Windows qualification has a separate workload.
+[Workspace reader](../../apps/web_app/src/workspace_read.rs) · [Browser regression](../../apps/web_app/tests/workspace-shared-evidence-ui.test.js)
