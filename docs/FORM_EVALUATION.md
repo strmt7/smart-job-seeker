@@ -428,6 +428,31 @@ the counts by partition, the corpus hash and a digest over the ordered case,
 candidate and archive bindings. Use the second command to inspect one case.
 Both commands run before inference and keep expected answers out of model input.
 
+### Sequential native panel runs
+
+On the Windows qualification PC, use `--run-panel` with the restored schema 6
+panel, reviewed model, verified package, Node and Playwright. The launcher
+verifies all frozen inputs before running the selected partition in sorted
+case ID order. Each case gets a fresh workspace and an independent owned
+runtime. Later cases in a segment hard-link the first staged model pair on
+the qualification volume. Keep space for each case's runtime files and
+retained archives.
+
+Use `--max-cases` to fit a segment into the available time or storage. A failed
+grade is recorded and the remaining cases run. A harness error or interruption
+stops the segment. Once the fault is understood and the previous owned process
+tree is confirmed closed, use `--after-case` with the last attempted case ID
+to start a new segment. If no case was attempted, begin again without the
+marker. Keep the prior directory and its original attempts for reporting.
+Score any diagnostic rerun separately.
+
+Pass each printed segment directory to `summarize_form_panel.py` with
+`--receipt-directory`. Pass `--receipt` for an individually run case and use
+`--baseline-receipt-directory` for independently executed comparison segments.
+The scorer checks each receipt against its case, retains missing cases in the
+full partition and rejects duplicate cases or reused native evidence.
+[Evaluation log recovery and rescoring](https://inspect.aisi.org.uk/eval-logs.html) · [Evaluation sets](https://inspect.aisi.org.uk/eval-sets.html)
+
 ## Failed-entry evidence
 
 An eligible recorded target can produce a read-only witness before an action.

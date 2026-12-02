@@ -11,8 +11,9 @@ import runpy
 from form_corpus import (MAX_BYTES, MAX_CANDIDATE_BYTES, SHA, bind_case, evaluate_saved_preview, exact_count,
                          model_evidence, read_corpus, validate_corpus)
 from json_input import decode_json
-from qualify_preparation_ui import (ORIGINAL_CANDIDATE_NAME, PROFILE, archive_record,
-                                    grade_frozen_case, verify_seeded_candidate)
+from qualify_preparation_ui import (ORIGINAL_CANDIDATE_NAME, PANEL_RUN_NAME, PARTITIONS, PROFILE,
+                                    RECEIPT_NAME, archive_record, compiled_binding, grade_frozen_case, panel_case_folder,
+                                    selected_panel_cases, verify_seeded_candidate)
 
 REPO = Path(__file__).resolve().parents[1]
 RECEIPT_BYTES = 32 * 1024**2
@@ -20,7 +21,6 @@ PREPARATION_MANIFEST = 'preparation-manifest.json'
 PREPARATION_MANIFEST_BYTES = 512 * 1024
 PREPARATION_MAX_FILES = 2_000
 PREPARATION_MAX_BYTES = 384 * 1024**2
-PARTITIONS = ('development', 'held_out')
 # Held-out composition from the stable release execution plan.
 RELEASE_INTAKE_MINIMA = {'eligible': 60, 'manual': 24, 'families': 10, 'per_family': 4, 'locales': 2}
 INTERRUPTION_REASONS = ('host_ram_reserve', 'host_ram_unavailable', 'deadline',
@@ -358,13 +358,6 @@ def compare_panels(baseline, candidate):
     }
 
 
-def compiled_binding(case, corpus_digest):
-    return dict(corpus_sha256=corpus_digest, **{name: case[name] for name in (
-        'id', 'partition', 'used_for_tuning', 'input_manifest_sha256',
-        'profile_sha256', 'candidate_snapshot_sha256',
-    )})
-
-
 def compiled_case_result(path, receipt, root, corpus, case):
     steps = receipt['steps']
     planned_steps = ['seed', 'build', 'ui']
@@ -468,7 +461,8 @@ def compiled_case_result(path, receipt, root, corpus, case):
     return result, model, runtime
 
 
-def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, partition, root):
+def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, partition, root,
+                       expected_paths):
     if corpus['schema'] != 6:
         raise ValueError('Compiled panels require exact saved candidate inputs')
     source = qualifier = candidate = runtime = binary = None
@@ -482,6 +476,8 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
             raise ValueError('Receipt is outside compiled native preparation')
         original = receipt['original_case']
         identity = original['id']
+        if path in expected_paths and expected_paths[path] != identity:
+            raise ValueError('Compiled panel receipt belongs to a different case directory')
         case = selected.get(identity)
         if (case is None or rows[identity]['outcome'] != 'missing_receipt'
                 or original != compiled_binding(case, corpus_digest)):
@@ -509,7 +505,31 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
     return report
 
 
-def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False):
+def panel_receipt_paths(directory, root, cases, partition, corpus_digest):
+    if directory.is_symlink() or directory.is_junction():
+        raise ValueError('Use an ordinary panel receipt directory')
+    directory = directory.resolve(strict=True)
+    if not directory.is_relative_to(root) or not directory.is_dir():
+        raise ValueError('Keep panel receipts under the private root')
+    _, manifest, _ = private_object(directory / PANEL_RUN_NAME, root, 64 * 1024)
+    if (manifest.keys() != {'partition', 'corpus_sha256', 'after_case', 'max_cases', 'cases'}
+            or manifest['partition'] != partition or manifest['corpus_sha256'] != corpus_digest):
+        raise ValueError('Panel directory belongs to a different corpus or partition')
+    planned = selected_panel_cases(cases, partition, manifest['after_case'], manifest['max_cases'])
+    if manifest['cases'] != planned:
+        raise ValueError('Panel directory case order differs from frozen selection')
+    receipts = {}
+    for case_id in planned:
+        folder = panel_case_folder(directory, case_id)
+        path = folder / RECEIPT_NAME
+        if folder.is_symlink() or folder.is_junction() or path.is_symlink() or path.is_junction():
+            raise ValueError('Redirected panel case directory or receipt')
+        if path.exists():
+            receipts[private_file(path, root)] = case_id
+    return receipts
+
+
+def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False, receipt_directories=()):
     root = Path(root).resolve(strict=True)
     corpus, corpus_digest = read_corpus(private_file(corpus_path, root))
     cases, partitions = validate_corpus(corpus)
@@ -527,7 +547,16 @@ def summarize(corpus_path, receipt_paths, partition, root, *, compiled=False):
         if 'provenance' in case:
             rows[key]['provenance'] = case['provenance']
     if compiled:
-        return summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, partition, root)
+        collected = {}
+        for directory in receipt_directories:
+            receipts = panel_receipt_paths(directory, root, cases, partition, corpus_digest)
+            if collected.keys() & receipts.keys():
+                raise ValueError('Panel receipt directories contain the same receipt')
+            collected.update(receipts)
+        return summarize_compiled(corpus, corpus_digest, selected, rows, [*receipt_paths, *collected],
+                                  partition, root, collected)
+    if receipt_directories:
+        raise ValueError('Panel receipt directories require compiled grading')
     candidate = None
     runtime = None
     for receipt_path in receipt_paths:
@@ -606,6 +635,10 @@ def main():
     parser.add_argument('--receipt', type=Path, action='append', default=[])
     parser.add_argument('--baseline-receipt', type=Path, action='append', default=[],
                         help='Regrade a separate baseline collection from the same frozen partition')
+    parser.add_argument('--receipt-directory', type=Path, action='append', default=[],
+                        help='Collect receipts from one compiled panel segment')
+    parser.add_argument('--baseline-receipt-directory', type=Path, action='append', default=[],
+                        help='Collect receipts from a separately executed compiled baseline segment')
     parser.add_argument('--compiled', action='store_true',
                         help='Regrade compiled Windows preparation receipts')
     parser.add_argument('--archive-root', type=Path,
@@ -622,15 +655,17 @@ def main():
         if not output.is_relative_to(root) or args.output.is_symlink() or args.output.is_junction():
             raise ValueError('Keep panel results private under target')
         intake = verify_archive_intake(args.corpus, args.archive_root, root) if args.archive_root else None
-        summary = summarize(args.corpus, args.receipt, args.partition, root, compiled=args.compiled)
+        summary = summarize(args.corpus, args.receipt, args.partition, root, compiled=args.compiled,
+                            receipt_directories=args.receipt_directory)
         if intake is not None:
             if intake['corpus_sha256'] != summary['corpus_sha256']:
                 raise ValueError('Frozen corpus changed after archive intake')
             summary['archive_intake'] = intake
             if args.release_intake:
                 summary['release_intake'] = release_intake(summary, intake)
-        if args.baseline_receipt:
-            baseline = summarize(args.corpus, args.baseline_receipt, args.partition, root, compiled=args.compiled)
+        if args.baseline_receipt or args.baseline_receipt_directory:
+            baseline = summarize(args.corpus, args.baseline_receipt, args.partition, root,
+                                 compiled=args.compiled, receipt_directories=args.baseline_receipt_directory)
             summary['comparison'] = compare_panels(baseline, summary)
         with output.open('x', encoding='utf-8') as stream:
             json.dump(summary, stream, indent=2)

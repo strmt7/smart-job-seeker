@@ -22,6 +22,9 @@ EMAIL = "avery.rowan@fixture.invalid"
 REVIEW_ROWS = {"Applicant email address": EMAIL, "Resume": "resume.pdf"}
 PROFILE = REPO / "apps/web_app/data/rehearsal-profile.json"
 ORIGINAL_CANDIDATE_NAME = "frozen-original-candidate.private.json"
+PARTITIONS = ("development", "held_out")
+RECEIPT_NAME = "qualification.private.json"
+PANEL_RUN_NAME = "panel-run.private.json"
 
 
 def private_file(path):
@@ -402,21 +405,33 @@ def preflight_case(args):
             "candidate_sha256": case["candidate_snapshot_sha256"]}
 
 
-def preflight_panel(root, corpus_path):
+def frozen_panel_inputs(root, corpus_path):
     root = root.absolute()
     if not root.is_relative_to(REPO / "target") or root.resolve(strict=True) != root or not root.is_dir():
         raise ValueError("Choose an ordinary evaluation directory under target")
     corpus_path = private_file(corpus_path)
     corpus, expected_digest = read_corpus(corpus_path)
     cases, _ = validate_corpus(corpus)
+    return root, corpus_path, cases, expected_digest
+
+
+def panel_case_arguments(root, corpus, case_id):
+    folder = root / case_id
+    documents = folder / "pdfs"
+    return dict(corpus=corpus, case_id=case_id, fixture=folder / "fixture.private.json",
+                candidate_snapshot=folder / "candidate.private.json", source_directory=folder,
+                candidate_documents=documents if documents.is_dir() else None)
+
+
+def preflight_panel(root, corpus_path):
+    return verify_panel_inputs(*frozen_panel_inputs(root, corpus_path))
+
+
+def verify_panel_inputs(root, corpus_path, cases, expected_digest):
     bindings = []
     counts = {}
     for case_id in sorted(cases):
-        folder = root / case_id
-        documents = folder / "pdfs"
-        args = argparse.Namespace(corpus=corpus_path, case_id=case_id, fixture=folder / "fixture.private.json",
-                                  candidate_snapshot=folder / "candidate.private.json", source_directory=folder,
-                                  candidate_documents=documents if documents.is_dir() else None)
+        args = argparse.Namespace(**panel_case_arguments(root, corpus_path, case_id))
         try:
             binding = preflight_case(args)
         except (OSError, ValueError, KeyError) as error:
@@ -431,6 +446,56 @@ def preflight_panel(root, corpus_path):
     canonical = json.dumps(bindings, sort_keys=True, separators=(",", ":")).encode()
     return {"status": "frozen_panel_inputs_verified", "corpus_sha256": expected_digest,
             "partitions": counts, "verified_cases": len(bindings), "bindings_sha256": hashlib.sha256(canonical).hexdigest()}
+
+
+def panel_case_folder(output, case_id):
+    return output / f"case-{case_id}-run"
+
+
+def compiled_binding(case, corpus_digest):
+    return dict(corpus_sha256=corpus_digest, **{name: case[name] for name in (
+        "id", "partition", "used_for_tuning", "input_manifest_sha256",
+        "profile_sha256", "candidate_snapshot_sha256",
+    )})
+
+
+def selected_panel_cases(cases, partition, after_case, max_cases):
+    selected = sorted(case_id for case_id, case in cases.items() if case["partition"] == partition)
+    if after_case is not None:
+        if after_case not in selected:
+            raise ValueError("--after-case must identify a case in the selected partition")
+        selected = selected[selected.index(after_case) + 1:]
+    if not selected:
+        raise ValueError("No remaining cases in the selected partition")
+    if max_cases is not None and (type(max_cases) is not int or not 1 <= max_cases <= 256):
+        raise ValueError("--max-cases must be between 1 and 256")
+    return selected[:max_cases]
+
+
+def run_panel(args, package, node, playwright, model_directory):
+    root, corpus, cases, corpus_digest = frozen_panel_inputs(args.run_panel, args.corpus)
+    selected = selected_panel_cases(cases, args.partition, args.after_case, args.max_cases)
+    verify_panel_inputs(root, corpus, cases, corpus_digest)
+    output = Path(tempfile.mkdtemp(prefix="preparation-panel-", dir=REPO / "target"))
+    with (output / PANEL_RUN_NAME).open("x", encoding="utf-8") as file:
+        json.dump({"partition": args.partition, "corpus_sha256": corpus_digest,
+                   "after_case": args.after_case, "max_cases": args.max_cases, "cases": selected}, file)
+    print(f"Preparation panel qualification: {output}", flush=True)
+    model_revision = json.loads(CATALOGUE.read_bytes())["revision"]
+    unqualified = 0
+    for index, case_id in enumerate(selected, 1):
+        case_args = argparse.Namespace(interrupt=False, **panel_case_arguments(root, corpus, case_id))
+        case_folder = panel_case_folder(output, case_id)
+        case_folder.mkdir()
+        print(f"{index}/{len(selected)} {case_id}: {case_folder}", flush=True)
+        passed = run_case(case_folder, case_args, package, node, playwright, model_directory,
+                          expected_binding=compiled_binding(cases[case_id], corpus_digest))
+        unqualified += not passed
+        # A first cross-volume copy is verified by staging. Subsequent cases
+        # can hard-link that managed pair, with native verification on each load.
+        model_directory = case_folder / "appdata/smart-job-seeker-control/native-models" / model_revision
+    print(json.dumps({"attempted": len(selected), "unqualified": unqualified}), flush=True)
+    return unqualified == 0
 
 
 def main():
@@ -455,18 +520,29 @@ def main():
                         help="stage and verify frozen inputs on CPU, then remove the staging copy")
     parser.add_argument("--preflight-panel", type=Path,
                         help="verify every frozen case under this restored root and print one CPU receipt")
+    parser.add_argument("--run-panel", type=Path, help="run a frozen partition sequentially from this restored root")
+    parser.add_argument("--partition", choices=PARTITIONS, help="partition for --run-panel")
+    parser.add_argument("--after-case", help="start a new panel segment after this case ID in sorted order")
+    parser.add_argument("--max-cases", type=int, help="limit the number of cases in this panel segment")
     args = parser.parse_args()
+    if (args.partition or args.after_case is not None or args.max_cases is not None) and args.run_panel is None:
+        parser.error("--partition, --after-case and --max-cases require --run-panel")
     if args.preflight_panel is not None:
         if not args.corpus or any((args.fixture, args.case_id, args.source_directory, args.candidate_snapshot,
-                                  args.candidate_documents, args.preflight_only, args.package, args.node,
+                                  args.candidate_documents, args.preflight_only, args.run_panel, args.package, args.node,
                                   args.playwright, args.model_directory, args.interrupt)):
             parser.error("--preflight-panel takes only the restored root and --corpus")
         print(json.dumps(preflight_panel(args.preflight_panel, args.corpus)))
         return
+    if args.run_panel is not None and (not all((args.partition, args.corpus, args.model_directory))
+                                      or any((args.fixture, args.case_id, args.source_directory,
+                                              args.candidate_snapshot, args.candidate_documents,
+                                              args.preflight_only, args.interrupt))):
+        parser.error("--run-panel requires --partition, --corpus and --model-directory without a single-case selection")
     if args.interrupt and not args.model_directory:
         parser.error("--interrupt requires a reviewed --model-directory")
     frozen_inputs = (args.fixture, args.corpus, args.case_id, args.candidate_snapshot)
-    if any(frozen_inputs) and (not all(frozen_inputs) or args.interrupt):
+    if args.run_panel is None and any(frozen_inputs) and (not all(frozen_inputs) or args.interrupt):
         parser.error("A frozen case requires --fixture, --corpus, --case-id and --candidate-snapshot")
     if (args.candidate_documents or args.source_directory) and not all(frozen_inputs):
         parser.error("--candidate-documents and --source-directory require a frozen case")
@@ -487,8 +563,18 @@ def main():
         parser.error("Provide PowerShell, a Node executable, and playwright-core")
     target = REPO / "target"
     target.mkdir(exist_ok=True)
+    if args.run_panel is not None:
+        if not run_panel(args, package, node, playwright, model_directory):
+            parser.exit(1, "The panel contains unqualified outcomes. Regrade the retained receipts.\n")
+        return
     root = Path(tempfile.mkdtemp(prefix="preparation-ui-", dir=target))
     print(f"Preparation qualification: {root}", flush=True)
+    if not run_case(root, args, package, node, playwright, model_directory):
+        raise RuntimeError("The fictional journey did not meet its independent outcome checks")
+
+
+def run_case(root, args, package, node, playwright, model_directory, *, expected_binding=None):
+    shell = shutil.which("pwsh") or shutil.which("powershell")
     sources = source_snapshot(REPO)
     qualifier = {str(path.relative_to(REPO)): digest(path) for path in (
         Path(__file__), REPO / "tools/qualify_model_preferences.py",
@@ -501,6 +587,8 @@ def main():
     receipt = {"receipt_version": 3 if args.fixture else 2, "complete": False, "scenario": scenario,
                "sources": qualifier, "steps": [],
                "source_sha256": hashlib.sha256(json.dumps(sources, sort_keys=True).encode()).hexdigest()}
+    if expected_binding is not None:
+        receipt["original_case"] = expected_binding
     try:
         if args.fixture:
             frozen, corpus, original = stage_frozen_case(root, args)
@@ -510,10 +598,10 @@ def main():
             elif original["schema"] == 5:
                 scenario = "contacts" if model_directory else "contacts-review"
                 receipt["scenario"] = scenario
-            receipt["original_case"] = {name: frozen["case"][name] for name in
-                ("id", "partition", "used_for_tuning", "input_manifest_sha256",
-                 "profile_sha256", "candidate_snapshot_sha256")}
-            receipt["original_case"]["corpus_sha256"] = frozen["corpus_sha256"]
+            original_binding = compiled_binding(frozen["case"], frozen["corpus_sha256"])
+            if expected_binding is not None and original_binding != expected_binding:
+                raise ValueError("The frozen case binding changed after panel preflight")
+            receipt["original_case"] = original_binding
         else:
             (root / "candidate.pdf").write_bytes(fictional_pdf())
         browser = prepare_runtime(root, package, model_directory)
@@ -525,7 +613,7 @@ def main():
                    PSModuleAnalysisCachePath=str(root / "ps-modules"))
         build = [shell, "-NoLogo", "-NoProfile", "-NonInteractive", "-File",
                  str(REPO / "apps/web_app/scripts/build-windows.ps1")]
-        app = target / "debug/waypoint_web.exe"
+        app = REPO / "target/debug/waypoint_web.exe"
         steps = [
             ("seed", [*build, "-Test", "-TestFilter", "seed_preparation_ui_workspace", "-Ignored"], env, 480, 8),
             ("build", build, env, 480, 8),
@@ -568,10 +656,7 @@ def main():
                 app_sha, browser_sha = digest(app), digest(browser)
             if name == "seed" and args.fixture:
                 rebound = bind_seeded_case(root, frozen, corpus, original)
-                receipt["seeded_case"] = {name: rebound["case"][name] for name in
-                    ("id", "partition", "used_for_tuning", "input_manifest_sha256",
-                     "profile_sha256", "candidate_snapshot_sha256")}
-                receipt["seeded_case"]["corpus_sha256"] = rebound["corpus_sha256"]
+                receipt["seeded_case"] = compiled_binding(rebound["case"], rebound["corpus_sha256"])
         if sources != source_snapshot(REPO) or any(digest(REPO / path) != sha for path, sha in qualifier.items()):
             raise RuntimeError("Qualification sources changed during execution")
         if digest(app) != app_sha or digest(browser) != browser_sha:
@@ -588,10 +673,12 @@ def main():
                 receipt["evaluation"] = (grade_frozen_case(root, rebound, retained)
                                          if model_directory else grade_model_unavailable(root, retained))
             if not receipt["evaluation"]["passed"]:
-                raise RuntimeError("The fictional journey did not meet its independent outcome checks")
+                return False
         receipt["complete"] = True
+        return True
     finally:
-        (root / "qualification.private.json").write_text(json.dumps(receipt, indent=2), encoding="utf-8")
+        with (root / RECEIPT_NAME).open("x", encoding="utf-8") as file:
+            json.dump(receipt, file, indent=2)
 
 
 if __name__ == "__main__":

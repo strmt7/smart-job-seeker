@@ -59,6 +59,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | Ranking and focus | With 12,000 fictional roles the sparse dashboard response used 6,991,824 bytes versus 7,438,704, with matching role ranks. Paired optimized timings fell from 32.7 to 28.0 ms at 2,500 roles and from 240.4 to 185.3 ms at 12,000. Timings describe that machine and dataset. |
 | Token use | On the published Qwen tokenizer, the contributor guide fell from 5,724 to 2,587 tokens on the current source, a scoped source lookup from 136 to 56, and a repeated qualification fragment from 34 to 22. All source receipts and freshness identities were retained. No native speed or accuracy gain is inferred. |
 | Frozen form intake | Verified all 616 input files and staged every case through the production qualification loader after moving the archive. There are 18 development cases and 84 held-out cases. The native held-out receipt count is zero. |
+| Sequential panel runner | Reverified the transferred inputs on CPU and exercised scheduling and receipt collection across all 84 held-out case IDs. An injected deadline interrupted the first case. A separate segment dispatched the remaining 83 in order. With those model calls simulated, the independent summary reported one interruption, 83 missing receipts and zero native scores. |
 | Fit controls and model staging | The fit controller staged the five frozen inputs and kept the scoring oracle out of the model directory. With the model unavailable, the compiled fit workflow stopped, preserved a missing assessment across restart and closed both listeners. A transfer across two real filesystems copied and verified 589,824 bytes of fictional model data. Full-size model loading and native fit scores still need the target PC. |
 | Hosted checks | All five CI jobs, coverage and CodeQL passed at `85e27328`. Windows passed zero-warning Clippy, the optimized build and the headless layout check. The SQLCipher/DPAPI cold restore recovered 11 files (429,182 bytes) and verified the six-file packet with both PDFs. The real-browser job passed all 140 selected tests with four filtered out. GitHub returned HTTP 403 for the code-scanning, secret-scanning and Dependabot alert inventories. Their counts are unknown. |
 
@@ -88,8 +89,8 @@ packet and the number of incorrect ready states are meaningful comparisons.
    with missing packet evidence, inspect the attempt archive and grader.
    Reproduce the first disagreement, keep the old case and rerun it after
    changing its owning component.
-4. Run all 84 cases on the frozen candidate before inspecting aggregate
-   efficacy. Count planned, attempted, scored, missing, interrupted, correctly
+4. Run all 84 cases on the frozen candidate with the sequential runner below
+   before inspecting aggregate efficacy. Count planned, attempted, scored, missing, interrupted, correctly
    stopped and independently verified final reviews. Publish eligible and
    all-attempted denominators, by family and locale. Keep repeated results
    attributable to their individual native attempt.
@@ -302,6 +303,30 @@ on the checkout's volume.
 $revision = (Get-Content -Raw apps/web_app/native-model.json | ConvertFrom-Json).revision
 $model = (Resolve-Path (Join-Path $firstRun "appdata/smart-job-seeker-control/native-models/$revision")).Path
 ```
+
+After the development rehearsals, run the held-out partition through the same
+compiled launcher. The command below uses one worker and runs all 84 cases in
+sorted case ID order. For shorter sessions add `--max-cases` with a positive
+count. Retain the printed segment directory even when the command exits with
+a failed grade or harness error.
+
+```powershell
+py -3.13 -B tools/qualify_preparation_ui.py --run-panel $panel --partition held_out `
+  --corpus $corpus --package $package --node $nodeExe --playwright $playwright --model-directory $model
+
+$segment = (Resolve-Path (Read-Host 'Printed preparation panel qualification directory')).Path
+$segments = @('--receipt-directory', $segment)
+py -3.13 -B tools/summarize_form_panel.py --compiled --release-intake --partition held_out `
+  --corpus $corpus --archive-root $panel @segments `
+  --output (Join-Path $root.FullName 'held-out-segment.private.json')
+```
+
+If work stops, inspect the last attempted directory and its owned-process
+outcome. After resolving the issue and verifying teardown, restart with
+`--after-case <last-attempted-case-id>`. Append each subsequent directory
+to `$segments` as another `--receipt-directory` pair and use a new summary
+filename. Keep any diagnostic retry separate from the original held-out result.
+[Panel execution and receipt collection](FORM_EVALUATION.md#sequential-native-panel-runs)
 
 Run the adjacent workflows independently so a failure in one remains visible.
 The working directories for Office/PDF and native APPDATA below are the

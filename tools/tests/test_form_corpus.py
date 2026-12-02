@@ -733,6 +733,24 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         self.assertEqual(result['counts']['false_ready'], 1)
         self.assertEqual(result['counts']['interruptions'], {'deadline': 1})
         self.assertIsNone(result['cases'][0]['binary_identity'])
+        segment = self.root / 'segment'
+        panel.panel_case_folder(segment, 'interrupted').mkdir(parents=True)
+        self.write(f'segment/{panel.PANEL_RUN_NAME}', json.dumps({
+            'partition': 'held_out', 'corpus_sha256': corpus.sha(path),
+            'after_case': 'complete', 'max_cases': None, 'cases': ['interrupted'],
+        }))
+        segment_receipt = self.write(f'segment/case-interrupted-run/{panel.RECEIPT_NAME}',
+                                     interrupted.read_text(encoding='utf-8'))
+        merged = panel.summarize(path, [received], 'held_out', self.root, compiled=True,
+                                 receipt_directories=[segment])
+        self.assertEqual(merged['counts'], result['counts'])
+        segment_receipt.write_bytes(received.read_bytes())
+        with self.assertRaisesRegex(ValueError, 'different case directory'):
+            panel.summarize(path, [], 'held_out', self.root, compiled=True, receipt_directories=[segment])
+        segment_receipt.unlink()
+        missing_receipt = panel.summarize(path, [received], 'held_out', self.root, compiled=True,
+                                          receipt_directories=[segment])
+        self.assertEqual(missing_receipt['cases'][1]['outcome'], 'missing_receipt')
 
         receipt['receipt_version'] = 2
         self.write('compiled/qualification.private.json', json.dumps(receipt))

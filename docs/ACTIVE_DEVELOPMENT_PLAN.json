@@ -50,7 +50,7 @@
   "immediate_slices": [
     {
       "task": "R02",
-      "deliverable": "On the target Windows PC, verify the frozen intake, run the packet development case through the compiled app and regrade its retained evidence. After development checks, run all 84 held-out cases on one candidate and report all 60 eligible journeys and 24 expected stops."
+      "deliverable": "On the target Windows PC, verify the frozen intake, run the packet development case and regrade its retained evidence. Run all 84 held-out cases with --run-panel on one candidate. Pass each segment to --receipt-directory and report all 60 eligible journeys, 24 expected stops and any interruptions."
     },
     {
       "task": "R07",
