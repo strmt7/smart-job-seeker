@@ -59,7 +59,7 @@ def qualify(executable, scratch, receipt):
             raise RuntimeError("The availability check changed a saved listing")
         counts = Counter()
         for _, observed in checked.values():
-            if (not observed or observed["status"] not in ("active", "closed", "unknown")
+            if (not observed or observed["status"] not in ("open", "closed", "unknown")
                     or type(observed["checked_at"]) is not int or observed["checked_at"] <= 0):
                 raise RuntimeError("The saved availability observations are invalid")
             counts[observed["status"]] += 1
