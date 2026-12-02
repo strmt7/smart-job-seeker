@@ -70,8 +70,15 @@ impl Workspace {
                 .cmp(&order(second))
                 .then_with(|| first.job.as_str().cmp(second.job.as_str()))
         });
-        bindings.truncate(BATCH_LIMIT);
-        let postings = bindings.iter().map(|binding| binding.posting).collect();
+        let mut postings = BTreeSet::new();
+        bindings.retain(|binding| {
+            if postings.len() < BATCH_LIMIT {
+                postings.insert(binding.posting);
+                true
+            } else {
+                postings.contains(&binding.posting)
+            }
+        });
         let url = jobicy_status::plan(&self.registry, &postings)
             .map_err(|error| WorkspaceError::PublicSource(error.to_string()))?;
         Ok(Check {
@@ -197,7 +204,7 @@ mod tests {
                 &report("2026-12-02T07:40:00Z", ObservationStatus::Open, 18)
             )
             .is_err());
-        job.canonical_url = Some("https://jobicy.com/jobs/18-other".into());
+        job.canonical_url = Some("https://jobicy.com/jobs/17-renamed".into());
         ws.store.upsert_job(&job).unwrap();
         assert_eq!(
             ws.record_jobicy_check(
@@ -212,7 +219,7 @@ mod tests {
         assert_eq!(
             ws.record_jobicy_check(
                 &current,
-                &report("2026-12-02T07:40:01Z", ObservationStatus::Open, 18)
+                &report("2026-12-02T07:40:01Z", ObservationStatus::Open, 17)
             )
             .unwrap(),
             1
@@ -221,5 +228,68 @@ mod tests {
             ws.jobicy_observations().unwrap()[id.as_str()].status,
             ObservationStatus::Open
         );
+
+        job.canonical_url = Some("https://jobicy.com/jobs/17-fictional".into());
+        ws.store.upsert_job(&job).unwrap();
+        assert_eq!(
+            ws.record_jobicy_check(
+                &check,
+                &report("2026-12-02T07:38:00Z", ObservationStatus::Closed, 17),
+            )
+            .unwrap(),
+            0
+        );
+        assert!(ws.jobicy_observations().unwrap().is_empty());
+        let current = ws.plan_jobicy_check(&id).unwrap();
+        assert_eq!(
+            ws.record_jobicy_check(
+                &current,
+                &report("2026-12-02T08:40:01Z", ObservationStatus::Unknown, 17),
+            )
+            .unwrap(),
+            1
+        );
+        assert_eq!(
+            ws.jobicy_observations().unwrap()[id.as_str()].status,
+            ObservationStatus::Unknown
+        );
+    }
+
+    #[test]
+    fn saved_copies_share_the_provider_check_without_displacing_a_posting() {
+        let mut ws = Workspace::in_memory().unwrap();
+        let selected = JobIdentityId::new("role-001-first").unwrap();
+        for (number, slug) in (1..=101)
+            .map(|number| (number, "first"))
+            .chain([(1, "second")])
+        {
+            let job = StoredJob {
+                id: JobIdentityId::new(format!("role-{number:03}-{slug}")).unwrap(),
+                title: format!("Fictional role {number}"),
+                employer: "Fixture".into(),
+                location: String::new(),
+                state: ApplicationState::Discovered,
+                canonical_url: Some(format!("https://jobicy.com/jobs/{number}-{slug}")),
+                content_hash: None,
+                first_seen: None,
+                last_seen: None,
+                remote: true,
+                source: "jobicy".into(),
+                requisition_id: None,
+                posted_at: None,
+            };
+            ws.import_job(job).unwrap();
+        }
+        let check = ws.plan_jobicy_check(&selected).unwrap();
+        assert_eq!(check.postings, (1..=100).collect());
+        assert_eq!(check.listing_count(), 101);
+        let report = Report {
+            checked_at: "2026-12-02T07:40:01Z".into(),
+            statuses: (1..=100)
+                .map(|number| (number, ObservationStatus::Open))
+                .collect(),
+        };
+        assert_eq!(ws.record_jobicy_check(&check, &report).unwrap(), 101);
+        assert_eq!(ws.jobicy_observations().unwrap().len(), 101);
     }
 }

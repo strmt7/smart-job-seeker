@@ -61,8 +61,7 @@ impl Store {
                  WHERE id=?1 AND source='jobicy' AND canonical_url=?2
                  ON CONFLICT(job_id) DO UPDATE SET listing_url=excluded.listing_url,
                    checked_at=excluded.checked_at,status=excluded.status
-                 WHERE jobicy_observations.listing_url<>excluded.listing_url
-                   OR jobicy_observations.checked_at<excluded.checked_at",
+                 WHERE jobicy_observations.checked_at<excluded.checked_at",
             )?;
             let mut updated = 0;
             for binding in bindings {

@@ -42,6 +42,18 @@ status data may have been collected earlier. [Batch status contract](https://job
 | Incomplete and out-of-order data | The parser rejected extra, missing and duplicate IDs and unrecognized status values. Older response times and superseded URLs left the current record unchanged. Invalid timestamps and mismatched ID sets caused no status update. |
 | Provider pacing | The hourly reservation survived workspace reopening. A later retry deadline paused both operations across restart, and a shorter subsequent hint did not advance it. |
 
+A later fixture moved a listing to a new address and then back to its
+original address. The earlier reply had been able to replace a newer check
+once its address matched again. The saved observation time now advances
+across addresses. On return to an earlier address, availability stays
+unverified until a newer observation for that address arrives.
+
+The batch limit applies to distinct publisher IDs. A fixture with 101
+distinct IDs and two saved copies of one listing asked for the first 100
+eligible publisher IDs. It stored 101 exact local observations. Both copies
+retained their separate saved records and shared that provider result.
+[Batch selection](../../crates/waypoint_workspace/src/jobicy_status.rs) · [Observation update](../../crates/waypoint_store/src/jobicy_observations.rs)
+
 Extend the public routing cohort with independently labeled closed and
 inaccessible roles. The five live rows establish the current public format
 and an active sample. The closed and unknown cases above use controlled
