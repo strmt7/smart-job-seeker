@@ -10,13 +10,22 @@
   "implementation_status": {
     "date": "2026-12-02",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "e0e0c74e4550c1c442664611ac4617333af65ca0",
+    "code_checkpoint": "71d5c3f08b719e0f328298f395719d10343d292d",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
     "verified_development_inputs": 18,
     "verified_held_out_inputs": 84,
     "native_scored_on_this_intake": 0
+  },
+  "latest_cpu_verification": {
+    "date": "2026-12-02",
+    "code_checkpoint": "71d5c3f08b719e0f328298f395719d10343d292d",
+    "linux_workspace": {"passed": 1489, "failed": 0, "ignored": 326, "sections": 43},
+    "compiled_workspace": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md",
+    "publisher_revision": "docs/g1/BOARD_LISTING_MOVES_2026-12-02.md",
+    "remote_location": "docs/g1/JOBICY_REMOTE_LOCATION_2026-12-02.md",
+    "observed_successful_hosted_check": {"head_sha": "eed8f92f9c313655726062b2dca1b82abd571aee", "ci_run": 46853583977}
   },
   "current_hosted_checks": {
     "head_sha": "85e27328100889e8d344a0cc3caa69470a2cd036",
@@ -112,6 +121,18 @@
       "selected_lines_reviewed": 1680,
       "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md",
       "scope": "Application, domain, email and prefill store, lifecycle, original scoring core, and search packages with selected active callers. Changed reservation ranges reviewed separately."
+    },
+    "december_source_review": {
+      "date": "2026-12-02",
+      "inventory_source": "6ac4d3683093d040bdf167e396ab39472fa3f63a",
+      "projection_source": "71d5c3f08b719e0f328298f395719d10343d292d",
+      "files_in_inventory": 1532,
+      "text_lines_in_inventory": 651283,
+      "files_read_in_full": 12,
+      "full_lines_read": 3258,
+      "inventory_sha256": "925533c2a9f19ef14261bc06e082247d01686042c86de20278b43a444281a62a",
+      "line_ranges_sha256": "ab4238c42dc525215b9f1927eed751b52a8ae2ac90f004c7df34c1519546789e",
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md"
     }
   },
   "boundaries": [
@@ -912,6 +933,8 @@
       "completed_scopes": [
         "Saved listing review and contact advice use one current exact-address capture. Older structured dates retain their provenance. The unsent draft action rechecks the address and captured context. Chromium exercised the check at desktop and narrow widths.",
         "An unchanged employer posting can move to a new address without losing its shortlist stage or reviewed description. Saved Jobicy roles now use an explicit publisher check for open, closed and unknown, with exact URL and response-time binding.",
+        "A publisher ID and listing address that agree now identify Jobicy revisions independently of the employer name. A compiled reopen kept the old saved ID, archived shortlist and exact 1,156-byte unsent draft. An unresolved ID is reported with the board result. A failed board write rolls back before retry.",
+        "Jobicy remote location evidence resolved two of five saved listings for United States and one for Belgium. Ambiguous city matches stayed visible for review. The evidence reopened on the desktop and narrow compiled views.",
         "The Jobs view can archive and restore individual saved roles using an observed visibility revision. The compiled workspace upgraded older data, retained application state and attempt history, and restored the visibility choice on restart. Concurrent requests produced one accepted change and one conflict.",
         "The latest direct-board run retains its recorded board reports across restart and tab reload. A fixture committed two imports while the second report write failed. Recovery showed the one recorded report and explicitly flagged possible saved jobs from the interrupted work."
       ],
@@ -1170,7 +1193,8 @@
       "next_action": "Keep coverage and lifecycle receipts tied to exact source and paths. Continue extracting production owners along exercised paths, confirm the hosted Windows agent and browser suites, and validate dry-run retention without disturbing native evidence. The previous Windows PowerShell 5.1 Get-FileHash autoload limitation remains recorded separately.",
       "completed_scopes": [
         "The read-only copy audit verified 614 independently stored intake files and kept two corpus manifests protected. The restored cohort matched 512 files. Only the 102 fixture descriptors with rebased source paths differed. The audit left both roots in place.",
-        "Eight duplicate-review commands moved into a dedicated owner. The before and after binaries passed the same 22 authenticated HTTP checks. Focused tests also covered candidate paging, stale decisions, terminal replay and cancellation."
+        "Eight duplicate-review commands moved into a dedicated owner. The before and after binaries passed the same 22 authenticated HTTP checks. Focused tests also covered candidate paging, stale decisions, terminal replay and cancellation.",
+        "The December source ledger read 12 full files across publisher identity, manual intake, ranking, workspace reads and the loopback runner. The typed snapshot preserved the complete response in paired 500- and 5,000-job checks. Browser long tasks remain an open measurement."
       ],
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "start_requirements": [

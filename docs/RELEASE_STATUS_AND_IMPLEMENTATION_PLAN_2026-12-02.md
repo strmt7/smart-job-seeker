@@ -11,11 +11,11 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The first product checkpoint was `e0e0c74e`. Each later verification
+`acc24cee`. The latest CPU checkpoint is `71d5c3f0`. Each verification
 row records its own scope and evidence. The queue retains all fourteen
 acceptance criteria and their historical evidence.
 This plan describes what to run, in what order, how to grade it and where to
-change the implementation when it fails. [Product checkpoint](https://github.com/strmt7/smart-job-seeker/commit/e0e0c74e4550c1c442664611ac4617333af65ca0) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+change the implementation when it fails. [CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/71d5c3f08b719e0f328298f395719d10343d292d) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
 The current source review inventoried 1,532 tracked files and read 12
 files in full across discovery, ranking, state projection and the compiled
@@ -62,7 +62,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 
 | Check | Result and scope |
 | --- | --- |
-| Rust workspace | Linux passed 1,474 tests with 326 explicitly ignored. Hosted Windows passed 1,598 with 462 ignored. Each workspace run reported 43 test sections. The separately collected Windows LCOV report recorded 99,991 lines hit out of 163,866 across 231 Rust files (61.02%, summed from the report's LH and LF fields). |
+| Rust workspace | Linux passed 1,489 tests with 326 explicitly ignored at the CPU checkpoint. An earlier hosted Windows run passed 1,598 with 462 ignored. Each workspace run reported 43 test sections. The separately collected Windows LCOV report recorded 99,991 lines hit out of 163,866 across 231 Rust files (61.02%, summed from the report's LH and LF fields). |
 | Reopened board search | Direct connections from this cloud host to the Indeed Flex Greenhouse and Sport Alliance Lever EU feeds were refused. Both source failures survived restart with the diagnostic connection addresses removed. At 1,280 and 412 pixels the compiled UI showed that both boards could not be verified. Neither result establishes whether the employer had vacancies. |
 | Official board response replay | Independent, robots-permitted, anonymous HTTPS reads of those exact registered API URLs returned 15 and 8 postings respectively. The compiled workspace importer stored all 23. Replaying the same bytes inserted zero jobs and counted all 23 as unchanged. All 23 saved identities reopened and the compiled dashboard returned all 23 exact publisher URLs. This measures import, deduplication and persistence for those two responses. [Indeed Flex feed](https://boards-api.greenhouse.io/v1/boards/indeedflex/jobs?content=true) · [Sport Alliance feed](https://api.eu.lever.co/v0/postings/sportalliance?mode=json) |
 | Moved employer listing | A fictional Ashby refresh replaced the listing URL and application route with the source's new addresses. The previous address, user-edited description and shortlist stage survived restart. A late older response left the new route in place. [Posting move evidence](g1/BOARD_LISTING_MOVES_2026-12-02.md) |
