@@ -1,6 +1,6 @@
 # Run the published per-user install flow in a new local profile on a disposable Windows VM.
 [CmdletBinding()]
-param()
+param([switch]$WithCpuTools)
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'This installer qualification requires Windows.' }
 $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -29,14 +29,21 @@ try {
         $ownedDirectories.Add($directory)
     }
     $bundle = Join-Path $build 'qualification.zip'
-    python -B (Join-Path $PSScriptRoot 'package-windows.py') --release --no-llama-cpp --no-chromium --no-libreoffice --output $bundle
-    if ($LASTEXITCODE -ne 0) { throw 'Could not assemble the minimal Windows package.' }
+    $packageArguments = @('-B', (Join-Path $PSScriptRoot 'package-windows.py'), '--release', '--no-llama-cpp', '--output', $bundle)
+    if (-not $WithCpuTools) { $packageArguments += @('--no-chromium', '--no-libreoffice') }
+    python @packageArguments
+    if ($LASTEXITCODE -ne 0) { throw 'Could not assemble the Windows package.' }
     $expectedHash = (Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash
     $stagedBundle = Join-Path $stage 'qualification.zip'
     Move-Item -LiteralPath $bundle -Destination $stagedBundle
 
     # The second account only needs the public qualification drivers and its own scratch space.
-    $files = @(git -C $repo ls-files -- ':(top,glob)tools/*.py' 'apps/web_app/scripts/qualify-installed-workspace.ps1' 'apps/web_app/tests/fictional-annotation-page.pdf')
+    $paths = @(':(top,glob)tools/*.py', 'apps/web_app/scripts/qualify-installed-workspace.ps1', 'apps/web_app/tests/fictional-annotation-page.pdf')
+    if ($WithCpuTools) {
+        $paths += @('apps/web_app/scripts/qualify-layout.cjs', 'apps/web_app/web',
+            'apps/web_app/tests/fictional-styled-document.png', 'apps/web_app/src/runtime_setup_smoke.py')
+    }
+    $files = @(git -C $repo ls-files -- @paths)
     if ($LASTEXITCODE -ne 0 -or -not $files.Contains('tools/qualify_workspace_backup.py')) { throw 'Qualification drivers unavailable.' }
     foreach ($file in $files) {
         $destination = Join-Path $stage $file
@@ -44,6 +51,13 @@ try {
         [IO.File]::Copy((Join-Path $repo $file), $destination)
     }
     $target = [IO.Directory]::CreateDirectory((Join-Path $stage 'target')).FullName
+    if ($WithCpuTools) {
+        $modules = [IO.Directory]::CreateDirectory((Join-Path $target 'layout-qa/node_modules')).FullName
+        Copy-Item -LiteralPath (Join-Path $repo 'target/layout-qa/node_modules/playwright-core') -Destination $modules -Recurse
+        $node = (Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+        $driverNode = Join-Path $stage 'node.exe'
+        [IO.File]::Copy($node, $driverNode)
+    }
     $password = ConvertTo-SecureString (([Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(36))) + 'aA!2') -AsPlainText -Force
     $account = New-LocalUser -Name ('sjsqa' + $id.Substring(0,12)) -Password $password -Description 'Smart Jobseeker installer test'
     $users = Get-LocalGroup -SID 'S-1-5-32-545'
@@ -68,14 +82,18 @@ try {
             '-PackagePath', $stagedBundle, '-ExpectedStandardUserSid', $account.SID.Value)) {
         $start.ArgumentList.Add($argument)
     }
+    if ($WithCpuTools) {
+        foreach ($argument in @('-WithCpuTools', '-QualificationNode', $driverNode)) { $start.ArgumentList.Add($argument) }
+    }
     $process = [Diagnostics.Process]::Start($start)
     try {
         $stdout = $process.StandardOutput.ReadToEndAsync()
         $stderr = $process.StandardError.ReadToEndAsync()
-        if (-not $process.WaitForExit(480000)) {
+        $timeoutMs = if ($WithCpuTools) { 720000 } else { 480000 }
+        if (-not $process.WaitForExit($timeoutMs)) {
             $process.Kill($true)
             $process.WaitForExit()
-            throw 'The standard-user install and restore did not finish in eight minutes.'
+            throw 'The standard-user install and restore exceeded the qualification time budget.'
         }
         if ($process.ExitCode -ne 0) { throw "The standard-user qualification failed. $($stderr.Result)" }
         $receipt = @($stdout.Result -split '\r?\n' | Where-Object { $_.StartsWith('{') }) | Select-Object -Last 1
@@ -83,6 +101,10 @@ try {
         if (-not $result -or $result.administrator -ne $false -or -not $result.default_install_and_shortcut -or
             $result.bundle_sha256 -ne $expectedHash -or -not $result.repaired -or -not $result.uninstalled) {
             throw 'The returned receipt does not identify a completed standard-user install.'
+        }
+        if ($WithCpuTools -and (-not $result.restored.installed_cpu_tools.document.rendered -or
+            -not $result.restored.installed_cpu_tools.browser_path_verified -or $result.viewport.flow -ne 'viewport')) {
+            throw 'The standard-user receipt is missing the installed browser or document result.'
         }
     } finally { $process.Dispose() }
 } finally {

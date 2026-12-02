@@ -1,5 +1,5 @@
 # Exercise the compiled program and bundled PDF tools in a disposable install.
-param([switch]$WithCpuTools, [string]$PackagePath, [string]$ExpectedStandardUserSid)
+param([switch]$WithCpuTools, [string]$PackagePath, [string]$ExpectedStandardUserSid, [string]$QualificationNode)
 
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Installed workspace qualification requires Windows.' }
@@ -13,7 +13,9 @@ if ($ExpectedStandardUserSid -and ($identity.User.Value -ne $ExpectedStandardUse
     $administrator -or $identity.Groups.Value -contains 'S-1-5-32-544')) {
     throw 'The installer must run as the designated standard user.'
 }
-$nodePath = if ($WithCpuTools) {
+$nodePath = if ($WithCpuTools -and $QualificationNode) {
+    (Resolve-Path -LiteralPath $QualificationNode).Path
+} elseif ($WithCpuTools) {
     (Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 }
 $scratch = Join-Path $target ('installed-workspace-' + [guid]::NewGuid().ToString('N'))

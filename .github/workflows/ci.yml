@@ -19,7 +19,7 @@ on:
         type: boolean
         default: false
       standard_user_install:
-        description: Install, restore and remove a minimal package under a fresh standard Windows account
+        description: Install in a fresh standard account (enable installed_workspace for bundled Chromium and Office)
         type: boolean
         default: false
 
@@ -167,13 +167,15 @@ jobs:
       - name: Prepare the development browser qualification driver
         run: npm install --prefix target/layout-qa --no-save --ignore-scripts playwright-core@1.65.0
       - name: Qualify the Windows package with bundled CPU tools
-        if: inputs.installed_workspace
+        if: inputs.installed_workspace && !inputs.standard_user_install
         timeout-minutes: 15
         run: ./apps/web_app/scripts/qualify-installed-workspace.ps1 -WithCpuTools
       - name: Check the default install and shortcut as a fresh standard user
         if: inputs.standard_user_install
-        timeout-minutes: 15
-        run: ./apps/web_app/scripts/qualify-standard-user.ps1
+        timeout-minutes: 20
+        env:
+          WITH_CPU_TOOLS: ${{ inputs.installed_workspace }}
+        run: ./apps/web_app/scripts/qualify-standard-user.ps1 -WithCpuTools:($env:WITH_CPU_TOOLS -eq 'true')
       - name: Check headless resizing, browser zoom and pane dragging
         run: python -B tools/qualify_layout.py --executable target/release/waypoint_web.exe
       - name: Check native public Jobicy availability
