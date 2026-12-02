@@ -34,4 +34,16 @@ assert.equal(nodes.get('#shortlist-selected').disabled,false);
 assert.equal(nodes.get('#assess-selected').disabled,false);
 ui.sessionStorage={setItem(){throw Error('quota');}};ui.updateSelection();
 assert.match(nodes.get('#selected-count').textContent,/may not survive reload/);
+const selectVisible = source.match(/^function selectVisibleJobs\([^]*?^}/m)?.[0];
+assert.ok(selectVisible);
+const visible = [{dataset:{jobId:'job-a'},checked:true},{dataset:{jobId:'job-b'},checked:false}];
+let changes = 0;
+const bulk = {selectedJobs:new Set(['job-a','job-off-page']), updateSelection:()=>changes++,
+  document:{querySelectorAll(selector){assert.equal(selector,'#jobs .job-select input:enabled');return visible;}}};
+vm.runInNewContext(selectVisible,bulk);
+bulk.selectVisibleJobs();
+assert.deepEqual([...bulk.selectedJobs],['job-a','job-off-page','job-b']);
+assert.ok(visible.every(box=>box.checked));
+assert.equal(changes,1);
+visible.length=0;bulk.selectVisibleJobs();assert.equal(changes,1);
 console.log('Job selection restoration and reconciliation checks passed.');

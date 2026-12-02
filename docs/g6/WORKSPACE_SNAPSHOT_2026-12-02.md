@@ -79,8 +79,8 @@ even when the full artifact is stored separately. [Qualification controller](../
 
 ## Default filtering with 20,000 saved jobs
 
-The compiled app normalized 16,000 archived-fixture title, employer and
-location strings for an empty search on startup at each width. It now skips
+The compiled app combined and normalized the title, employer and location for
+16,000 fixture jobs during an empty startup search at each width. It now skips
 that work until the user enters a query and builds the manual-review lookup
 only when that filter is enabled. Both matched builds returned the same
 14,396,000-byte workspace snapshot. Keyboard search reopened the same active
@@ -93,6 +93,15 @@ recorded five long tasks at 1,280 pixels and four at 412 pixels. The trace
 includes test-driver work. The measured improvement is zero unused search-key
 conversions with the empty query. The full response still warrants an indexed
 page design. [Filtered list](../../apps/web_app/web/app.js)
+
+## Visible job selection and reload
+
+In a compiled Chromium comparison using the same 500-job workspace, pressing
+Enter on **Select visible** selected all 88 eligible rows on the page at 1,280
+and 412 pixels. Session-storage writes fell from 88 to one per action at both
+widths. Both builds saved the same sorted job IDs and restored them after
+reload. Selecting the archived view disabled the action. The focused UI test
+also retained an existing selection from another page.
 
 ## Next steps for large workspaces
 
