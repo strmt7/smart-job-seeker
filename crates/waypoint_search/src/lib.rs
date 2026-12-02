@@ -390,46 +390,55 @@ impl<'a> EvidenceMatcher<'a> {
         }
     }
     pub fn score(&self, text: &str) -> (f32, Vec<String>) {
+        self.score_fields([text])
+    }
+
+    fn score_fields<'text>(
+        &self,
+        fields: impl IntoIterator<Item = &'text str>,
+    ) -> (f32, Vec<String>) {
         if self.skills.is_empty() {
             return (0.0, vec![]);
         }
-        let hay = text.to_lowercase();
-        let tokens: Vec<&str> = hay
-            .split(|c: char| !(c.is_alphanumeric() || matches!(c, '+' | '#' | '.' | '-')))
-            .filter(|token| !token.is_empty())
-            .collect();
         let mut found = vec![false; self.skills.len()];
         let mut count = 0;
-        for (offset, &token) in tokens.iter().enumerate() {
-            let spellings = [
-                Some(token),
-                token.ends_with('.').then(|| token.trim_end_matches('.')),
-                token
-                    .starts_with('.')
-                    .then(|| token.trim_start_matches('.')),
-            ];
-            let remaining = &tokens[offset + 1..];
-            for first in spellings.into_iter().flatten() {
-                let Some(indices) = self.by_first_token.get(first) else {
-                    continue;
-                };
-                for &index in indices {
-                    let (_, suffix) = &self.skills[index];
-                    if !found[index]
-                        && suffix.len() <= remaining.len()
-                        && suffix.iter().zip(remaining).all(|(word, token)| {
-                            *token == word
-                                || token.trim_end_matches('.') == word
-                                || token.trim_start_matches('.') == word
-                        })
-                    {
-                        found[index] = true;
-                        count += 1;
+        'fields: for text in fields {
+            let hay = text.to_lowercase();
+            let tokens: Vec<&str> = hay
+                .split(|c: char| !(c.is_alphanumeric() || matches!(c, '+' | '#' | '.' | '-')))
+                .filter(|token| !token.is_empty())
+                .collect();
+            for (offset, &token) in tokens.iter().enumerate() {
+                let spellings = [
+                    Some(token),
+                    token.ends_with('.').then(|| token.trim_end_matches('.')),
+                    token
+                        .starts_with('.')
+                        .then(|| token.trim_start_matches('.')),
+                ];
+                let remaining = &tokens[offset + 1..];
+                for first in spellings.into_iter().flatten() {
+                    let Some(indices) = self.by_first_token.get(first) else {
+                        continue;
+                    };
+                    for &index in indices {
+                        let (_, suffix) = &self.skills[index];
+                        if !found[index]
+                            && suffix.len() <= remaining.len()
+                            && suffix.iter().zip(remaining).all(|(word, token)| {
+                                *token == word
+                                    || token.trim_end_matches('.') == word
+                                    || token.trim_start_matches('.') == word
+                            })
+                        {
+                            found[index] = true;
+                            count += 1;
+                        }
                     }
                 }
-            }
-            if count == self.skills.len() {
-                break;
+                if count == self.skills.len() {
+                    break 'fields;
+                }
             }
         }
         let matched = self
@@ -442,11 +451,9 @@ impl<'a> EvidenceMatcher<'a> {
         (count as f32 / self.skills.len() as f32, matched)
     }
 
+    /// Count a qualification only when its whole phrase occurs within a listing field.
     pub fn score_listing(&self, title: &str, description: &str) -> (f32, Vec<String>) {
-        if self.skills.is_empty() {
-            return (0.0, Vec::new());
-        }
-        self.score(&format!("{title} {description}"))
+        self.score_fields([title, description])
     }
 }
 
@@ -869,8 +876,8 @@ mod tests {
         .collect();
         let matcher = EvidenceMatcher::new(&skills);
         let (score, matched) = matcher.score_listing(
-            "Data",
-            "SCIENCE; élève ΟΣ, C++ and C# .NET.; node.js. ..rust..",
+            "Data SCIENCE",
+            "élève ΟΣ, C++ and C# .NET.; node.js. ..rust..",
         );
         assert_eq!(
             matched,
@@ -885,6 +892,14 @@ mod tests {
             ]
         );
         assert_eq!(score, 7.0 / 9.0);
+        assert_eq!(
+            matcher.score_listing("Junior Data", "Science role"),
+            (0.0, vec![])
+        );
+        assert_eq!(
+            matcher.score_listing("Data science", "data science"),
+            (1.0 / 9.0, vec!["data science".into()])
+        );
         assert_eq!(
             matcher.score("rust. .rust Rust"),
             (1.0 / 9.0, vec!["rust".into()])

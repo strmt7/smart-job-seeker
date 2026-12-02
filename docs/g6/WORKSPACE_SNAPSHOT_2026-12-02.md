@@ -131,6 +131,27 @@ The 500-job single-qualification case took roughly one extra millisecond.
 The 5,000-job timings varied across processes. Transfer, browser parsing and
 profile-change refreshes still need separate profiling.
 
+### Qualification phrases in titles and descriptions
+
+The literal overlap score now requires the entire qualification phrase in
+one title or one description. In a compiled fixture, `Data science` had
+received credit when the title ended in `Data` and the description began
+with `Science`. That row now has zero overlap. The three roles with the
+complete phrase in the title, description or both retain their single
+match. The unrelated role retains zero overlap.
+
+A second matched check compared two processes per build on 5,000 roles and
+six reviewed qualifications. The 3,660,813-byte ranked responses agreed
+after ignoring observation ages. The median response times varied by
+process. All nine app processes from the field comparison and the larger
+check closed their listeners.
+
+The scorer keeps one match set across the two fields and preserves the
+original qualification order, case handling and punctuation for terms
+such as `C++`, `C#`, `.NET` and `node.js`. The workspace's free-text search
+still covers the visible title, employer and location together.
+[Qualification scorer](../../crates/waypoint_search/src/lib.rs)
+
 ## Comparing changes from a stale profile editor
 
 When a second editor saves, **Compare and rebase edits** now reads only the

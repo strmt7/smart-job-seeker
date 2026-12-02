@@ -783,6 +783,7 @@ remaining review visible. Full line coverage remains open.
 | `crates/waypoint_store/src/job_visibility.rs` | 263 | `c0450cfcfe06` |
 | `crates/waypoint_store/src/jobicy_observations.rs` | 124 | `2630498f0c69` |
 | `crates/waypoint_workspace/src/jobicy_status.rs` | 284 | `8c96cf66cf43` |
+| `tools/workspace_backup.py` | 228 | `e29c370dfe51` |
 | `tools/qualify_workspace_backup.py` | 292 | `3558c170a050` |
 | `tools/qualify_layout.py` | 136 | `5bb086a4fccc` |
 | `apps/web_app/scripts/qualify-installed-workspace.ps1` | 119 | `97b240210fdc` |
@@ -795,6 +796,21 @@ from an ordered query, using persisted observations for the same exact
 address. The regression retains the selected job and the 100-posting limit,
 then prioritizes the previously unchecked posting on the next batch.
 [Batch evidence](../g1/JOBICY_AVAILABILITY_2026-12-02.md#planning-a-batch-in-a-large-workspace)
+
+Cold backup holds the app's workspace lock while copying. The copy and a
+fresh source read must match before the manifest is published. Restore
+stages a separate workspace and compares its inventory before publishing
+the directory. The latest Linux replay reopened the exact archived job,
+profile, application history, unsent email and five PDFs. Both listeners
+closed. [Backup owner](../../tools/workspace_backup.py) · [Recovery commands](../RUNTIME_SETUP.md#back-up-and-restore-a-closed-workspace)
+
+The current ranking source contains 1,066 lines at `2b744e8e7d45`. This
+review carried forward the prior full read and examined the changed score
+path and assertions. A full qualification phrase must occur within one
+listing field. The title and description share the set of already matched
+qualifications, so a repeated phrase contributes once. The matched
+larger-scale run kept exact ranks and projected evidence.
+[Scoring evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#qualification-phrases-in-titles-and-descriptions)
 
 ### Workspace projection and response limits
 
