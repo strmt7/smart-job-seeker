@@ -6,7 +6,9 @@ if ($env:OS -ne 'Windows_NT') { throw 'Installed workspace qualification require
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
 $target = (Resolve-Path -LiteralPath (Join-Path $repo 'target')).Path
-$nodePath = if ($WithCpuTools) { (Get-Command node.exe -CommandType Application -ErrorAction Stop).Source }
+$nodePath = if ($WithCpuTools) {
+    (Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+}
 $scratch = Join-Path $target ('installed-workspace-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $scratch | Out-Null
 $bundle = Join-Path $scratch 'qualification.zip'
@@ -82,7 +84,9 @@ with pypdfium2.PdfDocument(sys.argv[1]) as document:
         }
         $browser = Join-Path $installed 'dependencies/chromium/chrome-headless-shell.exe'
         $layout = Join-Path $repo 'tools/qualify_layout.py'
-        $layoutOutput = & $python -B -E -s $layout --flow viewport --node $nodePath --browser $browser --executable $program
+        $layoutArguments = @('-B', '-E', '-s', $layout, '--flow', 'viewport', "--node=$nodePath",
+            "--browser=$browser", "--executable=$program")
+        $layoutOutput = & $python @layoutArguments
         if ($LASTEXITCODE -ne 0) { throw "Installed browser viewport checks failed ($LASTEXITCODE)." }
         $viewport = $layoutOutput | Where-Object { $_.StartsWith('{') } | ConvertFrom-Json
         if ($viewport.flow -ne 'viewport' -or $viewport.cases -lt 1 -or $viewport.quick -ne $false -or

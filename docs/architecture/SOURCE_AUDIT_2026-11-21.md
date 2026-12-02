@@ -793,6 +793,16 @@ report's binary digest to that file before grading. The compiled and
 source-assets viewport reports passed their own scope and could not qualify
 real browser zoom. [Layout controller](../../tools/qualify_layout.py)
 
+The installed-package run strips the app's `PATH` to the Windows system
+directories. The development browser controller receives the full path to
+Node. On the hosted runner, `Get-Command` returned both the configured Node
+and a system Node installation. Passing both triggered an argument error
+before Chromium started. The runner now selects the first matching
+application and forwards each executable path as one argument. A controlled
+PowerShell probe reproduced the two results, then verified the exact
+selected Node, browser and app paths with spaces and non-ASCII characters.
+[Installed-package runner](../../apps/web_app/scripts/qualify-installed-workspace.ps1) · [Hosted launcher failure](https://github.com/strmt7/smart-job-seeker/actions/runs/46891145585/job/143495292916)
+
 ### LibreOffice settings and converted PDF reads
 
 Reviewed all 666 lines of `document_convert.rs` at `e8289e1417a3` and all
