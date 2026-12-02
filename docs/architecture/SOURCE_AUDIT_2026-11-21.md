@@ -554,3 +554,22 @@ reopened a source record for each candidate input mode, and all three
 processes and listeners closed. The seeder binary SHA-256 was
 `e95dba437df47bec45d72607ba1586c2bdfca0b7518e8d2b4c105ffc7ccae0c9`.
 The check made zero native inference attempts. [Seeder and recovery fixtures](../../apps/web_app/src/job_capture.rs) · [Panel commands and scope](../FORM_EVALUATION.md#sequential-native-panel-runs)
+
+### Saved form archive read and publication
+
+Reviewed each line of the archive-worker and candidate snapshot owners,
+the revised inventory logic, and the calling status and history projections.
+
+| Complete source file | Physical lines | SHA-256 prefix |
+| --- | ---: | --- |
+| `apps/web_app/src/archive_read.rs` | 490 | `eae32ea5b013` |
+| `apps/web_app/src/rehearsal_candidate.rs` | 1,049 | `ed922ce9ae81` |
+| `apps/web_app/src/rehearsal_archive.rs` | 401 | `f0abfea14bf1` |
+
+The app's archive check used to allocate each retained PDF as a byte vector.
+The saved history only needs those files' length, initial PDF header and
+digest to bind them to the snapshot. Streaming preserves those checks.
+The worker's bounded request/response and attempt status remain separate
+from artifact verification. Matched compiled requests with six archived
+PDFs returned identical result bytes and used about 20 MiB less peak memory.
+[Matched archive measurements](../g1/EMAIL_ARCHIVE_CPU_2026-12-02.md#saved-form-review-with-six-pdfs)

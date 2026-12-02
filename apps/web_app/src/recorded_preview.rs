@@ -110,6 +110,15 @@ pub(crate) fn read(path: &Path, max: usize) -> Result<Vec<u8>, String> {
     Ok(data)
 }
 
+pub(crate) fn fingerprint_file(path: &Path, max: usize) -> Result<(String, usize), String> {
+    let (digest, bytes) = waypoint_domain::sha256_stream(open_bounded(path, max)?)
+        .map_err(|_| "Cannot read saved page evidence")?;
+    if bytes > max as u64 {
+        return Err("Saved page evidence exceeds its limit".into());
+    }
+    Ok((digest, bytes as usize))
+}
+
 impl Source {
     pub(crate) fn source_digest(&self) -> Result<String, String> {
         if let Some(digest) = &self.candidate_snapshot_sha256 {

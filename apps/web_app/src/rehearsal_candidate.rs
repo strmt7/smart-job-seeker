@@ -550,23 +550,34 @@ impl Snapshot {
         let root = document_root(directory)?;
         ordinary(&root, true)?;
         let mut files = std::collections::BTreeMap::new();
+        const CHANGED: &str = "Candidate PDF changed after selection";
+        const READ_ERROR: &str = "Cannot verify candidate PDF";
         for doc in &self.documents {
             let path = root.join(&doc.filename);
             ordinary(&path, false)?;
-            let mut bytes = Vec::new();
-            fs::File::open(path)
-                .and_then(|file| file.take(MAX_PDF_BYTES as u64 + 1).read_to_end(&mut bytes))
-                .map_err(|_| "Cannot verify candidate PDF")?;
-            if bytes.len() != doc.size
-                || !bytes.starts_with(b"%PDF-")
-                || waypoint_domain::sha256_hex(&bytes) != doc.sha256
-            {
-                return Err("Candidate PDF changed after selection".into());
+            let mut stream = fs::File::open(path)
+                .map_err(|_| READ_ERROR)?
+                .take(doc.size as u64 + 1);
+            let mut header = [0; 5];
+            stream
+                .read_exact(&mut header)
+                .map_err(|error| match error.kind() {
+                    std::io::ErrorKind::UnexpectedEof => CHANGED,
+                    _ => READ_ERROR,
+                })?;
+            if &header != b"%PDF-" {
+                return Err(CHANGED.into());
+            }
+            let (digest, bytes) = waypoint_domain::sha256_stream(header.as_slice().chain(stream))
+                .map_err(|_| READ_ERROR)?;
+            if bytes != doc.size as u64 || digest != doc.sha256 {
+                return Err(CHANGED.into());
             }
             if let Some(review) = &doc.visual_review {
                 let path = directory.join(format!("candidate-{}.review.json", doc.filename));
-                let bytes = crate::recorded_preview::read(&path, MAX_REVIEW_BYTES)?;
-                if waypoint_domain::sha256_hex(&bytes) != review.sha256 {
+                let (digest, _) =
+                    crate::recorded_preview::fingerprint_file(&path, MAX_REVIEW_BYTES)?;
+                if digest != review.sha256 {
                     return Err("Archived visual check changed after selection".into());
                 }
             }
@@ -731,6 +742,31 @@ mod tests {
         assert!(!root.join("cover-letter.pdf").exists());
         assert!(!snapshots.join(SNAPSHOT_FILE).exists());
     }
+
+    #[test]
+    fn archived_pdf_verification_requires_exact_size_and_pdf_header() {
+        let ws = workspace();
+        let (_folder, snapshots) = folders();
+        let binding =
+            stage_selected(&ws, &snapshots, "job", None, &[selected("cv", Role::Cv)]).unwrap();
+        let mut snapshot = load(&snapshots, &binding).unwrap();
+        let path = document_root(&snapshots).unwrap().join("resume.pdf");
+        let original = fs::read(&path).unwrap();
+        let mut longer = original.clone();
+        longer.push(b' ');
+        let mut invalid_header = original.clone();
+        invalid_header[0] = b'!';
+        let variants: [&[u8]; 3] = [&longer, &original[..original.len() - 1], &invalid_header];
+        for changed in variants {
+            fs::write(&path, changed).unwrap();
+            snapshot.documents[0].sha256 = waypoint_domain::sha256_hex(changed);
+            assert!(snapshot.attachments(&snapshots, "job").is_err());
+        }
+        fs::write(&path, &original).unwrap();
+        snapshot.documents[0].sha256 = waypoint_domain::sha256_hex(&original);
+        assert!(snapshot.attachments(&snapshots, "job").unwrap().is_some());
+    }
+
     #[test]
     fn selected_contact_source_and_document_purposes_remain_explicit() {
         let ws = workspace();

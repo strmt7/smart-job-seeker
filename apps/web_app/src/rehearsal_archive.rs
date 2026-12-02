@@ -1,5 +1,5 @@
 //! File inventories for saved-form rehearsals.
-use crate::recorded_preview::{directory, read, MAX_ARCHIVED_ANSWER_BYTES};
+use crate::recorded_preview::{directory, fingerprint_file, read, MAX_ARCHIVED_ANSWER_BYTES};
 use crate::rehearsal_candidate::{
     self, MAX_PDF_BYTES, MAX_REVIEW_BYTES, SNAPSHOT_BYTES, SNAPSHOT_FILE,
 };
@@ -36,22 +36,15 @@ impl Inventory<'_> {
         if self.files.len() == MAX_FILES || limit == 0 {
             return Err("The preparation archive reached its inventory budget".into());
         }
-        let data = read(&self.root.join(path), limit)
+        let (sha256, bytes) = fingerprint_file(&self.root.join(path), limit)
             .map_err(|_| format!("Cannot inventory saved file {path}"))?;
-        let sha256 = sha256_hex(&data);
         if expected.is_some_and(|expected| sha256 != expected) {
             return Err(format!(
                 "Saved file {path} differs from its recorded fingerprint"
             ));
         }
-        self.total += data.len();
-        self.files.insert(
-            path.into(),
-            Artifact {
-                sha256,
-                bytes: data.len(),
-            },
-        );
+        self.total += bytes;
+        self.files.insert(path.into(), Artifact { sha256, bytes });
         Ok(())
     }
 

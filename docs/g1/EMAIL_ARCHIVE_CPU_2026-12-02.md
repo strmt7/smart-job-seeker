@@ -67,3 +67,28 @@ open left the database unchanged and blocked workspace reads and writes.
 Restoring the original key and selecting Retry recovered the same draft.
 The original, relocated and missing-key test processes all exited with code
 zero and closed their listeners. [Hosted Windows evidence](https://github.com/strmt7/smart-job-seeker/actions/runs/46862855413/job/143396398676)
+
+## Saved-form review with six PDFs
+
+The form archive now hashes its inventory members without retaining file
+contents. Reopening verifies the PDF header, selected byte count and hash
+with the same 32 KiB streaming buffer as email archives. Linked visual
+reviews retain their own bound digest. A larger declared file stops after
+the selected size plus one byte.
+
+Two optimized Linux builds reopened the same fictional review with six
+PDFs totaling 59,768,832 bytes. Each made five status requests in two fresh
+processes. Linux reported peak resident memory of 33.2–33.4 MiB before the
+change and 13.3–13.4 MiB after it. The two median response times were 63.50
+and 62.54 ms before, and 53.04 and 50.79 ms after. All twenty responses had
+the same SHA-256. Both builds rejected same-length substitution, truncation,
+growth and an invalid PDF header. They reopened the complete report after
+restoring the original PDF. All six app processes and their listeners
+closed. The diagnostic fixture measured archived reads and made zero
+native inference attempts.
+
+Baseline and candidate executable SHA-256 digests are
+`317be738333e0b90ed465812cdf1bca6d9409174569871285e7952ad1f4a18ef` and
+`91cc96a5c2eeceb74a574608742c26b23299b35dab0c80bfb3b57af14236293a`.
+Windows uses the separate file reader for the same retained review. Its
+peak memory remains unmeasured. [Rehearsal archive](../../apps/web_app/src/rehearsal_archive.rs) · [Rust bounded reads](https://doc.rust-lang.org/std/io/trait.Read.html#method.take)
