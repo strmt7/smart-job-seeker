@@ -104,8 +104,10 @@ mod tests {
             "id":"fixture","title":"Fictional engineer","jobUrl":listing,"applyUrl":route
         }]})
         .to_string();
-        let fetcher = StaticFetcher::default()
-            .route("https://api.ashbyhq.com/posting-api/job-board/ashby", &body);
+        let fetcher = StaticFetcher::default().route(
+            "https://api.ashbyhq.com/posting-api/job-board/ashby?includeCompensation=true",
+            &body,
+        );
         assert_eq!(
             ws.discover(&[DiscoveryTarget::new("ashby", "ashby")], &fetcher, 100)
                 .inserted,

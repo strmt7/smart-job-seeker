@@ -255,7 +255,54 @@ function showCapturedSalary(panel, result) {
   const label = parts.length ? `Original listing salary: ${parts.join(' · ')}` : 'The original listing contains salary data that needs manual review.';
   panel.append(element('p', label), element('p', `${captured}The listing may have changed. Verify the amount, currency, period and gross or net with the employer. This is not a salary match.`, 'footnote'));
 }
-function showBoardSalary(panel, observation) {
+function showTieredCompensation(panel, observation) {
+  const pay = observation?.compensation;
+  if (!pay) return false;
+  const labels = {
+    Salary: 'Salary', Bonus: 'Bonus', Commission: 'Commission',
+    EquityPercentage: 'Equity percentage', EquityCashValue: 'Equity cash value',
+  };
+  function componentList(items) {
+    const list = element('ul');
+    for (const item of items) {
+      const kind = Object.hasOwn(labels, item.kind) ? labels[item.kind] : item.kind || 'Pay component';
+      const hasMin = item.minimum != null, hasMax = item.maximum != null;
+      let amount = '';
+      if (hasMin && hasMax) amount = item.minimum === item.maximum ? item.minimum : `${item.minimum}–${item.maximum}`;
+      else if (hasMin) amount = `from ${item.minimum}`;
+      else if (hasMax) amount = `up to ${item.maximum}`;
+      if (amount && item.kind === 'EquityPercentage') amount += '%';
+      const interval = item.interval === 'NONE' ? '' : item.interval;
+      const fields = [kind, amount, item.currency, interval, item.summary].filter(Boolean);
+      list.append(element('li', fields.join(' · ')));
+    }
+    return list;
+  }
+  panel.append(element('p', 'Ashby published compensation'));
+  for (const tier of pay.tiers) {
+    const details = element('details');
+    details.append(element('summary', tier.title || 'Published pay tier'));
+    if (tier.summary) details.append(element('p', tier.summary));
+    if (tier.notes) details.append(element('p', tier.notes));
+    if (tier.components.length) details.append(componentList(tier.components));
+    panel.append(details);
+  }
+  if (pay.summary || pay.salary_summary || pay.summary_components.length) {
+    const details = element('details');
+    details.append(element('summary', 'Publisher’s pay summary'));
+    for (const text of new Set([pay.summary, pay.salary_summary].filter(Boolean))) details.append(element('p', text));
+    if (pay.summary_components.length) details.append(componentList(pay.summary_components));
+    panel.append(details);
+  }
+  if (pay.incomplete) panel.append(element('p', 'Some published compensation could not be displayed. Check the original listing.', 'review-label'));
+  const time = observation.observed_at;
+  const observed = Number.isSafeInteger(time) && time > 0 && time <= 253402300799
+    ? `Observed ${new Date(time * 1000).toISOString().slice(0, 10)} UTC. ` : '';
+  panel.append(element('p', `${observed}Check which tier and pay basis apply to your offer.`, 'footnote'));
+  return true;
+}
+function showBoardSalary(panel, observation, tiered) {
+  if (tiered) return showTieredCompensation(panel, tiered);
   const range = observation?.range;
   if (!range || (range.minimum == null && range.maximum == null)) return false;
   const board = {jobicy: 'Jobicy', lever: 'Lever'}[observation.source];
@@ -402,7 +449,7 @@ function matchDetails(row,fitBadge){
   try {
    const result = await api('/api/listing-salary-evidence', listingEvidenceRequest(row.job));
    salary.replaceChildren();
-   const hasBoardPay = showBoardSalary(salary, result.board_salary);
+   const hasBoardPay = showBoardSalary(salary, result.board_salary, result.board_compensation);
    if (result.salary_evidence != null) showCapturedSalary(salary, result);
    else if (!hasBoardPay) salary.append(element('p', 'No structured salary evidence is available in the saved capture.', 'footnote'));
    showListingDateEvidence(salary, result);

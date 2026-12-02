@@ -1019,6 +1019,13 @@ impl Workspace {
         Ok(self.store.published_salary(id)?)
     }
 
+    pub fn published_compensation(
+        &self,
+        id: &JobIdentityId,
+    ) -> Result<Option<waypoint_store::published_salary::TierObservation>, WorkspaceError> {
+        Ok(self.store.published_compensation(id)?)
+    }
+
     pub fn job_description(&self, id: &JobIdentityId) -> Result<Option<String>, WorkspaceError> {
         Ok(self.store.job_description(id)?)
     }
@@ -1524,7 +1531,10 @@ impl Workspace {
             &posting.content_hash_source,
             posting.description.as_deref(),
             posting.remote_evidence,
-            posting.published_salary.as_ref(),
+            BoardPay {
+                range: posting.published_salary.as_ref(),
+                tiers: posting.published_compensation.as_ref(),
+            },
         );
         let now = now_unix.to_string();
 
@@ -1633,6 +1643,12 @@ impl Workspace {
                             {
                                 // If saved text no longer reproduces the previous publisher
                                 // revision, keep it for the user's explicit reinspection choice.
+                                let salary = store.published_salary(&id)?;
+                                let tiered = if posting.source == "ashby" {
+                                    store.published_compensation(&id)?
+                                } else {
+                                    None
+                                };
                                 previous
                                     != board_content_hash(
                                         &existing.title,
@@ -1641,7 +1657,10 @@ impl Workspace {
                                         &posting.content_hash_source,
                                         Some(saved),
                                         store.job_remote_observation(&id)?,
-                                        store.published_salary(&id)?.as_ref().map(|s| &s.range),
+                                        BoardPay {
+                                            range: salary.as_ref().map(|value| &value.range),
+                                            tiers: tiered.as_ref().map(|value| &value.compensation),
+                                        },
                                     )
                             }
                             _ => false,
@@ -1696,6 +1715,16 @@ impl Workspace {
                 &hash,
                 now_unix,
                 posting.published_salary.as_ref(),
+            )?;
+        }
+        if posting.source == "ashby" {
+            store.set_published_compensation(
+                &id,
+                &posting.source,
+                &posting.source_url,
+                &hash,
+                now_unix,
+                posting.published_compensation.as_ref(),
             )?;
         }
         if matches!(posting.source.as_str(), "ashby" | "lever") {
@@ -1816,6 +1845,11 @@ pub fn default_registry() -> PermissionRegistry {
         .expect("shipped source registry must always parse")
 }
 
+struct BoardPay<'a> {
+    range: Option<&'a waypoint_domain::PublishedSalaryRange>,
+    tiers: Option<&'a waypoint_domain::compensation::TieredCompensation>,
+}
+
 fn board_content_hash(
     title: &str,
     employer: &str,
@@ -1823,13 +1857,17 @@ fn board_content_hash(
     source: &str,
     description: Option<&str>,
     remote: Option<bool>,
-    salary: Option<&waypoint_domain::PublishedSalaryRange>,
+    pay: BoardPay<'_>,
 ) -> String {
     let mut content = format!("{title}|{employer}|{location}|{source}|{description:?}|{remote:?}");
     // Keep the historical digest for postings with no salary evidence.
-    if let Some(salary) = salary {
+    if let Some(salary) = pay.range {
         content.push_str("|salary=");
         content.push_str(&serde_json::to_string(salary).expect("salary contains only strings"));
+    }
+    if let Some(tiers) = pay.tiers {
+        content.push_str("|tiers=");
+        content.push_str(&serde_json::to_string(tiers).expect("compensation contains JSON fields"));
     }
     sha256_hex(content.as_bytes())
 }

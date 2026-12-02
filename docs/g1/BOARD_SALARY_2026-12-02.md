@@ -76,8 +76,8 @@ SHA-256 was `055184c9e9d82afb9b17cfec56f5bea819861d64255da2aa597ec54a8a5ae70d`.
 ## Additional board coverage
 
 Ashby's public API has location-specific tiers and separate salary, bonus
-and equity components. Extend its representation with that scope before
-requesting compensation. Greenhouse documents pay ranges on an individual
+and equity components. The importer now requests these terms and preserves
+their individual scope. Greenhouse documents pay ranges on an individual
 posting and exposes fields in cents. Verify units and location applicability
 using a fresh permitted detail response. Google's `baseSalary` describes
 employer-provided base pay. Preserve that distinction when comparing a page
@@ -110,5 +110,42 @@ The API host returned HTTP 401 for its robots file. The three documented
 public job-board endpoints returned HTTP 200 without credentials. The app
 registry permits public Ashby discovery and reading. The retained original
 payloads were 3,095,394, 451,506 and 178,786 bytes, respectively. These
-are observed source records for the next implementation and grading round.
+are the original responses used in the matched importer qualification.
 [Ashby API documentation](https://developers.ashbyhq.com/docs/public-job-posting-api) · [Ashby board](https://api.ashbyhq.com/posting-api/job-board/ashby?includeCompensation=true) · [Linear board](https://api.ashbyhq.com/posting-api/job-board/linear?includeCompensation=true) · [PostHog board](https://api.ashbyhq.com/posting-api/job-board/posthog?includeCompensation=true)
+
+### Import, revision and display
+
+The original binary imported the same 114 jobs without any structured
+Ashby pay. After the change, reopening the compiled workspace returned
+all 235 tiers, 510 tier-specific components and 180 publisher summary
+components on the 84 populated jobs. An independent reader compared every
+tier title, note, component type, summary, interval, currency and numeric
+bound against the corresponding source JSON. The remaining 30 jobs had
+no pay observation. Repeating the import kept all 114 saved identities.
+
+At widths of 1280 and 412 pixels, a keyboard user opened one tier without
+mixing its amounts with another tier, then opened a job without pay. A
+fictional precision test retained `9007199254740993.125` KWD and scientific
+notation as published. An inverted bound or malformed component leaves
+the other readable data available with an incomplete-evidence notice. The
+per-job receipt allows 128 KiB of input, 128 tiers and 512 components
+across tiers and summaries. A larger or incomplete receipt directs the
+user to the original listing. The complete board still uses the normal
+board response limit. The largest observed receipt was about 5 KiB and
+one listing published eight tiers.
+
+The workspace binds the terms to the job, source URL and content digest in
+the import transaction. A pay-only revision changes the digest. A newer
+empty response clears the current terms and a late older revision cannot
+bring them back. The candidate kept the reviewed description, shortlist
+and archived state. On an existing schema-62 workspace, the upgrade to
+schema 63 preserved all 56 Lever job identities, URLs and content digests,
+the 13 saved pay observations and the chosen archived shortlist entry.
+A second reopen returned the same records.
+
+The optimized Linux candidate SHA-256 was
+`f59ba2d011b805e7d63bfe55ac08096fcd8d2be5256e87bf17c8bf6ca9ea5a0d`.
+The original public fetch and the compiled replay used separate transports.
+On this Linux host the compiled app's direct live connections reported
+network errors for all three boards. The text-matching and salary
+constraints continue to require their own evidence.

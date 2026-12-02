@@ -34,7 +34,8 @@ fn live_greenhouse_board_parses() {
 #[test]
 #[ignore = "network test; run explicitly with --ignored"]
 fn live_ashby_board_parses() {
-    let body = get("https://api.ashbyhq.com/posting-api/job-board/ashby").unwrap();
+    let body = get("https://api.ashbyhq.com/posting-api/job-board/ashby?includeCompensation=true")
+        .unwrap();
     let parsed = parse_ashby("ashby", &body).unwrap();
     assert!(!parsed.is_empty(), "ashby board should list jobs");
     assert!(parsed.iter().all(|p| p.identity.starts_with("ashby::")));

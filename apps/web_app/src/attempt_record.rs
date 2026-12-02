@@ -5279,8 +5279,10 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut ws = Workspace::open(root.path()).unwrap();
         let body = r#"{"jobs":[{"id":"onsite","title":"Engineer","jobUrl":"https://jobs.ashbyhq.com/ashby/onsite","isRemote":false}]}"#;
-        let fetcher = waypoint_workspace::StaticFetcher::default()
-            .route("https://api.ashbyhq.com/posting-api/job-board/ashby", body);
+        let fetcher = waypoint_workspace::StaticFetcher::default().route(
+            "https://api.ashbyhq.com/posting-api/job-board/ashby?includeCompensation=true",
+            body,
+        );
         assert_eq!(
             ws.discover(
                 &[waypoint_workspace::DiscoveryTarget::new("ashby", "ashby")],

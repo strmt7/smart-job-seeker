@@ -530,6 +530,12 @@ const MIGRATIONS: &[&str] = &[
        CHECK(minimum IS NOT NULL OR maximum IS NOT NULL)
      ) STRICT, WITHOUT ROWID;
      UPDATE meta SET value='62' WHERE key='schema_version';",
+    "CREATE TABLE job_compensation_tiers(
+       job_id TEXT PRIMARY KEY NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+       source TEXT NOT NULL, listing_url TEXT NOT NULL, content_hash TEXT NOT NULL,
+       observed_at INTEGER, compensation TEXT NOT NULL
+     ) STRICT, WITHOUT ROWID;
+     UPDATE meta SET value='63' WHERE key='schema_version';",
 ];
 
 pub mod archive_history;

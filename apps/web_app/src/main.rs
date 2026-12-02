@@ -13714,8 +13714,10 @@ mod tests {
         let worker = std::thread::spawn(move || {
             let mut ws = Workspace::in_memory().unwrap();
             let body = r#"{"jobs":[{"id":"onsite","title":"Engineer","jobUrl":"https://jobs.ashbyhq.com/ashby/onsite","location":"Paris","isRemote":false},{"id":"unknown","title":"Engineer","jobUrl":"https://jobs.ashbyhq.com/ashby/unknown","location":"Paris"}]}"#;
-            let fetcher = waypoint_workspace::StaticFetcher::default()
-                .route("https://api.ashbyhq.com/posting-api/job-board/ashby", body);
+            let fetcher = waypoint_workspace::StaticFetcher::default().route(
+                "https://api.ashbyhq.com/posting-api/job-board/ashby?includeCompensation=true",
+                body,
+            );
             assert_eq!(
                 ws.discover(&[DiscoveryTarget::new("ashby", "ashby")], &fetcher, 1)
                     .inserted,
@@ -13838,7 +13840,10 @@ mod tests {
             let body = r#"{"jobs":[{"id":"fixture","title":"Engineer","jobUrl":"https://jobs.ashbyhq.com/ashby/fixture","applyUrl":"https://jobs.ashbyhq.com/ashby/fixture/application"}]}"#;
             let european = r#"[{"id":"fictional","text":"Engineer","hostedUrl":"https://jobs.eu.lever.co/example/fictional","applyUrl":"https://jobs.eu.lever.co/example/fictional/apply"}]"#;
             let fetcher = waypoint_workspace::StaticFetcher::default()
-                .route("https://api.ashbyhq.com/posting-api/job-board/ashby", body)
+                .route(
+                    "https://api.ashbyhq.com/posting-api/job-board/ashby?includeCompensation=true",
+                    body,
+                )
                 .route(
                     "https://api.eu.lever.co/v0/postings/example?mode=json",
                     european,
@@ -13905,7 +13910,7 @@ mod tests {
             r#"{{"jobs":[{{"id":"fixture","title":"Engineer","jobUrl":"{listing}","applyUrl":"{route}"}}]}}"#
         );
         let target = [waypoint_workspace::DiscoveryTarget::new("ashby", "ashby")];
-        let board = "https://api.ashbyhq.com/posting-api/job-board/ashby";
+        let board = "https://api.ashbyhq.com/posting-api/job-board/ashby?includeCompensation=true";
         let fetcher = waypoint_workspace::StaticFetcher::default().route(board, &body);
         assert_eq!(ws.discover(&target, &fetcher, 100).inserted, 1);
         let job = ws.jobs().unwrap().remove(0);

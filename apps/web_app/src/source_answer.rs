@@ -445,7 +445,7 @@ pub(crate) mod tests {
             "descriptionPlain":"Build reliable software using Rust."
         }]});
         let fetcher = waypoint_workspace::StaticFetcher::default().route(
-            "https://api.ashbyhq.com/posting-api/job-board/fictional",
+            "https://api.ashbyhq.com/posting-api/job-board/fictional?includeCompensation=true",
             &payload.to_string(),
         );
         assert_eq!(

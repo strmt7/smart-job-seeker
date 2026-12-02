@@ -1911,7 +1911,7 @@ mod tests {
         }
         let listing = "https://jobs.ashbyhq.com/ashby/fixture";
         let route = "https://jobs.ashbyhq.com/ashby/fixture/application";
-        let board = "https://api.ashbyhq.com/posting-api/job-board/ashby";
+        let board = "https://api.ashbyhq.com/posting-api/job-board/ashby?includeCompensation=true";
         let earlier = "Original requirements";
         let revised = "Updated requirements";
         let body = format!(

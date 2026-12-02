@@ -35,20 +35,33 @@ fn bound(raw: &RawValue) -> Result<Bound<'_>, ()> {
     })
 }
 
+pub(super) fn amounts(
+    min: Option<&RawValue>,
+    max: Option<&RawValue>,
+) -> Result<(Option<String>, Option<String>), ()> {
+    let minimum = min.map(bound).transpose()?;
+    let maximum = max.map(bound).transpose()?;
+    if minimum
+        .as_ref()
+        .zip(maximum.as_ref())
+        .is_some_and(|(lo, hi)| lo.magnitude > hi.magnitude)
+    {
+        return Err(());
+    }
+    Ok((
+        minimum.map(|bound| bound.text.to_owned()),
+        maximum.map(|bound| bound.text.to_owned()),
+    ))
+}
+
 fn range(
     min: Option<&RawValue>,
     max: Option<&RawValue>,
     currency: &Value,
     period: &Value,
 ) -> Option<PublishedSalaryRange> {
-    let minimum = min.map(bound).transpose().ok()?;
-    let maximum = max.map(bound).transpose().ok()?;
-    if (minimum.is_none() && maximum.is_none())
-        || minimum
-            .as_ref()
-            .zip(maximum.as_ref())
-            .is_some_and(|(lo, hi)| lo.magnitude > hi.magnitude)
-    {
+    let (minimum, maximum) = amounts(min, max).ok()?;
+    if minimum.is_none() && maximum.is_none() {
         return None;
     }
     let currency = currency
@@ -62,8 +75,8 @@ fn range(
         .filter(|s| !s.is_empty() && s.len() <= 40 && !s.chars().any(char::is_control))
         .map(str::to_owned);
     Some(PublishedSalaryRange {
-        minimum: minimum.map(|value| value.text.to_owned()),
-        maximum: maximum.map(|value| value.text.to_owned()),
+        minimum,
+        maximum,
         currency,
         period,
         terms: None,

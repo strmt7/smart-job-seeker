@@ -5,7 +5,8 @@ use super::*;
 
 const GH_URL: &str = "https://boards-api.greenhouse.io/v1/boards/vercel/jobs?content=true";
 const LEVER_URL: &str = "https://api.lever.co/v0/postings/spotify?mode=json";
-const ASHBY_URL: &str = "https://api.ashbyhq.com/posting-api/job-board/ashby";
+const ASHBY_URL: &str =
+    "https://api.ashbyhq.com/posting-api/job-board/ashby?includeCompensation=true";
 
 fn greenhouse_payload(title: &str) -> String {
     format!(
@@ -1761,4 +1762,63 @@ fn published_pay_revises_the_same_job_and_removed_terms_stay_removed_after_reope
         ApplicationState::Shortlisted
     );
     assert!(ws.job_visibility_overrides().unwrap()[id.as_str()].archived);
+}
+
+#[test]
+fn ashby_tier_revisions_preserve_the_saved_job_and_remove_only_current_pay() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::open(dir.path()).unwrap();
+    let target = [DiscoveryTarget::new("ashby", "ashby")];
+    let mut source = serde_json::json!({"jobs":[{
+        "id":"tier-job","title":"Editor","jobUrl":"https://jobs.ashbyhq.com/ashby/tier-job",
+        "descriptionPlain":"Initial description","compensation":{"compensationTiers":[
+            {"title":"A","components":[{"compensationType":"Salary","currencyCode":"EUR","minValue":75000}]},
+            {"title":"B","components":[{"compensationType":"Salary","currencyCode":"CAD","minValue":90000}]}
+        ]}
+    }]});
+    let fetch =
+        |body: &serde_json::Value| StaticFetcher::default().route(ASHBY_URL, &body.to_string());
+    assert_eq!(ws.discover(&target, &fetch(&source), 100).inserted, 1);
+    let initial = ws.jobs().unwrap().remove(0);
+    let id = &initial.id;
+    ws.set_state(id, ApplicationState::Shortlisted).unwrap();
+    ws.set_job_visibility(id, true, 0).unwrap();
+    ws.replace_reviewed_description(
+        id,
+        Some("Initial description"),
+        "Candidate-reviewed wording",
+        "101",
+    )
+    .unwrap();
+    source["jobs"][0]["compensation"]["compensationTiers"][1]["components"][0]["minValue"] =
+        serde_json::json!(112000);
+    assert_eq!(ws.discover(&target, &fetch(&source), 110).updated, 1);
+    assert_ne!(
+        ws.job(id).unwrap().unwrap().content_hash,
+        initial.content_hash
+    );
+    assert_eq!(ws.discover(&target, &fetch(&source), 111).unchanged, 1);
+    drop(ws);
+    let mut ws = Workspace::open(dir.path()).unwrap();
+    let saved = ws.published_compensation(id).unwrap().unwrap();
+    assert_eq!(saved.observed_at, Some(111));
+    assert_eq!(
+        saved.compensation.tiers[1].components[0].minimum.as_deref(),
+        Some("112000")
+    );
+    assert_eq!(
+        ws.job_description(id).unwrap().as_deref(),
+        Some("Candidate-reviewed wording")
+    );
+    assert_eq!(
+        ws.job(id).unwrap().unwrap().state,
+        ApplicationState::Shortlisted
+    );
+    assert!(ws.job_visibility_overrides().unwrap()[id.as_str()].archived);
+    let old = source.clone();
+    source["jobs"][0]["compensation"] = serde_json::json!({"compensationTiers":[]});
+    assert_eq!(ws.discover(&target, &fetch(&source), 120).updated, 1);
+    assert!(ws.published_compensation(id).unwrap().is_none());
+    assert_eq!(ws.discover(&target, &fetch(&old), 115).superseded, 1);
+    assert!(ws.published_compensation(id).unwrap().is_none());
 }

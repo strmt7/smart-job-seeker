@@ -2516,7 +2516,7 @@ mod tests {
         let _guard = TASK_TEST_LOCK.lock().unwrap();
         let mut ws = waypoint_workspace::Workspace::in_memory().unwrap();
         let target = [waypoint_workspace::DiscoveryTarget::new("ashby", "ashby")];
-        let board = "https://api.ashbyhq.com/posting-api/job-board/ashby";
+        let board = "https://api.ashbyhq.com/posting-api/job-board/ashby?includeCompensation=true";
         let listing = "https://jobs.ashbyhq.com/ashby/fixture";
         let route = "https://jobs.ashbyhq.com/ashby/fixture/application";
         let payload = |application: &str| {

@@ -13,6 +13,7 @@ mod description;
 pub mod jobicy_location;
 pub mod jobicy_status;
 mod published_salary;
+mod tiered_compensation;
 pub use description::description_text;
 
 /// A parsed posting, before dedup/constraint evaluation.
@@ -42,6 +43,8 @@ pub struct RawPosting {
     pub posted_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub published_salary: Option<waypoint_domain::PublishedSalaryRange>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub published_compensation: Option<waypoint_domain::compensation::TieredCompensation>,
     /// Text supplied by the board, if the listing includes it.
     pub description: Option<String>,
     pub content_hash_source: String, // canonical string used for hashing upstream
@@ -184,6 +187,7 @@ struct LeverCategories {
 /// Ashby public postings. Some providers include an explicit posting ID.
 #[derive(serde::Deserialize)]
 struct AshbyPosting {
+    compensation: Option<Box<serde_json::value::RawValue>>,
     #[serde(default)]
     id: Option<String>,
     title: String,
@@ -342,6 +346,7 @@ pub fn parse_greenhouse(board: &str, payload: &str) -> Result<Vec<RawPosting>, C
                 posted_at: j.first_published,
                 description,
                 published_salary: None,
+                published_compensation: None,
                 content_hash_source: format!("gh://{board}/{}", req.unwrap_or_default()),
             }
         })
@@ -561,6 +566,7 @@ pub fn parse_lever(company: &str, payload: &str) -> Result<Vec<RawPosting>, Conn
                 posted_at: j.created_at.map(|ms| format!("unix:{ms}")),
                 description,
                 published_salary,
+                published_compensation: None,
                 content_hash_source: format!("lv://{company}/{}", j.id),
             }
         })
@@ -636,16 +642,26 @@ fn ashby_remote_evidence(job: &AshbyPosting) -> Option<bool> {
 
 /// Parse an Ashby postings payload.
 pub fn parse_ashby(org: &str, payload: &str) -> Result<Vec<RawPosting>, ConnectorError> {
-    // Ashby returns {"results": [...]} on some endpoints and a bare list on
-    // others; accept both, remember which for the record.
-    let list: serde_json::Value = serde_json::from_str(payload)
-        .map_err(|e| ConnectorError::Parse(format!("ashby list: {e}")))?;
-    let items = list
-        .get("jobs")
-        .or_else(|| list.get("results"))
-        .cloned()
-        .unwrap_or(list);
-    let jobs: Vec<AshbyPosting> = serde_json::from_value(items)
+    #[derive(serde::Deserialize)]
+    struct Board<'a> {
+        #[serde(borrow)]
+        jobs: Option<&'a serde_json::value::RawValue>,
+        #[serde(borrow)]
+        results: Option<&'a serde_json::value::RawValue>,
+    }
+    // Read the original array so decimal compensation values never pass through a float.
+    let items = if payload.trim_start().starts_with('[') {
+        payload
+    } else {
+        let board: Board = serde_json::from_str(payload)
+            .map_err(|e| ConnectorError::Parse(format!("ashby list: {e}")))?;
+        board
+            .jobs
+            .or(board.results)
+            .ok_or_else(|| ConnectorError::Parse("ashby posting list is missing".into()))?
+            .get()
+    };
+    let jobs: Vec<AshbyPosting> = serde_json::from_str(items)
         .map_err(|e| ConnectorError::Parse(format!("ashby items: {e}")))?;
     jobs.into_iter()
         .filter(|j| j.is_listed != Some(false))
@@ -698,6 +714,10 @@ pub fn parse_ashby(org: &str, payload: &str) -> Result<Vec<RawPosting>, Connecto
                 posted_at: j.published_at,
                 description: j.description_plain.as_deref().map(plain_description_text),
                 published_salary: None,
+                published_compensation: j
+                    .compensation
+                    .as_deref()
+                    .and_then(tiered_compensation::parse),
                 content_hash_source,
             })
         })
@@ -791,6 +811,7 @@ pub fn parse_jobicy(payload: &str) -> Result<Vec<RawPosting>, ConnectorError> {
                 .map(str::to_owned),
             description,
             published_salary,
+            published_compensation: None,
             content_hash_source: format!("jobicy://{id}"),
         });
     }
@@ -856,7 +877,9 @@ pub fn discovery_plan(
         }
         "lever" => format!("https://api.lever.co/v0/postings/{board}?mode=json"),
         "lever-eu" => format!("https://api.eu.lever.co/v0/postings/{board}?mode=json"),
-        "ashby" => format!("https://api.ashbyhq.com/posting-api/job-board/{board}"),
+        "ashby" => format!(
+            "https://api.ashbyhq.com/posting-api/job-board/{board}?includeCompensation=true"
+        ),
         "jobicy" => {
             if board.trim().chars().count() < 3
                 || board.chars().count() > 50

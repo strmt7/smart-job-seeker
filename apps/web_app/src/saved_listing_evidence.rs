@@ -53,6 +53,9 @@ pub(crate) fn load(
 ) -> Result<Value, crate::request_error::RequestError> {
     let mut result = project(&load_captures(workspace, job)?, job, description)?;
     result["board_salary"] = json!(workspace.published_salary(&job.id)?);
+    if job.source == "ashby" {
+        result["board_compensation"] = json!(workspace.published_compensation(&job.id)?);
+    }
     Ok(result)
 }
 
