@@ -210,6 +210,19 @@ The compiled viewport qualification passed all 90 Linux cases. The separate
 source-assets qualification retained access to the plain endpoint on the
 previous executable and passed all 90 viewport cases with the new scripts.
 
+### Plain snapshot response budget
+
+The compatibility read now checks its byte budget as it serializes JSON. A
+90,000-job fixture previously prepared a body it could never deliver, then
+returned a generic transport failure. It now returns the workspace-size
+diagnostic without finishing the oversized body. Two cold processes per
+build used 220.20–220.38 MiB before and 184.70–185.45 MiB after.
+
+A 32,000-job workspace returned 25,933,376 uncompressed bytes on both
+builds. Its ranked rows, filters and other saved data matched the gzip
+read after ignoring the current observation age. All ten app processes
+exited and closed their listeners.
+
 ## Search updates on the same visible page
 
 Two optimized builds opened the same 50,000 saved roles, with 40,000 active.

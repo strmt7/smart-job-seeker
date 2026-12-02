@@ -770,6 +770,20 @@ its source digest, note the entry points and failure behavior, and retest
 observed defects through the compiled app. This inventory makes the
 remaining review visible. Full line coverage remains open.
 
+### Workspace projection and response limits
+
+The full current `workspace_read.rs` review covers 706 lines at
+`a5cc5bf2d0be`. The profile and state paths share the saved profile and
+exact revision. The state path takes one database snapshot before making
+its ranked response. The app binds separate description, archive and
+document reads to the selected record.
+
+Both state serializers now enforce limits during serialization. The plain
+read still uses the transport writer for the complete HTTP frame. A matched
+90,000-job check measured about 35 MiB less peak app memory on the failed
+plain read and received the complete size diagnostic. The 32,000-job reads
+matched across both encodings and builds. [Response measurements](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#plain-snapshot-response-budget) · [Workspace read owner](../../apps/web_app/src/workspace_read.rs)
+
 ### Browser qualification scope
 
 The layout controller now requires the native report to say whether it ran

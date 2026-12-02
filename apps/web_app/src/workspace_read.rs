@@ -123,7 +123,11 @@ impl Read {
                 let body = if gzip {
                     compress_snapshot(&snapshot)?
                 } else {
-                    serde_json::to_vec(&snapshot).map_err(|error| error.to_string())?
+                    // The response writer still accounts for the exact HTTP header size.
+                    let mut output = ByteBudget::new(Vec::new(), RESPONSE);
+                    serde_json::to_writer(&mut output, &snapshot)
+                        .map_err(|error| error.to_string())?;
+                    output.inner
                 };
                 crate::reply_bytes(
                     stream,
