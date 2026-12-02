@@ -94,6 +94,25 @@ and real variations in geometry. Count correct target identity, OCR and value
 agreement, abstention, wrong scope and complete journeys. Keep independent
 source and effect evidence for every claim of completion.
 
+### Native form ownership · 2 December 2026
+
+An HTML radio button can belong to a different form from its nearest ancestor.
+Chromium exposes that association through the input's `form` property. A
+fieldset's visible legend still supplies context, but can describe controls
+with different owners. [HTML Living Standard](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#association-of-controls-and-forms) · [MDN form attribute](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/form) · [WAI grouping guidance](https://www.w3.org/WAI/tutorials/forms/grouping/)
+
+On a fictional loopback application the previous reader combined four choices
+from two forms and split a third question into individual options. The reader
+now collects each radio's native owner during the existing visibility read.
+The same fixture yields three questions with separate option lists and correct
+requiredness. Readback returns “Application call” for the application and
+“Weekly digest” for updates. The detached interview question remains available
+for manual review. The test verified zero form submissions.
+
+Pinned Linux Chromium passed 11 radio cases and a broader set of 53 form
+cases. The suites overlap. They check native control observation and readback.
+The separate benchmark still needs model-driven, held-out application journeys.
+
 ## 3. Improve planning and completion on unfamiliar forms
 
 **Owners in code** · `recorded_preview.rs`, `form_mapping.rs`, the section

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Fictional application preferences</title>
+<h1>Application preferences</h1>
+<form id="application"></form>
+<form id="updates">
+  <fieldset>
+    <legend>Contact preference</legend>
+    <label><input type="radio" name="contact" form="application" value="mail" required>Application email</label>
+    <label><input type="radio" name="contact" form="application" value="call" checked>Application call</label>
+    <label><input type="radio" name="contact" value="digest" checked>Weekly digest</label>
+    <label><input type="radio" name="contact" value="none">No updates</label>
+  </fieldset>
+</form>
+<div>
+  <p>Which interview format?</p>
+  <label><input type="radio" name="interview" form="application" value="video" required>Video interview</label>
+  <label><input type="radio" name="interview" form="application" value="onsite">On-site interview</label>
+</div>
+</html>

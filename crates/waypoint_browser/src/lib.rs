@@ -3342,6 +3342,10 @@ impl CdpDriver {
                 current = current.parentElement;
             }
             const path = parts.join(' > ');
+            // A radio's form attribute can override its nearest ancestor, including
+            // when the control is outside every form. Read the browser's association.
+            const radioForm = this instanceof HTMLInputElement && this.type === 'radio' ? this.form : null;
+            const radioOwner = radioForm ? Array.prototype.indexOf.call(this.ownerDocument.forms, radioForm) : -1;
             const nativeDisabled = this.matches(':disabled');
             const nativeReadOnly = (this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement) &&
                 this.hasAttribute('readonly') && this.willValidate === false;
@@ -3362,7 +3366,7 @@ impl CdpDriver {
                         Array.prototype.every.call(references, control => inactiveContainer.contains(control));
                 }
             }
-            return path.length <= 4096 ? {visible, path, available, nativeDisabled, nativeReadOnly, needsReview, dialogObscured, inactiveForm} : null;
+            return path.length <= 4096 ? {visible, path, available, nativeDisabled, nativeReadOnly, radioOwner, needsReview, dialogObscured, inactiveForm} : null;
         }"#.replace("/*RECORDED_TAB_SCOPE*/", RECORDED_TAB_SCOPE),
         "arguments":[{"value":inspect_inactive_container},{"value":FORM_CONTROL_INSPECTION_LIMIT}],"returnByValue":true}));
         let released = self
@@ -3408,6 +3412,7 @@ impl CdpDriver {
             visible,
             path: path.to_owned(),
             available,
+            radio_owner: value.get("radioOwner").and_then(Value::as_u64),
             native_disabled: value
                 .get("nativeDisabled")
                 .and_then(Value::as_bool)
@@ -4619,31 +4624,6 @@ impl CdpDriver {
                     });
                 }
             }
-            if tag == "form" {
-                if let Some(form_id) = node.get("nodeId").and_then(Value::as_u64) {
-                    walk(node, false, &mut |child, _| {
-                        let child_tag = child.get("nodeName").and_then(Value::as_str).unwrap_or("");
-                        if child_tag.eq_ignore_ascii_case("form")
-                            && child.get("nodeId").and_then(Value::as_u64) != Some(form_id)
-                        {
-                            return false;
-                        }
-                        if child_tag.eq_ignore_ascii_case("input") {
-                            let attrs = attributes(child);
-                            if attrs
-                                .get("type")
-                                .is_some_and(|value| value.eq_ignore_ascii_case("radio"))
-                                && !attrs.contains_key("form")
-                            {
-                                if let Some(id) = child.get("nodeId").and_then(Value::as_u64) {
-                                    radio_form_owners.insert(id, form_id);
-                                }
-                            }
-                        }
-                        true
-                    });
-                }
-            }
             // A plain container with one direct heading can describe a form
             // section even without a semantic section/fieldset element. The
             // heading is still checked for rendered visibility below.
@@ -5030,6 +5010,7 @@ impl CdpDriver {
                     visible: rendered,
                     path,
                     available,
+                    radio_owner,
                     native_disabled,
                     native_read_only,
                     needs_review,
@@ -5112,6 +5093,9 @@ impl CdpDriver {
                     }
                 }
                 if rendered && available {
+                    if let Some(owner) = radio_owner {
+                        radio_form_owners.insert(control.node_id, owner);
+                    }
                     css_paths.insert(control.node_id, path);
                     visible.push(control);
                 } else {
@@ -5329,7 +5313,7 @@ impl CdpDriver {
             walls.push("captcha present".to_string());
         }
 
-        let mut radio_groups: HashMap<(u64, String), usize> = HashMap::new();
+        let mut radio_groups: HashMap<RadioGroup, usize> = HashMap::new();
         let mut checked_section_headings: HashMap<u64, Option<String>> = HashMap::new();
         let mut checked_labels: HashMap<u64, Option<String>> = HashMap::new();
         let mut unannotated_choice_checks = 0usize;
@@ -5341,7 +5325,9 @@ impl CdpDriver {
         // radio questions. Its legend alone does not identify those questions.
         // Use the final (nearest) container mapping so nested groups keep their
         // own accessible names; nearby text remains advisory, never authority.
-        let mut radio_container_names: HashMap<u64, HashSet<String>> = HashMap::new();
+        let mut radio_container_names: HashMap<u64, HashSet<(Option<u64>, String)>> =
+            HashMap::new();
+        let mut radio_selector_owners: HashMap<String, HashSet<Option<u64>>> = HashMap::new();
         for control in &controls {
             *selector_counts.entry(selector_for(control)).or_default() += 1;
             if control
@@ -5349,6 +5335,11 @@ impl CdpDriver {
                 .get("type")
                 .is_some_and(|kind| kind.eq_ignore_ascii_case("radio"))
             {
+                let owner = radio_form_owners.get(&control.node_id).copied();
+                radio_selector_owners
+                    .entry(selector_for(control))
+                    .or_default()
+                    .insert(owner);
                 if let (Some((container, _, _)), Some(name)) = (
                     radio_containers.get(&control.node_id),
                     control.attrs.get("name").filter(|name| !name.is_empty()),
@@ -5356,13 +5347,22 @@ impl CdpDriver {
                     radio_container_names
                         .entry(*container)
                         .or_default()
-                        .insert(name.clone());
+                        .insert((owner, name.clone()));
                 }
             }
         }
         for control in controls {
             let selector = selector_for(&control);
+            let shared_radio_selector = radio_selector_owners
+                .get(&selector)
+                .is_some_and(|owners| owners.len() > 1);
+            if shared_radio_selector && !radio_containers.contains_key(&control.node_id) {
+                // A unique path identifies the element, but separate unnamed
+                // questions with the same field name still need human review.
+                walls.push("ambiguous form controls need manual review".into());
+            }
             let selector = if hidden_selectors.contains(&selector)
+                || shared_radio_selector
                 || supported_editing_host(&control.tag, &control.attrs)
                 || recorded_radios.contains(&control.node_id)
                 || recorded_comboboxes.contains(&control.node_id)
@@ -5884,7 +5884,11 @@ impl CdpDriver {
                     let shared_container = radio_container_names
                         .get(fieldset_id)
                         .is_some_and(|names| names.len() > 1);
-                    let key = (*fieldset_id, name.clone());
+                    let key = RadioGroup {
+                        container: Some(*fieldset_id),
+                        owner: radio_form_owners.get(&control.node_id).copied(),
+                        name: name.clone(),
+                    };
                     if let Some(index) = radio_groups.get(&key).copied() {
                         let field: &mut waypoint_applications::form_mapping::FormField =
                             &mut fields[index];
@@ -5955,7 +5959,11 @@ impl CdpDriver {
                         .get("name")
                         .filter(|name| !name.is_empty() && name.len() <= 512),
                 ) {
-                    let key = (*form_id, name.clone());
+                    let key = RadioGroup {
+                        container: None,
+                        owner: Some(*form_id),
+                        name: name.clone(),
+                    };
                     if let Some(index) = radio_groups.get(&key).copied() {
                         let field: &mut waypoint_applications::form_mapping::FormField =
                             &mut fields[index];
@@ -7978,10 +7986,18 @@ impl Drop for CdpDriver {
 
 const FORM_CONTROL_INSPECTION_LIMIT: usize = 160;
 
+#[derive(PartialEq, Eq, Hash)]
+struct RadioGroup {
+    container: Option<u64>,
+    owner: Option<u64>,
+    name: String,
+}
+
 struct ControlVisibility {
     visible: bool,
     path: String,
     available: bool,
+    radio_owner: Option<u64>,
     native_disabled: bool,
     native_read_only: bool,
     needs_review: bool,

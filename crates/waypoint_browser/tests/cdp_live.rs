@@ -2222,6 +2222,75 @@ fn unlabelled_radio_groups_are_deduplicated_but_require_manual_review() {
 }
 
 #[test]
+#[ignore = "headless inspection of native radio groups on a fictional local page"]
+fn radio_options_stay_with_their_actual_form_owner() {
+    let page =
+        loopback::HttpFixture::start(include_str!("fixtures/form_radio_explicit_owners.html"));
+    let mut driver = CdpDriver::launch(vec![]).unwrap();
+    driver.open(&page.origin).unwrap();
+    let live = driver.inspect_current().unwrap();
+    let groups: Vec<_> = live
+        .schema
+        .fields
+        .iter()
+        .filter_map(|field| {
+            if let FormFieldType::Radio { options } = &field.field_type {
+                Some((
+                    options.clone(),
+                    field.required,
+                    field.selector.clone(),
+                    field.sensitive,
+                ))
+            } else {
+                None
+            }
+        })
+        .collect();
+    let options: Vec<_> = groups
+        .iter()
+        .map(|(options, required, _, _)| (options.clone(), *required))
+        .collect();
+    assert_eq!(
+        options,
+        vec![
+            (
+                vec![
+                    "Application email".to_owned(),
+                    "Application call".to_owned()
+                ],
+                true
+            ),
+            (
+                vec!["Weekly digest".to_owned(), "No updates".to_owned()],
+                false
+            ),
+            (
+                vec!["Video interview".to_owned(), "On-site interview".to_owned()],
+                true
+            ),
+        ]
+    );
+    assert_ne!(groups[0].2, groups[1].2);
+    assert!(
+        groups[2].3,
+        "an unassociated question still needs a person to review it"
+    );
+    for (index, value, label) in [
+        (0, "call", "Application call"),
+        (1, "digest", "Weekly digest"),
+    ] {
+        let snapshot = driver.choice_snapshot(&groups[index].2, "radio").unwrap();
+        assert_eq!(snapshot.selections.len(), 1);
+        assert_eq!(snapshot.selections[0].value, value);
+        assert_eq!(snapshot.selections[0].label, label);
+    }
+    assert_eq!(page.posts(), 0);
+    assert!(driver.trace.iter().all(|event| !event.contains("typed")
+        && !event.contains("clicked")
+        && !event.contains("submitted")));
+}
+
+#[test]
 #[ignore = "launches a browser against fictional custom choice controls"]
 fn scroll_choice_with_multiple_id_references() {
     let mut driver = CdpDriver::launch(vec![]).unwrap();
