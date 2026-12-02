@@ -561,6 +561,12 @@ processes and listeners closed. The seeder binary SHA-256 was
 `e95dba437df47bec45d72607ba1586c2bdfca0b7518e8d2b4c105ffc7ccae0c9`.
 The check made zero native inference attempts. [Seeder and recovery fixtures](../../apps/web_app/src/job_capture.rs) · [Panel commands and scope](../FORM_EVALUATION.md#sequential-native-panel-runs)
 
+The regular Rust suite now seeds a nested frozen contacts case through the
+same fixture implementation and reopens its committed report. It exercises
+the archived input, candidate selection and exact source-inventory identity.
+The standalone script and the routine test use the encrypted workspace path
+under the Windows SQLCipher build.
+
 ### Saved form archive read and publication
 
 Reviewed each line of the archive-worker and candidate snapshot owners,

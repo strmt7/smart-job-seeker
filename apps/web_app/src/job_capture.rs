@@ -2417,6 +2417,26 @@ mod tests {
     #[test]
     #[ignore = "seeds only the owned fictional compiled-UI qualification workspace"]
     fn seed_preparation_ui_workspace() {
+        let root = PathBuf::from(std::env::var_os("WAYPOINT_PREPARATION_UI_ROOT").unwrap())
+            .canonicalize()
+            .unwrap();
+        let target = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target")
+            .canonicalize()
+            .unwrap();
+        let scenario = std::env::var("WAYPOINT_PREPARATION_UI_CASE").unwrap();
+        seed_preparation_fixture(&target, &root, &scenario);
+    }
+
+    fn open_preparation_workspace(path: &Path) -> Workspace {
+        #[cfg(all(windows, feature = "sqlcipher"))]
+        let workspace = Workspace::open_encrypted(path);
+        #[cfg(not(all(windows, feature = "sqlcipher")))]
+        let workspace = Workspace::open(path);
+        workspace.unwrap()
+    }
+
+    fn seed_preparation_fixture(target: &Path, root: &Path, scenario: &str) {
         use std::fs;
 
         #[derive(Deserialize)]
@@ -2440,25 +2460,14 @@ mod tests {
             documents: Vec<FrozenPdf>,
         }
 
-        let root = PathBuf::from(std::env::var_os("WAYPOINT_PREPARATION_UI_ROOT").unwrap())
-            .canonicalize()
-            .unwrap();
-        let target = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../target")
-            .canonicalize()
-            .unwrap();
         assert!(
-            preparation_fixture_root(&target, &root),
+            preparation_fixture_root(target, root),
             "Use a single preparation fixture or a case directory in a panel segment"
         );
         let workspace = root.join("workspace");
         fs::create_dir(&workspace).unwrap();
-        #[cfg(all(windows, feature = "sqlcipher"))]
-        let mut ws = Workspace::open_encrypted(&workspace).unwrap();
-        #[cfg(not(all(windows, feature = "sqlcipher")))]
-        let mut ws = Workspace::open(&workspace).unwrap();
-        let scenario = std::env::var("WAYPOINT_PREPARATION_UI_CASE").unwrap();
-        let frozen: Option<FrozenCandidate> = match scenario.as_str() {
+        let mut ws = open_preparation_workspace(&workspace);
+        let frozen: Option<FrozenCandidate> = match scenario {
             "history" | "history-review" | "contacts" | "contacts-review" | "mixed"
             | "mixed-review" => Some(
                 serde_json::from_slice(
@@ -2473,7 +2482,7 @@ mod tests {
             "complete" | "interrupt" | "stop" => None,
             _ => panic!("Select a fictional preparation scenario"),
         };
-        let complete = matches!(scenario.as_str(), "complete" | "interrupt");
+        let complete = matches!(scenario, "complete" | "interrupt");
         if let Some(frozen) = &frozen {
             assert!(url::Url::parse(&frozen.url).is_ok_and(|url| {
                 url.scheme() == "https"
@@ -2707,6 +2716,57 @@ mod tests {
         published["pdf_sha256"] = json!(sha);
         published["check_id"] = json!(check);
         fs::write(root.join("fixture.private.json"), published.to_string()).unwrap();
+    }
+
+    #[test]
+    fn compiled_preparation_seed_reopens_a_frozen_panel_case() {
+        use std::fs;
+        let folder = tempfile::tempdir().unwrap();
+        let target = folder.path().canonicalize().unwrap();
+        let root = target.join("preparation-panel-fixture/case-contact-run");
+        let archive = root.join("frozen-archive");
+        fs::create_dir_all(&archive).unwrap();
+        let url = "https://fixture.invalid/contact";
+        let body = include_bytes!("../tests/fixtures/preparation/contact.html");
+        let body_sha = waypoint_domain::sha256_hex(body);
+        let manifest = json!({"schema":1,"body_representation":"decoded_http","entry_url":url,
+            "resources":[{"url":url,"method":"GET","request_body_sha256":Sha256Digest::of("").as_str(),
+                "status":200,"headers":[{"name":"Content-Type","value":"text/html"}],
+                "body_file":"index.html","body_sha256":body_sha}]}).to_string();
+        let manifest_sha = Sha256Digest::of(&manifest);
+        fs::write(archive.join("index.html"), body).unwrap();
+        fs::write(archive.join("replay.json"), manifest.as_bytes()).unwrap();
+        let original = json!({"url":url,"entry":"index.html",
+            "files":{"index.html":body_sha.as_str(),"replay.json":manifest_sha.as_str()},
+            "contacts":{"email":"fixture@example.invalid"},"history":null});
+        fs::write(
+            root.join("frozen-source.private.json"),
+            original.to_string(),
+        )
+        .unwrap();
+        seed_preparation_fixture(&target, &root, "contacts-review");
+
+        let published: Value =
+            serde_json::from_slice(&fs::read(root.join("fixture.private.json")).unwrap()).unwrap();
+        assert_eq!(published["manifest_sha256"], manifest_sha.as_str());
+        assert_eq!(published["candidate_inputs"]["contacts"], true);
+        let workspace = open_preparation_workspace(&root.join("workspace"));
+        let job = JobIdentityId::new(published["job_id"].as_str().unwrap()).unwrap();
+        let restored = status_from_disk(
+            &workspace,
+            StatusQuery::LatestForJob {
+                job,
+                completed_copy: true,
+            },
+        )
+        .unwrap();
+        assert_eq!(restored["status"], "complete");
+        assert_eq!(restored["record_saved"], true);
+        assert_eq!(restored["attempt_id"], published["copy_id"]);
+        assert_eq!(
+            restored["result"]["archive_inventory_sha256"],
+            published["archive_inventory_sha256"]
+        );
     }
 
     fn finalize_fixture(
