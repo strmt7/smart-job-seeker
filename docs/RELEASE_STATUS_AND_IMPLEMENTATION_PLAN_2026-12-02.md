@@ -17,6 +17,11 @@ acceptance criteria and their historical evidence.
 This plan describes what to run, in what order, how to grade it and where to
 change the implementation when it fails. [Product checkpoint](https://github.com/strmt7/smart-job-seeker/commit/e0e0c74e4550c1c442664611ac4617333af65ca0) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
+The current source review inventoried 1,532 tracked files and read 12
+files in full across discovery, ranking, state projection and the compiled
+qualification runner. The remaining source audit is in progress.
+[Source line ledger](architecture/SOURCE_AUDIT_2026-11-21.md#december-2-source-and-workspace-response-review)
+
 ## What changed for a job seeker
 
 | Workflow | Implemented and exercised | Limit that affects use |
@@ -70,6 +75,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | Optimized application recovery | The real Linux executable restored 10 files totaling 424,818 bytes. The app verified six packet files and downloaded both PDFs. Two application processes exited normally and both loopback listeners closed. Linux used SQLite. |
 | Large packet after relocation | A second cold restore covered 13 files and 35,749,993 workspace bytes. With the original offline, the reopened app verified all nine packet files. The five PDFs totaled 10,482,795 bytes and the 14,346,249-byte unsent draft matched the original byte for byte. Both app processes exited cleanly. |
 | Ranking and focus | With 12,000 fictional roles the sparse dashboard response used 6,991,824 bytes versus 7,438,704, with matching role ranks. Paired optimized timings fell from 32.7 to 28.0 ms at 2,500 roles and from 240.4 to 185.3 ms at 12,000. Timings describe that machine and dataset. |
+| Typed workspace response | The app returned the same ranked jobs and response length in paired 500- and 5,000-job checks. Both candidate medians were lower at each size. The 5,000-job browser still recorded long tasks, and keyboard search reopened active and archived jobs at both tested widths. [Snapshot evidence and scale plan](g6/WORKSPACE_SNAPSHOT_2026-12-02.md) |
 | Token use | On the published Qwen tokenizer, the contributor guide fell from 5,724 to 2,587 tokens on the current source, a scoped source lookup from 136 to 56, and a repeated qualification fragment from 34 to 22. All source receipts and freshness identities were retained. No native speed or accuracy gain is inferred. |
 | Automatic fit admission | A matched CPU fixture went from four new automatic assessment starts to two. A known mismatch and a newly excluded role left the queue. The earlier pending result, valid role, unknown requirement and manual assessment were exercised. [Automatic admission evidence](g1/TOKEN_EFFICIENCY_2026-12-01.md#automatic-assessment-admission-on-2-december) |
 | Frozen form intake | Verified all 616 input files and staged every case through the production qualification loader after moving the archive. There are 18 development cases and 84 held-out cases. The native held-out receipt count is zero. |

@@ -419,3 +419,57 @@ Use the dated [competitive review](../RELEASE_READINESS_REVIEW_2026-11-20.md)
 for the wider comparison, including unavailable and unsupported sources.
 This pass adapts interface and architecture patterns using the existing
 application and evaluation tools.
+
+## December 2 source and workspace response review
+
+The tracked inventory at `6ac4d368` contains 1,532 files, including 79 binary
+assets, and 651,283 physical lines of UTF-8 text. The inventory includes
+316,577 vendored lines. Its private receipt SHA-256 is
+`925533c2a9f19ef14261bc06e082247d01686042c86de20278b43a444281a62a`.
+This pass reviewed the complete files below. Eleven match the inventory
+bytes, and the workspace response file belongs to the typed projection
+candidate. Earlier audit scopes overlap this pass. Use file hashes and
+reviewed ranges when carrying coverage forward.
+
+| Complete source file | Physical lines | SHA-256 prefix |
+| --- | ---: | --- |
+| `apps/web_app/src/jobicy_status_task.rs` | 226 | `9dbb1e7a847f` |
+| `apps/web_app/src/manual_job.rs` | 403 | `83e4ea14fc2a` |
+| `apps/web_app/src/workspace_read.rs` | 561 | `abe736bbb78a` |
+| `crates/waypoint_connectors/src/jobicy_location.rs` | 121 | `97fd9eab8f14` |
+| `crates/waypoint_connectors/src/jobicy_status.rs` | 126 | `19ccbed9ab8d` |
+| `crates/waypoint_domain/src/posting_identity.rs` | 118 | `2136d15e038f` |
+| `crates/waypoint_search/src/coverage.rs` | 141 | `afb532520b16` |
+| `crates/waypoint_search/src/lib.rs` | 988 | `71147ca8b6f8` |
+| `crates/waypoint_store/src/jobicy_observations.rs` | 108 | `5710b78ed399` |
+| `crates/waypoint_workspace/src/jobicy_status.rs` | 225 | `9aeb75c67b4c` |
+| `crates/waypoint_workspace/src/listing_identity.rs` | 136 | `2e82cea82321` |
+| `tools/qualify_headless.py` | 105 | `9ffeb214f980` |
+
+The 12 files total 3,258 lines. The line ledger SHA-256 is
+`ab4238c42dc525215b9f1927eed751b52a8ae2ac90f004c7df34c1519546789e`.
+Selected caller checks covered board commit and its receipt, the installed
+app's state endpoint, and the browser paths that consume ranked results.
+
+| Question | Observed behavior and disposition |
+| --- | --- |
+| Which identity survives revised provider text and addresses? | Jobicy's publisher ID now resolves independently of its employer display name. Legacy rows retain the local job ID and files. Separate histories survive unresolved matches. Ashby and Greenhouse use one address decision for equal and revised text. [Listing revisions](../g1/BOARD_LISTING_MOVES_2026-12-02.md) |
+| What establishes geographic eligibility? | An exact Jobicy feed observation can support a requested location. Manual rows, unattested remote flags, ambiguous labels and unrelated publisher IDs need review. The visible badge names the source. [Location cases](../g1/JOBICY_REMOTE_LOCATION_2026-12-02.md) |
+| What does app restart establish? | The compiled app preserved an archived shortlist, reviewed duties and an exact draft across the rename. Injecting a failure after the second insert tested rollback. Repeating the operation saved both items. [Listing revision check](../g1/BOARD_LISTING_MOVES_2026-12-02.md) |
+| How much work follows a large workspace refresh? | The typed projection preserves the snapshot fields and reduces local HTTP response work. It still transfers a full set of rows. The browser trace needs to separate JSON parsing, initial rendering and filter actions. [Matched workload](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md) |
+| How should an availability check handle an address revisited after a move? | The check binds the returned result to the current address. The stored timestamp comparison allows a different address to replace the previous row. Rehearse a move, a return to the first address and an older reply to confirm the point-in-time behavior before widening the supported coverage. [Observation write](../../crates/waypoint_store/src/jobicy_observations.rs) |
+
+The contemporary Tecnologer Job Tracker documents timestamped stage changes,
+a browser clipper, and a local SQLite workspace. Huntr documents packets
+attached to a saved job. Treat those capabilities as comparison baselines.
+Evaluate Smart Jobseeker's combination of publisher revisions, cited
+eligibility, independent duplicate decisions and exact unsent packet recovery
+against the same vacancy and recovery scenarios.
+[Tecnologer Job Tracker](https://github.com/Tecnologer/jobtracker) · [Huntr application packets](https://help.huntr.co/en/articles/14367332-application-hub-and-packets)
+
+SQLite's query planner and row-value guidance support an indexed transition
+from a full workspace response to page reads after ranking order is stable.
+Chrome's long-task guidance and W3C's status-message examples give separate
+browser responsiveness and announcement checks. Capture actual large-workspace
+revisions before changing those UI contracts.
+[SQLite query planner](https://www.sqlite.org/queryplanner.html) · [SQLite row values](https://www.sqlite.org/rowvalue.html) · [Chrome long tasks](https://web.dev/articles/optimize-long-tasks) · [WCAG status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html)

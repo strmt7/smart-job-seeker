@@ -780,23 +780,6 @@ fn fit_assessment_digest(
     Ok((pool, listing, digest))
 }
 
-fn listing_observation(job: &waypoint_store::StoredJob, timestamp: i64) -> Value {
-    let observed = job
-        .last_seen
-        .as_deref()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(0);
-    match waypoint_search::freshness(observed, timestamp, waypoint_workspace::STALE_AFTER_SECONDS) {
-        waypoint_search::Freshness::Fresh { age_seconds } => {
-            json!({"status":"recent","age_seconds":age_seconds})
-        }
-        waypoint_search::Freshness::Stale { age_seconds } => {
-            json!({"status":"old","age_seconds":age_seconds})
-        }
-        waypoint_search::Freshness::Unknown => json!({"status":"unknown"}),
-    }
-}
-
 fn fit_remote_status_text(status: Option<bool>) -> &'static str {
     match status {
         Some(true) => "Source indicates remote work; eligible locations are not established by this flag",
@@ -11564,27 +11547,6 @@ mod tests {
         assert!(!answer_field_eligible(&field, true));
         field.field_type = FormFieldType::File;
         assert!(!answer_field_eligible(&field, false));
-    }
-
-    #[test]
-    fn listing_observation_preserves_unknown_and_age_boundaries() {
-        let mut ws = Workspace::in_memory().unwrap();
-        let added = manual_job::add(&mut ws, &json!({"url":"https://example.org/role","title":"Engineer","employer":"Example","description":"Fictional role"}), 1).unwrap();
-        let id = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
-        let mut job = ws.job(&id).unwrap().unwrap();
-        assert_eq!(listing_observation(&job, 100)["status"], "unknown");
-        job.last_seen = Some("100".into());
-        assert_eq!(
-            listing_observation(&job, 100 + waypoint_workspace::STALE_AFTER_SECONDS)["status"],
-            "recent"
-        );
-        assert_eq!(
-            listing_observation(&job, 101 + waypoint_workspace::STALE_AFTER_SECONDS)["status"],
-            "old"
-        );
-        assert_eq!(listing_observation(&job, 99)["status"], "unknown");
-        job.last_seen = None;
-        assert_eq!(listing_observation(&job, 100)["status"], "unknown");
     }
 
     #[test]

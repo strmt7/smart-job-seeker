@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::io::Write;
 use waypoint_domain::JobIdentityId;
+use waypoint_search::{freshness, Freshness};
+use waypoint_store::{jobicy_observations::JobicyObservation, StoredJob};
 use waypoint_workspace::{DiscoveryTarget, Workspace};
 
 pub(crate) enum Route {
@@ -109,8 +111,9 @@ impl Read {
     pub(crate) fn reply(self, ws: &Workspace, stream: &mut impl Write) -> Result<(), RequestError> {
         match self {
             Self::State { sealing } => {
-                let value = ws.read_snapshot(|workspace| project(workspace, sealing))?;
-                crate::json_reply(stream, "200 OK", value);
+                let snapshot = ws.read_snapshot(|workspace| project(workspace, sealing))?;
+                let body = serde_json::to_string(&snapshot).map_err(|error| error.to_string())?;
+                crate::reply(stream, "200 OK", "application/json; charset=utf-8", &body);
             }
             Self::ListingDescription { job, content_hash } => {
                 let value = ws.read_snapshot(|workspace| {
@@ -150,7 +153,66 @@ impl Read {
     }
 }
 
-fn project(ws: &Workspace, sealing: String) -> Result<Value, RequestError> {
+#[derive(Serialize)]
+struct Snapshot {
+    jobs: Vec<SavedJob>,
+    facts: Vec<Value>,
+    documents: Vec<Value>,
+    reviews: Vec<Value>,
+    duplicate_index_pending: bool,
+    duplicate_coverage: Value,
+    profile: Value,
+    profile_revision: String,
+    sealing: String,
+}
+
+#[derive(Serialize)]
+struct SavedJob {
+    job: StoredJob,
+    score: Option<f64>,
+    matched: Vec<String>,
+    match_basis: &'static str,
+    remote_status: Option<bool>,
+    remote_location_matches: bool,
+    observation: ListingObservation,
+    source_board: Option<DiscoveryTarget>,
+    unknown_constraints: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    excluded_reasons: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    jobicy_status_supported: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    jobicy_status: Option<JobicyObservation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    source_application_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    archived: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    archive_revision: Option<u64>,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+enum ListingObservation {
+    Recent { age_seconds: i64 },
+    Old { age_seconds: i64 },
+    Unknown,
+}
+
+fn listing_observation(job: &StoredJob, timestamp: i64) -> ListingObservation {
+    let observed = job
+        .last_seen
+        .as_deref()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
+    match freshness(observed, timestamp, waypoint_workspace::STALE_AFTER_SECONDS) {
+        Freshness::Fresh { age_seconds } => ListingObservation::Recent { age_seconds },
+        Freshness::Stale { age_seconds } => ListingObservation::Old { age_seconds },
+        Freshness::Unknown => ListingObservation::Unknown,
+    }
+}
+
+fn project(ws: &Workspace, sealing: String) -> Result<Snapshot, RequestError> {
     let facts = ws.facts()?;
     let skills: Vec<String> = facts
         .iter()
@@ -167,66 +229,66 @@ fn project(ws: &Workspace, sealing: String) -> Result<Value, RequestError> {
     let constraints = crate::campaign_constraints(&profile)?;
     let observed_now = crate::now();
     let ranked = ws.ranked(&constraints, &skills, observed_now)?;
-    let mut jobs = Vec::with_capacity(ranked.strict.len() + ranked.excluded.len());
-    for row in ranked.strict {
-        let basis = match_basis(&skills, row.description_available);
-        let jobicy_check = waypoint_workspace::jobicy_status::supported(&row.job);
-        let mut result = json!({
-            "job":row.job,
-            "score":(basis == "text_overlap").then_some(row.score),
-            "matched":if basis == "text_overlap" { row.matched_skills } else { vec![] },
-            "match_basis":basis,
-            "remote_status":row.remote_status,
-            "remote_location_matches":row.remote_location_matches,
-            "observation":crate::listing_observation(&row.job, observed_now),
-            "source_board":DiscoveryTarget::for_listing(&row.job),
-            "unknown_constraints":row.unknown_constraints,
-        });
-        if jobicy_check {
-            result["jobicy_status_supported"] = json!(true);
-        }
-        jobs.push(result);
-    }
-    for row in ranked.excluded {
-        let basis = match_basis(&skills, row.description_available);
-        let jobicy_check = waypoint_workspace::jobicy_status::supported(&row.job);
-        let mut result = json!({
-            "job":row.job,
-            "score":(basis == "text_overlap").then_some(row.score),
-            "matched":if basis == "text_overlap" { row.matched_skills } else { vec![] },
-            "match_basis":basis,
-            "remote_status":row.remote_status,
-            "remote_location_matches":row.remote_location_matches,
-            "observation":crate::listing_observation(&row.job, observed_now),
-            "source_board":DiscoveryTarget::for_listing(&row.job),
-            "unknown_constraints":row.unknown_constraints,
-            "excluded_reasons":row.reasons,
-        });
-        if jobicy_check {
-            result["jobicy_status_supported"] = json!(true);
-        }
-        jobs.push(result);
-    }
-    let routes = ws.job_application_routes()?;
+    let mut routes = ws.job_application_routes()?;
     let visibility = ws.job_visibility_overrides()?;
     let jobicy = ws.jobicy_observations()?;
-    for row in &mut jobs {
-        let id = row["job"]["id"].as_str().ok_or("Saved job has no ID")?;
+    let mut project_job = |job: StoredJob,
+                           description_available,
+                           score,
+                           matched,
+                           remote_status,
+                           remote_location_matches,
+                           unknown_constraints,
+                           excluded_reasons| {
+        let basis = match_basis(&skills, description_available);
+        let has_overlap = basis == "text_overlap";
+        let id = job.id.as_str();
         let archive = visibility.get(id).copied();
-        let route = routes.get(id);
-        let observation = jobicy.get(id).copied();
-        if let Some(route) = route {
-            row["source_application_url"] = json!(route);
+        SavedJob {
+            observation: listing_observation(&job, observed_now),
+            source_board: DiscoveryTarget::for_listing(&job),
+            jobicy_status_supported: waypoint_workspace::jobicy_status::supported(&job)
+                .then_some(true),
+            jobicy_status: jobicy.get(id).copied(),
+            source_application_url: routes.remove(id),
+            archived: archive.map(|value| value.archived),
+            archive_revision: archive.map(|value| value.archive_revision),
+            job,
+            // Preserve the number emitted by the previous JSON value projection.
+            score: has_overlap.then(|| f64::from(score)),
+            matched: if has_overlap { matched } else { Vec::new() },
+            match_basis: basis,
+            remote_status,
+            remote_location_matches,
+            unknown_constraints,
+            excluded_reasons,
         }
-        if let Some(observation) = observation {
-            row["jobicy_status"] = json!(observation);
-        }
-        // Jobs with no visibility history use the implicit active revision zero.
-        if let Some(archive) = archive {
-            row["archived"] = json!(archive.archived);
-            row["archive_revision"] = json!(archive.archive_revision);
-        }
-    }
+    };
+    let mut jobs = Vec::with_capacity(ranked.strict.len() + ranked.excluded.len());
+    jobs.extend(ranked.strict.into_iter().map(|row| {
+        project_job(
+            row.job,
+            row.description_available,
+            row.score,
+            row.matched_skills,
+            row.remote_status,
+            row.remote_location_matches,
+            row.unknown_constraints,
+            None,
+        )
+    }));
+    jobs.extend(ranked.excluded.into_iter().map(|row| {
+        project_job(
+            row.job,
+            row.description_available,
+            row.score,
+            row.matched_skills,
+            row.remote_status,
+            row.remote_location_matches,
+            row.unknown_constraints,
+            Some(row.reasons),
+        )
+    }));
     let facts: Vec<Value> = facts
         .iter()
         .map(|fact| json!({"id":fact.id,"text":fact.text,"requires_review":fact.requires_review}))
@@ -239,17 +301,17 @@ fn project(ws: &Workspace, sealing: String) -> Result<Value, RequestError> {
         "job_id":review.job_id,"reason":review.reason,"revision":review.revision,"reason_count":review.reason_count,
     })).collect();
     let (total, pending, bounded, missing_employer) = ws.duplicate_coverage_counts()?;
-    Ok(json!({
-        "jobs":jobs,
-        "facts":facts,
-        "documents":documents,
-        "reviews":reviews,
-        "duplicate_index_pending":ws.duplicate_index_pending()?,
-        "duplicate_coverage":{"total":total,"pending":pending,"bounded":bounded,"missing_employer":missing_employer},
-        "profile":profile,
-        "profile_revision":profile_revision,
-        "sealing":sealing,
-    }))
+    Ok(Snapshot {
+        jobs,
+        facts,
+        documents,
+        reviews,
+        duplicate_index_pending: ws.duplicate_index_pending()?,
+        duplicate_coverage: json!({"total":total,"pending":pending,"bounded":bounded,"missing_employer":missing_employer}),
+        profile,
+        profile_revision,
+        sealing,
+    })
 }
 
 fn match_basis(skills: &[String], description_available: bool) -> &'static str {
@@ -265,6 +327,33 @@ fn match_basis(skills: &[String], description_available: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn listing_observation_preserves_unknown_and_age_boundaries() {
+        let mut ws = Workspace::in_memory().unwrap();
+        let added = crate::manual_job::add(
+            &mut ws,
+            &json!({"url":"https://example.org/role","title":"Engineer","employer":"Example"}),
+            1,
+        )
+        .unwrap();
+        let id = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
+        let mut job = ws.job(&id).unwrap().unwrap();
+        let serialized =
+            |job: &StoredJob, time| serde_json::to_value(listing_observation(job, time)).unwrap();
+        assert_eq!(serialized(&job, 100), json!({"status":"unknown"}));
+        job.last_seen = Some("100".into());
+        let cutoff = waypoint_workspace::STALE_AFTER_SECONDS;
+        assert_eq!(
+            serialized(&job, 100 + cutoff),
+            json!({"status":"recent","age_seconds":cutoff})
+        );
+        assert_eq!(
+            serialized(&job, 101 + cutoff),
+            json!({"status":"old","age_seconds":cutoff + 1})
+        );
+        assert_eq!(serialized(&job, 99), json!({"status":"unknown"}));
+    }
 
     #[test]
     fn archived_job_visibility_preserves_the_saved_role_and_its_review_history() {
