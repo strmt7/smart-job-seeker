@@ -35,6 +35,8 @@ status data may have been collected earlier. [Batch status contract](https://job
 | Check | Result |
 | --- | --- |
 | Anonymous provider HTTP | An independent robots-permitted read returned five postings and one 273-byte status report with the same five IDs. All five were `active`. The report SHA-256 was `c63aab294cc9e6a09bc90f0389c0b5b848d29e6974a1de4bcad2daf3930a5cce`. |
+| Compiled public request | One direct request using the compiled Linux transport could not reach Jobicy from this cloud host. The five saved roles acquired zero status observations, and the workspace process and listener closed normally. |
+| Exact response replay | The workspace imported the captured public feed and parsed its exact 273-byte status response. The reopened compiled app returned all five observations as open with the provider's recorded check time. |
 | Compiled provider fixtures | Open, closed and unknown appeared in the workspace projection after reopening. The closed job stayed shortlisted, and the archive choice and last sighting were unaffected. The test derived IDs from listing URLs despite unrelated employer requisition text. |
 | Browser journey | At 1,280 pixels, the compiled UI started a controlled check by keyboard, kept focus through refresh, and left the open and unchecked roles in Active. At 412 pixels after restart, the two review labels stayed distinct and all four jobs remained in All. The shortlisted closed job's unsent one-PDF email matched all 1,166 original bytes. The browser and three workspace listeners closed. |
 | Incomplete and out-of-order data | The parser rejected extra, missing and duplicate IDs and unrecognized status values. Older response times and superseded URLs left the current record unchanged. Invalid timestamps and mismatched ID sets caused no status update. |
@@ -43,7 +45,8 @@ status data may have been collected earlier. [Batch status contract](https://job
 Extend the public routing cohort with independently labeled closed and
 inaccessible roles. The five live rows establish the current public format
 and an active sample. The closed and unknown cases above use controlled
-fixtures. The check speaks for the publisher's listing and its observation
-time. It leaves the employer's actual application route for separate review.
+fixtures. Repeat the direct check from the target Windows installation to
+verify native connectivity. The check speaks for the publisher's listing
+and its observation time. Verify the employer application route separately.
 
 [Release implementation plan](../RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
