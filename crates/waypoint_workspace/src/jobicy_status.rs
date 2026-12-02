@@ -1,0 +1,225 @@
+//! Collect status for saved Jobicy listings and retain their application history.
+use crate::{Workspace, WorkspaceError};
+use std::collections::{BTreeSet, HashMap};
+use waypoint_connectors::jobicy_status::{self, Report, BATCH_LIMIT};
+use waypoint_domain::JobIdentityId;
+use waypoint_store::{
+    jobicy_observations::{JobicyObservation, JobicyObservationBinding},
+    StoredJob,
+};
+
+pub use crate::public_discovery::JobicyResponseError;
+
+struct Binding {
+    job: JobIdentityId,
+    listing_url: String,
+    posting: u64,
+}
+
+pub struct Check {
+    bindings: Vec<Binding>,
+    postings: BTreeSet<u64>,
+    url: String,
+}
+
+pub fn supported(job: &StoredJob) -> bool {
+    job.source == "jobicy"
+        && job
+            .canonical_url
+            .as_deref()
+            .and_then(jobicy_status::listing_id)
+            .is_some()
+}
+
+impl Workspace {
+    /// Keep a selected listing first and recheck the oldest observations first.
+    /// A single request carries only public posting IDs, in a bounded batch.
+    pub fn plan_jobicy_check(&self, selected: &JobIdentityId) -> Result<Check, WorkspaceError> {
+        let observations = self.jobicy_observations()?;
+        let mut bindings: Vec<_> = self
+            .jobs()?
+            .into_iter()
+            .filter_map(|job| {
+                if job.source != "jobicy" {
+                    return None;
+                }
+                let listing_url = job.canonical_url?;
+                let posting = jobicy_status::listing_id(&listing_url)?;
+                Some(Binding {
+                    job: job.id,
+                    listing_url,
+                    posting,
+                })
+            })
+            .collect();
+        if !bindings.iter().any(|binding| &binding.job == selected) {
+            return Err(WorkspaceError::PublicSource(
+                "No supported Jobicy listing is saved for this job".into(),
+            ));
+        }
+        bindings.sort_by(|first, second| {
+            let order = |binding: &Binding| {
+                (
+                    &binding.job != selected,
+                    observations
+                        .get(binding.job.as_str())
+                        .map(|value| value.checked_at),
+                )
+            };
+            order(first)
+                .cmp(&order(second))
+                .then_with(|| first.job.as_str().cmp(second.job.as_str()))
+        });
+        bindings.truncate(BATCH_LIMIT);
+        let postings = bindings.iter().map(|binding| binding.posting).collect();
+        let url = jobicy_status::plan(&self.registry, &postings)
+            .map_err(|error| WorkspaceError::PublicSource(error.to_string()))?;
+        Ok(Check {
+            bindings,
+            postings,
+            url,
+        })
+    }
+
+    pub fn reserve_jobicy_status_fetch(&mut self, now: i64) -> Result<bool, WorkspaceError> {
+        Ok(self.store.reserve_jobicy_status_fetch(now)?)
+    }
+
+    pub fn defer_jobicy_requests(&self, retry_at: i64) -> Result<(), WorkspaceError> {
+        Ok(self.store.defer_jobicy_requests(retry_at)?)
+    }
+
+    pub fn jobicy_observations(
+        &self,
+    ) -> Result<HashMap<String, JobicyObservation>, WorkspaceError> {
+        Ok(self.store.jobicy_observations()?)
+    }
+
+    pub fn record_jobicy_check(
+        &mut self,
+        check: &Check,
+        report: &Report,
+    ) -> Result<usize, WorkspaceError> {
+        if !report.statuses.keys().eq(&check.postings) {
+            return Err(WorkspaceError::PublicSource(
+                "Jobicy returned a different set of posting IDs".into(),
+            ));
+        }
+        let bindings: Vec<_> = check
+            .bindings
+            .iter()
+            .map(|binding| JobicyObservationBinding {
+                job: &binding.job,
+                listing_url: &binding.listing_url,
+                status: report.statuses[&binding.posting],
+            })
+            .collect();
+        Ok(self
+            .store
+            .record_jobicy_observations(&report.checked_at, &bindings)?)
+    }
+}
+
+impl Check {
+    pub fn listing_count(&self) -> usize {
+        self.bindings.len()
+    }
+
+    pub fn fetch(&self) -> Result<Report, JobicyResponseError> {
+        let response = crate::public_discovery::get_jobicy_status(&self.url)?;
+        self.parse(&response.body)
+    }
+
+    pub fn parse(&self, bytes: &[u8]) -> Result<Report, JobicyResponseError> {
+        jobicy_status::parse(bytes, &self.postings).map_err(|_| {
+            JobicyResponseError::new("Jobicy's report did not cover all requested listings")
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use waypoint_domain::{ApplicationState, ObservationStatus};
+
+    #[test]
+    fn late_or_moved_status_responses_cannot_replace_the_current_observation() {
+        let mut ws = Workspace::in_memory().unwrap();
+        let id = JobIdentityId::new("fixture").unwrap();
+        let mut job = StoredJob {
+            id: id.clone(),
+            title: "Fictional role".into(),
+            employer: "Fixture".into(),
+            location: String::new(),
+            state: ApplicationState::Discovered,
+            canonical_url: Some("https://jobicy.com/jobs/17-fictional".into()),
+            content_hash: None,
+            first_seen: None,
+            last_seen: None,
+            remote: true,
+            source: "jobicy".into(),
+            requisition_id: Some("900".into()),
+            posted_at: None,
+        };
+        ws.import_manual_job(job.clone(), None).unwrap();
+        let check = ws.plan_jobicy_check(&id).unwrap();
+        assert_eq!(check.postings, BTreeSet::from([17]));
+        let report = |time: &str, status, posting| Report {
+            checked_at: time.into(),
+            statuses: [(posting, status)].into(),
+        };
+        assert_eq!(
+            ws.record_jobicy_check(
+                &check,
+                &report("2026-12-02T07:32:11Z", ObservationStatus::Closed, 17)
+            )
+            .unwrap(),
+            1
+        );
+        assert_eq!(
+            ws.record_jobicy_check(
+                &check,
+                &report("2026-12-02T07:20:00Z", ObservationStatus::Open, 17)
+            )
+            .unwrap(),
+            0
+        );
+        assert_eq!(
+            ws.jobicy_observations().unwrap()[id.as_str()].status,
+            ObservationStatus::Closed
+        );
+        assert!(ws
+            .record_jobicy_check(&check, &report("invalidT00Z", ObservationStatus::Open, 17))
+            .is_err());
+        assert!(ws
+            .record_jobicy_check(
+                &check,
+                &report("2026-12-02T07:40:00Z", ObservationStatus::Open, 18)
+            )
+            .is_err());
+        job.canonical_url = Some("https://jobicy.com/jobs/18-other".into());
+        ws.store.upsert_job(&job).unwrap();
+        assert_eq!(
+            ws.record_jobicy_check(
+                &check,
+                &report("2026-12-02T07:40:00Z", ObservationStatus::Closed, 17)
+            )
+            .unwrap(),
+            0
+        );
+        assert!(ws.jobicy_observations().unwrap().is_empty());
+        let current = ws.plan_jobicy_check(&id).unwrap();
+        assert_eq!(
+            ws.record_jobicy_check(
+                &current,
+                &report("2026-12-02T07:40:01Z", ObservationStatus::Open, 18)
+            )
+            .unwrap(),
+            1
+        );
+        assert_eq!(
+            ws.jobicy_observations().unwrap()[id.as_str()].status,
+            ObservationStatus::Open
+        );
+    }
+}

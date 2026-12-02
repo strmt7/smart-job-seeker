@@ -17,7 +17,8 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-mod lever_discovery;
+pub mod jobicy_status;
+mod public_discovery;
 
 use waypoint_connectors::{
     board_for_listing, discovery_plan, is_public_host_url, parse_ashby, parse_greenhouse,
@@ -67,7 +68,7 @@ impl Fetcher for LiveFetcher {
 
 impl LiveFetcher {
     pub fn get_with_limit(&self, url: &str, max_bytes: usize) -> Result<String, FetchFailure> {
-        let response = match lever_discovery::get_board(url, self.timeout_ms, max_bytes) {
+        let response = match public_discovery::get_board(url, self.timeout_ms, max_bytes) {
             Some(response) => response?,
             None => waypoint_net::get_capped(url, self.timeout_ms, max_bytes)
                 .map_err(|error| FetchFailure::Network(error.to_string()))?,
@@ -232,6 +233,8 @@ pub enum WorkspaceError {
     },
     /// No such job identity in the workspace.
     NotFound(String),
+    /// A public source operation could not be planned or bound to its records.
+    PublicSource(String),
     /// A fact must have text.
     EmptyFact,
     /// The referenced fact does not exist.
@@ -266,6 +269,7 @@ impl std::fmt::Display for WorkspaceError {
                 )
             }
             WorkspaceError::NotFound(id) => write!(f, "no such job: {id}"),
+            WorkspaceError::PublicSource(message) => f.write_str(message),
             WorkspaceError::EmptyFact => write!(f, "a fact must have text"),
             WorkspaceError::UnknownFact(id) => write!(f, "no such fact: {id}"),
             WorkspaceError::FactChanged => write!(

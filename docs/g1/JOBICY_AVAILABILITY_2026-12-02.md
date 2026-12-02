@@ -1,0 +1,49 @@
+# Saved Jobicy listing availability
+
+2 December 2026 · CPU discovery qualification
+
+Jobicy's public feed has a seven-day publication window. A posting can age
+out while it is still open. The publisher's batch endpoint accepts up to 100
+positive posting IDs and returns `active`, `closed` or `unknown` for each one.
+`checkedAt` records when the publisher generated the response. Its underlying
+status data may have been collected earlier. [Batch status contract](https://jobicy.com/jobs-rss-feed#japi-status-check) · [Data use and attribution](https://jobicy.com/jobs-rss-feed#japi-fair-use)
+
+## In the workspace
+
+1. Select a saved Jobicy listing and open **Check saved Jobicy listings** in
+   Job details. One anonymous request covers the selected listing and up to
+   99 more saved listings, prioritizing those whose checks are oldest or
+   missing. The batch carries public numeric posting IDs from their URLs.
+2. The app keeps the entire observation only after Jobicy returns a complete
+   report for the requested ID set. It stores the publisher's check time and
+   the exact saved listing URL. A later arrival with an earlier check time,
+   an incomplete response, and an unavailable transport leave the previous
+   evidence in place.
+3. **Active** excludes jobs that Jobicy explicitly reports as closed or
+   cannot verify. **Closed or unverified** shows both outcomes with distinct
+   labels. **All** retains every saved listing. A check leaves the user's
+   archive choice, shortlist stage, attempt history and documents intact.
+   The job returns to Active after a later explicit open result if the user
+   has left it unarchived.
+4. The workspace allows one status batch per hour. A later retry deadline
+   supplied with a provider overload or rate-limit response also pauses a
+   new Jobicy feed request. Start the next check from any supported saved
+   Jobicy role. A failed or interrupted check does not imply closure.
+
+## Evidence
+
+| Check | Result |
+| --- | --- |
+| Anonymous provider HTTP | An independent robots-permitted read returned five postings and one 273-byte status report with the same five IDs. All five were `active`. The report SHA-256 was `c63aab294cc9e6a09bc90f0389c0b5b848d29e6974a1de4bcad2daf3930a5cce`. |
+| Compiled provider fixtures | Open, closed and unknown appeared in the workspace projection after reopening. The closed job stayed shortlisted, and the archive choice and last sighting were unaffected. The test derived IDs from listing URLs despite unrelated employer requisition text. |
+| Browser journey | At 1,280 pixels, the compiled UI started a controlled check by keyboard, kept focus through refresh, and left the open and unchecked roles in Active. At 412 pixels after restart, the two review labels stayed distinct and all four jobs remained in All. The shortlisted closed job's unsent one-PDF email matched all 1,166 original bytes. The browser and three workspace listeners closed. |
+| Incomplete and out-of-order data | The parser rejected extra, missing and duplicate IDs and unrecognized status values. Older response times and superseded URLs left the current record unchanged. Invalid timestamps and mismatched ID sets caused no status update. |
+| Provider pacing | The hourly reservation survived workspace reopening. A later retry deadline paused both operations across restart, and a shorter subsequent hint did not advance it. |
+
+Extend the public routing cohort with independently labeled closed and
+inaccessible roles. The five live rows establish the current public format
+and an active sample. The closed and unknown cases above use controlled
+fixtures. The check speaks for the publisher's listing and its observation
+time. It leaves the employer's actual application route for separate review.
+
+[Release implementation plan](../RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)

@@ -16,7 +16,9 @@ const context={jobObservationSnapshotAt:1000000,Date:{now:()=>1000000},document:
  {job:{id:'unknown',title:'Engineer',employer:'Example',location:''},observation:{status:'unknown'}},
  {job:{id:'bad',title:'Engineer',employer:'Example',location:''},observation:{status:'recent',age_seconds:-1}}
 ]}};
-vm.runInNewContext(`${find('observationElapsedSeconds')}\n${find('currentListingObservation')}\n${find('jobObservationNeedsReview')}\n${find('filteredJobRows')}\nthis.filtered=filteredJobRows`,context);
+const filteredJobs=source.match(/^function filteredJobRows\([^]*?^}/m)?.[0];
+assert.ok(filteredJobs);
+vm.runInNewContext([find('observationElapsedSeconds'),find('currentListingObservation'),find('jobObservationNeedsReview'),find('jobNeedsAvailabilityReview'),find('activeWorkspaceJob'),filteredJobs,'this.filtered=filteredJobRows'].join('\n'),context);
 assert.equal(context.filtered().map(row=>row.job.id).join(','),'old,unknown,bad');
 context.state.jobs[0].observation.age_seconds=259200;
 assert.equal(context.filtered().map(row=>row.job.id).join(','),'old,unknown,bad');

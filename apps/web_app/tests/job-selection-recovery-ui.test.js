@@ -4,7 +4,9 @@ const line=prefix=>{const value=source.split('\n').find(item=>item.startsWith(pr
 const values=new Map();
 const storage={getItem:key=>values.get(key),setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)};
 const context={};
-vm.runInNewContext([line('function loadJobSelection('),line('function saveJobSelection('),line('function reconcileJobSelection(')].join('\n'),context);
+const reconcile=source.match(/^function reconcileJobSelection\([^]*?^}/m)?.[0];
+assert.ok(reconcile);
+vm.runInNewContext([line('function loadJobSelection('),line('function saveJobSelection('),line('function jobNeedsAvailabilityReview('),line('function activeWorkspaceJob('),reconcile].join('\n'),context);
 const selection=context.loadJobSelection(storage);
 selection.add('job-a');selection.add('job-b');selection.add('job-c');
 assert.equal(context.saveJobSelection(storage,selection),true);

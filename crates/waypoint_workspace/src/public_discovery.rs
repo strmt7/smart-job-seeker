@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use waypoint_net::{BodyFraming, CapturedResponse, HttpResponse};
+use waypoint_net::{BodyFraming, CapturedResponse, HttpResponse, RetryAfter};
 
 use crate::FetchFailure;
 
@@ -31,7 +31,7 @@ pub(super) fn get_board(
             .checked_add(Duration::from_millis(timeout_ms))
             .ok_or_else(|| FetchFailure::Network("Invalid Lever feed deadline".into()))?;
         let robots = get(robots_url, ROBOTS_BYTES, deadline, &mut last_request)?;
-        check_robots(&robots, url)?;
+        check_robots(&robots, url, "Lever")?;
         get(url, max_bytes, deadline, &mut last_request).map(HttpResponse::from)
     })())
 }
@@ -62,7 +62,63 @@ fn get(
     response.map_err(|error| FetchFailure::Network(error.to_string()))
 }
 
-fn check_robots(response: &CapturedResponse, url: &str) -> Result<(), FetchFailure> {
+pub(super) fn get_jobicy_status(url: &str) -> Result<HttpResponse, JobicyResponseError> {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let fetch = |url, bytes| {
+        let remaining = deadline
+            .saturating_duration_since(Instant::now())
+            .as_millis() as u64;
+        waypoint_net::get_asset_capped(url, remaining, bytes)
+            .map_err(|_| JobicyResponseError::new("Could not reach Jobicy for a status check"))
+    };
+    let robots = fetch("https://jobicy.com/robots.txt", ROBOTS_BYTES)?;
+    if matches!(robots.status, 429 | 503) {
+        return Err(JobicyResponseError::unavailable(HttpResponse::from(robots)));
+    }
+    check_robots(&robots, url, "Jobicy").map_err(|_| {
+        JobicyResponseError::new("Jobicy's public access rules could not authorize this check")
+    })?;
+    let response = HttpResponse::from(fetch(url, 64 * 1024)?);
+    if response.status == 200 {
+        Ok(response)
+    } else {
+        Err(JobicyResponseError::unavailable(response))
+    }
+}
+
+#[derive(Debug)]
+pub struct JobicyResponseError {
+    pub message: &'static str,
+    pub retry_after: Option<RetryAfter>,
+}
+
+impl JobicyResponseError {
+    pub(super) fn new(message: &'static str) -> Self {
+        Self {
+            message,
+            retry_after: None,
+        }
+    }
+
+    fn unavailable(response: HttpResponse) -> Self {
+        Self {
+            message: match response.status {
+                429 => "Jobicy paused status requests because of its rate limit",
+                503 => "Jobicy is temporarily unavailable",
+                _ => "Jobicy did not return a status report",
+            },
+            retry_after: response
+                .retry_after
+                .filter(|_| matches!(response.status, 429 | 503)),
+        }
+    }
+}
+
+fn check_robots(
+    response: &CapturedResponse,
+    url: &str,
+    provider: &str,
+) -> Result<(), FetchFailure> {
     match response.status {
         200..=299 => {
             let mut types = response
@@ -80,27 +136,27 @@ fn check_robots(response: &CapturedResponse, url: &str) -> Result<(), FetchFailu
                 || types.next().is_some()
                 || response.framing == BodyFraming::ConnectionClose
             {
-                return Err(FetchFailure::AccessDenied(
-                    "Lever robots policy has an unsupported response format".into(),
-                ));
+                return Err(FetchFailure::AccessDenied(format!(
+                    "{provider} robots policy has an unsupported response format"
+                )));
             }
             let rules = std::str::from_utf8(&response.body).map_err(|_| {
-                FetchFailure::AccessDenied("Lever robots policy is unreadable".into())
+                FetchFailure::AccessDenied(format!("{provider} robots policy is unreadable"))
             })?;
             if robotstxt::DefaultMatcher::default()
                 .one_agent_allowed_by_robots(rules, "waypoint", url)
             {
                 Ok(())
             } else {
-                Err(FetchFailure::AccessDenied(
-                    "Lever robots policy disallows this feed".into(),
-                ))
+                Err(FetchFailure::AccessDenied(format!(
+                    "{provider} robots policy disallows this feed"
+                )))
             }
         }
         404 | 410 => Ok(()),
         429 => Err(FetchFailure::Network("http 429".into())),
         status => Err(FetchFailure::AccessDenied(format!(
-            "Lever robots policy unavailable (HTTP {status})"
+            "{provider} robots policy unavailable (HTTP {status})"
         ))),
     }
 }
@@ -117,24 +173,24 @@ mod tests {
         let mut response =
             waypoint_net::read_asset_response(&mut wire.as_bytes(), "GET", 512).unwrap();
         assert!(matches!(
-            check_robots(&response, url),
+            check_robots(&response, url, "Lever"),
             Err(FetchFailure::AccessDenied(_))
         ));
         response.body = b"User-agent: *\nAllow: /\nCrawl-delay: 1".to_vec();
-        assert!(check_robots(&response, url).is_ok());
+        assert!(check_robots(&response, url, "Lever").is_ok());
         response.headers[0].value = b"text/html".to_vec();
         assert!(matches!(
-            check_robots(&response, url),
+            check_robots(&response, url, "Lever"),
             Err(FetchFailure::AccessDenied(_))
         ));
         response.status = 401;
         assert!(matches!(
-            check_robots(&response, url),
+            check_robots(&response, url, "Lever"),
             Err(FetchFailure::AccessDenied(_))
         ));
         response.status = 429;
         assert!(
-            matches!(check_robots(&response, url), Err(FetchFailure::Network(reason)) if reason == "http 429")
+            matches!(check_robots(&response, url, "Lever"), Err(FetchFailure::Network(reason)) if reason == "http 429")
         );
     }
 }

@@ -10,30 +10,35 @@ const block = signature => {
   assert.ok(start > 0, signature);
   return source.slice(start, source.indexOf('\n}', start) + 2);
 };
+const availability = [line('function jobNeedsAvailabilityReview('), line('function activeWorkspaceJob(')];
 const row = (id, archived, archive_revision = 0) => ({
   job: { id, title: `Fixture ${id}`, employer: 'Fictional Company', location: '', state: 'discovered' },
   ...(archived === undefined ? {} : { archived, archive_revision }),
 });
 
-test('active, archived, and all filters preserve free-text results and active bulk selection', () => {
+test('active, archived, availability and all filters preserve saved jobs and active bulk selection', () => {
   const visibility = { value: 'active' };
   const query = { value: '' };
   const context = {
-    state: { reviews: [], jobs: [row('legacy'), row('active', false), row('archive', true, 1)] },
+    state: { reviews: [], jobs: [row('legacy'), row('active', false), row('archive', true, 1),
+      { ...row('closed'), jobicy_status: { status: 'closed', checked_at: 300 } },
+      { ...row('unknown'), jobicy_status: { status: 'unknown', checked_at: 300 } }] },
     document: { querySelector: key => ({
       '#filter': query, '#job-visibility-filter': visibility, '#review-only': { checked: false },
     })[key] },
   };
-  vm.runInNewContext([line('function filteredJobRows('), line('function reconcileJobSelection(')].join('\n'), context);
+  vm.runInNewContext([...availability, block('function filteredJobRows('), block('function reconcileJobSelection(')].join('\n'), context);
   const visible = () => context.filteredJobRows().map(item => item.job.id).join(',');
   assert.equal(visible(), 'legacy,active');
   visibility.value = 'archived';
   assert.equal(visible(), 'archive');
+  visibility.value = 'availability';
+  assert.equal(visible(), 'closed,unknown');
   visibility.value = 'all';
-  assert.equal(visible(), 'legacy,active,archive');
+  assert.equal(visible(), 'legacy,active,archive,closed,unknown');
   query.value = 'archive';
   assert.equal(visible(), 'archive');
-  const selected = new Set(['legacy', 'archive', 'missing']);
+  const selected = new Set(['legacy', 'archive', 'closed', 'unknown', 'missing']);
   context.reconcileJobSelection(selected, context.state.jobs);
   assert.deepEqual([...selected], ['legacy']);
 });
@@ -170,7 +175,7 @@ test('automatic assessments collect pending results and skip roles archived befo
       return { status: 'complete', saved: true };
     },
   };
-  vm.runInNewContext([block('function archivedJob('), block('async function runAutomaticFit(')].join('\n'), context);
+  vm.runInNewContext([...availability, block('function inactiveSavedJob('), block('async function runAutomaticFit(')].join('\n'), context);
   await context.runAutomaticFit();
   assert.deepEqual(checked, ['racing', 'active']);
   assert.deepEqual(started, ['active']);

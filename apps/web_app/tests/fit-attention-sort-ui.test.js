@@ -23,7 +23,10 @@ const rows = ['clear', 'unknown', 'conflict', 'missing', 'excluded'].map(id => (
 const nodes = {'#filter':{value:''},'#review-only':{checked:false},'#sort-reviewed':{},'#sort-attention':{},'#sort-default':{},'#sort-reviewed-status':{}};
 const item = id => id === 'missing' ? {id,status:'missing'} : {id,status:'current',requirement_coverage:id === 'conflict' || id === 'excluded' ? 'possible_conflict' : id === 'unknown' ? 'needs_review' : 'supported', preference_coverage:'not_requested',qualification_coverage:'complete'};
 const context = {state:{jobs:rows,reviews:[]},reviewedOrder:null,reviewedOrderGeneration:0,attentionSnapshot:false,jobPage:1,document:{querySelector:key=>nodes[key]},renderJobs(){},api:async (_,body)=>({results:body.ids.map(item)})};
-for (const name of ['filteredJobRows','orderByReviewedFit','resetReviewedOrder','reviewedOrderChanged','fitAttentionPriority','sortByFitAttention']) context[name] = vm.runInNewContext('('+line(name)+')',context);
+const filter = source.match(/^function filteredJobRows\([^]*?^}/m)?.[0];
+assert.ok(filter);
+vm.runInNewContext([line('jobNeedsAvailabilityReview'), line('activeWorkspaceJob'), filter].join('\n'), context);
+for (const name of ['orderByReviewedFit','resetReviewedOrder','reviewedOrderChanged','fitAttentionPriority','sortByFitAttention']) context[name] = vm.runInNewContext('('+line(name)+')',context);
 (async()=>{
   assert.equal(context.fitAttentionPriority({status:'current',requirement_coverage:'none_identified',preference_coverage:'not_requested'}),1);
   assert.equal(context.fitAttentionPriority({status:'current',requirement_coverage:'incomplete',preference_coverage:'not_requested'}),1);

@@ -54,7 +54,7 @@
     },
     {
       "task": "R07",
-      "deliverable": "Independently label broader employer routes as exact, alternate, closed, inaccessible or unresolved. Count distinct current roles and false inclusions, and trace an accepted result through import, restart and its saved contact."
+      "deliverable": "Independently label broader employer routes as exact, alternate, closed, inaccessible or unresolved. Include older Jobicy listings with point-in-time status evidence. Count distinct current roles and false inclusions, and trace an accepted result through import, restart and its saved contact."
     },
     {
       "task": "R08",
@@ -886,6 +886,8 @@
         "docs/COMPETITIVE_RECHECK_2026-11-18.md",
         "docs/g1/PUBLIC_DISCOVERY_COHORT_2026-11-20.md",
         "docs/g1/LEVER_REGIONAL_DISCOVERY_2026-12-01.md",
+        "docs/g1/BOARD_LISTING_MOVES_2026-12-02.md",
+        "docs/g1/JOBICY_AVAILABILITY_2026-12-02.md",
         "docs/g1/SEARCH_PROVIDER_RECOVERY_2026-11-18.md",
         "docs/g1/SEARCH_PAGE_RECOVERY_2026-11-18.md",
         "docs/g1/WORKFLOW_LIMITS_2026-11-18.md",
@@ -906,6 +908,7 @@
       "next_action": "Use the labeled search pilot to verify native access from the target Windows app. The pilot covered 60 routes from five employers and 120 ranked results from 12 queries. Zero searches returned the exact vacancy URL, and one returned a publisher-confirmed copy that linked to the exact Lever posting. Recheck source identity and application-link review on the target app. Keep discovery, current listing observations, form reachability and review barriers separate. The regional Lever replay kept distinct records for two shared posting IDs and now evaluates duplicate review without treating those IDs as matching requisitions.",
       "completed_scopes": [
         "Saved listing review and contact advice use one current exact-address capture. Older structured dates retain their provenance. The unsent draft action rechecks the address and captured context. Chromium exercised the check at desktop and narrow widths.",
+        "An unchanged employer posting can move to a new address without losing its shortlist stage or reviewed description. Saved Jobicy roles now use an explicit publisher check for open, closed and unknown, with exact URL and response-time binding.",
         "The Jobs view can archive and restore individual saved roles using an observed visibility revision. The compiled workspace upgraded older data, retained application state and attempt history, and restored the visibility choice on restart. Concurrent requests produced one accepted change and one conflict.",
         "The latest direct-board run retains its recorded board reports across restart and tab reload. A fixture committed two imports while the second report write failed. Recovery showed the one recorded report and explicitly flagged possible saved jobs from the interrupted work."
       ],
@@ -931,6 +934,7 @@
       ],
       "evidence": [
         "docs/g1/LLAMA_CPP_JOB_REVIEW_2026-11-22.md",
+        "docs/g1/CPU_DUPLICATE_REVIEW_2026-12-02.md",
         "docs/g1/PAIRED_JOB_FIT_SCORING_2026-11-23.md",
         "docs/g1/FIT_EVIDENCE_REVIEW_REPAIR_2026-11-23.md",
         "docs/g1/FIT_GROUNDED_QUALIFICATION_2026-11-23.md",

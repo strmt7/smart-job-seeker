@@ -496,6 +496,14 @@ const MIGRATIONS: &[&str] = &[
        archive_revision INTEGER NOT NULL CHECK(archive_revision BETWEEN 1 AND 9007199254740991)
      ) STRICT, WITHOUT ROWID;
      UPDATE meta SET value='58' WHERE key='schema_version';",
+    // v59 — observations of a Jobicy posting independent of its application stage.
+    "CREATE TABLE jobicy_observations(
+       job_id TEXT PRIMARY KEY NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+       listing_url TEXT NOT NULL,
+       checked_at INTEGER NOT NULL CHECK(checked_at > 0),
+       status TEXT NOT NULL CHECK(status IN ('open','closed','unknown'))
+     ) STRICT, WITHOUT ROWID;
+     UPDATE meta SET value='59' WHERE key='schema_version';",
 ];
 
 mod board_discovery;
@@ -507,6 +515,7 @@ pub mod form_experiences;
 pub mod generated_drafts;
 pub mod job_capture;
 pub mod job_visibility;
+pub mod jobicy_observations;
 pub mod mail_credentials;
 pub mod model_preferences;
 pub mod prefill_grants;

@@ -361,7 +361,7 @@ pub(crate) fn save_provider_pause(
     Ok(())
 }
 
-fn retry_deadline(advice: Option<RetryAfter>, now: SystemTime) -> i64 {
+pub(crate) fn retry_deadline(advice: Option<RetryAfter>, now: SystemTime) -> i64 {
     match advice.unwrap_or(RetryAfter::DelaySeconds(DEFAULT_RETRY_DELAY_SECONDS)) {
         RetryAfter::Date(date) => unix_seconds(date),
         RetryAfter::DelaySeconds(0) => unix_seconds(now),

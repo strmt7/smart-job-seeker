@@ -29,7 +29,13 @@ async function stopDuplicateBatch(jobId){if(!duplicateBatch || duplicateBatch.jo
 const { show: setWorkspaceView, focusRegion: focusWorkspaceRegion } = window.WaypointWorkspaceNavigation.install(window);
 function loadJobSelection(storage){try{const ids=JSON.parse(storage.getItem('waypoint-selected-jobs')||'[]');return new Set(Array.isArray(ids)&&ids.length<=10000&&ids.every(id=>typeof id==='string'&&id.length>0&&id.length<=200)?ids:[]);}catch(_){return new Set();}}
 function saveJobSelection(storage,selection){try{if(selection.size>10000){storage.removeItem('waypoint-selected-jobs');return false;}storage.setItem('waypoint-selected-jobs',JSON.stringify([...selection]));return true;}catch(_){return false;}}
-function reconcileJobSelection(selection,rows){const eligible=new Set(rows.filter(row=>row?.job?.state==='discovered'&&row.archived!==true&&typeof row.job.id==='string').map(row=>row.job.id));for(const id of selection)if(!eligible.has(id))selection.delete(id);}
+function jobNeedsAvailabilityReview(row) { const status = row?.jobicy_status?.status; return status === 'closed' || status === 'unknown'; }
+function activeWorkspaceJob(row) { return row?.archived !== true && !jobNeedsAvailabilityReview(row); }
+function reconcileJobSelection(selection, rows) {
+  const eligible = new Set(rows.filter(row => row?.job?.state === 'discovered'
+    && activeWorkspaceJob(row) && typeof row.job.id === 'string').map(row => row.job.id));
+  for (const id of selection) if (!eligible.has(id)) selection.delete(id);
+}
 const manualBrowser = document.querySelector('#manual-browser');
 manualBrowser.addEventListener('change', () => {
   document.querySelector('#manual-browser-status').textContent = manualBrowser.checked ? 'Visible mode on' : '';
@@ -40,6 +46,7 @@ const draftPriorities = new Map();
 const reviewSelectedJobs = new Set();
 let reviewQueue=(()=>{try{const value=JSON.parse(sessionStorage.getItem('waypoint-review-queue')||'[]');return Array.isArray(value)&&value.length<=20&&value.every(id=>typeof id==='string'&&id.length<=200)&&new Set(value).size===value.length?value:[];}catch(_){return [];}})(),reviewQueueBusy=Boolean(sessionStorage.getItem('waypoint-form-inspection')),activeReviewSession=null,reviewSessionChecked=false;
 const applicationChecks = new Map();
+let checkingJobicy = false;
 let applicationCheckFollowing = false;
 const selectedCandidates = new Map();
 let candidateSelectionReady=false,candidateSelectionCanSave=false,candidateSelectionRevision=0,candidateSelectionSaved=0,candidateSelectionVersion=0,candidateSelectionSaving=false,lastRenderedWebBatch=null;
@@ -93,7 +100,7 @@ async function recoverPendingApplicationCheck(){
  }finally{applicationCheckRecovering=false;}
 }
 function element(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;}
-function updateSelection(){const saved=!selectionReconciled||saveJobSelection(sessionStorage,selectedJobs),archivedView=document.querySelector('#job-visibility-filter')?.value==='archived';document.querySelector('#selected-count').textContent=`${selectedJobs.size} selected${!saved?' · selection may not survive reload':''}`;document.querySelector('#shortlist-selected').disabled=!selectionReconciled || archivedView || shortlisting || selectedJobs.size===0;document.querySelector('#assess-selected').disabled=!selectionReconciled || shortlisting || fitBatchRunning || autoFitRunning || (!fitBatch && (archivedView || selectedJobs.size===0 || selectedJobs.size>FIT_BATCH_LIMIT));document.querySelector('#select-visible').disabled=!selectionReconciled || archivedView || shortlisting;document.querySelector('#clear-selection').disabled=shortlisting || selectedJobs.size===0;}
+function updateSelection(){const saved=!selectionReconciled||saveJobSelection(sessionStorage,selectedJobs),browseOnly=['archived','availability'].includes(document.querySelector('#job-visibility-filter')?.value);document.querySelector('#selected-count').textContent=`${selectedJobs.size} selected${!saved?' · selection may not survive reload':''}`;document.querySelector('#shortlist-selected').disabled=!selectionReconciled || browseOnly || shortlisting || selectedJobs.size===0;document.querySelector('#assess-selected').disabled=!selectionReconciled || shortlisting || fitBatchRunning || autoFitRunning || (!fitBatch && (browseOnly || selectedJobs.size===0 || selectedJobs.size>FIT_BATCH_LIMIT));document.querySelector('#select-visible').disabled=!selectionReconciled || browseOnly || shortlisting;document.querySelector('#clear-selection').disabled=shortlisting || selectedJobs.size===0;}
 function constraintReviewLabel(row){return Array.isArray(row?.unknown_constraints)&&row.unknown_constraints.some(reason=>typeof reason==='string'&&reason.trim())?'Search criteria need review':null;}
 function showPreferenceEvidence(output,item){if(item.source!=='preference')return;if(item.status==='unknown'&&typeof item.review_evidence==='string'&&item.review_evidence){output.append(element('p',`Unscored job excerpt for review: ${item.review_evidence}`,'footnote'));if(typeof item.review_evidence_context==='string'&&item.review_evidence_context!==item.review_evidence)output.append(element('p',`Surrounding job text: ${item.review_evidence_context}`,'footnote'));return;}if(!item.qualification)return;output.append(element('p',`Job evidence: ${item.qualification}`,'footnote'));if(typeof item.evidence_context==='string' && item.evidence_context!==item.qualification)output.append(element('p',`Surrounding job text: ${item.evidence_context}`,'footnote'));}
 function repeatabilityRangeMessage(change){if(!change || !['previous_lower','previous_upper','lower_change','upper_change'].every(key=>Number.isInteger(change[key])))return 'Previous range unavailable. ';const {previous_lower:lower,previous_upper:upper,lower_change:dl,upper_change:du}=change;if(lower<0||upper>100||lower>upper||lower+dl<0||upper+du>100||lower+dl>upper+du)return 'Previous range unavailable. ';const signed=n=>n>0?`+${n}`:String(n);return `Previous range ${lower}–${upper}%; lower bound change ${signed(dl)}, upper bound change ${signed(du)} percentage points. `;}
@@ -796,7 +803,23 @@ function duplicateReview(job, expanded, allowSelection = false) {
  if (expanded) queueMicrotask(revealed);
  return panel;
 }
-function filteredJobRows(){const query=document.querySelector('#filter').value.toLowerCase(),visibility=document.querySelector('#job-visibility-filter')?.value,reviewIds=new Set(state.reviews.map(review=>review.job_id));return state.jobs.filter((row)=>{const {job}=row;return (visibility==='all'||(row.archived===true)===(visibility==='archived'))&&`${job.title} ${job.employer} ${job.location}`.toLowerCase().includes(query)&&(!document.querySelector('#review-only').checked||reviewIds.has(job.id))&&(!document.querySelector('#observation-filter')?.checked||jobObservationNeedsReview(row.observation,observationElapsedSeconds()));});}
+function filteredJobRows() {
+  const query = document.querySelector('#filter').value.toLowerCase();
+  const visibility = document.querySelector('#job-visibility-filter')?.value;
+  const reviewOnly = document.querySelector('#review-only').checked;
+  const observationOnly = document.querySelector('#observation-filter')?.checked;
+  const elapsed = observationOnly ? observationElapsedSeconds() : null;
+  const reviewIds = new Set(state.reviews.map(review => review.job_id));
+  return state.jobs.filter(row => {
+    const {job} = row;
+    if (visibility === 'archived' && row.archived !== true) return false;
+    if (visibility === 'availability' && !jobNeedsAvailabilityReview(row)) return false;
+    if ((!visibility || visibility === 'active') && !activeWorkspaceJob(row)) return false;
+    if (reviewOnly && !reviewIds.has(job.id)) return false;
+    if (observationOnly && !jobNeedsAvailabilityReview(row) && !jobObservationNeedsReview(row.observation, elapsed)) return false;
+    return `${job.title} ${job.employer} ${job.location}`.toLowerCase().includes(query);
+  });
+}
 function orderByReviewedFit(rows,scores){return rows.map((row,index)=>({row,index})).sort((a,b)=>{const ax=Array.isArray(a.row.excluded_reasons)&&a.row.excluded_reasons.length>0,bx=Array.isArray(b.row.excluded_reasons)&&b.row.excluded_reasons.length>0;if(ax!==bx)return ax?1:-1;const as=scores.get(a.row.job.id),bs=scores.get(b.row.job.id);if(as===undefined&&bs!==undefined)return 1;if(bs===undefined&&as!==undefined)return -1;return as!==undefined&&bs!==undefined&&as!==bs?bs-as:a.index-b.index;}).map(item=>item.row);}
 function resetReviewedOrder(){reviewedOrderGeneration++;reviewedOrder=null;attentionSnapshot=false;document.querySelector('#sort-reviewed').disabled=false;document.querySelector('#sort-attention').disabled=false;document.querySelector('#sort-default').hidden=true;document.querySelector('#sort-reviewed-status').textContent='';}
 function reviewedOrderChanged(){const button=document.querySelector('#sort-reviewed'),attention=document.querySelector('#sort-attention'),wasRunning=button.disabled||attention.disabled;reviewedOrderGeneration++;button.disabled=false;attention.disabled=false;if(reviewedOrder||wasRunning)document.querySelector('#sort-reviewed-status').textContent='Fit information changed; sort again to update this snapshot.';}
@@ -946,8 +969,8 @@ function applySavedJobVisibility(id, saved, refreshFloor) {
   scheduleAutomaticFit();
 }
 
-function archivedJob(id) {
-  return state.jobs.some(row => row.job.id === id && row.archived === true);
+function inactiveSavedJob(id) {
+  return state.jobs.some(row => row.job.id === id && !activeWorkspaceJob(row));
 }
 
 function jobReviewButton(job, reviewEntry) {
@@ -979,9 +1002,56 @@ function openApplicationJob(jobId) {
   document.querySelector('#applications-title').focus({ preventScroll: true });
 }
 
-function jobDetailsActions(job, reviewEntry) {
+function jobicyStatusText(row) {
+  const observation = row.jobicy_status;
+  const label = { open: 'Jobicy reports this listing open', closed: 'Jobicy reports this listing closed',
+    unknown: 'Jobicy could not verify availability' }[observation?.status];
+  if (!label || !Number.isSafeInteger(observation.checked_at)) return '';
+  const time = new Date(observation.checked_at * 1000);
+  return Number.isNaN(time.getTime()) ? label : `${label} · Checked ${time.toLocaleString()}`;
+}
+
+function jobicyStatusButton(row) {
+  if (row.jobicy_status_supported !== true) return null;
+  const button = element('button', 'Check saved Jobicy listings', 'button-secondary');
+  button.type = 'button';
+  button.dataset.jobFocus = 'jobicy-check';
+  button.title = 'Check this listing and up to 99 other saved Jobicy listings';
+  if (checkingJobicy) button.setAttribute('aria-disabled', 'true');
+  button.addEventListener('click', async () => {
+    if (checkingJobicy) return;
+    checkingJobicy = true;
+    button.setAttribute('aria-disabled', 'true');
+    try {
+      const {task_id: task, listings} = await api('/api/jobicy-status/start', {id: row.job.id});
+      notify(`Checking ${listings} saved Jobicy ${listings === 1 ? 'listing' : 'listings'}…`);
+      let outcome;
+      for (let poll = 0; poll < 60 && (!outcome || outcome.status === 'running'); poll++) {
+        await new Promise(resolve => setTimeout(resolve, 750));
+        try {
+          outcome = await api('/api/jobicy-status/poll', {task_id: task});
+        } catch (error) {
+          if (error.httpStatus !== 503) throw error;
+        }
+      }
+      if (!outcome || outcome.status === 'running') throw new Error('Jobicy availability is still being saved. Reopen saved jobs to see the result.');
+      if (outcome.status !== 'complete') throw new Error(outcome.error || 'Jobicy availability could not be checked');
+      await refresh();
+      notify('Jobicy availability check complete.');
+    } catch (error) {
+      notify(error.message);
+    } finally {
+      checkingJobicy = false;
+      document.querySelector('#selected-job [data-job-focus="jobicy-check"]')?.removeAttribute('aria-disabled');
+    }
+  });
+  return button;
+}
+
+function jobDetailsActions(row, reviewEntry) {
+  const {job} = row;
   const actions = element('div', '', 'selected-actions');
-  if (job.state === 'discovered') actions.append(shortlistJobButton(job));
+  if (job.state === 'discovered' && !jobNeedsAvailabilityReview(row)) actions.append(shortlistJobButton(job));
   if (['shortlisted', 'prepared'].includes(job.state)) {
     const prepare = element('button', 'Open application preparation', 'job-primary');
     prepare.type = 'button';
@@ -1068,7 +1138,7 @@ function renderSelectedJob(row, shown, observationElapsed) {
   head.append(title, element('p', [job.employer, location].filter(Boolean).join(' · ')));
   const signals = element('div', '', 'selected-signals');
   signals.append(element('strong', job.state.replaceAll('_', ' '), 'selected-job-state'),
-    element('span', listingObservationText(row.observation, observationElapsed)));
+    element('span', jobicyStatusText(row) || listingObservationText(row.observation, observationElapsed)));
   if (row.archived === true) signals.append(element('strong', 'Archived'));
   const scores = element('div', '', 'selected-scores');
   const selectedFit = element('span', '', 'score ai-score');
@@ -1096,12 +1166,14 @@ function renderSelectedJob(row, shown, observationElapsed) {
   const description = element('div', '', 'selected-description');
   const descriptionText = element('div');
   description.append(element('h3', 'Saved description'), descriptionText);
-  const actions = jobDetailsActions(job, reviewEntry);
+  const actions = jobDetailsActions(row, reviewEntry);
+  const jobicy = jobicyStatusButton(row);
+  if (jobicy) actions.append(jobicy);
   actions.append(jobVisibilityButton(row));
   panel.append(fitDetails, actions);
   if (listingComparisons.has(row)) showReinspectionPreview(panel, listingComparisons.get(row));
   panel.append(description, duplicateReview(job, previouslyOpenedReview === job.id, true));
-  if (row.archived === true) panel.append(attemptHistory(job, 'Saved application records'));
+  if (!activeWorkspaceJob(row)) panel.append(attemptHistory(job, 'Saved application records'));
   void showSavedDescription(row, descriptionText);
   return shown ? null : { id: job.id, badge: fitBadge, card: panel };
 }
@@ -1126,8 +1198,9 @@ function renderApplicationJob(row) {
   panel.append(element('h3', job.title), element('p', [job.employer, location].filter(Boolean).join(' · ')),
     element('p', job.state.replaceAll('_', ' '), 'selected-job-state'));
   if (row.archived === true) panel.append(element('p', 'Archived', 'review-label'));
+  if (row.jobicy_status) panel.append(element('p', jobicyStatusText(row), 'footnote'));
   if (eligible) panel.append(preparationActions(job));
-  else if (job.state === 'discovered') {
+  else if (job.state === 'discovered' && !jobNeedsAvailabilityReview(row)) {
     panel.append(element('p', 'Shortlist this role to draft application materials or inspect its form.'), shortlistJobButton(job));
   } else {
     panel.append(element('p', 'Open Job details to review the saved listing for this application.'));
@@ -1262,6 +1335,7 @@ function renderJobs() {
   if (!jobs.length) {
     const visibility = document.querySelector('#job-visibility-filter')?.value;
     const message = visibility === 'archived' ? 'No archived jobs match these filters.'
+      : visibility === 'availability' ? 'No checked jobs are closed or unverified.'
       : state.jobs.length ? 'No jobs match the current filters.'
         : 'Find a job or add a listing URL to start your saved list.';
     cards.append(element('p', message, 'empty'));
@@ -1286,9 +1360,9 @@ function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, re
  const card = element('article', '', 'job');
  const details = document.createElement('div');
  const side = document.createElement('div');
- if(row.archived!==true&&job.state==='discovered'){const label=element('label','','job-select'),checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=selectedJobs.has(job.id);checkbox.disabled=shortlisting;checkbox.setAttribute('aria-label',`Select ${job.title} at ${job.employer}`);checkbox.addEventListener('change',()=>{if(checkbox.checked)selectedJobs.add(job.id);else selectedJobs.delete(job.id);updateSelection();});label.append(checkbox,document.createTextNode(' Select job'));details.append(label);}
- if(row.archived!==true&&['shortlisted','prepared'].includes(job.state)){const label=element('label','','job-review-select'),checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=reviewSelectedJobs.has(job.id);checkbox.setAttribute('aria-label',`Select ${job.title} at ${job.employer} for review`);checkbox.addEventListener('change',()=>{if(checkbox.checked){if(reviewSelectedJobs.size>=20){checkbox.checked=false;notify('Select at most 20 jobs for one queue');return;}reviewSelectedJobs.add(job.id);}else reviewSelectedJobs.delete(job.id);updateReviewSelection();});label.append(checkbox,document.createTextNode(' Select for review'));details.append(label);}
- const title=element('h3'),selectJob=element('button',job.title,'job-title');selectJob.type='button';selectJob.setAttribute('aria-label',`Show details for ${job.title} at ${job.employer}`);selectJob.setAttribute('aria-pressed',String(job.id===activeJobId));selectJob.addEventListener('click',()=>openJobDetails(job.id));title.append(selectJob);details.append(title,element('p',job.employer),element('p',job.location ? job.location.split('\n').join(' · ') : 'Location not stated'),element('p',remoteStatusText(row.remote_status),'footnote'),element('p',listingObservationText(row.observation,observationElapsed),currentListingObservation(row.observation,observationElapsed).status==='old'?'review-label':'footnote'));if(jobObservationNeedsReview(row.observation,observationElapsed)){const refreshBoard=refreshSourceBoard(job,row.source_board);if(refreshBoard)details.append(refreshBoard);}for(const reason of row.excluded_reasons || [])details.append(element('p',`Outside search criteria: ${reason}`,'review-label'));for(const reason of row.unknown_constraints || [])details.append(element('p',`Search criterion needs review: ${reason}`,'review-label'));
+ if(activeWorkspaceJob(row)&&job.state==='discovered'){const label=element('label','','job-select'),checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=selectedJobs.has(job.id);checkbox.disabled=shortlisting;checkbox.setAttribute('aria-label',`Select ${job.title} at ${job.employer}`);checkbox.addEventListener('change',()=>{if(checkbox.checked)selectedJobs.add(job.id);else selectedJobs.delete(job.id);updateSelection();});label.append(checkbox,document.createTextNode(' Select job'));details.append(label);}
+ if(activeWorkspaceJob(row)&&['shortlisted','prepared'].includes(job.state)){const label=element('label','','job-review-select'),checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.checked=reviewSelectedJobs.has(job.id);checkbox.setAttribute('aria-label',`Select ${job.title} at ${job.employer} for review`);checkbox.addEventListener('change',()=>{if(checkbox.checked){if(reviewSelectedJobs.size>=20){checkbox.checked=false;notify('Select at most 20 jobs for one queue');return;}reviewSelectedJobs.add(job.id);}else reviewSelectedJobs.delete(job.id);updateReviewSelection();});label.append(checkbox,document.createTextNode(' Select for review'));details.append(label);}
+ const title=element('h3'),selectJob=element('button',job.title,'job-title');selectJob.type='button';selectJob.setAttribute('aria-label',`Show details for ${job.title} at ${job.employer}`);selectJob.setAttribute('aria-pressed',String(job.id===activeJobId));selectJob.addEventListener('click',()=>openJobDetails(job.id));title.append(selectJob);details.append(title,element('p',job.employer),element('p',job.location ? job.location.split('\n').join(' · ') : 'Location not stated'),element('p',remoteStatusText(row.remote_status),'footnote'),element('p',jobicyStatusText(row)||listingObservationText(row.observation,observationElapsed),jobNeedsAvailabilityReview(row)||currentListingObservation(row.observation,observationElapsed).status==='old'?'review-label':'footnote'));if(jobObservationNeedsReview(row.observation,observationElapsed)){const refreshBoard=refreshSourceBoard(job,row.source_board);if(refreshBoard)details.append(refreshBoard);}for(const reason of row.excluded_reasons || [])details.append(element('p',`Outside search criteria: ${reason}`,'review-label'));for(const reason of row.unknown_constraints || [])details.append(element('p',`Search criterion needs review: ${reason}`,'review-label'));
  const compactCount=details.childNodes.length;const more=document.createElement('details');more.className='job-more';more.dataset.jobId=job.id;more.open=expandedRecords.has(job.id) || pendingApplicationCheck()?.job===job.id || applicationChecks.has(job.id) || duplicateBatch?.job===job.id;if(job.canonical_url){const a=element('a',job.source==='jobicy'?'View Jobicy listing':'View original job');a.href=job.canonical_url;a.target='_blank';a.rel='noopener noreferrer';details.append(a,savedListingReinspection(job));if(window.WaypointSourceCopies)details.append(window.WaypointSourceCopies.create(job,{api,element,disclosure:more,onFinished:refresh,documents:()=>state.documents,renderEvidence:showAnswerEvidence}));}
  const sourceRoute=sourceApplicationLink(row,job);if(sourceRoute)details.append(sourceRoute);
  if(job.source==='jobicy')details.append(element('p','Source: Jobicy · Open the listing to find the employer application.','footnote'));
@@ -1333,7 +1407,7 @@ details.append(duplicateReview(job,expandedDuplicateReviews.has(job.id)));
 more.append(element('summary','Details and records'));
 while(details.childNodes.length>compactCount)more.append(details.childNodes[compactCount]);
 if(job.id===activeJobId)card.classList.add('selected');
-else more.append(jobDetailsActions(job, reviewEntry));
+else more.append(jobDetailsActions(row, reviewEntry));
 if(more.childNodes.length>1)details.append(more);
 side.append(element('span',job.state.replaceAll('_',' '),'job-state'));
  if(row.archived===true)side.append(element('span','Archived','job-state'));
@@ -1567,7 +1641,7 @@ function documentRow(doc) {
   const item=element('div','','document-row'),identity=element('div','','document-identity'),fileIcon=element('span','','document-icon'),name=element('div','','document-name'),extension=doc.name.match(/\.([^.]+)$/)?.[1]?.toUpperCase() || 'FILE',button=element('button','Download');fileIcon.textContent=extension.slice(0,4);fileIcon.setAttribute('aria-hidden','true');name.append(element('strong',doc.name),element('small',`${extension} · ${Math.ceil(doc.size/1024)} KiB`));const readiness=documentPreparationStatus(doc);name.append(element('small',readiness,'document-status'));if(state.profile.cv_template_id===doc.id)name.append(element('small','Selected CV template','document-template'));if(state.profile.cover_template_id===doc.id)name.append(element('small','Selected cover-letter template','document-template'));identity.append(fileIcon,name);button.type='button';button.addEventListener('click',async()=>{button.disabled=true;try{const response=await fetch('/api/documents/download',{method:'POST',headers:{'X-Workspace-Token':token,'Content-Type':'application/json'},body:JSON.stringify({id:doc.id})});if(!response.ok){const error=await response.json();throw new Error(error.error || 'Download failed');}const url=URL.createObjectURL(await response.blob());const link=document.createElement('a');link.href=url;link.download=doc.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){notify(e.message);}finally{button.disabled=false;}});const extract=element('button','Review text');extract.type='button';extract.addEventListener('click',()=>{const mode=/\.pdf$/i.test(doc.name)?document.querySelector('#pdf-text-mode').value:'normal';void reviewDocumentText(doc,extract,{mode});});item.append(identity);if(/\.(txt|md|docx|pdf)$/i.test(doc.name))item.append(extract);item.append(button);if(/\.(pdf|docx)$/i.test(doc.name)){const ats=element('button','Check CV against job');ats.type='button';ats.addEventListener('click',()=>showAtsCheck(doc));item.append(ats);}if(/\.pdf$/i.test(doc.name)){const jobCheck=element('button','Check for job');jobCheck.type='button';jobCheck.addEventListener('click',()=>showDocumentJobCheck(doc));item.append(jobCheck);const visual=element('button','Review PDF visually');visual.type='button';visual.addEventListener('click',()=>showDocumentVisual(doc));item.append(visual);const preview=element('button','Preview PDF');preview.type='button';preview.addEventListener('click',()=>previewPdf(doc));item.append(preview);}if(/\.(docx|txt|md|png|jpe?g)$/i.test(doc.name)){const convert=element('button','Convert to PDF');convert.type='button';convert.addEventListener('click',async()=>{if(sessionStorage.getItem('waypoint-conversion')){notify('Resume the pending PDF conversion first.');return;}convert.disabled=true;notify(/\.md$/i.test(doc.name)?'Converting Markdown as plain text; this can take up to 60 seconds':'Converting locally; this can take up to 60 seconds');try{const started=await api('/api/documents/convert-pdf-start',{id:doc.id});sessionStorage.setItem('waypoint-conversion',started.task_id);updateConversionControl();await followConversion(started.task_id);}catch(e){conversionError(e);}finally{convert.disabled=false;}});item.append(convert);}
   return item;
 }
-async function refresh(){const sequence=++stateRefreshIssued;const next=await api('/api/state');if(sequence<=stateRefreshApplied)return;stateRefreshApplied=sequence;resetReviewedOrder();state=next;jobObservationSnapshotAt=Date.now();renderProfileSummary(state.profile || {});reconcileJobSelection(selectedJobs,state.jobs);selectionReconciled=true;const reviewEligible=new Set(state.jobs.filter(row=>row.archived!==true&&['shortlisted','prepared'].includes(row.job.state)).map(row=>row.job.id));for(const id of reviewSelectedJobs)if(!reviewEligible.has(id))reviewSelectedJobs.delete(id);updateReviewSelection();const form=document.querySelector('#profile-form');for(const key of ['cv_template_id','cover_template_id']){const select=form.elements[key],old=profileLoaded?select.value:(state.profile[key] || '');setTemplateOptions(select,old,state.documents);}if(!profileLoaded){for(const [key,value] of Object.entries(state.profile))if(form.elements[key])form.elements[key].value=value;profileEditRevision=typeof state.profile_revision==='string'?state.profile_revision:null;profileEditBaseline=Object.fromEntries(new FormData(form));globalThis.CandidateHistory?.load(state.profile.career_history||'');profileLoaded=true;}renderJobs();renderReviewQueue();const facts=document.querySelector('#facts');facts.replaceChildren();for(const fact of state.facts){facts.append(element('p',fact.text),qualificationCorrectionControl(fact));const split=qualificationSplitControl(fact);if(split)facts.append(split);}renderDocuments();document.querySelector('#sealing').textContent=state.sealing;scheduleAutomaticFit();}
+async function refresh(){const sequence=++stateRefreshIssued;const next=await api('/api/state');if(sequence<=stateRefreshApplied)return;stateRefreshApplied=sequence;resetReviewedOrder();state=next;jobObservationSnapshotAt=Date.now();renderProfileSummary(state.profile || {});reconcileJobSelection(selectedJobs,state.jobs);selectionReconciled=true;const reviewEligible=new Set(state.jobs.filter(row=>activeWorkspaceJob(row)&&['shortlisted','prepared'].includes(row.job.state)).map(row=>row.job.id));for(const id of reviewSelectedJobs)if(!reviewEligible.has(id))reviewSelectedJobs.delete(id);updateReviewSelection();const form=document.querySelector('#profile-form');for(const key of ['cv_template_id','cover_template_id']){const select=form.elements[key],old=profileLoaded?select.value:(state.profile[key] || '');setTemplateOptions(select,old,state.documents);}if(!profileLoaded){for(const [key,value] of Object.entries(state.profile))if(form.elements[key])form.elements[key].value=value;profileEditRevision=typeof state.profile_revision==='string'?state.profile_revision:null;profileEditBaseline=Object.fromEntries(new FormData(form));globalThis.CandidateHistory?.load(state.profile.career_history||'');profileLoaded=true;}renderJobs();renderReviewQueue();const facts=document.querySelector('#facts');facts.replaceChildren();for(const fact of state.facts){facts.append(element('p',fact.text),qualificationCorrectionControl(fact));const split=qualificationSplitControl(fact);if(split)facts.append(split);}renderDocuments();document.querySelector('#sealing').textContent=state.sealing;scheduleAutomaticFit();}
 document.querySelector('#document-filter').addEventListener('input',renderDocuments);
 document.querySelector('#document-format-filter').addEventListener('change',renderDocuments);
 
@@ -1576,7 +1650,7 @@ document.querySelector('#clear-selection').addEventListener('click',()=>{selecte
 document.querySelector('#job-page-previous').addEventListener('click',()=>{if(jobPage>0){jobPage--;renderJobs();}});
 document.querySelector('#job-page-next').addEventListener('click',()=>{jobPage++;renderJobs();});
 function saveFitBatch(){if(fitBatch)sessionStorage.setItem('waypoint-fit-batch',JSON.stringify(fitBatch));else sessionStorage.removeItem('waypoint-fit-batch');}
-function renderFitBatch(){const status=document.querySelector('#fit-batch-status'),stop=document.querySelector('#stop-fit-batch');if(!fitBatch){stop.hidden=true;updateSelection();return;}stop.hidden=false;stop.disabled=fitBatch.stop && fitBatchRunning;status.textContent=`AI assessments: ${fitBatch.index} of ${fitBatch.ids.length} processed${fitBatch.skipped ? ` · ${fitBatch.skipped} archived and skipped` : ''}${fitBatch.failed ? ` · ${fitBatch.failed} could not be assessed` : ''}${fitBatch.stop ? ' · stopping after the current job' : ''}.`;updateSelection();}
+function renderFitBatch(){const status=document.querySelector('#fit-batch-status'),stop=document.querySelector('#stop-fit-batch');if(!fitBatch){stop.hidden=true;updateSelection();return;}stop.hidden=false;stop.disabled=fitBatch.stop && fitBatchRunning;status.textContent=`AI assessments: ${fitBatch.index} of ${fitBatch.ids.length} processed${fitBatch.skipped ? ` · ${fitBatch.skipped} archived or unavailable` : ''}${fitBatch.failed ? ` · ${fitBatch.failed} could not be assessed` : ''}${fitBatch.stop ? ' · stopping after the current job' : ''}.`;updateSelection();}
 function scheduleAutomaticFit(){if(autoFitRunning){autoFitRescan=true;return;}if(!autoFitPaused)void runAutomaticFit();}
 function automaticFitFailureText(id,result,jobs){const title=jobs.find(row=>row?.job?.id===id)?.job?.title || 'Listing',reason=typeof result?.error==='string' && result.error.trim()?result.error:'Assessment could not be saved';return `${Array.from(title).slice(0,100).join('')}: ${Array.from(reason).slice(0,240).join('')}`;}
 async function runAutomaticFit(){
@@ -1595,19 +1669,19 @@ async function runAutomaticFit(){
  try{
   if(!hasPending && intent){const current=await api('/api/fit/pending',{});if(current.active && current.job_id===intent){pending={job:intent,task:current.task_id};sessionStorage.setItem('waypoint-auto-fit',JSON.stringify(pending));}sessionStorage.removeItem('waypoint-auto-fit-intent');}
   if(pending?.task && pending?.job){let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/fit/status',{task_id:pending.task});}while(result.status==='running');sessionStorage.removeItem('waypoint-auto-fit');if(result.status==='complete' && result.saved){showAutomaticFit(pending.job,result);}else{autoFitAttempted.add(pending.job);failed++;if(failureDetails.length<3)failureDetails.push(automaticFitFailureText(pending.job,result,state.jobs));}}
-  const ids=state.jobs.filter(row=>row.archived!==true&&['discovered','shortlisted','prepared'].includes(row.job.state)).map(row=>row.job.id);
+  const ids=state.jobs.filter(row=>activeWorkspaceJob(row)&&['discovered','shortlisted','prepared'].includes(row.job.state)).map(row=>row.job.id);
   for(let offset=0;offset<ids.length;offset+=20){
    if(state.profile?.auto_assess_ai==='off' || fitBatch || sessionStorage.getItem('waypoint-single-fit'))break;
    const slice=ids.slice(offset,offset+20).filter(id=>!autoFitAttempted.has(id));if(!slice.length)continue;
    const items=(await api('/api/fit/batch',{ids:slice})).results;
    for(const item of items){
     if(state.profile?.auto_assess_ai==='off' || fitBatch || sessionStorage.getItem('waypoint-single-fit'))break;
-    if(archivedJob(item.id))continue;
+    if(inactiveSavedJob(item.id))continue;
     if(!['missing','stale'].includes(item.status)){if(item.status!=='current')failed++;continue;}
     const current=await api('/api/fit/pending',{});
     if(current.active){autoFitPaused=true;retry.hidden=false;status.textContent='Automatic estimates are waiting for another assessment. Collect or discard it, then retry.';return;}
     if(state.profile?.auto_assess_ai==='off' || fitBatch || sessionStorage.getItem('waypoint-single-fit'))break;
-    if(archivedJob(item.id))continue;
+    if(inactiveSavedJob(item.id))continue;
     status.textContent='Estimating job matches locally, one at a time…';
     sessionStorage.setItem('waypoint-auto-fit-intent',item.id);
     const started=await api('/api/fit/start',{id:item.id});
@@ -1634,11 +1708,11 @@ async function runAutomaticFit(){
  finally{autoFitRunning=false;updateSelection();const rescan=autoFitRescan;autoFitRescan=false;if(rescan)scheduleAutomaticFit();}
 }
 document.querySelector('#auto-fit-retry').addEventListener('click',()=>{autoFitPaused=false;autoFitAttempted.clear();scheduleAutomaticFit();});
-async function runFitBatch(){if(!fitBatch || fitBatchRunning)return;fitBatchRunning=true;let failure=null;renderFitBatch();try{if(!selectionReconciled&&!fitBatch.task)await refresh();while(fitBatch && fitBatch.index<fitBatch.ids.length){if(fitBatch.stop && !fitBatch.task)break;const id=fitBatch.ids[fitBatch.index];if(!fitBatch.task){const current=await api('/api/fit/pending',{});if(archivedJob(id)&&(!current.active||current.job_id!==id)){fitBatch.index++;fitBatch.skipped=(fitBatch.skipped||0)+1;saveFitBatch();renderFitBatch();continue;}if(current.active && current.job_id!==id){const job=state.jobs.find(item=>item.job.id===current.job_id)?.job;throw new Error(`Resume the pending assessment for ${job?.title || 'the other job'} first.`);}if(current.active){fitBatch.task=current.task_id;}else{const started=await api('/api/fit/start',{id});fitBatch.task=started.task_id;}saveFitBatch();}let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/fit/status',{task_id:fitBatch.task});}while(result.status==='running');if(result.status!=='complete' || !result.saved)fitBatch.failed++;fitBatch.index++;fitBatch.task=null;saveFitBatch();renderFitBatch();await refresh();}const stopped=fitBatch.stop,done=fitBatch.index,total=fitBatch.ids.length,failed=fitBatch.failed,skipped=fitBatch.skipped||0;fitBatch=null;saveFitBatch();document.querySelector('#fit-batch-status').textContent=`AI assessments ${stopped?'stopped':'finished'}: ${done} of ${total}. ${failed} need attention or could not be saved.${skipped?` ${skipped} archived ${skipped===1?'job':'jobs'} skipped.`:''}`;}catch(e){if(fitBatch && fitBatch.task && e.message==='Assessment not found'){fitBatch.task=null;saveFitBatch();}failure=`Assessment paused: ${e.message}. Use Resume assessments to retry.`;}finally{fitBatchRunning=false;renderFitBatch();if(failure)document.querySelector('#fit-batch-status').textContent=failure;document.querySelector('#assess-selected').textContent=fitBatch?'Resume assessments':'Assess selected with local AI';updateSelection();if(!fitBatch)scheduleAutomaticFit();}}
+async function runFitBatch(){if(!fitBatch || fitBatchRunning)return;fitBatchRunning=true;let failure=null;renderFitBatch();try{if(!selectionReconciled&&!fitBatch.task)await refresh();while(fitBatch && fitBatch.index<fitBatch.ids.length){if(fitBatch.stop && !fitBatch.task)break;const id=fitBatch.ids[fitBatch.index];if(!fitBatch.task){const current=await api('/api/fit/pending',{});if(inactiveSavedJob(id)&&(!current.active||current.job_id!==id)){fitBatch.index++;fitBatch.skipped=(fitBatch.skipped||0)+1;saveFitBatch();renderFitBatch();continue;}if(current.active && current.job_id!==id){const job=state.jobs.find(item=>item.job.id===current.job_id)?.job;throw new Error(`Resume the pending assessment for ${job?.title || 'the other job'} first.`);}if(current.active){fitBatch.task=current.task_id;}else{const started=await api('/api/fit/start',{id});fitBatch.task=started.task_id;}saveFitBatch();}let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/fit/status',{task_id:fitBatch.task});}while(result.status==='running');if(result.status!=='complete' || !result.saved)fitBatch.failed++;fitBatch.index++;fitBatch.task=null;saveFitBatch();renderFitBatch();await refresh();}const stopped=fitBatch.stop,done=fitBatch.index,total=fitBatch.ids.length,failed=fitBatch.failed,skipped=fitBatch.skipped||0;fitBatch=null;saveFitBatch();document.querySelector('#fit-batch-status').textContent=`AI assessments ${stopped?'stopped':'finished'}: ${done} of ${total}. ${failed} need attention or could not be saved.${skipped?` ${skipped} archived or unavailable ${skipped===1?'job':'jobs'} skipped.`:''}`;}catch(e){if(fitBatch && fitBatch.task && e.message==='Assessment not found'){fitBatch.task=null;saveFitBatch();}failure=`Assessment paused: ${e.message}. Use Resume assessments to retry.`;}finally{fitBatchRunning=false;renderFitBatch();if(failure)document.querySelector('#fit-batch-status').textContent=failure;document.querySelector('#assess-selected').textContent=fitBatch?'Resume assessments':'Assess selected with local AI';updateSelection();if(!fitBatch)scheduleAutomaticFit();}}
 document.querySelector('#assess-selected').addEventListener('click',()=>{if(fitBatch){void runFitBatch();return;}if(!selectionReconciled || !selectedJobs.size || selectedJobs.size>FIT_BATCH_LIMIT)return;fitBatch={ids:[...selectedJobs],index:0,failed:0,task:null,stop:false};saveFitBatch();void runFitBatch();});
 document.querySelector('#stop-fit-batch').addEventListener('click',async()=>{if(!fitBatch)return;fitBatch.stop=true;saveFitBatch();renderFitBatch();if(!fitBatchRunning && fitBatch.task){try{await api('/api/fit/discard',{task_id:fitBatch.task});fitBatch.task=null;saveFitBatch();}catch(error){document.querySelector('#fit-batch-status').textContent=`Cannot discard the current assessment: ${error.message}. Resume to collect it.`;return;}}if(!fitBatchRunning)void runFitBatch();});
 try{const pending=JSON.parse(sessionStorage.getItem('waypoint-fit-batch') || 'null');if(pending && Array.isArray(pending.ids) && pending.ids.length>0 && pending.ids.length<=FIT_BATCH_LIMIT && Number.isInteger(pending.index) && pending.index>=0 && pending.index<=pending.ids.length && Number.isInteger(pending.failed)){fitBatch=pending;void runFitBatch();}else sessionStorage.removeItem('waypoint-fit-batch');}catch(_){sessionStorage.removeItem('waypoint-fit-batch');}
-document.querySelector('#shortlist-selected').addEventListener('click',async()=>{if(!selectionReconciled || shortlisting || !selectedJobs.size)return;shortlisting=true;renderJobs();const ids=[...selectedJobs];let succeeded=0;const failed=[];for(const id of ids){if(archivedJob(id))continue;try{await api('/api/shortlist',{id});selectedJobs.delete(id);succeeded++;}catch(error){failed.push(error.message);}}shortlisting=false;try{await refresh();}catch(error){notify(`Shortlisted ${succeeded}; could not refresh: ${error.message}`);return;}notify(failed.length ? `Shortlisted ${succeeded}; ${failed.length} could not be shortlisted. ${failed[0]}` : `Shortlisted ${succeeded} jobs.`);});
+document.querySelector('#shortlist-selected').addEventListener('click',async()=>{if(!selectionReconciled || shortlisting || !selectedJobs.size)return;shortlisting=true;renderJobs();const ids=[...selectedJobs];let succeeded=0;const failed=[];for(const id of ids){if(inactiveSavedJob(id))continue;try{await api('/api/shortlist',{id});selectedJobs.delete(id);succeeded++;}catch(error){failed.push(error.message);}}shortlisting=false;try{await refresh();}catch(error){notify(`Shortlisted ${succeeded}; could not refresh: ${error.message}`);return;}notify(failed.length ? `Shortlisted ${succeeded}; ${failed.length} could not be shortlisted. ${failed[0]}` : `Shortlisted ${succeeded} jobs.`);});
 document.querySelector('#filter').addEventListener('input',()=>{resetReviewedOrder();jobPage=0;renderJobs();});
 document.querySelector('#review-only').addEventListener('change',()=>{resetReviewedOrder();jobPage=0;renderJobs();});
 document.querySelector('#observation-filter').addEventListener('change',()=>{resetReviewedOrder();jobPage=0;renderJobs();});
@@ -1809,11 +1883,11 @@ document.querySelector('#batch-draft-skip').addEventListener('click',async()=>{i
 document.querySelector('#batch-draft-stop').addEventListener('click',()=>{if(!draftBatch)return;if(draftBatch.starting&&!draftBatchRunning){draftBatch=null;saveDraftBatch();renderDraftBatch();document.querySelector('#batch-draft-status').textContent='Batch stopped. Check pending and saved drafts before starting another.';return;}draftBatch.stop=true;saveDraftBatch();renderDraftBatch();if(!draftBatchRunning)void runDraftBatch();});
 try{const saved=JSON.parse(sessionStorage.getItem('waypoint-draft-batch')||'null');if(saved&&Array.isArray(saved.ids)&&saved.ids.length>0&&saved.ids.length<=10&&saved.ids.every(id=>typeof id==='string')&&['cv','cover_letter','both'].includes(saved.kind)&&Number.isInteger(saved.index)&&saved.index>=0&&saved.index<=draftBatchTotal(saved)&&Array.isArray(saved.events)){draftBatch=saved;renderDraftBatch();document.querySelector('#batch-draft-status').textContent='Draft batch paused. Resume when ready.';}else sessionStorage.removeItem('waypoint-draft-batch');}catch(_){sessionStorage.removeItem('waypoint-draft-batch');}
 function saveReviewQueue(){sessionStorage.setItem('waypoint-review-queue',JSON.stringify(reviewQueue));}
-function updateReviewSelection(){const archivedView=document.querySelector('#job-visibility-filter')?.value==='archived';document.querySelector('#review-selected-count').textContent=`${reviewSelectedJobs.size} selected for review`;document.querySelector('#queue-reviews').disabled=archivedView||reviewQueueBusy||reviewSelectedJobs.size===0||reviewSelectedJobs.size>20||reviewQueue.length>0;document.querySelector('#batch-draft').disabled=draftBatchRunning||(!draftBatch&&(archivedView||reviewSelectedJobs.size===0||reviewSelectedJobs.size>10));document.querySelector('#clear-review-selection').disabled=reviewSelectedJobs.size===0;document.querySelector('#select-visible-review').disabled=!document.querySelector('#jobs .job-review-select input');}
-function renderReviewQueue(){const panel=document.querySelector('#review-queue');panel.replaceChildren();updateReviewSelection();if(!reviewQueue.length)return;panel.append(element('h3',`Review queue · ${reviewQueue.length} remaining`),element('p','Review one application at a time. Close the current review session before opening the next. This queue is kept in this browser session and does not submit applications.','footnote'));const list=document.createElement('ol');for(const id of reviewQueue){const job=state.jobs.find(row=>row.job.id===id)?.job;list.append(element('li',job?`${job.title} · ${job.employer}`:'Job no longer available'));}panel.append(list);const next=element('button','Inspect next queued job'),skip=element('button','Skip next job'),clear=element('button','Clear review queue');next.type=skip.type=clear.type='button';const nextArchived=archivedJob(reviewQueue[0]);next.disabled=reviewQueueBusy||!selectionReconciled||!reviewSessionChecked||Boolean(activeReviewSession)||nextArchived;if(nextArchived)panel.append(element('p','The next job is archived. Restore it from Job details or skip it here.','review-label'));skip.disabled=clear.disabled=reviewQueueBusy;next.addEventListener('click',async()=>{if(reviewQueueBusy||!selectionReconciled||!reviewSessionChecked||activeReviewSession||!reviewQueue.length)return;const id=reviewQueue[0];if(archivedJob(id)){renderReviewQueue();return;}reviewQueueBusy=true;renderReviewQueue();try{const started=await api('/api/form/inspect-start',{id,visible:document.querySelector('#manual-browser').checked,require_no_session:true});sessionStorage.setItem('waypoint-form-inspection',JSON.stringify({task:started.task_id,job:id,queued:true}));await followFormInspection(started.task_id,id);if(reviewQueue[0]===id){reviewQueue.shift();saveReviewQueue();}}catch(e){notify(e.message);await recoverReviewSession();}finally{reviewQueueBusy=false;renderReviewQueue();}});skip.addEventListener('click',()=>{reviewQueue.shift();saveReviewQueue();renderReviewQueue();});clear.addEventListener('click',()=>{reviewQueue=[];saveReviewQueue();renderReviewQueue();});panel.append(next,skip,clear);}
+function updateReviewSelection(){const browseOnly=['archived','availability'].includes(document.querySelector('#job-visibility-filter')?.value);document.querySelector('#review-selected-count').textContent=`${reviewSelectedJobs.size} selected for review`;document.querySelector('#queue-reviews').disabled=browseOnly||reviewQueueBusy||reviewSelectedJobs.size===0||reviewSelectedJobs.size>20||reviewQueue.length>0;document.querySelector('#batch-draft').disabled=draftBatchRunning||(!draftBatch&&(browseOnly||reviewSelectedJobs.size===0||reviewSelectedJobs.size>10));document.querySelector('#clear-review-selection').disabled=reviewSelectedJobs.size===0;document.querySelector('#select-visible-review').disabled=!document.querySelector('#jobs .job-review-select input');}
+function renderReviewQueue(){const panel=document.querySelector('#review-queue');panel.replaceChildren();updateReviewSelection();if(!reviewQueue.length)return;panel.append(element('h3',`Review queue · ${reviewQueue.length} remaining`),element('p','Review one application at a time. Close the current review session before opening the next. This queue is kept in this browser session and does not submit applications.','footnote'));const list=document.createElement('ol');for(const id of reviewQueue){const job=state.jobs.find(row=>row.job.id===id)?.job;list.append(element('li',job?`${job.title} · ${job.employer}`:'Job no longer available'));}panel.append(list);const next=element('button','Inspect next queued job'),skip=element('button','Skip next job'),clear=element('button','Clear review queue');next.type=skip.type=clear.type='button';const nextArchived=inactiveSavedJob(reviewQueue[0]);next.disabled=reviewQueueBusy||!selectionReconciled||!reviewSessionChecked||Boolean(activeReviewSession)||nextArchived;if(nextArchived)panel.append(element('p','The next job is archived. Restore it from Job details or skip it here.','review-label'));skip.disabled=clear.disabled=reviewQueueBusy;next.addEventListener('click',async()=>{if(reviewQueueBusy||!selectionReconciled||!reviewSessionChecked||activeReviewSession||!reviewQueue.length)return;const id=reviewQueue[0];if(inactiveSavedJob(id)){renderReviewQueue();return;}reviewQueueBusy=true;renderReviewQueue();try{const started=await api('/api/form/inspect-start',{id,visible:document.querySelector('#manual-browser').checked,require_no_session:true});sessionStorage.setItem('waypoint-form-inspection',JSON.stringify({task:started.task_id,job:id,queued:true}));await followFormInspection(started.task_id,id);if(reviewQueue[0]===id){reviewQueue.shift();saveReviewQueue();}}catch(e){notify(e.message);await recoverReviewSession();}finally{reviewQueueBusy=false;renderReviewQueue();}});skip.addEventListener('click',()=>{reviewQueue.shift();saveReviewQueue();renderReviewQueue();});clear.addEventListener('click',()=>{reviewQueue=[];saveReviewQueue();renderReviewQueue();});panel.append(next,skip,clear);}
 document.querySelector('#select-visible-review').addEventListener('click',()=>{let omitted=0;for(const box of document.querySelectorAll('#jobs .job-review-select input')){if(box.checked)continue;if(reviewSelectedJobs.size>=20){omitted++;continue;}box.checked=true;box.dispatchEvent(new Event('change'));}if(omitted)notify(`Selected up to 20 jobs; ${omitted} visible ${omitted===1?"job was":"jobs were"} not selected.`);});
 document.querySelector('#clear-review-selection').addEventListener('click',()=>{reviewSelectedJobs.clear();renderJobs();});
-document.querySelector('#queue-reviews').addEventListener('click',()=>{if(reviewQueue.length||reviewQueueBusy||!reviewSelectedJobs.size||reviewSelectedJobs.size>20)return;reviewQueue=state.jobs.filter(row=>row.archived!==true&&reviewSelectedJobs.has(row.job.id)&&['shortlisted','prepared'].includes(row.job.state)).map(row=>row.job.id);reviewSelectedJobs.clear();saveReviewQueue();renderJobs();renderReviewQueue();setWorkspaceView('applications');document.querySelector('#review-queue').scrollIntoView({behavior:'smooth',block:'start'});});
+document.querySelector('#queue-reviews').addEventListener('click',()=>{if(reviewQueue.length||reviewQueueBusy||!reviewSelectedJobs.size||reviewSelectedJobs.size>20)return;reviewQueue=state.jobs.filter(row=>activeWorkspaceJob(row)&&reviewSelectedJobs.has(row.job.id)&&['shortlisted','prepared'].includes(row.job.state)).map(row=>row.job.id);reviewSelectedJobs.clear();saveReviewQueue();renderJobs();renderReviewQueue();setWorkspaceView('applications');document.querySelector('#review-queue').scrollIntoView({behavior:'smooth',block:'start'});});
 let formInspectionFollowing=false;
 function pendingFormInspection(){try{const p=JSON.parse(sessionStorage.getItem('waypoint-form-inspection')||'null');return p && typeof p.task==='string' && typeof p.job==='string'?p:null;}catch(_){return null;}}
 async function followFormInspection(task,jobId){

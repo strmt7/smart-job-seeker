@@ -75,6 +75,7 @@ mod history_record_choice;
 mod http_server;
 mod inventory_read;
 mod job_capture;
+mod jobicy_status_task;
 mod letter_export;
 mod link_rank;
 #[cfg(windows)]
@@ -3953,6 +3954,15 @@ fn serve_request(
         }
         "/api/discover/pending" => {
             json_reply(stream, "200 OK", discovery_task::pending(ws)?);
+        }
+        "/api/jobicy-status/start" => {
+            let job = JobIdentityId::new(body["id"].as_str().ok_or("Missing job ID")?)
+                .map_err(|error| error.to_string())?;
+            json_reply(stream, "200 OK", jobicy_status_task::start(ws, &job)?);
+        }
+        "/api/jobicy-status/poll" => {
+            let id = body["task_id"].as_str().ok_or("Missing task ID")?;
+            json_reply(stream, "200 OK", jobicy_status_task::poll(ws, id)?);
         }
         "/api/discover/status" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;
@@ -9066,6 +9076,9 @@ fn serve_open_workspace(
             }
             if let Err(error) = discovery_task::collect_background(&mut ws) {
                 eprintln!("Background discovery collection failed: {error}");
+            }
+            if let Err(error) = jobicy_status_task::collect_background(&mut ws) {
+                eprintln!("Background Jobicy status collection failed: {error}");
             }
             if let Err(error) = web_search_batch::collect_background() {
                 eprintln!("Background web search collection failed: {error}");

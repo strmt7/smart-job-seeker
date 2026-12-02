@@ -8,6 +8,8 @@
 use waypoint_policy::{Operation, PermissionRegistry};
 use waypoint_search::identity_key;
 
+pub mod jobicy_status;
+
 /// A parsed posting, before dedup/constraint evaluation.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct RawPosting {

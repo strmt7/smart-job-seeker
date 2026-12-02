@@ -1,0 +1,88 @@
+//! Retain Jobicy observations for the exact saved posting that was checked.
+use crate::{Store, StoreError};
+use rusqlite::params;
+use serde::Serialize;
+use std::collections::HashMap;
+use waypoint_domain::{JobIdentityId, ObservationStatus};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct JobicyObservation {
+    pub status: ObservationStatus,
+    pub checked_at: i64,
+}
+
+pub struct JobicyObservationBinding<'a> {
+    pub job: &'a JobIdentityId,
+    pub listing_url: &'a str,
+    pub status: ObservationStatus,
+}
+
+fn invalid(message: &'static str) -> StoreError {
+    StoreError::ToSqlConversionFailure(Box::new(std::io::Error::other(message)))
+}
+
+impl Store {
+    /// Store the whole batch together and ignore a response for a superseded URL or time.
+    pub fn record_jobicy_observations(
+        &mut self,
+        checked_at: &str,
+        bindings: &[JobicyObservationBinding<'_>],
+    ) -> Result<usize, StoreError> {
+        let timestamp: Option<i64> =
+            self.conn
+                .query_row("SELECT unixepoch(?1)", [checked_at], |row| row.get(0))?;
+        let timestamp = timestamp
+            .filter(|time| *time > 0)
+            .ok_or_else(|| invalid("Jobicy returned an invalid status check time"))?;
+        self.atomic_write(|store| {
+            let mut query = store.conn.prepare_cached(
+                "INSERT INTO jobicy_observations(job_id,listing_url,checked_at,status)
+                 SELECT id,canonical_url,?3,?4 FROM jobs
+                 WHERE id=?1 AND source='jobicy' AND canonical_url=?2
+                 ON CONFLICT(job_id) DO UPDATE SET listing_url=excluded.listing_url,
+                   checked_at=excluded.checked_at,status=excluded.status
+                 WHERE jobicy_observations.listing_url<>excluded.listing_url
+                   OR jobicy_observations.checked_at<excluded.checked_at",
+            )?;
+            let mut updated = 0;
+            for binding in bindings {
+                let status = match binding.status {
+                    ObservationStatus::Open => "open",
+                    ObservationStatus::Closed => "closed",
+                    ObservationStatus::Unknown => "unknown",
+                    ObservationStatus::Stale => return Err(invalid("Invalid Jobicy status")),
+                };
+                updated += query.execute(params![
+                    binding.job.as_str(),
+                    binding.listing_url,
+                    timestamp,
+                    status
+                ])?;
+            }
+            Ok(updated)
+        })
+    }
+
+    pub fn jobicy_observations(&self) -> Result<HashMap<String, JobicyObservation>, StoreError> {
+        let mut query = self.conn.prepare(
+            "SELECT o.job_id,o.checked_at,o.status FROM jobicy_observations o
+             JOIN jobs j ON j.id=o.job_id AND j.source='jobicy' AND j.canonical_url=o.listing_url",
+        )?;
+        let rows = query.query_map([], |row| {
+            let status = match row.get_ref(2)?.as_str()? {
+                "open" => ObservationStatus::Open,
+                "closed" => ObservationStatus::Closed,
+                "unknown" => ObservationStatus::Unknown,
+                _ => return Err(invalid("Invalid stored Jobicy status")),
+            };
+            Ok((
+                row.get(0)?,
+                JobicyObservation {
+                    checked_at: row.get(1)?,
+                    status,
+                },
+            ))
+        })?;
+        rows.collect()
+    }
+}

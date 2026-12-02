@@ -170,7 +170,8 @@ fn project(ws: &Workspace, sealing: String) -> Result<Value, RequestError> {
     let mut jobs = Vec::with_capacity(ranked.strict.len() + ranked.excluded.len());
     for row in ranked.strict {
         let basis = match_basis(&skills, row.description_available);
-        jobs.push(json!({
+        let jobicy_check = waypoint_workspace::jobicy_status::supported(&row.job);
+        let mut result = json!({
             "job":row.job,
             "score":(basis == "text_overlap").then_some(row.score),
             "matched":if basis == "text_overlap" { row.matched_skills } else { vec![] },
@@ -179,11 +180,16 @@ fn project(ws: &Workspace, sealing: String) -> Result<Value, RequestError> {
             "observation":crate::listing_observation(&row.job, observed_now),
             "source_board":DiscoveryTarget::for_listing(&row.job),
             "unknown_constraints":row.unknown_constraints,
-        }));
+        });
+        if jobicy_check {
+            result["jobicy_status_supported"] = json!(true);
+        }
+        jobs.push(result);
     }
     for row in ranked.excluded {
         let basis = match_basis(&skills, row.description_available);
-        jobs.push(json!({
+        let jobicy_check = waypoint_workspace::jobicy_status::supported(&row.job);
+        let mut result = json!({
             "job":row.job,
             "score":(basis == "text_overlap").then_some(row.score),
             "matched":if basis == "text_overlap" { row.matched_skills } else { vec![] },
@@ -193,15 +199,25 @@ fn project(ws: &Workspace, sealing: String) -> Result<Value, RequestError> {
             "source_board":DiscoveryTarget::for_listing(&row.job),
             "unknown_constraints":row.unknown_constraints,
             "excluded_reasons":row.reasons,
-        }));
+        });
+        if jobicy_check {
+            result["jobicy_status_supported"] = json!(true);
+        }
+        jobs.push(result);
     }
     let routes = ws.job_application_routes()?;
     let visibility = ws.job_visibility_overrides()?;
+    let jobicy = ws.jobicy_observations()?;
     for row in &mut jobs {
         let id = row["job"]["id"].as_str().ok_or("Saved job has no ID")?;
         let archive = visibility.get(id).copied();
-        if let Some(route) = routes.get(id) {
+        let route = routes.get(id);
+        let observation = jobicy.get(id).copied();
+        if let Some(route) = route {
             row["source_application_url"] = json!(route);
+        }
+        if let Some(observation) = observation {
+            row["jobicy_status"] = json!(observation);
         }
         // Jobs with no visibility history use the implicit active revision zero.
         if let Some(archive) = archive {

@@ -5,26 +5,33 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 const KEY: &str = "latest_board_discovery";
 const MAX_BYTES: usize = 64 * 1024;
 const INVALID: &str = "Invalid or oversized board discovery checkpoint";
+const JOBICY_FEED: &str = "jobicy_last_fetch_unix";
+const JOBICY_STATUS: &str = "jobicy_status_last_fetch_unix";
+const JOBICY_RETRY: &str = "jobicy_status_retry_at_unix";
 
 fn invalid() -> StoreError {
     StoreError::ToSqlConversionFailure(Box::new(std::io::Error::other(INVALID)))
 }
 
-fn reserve_jobicy(tx: &Connection, timestamp: i64) -> Result<bool, StoreError> {
-    let last: Option<String> = tx
-        .query_row(
-            "SELECT value FROM meta WHERE key='jobicy_last_fetch_unix'",
-            [],
-            |row| row.get(0),
-        )
+fn jobicy_time(tx: &Connection, key: &str) -> Result<Option<i64>, StoreError> {
+    let value: Option<String> = tx
+        .query_row("SELECT value FROM meta WHERE key=?1", [key], |row| {
+            row.get(0)
+        })
         .optional()?;
-    if last.is_some_and(|last| timestamp.saturating_sub(last.parse().unwrap_or(i64::MAX)) < 3600) {
+    Ok(value.map(|value| value.parse().unwrap_or(i64::MAX)))
+}
+
+fn reserve_jobicy(tx: &Connection, timestamp: i64, key: &str) -> Result<bool, StoreError> {
+    if jobicy_time(tx, JOBICY_RETRY)?.is_some_and(|retry| retry > timestamp)
+        || jobicy_time(tx, key)?.is_some_and(|last| timestamp.saturating_sub(last) < 3600)
+    {
         return Ok(false);
     }
     tx.execute(
-        "INSERT INTO meta(key,value) VALUES('jobicy_last_fetch_unix',?1)
+        "INSERT INTO meta(key,value) VALUES(?1,?2)
          ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-        [timestamp.to_string()],
+        params![key, timestamp.to_string()],
     )?;
     Ok(true)
 }
@@ -44,12 +51,31 @@ fn save(connection: &Connection, content: &str) -> Result<(), StoreError> {
 impl Store {
     /// Atomically reserve a Jobicy fetch, conservatively limiting requests to one per hour.
     pub fn reserve_jobicy_fetch(&mut self, timestamp: i64) -> Result<bool, StoreError> {
+        self.reserve_jobicy_request(timestamp, JOBICY_FEED)
+    }
+
+    pub fn reserve_jobicy_status_fetch(&mut self, timestamp: i64) -> Result<bool, StoreError> {
+        self.reserve_jobicy_request(timestamp, JOBICY_STATUS)
+    }
+
+    fn reserve_jobicy_request(&mut self, timestamp: i64, key: &str) -> Result<bool, StoreError> {
         let transaction = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let reserved = reserve_jobicy(&transaction, timestamp)?;
+        let reserved = reserve_jobicy(&transaction, timestamp, key)?;
         transaction.commit()?;
         Ok(reserved)
+    }
+
+    /// Honor Jobicy's shared quota even if its retry advice outlasts our hourly interval.
+    pub fn defer_jobicy_requests(&self, retry_at: i64) -> Result<(), StoreError> {
+        self.conn.execute(
+            "INSERT INTO meta(key,value) VALUES(?1,?2)
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value
+             WHERE CAST(excluded.value AS INTEGER)>CAST(meta.value AS INTEGER)",
+            params![JOBICY_RETRY, retry_at.to_string()],
+        )?;
+        Ok(())
     }
 
     /// The new plan and any provider reservation agree before a worker can fetch.
@@ -62,7 +88,7 @@ impl Store {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         if let Some(timestamp) = jobicy_at {
-            if !reserve_jobicy(&transaction, timestamp)? {
+            if !reserve_jobicy(&transaction, timestamp, JOBICY_FEED)? {
                 return Ok(false);
             }
         }
@@ -125,5 +151,29 @@ mod tests {
                 .as_deref(),
             Some("next")
         );
+    }
+
+    #[test]
+    fn a_status_retry_time_pauses_both_jobicy_requests_and_survives_reopen() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("reservations.sqlite");
+        let mut store = Store::open(&path).unwrap();
+        assert!(store.reserve_jobicy_fetch(1000).unwrap());
+        assert!(store.reserve_jobicy_status_fetch(1000).unwrap());
+        assert!(!store.reserve_jobicy_status_fetch(4599).unwrap());
+        store.defer_jobicy_requests(7400).unwrap();
+        store.defer_jobicy_requests(7000).unwrap();
+        drop(store);
+
+        let mut saved = Store::open(&path).unwrap();
+        assert!(!saved
+            .begin_board_discovery_checkpoint("next", Some(7399))
+            .unwrap());
+        assert!(!saved.reserve_jobicy_status_fetch(7399).unwrap());
+        assert!(saved.latest_board_discovery_checkpoint().unwrap().is_none());
+        assert!(saved
+            .begin_board_discovery_checkpoint("next", Some(7400))
+            .unwrap());
+        assert!(saved.reserve_jobicy_status_fetch(7400).unwrap());
     }
 }
