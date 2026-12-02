@@ -21,6 +21,7 @@ change the implementation when it fails. [Product checkpoint](https://github.com
 | Workflow | Implemented and exercised | Limit that affects use |
 | --- | --- | --- |
 | Find and return to a role | Archiving is reversible and preserves shortlist stage, application history and exact saved files. A stale tab must refresh before it can reverse a newer choice. The focused role and keyboard action survive list changes. | Public retrieval can still miss a vacancy. A listed application URL needs a current role-specific check. |
+| Compare overlapping vacancies | A job seeker can look up any saved listing from Job details and review the exact pair, including archived and already compared jobs. The chosen keeper reopened correctly for all five missed pairs in the fictional cohort. | Automatic comparison still proposed 47 of 52 known same-vacancy pairs and 39 of 52 separate postings in that cohort. |
 | Import an employer board | Jobs, listing revisions, source observations, routes and run progress commit in one transaction. The completion screen distinguishes returned postings, genuinely empty responses, rejected postings and unavailable boards. The report reopens after restart. | Earlier reports can lack the parsed and rejected counts needed to verify that a board returned no listed jobs. The UI keeps that uncertainty visible. |
 | Decide whether a role fits | A score can be traced to a listing excerpt and a reviewed candidate fact. The panel verifies each supported or contradicted row against the native review request, exact pair and verdict, including any reconciliation. | Historical native trial scored 57% and 50% on two inventory cases whose expected score was 79%. Neither passed and three of the five cases remained unassessed. |
 | Prepare and inspect PDFs | Native rendering exposes saved form values and annotation coverage. A text edit is checked against the original's rendered pages. A 50-page French sample isolated a changed page at page 29. | Readable text extraction and a valid PDF do not establish factual accuracy. Final CV and letter still need an installed model and full visual review. |
@@ -54,6 +55,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | Reopened board search | Direct connections from this cloud host to the Indeed Flex Greenhouse and Sport Alliance Lever EU feeds were refused. Both source failures survived restart with the diagnostic connection addresses removed. At 1,280 and 412 pixels the compiled UI showed that both boards could not be verified. Neither result establishes whether the employer had vacancies. |
 | Official board response replay | Independent, robots-permitted, anonymous HTTPS reads of those exact registered API URLs returned 15 and 8 postings respectively. The compiled workspace importer stored all 23. Replaying the same bytes inserted zero jobs and counted all 23 as unchanged. All 23 saved identities reopened and the compiled dashboard returned all 23 exact publisher URLs. This measures import, deduplication and persistence for those two responses. [Indeed Flex feed](https://boards-api.greenhouse.io/v1/boards/indeedflex/jobs?content=true) · [Sport Alliance feed](https://api.eu.lever.co/v0/postings/sportalliance?mode=json) |
 | Moved employer listing | A fictional Ashby refresh replaced the listing URL and application route with the source's new addresses. The previous address, user-edited description and shortlist stage survived restart. A late older response left the new route in place. [Posting move evidence](g1/BOARD_LISTING_MOVES_2026-12-02.md) |
+| Saved-job comparison | The compiled workspace indexed 208 jobs across 104 independently labeled fictional pairs. Both decision types and an exact pre-existing draft survived restart. The new manual comparison covered all five missed pairs, with keyboard and restart checks at desktop and narrow widths. [CPU duplicate review](g1/CPU_DUPLICATE_REVIEW_2026-12-02.md) |
 | JavaScript and Python | 187 Node tests passed. Of 182 Python tool tests, 163 passed on Linux with 19 platform skips. The hosted Windows run passed 180 with two skips, then passed all 17 browser-worker and 89 recorded-replay checks. |
 | Optimized application recovery | The real Linux executable restored 10 files totaling 424,818 bytes. The app verified six packet files and downloaded both PDFs. Two application processes exited normally and both loopback listeners closed. Linux used SQLite. |
 | Large packet after relocation | A second cold restore covered 13 files and 35,749,993 workspace bytes. With the original offline, the reopened app verified all nine packet files. The five PDFs totaled 10,482,795 bytes and the 14,346,249-byte unsent draft matched the original byte for byte. Both app processes exited cleanly. |
@@ -137,13 +139,14 @@ packet and the number of incorrect ready states are meaningful comparisons.
    on the same job and selected runtime. The independently expected score
    changes from 55% (40–70% range) to 70% (70–70% range). The other three
    criterion judgments and their supporting facts must survive the change.
-5. For duplicate identity, label at least 100 pairs spanning duplicate, repost,
-   source variant and distinct job. Include recycled requisitions and jobs
-   already in application history. Report false merges, missed duplicates and
-   ambiguous cases. A restart or overlapping import must retain the user's
-   reviewed choice and the authoritative application identity.
+5. Extend the 104-pair fictional comparison with independently labeled public
+   examples of recycled requisitions and cross-provider syndicated copies.
+   Include jobs already in application history. Record missed pairs, review
+   workload and incorrect merges. Use the manual comparison when a known pair
+   falls outside the queue. Reopen after overlapping import and verify the
+   reviewed choice and authoritative application identity.
 
-[Discovery cohort](g1/PUBLIC_DISCOVERY_COHORT_2026-11-20.md) · [Fit protocol](g1/FIT_PANEL_PROTOCOL_2026-11-23.md) · [Compiled fit workflow](../tools/qualify_fit_workflow.py)
+[Discovery cohort](g1/PUBLIC_DISCOVERY_COHORT_2026-11-20.md) · [Fit protocol](g1/FIT_PANEL_PROTOCOL_2026-11-23.md) · [Compiled fit workflow](../tools/qualify_fit_workflow.py) · [CPU duplicate review](g1/CPU_DUPLICATE_REVIEW_2026-12-02.md)
 
 ### 3. Prove the document packet and the effect of learning • R06, R09, R10
 

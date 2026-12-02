@@ -543,6 +543,77 @@ function jobObservationNeedsReview(value,elapsed=0){return currentListingObserva
 function refreshSourceBoard(job,target){if(!target)return null;const button=element('button','Refresh source board');button.type='button';button.addEventListener('click',()=>{document.querySelector('details.job-tools').open=true;document.querySelector('details.discovery-panel').open=true;notify(`Refreshing ${target.source} board ${target.board}. A missing listing is not automatically classified as closed.`);void startDiscovery([target],null,job.id);});return button;}
 function listingObservationText(value,elapsed=0){value=currentListingObservation(value,elapsed);if(value.status==='unknown')return 'Last recorded time unknown · availability unverified';const hours=Math.floor(value.age_seconds/3600),age=hours<1?'less than an hour ago':hours<48?`${hours} ${hours===1?'hour':'hours'} ago`:`${Math.floor(hours/24)} days ago`;return `Last recorded ${age}${value.status==='old'?' · refresh recommended':''} · availability unverified`;}
 function priorDuplicateDecisionText(pair,jobId){const prior=pair?.previous_decision;if(pair?.status!=='pending'||!prior)return null;const previous=prior.status==='different'?'Previously marked as different positions.':prior.status==='same'?(prior.preferred_job===jobId?'Previously marked as the same position; this listing was kept.':'Previously marked as the same position; the other listing was kept.'):null;if(!previous)return null;const changed=prior.changed_job===jobId?'This listing changed.':'The other listing changed.';return `${previous} ${changed} Review the pair again.`;}
+function duplicatePairPicker(job, showPair) {
+ const picker = element('details', '', 'duplicate-pair-picker');
+ const label = element('label', 'Find a saved listing');
+ const query = element('input');
+ query.type = 'search';
+ query.autocomplete = 'off';
+ label.append(query);
+ const feedback = element('p', '', 'footnote');
+ feedback.setAttribute('role', 'status');
+ const results = element('ul', '', 'duplicate-pair-results');
+ picker.append(element('summary', 'Compare another saved job'), label, feedback, results);
+
+ async function openPair(other, button) {
+  query.disabled = true;
+  const buttons = results.querySelectorAll('button');
+  for (const result of buttons) result.disabled = true;
+  feedback.textContent = 'Opening duplicate review…';
+  try {
+   const {pair} = await api('/api/duplicates/select-pair', {id: job.id, other});
+   if (!pair || !['pending', 'same', 'different'].includes(pair.status)
+       || ![pair.job_a, pair.job_b].includes(job.id) || ![pair.job_a, pair.job_b].includes(other)) {
+    throw new Error('The review did not return the selected listings.');
+   }
+   if (!picker.isConnected) return;
+   picker.open = false;
+   query.value = '';
+   results.replaceChildren();
+   feedback.textContent = '';
+   showPair(pair);
+  } catch (error) {
+   if (picker.isConnected) feedback.textContent = error.message;
+  } finally {
+   query.disabled = false;
+   for (const result of buttons) result.disabled = false;
+   if (picker.open && button.isConnected) button.focus();
+  }
+ }
+
+ query.addEventListener('input', () => {
+  const words = query.value.trim().normalize('NFC').toLowerCase().split(/\s+/).filter(Boolean);
+  results.replaceChildren();
+  feedback.textContent = '';
+  if (!words.length) return;
+  let matches = 0;
+  const visible = 8;
+  for (const row of state.jobs) {
+   const other = row.job;
+   if (other.id === job.id) continue;
+   const text = [
+    other.title, other.employer, other.location, other.requisition_id, other.canonical_url,
+   ].filter(Boolean).join(' ').normalize('NFC').toLowerCase();
+   if (!words.every(word => text.includes(word))) continue;
+   matches++;
+   if (matches > visible) continue;
+   const entry = element('li');
+   const description = [
+    other.title, other.employer, other.location, row.archived ? 'Archived' : '',
+   ].filter(Boolean).join(' · ');
+   const button = element('button', description);
+   button.type = 'button';
+   button.addEventListener('click', () => openPair(other.id, button));
+   entry.append(button);
+   if (other.canonical_url) entry.append(element('span', other.canonical_url, 'footnote'));
+   results.append(entry);
+  }
+  if (matches === 0) feedback.textContent = 'No other saved listings match.';
+  if (matches > visible) feedback.textContent = `Showing ${visible} of ${matches} matches. Refine the search to see others.`;
+ });
+ return picker;
+}
+
 function duplicateComparison(job, other) {
  const compare = element('button', 'Compare with local AI');
  const resultBox = element('div', '', 'duplicate-comparison');
@@ -602,6 +673,10 @@ function duplicateReviewPair(job, pair) {
  const otherId = pair.job_a === job.id ? pair.job_b : pair.job_a;
  const other = state.jobs.find(row => row.job.id === otherId)?.job;
  const description = other ? `${other.title} · ${other.employer} · ${other.location || 'Location not stated'}` : 'another listing';
+ if (pair.status === 'different') {
+  entry.append(element('p', `Previously marked as different jobs. Other listing: ${description}`, 'review-label'));
+  return entry;
+ }
  if (pair.status === 'same') {
   const outcome = pair.preferred_job === job.id ? 'Same position confirmed. This listing is kept.' : 'Same position confirmed. Use the kept listing.';
   entry.append(element('p', `${outcome} Other listing: ${description}`, 'review-label'));
@@ -612,7 +687,7 @@ function duplicateReviewPair(job, pair) {
  const previous = priorDuplicateDecisionText(pair, job.id);
  if (previous) entry.append(element('p', previous, 'footnote'));
  if (job.requisition_id || other.requisition_id) {
-  entry.append(element('p', `Requisition identifiers: this listing ${job.requisition_id || 'not stated'} · other listing ${other.requisition_id || 'not stated'}. Verify the source-provided identifiers against the listings.`, 'footnote'));
+  entry.append(element('p', `Saved identifiers: this listing ${job.requisition_id || 'not stated'} · other listing ${other.requisition_id || 'not stated'}.`, 'footnote'));
  }
  const actions = element('div', '', 'multi-paging');
  const {compare, resultBox} = duplicateComparison(job, other);
@@ -639,7 +714,7 @@ function duplicateReviewPair(job, pair) {
  return entry;
 }
 
-function duplicateReview(job, expanded) {
+function duplicateReview(job, expanded, allowSelection = false) {
  const panel = element('details', '', 'duplicate-review');
  panel.dataset.jobId = job.id;
  panel.open = expanded;
@@ -653,21 +728,41 @@ function duplicateReview(job, expanded) {
  for (const button of [previous, next, reload]) button.type = 'button';
  previous.disabled = next.disabled = true;
  controls.append(previous, next, reload);
- panel.append(element('summary', 'Duplicate review'), status, controls, list);
+ panel.append(element('summary', 'Duplicate review'));
+ if (allowSelection) panel.append(duplicatePairPicker(job, showSelectedPair));
+ panel.append(status, controls, list);
 
  const anchors = [null];
  let index = 0;
  let nextCursor = null;
  let loading = false;
  let loaded = false;
+ let requestedPage = 0;
+ function showSelectedPair(pair) {
+  requestedPage++;
+  loading = false;
+  loaded = true;
+  index = 0;
+  nextCursor = null;
+  anchors.length = 1;
+  previous.disabled = next.disabled = true;
+  reload.disabled = false;
+  reload.textContent = 'Show all pairs';
+  status.textContent = 'Selected pair';
+  const selected = duplicateReviewPair(job, pair);
+  selected.tabIndex = -1;
+  list.replaceChildren(selected);
+  selected.focus();
+ }
  async function load(page, after) {
   if (loading || !panel.isConnected) return;
+  const request = ++requestedPage;
   loading = true;
   previous.disabled = next.disabled = reload.disabled = true;
   status.textContent = 'Loading linked listings…';
   try {
    const data = await api('/api/duplicates/review-page', { id: job.id, after });
-   if (!panel.isConnected) return;
+   if (!panel.isConnected || request !== requestedPage) return;
    if (!Array.isArray(data.pairs) || !Number.isSafeInteger(data.total) || data.total < data.pairs.length
        || data.pairs.some(pair => pair.job_a !== job.id && pair.job_b !== job.id)
        || (data.next_cursor !== null && (typeof data.next_cursor !== 'string' || !data.next_cursor))) {
@@ -679,15 +774,18 @@ function duplicateReview(job, expanded) {
    anchors.length = index + 1;
    nextCursor = data.next_cursor;
    loaded = true;
+   reload.textContent = 'Refresh pairs';
    status.textContent = data.total === 0 ? 'No linked listings to review.'
     : `Page ${index + 1} · ${data.pairs.length} shown · ${data.total} ${data.total === 1 ? 'linked listing' : 'linked listings'}`;
   } catch (error) {
-   if (panel.isConnected) status.textContent = `Could not load duplicate review. ${error.message}`;
+   if (panel.isConnected && request === requestedPage) status.textContent = `Could not load duplicate review. ${error.message}`;
   } finally {
-   loading = false;
-   previous.disabled = index === 0;
-   next.disabled = nextCursor === null;
-   reload.disabled = false;
+   if (request === requestedPage) {
+    loading = false;
+    previous.disabled = index === 0;
+    next.disabled = nextCursor === null;
+    reload.disabled = false;
+   }
   }
  }
  previous.addEventListener('click', () => load(index - 1, anchors[index - 1]));
@@ -937,6 +1035,7 @@ async function showSavedDescription(row, output) {
 
 function renderSelectedJob(row, shown, observationElapsed) {
   const panel = document.querySelector('#selected-job');
+  const previouslyOpenedReview = panel.querySelector('.duplicate-review[open]')?.dataset.jobId;
   panel.dataset.jobId = row?.job.id ?? '';
   const status = document.querySelector('#selected-job-status');
   const title = element('h2', row?.job.title ?? 'Select a saved job');
@@ -1001,7 +1100,7 @@ function renderSelectedJob(row, shown, observationElapsed) {
   actions.append(jobVisibilityButton(row));
   panel.append(fitDetails, actions);
   if (listingComparisons.has(row)) showReinspectionPreview(panel, listingComparisons.get(row));
-  panel.append(description);
+  panel.append(description, duplicateReview(job, previouslyOpenedReview === job.id, true));
   if (row.archived === true) panel.append(attemptHistory(job, 'Saved application records'));
   void showSavedDescription(row, descriptionText);
   return shown ? null : { id: job.id, badge: fitBadge, card: panel };

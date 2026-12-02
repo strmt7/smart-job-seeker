@@ -1143,17 +1143,40 @@ impl Store {
         let transaction = self.conn.unchecked_transaction()?;
         let mut added = 0;
         for (second, reason) in matches {
-            let (a, b) = if first < second.as_str() {
-                (first, second.as_str())
-            } else {
-                (second.as_str(), first)
-            };
-            if a != b {
-                added += transaction.execute("INSERT INTO possible_duplicates(job_a,job_b,score,reason,status) VALUES(?1,?2,0,?3,'pending') ON CONFLICT(job_a,job_b) DO NOTHING", params![a,b,reason])?;
+            if first != second {
+                added += insert_duplicate_candidate(&transaction, first, second, reason)?;
             }
         }
         transaction.commit()?;
         Ok(added)
+    }
+
+    /// Open a user-selected pair for review and return its current decision.
+    pub fn select_duplicate_pair(
+        &self,
+        first: &str,
+        second: &str,
+    ) -> rusqlite::Result<Option<PossibleDuplicate>> {
+        if first == second {
+            return Ok(None);
+        }
+        let transaction = self.conn.unchecked_transaction()?;
+        insert_duplicate_candidate(
+            &transaction,
+            first,
+            second,
+            "Selected for duplicate review.",
+        )?;
+        let (a, b) = ordered_pair(first, second);
+        let pair = self
+            .read_review_pairs(
+                "possible_duplicates d",
+                "WHERE d.job_a=?1 AND d.job_b=?2 AND a.id IS NOT NULL AND b.id IS NOT NULL",
+                params![a, b],
+            )?
+            .pop();
+        transaction.commit()?;
+        Ok(pair)
     }
 
     fn latest_duplicate_reopen(
@@ -1316,6 +1339,30 @@ impl Store {
     }
 }
 
+fn ordered_pair<'a>(first: &'a str, second: &'a str) -> (&'a str, &'a str) {
+    if first < second {
+        (first, second)
+    } else {
+        (second, first)
+    }
+}
+
+fn insert_duplicate_candidate(
+    connection: &rusqlite::Connection,
+    first: &str,
+    second: &str,
+    reason: &str,
+) -> rusqlite::Result<usize> {
+    let (a, b) = ordered_pair(first, second);
+    connection.execute(
+        "INSERT INTO possible_duplicates(job_a,job_b,score,reason,status)
+         SELECT ?1,?2,0,?3,'pending'
+         WHERE EXISTS(SELECT 1 FROM jobs WHERE id=?1) AND EXISTS(SELECT 1 FROM jobs WHERE id=?2)
+         ON CONFLICT(job_a,job_b) DO NOTHING",
+        params![a, b, reason],
+    )
+}
+
 const DUPLICATE_COVERAGE: &str = "SELECT COUNT(*),
     SUM(CASE WHEN c.job_id IS NULL OR i.job_id IS NULL THEN 1 ELSE 0 END),
     SUM(CASE WHEN c.status='bounded' AND i.job_id IS NOT NULL THEN 1 ELSE 0 END),
@@ -1467,6 +1514,50 @@ mod tests {
         assert!(store.has_duplicate_hold("a").unwrap());
         assert!(store.has_duplicate_hold("b").unwrap());
         store.decide_duplicate("a", "b", false).unwrap();
+        assert!(!store.has_duplicate_hold("a").unwrap());
+        assert!(!store.has_duplicate_hold("b").unwrap());
+    }
+
+    #[test]
+    fn selected_pairs_reopen_for_review_without_overwriting_a_saved_decision() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("jobs.sqlite3");
+        let mut store = Store::open(&path).unwrap();
+        for item in [
+            job("a", "Electromechanical Technician", "Fixture A", None),
+            job("b", "Support Associate", "Fixture B", None),
+        ] {
+            store.upsert_job(&item).unwrap();
+            store.find_possible_duplicates(&item).unwrap();
+        }
+        assert!(store.possible_duplicates().unwrap().is_empty());
+        assert!(store
+            .select_duplicate_pair("a", "missing")
+            .unwrap()
+            .is_none());
+        assert!(store.select_duplicate_pair("a", "a").unwrap().is_none());
+
+        let pair = store.select_duplicate_pair("b", "a").unwrap().unwrap();
+        assert_eq!((pair.job_a.as_str(), pair.job_b.as_str()), ("a", "b"));
+        assert_eq!(pair.reason, "Selected for duplicate review.");
+        assert_eq!(pair.status, "pending");
+        assert!(store.has_duplicate_hold("a").unwrap());
+        assert!(store.has_duplicate_hold("b").unwrap());
+        let repeated = store.select_duplicate_pair("a", "b").unwrap().unwrap();
+        assert_eq!(repeated.revision, pair.revision);
+        assert!(store
+            .decide_duplicate_at_revision("a", "b", false, pair.revision)
+            .unwrap());
+        drop(store);
+
+        let store = Store::open(&path).unwrap();
+        assert!(store.possible_duplicates().unwrap().is_empty());
+        let reviewed = store.select_duplicate_pair("b", "a").unwrap().unwrap();
+        assert_eq!(reviewed.status, "different");
+        assert_eq!(reviewed.revision, pair.revision);
+        assert!(!store
+            .decide_duplicate_at_revision("a", "b", true, pair.revision)
+            .unwrap());
         assert!(!store.has_duplicate_hold("a").unwrap());
         assert!(!store.has_duplicate_hold("b").unwrap());
     }

@@ -1178,6 +1178,16 @@ impl Workspace {
         Ok(self.store.add_ai_duplicates(first.as_str(), matches)?)
     }
 
+    pub fn select_duplicate_pair(
+        &self,
+        first: &JobIdentityId,
+        second: &JobIdentityId,
+    ) -> Result<Option<waypoint_store::duplicates::PossibleDuplicate>, WorkspaceError> {
+        Ok(self
+            .store
+            .select_duplicate_pair(first.as_str(), second.as_str())?)
+    }
+
     pub fn has_duplicate_hold(&self, id: &JobIdentityId) -> Result<bool, WorkspaceError> {
         Ok(self.store.has_duplicate_hold(id.as_str())?)
     }

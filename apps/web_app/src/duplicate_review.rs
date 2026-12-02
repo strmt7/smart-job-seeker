@@ -11,6 +11,7 @@ pub(super) enum Route {
     SearchStatus,
     CompareStart,
     CompareStatus,
+    SelectPair,
     Decide,
     Coverage,
 }
@@ -24,6 +25,7 @@ impl Route {
             "/api/duplicates/search-status" => Self::SearchStatus,
             "/api/duplicates/compare-start" => Self::CompareStart,
             "/api/duplicates/compare-status" => Self::CompareStatus,
+            "/api/duplicates/select-pair" => Self::SelectPair,
             "/api/duplicates/decide" => Self::Decide,
             "/api/duplicate-coverage" => Self::Coverage,
             _ => return None,
@@ -52,6 +54,20 @@ impl Route {
                 Ok(json!({"task_id":task_id}))
             }
             Self::CompareStatus => compare_status(ws, body),
+            Self::SelectPair => {
+                let first = JobIdentityId::new(body["id"].as_str().ok_or("Missing saved job")?)
+                    .map_err(|error| error.to_string())?;
+                let second = JobIdentityId::new(body["other"].as_str().ok_or("Missing other job")?)
+                    .map_err(|error| error.to_string())?;
+                if first == second {
+                    return Err("Choose a different saved job".into());
+                }
+                let pair = ws
+                    .select_duplicate_pair(&first, &second)
+                    .map_err(|error| error.to_string())?
+                    .ok_or("One of the selected jobs is no longer saved")?;
+                Ok(json!({ "pair": pair }))
+            }
             Self::Decide => decide(ws, body),
             Self::Coverage => {
                 let (total, pending, bounded, missing_employer) =
