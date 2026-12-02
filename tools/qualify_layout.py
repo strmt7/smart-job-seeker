@@ -11,13 +11,13 @@ import re
 import shutil
 import tempfile
 
-from qualify_rehearsal import run
+from qualify_rehearsal import digest, run
 from owned_process import available_physical_bytes
 
 REPO = Path(__file__).resolve().parents[1]
 
 
-def check_native_result(flow, result):
+def check_native_result(flow, result, *, source_assets=False, executable_sha256=None):
     if flow not in ('layout', 'viewport', 'visual-followups'):
         raise ValueError('Unknown layout qualification flow')
     if not isinstance(result, dict):
@@ -31,10 +31,17 @@ def check_native_result(flow, result):
                 or cleanup.get('contextClosed') is not True or cleanup.get('browserDisconnected') is not True):
             raise RuntimeError('Visual follow-up qualification or cleanup failed')
     else:
-        if flow == 'layout' and 'browserZoom' in result and result['browserZoom'] is not True:
-            raise RuntimeError('Viewport geometry does not qualify browser zoom')
+        if flow == 'layout' and result.get('browserZoom') is not True:
+            raise RuntimeError('Browser zoom qualification requires an explicit zoom result')
         if flow == 'viewport' and result.get('browserZoom') is not False:
             raise RuntimeError('Expected an explicit viewport-only result')
+        build = result.get('build')
+        if not isinstance(build, dict) or build.get('compiledAssets') is not (not source_assets):
+            raise RuntimeError('The rendered assets do not match the requested qualification scope')
+        actual = build.get('executableSha256')
+        if (not isinstance(actual, str) or not re.fullmatch(r'[a-f0-9]{64}', actual)
+                or (executable_sha256 is not None and actual != executable_sha256)):
+            raise RuntimeError('The rendered result does not identify the expected executable')
         if (result.get('completed') is not True or result.get('error')
                 or result.get('failures') != [] or result.get('scriptErrors') != []):
             raise RuntimeError('Layout qualification did not pass')
@@ -61,6 +68,7 @@ def main():
     for flag in ['quick', 'source_assets']:
         if getattr(args, flag):
             command.append('--' + flag.replace('_', '-'))
+    expected_executable = None
     for key in ['browser', 'executable']:
         selected = getattr(args, key)
         if selected:
@@ -68,6 +76,8 @@ def main():
             if not selected.is_file():
                 parser.error('Select an executable file')
             command.extend(['--' + key, str(selected)])
+            if key == 'executable' and uses_layout_script:
+                expected_executable = digest(selected)
     folder = Path(tempfile.mkdtemp(prefix='layout-check-run-', dir=REPO / 'target'))
     sources = [REPO / name for name in ['tools/qualify_layout.py', 'tools/qualify_rehearsal.py',
         'tools/owned_process.py', 'apps/web_app/web/app.js', 'apps/web_app/web/workspace-navigation.js',
@@ -97,12 +107,18 @@ def main():
         receipt['result_sha256'] = hashlib.sha256(raw_result).hexdigest()
         if receipt['run']['exit_code']:
             raise RuntimeError('Native qualification process failed; inspect retained evidence')
-        check_native_result(args.flow,result)
+        check_native_result(args.flow, result, source_assets=args.source_assets,
+                            executable_sha256=expected_executable)
         receipt['cases'] = len(result['cases'])
         if hashes() != receipt['sources']:
             raise RuntimeError('Layout controller source changed during qualification')
         receipt['complete'] = True
-        print(json.dumps({key: receipt[key] for key in ('flow', 'cases', 'source_assets', 'quick', 'result_sha256')}))
+        summary = {key: receipt[key] for key in ('flow', 'cases', 'source_assets', 'quick', 'result_sha256')}
+        if uses_layout_script:
+            summary['browser_zoom'] = result['browserZoom']
+            summary['executable_sha256'] = result['build']['executableSha256']
+            receipt.update(summary)
+        print(json.dumps(summary))
     except Exception as error:
         receipt['error'] = str(error)
         raise

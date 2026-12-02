@@ -18,6 +18,11 @@ class LayoutQualificationTests(unittest.TestCase):
         return {'complete': True, 'errors': [], 'cases': ['fictional rendered journey'],
                 'cleanup': {'errors': [], 'appExited': True, 'contextClosed': True, 'browserDisconnected': True}}
 
+    def layout(self, zoom=True):
+        return {'completed': True, 'failures': [], 'scriptErrors': [], 'cases': [{'label': 'rendered case'}],
+                'cleanup': {'errors': [], 'appExited': True}, 'browserZoom': zoom,
+                'build': {'compiledAssets': True, 'executableSha256': 'a' * 64}}
+
     def test_incomplete_visual_runs_and_failed_or_unknown_cleanup_never_pass(self):
         qualification.check_native_result('visual-followups', self.visual())
         for field, value in [('complete',False),('complete','true'),('errors',['failure']),
@@ -33,11 +38,11 @@ class LayoutQualificationTests(unittest.TestCase):
         with self.assertRaises(RuntimeError): qualification.check_native_result('visual-followups',[])
 
     def test_layout_checks_retain_their_existing_failure_and_cleanup_requirements(self):
-        report={'completed':True,'failures':[],'scriptErrors':[],'cases':[{'label':'fictional rendered case'}],
-                'cleanup':{'errors':[],'appExited':True}}
+        report = self.layout()
         qualification.check_native_result('layout',report)
-        with self.assertRaisesRegex(RuntimeError, 'does not qualify browser zoom'):
-            qualification.check_native_result('layout', dict(report, browserZoom=False))
+        for invalid in [self.layout(False), self.layout(None), self.layout(1)]:
+            with self.assertRaisesRegex(RuntimeError, 'explicit zoom result'):
+                qualification.check_native_result('layout', invalid)
         for field, value in [('cases', []), ('cases', 'unknown'), ('completed', 'true'),
                              ('failures', ['failure']), ('scriptErrors', None), ('cleanup', None)]:
             invalid=copy.deepcopy(report);invalid[field]=value
@@ -48,12 +53,20 @@ class LayoutQualificationTests(unittest.TestCase):
         with self.assertRaises(ValueError): qualification.check_native_result('unknown',{})
 
     def test_viewport_results_require_an_explicit_scope(self):
-        report = {'completed': True, 'failures': [], 'scriptErrors': [], 'cases': [{'label': 'rendered case'}],
-                  'cleanup': {'errors': [], 'appExited': True}}
-        qualification.check_native_result('viewport', dict(report, browserZoom=False))
-        for invalid in [report, dict(report, browserZoom=True), dict(report, browserZoom=0)]:
+        qualification.check_native_result('viewport', self.layout(False))
+        for invalid in [self.layout(None), self.layout(True), self.layout(0)]:
             with self.assertRaisesRegex(RuntimeError, 'viewport-only'):
                 qualification.check_native_result('viewport', invalid)
+
+    def test_asset_scope_and_executable_digest_match_the_requested_run(self):
+        report = self.layout()
+        qualification.check_native_result('layout', report, executable_sha256='a' * 64)
+        with self.assertRaisesRegex(RuntimeError, 'expected executable'):
+            qualification.check_native_result('layout', report, executable_sha256='b' * 64)
+        report['build']['compiledAssets'] = False
+        qualification.check_native_result('layout', report, source_assets=True)
+        with self.assertRaisesRegex(RuntimeError, 'requested qualification scope'):
+            qualification.check_native_result('layout', report)
 
     def test_unsupported_fast_visual_mode_cannot_start_a_child(self):
         with patch.object(sys,'argv',['qualify_layout.py','--flow','visual-followups','--quick']), \

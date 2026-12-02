@@ -736,3 +736,34 @@ It completes encoding before writing the header, so a failed budget check
 leaves no partial success response. The ordinary plain route stays available
 with its existing budget. Indexed, revision-bound pages remain the design
 for larger workspaces. [Capacity evidence and page plan](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browser-response-transport-at-50000-jobs)
+
+### Current source inventory and review progress
+
+At `477a4d0a950220eb675eb77344c4bcafc42d607e`, the tracked source inventory
+contains 1,536 files and 653,602 UTF-8 lines. Its private ledger records every
+path, size, content digest and physical line count. The ledger SHA-256 is
+`087b01bfbecb4ca6ce1570da0cd32722073025ac29caf2f7f74b104a9f3e4659`.
+
+| Scope | Files | Physical lines |
+| --- | ---: | ---: |
+| First-party code, tests and configuration | 869 | 261,631 |
+| Other text and project records | 557 | 75,394 |
+| Vendored text | 31 | 316,577 |
+| Binary assets | 79 | — |
+
+The completed line reviews above cover individual owners and paths. Continue
+through the remaining first-party files by owner, starting with installed
+document conversion, workspace read and write coordination, and the saved
+form and application history boundaries. For each file, bind the review to
+its source digest, note the entry points and failure behavior, and retest
+observed defects through the compiled app. This inventory makes the
+remaining review visible. Full line coverage remains open.
+
+### Browser qualification scope
+
+The layout controller now requires the native report to say whether it ran
+browser zoom or viewport geometry and whether it served compiled or source
+assets. When the run specifies an executable, it also compares the native
+report's binary digest to that file before grading. The compiled and
+source-assets viewport reports passed their own scope and could not qualify
+real browser zoom. [Layout controller](../../tools/qualify_layout.py)
