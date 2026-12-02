@@ -377,6 +377,74 @@ fn out_of_order_board_response_preserves_newer_listing_and_route() {
 }
 
 #[test]
+fn moved_board_listing_keeps_the_reviewed_role_and_uses_its_new_route() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::open(folder.path()).unwrap();
+    let target = [DiscoveryTarget::new("ashby", "ashby")];
+    let original_url = "https://jobs.ashbyhq.com/ashby/fixture";
+    let moved_url = "https://jobs.ashbyhq.com/ashby/current-fixture";
+    let original_route = format!("{original_url}/application");
+    let moved_route = format!("{moved_url}/application");
+    let fetch = |url: &str, route: &str| {
+        StaticFetcher::default().route(
+            ASHBY_URL,
+            &serde_json::json!({"jobs": [{
+                "id": "fixture",
+                "title": "Engineer",
+                "descriptionPlain": "Official description",
+                "jobUrl": url,
+                "applyUrl": route,
+            }]})
+            .to_string(),
+        )
+    };
+    let original = fetch(original_url, &original_route);
+    let moved = fetch(moved_url, &moved_route);
+    assert_eq!(ws.discover(&target, &original, 100).inserted, 1);
+    let id = ws.jobs().unwrap().remove(0).id;
+    assert!(ws.set_state(&id, ApplicationState::Shortlisted).unwrap());
+    assert_eq!(
+        ws.replace_reviewed_description(
+            &id,
+            Some("Official description"),
+            "My reviewed description",
+            "101"
+        )
+        .unwrap(),
+        waypoint_store::ReviewedDescriptionResult::Updated
+    );
+    let update = ws.discover(&target, &moved, 200);
+    assert_eq!(ws.job_count().unwrap(), 1);
+    assert_eq!(
+        ws.job_application_route(&id).unwrap().as_deref(),
+        Some(moved_route.as_str())
+    );
+    assert_eq!(update.updated, 1);
+    assert_eq!(update.unchanged, 0);
+    assert_eq!(ws.discover(&target, &original, 150).superseded, 1);
+
+    drop(ws);
+    let mut ws = Workspace::open(folder.path()).unwrap();
+    let job = ws.job(&id).unwrap().unwrap();
+    assert_eq!(job.canonical_url.as_deref(), Some(moved_url));
+    assert_eq!(job.last_seen.as_deref(), Some("200"));
+    assert_eq!(job.state, ApplicationState::Shortlisted);
+    assert_eq!(
+        ws.resolve_alias(original_url).unwrap().as_deref(),
+        Some(id.as_str())
+    );
+    assert_eq!(
+        ws.job_description(&id).unwrap().as_deref(),
+        Some("My reviewed description")
+    );
+    assert_eq!(
+        ws.job_application_route(&id).unwrap().as_deref(),
+        Some(moved_route.as_str())
+    );
+    assert_eq!(ws.discover(&target, &moved, 201).unchanged, 1);
+}
+
+#[test]
 fn unchanged_board_refresh_preserves_reviewed_text_and_repairs_missing_text() {
     let mut ws = Workspace::in_memory().unwrap();
     let target = [DiscoveryTarget::new("ashby", "ashby")];
@@ -913,8 +981,8 @@ fn urls_arriving_inside_third_party_payloads_are_distrusted() {
 #[test]
 fn same_requisition_under_a_new_url_becomes_an_alias_not_a_second_job() {
     let mut ws = Workspace::in_memory().unwrap();
-    let first_url = "https://boards.greenhouse.io/vercel/jobs/401";
-    let second_url = "https://boards.greenhouse.io/vercel/jobs/401?gh_src=mirror";
+    let first_url = "https://example.com/careers?gh_jid=401";
+    let second_url = "https://example.com/careers?gh_jid=401&gh_src=mirror";
     let payload = |url: &str| {
         format!(
             r#"{{"jobs":[{{"id":401,"title":"Backend Engineer","absolute_url":"{url}",
@@ -939,11 +1007,32 @@ fn same_requisition_under_a_new_url_becomes_an_alias_not_a_second_job() {
         "same requisition is one opportunity"
     );
     assert_eq!(out.inserted, 0);
-    let id = ws.jobs().unwrap()[0].id.clone();
+    assert_eq!(out.unchanged, 1);
+    let job = ws.jobs().unwrap().remove(0);
+    assert_eq!(job.canonical_url.as_deref(), Some(first_url));
     // The alias graph is usable by the caller: a mirrored URL resolves back.
     assert_eq!(
         ws.resolve_alias(second_url).unwrap(),
-        Some(id.as_str().to_string())
+        Some(job.id.as_str().to_string())
+    );
+    let company_url = "https://example.com/careers?gh_jid=401&locale=fr&gh_src=mirror";
+    let moved = StaticFetcher::default().route(GH_URL, &payload(company_url));
+    assert_eq!(
+        ws.discover(
+            &[DiscoveryTarget::new("greenhouse", "vercel")],
+            &moved,
+            1_758_901_000
+        )
+        .updated,
+        1
+    );
+    assert_eq!(
+        ws.job(&job.id).unwrap().unwrap().canonical_url.as_deref(),
+        Some(company_url)
+    );
+    assert_eq!(
+        ws.resolve_alias(first_url).unwrap().as_deref(),
+        Some(job.id.as_str())
     );
 }
 

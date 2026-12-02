@@ -1514,7 +1514,11 @@ impl Workspace {
                 }
                 match dedup_decision(&existing.id, &id, existing.content_hash.as_deref(), &hash) {
                     DedupDecision::SameObservation => {
-                        outcome.unchanged += 1;
+                        let previous_url = existing.canonical_url.as_deref();
+                        let url_changed = previous_url != Some(posting.source_url.as_str());
+                        let moved = url_changed
+                            && !previous_url
+                                .is_some_and(|url| posting.is_greenhouse_tracking_variant(url));
                         // Older Greenhouse imports mislabeled update time and
                         // listing ID as publication date and requisition number.
                         // Correct these even when listing content is unchanged.
@@ -1528,19 +1532,35 @@ impl Workspace {
                             corrected.posted_at = posting.posted_at.clone();
                             corrected.requisition_id = posting.requisition_id.clone();
                         }
-                        if corrected.last_seen != existing.last_seen || metadata_changed {
+                        if moved {
+                            corrected.canonical_url = Some(posting.source_url.clone());
+                        }
+                        if corrected.last_seen != existing.last_seen || metadata_changed || moved {
                             store.upsert_job(&corrected)?;
                         }
-                        if metadata_changed {
+                        if metadata_changed || moved {
                             store.find_possible_duplicates(&corrected)?;
                         }
                         if let Some(description) = posting.description.as_deref() {
                             store.restore_missing_job_description(&id, description)?;
                         }
-                        if let Some(url) = &existing.canonical_url {
-                            if url != &posting.source_url {
+                        if moved {
+                            if let Some(url) = previous_url {
+                                store.add_alias(&id, url)?;
+                            }
+                            store.record_observation(
+                                &id,
+                                &now,
+                                &format!("discover:{}", posting.source),
+                                corrected.state,
+                                &hash,
+                            )?;
+                            outcome.updated += 1;
+                        } else {
+                            if url_changed {
                                 store.add_alias(&id, &posting.source_url)?;
                             }
+                            outcome.unchanged += 1;
                         }
                     }
                     DedupDecision::NewObservation { .. } | DedupDecision::DifferentJob => {

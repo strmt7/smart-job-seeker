@@ -35,6 +35,33 @@ pub struct RawPosting {
     pub content_hash_source: String, // canonical string used for hashing upstream
 }
 
+impl RawPosting {
+    /// Greenhouse attribution variants retain the existing listing address.
+    /// All other parameters, including custom career-page posting IDs, identify the address.
+    pub fn is_greenhouse_tracking_variant(&self, saved_url: &str) -> bool {
+        fn without_tracking(raw: &str) -> Option<url::Url> {
+            let mut url = url::Url::parse(raw).ok()?;
+            if url.query_pairs().any(|(name, _)| name == "gh_src") {
+                let parameters: Vec<_> = url
+                    .query_pairs()
+                    .filter(|(name, _)| name != "gh_src")
+                    .map(|(name, value)| (name.into_owned(), value.into_owned()))
+                    .collect();
+                url.set_query(None);
+                if !parameters.is_empty() {
+                    url.query_pairs_mut().extend_pairs(parameters);
+                }
+            }
+            Some(url)
+        }
+
+        self.source == "greenhouse"
+            && without_tracking(saved_url)
+                .zip(without_tracking(&self.source_url))
+                .is_some_and(|(saved, observed)| saved == observed)
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum ConnectorError {
     /// The source is not permitted for this operation under the registry.
