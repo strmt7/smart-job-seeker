@@ -495,3 +495,15 @@ completion reference. Reopening the workspace checked the interruption
 between those writes. Whole-workspace backup requires a closed source and
 validates inputs and the restored directory before use. The normal large
 packet control now checks those contracts together. [Reopen and large-packet evidence](../g1/EMAIL_ARCHIVE_CPU_2026-12-02.md)
+
+### Frozen candidate proof in the release grader
+
+The compiled panel reader was reviewed in full at 724 lines. The file's
+SHA-256 is `c56666ece83a23d1ccce95fd0a1c1c5309bfb9d07a384d3b286c87cb85634b21`.
+Its historical formats bind a seeded candidate and can still be scored for
+workflow comparison. The current format also retains the original frozen
+candidate and explicitly names its candidate profile. The release gate now
+requires that proof on every scored case. A controlled 84-case check kept
+all workflow counts unchanged while one historical row made the gate fail.
+The actual 102 archived inputs reverified, with zero scored held-out cases.
+[Panel source](../../tools/summarize_form_panel.py) · [Acceptance and regrading](../FORM_EVALUATION.md) · [Inspect scorers](https://inspect.aisi.org.uk/scorers.html)

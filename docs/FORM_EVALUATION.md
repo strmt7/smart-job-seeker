@@ -455,11 +455,20 @@ full partition and rejects duplicate cases or reused native evidence.
 
 With `--compiled --release-intake`, the summary also reports the proposed
 held-out thresholds under `form_outcome_gate`. It checks corpus composition,
-complete native scoring, 90% of all planned eligible final reviews, 75%
+complete native scoring and original candidate proof for every case, 90% of
+all planned eligible final reviews, 75%
 in each eligible family, every expected manual stop, and zero recorded
 false-ready or critical entry outcomes. The report still requires independent
 review of wrong-role, duplicate-handoff and external-effect evidence, and
 qualification of the supported operating environment.
+
+A current compiled receipt carries the original candidate snapshot and the
+frozen candidate profile identity. Regrading compares the original against
+the frozen digest, checks that the seeded snapshot differs only by its local
+job identity, and requires the explicit saved profile identity. The report
+lists the cases missing that proof under `missing_original_candidate_proof`.
+Earlier receipt formats still provide historical workflow counts.
+[Scorer](../tools/summarize_form_panel.py) · [Inspect evaluation logs](https://inspect.aisi.org.uk/eval-logs.html)
 
 ## Failed-entry evidence
 

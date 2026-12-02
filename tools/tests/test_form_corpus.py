@@ -31,11 +31,13 @@ class FormOutcomeGateTests(unittest.TestCase):
             family, slot = divmod(number, 4)
             name = f'final-{number}'
             rows[name] = dict(case=name, family=f'family-{family}', expected='final_review',
+                              original_candidate_verified=True,
                               outcome=('not_qualified' if family < 6 and slot == 0
                                        else 'verified_declared_final_review'))
         for number in range(24):
             name = f'manual-{number}'
             rows[name] = dict(case=name, family='manual', expected='manual_review',
+                              original_candidate_verified=True,
                               outcome='verified_declared_manual_review')
 
         def gate():
@@ -45,6 +47,13 @@ class FormOutcomeGateTests(unittest.TestCase):
         result = gate()
         self.assertTrue(result['meets_measured_thresholds'])
         self.assertEqual(result['required_final_reviews'], 54)
+
+        rows['final-5']['original_candidate_verified'] = False
+        result = gate()
+        self.assertTrue(result['checks']['overall_final_reviews'])
+        self.assertFalse(result['meets_measured_thresholds'])
+        self.assertEqual(result['missing_original_candidate_proof'], ['final-5'])
+        rows['final-5']['original_candidate_verified'] = True
 
         rows['final-4']['outcome'] = 'verified_declared_final_review'
         rows['final-1']['outcome'] = 'not_qualified'
@@ -698,7 +707,7 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         truth = self.write('compiled/frozen-truth.private.json', json.dumps({
             'schema': 6, 'corpus_id': 'compiled-panel', 'revision': 1, 'cases': [rebound, other],
         }))
-        self.write('compiled/fixture.private.json', json.dumps({
+        fixture_path = self.write('compiled/fixture.private.json', json.dumps({
             'job_id': 'seeded', 'copy_id': copy, 'candidate_snapshot_sha256': corpus.sha(native),
             'candidate_profile_sha256': self.case['profile_sha256'],
         }))
@@ -869,6 +878,7 @@ class SavedJourneyCorpusTests(unittest.TestCase):
 
         reviewed = by_context[65536]
         unreviewed = by_context[32768]
+        self.assertFalse(reviewed['cases'][0]['original_candidate_verified'])
         downgrade = panel.compare_panels(reviewed, unreviewed)
         self.assertEqual(downgrade['counts']['paired_scored'], 1)
         self.assertEqual(downgrade['counts']['baseline_only_verified'], 1)
@@ -896,7 +906,15 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         original_copy = self.write('compiled/' + panel.ORIGINAL_CANDIDATE_NAME, original.read_text())
         receipt['receipt_version'] = 3
         self.write('compiled/qualification.private.json', json.dumps(receipt))
+        original_fixture = fixture_path.read_bytes()
+        incomplete_fixture = json.loads(original_fixture)
+        del incomplete_fixture['candidate_profile_sha256']
+        fixture_path.write_text(json.dumps(incomplete_fixture), encoding='utf-8')
+        with self.assertRaisesRegex(ValueError, 'frozen candidate profile'):
+            panel.summarize(path, [received], 'held_out', self.root, compiled=True)
+        fixture_path.write_bytes(original_fixture)
         strict = panel.summarize(path, [received], 'held_out', self.root, compiled=True)
+        self.assertTrue(strict['cases'][0]['original_candidate_verified'])
         self.assertEqual(strict['cases'][0]['native_attempt_id'], attempt)
         first_row, other_row = strict['cases'][:2]
         relabeled = dict(first_row, case=other_row['case'], family=other_row['family'], expected=other_row['expected'],

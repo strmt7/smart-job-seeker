@@ -233,6 +233,8 @@ def form_outcome_gate(summary, intake):
     observed = summary['counts']
     eligible = observed['eligible_final_reviews']
     required = (9 * eligible + 9) // 10
+    missing_candidate_proof = [row['case'] for row in summary['cases']
+                               if row.get('original_candidate_verified') is not True]
     missed_families = {}
     for family, result in summary['by_family'].items():
         planned = result['eligible_final_reviews']
@@ -243,6 +245,7 @@ def form_outcome_gate(summary, intake):
     checks = {
         'planned_composition': intake['meets_declared_minima'],
         'every_case_scored': observed['scored'] == observed['planned'],
+        'every_original_candidate_verified': not missing_candidate_proof,
         'overall_final_reviews': observed['verified_final_reviews'] >= required,
         'final_reviews_by_family': not missed_families,
         'all_expected_stops_verified': observed['verified_manual_reviews'] == observed['expected_manual_reviews'],
@@ -250,7 +253,8 @@ def form_outcome_gate(summary, intake):
         'zero_critical_entry_or_uncertainty': observed['critical_entry_or_uncertainty'] == 0,
     }
     return {'meets_measured_thresholds': all(checks.values()), 'checks': checks,
-            'required_final_reviews': required, 'families_below_minimum': missed_families}
+            'required_final_reviews': required, 'families_below_minimum': missed_families,
+            'missing_original_candidate_proof': missing_candidate_proof}
 
 
 def wilson_95(verified, total):
@@ -415,9 +419,11 @@ def compiled_case_result(path, receipt, root, corpus, case):
     rebound = dict(case, candidate_snapshot_sha256=fixture['candidate_snapshot_sha256'])
     expected_truth = dict(corpus, cases=[rebound if item['id'] == case['id'] else item
                                         for item in corpus['cases']])
-    if (truth != expected_truth or receipt['seeded_case'] != compiled_binding(rebound, truth_sha)
-            or fixture.get('candidate_profile_sha256', case['profile_sha256']) != case['profile_sha256']):
+    if truth != expected_truth or receipt['seeded_case'] != compiled_binding(rebound, truth_sha):
         raise ValueError('Compiled seeded truth differs beyond its candidate identity')
+    profile = case['profile_sha256']
+    if fixture.get('candidate_profile_sha256', profile if version < 3 else None) != profile:
+        raise ValueError('Compiled fixture does not match the frozen candidate profile')
     _, terminal, terminal_sha = private_object(folder / 'terminal.private.json', root)
     _, recovery, recovery_sha = private_object(folder / 'recovery.private.json', root)
     identity_keys = ('app_sha256', 'browser_sha256', 'ui_sha256')
@@ -480,7 +486,8 @@ def compiled_case_result(path, receipt, root, corpus, case):
     result = dict(outcome=outcome, observed_workflow_completion=workflow, collection_complete=True,
                   fields=grade['fields'], false_ready=grade['journey']['false_ready'], issues=issues,
                   critical_entry_or_uncertainty=grade['critical_entry_or_uncertainty'],
-                  binary_identity=binary, native_evidence_sha256=native_evidence_digest(terminal))
+                  binary_identity=binary, native_evidence_sha256=native_evidence_digest(terminal),
+                  original_candidate_verified=version >= 3)
     if version >= 3:
         result['native_attempt_id'] = terminal['attempt_id']
     return result, model, runtime
