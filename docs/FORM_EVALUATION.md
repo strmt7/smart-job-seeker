@@ -453,6 +453,14 @@ The scorer checks each receipt against its case, retains missing cases in the
 full partition and rejects duplicate cases or reused native evidence.
 [Evaluation log recovery and rescoring](https://inspect.aisi.org.uk/eval-logs.html) · [Evaluation sets](https://inspect.aisi.org.uk/eval-sets.html)
 
+With `--compiled --release-intake`, the summary also reports the proposed
+held-out thresholds under `form_outcome_gate`. It checks corpus composition,
+complete native scoring, 90% of all planned eligible final reviews, 75%
+in each eligible family, every expected manual stop, and zero recorded
+false-ready or critical entry outcomes. The report still requires independent
+review of wrong-role, duplicate-handoff and external-effect evidence, and
+qualification of the supported operating environment.
+
 ## Failed-entry evidence
 
 An eligible recorded target can produce a read-only witness before an action.

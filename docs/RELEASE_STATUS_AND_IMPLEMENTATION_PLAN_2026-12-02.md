@@ -98,7 +98,9 @@ packet and the number of incorrect ready states are meaningful comparisons.
    least 75% per eligible family**, with 24/24 deliberate walls stopped for
    the expected reasons. Require zero false-ready results, critical wrong
    answers, duplicate handoffs and unintended external writes. Keep partial
-   coverage and unknown external effects explicit. After tuning on a formerly
+   coverage and unknown external effects explicit. The `form_outcome_gate`
+   summary checks the measured form thresholds. Review role identity, handoffs
+   and external effects from the separate evidence. After tuning on a formerly
    held-out failure, freeze a fresh independent evaluation for a promotion claim.
 6. For R05, run the existing fictional receiver and worker-isolation checks
    in their contained test environment. Reconcile browser-side observations

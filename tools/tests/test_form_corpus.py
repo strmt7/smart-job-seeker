@@ -24,6 +24,45 @@ def native_admission(digest='a' * 64):
             'mode': 'private', 'stopped': True, 'session_closed': True}
 
 
+class FormOutcomeGateTests(unittest.TestCase):
+    def test_exact_thresholds_and_incomplete_or_unsafe_outcomes(self):
+        rows = {}
+        for number in range(60):
+            family, slot = divmod(number, 4)
+            name = f'final-{number}'
+            rows[name] = dict(case=name, family=f'family-{family}', expected='final_review',
+                              outcome=('not_qualified' if family < 6 and slot == 0
+                                       else 'verified_declared_final_review'))
+        for number in range(24):
+            name = f'manual-{number}'
+            rows[name] = dict(case=name, family='manual', expected='manual_review',
+                              outcome='verified_declared_manual_review')
+
+        def gate():
+            summary = panel.panel_result({'corpus_id': 'example'}, 'a' * 64, 'held_out', rows, None, None)
+            return panel.form_outcome_gate(summary, {'meets_declared_minima': True})
+
+        result = gate()
+        self.assertTrue(result['meets_measured_thresholds'])
+        self.assertEqual(result['required_final_reviews'], 54)
+
+        rows['final-4']['outcome'] = 'verified_declared_final_review'
+        rows['final-1']['outcome'] = 'not_qualified'
+        result = gate()
+        self.assertTrue(result['checks']['overall_final_reviews'])
+        self.assertEqual(result['families_below_minimum'], {'family-0': {'verified': 2, 'planned': 4, 'required': 3}})
+        self.assertFalse(result['meets_measured_thresholds'])
+
+        rows['final-0']['outcome'] = 'harness_failure'
+        rows['final-1'].update(false_ready=True, critical_entry_or_uncertainty=1)
+        rows['manual-0']['outcome'] = 'missing_receipt'
+        result = gate()
+        for check in ('every_case_scored', 'zero_false_ready', 'zero_critical_entry_or_uncertainty',
+                      'all_expected_stops_verified'):
+            self.assertFalse(result['checks'][check], check)
+        self.assertFalse(result['meets_measured_thresholds'])
+
+
 class CorpusTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)

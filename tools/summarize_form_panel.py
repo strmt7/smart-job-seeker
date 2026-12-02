@@ -228,6 +228,31 @@ def release_intake(summary, archives):
                                     if group['partition'] == 'held_out']}
 
 
+def form_outcome_gate(summary, intake):
+    """Apply the proposed R02 thresholds to the independently regraded receipts."""
+    observed = summary['counts']
+    eligible = observed['eligible_final_reviews']
+    required = (9 * eligible + 9) // 10
+    missed_families = {}
+    for family, result in summary['by_family'].items():
+        planned = result['eligible_final_reviews']
+        minimum = (3 * planned + 3) // 4
+        verified = result['verified_final_reviews']
+        if verified < minimum:
+            missed_families[family] = {'verified': verified, 'planned': planned, 'required': minimum}
+    checks = {
+        'planned_composition': intake['meets_declared_minima'],
+        'every_case_scored': observed['scored'] == observed['planned'],
+        'overall_final_reviews': observed['verified_final_reviews'] >= required,
+        'final_reviews_by_family': not missed_families,
+        'all_expected_stops_verified': observed['verified_manual_reviews'] == observed['expected_manual_reviews'],
+        'zero_false_ready': observed['false_ready'] == 0,
+        'zero_critical_entry_or_uncertainty': observed['critical_entry_or_uncertainty'] == 0,
+    }
+    return {'meets_measured_thresholds': all(checks.values()), 'checks': checks,
+            'required_final_reviews': required, 'families_below_minimum': missed_families}
+
+
 def wilson_95(verified, total):
     proportion = verified / total
     z = 1.959963984540054  # Two-sided 95% normal quantile.
@@ -663,6 +688,8 @@ def main():
             summary['archive_intake'] = intake
             if args.release_intake:
                 summary['release_intake'] = release_intake(summary, intake)
+                if args.compiled:
+                    summary['form_outcome_gate'] = form_outcome_gate(summary, summary['release_intake'])
         if args.baseline_receipt or args.baseline_receipt_directory:
             baseline = summarize(args.corpus, args.baseline_receipt, args.partition, root,
                                  compiled=args.compiled, receipt_directories=args.baseline_receipt_directory)
@@ -678,6 +705,8 @@ def main():
     if 'release_intake' in summary:
         release = summary['release_intake']
         counts = dict(counts, release_intake={**release, 'reused_entry_groups': len(release['reused_entry_groups'])})
+    if 'form_outcome_gate' in summary:
+        counts = dict(counts, form_outcome_gate=summary['form_outcome_gate'])
     print(json.dumps(counts))
 
 
