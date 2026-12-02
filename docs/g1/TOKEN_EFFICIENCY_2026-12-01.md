@@ -36,6 +36,13 @@ criteria and started two fixture assessments automatically. The keyboard
 action for selected jobs then started the excluded role on demand. The
 fixture used recorded-in-process task responses and made zero model calls.
 
+A separate warm-workspace CPU fixture returned current estimates for all
+5,000 saved roles. The old queue inspected 12,502,500 job rows while checking
+whether those already-current estimates could start fresh work. The queue now
+skips the lookup when the estimate is current. Both versions made 250 summary
+requests and started zero assessments. A paired reclassification fixture
+still skipped the excluded role and collected the previously pending result.
+
 Fit selects and accounts for distinct texts while retaining the number of
 reviewed records. A repeat can free room for a different qualification, so the
 total prompt can grow on a crowded profile. An earlier assessment or draft whose

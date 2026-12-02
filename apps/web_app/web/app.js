@@ -1690,8 +1690,8 @@ async function runAutomaticFit(){
    const items=(await api('/api/fit/batch',{ids:slice})).results;
    for(const item of items){
     if(state.profile?.auto_assess_ai==='off' || fitBatch || sessionStorage.getItem('waypoint-single-fit'))break;
-    if(!stillEligible(item.id))continue;
-    if(!['missing','stale'].includes(item.status)){if(item.status!=='current')failed++;continue;}
+    if(item.status==='current' || !stillEligible(item.id))continue;
+    if(!['missing','stale'].includes(item.status)){failed++;continue;}
     const current=await api('/api/fit/pending',{});
     if(state.profile?.auto_assess_ai==='off' || fitBatch || sessionStorage.getItem('waypoint-single-fit'))break;
     if(!stillEligible(item.id))continue;
