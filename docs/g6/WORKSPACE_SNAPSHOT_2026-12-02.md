@@ -160,6 +160,12 @@ save through the appearance of the comparison action. The large cold restore
 also reopened the original profile and revision, the unsent draft and its
 five exact PDFs.
 
+In both viewport checks, Tab reached **Compare and rebase edits** from the
+stale save. Enter now moves focus to the visible conflicting field that
+needs review. The previous build sent focus to the page body. The UI tests
+also cover returning focus to **Save personal details** when there are no
+field conflicts or a saved template option is unavailable. [Focus order](https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html)
+
 ## Browser response transport at 50,000 jobs
 
 The compiled browser now requests gzip on the workspace read. The existing
@@ -217,3 +223,28 @@ previous executable and passed all 90 viewport cases with the new scripts.
    reopen of an archived job's saved files before changing the default path.
    Include a coherent page read while a competing editor archives a job and
    a dataset above the present full-response budget.
+
+### Indexed page experiment
+
+An isolated SQLite experiment used 100,000 fictional pre-ranked jobs with
+80,000 active. It compared 100-row pages from the same materialized keys,
+including tied scores and non-ASCII employer names. The database used a
+covering index on revision, active state, score key, employer, title and job
+ID. The observed `EXPLAIN QUERY PLAN` used the tuple bound with that index.
+[SQLite row values](https://www.sqlite.org/rowvalue.html#scrolling_window_queries)
+
+| First row in the active result | Offset median | Indexed cursor median |
+| ---: | ---: | ---: |
+| 101 | 0.059 ms | 0.063 ms |
+| 10,001 | 0.331 ms | 0.065 ms |
+| 50,001 | 3.133 ms | 0.076 ms |
+| 75,001 | 4.525 ms | 0.069 ms |
+
+Each pair returned identical rows in 21 local iterations. In a separate
+read transaction, a committed generation change preserved the previous page
+and revision until the reader committed. A fresh query bound to the old
+revision found zero rows. The product should check the current revision
+first and return a stale-cursor response so the UI can request a new page.
+The experiment measured SQLite page reads on precomputed keys. Ranking,
+arbitrary text filters, and the excluded bucket's date order still need
+separate implementation and measurement.

@@ -1902,6 +1902,8 @@ async function offerProfileRebase(form) {
     const rebase = element('button', 'Compare and rebase edits');
     rebase.type = 'button';
     rebase.addEventListener('click', () => {
+      const restoreFocus = document.activeElement === rebase;
+      const save = form.querySelector('button[type=submit]');
       try {
         const draft = Object.fromEntries(new FormData(form));
         const {merged, conflicts} = planProfileRebase(profileEditBaseline, draft, profile);
@@ -1923,8 +1925,14 @@ async function offerProfileRebase(form) {
         box.replaceChildren(element('p', labels.length
           ? `Rebased. Review the conflicting fields before saving (${labels.join(', ')}).`
           : 'Rebased with no conflicting fields. Review the details before saving.'));
+        if (restoreFocus) {
+          const firstConflict = conflicts.map(key => form.elements[key]).find(field =>
+            typeof field?.focus === 'function' && field.type !== 'hidden' && !field.disabled && !field.hidden);
+          (firstConflict ?? save)?.focus();
+        }
       } catch (error) {
         box.replaceChildren(element('p', `${error.message}. Your edits are still here.`));
+        if (restoreFocus) save?.focus();
       }
     });
     box.append(rebase);
