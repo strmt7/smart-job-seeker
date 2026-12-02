@@ -7,6 +7,7 @@ use waypoint_workspace::WorkspaceError;
 pub(crate) enum RequestError {
     WorkspaceBusy,
     ProfileChanged,
+    ListingChanged,
     Message(String),
 }
 
@@ -16,6 +17,7 @@ impl fmt::Display for RequestError {
             Self::WorkspaceBusy => {
                 f.write_str("The workspace database is busy. Try again shortly.")
             }
+            Self::ListingChanged => f.write_str("The saved listing changed. Refresh saved jobs to read its current evidence."),
             Self::ProfileChanged => {
                 f.write_str("Personal details changed in another session. Compare your edits with the latest saved profile.")
             }
@@ -73,6 +75,11 @@ impl RequestError {
                 stream,
                 "503 Service Unavailable",
                 json!({"code":"workspace_busy","error":self.to_string()}),
+            ),
+            Self::ListingChanged => crate::json_reply(
+                stream,
+                "409 Conflict",
+                json!({"code":"listing_changed","error":self.to_string()}),
             ),
             Self::ProfileChanged => crate::json_reply(
                 stream,

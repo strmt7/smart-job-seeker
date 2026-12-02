@@ -54,6 +54,27 @@ refresh and restart. Parser cases cover JPY integer values, decimal rates,
 scientific notation, exact values beyond JavaScript integer precision,
 missing fields, inverted bounds and malformed optional data.
 
+## Reading a job while another session updates it
+
+The compiled baseline returned the revised CAD 102000 minimum under an open
+“Production Editor” row after a second import renamed the same posting
+“Senior Production Editor”. The older listing had advertised CAD 74000.
+The detail request now carries the title, employer, source, canonical URL
+and content digest that the user opened. The server compares all five
+fields and reads the evidence in one SQLite snapshot. A mismatch returns
+HTTP 409 and offers **Refresh saved jobs**. Loading a contact into a draft
+uses the same check. A caller requesting only a job ID can still read its
+current saved evidence.
+
+At widths of 1280 and 412 pixels, a keyboard user opened the older row,
+received the refresh action, returned to the same job with focus restored,
+and opened the revised salary under the revised title. Five separate API
+checks each changed one field and received a conflict without salary data.
+The browser and all four workspace listeners closed. The compiled candidate
+SHA-256 was `055184c9e9d82afb9b17cfec56f5bea819861d64255da2aa597ec54a8a5ae70d`.
+
+## Additional board coverage
+
 Ashby's public API has location-specific tiers and separate salary, bonus
 and equity components. Extend its representation with that scope before
 requesting compensation. Greenhouse documents pay ranges on an individual

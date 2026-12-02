@@ -26,13 +26,14 @@ const start = source.indexOf('function matchDetails(');
 const end = source.indexOf('\nlet duplicateCoverageTimer', start);
 assert.ok(start >= 0 && end > start);
 function node(_tag, text, cls) {
-  return {text, cls, items: [], events: {},
+  return {text, cls, dataset: {}, items: [], events: {},
     append(...items) { this.items.push(...items); },
     replaceChildren(...items) { this.items = items; },
     addEventListener(type, action) { (this.events[type] ??= []).push(action); },
   };
 }
 const matchDetails = vm.runInNewContext(`(${source.slice(start, end)})`, {
+  listingEvidenceRequest: job => ({id: job.id}),
   element: node, showBoardSalary: () => false, showSavedSearchContext: show,
   showListingDateEvidence() {}, showListingProvenance() {}, showListingEmailLinks() {},
   api: async route => route === '/api/listing-salary-evidence' ? {search_context_status: 'omitted_size_limit'} : {},

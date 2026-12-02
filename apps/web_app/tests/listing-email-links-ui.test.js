@@ -2,7 +2,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
+const requestStart = source.indexOf('function listingEvidenceRequest(');
 const start = source.indexOf('function showListingEmailLinks(');
+const listingEvidenceRequest = vm.runInNewContext(`(${source.slice(requestStart,start)})`);
 const end = source.indexOf('\nfunction ', start);
 assert.ok(start >= 0 && end > start);
 function element(tag, text = '') { return {tag,text,children:[],isConnected:true,append(...items){this.children.push(...items)},replaceChildren(...items){this.children=items},addEventListener(_type,handler){this.handler=handler},setAttribute(){},removeAttribute(){}}; }
@@ -10,7 +12,7 @@ const calls=[],requests=[],notices=[],storage=new Map();
 const selectedContact={address:'jobs@example.org',label:'Page text',page_text_excerpt:'To apply, email jobs@example.org'};
 let availableContacts=[selectedContact];
 let result={address:'jobs@example.org',purpose:'application',evidence:'To apply, email jobs@example.org',verification:'agreed'};
-const context={element,notify:notice=>notices.push(notice),showEmailDraft:(...args)=>calls.push(args),setTimeout:fn=>fn(),sessionStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},api:async(path,body)=>{requests.push([path,body]);if(path==='/api/listing-salary-evidence')return {email_links:{status:'captured',contacts:availableContacts}};if(path.endsWith('pending'))return {active:false};if(path.endsWith('start'))return {task_id:'fixture-task'};return {status:'complete',job_id:'fixture',advice:{items:[result]}};}};
+const context={element,listingEvidenceRequest,notify:notice=>notices.push(notice),showEmailDraft:(...args)=>calls.push(args),setTimeout:fn=>fn(),sessionStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},api:async(path,body)=>{requests.push([path,body]);if(path==='/api/listing-salary-evidence')return {email_links:{status:'captured',contacts:availableContacts}};if(path.endsWith('pending'))return {active:false};if(path.endsWith('start'))return {task_id:'fixture-task'};return {status:'complete',job_id:'fixture',advice:{items:[result]}};}};
 vm.runInNewContext(source.slice(start,end),context);
 const panel=element('div'),job={id:'fixture'};
 context.showListingEmailLinks(panel,{matches_current_url:false,extraction_provenance:{matches_current_listing:false},email_links:{status:'captured',contacts:[selectedContact],omitted:1,text_status:'truncated'}},job);

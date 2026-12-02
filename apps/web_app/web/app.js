@@ -178,6 +178,10 @@ function showListingProvenance(panel,result,job){const source=result?.extraction
  const matchesUrl=source.matches_current_url===undefined?result.matches_current_url:source.matches_current_url;
  if(source.superseded===true)panel.append(element('p','This extraction came from an earlier capture. Check the current page for updates.','review-label'));
  if(typeof source.possible_closure_evidence==='string'&&source.possible_closure_evidence)panel.append(element('p',`Possible closure wording: ${source.possible_closure_evidence}. Verify the role and current status on the original page.`,'review-label'));if(typeof source.deadline_excerpt==='string'&&source.deadline_excerpt)panel.append(element('p',`Possible application deadline selected by local AI: ${source.deadline_excerpt}. Verify the meaning, date and timezone on the original page.`,'review-label'));const audit=source.employer_audit;if(audit&&['supported','conflict','uncertain'].includes(audit.status)){const labels={supported:'Model found possible support for the employer',conflict:'Model found a possible employer conflict',uncertain:'Model could not establish the employer'};panel.append(element('p',`${labels[audit.status]}. This assessment can be wrong; verify the original page.`,'review-label'));if(typeof audit.evidence==='string'&&audit.evidence)panel.append(element('p',`Model-cited page text: ${audit.evidence}`,'footnote'));}const kind=source.kind==='local_model'?'Local model extracted listing details from page text.':'Listing details came from structured page data.';panel.append(element('p',kind,'footnote'));if(source.matches_current_listing!==true||matchesUrl!==true)panel.append(element('p','This saved source may not match the current listing. Compare the job and original page before relying on it.','review-label'));if(Array.isArray(source.partial_structured_fields)&&source.partial_structured_fields.length){const fields=source.partial_structured_fields.map(value=>value==='requisition_id'?'requisition number':value==='description'?'description':'').filter(Boolean);if(fields.length)panel.append(element('p',`Incomplete structured data supplied: ${fields.join(', ')}. Verify that it belongs to this vacancy.`,'review-label'));}if(source.page_text_truncated===true)panel.append(element('p','The page text sent to the local model was truncated.','review-label'));for(const warning of (Array.isArray(source.warnings)?source.warnings:[]).slice(0,10))if(typeof warning==='string')panel.append(element('p',warning,'review-label'));if(['captured','truncated'].includes(source.page_tail_status)&&typeof source.page_tail_text==='string'&&source.page_tail_text.length<=16000){const sample=element('details','','answer-draft');sample.append(element('summary','Review captured page tail'),element('p','This is a bounded source sample; intervening text may be missing and the notice may concern another role. Verify the original listing.','review-label'),element('p',source.page_tail_text,'reinspection-text'));panel.append(sample);}else if(source.page_tail_status==='omitted_size_limit')panel.append(element('p','The page-tail sample could not be retained because the capture reached its size limit.','review-label'));else if(['captured','truncated'].includes(source.page_tail_status))panel.append(element('p','The saved page-tail sample is unavailable or invalid; verify the original listing.','review-label'));if(source.kind==='local_model' && ['review','unavailable'].includes(source.other_roles_status)){const assessments=Array.isArray(source.other_role_assessments)?source.other_role_assessments:[];showOtherRoles(panel,{job:{extraction:'local_model',url:source.superseded!==true&&source.matches_current_listing===true&&matchesUrl===true?source.source_url:'',employer:job?.employer||'',other_roles_status:source.other_roles_status,other_open_roles:assessments.map(item=>item.title),other_role_assessments:assessments}});}}
+function listingEvidenceRequest(job) {
+  const {title, employer, source, canonical_url = null, content_hash = null} = job;
+  return {id: job.id, expected_listing: {title, employer, source, canonical_url, content_hash}};
+}
 function showListingEmailLinks(panel,result,job){const email=result?.email_links;if(!email)return;
  const reviewMessages={
   historical:'Earlier page contacts remain in the saved capture. Check the current listing for contact details.',
@@ -204,7 +208,7 @@ function showListingEmailLinks(panel,result,job){const email=result?.email_links
   checking=true;
   button.setAttribute('aria-disabled','true');
   try{
-   const fresh=(await api('/api/listing-salary-evidence',{id:job.id})).email_links;
+   const fresh=(await api('/api/listing-salary-evidence',listingEvidenceRequest(job))).email_links;
    if(!button.isConnected)return;
    const unchanged=fresh?.status==='captured'&&fresh.contacts?.some(contact=>
     contact.address===item.address&&contact.source===item.source&&contact.label===item.label&&
@@ -386,6 +390,8 @@ function loadFitBadges(entries,generation){
 }
 function matchDetails(row,fitBadge){
  const box=element('details','','match-details'), summary=element('summary','Pay and match details');box.append(summary);
+ summary.dataset.jobFocus = 'match-details';
+ summary.dataset.listingEvidence = row.job.id;
  const salary = element('div', '', 'salary-evidence');
  box.append(salary);
  let salaryLoaded = false;
@@ -394,7 +400,7 @@ function matchDetails(row,fitBadge){
   salaryLoaded = true;
   salary.replaceChildren(element('p', 'Checking saved salary evidence…', 'footnote'));
   try {
-   const result = await api('/api/listing-salary-evidence', {id: row.job.id});
+   const result = await api('/api/listing-salary-evidence', listingEvidenceRequest(row.job));
    salary.replaceChildren();
    const hasBoardPay = showBoardSalary(salary, result.board_salary);
    if (result.salary_evidence != null) showCapturedSalary(salary, result);
@@ -405,7 +411,26 @@ function matchDetails(row,fitBadge){
    showListingEmailLinks(salary, result, row.job);
   } catch (error) {
    salaryLoaded = false;
-   salary.replaceChildren(element('p', `Could not read saved salary evidence: ${error.message}. Close and reopen to retry.`, 'review-label'));
+   if (error.code === 'listing_changed') {
+    const retry = element('button', 'Refresh saved jobs');
+    retry.type = 'button';
+    retry.dataset.jobFocus = 'match-details';
+    retry.addEventListener('click', async () => {
+     if (retry.getAttribute('aria-disabled') === 'true') return;
+     retry.setAttribute('aria-disabled', 'true');
+     try {
+      await refresh();
+      if (document.activeElement === document.body) {
+       const summaries = document.querySelectorAll('summary[data-listing-evidence]');
+       [...summaries].find(item => item.dataset.listingEvidence === row.job.id && item.getClientRects().length)?.focus();
+      }
+     } catch (failure) { notify(failure.message); }
+     finally { retry.removeAttribute('aria-disabled'); }
+    });
+    salary.replaceChildren(element('p', error.message, 'review-label'), retry);
+   } else {
+    salary.replaceChildren(element('p', `Could not read saved salary evidence: ${error.message}. Close and reopen to retry.`, 'review-label'));
+   }
   }
  });
  box.append(element('p','Text overlap is the share of reviewed qualification statements found literally in the saved job title or description; it does not include employer, location, or search instructions. An AI estimate is a separate, subjective assessment that considers the reviewed qualifications and search preferences. Neither percentage is a probability or a guarantee of suitability.'));

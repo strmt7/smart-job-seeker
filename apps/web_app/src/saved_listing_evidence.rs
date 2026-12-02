@@ -1,9 +1,50 @@
 use crate::{candidate_selection, candidate_task, manual_job};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::cmp::Reverse;
-use waypoint_domain::Sha256Digest;
+use waypoint_domain::{JobIdentityId, Sha256Digest};
 use waypoint_store::StoredJob;
 use waypoint_workspace::Workspace;
+
+#[derive(Deserialize)]
+struct DisplayedListing<'a> {
+    title: &'a str,
+    employer: &'a str,
+    source: &'a str,
+    canonical_url: Option<&'a str>,
+    content_hash: Option<&'a str>,
+}
+
+impl DisplayedListing<'_> {
+    fn matches(&self, job: &StoredJob) -> bool {
+        self.title == job.title
+            && self.employer == job.employer
+            && self.source == job.source
+            && self.canonical_url == job.canonical_url.as_deref()
+            && self.content_hash == job.content_hash.as_deref()
+    }
+}
+
+pub(crate) fn read(
+    workspace: &Workspace,
+    body: &Value,
+) -> Result<Value, crate::request_error::RequestError> {
+    let id = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
+        .map_err(|e| e.to_string())?;
+    let displayed = body
+        .get("expected_listing")
+        .map(DisplayedListing::deserialize)
+        .transpose()
+        .map_err(|_| "Invalid displayed listing")?;
+    workspace.read_snapshot(|ws| {
+        let job = ws.job(&id)?.ok_or("Job not found")?;
+        if displayed.as_ref().is_some_and(|view| !view.matches(&job)) {
+            return Err(crate::request_error::RequestError::ListingChanged);
+        }
+        let description = ws.job_description(&id)?;
+        load(ws, &job, description.as_deref())
+    })
+}
 
 pub(crate) fn load(
     workspace: &Workspace,
@@ -251,6 +292,39 @@ mod tests {
             requisition_id: Some("203".into()),
             posted_at: None,
         }
+    }
+
+    #[test]
+    fn current_listing_reads_preserve_legacy_callers_and_refuse_changed_display_fields() {
+        let mut ws = Workspace::in_memory().unwrap();
+        let job = saved_job();
+        ws.import_job(job.clone()).unwrap();
+        let legacy = json!({"id": job.id});
+        let current = json!({"id": job.id, "expected_listing": {
+            "title": job.title, "employer": job.employer, "source": job.source,
+            "content_hash": job.content_hash, "canonical_url": job.canonical_url
+        }});
+        assert_eq!(read(&ws, &legacy).unwrap(), read(&ws, &current).unwrap());
+        for field in [
+            "title",
+            "employer",
+            "source",
+            "content_hash",
+            "canonical_url",
+        ] {
+            let mut older = current.clone();
+            older["expected_listing"][field] = json!("older");
+            let error = read(&ws, &older).unwrap_err();
+            let mut bytes = Vec::new();
+            error.reply(&mut bytes);
+            let wire = String::from_utf8(bytes).unwrap();
+            let (head, body) = wire.split_once("\r\n\r\n").unwrap();
+            assert!(head.starts_with("HTTP/1.1 409 Conflict"));
+            let response: Value = serde_json::from_str(body).unwrap();
+            assert_eq!(response["code"], "listing_changed");
+            assert!(response.get("board_salary").is_none());
+        }
+        assert!(read(&ws, &json!({"id":job.id,"expected_listing":false})).is_err());
     }
 
     fn observed(time: i64, url: &str, declared: &str, requisition: &str, salary: i64) -> Value {
