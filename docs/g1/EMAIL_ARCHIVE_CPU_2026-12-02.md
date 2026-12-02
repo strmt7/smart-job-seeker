@@ -53,8 +53,9 @@ python3.13 -B tools/qualify_workspace_backup.py --executable target/release/wayp
 ```
 
 Use the packaged `waypoint_web.exe` and `py -3.13` for the same check on
-Windows. The Linux run restored 13 files totaling 35,754,364 bytes. It
+Windows. The hosted Windows recovery step uses the near-limit packet. The
+Linux run restored 13 files totaling 35,754,364 bytes. It
 reopened all five PDFs totaling 10,482,875 bytes and the identical
 14,346,385-byte unsent draft. It verified all nine archive members. Both
-processes exited and their listeners closed. The same-account encrypted restore uses a
-separate Windows control. [Qualification runner](../../tools/qualify_workspace_backup.py)
+processes exited and their listeners closed. Same-account encrypted restore
+has a separate Windows control. [Qualification runner](../../tools/qualify_workspace_backup.py) · [Hosted CI](../../.github/workflows/ci.yml)
