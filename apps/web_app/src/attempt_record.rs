@@ -11,7 +11,10 @@ use waypoint_domain::{JobIdentityId, Sha256Digest};
 use waypoint_store::source_runs::{SourceRun, SourceRunReceipt};
 use waypoint_workspace::Workspace;
 
+mod document_reviews;
 mod history;
+pub(crate) use document_reviews::document_visual_review_at;
+pub use document_reviews::{document_visual_review, matching_document_reviews};
 use history::collect_attempt_index;
 #[cfg(test)]
 pub use history::list_page;
@@ -326,104 +329,6 @@ pub(crate) fn load_gmail_review_at(
         return Err("Saved message or materials changed; prepare a new packet".into());
     }
     Ok((review, packet))
-}
-
-/// Read a saved visual review only after verifying its job and PDF snapshot.
-pub fn document_visual_review(
-    ws: &Workspace,
-    job: &JobIdentityId,
-    attempt: &str,
-) -> Result<Value, String> {
-    document_visual_review_at(archive_root(ws)?, job, attempt)
-}
-
-pub(crate) fn document_visual_review_at(
-    root: &Path,
-    job: &JobIdentityId,
-    attempt: &str,
-) -> Result<Value, String> {
-    if attempt.len() != 32 || !attempt.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("Invalid application record".into());
-    }
-    let dir = attempt_directory_at(root, job, attempt)?;
-    let read = |path: &Path, limit| {
-        crate::recorded_preview::read(path, limit)
-            .map_err(|_| "Saved review file is invalid or unavailable".to_owned())
-    };
-    let report: Value =
-        serde_json::from_slice(&read(&dir.join("document-visual-review.json"), 512 * 1024)?)
-            .map_err(|_| "Invalid visual review")?;
-    let name = report["material"]
-        .as_str()
-        .ok_or("Visual review has no PDF snapshot")?;
-    let path = std::path::Path::new(name);
-    if path.components().count() != 1
-        || !matches!(
-            path.components().next(),
-            Some(std::path::Component::Normal(_))
-        )
-    {
-        return Err("Invalid visual review material".into());
-    }
-    let materials = dir.join("materials");
-    let metadata = fs::symlink_metadata(&materials).map_err(|_| "Review materials unavailable")?;
-    if !metadata.is_dir() || metadata.file_type().is_symlink() {
-        return Err("Invalid review materials folder".into());
-    }
-    let pdf = read(&materials.join(path), 10 * 1024 * 1024)?;
-    if report["document_sha256"].as_str() != Some(waypoint_domain::sha256_hex(&pdf).as_str()) {
-        return Err("Saved PDF snapshot changed; this report cannot be verified".into());
-    }
-    Ok(report)
-}
-
-/// Find a bounded set of reviews for these exact document bytes and job.
-pub fn matching_document_reviews(
-    ws: &Workspace,
-    job: &JobIdentityId,
-    document_sha: &str,
-    context_sha: &str,
-) -> Result<Value, String> {
-    let index = collect_attempt_index(ws, job, Some("document-visual-review.json"))?;
-    let mut reviews = Vec::new();
-    let mut unreadable = index.unreadable;
-    let mut limited = index.truncated || index.entries.len() > 50;
-    for (started, attempt, directory) in index.entries.into_iter().take(50) {
-        let path = directory.join("document-visual-review.json");
-        match fs::symlink_metadata(&path) {
-            Ok(meta)
-                if meta.is_file()
-                    && !crate::recorded_preview::linked(&meta)
-                    && meta.len() <= 512 * 1024 => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            _ => {
-                unreadable += 1;
-                continue;
-            }
-        }
-        let parsed: Value = match crate::recorded_preview::read(&path, 512 * 1024)
-            .ok()
-            .and_then(|v| serde_json::from_slice(&v).ok())
-        {
-            Some(v) => v,
-            None => {
-                unreadable += 1;
-                continue;
-            }
-        };
-        if parsed["document_sha256"].as_str() != Some(document_sha) {
-            continue;
-        }
-        if reviews.len() >= 5 {
-            limited = true;
-            break;
-        }
-        match document_visual_review(ws,job,&attempt) {
-            Ok(review)=>reviews.push(json!({"attempt_id":attempt,"started_at":started,"status":review["status"],"context_current":review["context_sha256"].as_str()==Some(context_sha),"report":review["report"]})),
-            Err(_)=>unreadable+=1,
-        }
-    }
-    Ok(json!({"reviews":reviews,"truncated":limited,"unreadable":unreadable}))
 }
 
 pub struct GeneratedEvidence {
@@ -1471,8 +1376,7 @@ fn attempt_directory_metadata(
 
 /// Summarize selected recorded events; never infer current completion or delivery.
 pub fn review_summary(root: &Path, job: &JobIdentityId, attempt: &str) -> Result<Value, String> {
-    let directory = attempt_directory_at(root, job, attempt)?;
-    let info = read_attempt_metadata(&directory)?;
+    let (directory, info) = attempt_directory_metadata(root, job, attempt)?;
     let mut summary = serde_json::to_value(crate::attempt_review::read(&directory)?)
         .map_err(|_| "Cannot display saved review activity")?;
     let packet = crate::email_prepare::archive::summary(&directory, job, attempt, &info);
@@ -1489,8 +1393,7 @@ pub(crate) fn email_draft_at(
 ) -> Result<Vec<u8>, String> {
     crate::recorded_preview::directory(&root.join("application-records"))
         .map_err(|_| "The application records folder is invalid")?;
-    let directory = attempt_directory_at(root, job, attempt)?;
-    let info = read_attempt_metadata(&directory)?;
+    let (directory, info) = attempt_directory_metadata(root, job, attempt)?;
     crate::email_prepare::archive::mime(&directory, job, attempt, &info)
 }
 
@@ -2789,7 +2692,7 @@ impl AttemptRecord {
     }
     pub fn document_visual_report(&mut self, value: &Value) -> Result<(), String> {
         let bytes = serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?;
-        if bytes.len() > 512 * 1024 {
+        if bytes.len() > document_reviews::REPORT_BYTES {
             return Err("Document review report exceeds limit".into());
         }
         let mut file = tempfile::NamedTempFile::new_in(&self.dir).map_err(|e| e.to_string())?;

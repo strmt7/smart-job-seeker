@@ -10,9 +10,10 @@ import tempfile
 import time
 
 from qualify_headless import headless_workspace, private_environment
-from qualify_rehearsal import digest
+from qualify_rehearsal import digest, fictional_pdf
 
-ROUTES = {"/api/jobs/add", "/api/attempts/list", "/api/attempts/review-summary"}
+ROUTES = {"/api/jobs/add", "/api/attempts/list", "/api/attempts/review-summary",
+          "/api/documents/upload", "/api/documents/visual-review-read", "/api/documents/visual-review-candidates"}
 PAGE_SIZE = 50
 
 
@@ -26,6 +27,39 @@ def write_record(archive, job, number, started_at, *, event=False):
     if event:
         (folder / "events.jsonl").write_text('{"type":"fill_incomplete","time":1730000001}\n', encoding="utf-8")
     return started_at, attempt
+
+
+def add_document_reviews(archive, job, pdf):
+    prefix = hashlib.sha256(job.encode()).hexdigest()[:16]
+    other_pdf = fictional_pdf(700)
+    for number in range(61):
+        folder = archive / f"{prefix}-{number:032x}"
+        material = folder / "materials" / "resume.pdf"
+        material.parent.mkdir()
+        content = pdf if number == 0 else other_pdf
+        material.write_bytes(content)
+        report = {"material": material.name, "document_sha256": hashlib.sha256(content).hexdigest(),
+                  "context_sha256": "0" * 64, "status": "complete", "report": {"fixture_page": number + 1}}
+        (folder / "document-visual-review.json").write_text(json.dumps(report), encoding="utf-8")
+    return archive / f"{prefix}-{0:032x}" / "materials" / "resume.pdf"
+
+
+def check_document_review(request, job, document, pdf, material):
+    attempt = f"{0:032x}"
+    selected = {"job_id": job, "document_id": document}
+    direct = request("/api/documents/visual-review-read", {"job_id": job, "attempt_id": attempt})
+    found = request("/api/documents/visual-review-candidates", selected)
+    if (found["truncated"] or found["unreadable"] or [row["attempt_id"] for row in found["reviews"]] != [attempt]
+            or found["reviews"][0]["context_current"] or found["reviews"][0]["report"] != direct["report"]
+            or direct["report"] != {"fixture_page": 1}):
+        raise RuntimeError("The exact older PDF review was missing or had the wrong context")
+    material.write_bytes(pdf[:-1] + b"!")
+    changed = request("/api/documents/visual-review-candidates", selected)
+    if changed["reviews"] or changed["unreadable"] != 1:
+        raise RuntimeError("A changed PDF retained its original review")
+    material.write_bytes(pdf)
+    if request("/api/documents/visual-review-candidates", selected) != found:
+        raise RuntimeError("Restoring the original PDF did not recover its review")
 
 
 def check_pages(request, job, expected, timings, *, after_first=None):
@@ -58,9 +92,12 @@ def qualify(executable, folder, receipt):
     workspace = folder / "workspace"
     env = private_environment(folder, workspace)
     exits = receipt["teardown"]
+    pdf = fictional_pdf()
     with headless_workspace(executable, folder, env, "seed", exits, ROUTES) as request:
         jobs = [request("/api/jobs/add", {"title": f"Fictional role {number}", "employer": "Archive Fixture",
                 "url": f"https://example.invalid/history/{number}"})["id"] for number in range(3)]
+        document = request("/api/documents/upload", pdf, headers={
+            "Content-Type": "application/octet-stream", "X-Document-Name": "Resume.pdf"})["id"]
     archive = workspace / "application-records"
     archive.mkdir(exist_ok=True)
     expected = {}
@@ -68,6 +105,7 @@ def qualify(executable, folder, receipt):
         records = [write_record(archive, job, number, 1730000000 + number // 3,
                                 event=number == 799) for number in range(800)]
         expected[job] = sorted(records, reverse=True)
+    material = add_document_reviews(archive, jobs[1], pdf)
     timings = []
     original = {"id": jobs[0], "attempt_id": expected[jobs[0]][0][1]}
     revisions = {}
@@ -97,10 +135,12 @@ def qualify(executable, folder, receipt):
         stale = request("/api/attempts/list", pinned, expected_status=400)
         if "Refresh application history" not in stale.get("error", ""):
             raise RuntimeError("A superseded page order did not offer to refresh history")
+        check_document_review(request, jobs[1], document, pdf, material)
     receipt.update(jobs=len(jobs), original_records=sum(map(len, expected.values())), checked_pages=len(timings),
                    page_median_ms=round(statistics.median(timings), 2), late_record_reopened=True,
                    original_review_reopened=True, stable_during_insert=True, pinned_after_restart=True,
-                   superseded_order_refused=True)
+                   superseded_order_refused=True, older_pdf_review_recovered=True,
+                   changed_pdf_refused=True)
 
 
 def main():

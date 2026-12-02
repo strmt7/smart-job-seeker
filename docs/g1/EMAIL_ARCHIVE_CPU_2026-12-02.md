@@ -163,3 +163,23 @@ the original record together, with zero horizontal overflow or page errors.
 The four app listeners and browser closed. A separate cold restore reopened
 five PDFs totaling 10,482,875 bytes and the exact 14,346,385-byte unsent draft.
 [WAI button focus guidance](https://www.w3.org/WAI/ARIA/apg/patterns/button/) · [Workspace restore check](../../tools/qualify_workspace_backup.py)
+
+### Returning to a particular PDF review
+
+With 60 newer reviews for a different PDF, the old candidate search stopped
+before the selected résumé. Its exact attempt still opened directly. On the
+same compiled fixture the revised search found the original review and
+reported that its saved context was stale. Replacing the PDF with different
+bytes of the same length removed the result and reported one unreadable
+record. Restoring the original bytes recovered the identical report.
+
+The reader compares each report's PDF digest before spending a result slot.
+It streams the selected material through the same bounded file verifier
+used by other archived evidence. Up to five results can be returned. The
+receipt byte budget remains 25 MiB, and the worker limits time spent beyond
+the first 50 reports. A stopped scan reports its incomplete coverage.
+The Linux executable SHA-256 was
+`47a6bcba75f6f50de7b9cff6b3b31c58ccd47d1ebfe716640c49129b80c1485d`.
+The combined fixture reopened the original history, PDF review and recorded
+field-entry stop. All three processes and listeners closed.
+[Document review reader](../../apps/web_app/src/attempt_record/document_reviews.rs) · [Combined qualification](../../tools/qualify_attempt_history.py)
