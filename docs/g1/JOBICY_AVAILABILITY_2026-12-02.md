@@ -61,4 +61,23 @@ fixtures. Repeat the direct check from the target Windows installation to
 verify native connectivity. The check speaks for the publisher's listing
 and its observation time. Verify the employer application route separately.
 
+## Native Windows qualification
+
+The optional `jobicy_live` CI input runs one anonymous `data engineer`
+search and one status batch through the compiled app. The qualifier checks
+the source's coverage count, exact saved listing records, observation counts
+and timestamps, and a cold reopen in a separate process. Its receipt records
+the executable digest and both listener exits. A failed or empty search
+reports its state and ends the run before the batch. The hosted check has no
+candidate profile and logs counts without posting titles or URLs.
+
+Run the check at most once per hour. From a built Windows checkout, the same
+check is available through the qualification tool.
+
+```powershell
+python -B tools/qualify_jobicy_live.py --executable target/release/waypoint_web.exe --check-public-provider
+```
+
+[Windows qualification](../../tools/qualify_jobicy_live.py) · [Jobicy fair use](https://jobicy.com/jobs-rss-feed#japi-fair-use)
+
 [Release implementation plan](../RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)

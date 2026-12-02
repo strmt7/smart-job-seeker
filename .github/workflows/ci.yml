@@ -10,6 +10,10 @@ on:
         description: Qualify the Windows package with bundled CPU tools
         type: boolean
         default: false
+      jobicy_live:
+        description: Check one public Jobicy search and status batch (run at most hourly)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -156,6 +160,10 @@ jobs:
         run: ./apps/web_app/scripts/qualify-installed-workspace.ps1 -WithCpuTools
       - name: Check headless resizing, browser zoom and pane dragging
         run: python -B tools/qualify_layout.py --executable target/release/waypoint_web.exe
+      - name: Check native public Jobicy availability
+        if: inputs.jobicy_live
+        timeout-minutes: 3
+        run: python -B tools/qualify_jobicy_live.py --executable target/release/waypoint_web.exe --check-public-provider
       - name: Retain layout observations
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
