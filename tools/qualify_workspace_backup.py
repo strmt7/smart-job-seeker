@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import time
 
 from qualification_email import verify_pdf_draft
 from qualify_headless import headless_workspace, private_environment
@@ -17,6 +18,48 @@ REPO = Path(__file__).resolve().parents[1]
 ROUTES = {"/api/jobs/add", "/api/shortlist", "/api/jobs/visibility", "/api/documents/upload",
           "/api/documents/download", "/api/email-draft", "/api/attempts/list",
           "/api/attempts/review-summary", "/api/attempts/email-draft", "/api/state", "/api/facts"}
+STARTUP_STATUS = "/api/workspace/status"
+STARTUP_RETRY = "/api/workspace/retry"
+
+
+def wait_for_workspace_status(request, expected):
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        state = request(STARTUP_STATUS, method="GET")
+        if state.get("status") == expected:
+            return state
+        if state.get("status") != "opening":
+            raise RuntimeError(f"Unexpected workspace startup status: {state.get('status')}")
+        time.sleep(0.05)
+    raise TimeoutError(f"Workspace did not reach {expected}")
+
+
+def exercise_encrypted_key_recovery(executable, folder, workspace, draft, teardown):
+    key = workspace / "workspace-key.dpapi"
+    saved_key = folder / "offline-key.dpapi"
+    database = workspace / "jobs.encrypted.sqlite3"
+    encrypted_fingerprint = digest(database)
+    key_fingerprint = digest(key)
+    key.rename(saved_key)
+    routes = {STARTUP_STATUS, STARTUP_RETRY, "/api/state", "/api/jobs/add", "/api/attempts/email-draft"}
+    with headless_workspace(executable, folder, private_environment(folder, workspace),
+                            "missing_key", teardown, routes, wait_for_workspace=False) as request:
+        missing = wait_for_workspace_status(request, "failed")
+        assert "database key file is missing" in missing["error"]
+        blocked_read = request("/api/state", method="GET", expected_status=503)
+        blocked_write = request("/api/jobs/add", {"title": "Blocked fictional write"}, expected_status=503)
+        assert blocked_read["code"] == blocked_write["code"] == "workspace_unavailable"
+        assert not key.exists() and not (workspace / "jobs.sqlite3").exists()
+        assert digest(database) == encrypted_fingerprint
+        saved_key.rename(key)
+        assert digest(key) == key_fingerprint
+        assert request(STARTUP_RETRY, {}, expected_status=202)["status"] == "opening"
+        wait_for_workspace_status(request, "ready")
+        job_id, attempt_id, original_draft = draft
+        restored = request("/api/attempts/email-draft", {"id": job_id, "attempt_id": attempt_id}, raw=True)
+        assert restored == original_draft
+    return {"missing_key_reported": True, "read_and_write_blocked": True,
+            "database_unchanged_while_blocked": True, "draft_reopened_after_retry": True}
 
 
 def exercise(executable, folder):
@@ -75,11 +118,15 @@ def exercise(executable, folder):
         assert retained == draft
         expected = [(f"Fictional-{index}.pdf", hashlib.sha256(pdf).hexdigest()) for index, pdf in enumerate(packets)]
         mime = verify_pdf_draft(retained, recipient, expected)
+    key_recovery = None
+    if encrypted:
+        key_recovery = exercise_encrypted_key_recovery(executable, folder, recovered, (job, attempt, draft), teardown)
     assert workspace_backup.verify_or_restore(backup, budget, fingerprint)["manifest_sha256"] == fingerprint
     return {"binary_sha256": digest(executable), "workspace_files": capture["files"], "bytes": capture["bytes"],
             "database": "SQLCipher and DPAPI" if encrypted else "SQLite", "restored_pdfs": mime["matched_pdfs"],
             "attempt_status": history[0]["status"],
-            "verified_packet_files": verified["files"], "manifest_sha256": fingerprint, "teardown": teardown}
+            "verified_packet_files": verified["files"], "manifest_sha256": fingerprint,
+            "encrypted_key_recovery": key_recovery, "teardown": teardown}
 
 
 def main():

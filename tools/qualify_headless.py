@@ -24,22 +24,24 @@ def private_environment(folder, workspace):
     return env
 
 
-def ready_address(child, output):
+def ready_address(child, output, *, wait_for_workspace=True):
     deadline = time.monotonic() + 30
     received = bytearray()
+    prefix = b"Smart Jobseeker: " if wait_for_workspace else b"Smart Jobseeker opening: "
+    announced = re.compile(rb"(?m)^" + prefix + rb"http://127\.0\.0\.1:(\d+)/#([a-f0-9]{64})\r?\n")
     while len(received) < 65536 and time.monotonic() < deadline:
         received.extend(output.read(65536 - len(received)))
-        match = re.search(rb"(?m)^Smart Jobseeker: http://127\.0\.0\.1:(\d+)/#([a-f0-9]{64})\r?\n", received)
+        match = announced.search(received)
         if match and received.startswith(b"Smart Jobseeker opening: "):
             return int(match[1]), match[2].decode("ascii")
         if child.poll() is not None:
             break
         time.sleep(.025)
-    raise RuntimeError("The private workspace failed to announce its ready loopback listener")
+    raise RuntimeError("The private workspace failed to announce its loopback listener")
 
 
 @contextmanager
-def headless_workspace(executable, folder, env, log, observer, routes):
+def headless_workspace(executable, folder, env, log, observer, routes, *, wait_for_workspace=True):
     with tempfile.TemporaryDirectory(dir=folder) as scratch:
         startup = Path(scratch) / "startup.private.log"
         with startup.open("xb") as stdout, (folder / f"{log}.private.log").open("xb") as stderr, subprocess.Popen(
@@ -49,10 +51,10 @@ def headless_workspace(executable, folder, env, log, observer, routes):
             port = None
             try:
                 with startup.open("rb") as output:
-                    port, token = ready_address(child, output)
+                    port, token = ready_address(child, output, wait_for_workspace=wait_for_workspace)
                 origin = f"http://127.0.0.1:{port}"
 
-                def request(route, data=None, *, method="POST", raw=False, headers=None):
+                def request(route, data=None, *, method="POST", raw=False, headers=None, expected_status=200):
                     if route not in routes:
                         raise ValueError("Request outside this fictional qualification")
                     payload = data if data is None or isinstance(data, bytes) else json.dumps(data).encode()
@@ -64,7 +66,7 @@ def headless_workspace(executable, folder, env, log, observer, routes):
                         })
                         response = connection.getresponse()
                         body = response.read(2**20 + 1)
-                        if response.status != 200 or len(body) > 2**20:
+                        if response.status != expected_status or len(body) > 2**20:
                             raise RuntimeError(f"Unexpected HTTP {response.status} or oversized response from {route}")
                         return body if raw else json.loads(body)
                     finally:

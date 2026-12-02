@@ -180,8 +180,12 @@ packet and the number of incorrect ready states are meaningful comparisons.
 2. Run the cold restore with the SQLCipher-enabled binary and original DPAPI
    account. Check the original workspace lock, duplicate paths, key presence,
    byte totals, digest verification, application reopen and independent
-   packet download. Include a separate disposable account test and record the
-   observed failure to unlock. The public evidence must contain no user key.
+   packet download. The compiled recovery qualifier also removes the key from
+   its fictional restored copy, verifies that startup blocks reads and writes
+   without changing the encrypted database, then puts the original key back
+   and checks that Retry opens the exact draft. Include a separate disposable
+   account test and record the observed failure to unlock. The public evidence
+   must contain no user key.
 3. Exercise R01 with slow concurrent requests, progress, stop, worker failure
    and restart while a task owns the runtime. Record responsiveness, ownership
    and exit of the entire process tree. Verify the listener closes and the app
