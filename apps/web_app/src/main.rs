@@ -3373,12 +3373,11 @@ fn serve_request(
         "/api/listing-salary-evidence" => {
             let id = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
                 .map_err(|e| e.to_string())?;
-            let job = ws
-                .job(&id)
-                .map_err(|e| e.to_string())?
-                .ok_or("Job not found")?;
-            let description = ws.job_description(&id).map_err(|e| e.to_string())?;
-            let evidence = saved_listing_evidence::load(ws, &job, description.as_deref())?;
+            let evidence = ws.read_snapshot(|ws| -> Result<_, request_error::RequestError> {
+                let job = ws.job(&id)?.ok_or("Job not found")?;
+                let description = ws.job_description(&id)?;
+                saved_listing_evidence::load(ws, &job, description.as_deref())
+            })?;
             json_reply(stream, "200 OK", evidence);
         }
         "/api/listing-contacts/pending" => {

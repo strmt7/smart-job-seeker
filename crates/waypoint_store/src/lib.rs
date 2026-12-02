@@ -522,6 +522,14 @@ const MIGRATIONS: &[&str] = &[
        PRIMARY KEY(job_id,position), UNIQUE(job_id,attempt_id)
      ) STRICT, WITHOUT ROWID;
      UPDATE meta SET value='61' WHERE key='schema_version';",
+    // v62 — optional board salary terms bound to the exact observed posting.
+    "CREATE TABLE job_published_salary(
+       job_id TEXT PRIMARY KEY NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+       source TEXT NOT NULL, listing_url TEXT NOT NULL, content_hash TEXT NOT NULL,
+       observed_at INTEGER, minimum TEXT, maximum TEXT, currency TEXT, period TEXT, terms TEXT,
+       CHECK(minimum IS NOT NULL OR maximum IS NOT NULL)
+     ) STRICT, WITHOUT ROWID;
+     UPDATE meta SET value='62' WHERE key='schema_version';",
 ];
 
 pub mod archive_history;
@@ -539,6 +547,7 @@ pub mod mail_credentials;
 pub mod model_preferences;
 pub mod prefill_grants;
 pub mod profile;
+pub mod published_salary;
 pub mod review;
 pub mod search_history;
 pub mod source_runs;

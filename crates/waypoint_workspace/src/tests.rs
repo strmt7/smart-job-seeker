@@ -1567,9 +1567,9 @@ fn ranked_separates_strict_results_from_the_excluded_bucket() {
     assert!(unknown.strict.iter().all(|row| row
         .unknown_constraints
         .iter()
-        .any(|reason| reason.contains("salary not stated"))));
+        .any(|reason| reason.contains("no comparable salary evidence"))));
 
-    // Adding a salary floor: no adapter states a salary, so *nothing* may pass.
+    // These fixtures have no comparable salary, so none may satisfy a salary floor.
     // This is the "unknown never silently passes a hard constraint" rule.
     let with_salary = CampaignConstraints {
         remote_only: true,
@@ -1689,4 +1689,76 @@ fn facts_are_sealed_on_disk_and_survive_reopen() {
     }
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn published_pay_revises_the_same_job_and_removed_terms_stay_removed_after_reopen() {
+    let directory = tempfile::tempdir().unwrap();
+    let target = [DiscoveryTarget::new("lever", "spotify")];
+    let mut source = serde_json::json!([{"id":"fixture-pay", "text":"Production Editor", "hostedUrl":"https://jobs.lever.co/spotify/fixture-pay", "descriptionPlain":"Published duties", "salaryRange":{"min":92000, "max":102000, "currency":"USD", "interval":"per-year"}}]);
+    let fetch =
+        |body: &serde_json::Value| StaticFetcher::default().route(LEVER_URL, &body.to_string());
+    let mut ws = Workspace::open(directory.path()).unwrap();
+    assert_eq!(ws.discover(&target, &fetch(&source), 100).inserted, 1);
+    let before = ws.jobs().unwrap().remove(0);
+    let id = &before.id;
+    assert_eq!(
+        ws.published_salary(id).unwrap().unwrap().observed_at,
+        Some(100)
+    );
+    ws.set_state(id, ApplicationState::Shortlisted).unwrap();
+    ws.set_job_visibility(id, true, 0).unwrap();
+    let unchanged = ws.discover(&target, &fetch(&source), 105);
+    assert_eq!(unchanged.unchanged, 1);
+    source[0]["salaryRange"]["max"] = serde_json::json!(112000);
+    assert_eq!(ws.discover(&target, &fetch(&source), 110).updated, 1);
+    assert_ne!(
+        ws.job(id).unwrap().unwrap().content_hash,
+        before.content_hash
+    );
+    source[0]["descriptionPlain"] = serde_json::json!("New published duties");
+    assert_eq!(
+        ws.discover(&target, &fetch(&source), 120)
+            .kept_saved_descriptions,
+        0
+    );
+    assert_eq!(
+        ws.job_description(id).unwrap().as_deref(),
+        Some("New published duties")
+    );
+    ws.replace_reviewed_description(
+        id,
+        Some("New published duties"),
+        "My reviewed duties",
+        "125",
+    )
+    .unwrap();
+    source[0]["salaryDescriptionPlain"] = serde_json::json!("Region B only");
+    assert_eq!(
+        ws.discover(&target, &fetch(&source), 130)
+            .kept_saved_descriptions,
+        1
+    );
+    drop(ws);
+    let mut ws = Workspace::open(directory.path()).unwrap();
+    let observation = ws.published_salary(id).unwrap().unwrap();
+    assert_eq!(observation.range.maximum.as_deref(), Some("112000"));
+    assert_eq!(observation.range.terms.as_deref(), Some("Region B only"));
+    assert_eq!(observation.observed_at, Some(130));
+    let prior = source.clone();
+    source[0].as_object_mut().unwrap().remove("salaryRange");
+    assert_eq!(ws.discover(&target, &fetch(&source), 140).updated, 1);
+    assert_eq!(ws.discover(&target, &fetch(&prior), 135).superseded, 1);
+    drop(ws);
+    let ws = Workspace::open(directory.path()).unwrap();
+    assert_eq!(ws.published_salary(id).unwrap(), None);
+    assert_eq!(
+        ws.job_description(id).unwrap().as_deref(),
+        Some("My reviewed duties")
+    );
+    assert_eq!(
+        ws.job(id).unwrap().unwrap().state,
+        ApplicationState::Shortlisted
+    );
+    assert!(ws.job_visibility_overrides().unwrap()[id.as_str()].archived);
 }

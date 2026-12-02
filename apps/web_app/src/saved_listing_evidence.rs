@@ -9,8 +9,10 @@ pub(crate) fn load(
     workspace: &Workspace,
     job: &StoredJob,
     description: Option<&str>,
-) -> Result<Value, String> {
-    project(&load_captures(workspace, job)?, job, description)
+) -> Result<Value, crate::request_error::RequestError> {
+    let mut result = project(&load_captures(workspace, job)?, job, description)?;
+    result["board_salary"] = json!(workspace.published_salary(&job.id)?);
+    Ok(result)
 }
 
 fn load_captures(workspace: &Workspace, job: &StoredJob) -> Result<Vec<Value>, String> {

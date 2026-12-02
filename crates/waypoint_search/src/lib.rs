@@ -136,9 +136,9 @@ pub fn check_constraints_with_remote_location(
             None => out.push((
                 "salary".into(),
                 if c.allow_unknown_salary {
-                    ConstraintOutcome::Unknown("salary not stated".into())
+                    ConstraintOutcome::Unknown("no comparable salary evidence".into())
                 } else {
-                    ConstraintOutcome::Fail("salary not stated".into())
+                    ConstraintOutcome::Fail("no comparable salary evidence".into())
                 },
             )),
             Some(a) => {

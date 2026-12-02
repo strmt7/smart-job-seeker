@@ -1004,6 +1004,13 @@ impl Workspace {
         Ok(self.store.job_application_route(id)?)
     }
 
+    pub fn published_salary(
+        &self,
+        id: &JobIdentityId,
+    ) -> Result<Option<waypoint_store::published_salary::SalaryObservation>, WorkspaceError> {
+        Ok(self.store.published_salary(id)?)
+    }
+
     pub fn job_description(&self, id: &JobIdentityId) -> Result<Option<String>, WorkspaceError> {
         Ok(self.store.job_description(id)?)
     }
@@ -1509,6 +1516,7 @@ impl Workspace {
             &posting.content_hash_source,
             posting.description.as_deref(),
             posting.remote_evidence,
+            posting.published_salary.as_ref(),
         );
         let now = now_unix.to_string();
 
@@ -1625,6 +1633,7 @@ impl Workspace {
                                         &posting.content_hash_source,
                                         Some(saved),
                                         store.job_remote_observation(&id)?,
+                                        store.published_salary(&id)?.as_ref().map(|s| &s.range),
                                     )
                             }
                             _ => false,
@@ -1671,6 +1680,16 @@ impl Workspace {
                 store.set_job_remote_evidence(&id, &hash, posting.remote_evidence)?;
             }
         }
+        if matches!(posting.source.as_str(), "jobicy" | "lever") {
+            store.set_published_salary(
+                &id,
+                &posting.source,
+                &posting.source_url,
+                &hash,
+                now_unix,
+                posting.published_salary.as_ref(),
+            )?;
+        }
         if matches!(posting.source.as_str(), "ashby" | "lever") {
             store.set_job_application_route(
                 &id,
@@ -1708,7 +1727,7 @@ impl Workspace {
                 let outcomes = check_constraints_with_remote_location(
                     constraints,
                     &[],  // adapters do not claim languages the payload never states
-                    None, // nor salaries it never states
+                    None, // public ranges do not establish comparable gross/net basis and category
                     None, // nor sponsorship promises
                     remote_status,
                     &job.location,
@@ -1796,8 +1815,14 @@ fn board_content_hash(
     source: &str,
     description: Option<&str>,
     remote: Option<bool>,
+    salary: Option<&waypoint_domain::PublishedSalaryRange>,
 ) -> String {
-    let content = format!("{title}|{employer}|{location}|{source}|{description:?}|{remote:?}");
+    let mut content = format!("{title}|{employer}|{location}|{source}|{description:?}|{remote:?}");
+    // Keep the historical digest for postings with no salary evidence.
+    if let Some(salary) = salary {
+        content.push_str("|salary=");
+        content.push_str(&serde_json::to_string(salary).expect("salary contains only strings"));
+    }
     sha256_hex(content.as_bytes())
 }
 

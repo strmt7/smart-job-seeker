@@ -260,6 +260,17 @@ pub enum CompensationCategory {
     Equity,
 }
 
+/// Salary fields printed by a public board, in its original monetary units.
+/// The provider has not established gross/net basis or compensation category.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PublishedSalaryRange {
+    pub minimum: Option<String>,
+    pub maximum: Option<String>,
+    pub currency: Option<String>,
+    pub period: Option<String>,
+    pub terms: Option<String>,
+}
+
 /// A money amount. Never compared across currency/period without explicit
 /// normalization (MASTER_PLAN §5).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

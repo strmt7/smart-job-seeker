@@ -22,5 +22,26 @@ assert.ok(sponsored.items.some(item=>/advertising or job sponsorship/.test(item.
 const missing={items:[],append(item){this.items.push(item)}};
 show(missing,{search_context_status:'omitted_size_limit'});
 assert.match(missing.items[0].text,/could not be retained/);
-assert.ok(source.includes('showSavedSearchContext(salary,result)'));
-console.log('Saved search context UI checks passed.');
+const start = source.indexOf('function matchDetails(');
+const end = source.indexOf('\nlet duplicateCoverageTimer', start);
+assert.ok(start >= 0 && end > start);
+function node(_tag, text, cls) {
+  return {text, cls, items: [], events: {},
+    append(...items) { this.items.push(...items); },
+    replaceChildren(...items) { this.items = items; },
+    addEventListener(type, action) { (this.events[type] ??= []).push(action); },
+  };
+}
+const matchDetails = vm.runInNewContext(`(${source.slice(start, end)})`, {
+  element: node, showBoardSalary: () => false, showSavedSearchContext: show,
+  showListingDateEvidence() {}, showListingProvenance() {}, showListingEmailLinks() {},
+  api: async route => route === '/api/listing-salary-evidence' ? {search_context_status: 'omitted_size_limit'} : {},
+});
+(async () => {
+  const box = matchDetails({job: {id: 'fixture'}}, {});
+  box.open = true;
+  for (const action of box.events.toggle) await action();
+  const evidence = box.items.find(item => item.cls === 'salary-evidence');
+  assert.ok(evidence.items.some(item => /could not be retained/.test(item.text)));
+  console.log('Saved search context UI checks passed.');
+})().catch(error => { console.error(error); process.exitCode = 1; });

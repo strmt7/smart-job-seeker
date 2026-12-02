@@ -12,6 +12,7 @@ use waypoint_search::identity_key;
 mod description;
 pub mod jobicy_location;
 pub mod jobicy_status;
+mod published_salary;
 pub use description::description_text;
 
 /// A parsed posting, before dedup/constraint evaluation.
@@ -39,6 +40,8 @@ pub struct RawPosting {
     #[serde(default)]
     pub remote_evidence: Option<bool>,
     pub posted_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub published_salary: Option<waypoint_domain::PublishedSalaryRange>,
     /// Text supplied by the board, if the listing includes it.
     pub description: Option<String>,
     pub content_hash_source: String, // canonical string used for hashing upstream
@@ -140,6 +143,12 @@ struct LeverPosting {
     apply_url: Option<String>,
     #[serde(default, rename = "workplaceType")]
     workplace_type: Option<String>,
+    #[serde(default, rename = "salaryRange")]
+    salary_range: Option<Box<serde_json::value::RawValue>>,
+    #[serde(default, rename = "salaryDescriptionPlain")]
+    salary_description_plain: serde_json::Value,
+    #[serde(default, rename = "salaryDescription")]
+    salary_description: serde_json::Value,
     #[serde(default, rename = "createdAt")]
     created_at: Option<i64>,
     #[serde(default, rename = "descriptionPlain")]
@@ -332,6 +341,7 @@ pub fn parse_greenhouse(board: &str, payload: &str) -> Result<Vec<RawPosting>, C
                 // An update is not evidence of the original publication date.
                 posted_at: j.first_published,
                 description,
+                published_salary: None,
                 content_hash_source: format!("gh://{board}/{}", req.unwrap_or_default()),
             }
         })
@@ -530,6 +540,7 @@ pub fn parse_lever(company: &str, payload: &str) -> Result<Vec<RawPosting>, Conn
             let evidence = workplace.and_then(fully_remote);
             let description = lever_description(&j);
             let location = lever_locations(&j.categories);
+            let published_salary = published_salary::lever(&j);
             RawPosting {
                 identity: identity_key("lever", Some(&j.id), &j.hosted_url),
                 source: "lever".into(),
@@ -549,6 +560,7 @@ pub fn parse_lever(company: &str, payload: &str) -> Result<Vec<RawPosting>, Conn
                 remote_evidence: evidence,
                 posted_at: j.created_at.map(|ms| format!("unix:{ms}")),
                 description,
+                published_salary,
                 content_hash_source: format!("lv://{company}/{}", j.id),
             }
         })
@@ -685,6 +697,7 @@ pub fn parse_ashby(org: &str, payload: &str) -> Result<Vec<RawPosting>, Connecto
                 remote_evidence,
                 posted_at: j.published_at,
                 description: j.description_plain.as_deref().map(plain_description_text),
+                published_salary: None,
                 content_hash_source,
             })
         })
@@ -693,19 +706,30 @@ pub fn parse_ashby(org: &str, payload: &str) -> Result<Vec<RawPosting>, Connecto
 
 /// Parse Jobicy's public feed. URLs are Jobicy listings, not direct employer forms.
 pub fn parse_jobicy(payload: &str) -> Result<Vec<RawPosting>, ConnectorError> {
-    let data: serde_json::Value = serde_json::from_str(payload)
+    #[derive(serde::Deserialize)]
+    struct Feed<'a> {
+        #[serde(default)]
+        success: serde_json::Value,
+        #[serde(default, borrow)]
+        jobs: Option<&'a serde_json::value::RawValue>,
+    }
+    let feed: Feed = serde_json::from_str(payload)
         .map_err(|e| ConnectorError::Parse(format!("jobicy list: {e}")))?;
-    if data.get("success").and_then(|v| v.as_bool()) != Some(true) {
+    if feed.success.as_bool() != Some(true) {
         return Err(ConnectorError::Parse(
             "jobicy returned an unsuccessful response".into(),
         ));
     }
-    let jobs = data
-        .get("jobs")
-        .and_then(|v| v.as_array())
+    let jobs = feed
+        .jobs
+        .filter(|raw| raw.get().starts_with('['))
         .ok_or_else(|| ConnectorError::Parse("jobicy: no job array found".into()))?;
-    let mut out = Vec::new();
-    for job in jobs {
+    let jobs: Vec<published_salary::JobicyPosting> = serde_json::from_str(jobs.get())
+        .map_err(|e| ConnectorError::Parse(format!("jobicy items: {e}")))?;
+    let mut out = Vec::with_capacity(jobs.len());
+    for item in jobs {
+        let published_salary = item.salary();
+        let job = item.fields;
         let id = job
             .get("id")
             .and_then(|v| v.as_u64())
@@ -766,6 +790,7 @@ pub fn parse_jobicy(payload: &str) -> Result<Vec<RawPosting>, ConnectorError> {
                 .and_then(|v| v.as_str())
                 .map(str::to_owned),
             description,
+            published_salary,
             content_hash_source: format!("jobicy://{id}"),
         });
     }

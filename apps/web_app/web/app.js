@@ -231,6 +231,43 @@ function listingDeadlinePast(value,now=Date.now()){
  return Number.isFinite(deadline)&&now>deadline;
 }
 function inspectedListingDeadlineNotice(result){if(typeof result?.saved?.existing!=='boolean')return '';const existing=result.saved.existing?' The saved listing was not updated.':'';if(result?.job?.extraction==='structured'&&listingDeadlinePast(result.job.valid_through_evidence))return ` The inspected listing stated a deadline that may have passed; verify whether it is still open.${existing}`;const excerpt=result?.job?.deadline_excerpt;if(result?.job?.extraction==='local_model'&&typeof excerpt==='string'&&excerpt.length>0&&excerpt.length<=250)return ` Local AI found a possible application deadline: ${excerpt}. Verify it on the original page.${existing}`;return '';}
+function showCapturedSalary(panel, result) {
+  const source = result.salary_evidence;
+  const amount = source && typeof source === 'object' ? source.value : null;
+  const scalar = value => ((typeof value === 'string' && value.length <= 80) || typeof value === 'number') ? String(value) : '';
+  const low = scalar(amount?.minValue), high = scalar(amount?.maxValue);
+  const single = scalar(amount?.value ?? amount);
+  const bounds = low && high ? `${low}–${high}` : low ? `From ${low}` : high ? `Up to ${high}` : single;
+  const parts = [bounds, scalar(source?.currency), scalar(amount?.unitText)].filter(Boolean);
+  if (result.matches_current_url !== true) {
+    const message = result.matches_current_url === false
+      ? 'This capture is from a different URL than the current listing. Verify it before relying on the salary.'
+      : 'The capture URL could not be compared with the current listing. Verify the salary source.';
+    panel.append(element('p', message, 'review-label'));
+  }
+  const time = result.captured_at;
+  const captured = Number.isSafeInteger(time) && time > 0 && time <= 253402300799
+    ? `Captured ${new Date(time * 1000).toISOString().slice(0, 10)} UTC. ` : 'Capture date unavailable. ';
+  const label = parts.length ? `Original listing salary: ${parts.join(' · ')}` : 'The original listing contains salary data that needs manual review.';
+  panel.append(element('p', label), element('p', `${captured}The listing may have changed. Verify the amount, currency, period and gross or net with the employer. This is not a salary match.`, 'footnote'));
+}
+function showBoardSalary(panel, observation) {
+  const range = observation?.range;
+  if (!range || (range.minimum == null && range.maximum == null)) return false;
+  const board = {jobicy: 'Jobicy', lever: 'Lever'}[observation.source];
+  if (!board) return false;
+  const fields = [];
+  if (range.minimum != null) fields.push(`minimum ${range.minimum}`);
+  if (range.maximum != null) fields.push(`maximum ${range.maximum}`);
+  fields.push(range.currency || 'currency unspecified', range.period || 'pay period unspecified');
+  panel.append(element('p', `${board} published pay: ${fields.join(' · ')}`));
+  if (range.terms) panel.append(element('p', range.terms));
+  const time = observation.observed_at;
+  const observed = Number.isSafeInteger(time) && time > 0 && time <= 253402300799
+    ? `Observed ${new Date(time * 1000).toISOString().slice(0, 10)} UTC. ` : '';
+  panel.append(element('p', `${observed}Check which location, pay components and gross or net basis apply to you.`, 'footnote'));
+  return true;
+}
 function showListingDateEvidence(panel,result){
  if(result.posting_source_review==='url_unverified'){
   panel.append(element('p','The saved posting URL could not be matched to the captured page. Check the role, salary and dates on the original listing.','review-label'));
@@ -348,8 +385,29 @@ function loadFitBadges(entries,generation){
  for(const entry of entries)fitObserver.observe(entry.card);
 }
 function matchDetails(row,fitBadge){
- const box=element('details','','match-details'), summary=element('summary','Why this score?');box.append(summary);
- const salary=element('div','','salary-evidence');box.append(salary);let salaryLoaded=false;box.addEventListener('toggle',async()=>{if(!box.open||salaryLoaded)return;salaryLoaded=true;salary.replaceChildren(element('p','Checking saved salary evidence…','footnote'));try{const result=await api('/api/listing-salary-evidence',{id:row.job.id});salary.replaceChildren();if(result.salary_evidence!=null){const source=result.salary_evidence, amount=source && typeof source==='object'?source.value:null;const scalar=value=>((typeof value==='string'&&value.length<=80)||typeof value==='number')?String(value):'';const low=scalar(amount?.minValue),high=scalar(amount?.maxValue),single=scalar(amount?.value ?? amount);const parts=[low&&high?`${low}–${high}`:low?`From ${low}`:high?`Up to ${high}`:single,scalar(source?.currency),scalar(amount?.unitText)].filter(Boolean);if(result.matches_current_url!==true)salary.append(element('p',result.matches_current_url===false?'This capture is from a different URL than the current listing. Verify it before relying on the salary.':'The capture URL could not be compared with the current listing. Verify the salary source.','review-label'));const captured=Number.isSafeInteger(result.captured_at)&&result.captured_at>0&&result.captured_at<=253402300799?`Captured ${new Date(result.captured_at*1000).toISOString().slice(0,10)} UTC. `:'Capture date unavailable. ';salary.append(element('p',parts.length?`Original listing salary: ${parts.join(' · ')}`:'The original listing contains salary data that needs manual review.'),element('p',`${captured}The listing may have changed. Verify the amount, currency, period and gross or net with the employer. This is not a salary match.`,'footnote'));}else salary.append(element('p','No structured salary evidence is available in the saved capture.','footnote'));showListingDateEvidence(salary,result);showSavedSearchContext(salary,result);showListingProvenance(salary,result,row.job);showListingEmailLinks(salary,result,row.job);}catch(error){salaryLoaded=false;salary.replaceChildren(element('p',`Could not read saved salary evidence: ${error.message}. Close and reopen to retry.`,'review-label'));}});
+ const box=element('details','','match-details'), summary=element('summary','Pay and match details');box.append(summary);
+ const salary = element('div', '', 'salary-evidence');
+ box.append(salary);
+ let salaryLoaded = false;
+ box.addEventListener('toggle', async () => {
+  if (!box.open || salaryLoaded) return;
+  salaryLoaded = true;
+  salary.replaceChildren(element('p', 'Checking saved salary evidence…', 'footnote'));
+  try {
+   const result = await api('/api/listing-salary-evidence', {id: row.job.id});
+   salary.replaceChildren();
+   const hasBoardPay = showBoardSalary(salary, result.board_salary);
+   if (result.salary_evidence != null) showCapturedSalary(salary, result);
+   else if (!hasBoardPay) salary.append(element('p', 'No structured salary evidence is available in the saved capture.', 'footnote'));
+   showListingDateEvidence(salary, result);
+   showSavedSearchContext(salary, result);
+   showListingProvenance(salary, result, row.job);
+   showListingEmailLinks(salary, result, row.job);
+  } catch (error) {
+   salaryLoaded = false;
+   salary.replaceChildren(element('p', `Could not read saved salary evidence: ${error.message}. Close and reopen to retry.`, 'review-label'));
+  }
+ });
  box.append(element('p','Text overlap is the share of reviewed qualification statements found literally in the saved job title or description; it does not include employer, location, or search instructions. An AI estimate is a separate, subjective assessment that considers the reviewed qualifications and search preferences. Neither percentage is a probability or a guarantee of suitability.'));
  for(const reason of row.unknown_constraints || [])box.append(element('p',`Constraint needs review: ${reason}`,'review-label'));
  const matches=Array.isArray(row.matched)?row.matched:[];
