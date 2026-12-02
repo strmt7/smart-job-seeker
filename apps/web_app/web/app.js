@@ -1682,7 +1682,223 @@ card.addEventListener('click',event=>{if(!event.target.closest('button,a,input,s
  return card;
 }
 
-function showEmailDraft(job,recoveredTask=null,suggestedRecipient=''){setWorkspaceView('applications');if(!recoveredTask){try{const saved=JSON.parse(sessionStorage.getItem('waypoint-email-answer')||'null');if(saved?.job===job.id && typeof saved.task==='string')recoveredTask=saved.task;}catch(_){}}const panel=document.querySelector('#packet');panel.replaceChildren(element('h3',`Email application: ${job.title} · ${job.employer}`),element('p','Create an unsent email file. Open it in your mail client, check the recipient and attachments, and send only when you decide.'));const form=document.createElement('form');function field(label,type,name,value){const wrapper=element('label',label),input=document.createElement(type);input.name=name;if(type==='input')input.type='text';input.required=true;input.value=value;wrapper.append(input);form.append(wrapper);return input;}const recipient=field('Recipient email','input','recipient',suggestedRecipient);recipient.type='email';const subject=field('Subject','input','subject',`Application: ${job.title}`);subject.maxLength=200;const message=field('Message','textarea','message','');message.rows=10;message.maxLength=30000;const suggest=element('button','Suggest email with local AI'),draft=element('div','','answer-draft');let pendingTask=recoveredTask;suggest.type='button';async function followEmailAnswer(){suggest.disabled=true;draft.replaceChildren(element('p','Drafting locally…'));try{if(!pendingTask){const saved=JSON.parse(sessionStorage.getItem('waypoint-email-answer')||'null');if(saved?.task)throw new Error('Finish the pending email draft for the other job first');const started=await api('/api/email-answer/start',{id:job.id});pendingTask=started.task_id;sessionStorage.setItem('waypoint-email-answer',JSON.stringify({task:pendingTask,job:job.id}));}let outcome;do{await new Promise(resolve=>setTimeout(resolve,1000));if(!draft.isConnected)return;outcome=await api('/api/email-answer/status',{task_id:pendingTask});}while(outcome.status==='running');sessionStorage.removeItem('waypoint-email-answer');pendingTask=null;if(outcome.status!=='complete')throw new Error(outcome.error || 'Draft failed');draft.replaceChildren(element('p',outcome.answer.text),element('p','Review every claim and the recipient before using this draft.','footnote'));for(const source of outcome.answer.sources)draft.append(element('p',`Source: ${source}`,'footnote'));showAnswerEvidence(draft,outcome.answer);const evidenceState=element('p','Evidence applies to the original generated text only.','footnote');evidenceState.setAttribute('aria-live','polite');draft.append(evidenceState);const use=element('button','Use this email draft');use.type='button';use.addEventListener('click',()=>{message.value=outcome.answer.text;bindDraftEvidence(message,evidenceState);message.focus();});draft.append(use);}catch(error){if(error.message==='Answer draft not found'){sessionStorage.removeItem('waypoint-email-answer');pendingTask=null;}draft.replaceChildren(element('p',pendingTask?`${error.message} Retry to recover the draft.`:error.message,'review-label'));}finally{suggest.disabled=false;suggest.textContent=pendingTask?'Retry email draft':'Suggest email with local AI';}}suggest.addEventListener('click',followEmailAnswer);if(pendingTask)void followEmailAnswer();form.append(suggest,draft,element('p','Choose up to five saved PDF attachments (10 MiB total).'));const boxes=[];for(const doc of state.documents.filter(doc=>/\.pdf$/i.test(doc.name))){const row=element('div','','document-row'),label=element('label',doc.name),box=document.createElement('input'),reviews=document.createElement('select'),detail=element('div','','answer-draft'),ack=document.createElement('input'),ackLabel=element('label','I reviewed these visual findings');box.type='checkbox';box.value=doc.id;label.prepend(box);reviews.setAttribute('aria-label',`Visual review for ${doc.name}`);reviews.append(new Option('No linked visual review',''));reviews.disabled=true;ack.type='checkbox';ackLabel.prepend(ack);ackLabel.hidden=true;let options=[];box._visual={reviews,ack};reviews.addEventListener('change',()=>{ack.checked=false;detail.replaceChildren();const chosen=options.find(item=>item.attempt_id===reviews.value);ackLabel.hidden=!chosen;if(chosen){detail.append(element('p','Review the PDF and every finding. Model observations may be wrong.','footnote'));for(const page of chosen.report.findings || [])for(const issue of page.issues || [])detail.append(element('p',`Page ${page.page}: ${issue.category}: ${issue.description}`,'review-label'));if(!(chosen.report.findings || []).some(page=>page.issues.length))detail.append(element('p','No issues reported; this is not proof of correctness.','review-label'));}});box.addEventListener('change',async()=>{reviews.replaceChildren(new Option('No linked visual review',''));options=[];detail.replaceChildren();ack.checked=false;ackLabel.hidden=true;reviews.disabled=true;if(!box.checked)return;try{const data=await api('/api/documents/visual-review-candidates',{job_id:job.id,document_id:doc.id});if(!box.checked)return;options=(data.reviews || []).filter(item=>item.status==='complete' && item.context_current && item.report?.complete);for(const item of options)reviews.append(new Option(`Review ${new Date(item.started_at*1000).toLocaleString()}`,item.attempt_id));if(!options.length)detail.append(element('p','No current visual review found for this PDF and job.','review-label'));if(data.truncated || data.unreadable)detail.append(element('p','The review search was limited or some records could not be read.','review-label'));}catch(e){detail.append(element('p',`Could not load visual reviews: ${e.message}`,'review-label'));}finally{reviews.disabled=!box.checked;}});row.append(label,reviews,detail,ackLabel);form.append(row);boxes.push(box);}const submit=element('button','Save unsent email draft'),gmail=element('button','Prepare Gmail application packet');submit.type=gmail.type='submit';gmail.value='gmail';form.append(submit,gmail,element('p','Preparing a Gmail packet saves an unsent message using the connected app-password account. Review it before any future submission.','footnote'));form.addEventListener('submit',async event=>{event.preventDefault();if(boxes.some(box=>box.checked && box._visual.reviews.value && !box._visual.ack.checked)){notify('Review and acknowledge visual findings first');return;}const gmailPacket=event.submitter===gmail;submit.disabled=gmail.disabled=true;try{const response=await fetch(gmailPacket?'/api/gmail/prepare-application':'/api/email-draft',{method:'POST',headers:{'X-Workspace-Token':token,'Content-Type':'application/json'},body:JSON.stringify({id:job.id,recipient:recipient.value,subject:subject.value,message:message.value,documents:boxes.filter(box=>box.checked).map(box=>box.value),visual_reviews:boxes.filter(box=>box.checked && box._visual.reviews.value).map(box=>({document_id:box.value,attempt_id:box._visual.reviews.value,reviewed:box._visual.ack.checked}))})});if(!response.ok){const error=await response.json();throw new Error(error.error || 'Draft could not be created');}const objectUrl=URL.createObjectURL(await response.blob()),link=document.createElement('a');link.href=objectUrl;link.download='application-draft.eml';link.click();setTimeout(()=>URL.revokeObjectURL(objectUrl),1000);const evidenceNotice=emailDraftEvidenceMessage(response.headers.get('X-Waypoint-Document-Evidence'));notify(`${gmailPacket?'Unsent Gmail packet saved to the application record':'Unsent email draft saved to the application record'}${evidenceNotice?' '+evidenceNotice:''}`);}catch(e){notify(e.message);}finally{submit.disabled=gmail.disabled=false;}});panel.append(form);panel.scrollIntoView();}
+function pendingEmailAnswer() {
+  const key = 'waypoint-email-answer';
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(key) || 'null');
+    if (typeof saved?.task === 'string' && saved.task && typeof saved.job === 'string' && saved.job) return saved;
+    if (saved) sessionStorage.removeItem(key);
+  } catch {
+    sessionStorage.removeItem(key);
+  }
+  return null;
+}
+
+function clearEmailAnswer(task, job) {
+  const saved = pendingEmailAnswer();
+  if (saved?.task === task && saved.job === job) sessionStorage.removeItem('waypoint-email-answer');
+}
+
+async function recoverEmailAnswer() {
+  const saved = pendingEmailAnswer();
+  if (!saved) return;
+  const context = await api('/api/email-draft/context', {id: saved.job});
+  const pending = pendingEmailAnswer();
+  if (pending?.task !== saved.task || pending.job !== saved.job) return;
+  if (context.job === null) {
+    clearEmailAnswer(saved.task, saved.job);
+    notify('The job for the pending email draft is unavailable.');
+    return;
+  }
+  if (context.job?.id !== saved.job || !Array.isArray(context.documents)) {
+    throw new Error('The saved email context is incomplete.');
+  }
+  showEmailDraft(context.job, saved.task, '', context.documents);
+}
+
+function emailAttachment(form, job, doc) {
+  const row = element('div', '', 'document-row'), label = element('label', doc.name);
+  const box = document.createElement('input'), reviews = document.createElement('select');
+  const detail = element('div', '', 'answer-draft'), ack = document.createElement('input');
+  const ackLabel = element('label', 'I reviewed these visual findings');
+  box.type = ack.type = 'checkbox';
+  box.value = doc.id;
+  label.prepend(box);
+  ackLabel.prepend(ack);
+  ackLabel.hidden = true;
+  reviews.setAttribute('aria-label', `Visual review for ${doc.name}`);
+  reviews.append(new Option('No linked visual review', ''));
+  reviews.disabled = true;
+  let options = [], request = 0;
+  reviews.addEventListener('change', () => {
+    ack.checked = false;
+    detail.replaceChildren();
+    const chosen = options.find(item => item.attempt_id === reviews.value);
+    ackLabel.hidden = !chosen;
+    if (!chosen) return;
+    detail.append(element('p', 'Review the PDF and every finding. Model observations may be wrong.', 'footnote'));
+    const findings = chosen.report.findings || [];
+    for (const page of findings) {
+      for (const issue of page.issues || []) {
+        detail.append(element('p', `Page ${page.page}: ${issue.category}: ${issue.description}`, 'review-label'));
+      }
+    }
+    if (!findings.some(page => page.issues?.length)) detail.append(element('p', 'No issues reported; this is not proof of correctness.', 'review-label'));
+  });
+  box.addEventListener('change', async () => {
+    const current = ++request;
+    reviews.replaceChildren(new Option('No linked visual review', ''));
+    options = [];
+    detail.replaceChildren();
+    ack.checked = false;
+    ackLabel.hidden = true;
+    reviews.disabled = true;
+    if (!box.checked) return;
+    try {
+      const data = await api('/api/documents/visual-review-candidates', {job_id: job.id, document_id: doc.id});
+      if (current !== request) return;
+      options = (data.reviews || []).filter(item => item.status === 'complete' && item.context_current && item.report?.complete);
+      for (const item of options) {
+        reviews.append(new Option(`Review ${new Date(item.started_at * 1000).toLocaleString()}`, item.attempt_id));
+      }
+      if (!options.length) detail.append(element('p', 'No current visual review found for this PDF and job.', 'review-label'));
+      if (data.truncated || data.unreadable) detail.append(element('p', 'The review search was limited or some records could not be read.', 'review-label'));
+    } catch (error) {
+      if (current === request) detail.append(element('p', `Could not load visual reviews: ${error.message}`, 'review-label'));
+    } finally {
+      if (current === request) reviews.disabled = !box.checked;
+    }
+  });
+  row.append(label, reviews, detail, ackLabel);
+  form.append(row);
+  return {box, reviews, ack};
+}
+
+function showEmailDraft(job, recoveredTask = null, suggestedRecipient = '', documents = state.documents) {
+  setWorkspaceView('applications');
+  const panel = document.querySelector('#packet');
+  const saved = pendingEmailAnswer();
+  let pendingTask = recoveredTask || (saved?.job === job.id ? saved.task : null);
+  panel.replaceChildren(element('h3', `Email application: ${job.title} · ${job.employer}`),
+    element('p', 'Create an unsent email file. Open it in your mail client, check the recipient and attachments, and send only when you decide.'));
+  const form = document.createElement('form');
+  function field(label, type, name, value) {
+    const wrapper = element('label', label), input = document.createElement(type);
+    input.name = name;
+    if (type === 'input') input.type = 'text';
+    input.required = true;
+    input.value = value;
+    wrapper.append(input);
+    form.append(wrapper);
+    return input;
+  }
+  const recipient = field('Recipient email', 'input', 'recipient', suggestedRecipient);
+  recipient.type = 'email';
+  const subject = field('Subject', 'input', 'subject', `Application: ${job.title}`);
+  subject.maxLength = 200;
+  const message = field('Message', 'textarea', 'message', '');
+  message.rows = 10;
+  message.maxLength = 30000;
+  const suggest = element('button', 'Suggest email with local AI'), draft = element('div', '', 'answer-draft');
+  const listing = {title: job.title, employer: job.employer};
+  suggest.type = 'button';
+  async function followEmailAnswer() {
+    suggest.disabled = true;
+    draft.replaceChildren(element('p', 'Drafting locally…'));
+    try {
+      if (!pendingTask) {
+        if (pendingEmailAnswer()) throw new Error('Finish the pending email draft for the other job first');
+        const started = await api('/api/email-answer/start', {id: job.id, ...listing});
+        pendingTask = started.task_id;
+        sessionStorage.setItem('waypoint-email-answer', JSON.stringify({task: pendingTask, job: job.id}));
+      }
+      const request = {task_id: pendingTask, job_id: job.id, ...listing};
+      while (draft.isConnected) {
+        const outcome = await api('/api/email-answer/status', request);
+        if (!draft.isConnected) return;
+        if (outcome.status === 'running') {
+          await new Promise(resolve => setTimeout(resolve, 1000));
+          continue;
+        }
+        clearEmailAnswer(pendingTask, job.id);
+        pendingTask = null;
+        if (outcome.status !== 'complete') throw new Error(outcome.error || 'Draft failed');
+        if (outcome.session_id !== job.id || outcome.selector !== 'email_body') throw new Error('The email suggestion belongs to a different job or question.');
+        draft.replaceChildren(element('p', outcome.answer.text),
+          element('p', 'Review every claim and the recipient before using this draft.', 'footnote'));
+        for (const source of outcome.answer.sources) draft.append(element('p', `Source: ${source}`, 'footnote'));
+        showAnswerEvidence(draft, outcome.answer);
+        const evidenceState = element('p', 'Evidence applies to the original generated text only.', 'footnote');
+        evidenceState.setAttribute('aria-live', 'polite');
+        draft.append(evidenceState);
+        const use = element('button', 'Use this email draft');
+        use.type = 'button';
+        use.addEventListener('click', () => {
+          message.value = outcome.answer.text;
+          bindDraftEvidence(message, evidenceState);
+          message.focus();
+        });
+        draft.append(use);
+        return;
+      }
+    } catch (error) {
+      if (error.message === 'Answer draft not found') {
+        clearEmailAnswer(pendingTask, job.id);
+        pendingTask = null;
+      }
+      const text = error.code === 'listing_changed' ? 'The listing changed. Reopen this email draft to review the current job.'
+        : pendingTask ? `${error.message} Retry to recover the draft.` : error.message;
+      draft.replaceChildren(element('p', text, 'review-label'));
+    } finally {
+      suggest.disabled = false;
+      suggest.textContent = pendingTask ? 'Retry email draft' : 'Suggest email with local AI';
+    }
+  }
+  suggest.addEventListener('click', followEmailAnswer);
+  form.append(suggest, draft, element('p', 'Choose up to five saved PDF attachments (10 MiB total).'));
+  const attachments = documents.filter(doc => /\.pdf$/i.test(doc.name)).map(doc => emailAttachment(form, job, doc));
+  const submit = element('button', 'Save unsent email draft'), gmail = element('button', 'Prepare Gmail application packet');
+  submit.type = gmail.type = 'submit';
+  gmail.value = 'gmail';
+  form.append(submit, gmail, element('p', 'Preparing a Gmail packet saves an unsent message using the connected app-password account. Review it before any future submission.', 'footnote'));
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const chosen = attachments.filter(item => item.box.checked);
+    const reviewed = chosen.filter(item => item.reviews.value);
+    if (reviewed.some(item => !item.ack.checked)) {
+      notify('Review and acknowledge visual findings first');
+      return;
+    }
+    const gmailPacket = event.submitter === gmail;
+    submit.disabled = gmail.disabled = true;
+    try {
+      const response = await fetch(gmailPacket ? '/api/gmail/prepare-application' : '/api/email-draft', {
+        method: 'POST', headers: {'X-Workspace-Token': token, 'Content-Type': 'application/json'},
+        body: JSON.stringify({id: job.id, recipient: recipient.value, subject: subject.value, message: message.value,
+          documents: chosen.map(item => item.box.value),
+          visual_reviews: reviewed.map(item => ({document_id: item.box.value, attempt_id: item.reviews.value, reviewed: item.ack.checked}))})
+      });
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.error || 'Draft could not be created');
+      }
+      const objectUrl = URL.createObjectURL(await response.blob()), link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = 'application-draft.eml';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      const evidenceNotice = emailDraftEvidenceMessage(response.headers.get('X-Waypoint-Document-Evidence'));
+      notify(`${gmailPacket ? 'Unsent Gmail packet saved to the application record' : 'Unsent email draft saved to the application record'}${evidenceNotice ? ' ' + evidenceNotice : ''}`);
+    } catch (error) {
+      notify(error.message);
+    } finally {
+      submit.disabled = gmail.disabled = false;
+    }
+  });
+  panel.append(form);
+  panel.scrollIntoView();
+  if (pendingTask) void followEmailAnswer();
+}
 let draftFollowing=false;
 function clearPendingDraft(task, jobId) {
   let pending;
@@ -3505,7 +3721,7 @@ async function recoverPendingTemplateEdit(){
 }
 void recoverPendingTemplateEdit().catch(error=>{if(error.message==='Template edit not found')sessionStorage.removeItem('waypoint-template-edit');notify(`Could not recover template edit: ${error.message}`);});
 
-try{const pending=JSON.parse(sessionStorage.getItem('waypoint-email-answer')||'null');if(pending && typeof pending.task==='string' && typeof pending.job==='string'){refresh().then(()=>{const job=state.jobs.find(row=>row.job.id===pending.job)?.job;if(job)showEmailDraft(job,pending.task);else notify('The job for the pending email draft is unavailable.');}).catch(error=>notify(`Could not recover email draft: ${error.message}`));}else if(pending)sessionStorage.removeItem('waypoint-email-answer');}catch(_){sessionStorage.removeItem('waypoint-email-answer');}
+void recoverEmailAnswer().catch(error => notify(`Could not recover email draft: ${error.message}`));
 
 void recoverPendingDraft().catch(error => notify(`Could not recover draft: ${error.message}`));
 

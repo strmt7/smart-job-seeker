@@ -18,6 +18,7 @@ pub(crate) enum Route {
     Document,
     Duplicates,
     EmailDraft,
+    EmailComposer,
 }
 
 impl Route {
@@ -29,6 +30,7 @@ impl Route {
             ("POST", "/api/listing-description") => Some(Self::ListingDescription),
             ("POST", "/api/documents/download") => Some(Self::Document),
             ("POST", "/api/duplicates/review-page") => Some(Self::Duplicates),
+            ("POST", "/api/email-draft/context") => Some(Self::EmailComposer),
             ("POST", "/api/attempts/email-draft") => Some(Self::EmailDraft),
             _ => None,
         }
@@ -73,6 +75,13 @@ impl Route {
                 };
                 Read::Duplicates { job, after }
             }
+            Self::EmailComposer => {
+                let body: Value =
+                    serde_json::from_slice(&request.body).map_err(|_| "invalid JSON")?;
+                let job = JobIdentityId::new(body["id"].as_str().ok_or("Missing job ID")?)
+                    .map_err(|error| error.to_string())?;
+                Read::EmailComposer { job }
+            }
             Self::EmailDraft => {
                 let body: Value =
                     serde_json::from_slice(&request.body).map_err(|_| "invalid JSON")?;
@@ -108,6 +117,9 @@ pub(crate) enum Read {
     Duplicates {
         job: JobIdentityId,
         after: String,
+    },
+    EmailComposer {
+        job: JobIdentityId,
     },
     EmailDraft {
         job: JobIdentityId,
@@ -166,6 +178,13 @@ impl Read {
                     Ok(workspace.duplicate_review_page(&job, &after)?)
                 })?;
                 crate::json_reply(stream, "200 OK", json!(page));
+            }
+            Self::EmailComposer { job } => {
+                crate::json_reply(
+                    stream,
+                    "200 OK",
+                    crate::email_answer::composer_context(ws, &job)?,
+                );
             }
             Self::EmailDraft { job, attempt } => {
                 if ws.job(&job)?.is_none() {

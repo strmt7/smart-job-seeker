@@ -22,31 +22,59 @@ pub struct Inputs {
     pub max_length_utf16: Option<u32>,
     pub min_length_utf16: Option<u32>,
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Purpose {
+    Email,
+    LiveForm,
+    SavedQuestion,
+}
+
+#[derive(Clone)]
+struct Binding {
+    purpose: Purpose,
+    session: String,
+    selector: String,
+}
+
 struct Task {
     id: String,
-    session_id: String,
-    selector: String,
+    binding: Binding,
     digest: String,
     result: Option<Result<Value, String>>,
     completed_at: Option<std::time::Instant>,
 }
+
+struct Completed {
+    id: String,
+    binding: Binding,
+    value: Value,
+    at: std::time::Instant,
+}
+
+const REPLAY_WINDOW: std::time::Duration = std::time::Duration::from_secs(600);
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
 #[cfg(test)]
 pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
-static COMPLETED: Mutex<Option<(String, Value, std::time::Instant)>> = Mutex::new(None);
+static COMPLETED: Mutex<Option<Completed>> = Mutex::new(None);
 
 pub fn pending_for_session(session: &str) -> bool {
     TASK.lock()
-        .map(|task| task.as_ref().is_some_and(|task| task.session_id == session))
+        .map(|task| {
+            task.as_ref()
+                .is_some_and(|task| task.binding.session == session)
+        })
         .unwrap_or(true)
 }
 
 #[cfg(test)]
-pub(crate) fn set_completed_fixture(id: &str, input: Inputs, answer: Value) {
+pub(crate) fn set_completed_fixture(purpose: Purpose, id: &str, input: Inputs, answer: Value) {
     *TASK.lock().unwrap() = Some(Task {
         id: id.into(),
-        session_id: input.session_id,
-        selector: input.selector,
+        binding: Binding {
+            purpose,
+            session: input.session_id,
+            selector: input.selector,
+        },
         digest: input.digest,
         result: Some(Ok(answer)),
         completed_at: Some(std::time::Instant::now()),
@@ -54,6 +82,7 @@ pub(crate) fn set_completed_fixture(id: &str, input: Inputs, answer: Value) {
 }
 
 pub(crate) fn start(
+    purpose: Purpose,
     id: String,
     model: Option<crate::model_preferences::NativeSelection>,
     input: Inputs,
@@ -66,14 +95,14 @@ pub(crate) fn start(
             .map_err(|_| "Answer drafting unavailable")?;
         if completed
             .as_ref()
-            .is_some_and(|(_, _, at)| at.elapsed() > std::time::Duration::from_secs(600))
+            .is_some_and(|entry| entry.at.elapsed() > REPLAY_WINDOW)
         {
             *completed = None;
         }
     }
     if task.as_ref().is_some_and(|t| {
         t.completed_at
-            .is_some_and(|at| at.elapsed() > std::time::Duration::from_secs(600))
+            .is_some_and(|at| at.elapsed() > REPLAY_WINDOW)
     }) {
         *task = None;
     }
@@ -82,8 +111,11 @@ pub(crate) fn start(
     }
     *task = Some(Task {
         id: id.clone(),
-        session_id: input.session_id.clone(),
-        selector: input.selector.clone(),
+        binding: Binding {
+            purpose,
+            session: input.session_id.clone(),
+            selector: input.selector.clone(),
+        },
         digest: input.digest.clone(),
         result: None,
         completed_at: None,
@@ -282,86 +314,71 @@ pub(crate) fn json_suffix(text: &str, max_bytes: usize) -> &str {
     }
     &text[start..]
 }
-pub fn poll(id: &str) -> Result<Value, String> {
+/// Check the producing workflow and its selected job or question before
+/// returning either a live result or its short-lived replay.
+pub(crate) fn poll(
+    id: &str,
+    purpose: Purpose,
+    session: Option<&str>,
+    selector: Option<&str>,
+) -> Result<Value, String> {
+    let matches = |binding: &Binding| {
+        binding.purpose == purpose
+            && session.is_none_or(|session| binding.session == session)
+            && selector.is_none_or(|selector| binding.selector == selector)
+    };
     let tasks = TASK.lock().map_err(|_| "Answer drafting unavailable")?;
-    let Some(task) = tasks.as_ref().filter(|t| t.id == id) else {
-        return COMPLETED
-            .lock()
-            .map_err(|_| "Answer drafting unavailable")?
-            .as_ref()
-            .filter(|(task_id, _, at)| {
-                task_id == id && at.elapsed() <= std::time::Duration::from_secs(600)
-            })
-            .map(|(_, result, _)| result.clone())
-            .ok_or_else(|| "Answer draft not found".into());
-    };
-    let Some(result) = task.result.as_ref() else {
-        return Ok(json!({"status":"running"}));
-    };
-    let (session, selector, digest) = (
-        task.session_id.clone(),
-        task.selector.clone(),
-        task.digest.clone(),
-    );
-    Ok(match result {
-        Ok(answer) => {
-            json!({"status":"complete","answer":answer,"session_id":session,"selector":selector,"digest":digest})
+    if let Some(task) = tasks.as_ref().filter(|task| task.id == id) {
+        if !matches(&task.binding) {
+            return Err("Answer draft not found".into());
         }
-        Err(error) => json!({"status":"failed","error":error}),
-    })
-}
-
-/// Read only the selected preparation's worker/cache. An unrelated polling
-/// request must not consume or invalidate another form/email draft.
-pub fn poll_bound(id: &str, session: &str, selector: &str) -> Result<Value, String> {
-    {
-        let task = TASK.lock().map_err(|_| "Answer drafting unavailable")?;
-        if let Some(task) = task.as_ref().filter(|t| t.id == id) {
-            if task.session_id != session || task.selector != selector {
-                return Err("Answer task belongs to another question".into());
-            }
-        } else {
-            let completed = COMPLETED
-                .lock()
-                .map_err(|_| "Answer drafting unavailable")?;
-            if !completed.as_ref().is_some_and(|(key, value, at)| {
-                key == id
-                    && at.elapsed() <= std::time::Duration::from_secs(600)
-                    && value["session_id"].as_str() == Some(session)
-                    && value["selector"].as_str() == Some(selector)
-            }) {
-                return Err("Answer task belongs to another question or expired".into());
-            }
-        }
+        let mut result = match &task.result {
+            None => json!({"status":"running"}),
+            Some(Ok(answer)) => json!({"status":"complete","answer":answer,"digest":task.digest}),
+            Some(Err(error)) => json!({"status":"failed","error":error}),
+        };
+        result["session_id"] = json!(task.binding.session);
+        result["selector"] = json!(task.binding.selector);
+        return Ok(result);
     }
-    let mut result = poll(id)?;
-    result["session_id"] = json!(session);
-    result["selector"] = json!(selector);
-    Ok(result)
+    COMPLETED
+        .lock()
+        .map_err(|_| "Answer drafting unavailable")?
+        .as_ref()
+        .filter(|entry| {
+            entry.id == id && entry.at.elapsed() <= REPLAY_WINDOW && matches(&entry.binding)
+        })
+        .map(|entry| entry.value.clone())
+        .ok_or_else(|| "Answer draft not found".into())
 }
 
-/// Release a finished worker only after its result has been checked against
-/// the current form or job. Retain the checked response for retrying a lost
-/// HTTP response; callers recheck successful cached results on every poll.
+/// Validate against current inputs before releasing the live worker. A stale
+/// result stays stale even if an earlier successful poll arrives late.
 pub fn complete(id: &str, result: Value) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Answer drafting unavailable")?;
     let mut completed = COMPLETED
         .lock()
         .map_err(|_| "Answer drafting unavailable")?;
-    if tasks
+    if let Some(task) = tasks
         .as_ref()
-        .is_some_and(|task| task.id == id && task.result.is_some())
+        .filter(|task| task.id == id && task.result.is_some())
     {
-        *completed = Some((id.to_owned(), result.clone(), std::time::Instant::now()));
+        *completed = Some(Completed {
+            id: id.into(),
+            binding: task.binding.clone(),
+            value: result.clone(),
+            at: std::time::Instant::now(),
+        });
         *tasks = None;
         Ok(result)
-    } else if let Some((_, previous, _)) = completed.as_mut().filter(|(task_id, _, at)| {
-        task_id == id && at.elapsed() <= std::time::Duration::from_secs(600)
-    }) {
-        if previous["status"] == "failed" && result["status"] == "complete" {
-            return Ok(previous.clone());
+    } else if let Some(entry) = completed
+        .as_mut()
+        .filter(|entry| entry.id == id && entry.at.elapsed() <= REPLAY_WINDOW)
+    {
+        if entry.value["status"] == "failed" && result["status"] == "complete" {
+            return Ok(entry.value.clone());
         }
-        *previous = result.clone();
+        entry.value = result.clone();
         Ok(result)
     } else {
         Err("Answer draft not found".into())
@@ -1120,11 +1137,14 @@ mod tests {
             waypoint_workspace::FactOrigin::UserAttested,
         )
         .unwrap();
-        let input = crate::email_answer_inputs(&ws, &job_id).unwrap();
+        let input = crate::email_answer::selected_inputs(&ws, &job_id, &Value::Null).unwrap();
         *TASK.lock().unwrap() = Some(Task {
             id: "replay-fixture".into(),
-            session_id: input.session_id,
-            selector: input.selector,
+            binding: Binding {
+                purpose: Purpose::Email,
+                session: input.session_id,
+                selector: input.selector,
+            },
             digest: input.digest,
             result: Some(Ok(
                 json!({"text":"Research experience","facts":[1],"sources":["Experience with research"]}),
@@ -1133,9 +1153,46 @@ mod tests {
         });
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let body = json!({"task_id":"replay-fixture"}).to_string();
         let mut responses = Vec::new();
         for iteration in 0..4 {
+            let task = "replay-fixture";
+            let wrong_job = json!({"task_id":task,"job_id":"fictional-other-role"});
+            assert_eq!(
+                crate::email_answer::status(&ws, &wrong_job)
+                    .unwrap_err()
+                    .to_string(),
+                "Answer draft not found"
+            );
+            assert!(poll(task, Purpose::LiveForm, None, None).is_err());
+            assert!(poll(
+                task,
+                Purpose::SavedQuestion,
+                Some(job_id.as_str()),
+                Some("email_body")
+            )
+            .is_err());
+            if iteration < 2 {
+                let stale_header = json!({"task_id":task,"job_id":job_id,"title":"Previous title","employer":"Example"});
+                assert!(matches!(
+                    crate::email_answer::status(&ws, &stale_header),
+                    Err(crate::request_error::RequestError::ListingChanged)
+                ));
+            }
+            // Exercise a pre-upgrade task-only client and the current bound client.
+            let body = if iteration == 0 {
+                json!({"task_id":task})
+            } else {
+                json!({"task_id":task,"job_id":job_id,"title":"Engineer","employer":"Example"})
+            }
+            .to_string();
+            if iteration == 1 {
+                ws.save_candidate_profile("unreadable profile").unwrap();
+                assert!(
+                    crate::email_answer::status(&ws, &json!({"task_id":task,"job_id":job_id}))
+                        .is_err()
+                );
+                ws.save_candidate_profile("{}").unwrap();
+            }
             if iteration == 2 {
                 ws.save_candidate_profile(&json!({"document_instructions":"Changed"}).to_string())
                     .unwrap();
@@ -1161,8 +1218,11 @@ mod tests {
         assert!(TASK.lock().unwrap().is_none());
         *TASK.lock().unwrap() = Some(Task {
             id: "form-replay-fixture".into(),
-            session_id: "expired-session".into(),
-            selector: "#question".into(),
+            binding: Binding {
+                purpose: Purpose::LiveForm,
+                session: "expired-session".into(),
+                selector: "#question".into(),
+            },
             digest: "stale".into(),
             result: Some(Ok(
                 json!({"text":"Research experience","facts":[1],"sources":["Experience with research"]}),
@@ -1172,6 +1232,11 @@ mod tests {
         let body = json!({"task_id":"form-replay-fixture"}).to_string();
         let mut form_responses = Vec::new();
         for _ in 0..2 {
+            assert!(
+                crate::email_answer::status(&ws, &json!({"task_id":"form-replay-fixture"}))
+                    .is_err()
+            );
+
             let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
             write!(client,"POST /api/form/answer-status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
             let (mut server, _) = listener.accept().unwrap();
@@ -1192,12 +1257,17 @@ mod tests {
         )
         .unwrap();
         assert_eq!(late, form_responses[0]);
-        *COMPLETED.lock().unwrap() = Some((
-            "expired-result".into(),
-            json!({"status":"complete"}),
-            std::time::Instant::now() - std::time::Duration::from_secs(601),
-        ));
-        assert!(poll("expired-result").is_err());
+        *COMPLETED.lock().unwrap() = Some(Completed {
+            id: "expired-result".into(),
+            binding: Binding {
+                purpose: Purpose::Email,
+                session: job_id.as_str().into(),
+                selector: "email_body".into(),
+            },
+            value: json!({"status":"complete"}),
+            at: std::time::Instant::now() - std::time::Duration::from_secs(601),
+        });
+        assert!(poll("expired-result", Purpose::Email, None, None).is_err());
         assert!(complete("expired-result", json!({"status":"complete"})).is_err());
         *COMPLETED.lock().unwrap() = None;
     }

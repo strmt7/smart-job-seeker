@@ -238,7 +238,12 @@ pub(crate) fn start(
     }
     let model = crate::model_preferences::for_native(ws)?;
     let task = crate::random_id()?;
-    crate::answer_task::start(task.clone(), model, input)?;
+    crate::answer_task::start(
+        crate::answer_task::Purpose::SavedQuestion,
+        task.clone(),
+        model,
+        input,
+    )?;
     Ok(json!({"task_id":task}))
 }
 
@@ -262,7 +267,12 @@ pub(crate) fn poll(
 ) -> Result<Value, String> {
     let session = format!("source:{}:{attempt}", job.as_str());
     let selector = format!("control:{number}");
-    let result = crate::answer_task::poll_bound(task, &session, &selector)?;
+    let result = crate::answer_task::poll(
+        task,
+        crate::answer_task::Purpose::SavedQuestion,
+        Some(&session),
+        Some(&selector),
+    )?;
     if !matches!(result["status"].as_str(), Some("running" | "complete")) {
         return crate::answer_task::complete(task, result);
     }
@@ -602,6 +612,7 @@ pub(crate) mod tests {
         let (_dir, mut ws, job, _) = fixture();
         let input = inputs(&ws, &job, ATTEMPT, 1).unwrap();
         crate::answer_task::set_completed_fixture(
+            crate::answer_task::Purpose::SavedQuestion,
             "question-task",
             input.clone(),
             json!({"text":"I built a fictional Rust service.","sources":input.facts,"evidence_check":{"status":"supported"}}),

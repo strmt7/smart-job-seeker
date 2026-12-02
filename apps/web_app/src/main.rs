@@ -42,6 +42,7 @@ mod duplicate_compare;
 mod duplicate_review;
 mod duplicate_search;
 mod email_action;
+mod email_answer;
 mod email_draft;
 mod email_prepare;
 pub mod email_worker;
@@ -882,13 +883,16 @@ fn draft_priority_facts(ws: &Workspace, value: &Value) -> Result<Vec<String>, St
     Ok(facts)
 }
 
-fn fit_candidate_context(ws: &Workspace) -> Result<(Vec<String>, String), String> {
-    let facts: Vec<String> = ws
-        .reviewed_facts_bounded(500, 1000)
-        .map_err(|e| e.to_string())?
+fn fit_reviewed_facts(ws: &Workspace) -> Result<Vec<String>, waypoint_workspace::WorkspaceError> {
+    Ok(ws
+        .reviewed_facts_bounded(500, 1000)?
         .into_iter()
         .map(|fact| fact.text)
-        .collect();
+        .collect())
+}
+
+fn fit_candidate_context(ws: &Workspace) -> Result<(Vec<String>, String), String> {
+    let facts = fit_reviewed_facts(ws).map_err(|error| error.to_string())?;
     let profile: Value = match ws.candidate_profile().map_err(|e| e.to_string())? {
         Some(text) => serde_json::from_str(&text).map_err(|_| "stored profile is invalid")?,
         None => json!({}),
@@ -938,12 +942,16 @@ fn full_job_listing(ws: &Workspace, job_id: &JobIdentityId) -> Result<String, St
         .job(job_id)
         .map_err(|e| e.to_string())?
         .ok_or("Job not found")?;
-    let description = ws
-        .job_description(job_id)
-        .map_err(|e| e.to_string())?
-        .unwrap_or_default();
-    let remote = ws.job_remote_status(job_id).map_err(|e| e.to_string())?;
-    Ok(fit_listing_text(&job, &description, remote))
+    stored_job_listing(ws, &job).map_err(|error| error.to_string())
+}
+
+fn stored_job_listing(
+    ws: &Workspace,
+    job: &waypoint_store::StoredJob,
+) -> Result<String, waypoint_workspace::WorkspaceError> {
+    let description = ws.job_description(&job.id)?.unwrap_or_default();
+    let remote = ws.job_remote_status(&job.id)?;
+    Ok(fit_listing_text(job, &description, remote))
 }
 
 fn fit_listing_text(
@@ -1764,57 +1772,6 @@ fn require_duplicate_index_ready(ws: &Workspace) -> Result<(), String> {
         return Err("Duplicate checks are still running; wait for indexing before interacting with an application".into());
     }
     Ok(())
-}
-
-fn email_answer_inputs(ws: &Workspace, id: &JobIdentityId) -> Result<answer_task::Inputs, String> {
-    let job = ws
-        .job(id)
-        .map_err(|error| error.to_string())?
-        .ok_or("Job not found")?;
-    if !matches!(
-        job.state,
-        ApplicationState::Shortlisted | ApplicationState::Prepared
-    ) {
-        return Err("Shortlist the job before drafting an email".into());
-    }
-    if ws
-        .has_duplicate_hold(id)
-        .map_err(|error| error.to_string())?
-    {
-        return Err("Review possible duplicate jobs before drafting an email".into());
-    }
-    let (all_facts, search_instructions) = fit_candidate_context(ws)?;
-    if all_facts.is_empty() {
-        return Err("Add reviewed qualifications before drafting an email".into());
-    }
-    let (_, listing, _) = fit_listing_digest(ws, id, &all_facts, &search_instructions)?;
-    let profile: Value = match ws.candidate_profile().map_err(|error| error.to_string())? {
-        Some(text) => serde_json::from_str(&text).map_err(|_| "stored profile is invalid")?,
-        None => json!({}),
-    };
-    let instructions: String = profile["document_instructions"]
-        .as_str()
-        .unwrap_or("")
-        .chars()
-        .take(2000)
-        .collect();
-    let question = format!("Write a concise application email body for the role {} at {}. Use only supported candidate facts, do not invent contact information, and leave the recipient and subject to the candidate.", job.title, job.employer);
-    let facts = fit_semantic_pool(&all_facts, &format!("{question}\n{listing}"));
-    let available_facts = all_facts.len();
-    let digest = Sha256Digest::of(&json!({"version":"answer-semantic-v1","job_id":id.as_str(),"question":question,"listing":listing,"all_facts":all_facts,"facts":facts,"instructions":instructions}).to_string()).as_str().to_owned();
-    Ok(answer_task::Inputs {
-        numeric_only: false,
-        max_length_utf16: None,
-        min_length_utf16: None,
-        session_id: id.as_str().to_owned(),
-        selector: "email_body".into(),
-        digest,
-        question,
-        listing,
-        facts,
-        available_facts,
-        instructions,
-    })
 }
 
 fn template_plan_inputs(
@@ -4045,33 +4002,10 @@ fn serve_request(
             email_document_reply(stream, &draft.mime, draft.receipt.evidence_status());
         }
         "/api/email-answer/start" => {
-            let id = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
-                .map_err(|error| error.to_string())?;
-            let input = email_answer_inputs(ws, &id)?;
-            let model = model_preferences::for_native(ws)?;
-            let task_id = random_id()?;
-            answer_task::start(task_id.clone(), model, input)?;
-            json_reply(stream, "200 OK", json!({"task_id":task_id}));
+            json_reply(stream, "200 OK", email_answer::start(ws, &body)?);
         }
         "/api/email-answer/status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            let mut result = answer_task::poll(id)?;
-            if result["status"] == "complete" {
-                let current = result["session_id"]
-                    .as_str()
-                    .and_then(|job| JobIdentityId::new(job).ok())
-                    .and_then(|job| email_answer_inputs(ws, &job).ok());
-                if result["selector"].as_str() != Some("email_body")
-                    || current.as_ref().map(|input| input.digest.as_str())
-                        != result["digest"].as_str()
-                {
-                    result = json!({"status":"failed","error":"The job, qualifications or instructions changed; draft the email again"});
-                }
-            }
-            if result["status"] != "running" {
-                result = answer_task::complete(id, result)?;
-            }
-            json_reply(stream, "200 OK", result);
+            json_reply(stream, "200 OK", email_answer::status(ws, &body)?);
         }
         "/api/documents/export-text-recheck-start" => {
             let job = JobIdentityId::new(body["job_id"].as_str().ok_or("missing job id")?)
@@ -7100,12 +7034,17 @@ fn serve_request(
             let input = answer_inputs(ws, current, selector)?;
             let model = model_preferences::for_native(ws)?;
             let task_id = random_id()?;
-            answer_task::start(task_id.clone(), model, input)?;
+            answer_task::start(
+                answer_task::Purpose::LiveForm,
+                task_id.clone(),
+                model,
+                input,
+            )?;
             json_reply(stream, "200 OK", json!({"task_id":task_id}));
         }
         "/api/form/answer-status" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;
-            let mut result = answer_task::poll(id)?;
+            let mut result = answer_task::poll(id, answer_task::Purpose::LiveForm, None, None)?;
             if result["status"] == "complete" {
                 let current = session
                     .as_mut()
@@ -13512,14 +13451,14 @@ mod tests {
             Some("Fictional role"),
         )
         .unwrap();
-        assert!(email_answer_inputs(&ws, &id).is_err());
+        assert!(email_answer::selected_inputs(&ws, &id, &Value::Null).is_err());
         ws.add_fact("Experience with research", FactOrigin::UserAttested)
             .unwrap();
-        let first = email_answer_inputs(&ws, &id).unwrap();
+        let first = email_answer::selected_inputs(&ws, &id, &Value::Null).unwrap();
         assert!(first.question.contains("Engineer"));
         ws.save_candidate_profile(&json!({"document_instructions":"Concise"}).to_string())
             .unwrap();
-        let second = email_answer_inputs(&ws, &id).unwrap();
+        let second = email_answer::selected_inputs(&ws, &id, &Value::Null).unwrap();
         assert_ne!(first.digest, second.digest);
         assert_eq!(second.selector, "email_body");
         ws.add_fact(
@@ -13527,7 +13466,7 @@ mod tests {
             FactOrigin::UserAttested,
         )
         .unwrap();
-        let third = email_answer_inputs(&ws, &id).unwrap();
+        let third = email_answer::selected_inputs(&ws, &id, &Value::Null).unwrap();
         assert_ne!(second.digest, third.digest);
         assert_eq!(third.available_facts, 2);
     }
@@ -15303,6 +15242,7 @@ mod tests {
                     .model_review_selectors
                     .remove("#fixture-rust");
                 answer_task::set_completed_fixture(
+                    crate::answer_task::Purpose::LiveForm,
                     "fixture-checkbox-advice",
                     checkbox,
                     json!({"text":"Review the qualification","sources":["Fictional research experience"]}),
@@ -15351,6 +15291,7 @@ mod tests {
             );
             let input = answer_inputs(&ws, session.as_ref().unwrap(), "#candidate").unwrap();
             answer_task::set_completed_fixture(
+                crate::answer_task::Purpose::LiveForm,
                 "fixture-draft",
                 input,
                 json!({"text":"Revised","sources":["Fictional research experience"],"evidence_check":{"status":"completed","claims":[]}}),

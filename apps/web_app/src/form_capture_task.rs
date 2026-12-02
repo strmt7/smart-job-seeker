@@ -304,6 +304,7 @@ mod tests {
             };
             if expected_capture {
                 crate::answer_task::set_completed_fixture(
+                    crate::answer_task::Purpose::LiveForm,
                     "pending-answer",
                     crate::answer_task::Inputs {
                         numeric_only: false,

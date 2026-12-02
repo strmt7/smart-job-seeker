@@ -600,6 +600,7 @@ mod tests {
         let input = source_answer::inputs_from_report(&ws, &job, attempt, 1, &report).unwrap();
         let original_digest = input.digest.clone();
         crate::answer_task::set_completed_fixture(
+            crate::answer_task::Purpose::SavedQuestion,
             task,
             input,
             json!({"text":"I built a fictional Rust service."}),

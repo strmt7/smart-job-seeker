@@ -456,3 +456,38 @@ encrypted drafts for the same job and opens the oldest through the ordinary
 list and read requests. The Linux candidate SHA-256 was
 `5d6b9995227ec11daed6db6030abb49e71cba1beef62402dfbac293f1093651f`.
 [SQLite row-value comparisons](https://www.sqlite.org/rowvalue.html)
+
+### Reopening an email suggestion and its attachments
+
+When a tab reopens an email suggestion, the composer now reads the selected
+role and saved PDF names in one SQLite snapshot. The lookup excludes file
+contents. Each suggestion poll carries the job ID, title and employer the
+person sees. The shared answer worker retains the originating workflow
+through completion and replay. A stale title asks the person to reopen the
+job. A temporary read error leaves the suggestion available for retry.
+
+The comparison used 90,000 fictional roles, six reviewed facts and three
+uploaded files. Previously the tab made two full dashboard reads, both of
+which exceeded the 64 MiB decoded limit. It made zero email status requests.
+The candidate made one composer read and one status request in each ordinary
+recovery. The independent startup dashboard still reached its limit.
+
+At both 1,280 and 412 pixels, the composer offered both PDFs, including the
+uppercase extension, and omitted the text file. The recipient and message
+started empty. A keyboard action copied the suggested text into the editor.
+The tester selected one PDF, entered a fictional recipient and downloaded
+the unsent email. An independent MIME parser recovered the exact recipient,
+subject, message and selected PDF bytes. Four additional browser cases
+covered a wrong-job result, an expired task, a transient failure and a newer
+pending task arriving before the previous response. The transient case took
+two status requests. All seven candidate app listeners closed.
+
+The browser supplied the fictional model completion. Job reads, uploaded
+PDFs, the expired status response, selection, visual-review lookup, local
+email preparation and the download used the compiled app. The Rust route
+test separately exercised the actual answer worker and its replay cache,
+including a changed profile, a stale heading, a malformed profile followed
+by repair, a form task and a wrong job. Email suggestions use the existing
+in-process replay window of ten minutes. A saved unsent email has a
+separate durable application record.
+[Email suggestion context](../../apps/web_app/src/email_answer.rs) · [Answer worker](../../apps/web_app/src/answer_task.rs) · [Browser recovery regression](../../apps/web_app/tests/email-answer-recovery-ui.test.js)

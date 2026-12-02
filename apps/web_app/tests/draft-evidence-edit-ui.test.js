@@ -12,5 +12,5 @@ input.events[0]();assert.match(first.textContent,/edited after insertion/);
 bind(input,second);assert.equal(input.events.length,1);assert.match(second.textContent,/original generated text/);
 input.events[0]();assert.match(second.textContent,/edited after insertion/);
 assert.ok(source.includes('bindDraftEvidence(input,evidenceState)'));
-assert.ok(source.includes('bindDraftEvidence(message,evidenceState)'));
+assert.match(source,/bindDraftEvidence\(message,\s*evidenceState\)/);
 console.log('Draft evidence edit-state checks passed.');
