@@ -240,7 +240,8 @@ async function checkSavedEmailDownload(address) {
         if (u.protocol === 'chrome-extension:') return route.continue();
         if (u.origin !== origin) return route.abort();
         if (u.pathname === '/api/state') {
-          const response = await route.fetch(),
+          const routeOptions = options['source-assets'] ? {url: new URL('/api/state', u.origin).toString()} : {};
+          const response = await route.fetch(routeOptions),
             data = await response.json();
           data.jobs = jobs;
           data.documents = [

@@ -1,17 +1,18 @@
 //! Dashboard, listing and document reads from the active workspace.
 
-use crate::http_server::Request;
+use crate::http_server::{Request, RESPONSE};
 use crate::request_error::RequestError;
+use flate2::{write::GzEncoder, Compression};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::io::Write;
+use std::io::{self, BufWriter, Write};
 use waypoint_domain::JobIdentityId;
 use waypoint_search::{freshness, Freshness};
 use waypoint_store::{jobicy_observations::JobicyObservation, StoredJob};
 use waypoint_workspace::{DiscoveryTarget, Workspace};
 
 pub(crate) enum Route {
-    State,
+    State { gzip: bool },
     Profile,
     ListingDescription,
     Document,
@@ -22,7 +23,8 @@ pub(crate) enum Route {
 impl Route {
     pub(crate) fn select(request: &Request) -> Option<Self> {
         match (request.method.as_str(), request.path.as_str()) {
-            ("GET", "/api/state") => Some(Self::State),
+            ("GET", "/api/state") => Some(Self::State { gzip: false }),
+            ("GET", "/api/state?encoding=gzip") => Some(Self::State { gzip: true }),
             ("GET", "/api/profile") => Some(Self::Profile),
             ("POST", "/api/listing-description") => Some(Self::ListingDescription),
             ("POST", "/api/documents/download") => Some(Self::Document),
@@ -34,8 +36,9 @@ impl Route {
 
     pub(crate) fn bind(self, ws: &Workspace, request: &Request) -> Result<Read, RequestError> {
         Ok(match self {
-            Self::State => Read::State {
+            Self::State { gzip } => Read::State {
                 sealing: ws.sealing_status(),
+                gzip,
             },
             Self::Profile => Read::Profile,
             Self::ListingDescription => {
@@ -92,6 +95,7 @@ impl Route {
 pub(crate) enum Read {
     State {
         sealing: String,
+        gzip: bool,
     },
     Profile,
     ListingDescription {
@@ -114,10 +118,20 @@ pub(crate) enum Read {
 impl Read {
     pub(crate) fn reply(self, ws: &Workspace, stream: &mut impl Write) -> Result<(), RequestError> {
         match self {
-            Self::State { sealing } => {
+            Self::State { sealing, gzip } => {
                 let snapshot = ws.read_snapshot(|workspace| project(workspace, sealing))?;
-                let body = serde_json::to_string(&snapshot).map_err(|error| error.to_string())?;
-                crate::reply(stream, "200 OK", "application/json; charset=utf-8", &body);
+                let body = if gzip {
+                    compress_snapshot(&snapshot)?
+                } else {
+                    serde_json::to_vec(&snapshot).map_err(|error| error.to_string())?
+                };
+                crate::reply_bytes(
+                    stream,
+                    "200 OK",
+                    "application/json; charset=utf-8",
+                    gzip,
+                    &body,
+                );
             }
             Self::Profile => {
                 let profile = read_profile(ws)?;
@@ -159,6 +173,55 @@ impl Read {
             }
         }
         Ok(())
+    }
+}
+
+// The encoded body must leave space for the HTTP frame within the transport
+// allowance. Bound decoded JSON separately to limit browser parsing memory.
+const MAX_COMPRESSED_STATE: usize = RESPONSE - 1024;
+const MAX_DECODED_STATE: usize = 2 * RESPONSE;
+
+fn compress_snapshot(snapshot: &Snapshot) -> Result<Vec<u8>, RequestError> {
+    let buffer = ByteBudget::new(Vec::new(), MAX_COMPRESSED_STATE);
+    let encoder = GzEncoder::new(buffer, Compression::fast());
+    let mut output = ByteBudget::new(
+        BufWriter::with_capacity(32 * 1024, encoder),
+        MAX_DECODED_STATE,
+    );
+    serde_json::to_writer(&mut output, snapshot).map_err(|error| error.to_string())?;
+    let encoder = output
+        .inner
+        .into_inner()
+        .map_err(|error| error.to_string())?;
+    let compressed = encoder.finish().map_err(|error| error.to_string())?;
+    Ok(compressed.inner)
+}
+
+struct ByteBudget<W> {
+    inner: W,
+    left: usize,
+}
+
+impl<W> ByteBudget<W> {
+    fn new(inner: W, limit: usize) -> Self {
+        Self { inner, left: limit }
+    }
+}
+
+impl<W: Write> Write for ByteBudget<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() > self.left {
+            return Err(io::Error::other(
+                "The workspace snapshot exceeds its size limit",
+            ));
+        }
+        let written = self.inner.write(bytes)?;
+        self.left -= written;
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
     }
 }
 
@@ -353,6 +416,58 @@ fn match_basis(skills: &[String], description_available: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Read as _;
+
+    #[test]
+    fn compressed_workspace_has_the_same_json_as_the_plain_read() {
+        let mut ws = Workspace::in_memory().unwrap();
+        crate::manual_job::add(
+            &mut ws,
+            &json!({"url":"https://example.invalid/role","title":"Ingénieure","employer":"Fictional Énergie"}),
+            0,
+        )
+        .unwrap();
+        let read = |path: &str| {
+            let request = Request {
+                method: "GET".into(),
+                path: path.into(),
+                filename: String::new(),
+                body: Vec::new(),
+            };
+            let mut response = Vec::new();
+            Route::select(&request)
+                .unwrap()
+                .bind(&ws, &request)
+                .unwrap()
+                .reply(&ws, &mut response)
+                .unwrap();
+            response
+        };
+        let uncompressed = read("/api/state");
+        let compressed = read("/api/state?encoding=gzip");
+        let end = |response: &[u8]| response.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+        let header = std::str::from_utf8(&compressed[..end(&compressed)]).unwrap();
+        assert!(header.contains("Content-Encoding: gzip\r\n"));
+        assert!(header.contains(&format!(
+            "Content-Length: {}\r\n",
+            compressed.len() - end(&compressed)
+        )));
+        let mut data = Vec::new();
+        flate2::read::GzDecoder::new(&compressed[end(&compressed)..])
+            .read_to_end(&mut data)
+            .unwrap();
+        assert_eq!(data, uncompressed[end(&uncompressed)..]);
+    }
+
+    #[test]
+    fn snapshot_byte_budget_refuses_overflow_before_writing() {
+        let mut writer = ByteBudget::new(Vec::new(), 3);
+        writer.write_all(b"ab").unwrap();
+        assert!(writer.write_all(b"cd").is_err());
+        writer.write_all(b"c").unwrap();
+        assert!(writer.write_all(b"d").is_err());
+        assert_eq!(writer.inner, b"abc");
+    }
 
     #[test]
     fn listing_observation_preserves_unknown_and_age_boundaries() {

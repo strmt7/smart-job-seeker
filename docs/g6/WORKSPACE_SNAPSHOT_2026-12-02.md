@@ -156,22 +156,60 @@ save through the appearance of the comparison action. The large cold restore
 also reopened the original profile and revision, the unsent draft and its
 five exact PDFs.
 
+## Browser response transport at 50,000 jobs
+
+The compiled browser now requests gzip on the workspace read. The existing
+plain endpoint still serves JSON for callers that request it. One SQLite
+read produces the snapshot. Its JSON is encoded in bounded chunks with
+separate limits for the encoded frame and the decoded browser body. It uses
+the already resolved compression package. [Read routes](../../apps/web_app/src/workspace_read.rs) · [HTTP content coding](https://www.rfc-editor.org/rfc/rfc9110.html#section-8.4)
+
+| Saved jobs | Previous plain response | Compressed response | Decoded JSON |
+| ---: | --- | --- | ---: |
+| 500 | 403,667 bytes | 53,377 bytes | 403,667 bytes |
+| 32,000 | 25,933,376 bytes | 2,981,691 bytes | 25,933,376 bytes |
+| 50,000 | HTTP 500, transport budget exceeded | 4,560,366 bytes | 40,538,876 bytes |
+| 90,000 | HTTP 500, transport budget exceeded | HTTP 400, decoded limit exceeded | — |
+
+The decoded rows and rank order matched below the old transport limit,
+except for clock-driven observation ages. At 500 jobs the two medians were
+10.72 ms. At 32,000 jobs medians were 812 ms plain and 774 ms compressed
+across three local requests per build. The single 50,000-job compressed
+read completed in 1.27 seconds. Both compiled Chromium widths loaded all
+50,000 records and reopened one active role and one archived role by
+keyboard. The 90,000-job fixture returned a complete error response at the
+64 MiB decoded limit. All 15 app listeners closed. Hosted Windows throughput
+at this size remains unmeasured.
+
+The compiled viewport qualification passed all 90 Linux cases. The separate
+source-assets qualification retained access to the plain endpoint on the
+previous executable and passed all 90 viewport cases with the new scripts.
+
 ## Next steps for large workspaces
 
 1. Trace full refreshes after a successful profile save and a fit result.
    Measure server work, JSON parsing, DOM work and requests separately. Include
    500, 5,000 and 20,000 saved roles and a long multibyte description. The
    stale-profile comparison and keyboard archive journey have separate evidence above.
-2. Keep the saved job ID as the selection and application-history key. Design
-   an indexed page cursor only after defining which workspace and ranking
-   revision makes its score and tie-breakers valid. Store or compute the
-   stable sort key consistently before evaluating keyset pagination.
+2. Keep the saved job ID as the selection and application-history key. Bind a
+   job-list revision to listing content, reviewed qualifications, search
+   criteria, visibility, manual review and source availability. Publish a new
+   rank projection only when those input revisions still agree. Put work
+   requiring SQLite writes on the workspace owner so installed read workers
+   can continue opening read-only connections.
+3. Index the active sort keys and the stable job ID. Retain the current
+   constraint buckets, evidence overlap, alphabetical ties and excluded-row
+   recency. Bind each page cursor to the projection revision, filters and
+   sort. When the snapshot changes, restart the page read and keep the
+   already selected role addressable by ID.
    [SQLite scrolling queries](https://www.sqlite.org/rowvalue.html#scrolling_window_queries)
-3. Keep the current role selected across a profile change, archive update and
+4. Keep the current role selected across a profile change, archive update and
    a page transition. Exercise bulk selection within the visible results and
    manual assessment of a role outside the search criteria. Verify that
    revised counts and recovery messages are announced without moving focus.
    [WCAG status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html)
-4. Compare the same workspace and interaction trace before and after each
+5. Compare the same workspace and interaction trace before and after each
    change. Check exact rows, unknown criteria, out-of-order reads, restart and
    reopen of an archived job's saved files before changing the default path.
+   Include a coherent page read while a competing editor archives a job and
+   a dataset above the present full-response budget.

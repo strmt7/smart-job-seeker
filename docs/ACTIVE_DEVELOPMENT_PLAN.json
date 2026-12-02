@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-02",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "787f9eb4efbdf0d12f047bbc6c2231581c9dc431",
+    "code_checkpoint": "6988555e0b951d83b01a5542179f68c5b38a753f",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,9 +21,9 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-02",
-    "code_checkpoint": "787f9eb4efbdf0d12f047bbc6c2231581c9dc431",
-    "rust_checkpoint": "787f9eb4efbdf0d12f047bbc6c2231581c9dc431",
-    "linux_workspace": {"passed": 1498, "failed": 0, "ignored": 327, "sections": 43},
+    "code_checkpoint": "6988555e0b951d83b01a5542179f68c5b38a753f",
+    "rust_checkpoint": "6988555e0b951d83b01a5542179f68c5b38a753f",
+    "linux_workspace": {"passed": 1500, "failed": 0, "ignored": 327, "sections": 43},
     "linux_ui_scripts": {"passed": 172, "failed": 0},
     "linux_python_tools": {"passed": 167, "failed": 0, "skipped": 19},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
@@ -32,12 +32,22 @@
     "remote_location": "docs/g1/JOBICY_REMOTE_LOCATION_2026-12-02.md",
     "saved_archives": "docs/g1/EMAIL_ARCHIVE_CPU_2026-12-02.md",
     "observed_successful_hosted_check": {
-      "head_sha": "0e0d2b21c96935fbc5658bab692e634cf63ad872",
-      "ci_run": 46874722073,
-      "windows_workspace": {"passed": 1621, "failed": 0, "ignored": 462, "sections": 43},
+      "head_sha": "d8dbc1855afd3e35b71862c74b087f9f03d22533",
+      "ci_run": 46880058005,
+      "windows_workspace": {"passed": 1622, "failed": 0, "ignored": 462, "sections": 43},
       "real_browser_zoom_step_passed": true,
       "compiled_windows_layout_cases": {"passed": 358, "failed": 0},
-      "encrypted_restore": {"files": 14, "bytes": 35971720, "draft_bytes": 14346385, "verified_packet_files": 9, "restored_pdfs": 5}
+      "encrypted_restore": {"files": 14, "bytes": 35971720, "draft_bytes": 14346385, "verified_packet_files": 9, "restored_pdfs": 5, "profile_reopened": true},
+      "minimal_installed_package": {
+        "head_sha": "4255a718e9b31c06f440c4f7729468f13c650dc9",
+        "ci_run": 46878565270,
+        "build_job": 143451191309,
+        "bundle_sha256": "51a4ea106b6f9cf68355d1e1a81927744660a562abbc7d709317fade0b0f772e",
+        "administrator": true,
+        "pdf_tools_verified": true,
+        "repair_verified": true,
+        "removal_verified": true
+      }
     }
   },
   "current_hosted_checks": {

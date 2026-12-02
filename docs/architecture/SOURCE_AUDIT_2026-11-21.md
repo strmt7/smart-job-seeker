@@ -710,3 +710,29 @@ transaction retains the last display name when the field is missing. The
 archived fixture retained its stage and content digest on an unchanged
 response with that field missing. The two public response replays retained
 162 exact addresses and added zero duplicate records. [Board replay](../g1/BOARD_DESCRIPTION_TEXT_2026-12-02.md#european-boards-and-published-company-names)
+
+### Installed Windows program qualification
+
+The optional hosted workflow installed the canonical release build from a
+minimal ZIP into a disposable path with spaces and non-ASCII text. With
+only Windows system directories on `PATH`, the bundled Python, PDFium,
+pypdf and Pillow parsed and rendered both fictional pages. Repair retained
+the previous executable with its original digest. The installed program
+reopened 14 encrypted workspace files and verified all nine packet members,
+including the exact 14,346,385-byte unsent draft and its five PDFs. The
+missing-key test blocked reads and writes until Retry recovered the exact
+draft. All three native listeners closed. Uninstall removed the current
+program and kept the verified previous copy. The recorded token had
+administrator privileges. [Installed run](https://github.com/strmt7/smart-job-seeker/actions/runs/46878565270/job/143451191309)
+
+### Workspace response size and browser decoding
+
+Reviewed the state response through projection, the HTTP writer and the
+Windows workspace read worker. The transport allows a 32 MiB frame. The old
+50,000-job Linux fixture exceeded that limit and returned a complete error.
+The new browser request carries the same JSON in a smaller gzip frame. The
+writer bounds decoded JSON to 64 MiB and retains space for the HTTP frame.
+It completes encoding before writing the header, so a failed budget check
+leaves no partial success response. The ordinary plain route stays available
+with its existing budget. Indexed, revision-bound pages remain the design
+for larger workspaces. [Capacity evidence and page plan](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browser-response-transport-at-50000-jobs)

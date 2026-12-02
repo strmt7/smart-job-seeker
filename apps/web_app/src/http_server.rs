@@ -14,7 +14,7 @@ const CONTROL_RESPONSE: usize = 512 * 1024;
 // An unclassified socket needs room for one header before it can be admitted.
 const WORK_BUFFERS: usize =
     BUFFERS - MAX_CONNECTIONS * crate::MAX_REQUEST - CONTROL_CONNECTIONS * CONTROL_RESPONSE;
-const RESPONSE: usize = 32 * 1024 * 1024;
+pub(crate) const RESPONSE: usize = 32 * 1024 * 1024;
 const WORK_ADMISSION: usize = WORK_BUFFERS - RESPONSE;
 const IO_QUOTA: usize = 256 * 1024;
 const ACCEPT_QUOTA: usize = 16;

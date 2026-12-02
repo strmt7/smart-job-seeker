@@ -2247,9 +2247,18 @@ impl InferenceMemoryPolicy {
 }
 
 fn reply(stream: &mut impl Write, status: &str, content_type: &str, body: &str) {
-    let header = format!("HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'\r\nConnection: close\r\n\r\n", body.len());
+    reply_bytes(stream, status, content_type, false, body.as_bytes());
+}
+
+fn reply_bytes(stream: &mut impl Write, status: &str, content_type: &str, gzip: bool, body: &[u8]) {
+    let encoding = if gzip {
+        "Content-Encoding: gzip\r\n"
+    } else {
+        ""
+    };
+    let header = format!("HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\n{encoding}Content-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'\r\nConnection: close\r\n\r\n", body.len());
     let _ = stream.write_all(header.as_bytes());
-    let _ = stream.write_all(body.as_bytes());
+    let _ = stream.write_all(body);
 }
 
 fn json_reply(stream: &mut impl Write, status: &str, value: Value) {
