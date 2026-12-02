@@ -750,17 +750,23 @@ for larger workspaces. [Capacity evidence and page plan](../g6/WORKSPACE_SNAPSHO
 
 ### Current source inventory and review progress
 
-At `477a4d0a950220eb675eb77344c4bcafc42d607e`, the tracked source inventory
-contains 1,536 files and 653,602 UTF-8 lines. Its private ledger records every
+At `7861502947781a5c9f2ab9a38bb43840404554a4`, the tracked source inventory
+contains 1,538 files and 654,375 UTF-8 lines. Its private ledger records every
 path, size, content digest and physical line count. The ledger SHA-256 is
-`087b01bfbecb4ca6ce1570da0cd32722073025ac29caf2f7f74b104a9f3e4659`.
+`32dcedd0bff2f7ca4f86b76e5da5efb705ff800f6daaafe8a73c9e615e14ffd7`.
 
 | Scope | Files | Physical lines |
 | --- | ---: | ---: |
-| First-party code, tests and configuration | 869 | 261,631 |
-| Other text and project records | 557 | 75,394 |
+| First-party code, tests and configuration | 871 | 262,124 |
+| Other text and project records | 557 | 75,674 |
 | Vendored text | 31 | 316,577 |
 | Binary assets | 79 | — |
+
+Structural checks parsed 98 Python files, 202 standalone JavaScript files,
+27 JSON files, 16 TOML files, three YAML files and all 14 tracked PowerShell
+scripts. Two JavaScript files are async expressions passed to DevTools
+through `Runtime.callFunctionOn`. Both parsed in that function-expression
+scope. Rust formatting and workspace tests covered the compiled crate graph.
 
 The completed line reviews above cover individual owners and paths. Continue
 through the remaining first-party files by owner, starting with installed
@@ -769,6 +775,26 @@ form and application history boundaries. For each file, bind the review to
 its source digest, note the entry points and failure behavior, and retest
 observed defects through the compiled app. This inventory makes the
 remaining review visible. Full line coverage remains open.
+
+### Persisted visibility and qualification entry points
+
+| Complete source file | Physical lines | SHA-256 prefix |
+| --- | ---: | --- |
+| `crates/waypoint_store/src/job_visibility.rs` | 263 | `c0450cfcfe06` |
+| `crates/waypoint_store/src/jobicy_observations.rs` | 124 | `2630498f0c69` |
+| `crates/waypoint_workspace/src/jobicy_status.rs` | 284 | `8c96cf66cf43` |
+| `tools/qualify_workspace_backup.py` | 292 | `3558c170a050` |
+| `tools/qualify_layout.py` | 136 | `5bb086a4fccc` |
+| `apps/web_app/scripts/qualify-installed-workspace.ps1` | 119 | `97b240210fdc` |
+| `tools/qualify_jobicy_live.py` | 90 | `ffd7c017d720` |
+
+Archive revisions are checked and advanced in a single transaction. A no-op
+keeps its revision, and competing archive writes can commit a transition
+only once. The Jobicy planner now gets just the IDs and addresses it needs
+from an ordered query, using persisted observations for the same exact
+address. The regression retains the selected job and the 100-posting limit,
+then prioritizes the previously unchecked posting on the next batch.
+[Batch evidence](../g1/JOBICY_AVAILABILITY_2026-12-02.md#planning-a-batch-in-a-large-workspace)
 
 ### Workspace projection and response limits
 
@@ -801,7 +827,7 @@ before Chromium started. The runner now selects the first matching
 application and forwards each executable path as one argument. A controlled
 PowerShell probe reproduced the two results, then verified the exact
 selected Node, browser and app paths with spaces and non-ASCII characters.
-[Installed-package runner](../../apps/web_app/scripts/qualify-installed-workspace.ps1) · [Hosted launcher failure](https://github.com/strmt7/smart-job-seeker/actions/runs/46891145585/job/143495292916)
+[Installed-package runner](../../apps/web_app/scripts/qualify-installed-workspace.ps1) · [Hosted launcher failure](https://github.com/strmt7/smart-job-seeker/actions/runs/46891145585/job/143495292916) · [PowerShell command resolution](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/get-command?view=powershell-7.6)
 
 ### LibreOffice settings and converted PDF reads
 

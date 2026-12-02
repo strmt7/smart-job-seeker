@@ -5,7 +5,8 @@ The native runtime and durable saved-form paths below were revised on
 November 26 after checking their normal entry points.
 Qualification scope and the remaining source review are recorded separately.
 [Source and assumptions audit](SOURCE_AUDIT_2026-11-21.md) ·
-[Windows runtime setup](../RUNTIME_SETUP.md#runtime-lifetime)
+[Windows runtime setup](../RUNTIME_SETUP.md#runtime-lifetime) ·
+[December workspace update](#december-2-workspace-architecture)
 
 ## System context
 
@@ -499,3 +500,39 @@ owned runtime files beside the executable. The packaged installer and runtime
 setup handle different artifacts. Local validation depends on the exact
 runtime and required tool state. Clean-host installation, import verification,
 upgrade and recovery still need release evidence. [Build helper](../../apps/web_app/scripts/build-windows.ps1) · [Package builder](../../apps/web_app/scripts/package-windows.py) · [Installer](../../apps/web_app/scripts/install-package.ps1) · [Runtime setup](../RUNTIME_SETUP.md)
+
+## December 2 workspace architecture
+
+This update follows the running workspace at `78615029`. The earlier
+diagrams provide the system context and crate boundaries.
+
+```mermaid
+flowchart LR
+    Provider[Public board response] --> Connector[Typed source connector]
+    Connector --> Import[Workspace import transaction]
+    Import --> Store[Workspace SQLite or SQLCipher]
+    Profile[Revisioned profile or archive edit] --> Store
+    Store --> Read[Coherent workspace read]
+    Read --> Rank[Deterministic ranking and evidence projection]
+    Rank --> Page[Bounded local workspace response]
+    Store --> Details[Profile listing and document reads]
+    Page --> UI[Saved jobs and active view]
+    Details --> UI
+```
+
+| Boundary | Current responsibility |
+| --- | --- |
+| Source connector | Parse a permitted board response into listing facts and source identities. Greenhouse counts and posting IDs must agree across the batch. A company display name can change without changing the saved identity. [Connectors](../../crates/waypoint_connectors/src/lib.rs) |
+| Workspace import | Resolve the publisher identity and atomically update the job, source revision, exact route and discovery receipt. Keep the application stage and existing records when the publisher moves a listing. [Import transaction](../../crates/waypoint_workspace/src/lib.rs) · [Listing identity](../../crates/waypoint_workspace/src/listing_identity.rs) |
+| Availability observation | Store Jobicy's check time and result against the checked listing address. A later address and a newer observation take precedence. Saved history stays addressable by the local job ID. [Observation storage](../../crates/waypoint_store/src/jobicy_observations.rs) |
+| Personal details and archive writes | Compare the persisted profile digest or the row's archive revision before writing. The UI can rebase a stale profile edit and keep newer unsaved text visible during a save. Archiving changes workspace visibility while retaining the application's stage. [Profile and archive writes](../../crates/waypoint_workspace/src/lib.rs) · [Workspace interface](../../apps/web_app/web/app.js) |
+| Dashboard read | Use one database snapshot to assemble the typed ranked rows and metadata. Enforce separate compressed and decoded bounds. Fetch the exact revisioned profile and selected listing evidence independently. [Read routes and response projection](../../apps/web_app/src/workspace_read.rs) |
+| Saved application and restore | Bind archived materials to exact file digests. The compiled recovery check reopens a relocated copy and compares both history and packet bytes. Windows evidence uses SQLCipher with the original account's DPAPI key. [Recovery qualifier](../../tools/qualify_workspace_backup.py) |
+
+The full workspace read still supplies the list, pending-task lookups and
+selection reconciliation. The indexed page design moves selected job and
+pending work to explicit revision-bound reads first. Then the jobs list can
+request a small ranked page with stable tie-breaks and exact archive and
+text-filter semantics. A stale page cursor must let the browser refresh the
+result and keep the selected saved job accessible by ID.
+[Scale experiments and page design](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#next-steps-for-large-workspaces)
