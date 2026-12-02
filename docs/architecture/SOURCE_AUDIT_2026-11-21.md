@@ -602,3 +602,34 @@ Only the separate image download checked that its current bytes still matched.
 The selected report now streams the final image fingerprint and projects its
 availability without changing the saved report. The attempt list defers old
 inline final-review reports to that same reader. [Reopen evidence](../g1/EMAIL_ARCHIVE_CPU_2026-12-02.md#reopening-the-exact-final-review-image)
+
+### Reviewed lesson inventory and mapping
+
+| Complete source file | Physical lines | SHA-256 prefix |
+| --- | ---: | --- |
+| `crates/waypoint_store/src/form_experiences.rs` | 309 | `8c9b7b852083` |
+| `crates/waypoint_workspace/src/form_experience.rs` | 826 | `5a3e148ff578` |
+| `apps/web_app/src/experience_inference.rs` | 720 | `0cac373cd3b8` |
+| `crates/waypoint_lifecycle/src/learning.rs` | 42 | `5577518c1ac6` |
+
+Lesson selection previously read the ID list, then loaded each ID in a
+separate SQLite statement. Replacing a revoked item between those reads
+produced a 499-row mixture of two 500-row inventories in a controlled WAL
+fixture. The new read uses one statement in stable ID order. A change during
+that read preserved the full snapshot and appeared on the next query.
+On 500 fictional active rows and two revoked rows, the verified query count
+fell from 501 to one. The ordered active records and revisions matched in the
+paired stable reads. SQLite-only medians across 25 iterations were 1.52 and
+0.25 ms. The workspace still validates every decoded record before ranking
+and binds changes to the previously reviewed revisions. Model guidance and
+rendering use the existing selection path. [Store reader](../../crates/waypoint_store/src/form_experiences.rs) · [SQLite isolation](https://www.sqlite.org/isolation.html)
+
+### Windows installer transaction review
+
+Read all 768 lines of `install-package.ps1` at `18cc6c8b9c30`. The installer
+checks the copied app and dependency inventory, publishes a sibling stage,
+and retains a previous program directory and recovery record during repair
+or upgrade. Repair can begin with damaged program files. Upgrade checks
+against its original package before moving the previous directory. The
+clean-host plan must qualify those two recovery cases with their original
+bytes, independently of preserving the workspace. [Installer source](../../apps/web_app/scripts/install-package.ps1) · [Earlier installation rehearsal](../g1/WINDOWS_INSTALL_REPAIR_RECOVERY_2026-11-23.md)

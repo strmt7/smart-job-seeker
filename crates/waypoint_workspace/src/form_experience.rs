@@ -145,16 +145,13 @@ impl Workspace {
     /// Fresh, bounded inventory for user review. No decrypted cache is retained.
     pub fn form_experiences(&self) -> Result<Vec<ExperienceMatch>, WorkspaceError> {
         let mut entries = Vec::new();
-        for id in self.store.form_experience_ids()? {
-            let Some((revision, bytes)) = self.store.form_experience(&id)? else {
-                continue;
-            };
-            let experience: Experience = serde_json::from_slice(&bytes)
+        for record in self.store.form_experiences()? {
+            let experience: Experience = serde_json::from_slice(&record.content)
                 .map_err(|e| WorkspaceError::Export(format!("Invalid stored experience: {e}")))?;
             validate(&experience)?;
             entries.push(ExperienceMatch {
-                id,
-                revision,
+                id: record.id,
+                revision: record.revision,
                 experience,
                 same_platform: false,
             });

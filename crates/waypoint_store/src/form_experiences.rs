@@ -7,6 +7,12 @@ use waypoint_seal::SealerKind;
 const MAX_EXPERIENCES: usize = 500;
 const MAX_CONTENT: usize = 16 * 1024;
 
+pub struct FormExperienceRecord {
+    pub id: String,
+    pub revision: u64,
+    pub content: Vec<u8>,
+}
+
 fn failure(kind: std::io::ErrorKind, message: &'static str) -> StoreError {
     StoreError::ToSqlConversionFailure(Box::new(std::io::Error::new(kind, message)))
 }
@@ -77,27 +83,55 @@ impl Store {
             )
             .optional()?;
         row.map(|(revision, sealed)| {
-            let sealer = self
-                .sealer
-                .as_ref()
-                .filter(|s| s.kind() == SealerKind::Dpapi)
-                .ok_or_else(|| {
-                    StoreError::ToSqlConversionFailure(Box::new(
-                        waypoint_seal::SealError::Unavailable,
-                    ))
-                })?;
-            let content = sealer
-                .unseal(&sealed)
-                .map_err(|e| StoreError::ToSqlConversionFailure(Box::new(e)))?;
-            if content.is_empty() || content.len() > MAX_CONTENT {
-                return Err(failure(
-                    std::io::ErrorKind::InvalidData,
-                    "Invalid stored form experience",
-                ));
-            }
-            Ok((revision, content))
+            self.open_form_experience(&sealed)
+                .map(|content| (revision, content))
         })
         .transpose()
+    }
+
+    /// Read all current records in one SQLite snapshot, in stable ID order.
+    pub fn form_experiences(&self) -> Result<Vec<FormExperienceRecord>, StoreError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id,revision,sealed_content FROM form_experiences
+             WHERE sealed_content IS NOT NULL ORDER BY id LIMIT ?1",
+        )?;
+        let mut rows = stmt.query([(MAX_EXPERIENCES + 1) as i64])?;
+        let mut records = Vec::new();
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            if records.len() == MAX_EXPERIENCES || !valid_id(&id) {
+                return Err(failure(
+                    std::io::ErrorKind::InvalidData,
+                    "Invalid experience inventory",
+                ));
+            }
+            records.push(FormExperienceRecord {
+                id,
+                revision: row.get(1)?,
+                content: self.open_form_experience(row.get_ref(2)?.as_blob()?)?,
+            });
+        }
+        Ok(records)
+    }
+
+    fn open_form_experience(&self, sealed: &[u8]) -> Result<Vec<u8>, StoreError> {
+        let sealer = self
+            .sealer
+            .as_ref()
+            .filter(|s| s.kind() == SealerKind::Dpapi)
+            .ok_or_else(|| {
+                StoreError::ToSqlConversionFailure(Box::new(waypoint_seal::SealError::Unavailable))
+            })?;
+        let content = sealer
+            .unseal(sealed)
+            .map_err(|e| StoreError::ToSqlConversionFailure(Box::new(e)))?;
+        if content.is_empty() || content.len() > MAX_CONTENT {
+            return Err(failure(
+                std::io::ErrorKind::InvalidData,
+                "Invalid stored form experience",
+            ));
+        }
+        Ok(content)
     }
 
     /// List opaque identifiers for subsequent bounded, individually validated reads.
@@ -153,6 +187,7 @@ mod tests {
             )
             .is_err());
         assert!(store.form_experience_ids().unwrap().is_empty());
+        assert!(store.form_experiences().unwrap().is_empty());
     }
 
     #[cfg(windows)]
@@ -190,6 +225,23 @@ mod tests {
             store.form_experience_ids().unwrap(),
             vec!["00000000000000000000000000000001"]
         );
+        let earlier = "00000000000000000000000000000000";
+        let later = "00000000000000000000000000000001";
+        assert_eq!(
+            store
+                .save_form_experience(earlier, 0, b"other correction")
+                .unwrap(),
+            1
+        );
+        let records = store.form_experiences().unwrap();
+        assert_eq!(records.len(), 2);
+        for (record, expected) in records.iter().zip([earlier, later]) {
+            assert_eq!(record.id, expected);
+            assert_eq!(
+                Some((record.revision, record.content.clone())),
+                store.form_experience(expected).unwrap()
+            );
+        }
         assert_eq!(
             store
                 .save_form_experience("00000000000000000000000000000001", 1, b"updated")
@@ -209,6 +261,9 @@ mod tests {
             .form_experience("00000000000000000000000000000001")
             .unwrap()
             .is_none());
+        let remaining = store.form_experiences().unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].id, earlier);
         assert!(store
             .save_form_experience("00000000000000000000000000000001", 0, b"reused")
             .is_err());
