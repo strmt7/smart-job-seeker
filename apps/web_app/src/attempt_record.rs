@@ -1261,28 +1261,40 @@ pub(crate) fn source_page_projection(
     })
 }
 
-fn read_attempt_metadata(directory: &Path) -> Result<Value, String> {
-    const LIMIT: u64 = 64 * 1024;
+const ATTEMPT_METADATA_BYTES: usize = 64 * 1024;
+
+fn attempt_metadata_bytes(directory: &Path) -> Result<Vec<u8>, String> {
     let path = directory.join("attempt.json");
     let metadata =
         fs::symlink_metadata(&path).map_err(|_| "Application record metadata not found")?;
-    if !metadata.is_file() || crate::recorded_preview::linked(&metadata) || metadata.len() > LIMIT {
+    if !metadata.is_file()
+        || crate::recorded_preview::linked(&metadata)
+        || metadata.len() > ATTEMPT_METADATA_BYTES as u64
+    {
         return Err("Invalid application record metadata".into());
     }
     let file = fs::File::open(path).map_err(|_| "Cannot read application record")?;
     let mut bytes = Vec::new();
-    file.take(LIMIT + 1)
+    file.take(ATTEMPT_METADATA_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| "Cannot read application record")?;
-    if bytes.len() as u64 > LIMIT {
+    if bytes.len() > ATTEMPT_METADATA_BYTES {
         return Err("Application record metadata exceeds its limit".into());
     }
+    Ok(bytes)
+}
+
+fn parse_attempt_metadata(bytes: &[u8]) -> Result<Value, String> {
     let value: Value =
-        serde_json::from_slice(&bytes).map_err(|_| "Invalid application record metadata")?;
+        serde_json::from_slice(bytes).map_err(|_| "Invalid application record metadata")?;
     if !value.is_object() {
         return Err("Invalid application record metadata".into());
     }
     Ok(value)
+}
+
+fn read_attempt_metadata(directory: &Path) -> Result<Value, String> {
+    parse_attempt_metadata(&attempt_metadata_bytes(directory)?)
 }
 
 fn valid_attempt_id(attempt: &str) -> bool {

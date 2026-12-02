@@ -1,8 +1,9 @@
 //! Discover archived records and project one revision-bound history page.
 use super::{
-    archive_root, attempt_directory_metadata, listing_capture_files, listing_capture_integrity,
-    listing_snapshot_comparison, read_attempt_metadata, reviewed_export_document_id,
-    source_page_copy_summary, valid_attempt_id, HistoryContext,
+    archive_root, attempt_directory_metadata, attempt_metadata_bytes, listing_capture_files,
+    listing_capture_integrity, listing_snapshot_comparison, parse_attempt_metadata,
+    reviewed_export_document_id, source_page_copy_summary, valid_attempt_id, HistoryContext,
+    ATTEMPT_METADATA_BYTES,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -12,7 +13,10 @@ use waypoint_store::archive_history::{ArchivedAttempt, HistorySnapshot};
 use waypoint_workspace::Workspace;
 
 const PAGE_SIZE: usize = 50;
-const PAGE_LIMIT: usize = 40;
+const LEGACY_SCAN_COUNT: usize = 2_000;
+// Reserve at most two MiB of the 16 MiB Windows worker response for the order.
+// Each serialized row has a 64-byte ASCII ID, an i64 and fewer than 40 framing bytes.
+const MAX_ORDER_ENTRIES: usize = 2 * 1024 * 1024 / 128;
 const HISTORY_CHANGED: &str = "The saved history order changed. Refresh application history.";
 
 #[derive(Serialize, Deserialize)]
@@ -52,14 +56,13 @@ pub(super) fn collect_attempt_index(
     // unspecified and a busy unrelated job can otherwise hide every result.
     // The Windows archive worker also needs time to verify the selected page
     // and serialize it within its five-second lifetime.
-    const MATCH_LIMIT: usize = PAGE_SIZE * PAGE_LIMIT;
     const NAME_SCAN_BUDGET: std::time::Duration = std::time::Duration::from_secs(1);
     let deadline = std::time::Instant::now() + NAME_SCAN_BUDGET;
     let mut matching = Vec::new();
     let mut unreadable = 0;
     let mut truncated = false;
     for (position, entry) in entries.enumerate() {
-        if position >= MATCH_LIMIT && std::time::Instant::now() >= deadline {
+        if position >= LEGACY_SCAN_COUNT && std::time::Instant::now() >= deadline {
             truncated = true;
             break;
         }
@@ -77,14 +80,25 @@ pub(super) fn collect_attempt_index(
         else {
             continue;
         };
-        if matching.len() == MATCH_LIMIT {
+        if matching.len() == MAX_ORDER_ENTRIES {
             truncated = true;
             break;
         }
         matching.push((entry, attempt_id.to_owned()));
     }
     let mut indices = Vec::with_capacity(matching.len());
-    for (entry, attempt_id) in matching {
+    // Keep the previous maximum metadata I/O. Additional small records fit
+    // when the read remains within the worker's time and response budgets.
+    let mut remaining_bytes = LEGACY_SCAN_COUNT * ATTEMPT_METADATA_BYTES;
+    let metadata_deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    for (position, (entry, attempt_id)) in matching.into_iter().enumerate() {
+        if position >= LEGACY_SCAN_COUNT
+            && (remaining_bytes < ATTEMPT_METADATA_BYTES
+                || std::time::Instant::now() >= metadata_deadline)
+        {
+            truncated = true;
+            break;
+        }
         if !valid_attempt_id(&attempt_id)
             || !entry
                 .file_type()
@@ -104,7 +118,13 @@ pub(super) fn collect_attempt_index(
                 }
             }
         }
-        let Ok(value) = read_attempt_metadata(&dir) else {
+        let Ok(bytes) = attempt_metadata_bytes(&dir) else {
+            remaining_bytes = remaining_bytes.saturating_sub(ATTEMPT_METADATA_BYTES);
+            unreadable += 1;
+            continue;
+        };
+        remaining_bytes -= bytes.len();
+        let Ok(value) = parse_attempt_metadata(&bytes) else {
             unreadable += 1;
             continue;
         };
@@ -147,7 +167,7 @@ impl PageRows {
         page: usize,
         expected: Option<&Sha256Digest>,
     ) -> Result<Self, String> {
-        if page >= PAGE_LIMIT {
+        if page >= MAX_ORDER_ENTRIES.div_ceil(PAGE_SIZE) {
             return Err("Application history page exceeds the scan limit".into());
         }
         let start = page * PAGE_SIZE;
@@ -209,6 +229,11 @@ pub(crate) fn list_page_with_context(
 ) -> Result<HistoryPage, String> {
     let rows = PageRows::load(ws, id, page, expected)?;
     let start = page * PAGE_SIZE;
+    // Older clients can request empty pages inside the original window.
+    // Expose deeper pages only when this job has records at that position.
+    if start >= LEGACY_SCAN_COUNT && start >= rows.total {
+        return Err("Application history page exceeds the available records".into());
+    }
     let has_more = rows.total > start + PAGE_SIZE;
     let truncated = rows.scan_truncated || has_more || (start > 0 && rows.total > 0);
     let mut unreadable = rows.unreadable;
@@ -308,4 +333,21 @@ pub(crate) fn list_page_with_context(
             "has_more":has_more,"scan_truncated":rows.scan_truncated,"history_revision":rows.revision.filter(|_| order_still_readable)}),
         snapshot: rows.snapshot.filter(|_| order_still_readable),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_largest_allowed_order_fits_the_reserved_worker_space() {
+        let entry = ArchivedAttempt {
+            started_at: i64::MIN,
+            attempt_id: "X".repeat(64),
+        };
+        assert!(super::valid_attempt_id(&entry.attempt_id));
+        let job = JobIdentityId::new("history-order-budget").unwrap();
+        let snapshot = HistorySnapshot::from_ordered(&job, vec![entry; MAX_ORDER_ENTRIES]);
+        assert!(serde_json::to_vec(&snapshot).unwrap().len() <= 2 * 1024 * 1024);
+    }
 }

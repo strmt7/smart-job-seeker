@@ -151,7 +151,7 @@ recorded event. Median page time was 4.82 ms on the same host, compared with
 11.30 ms for the per-job scanner. All three listeners closed. The tested
 binary SHA-256 was
 `a379c75fb6e148d691a616c935832f79e4cfdac7f10351f70c25ff0418751aee`.
-The original 2,000-metadata-read boundary per job still applies to discovery.
+This first version retained the 2,000-metadata-read boundary per job.
 [Compiled checks](../../tools/qualify_attempt_history.py) · [Store projection](../../crates/waypoint_store/src/archive_history.rs)
 
 In the Applications view, headless Chromium at widths 1,280 and 412 opened
@@ -183,3 +183,29 @@ The Linux executable SHA-256 was
 The combined fixture reopened the original history, PDF review and recorded
 field-entry stop. All three processes and listeners closed.
 [Document review reader](../../apps/web_app/src/attempt_record/document_reviews.rs) · [Combined qualification](../../tools/qualify_attempt_history.py)
+
+### Reading beyond 40 pages for one job
+
+The original Windows paging qualification passed all 48 pages and recovered
+the original order after restart. Its median page request was 208.23 ms.
+This includes starting and reaping the Windows archive reader. The executable
+was `20ee078e48767ed989fa3ce9f0788a760811423dbe4f493d68e73d2b6dfe943c`.
+[Hosted Windows run](https://github.com/strmt7/smart-job-seeker/actions/runs/46918888871/job/143594476805)
+
+With 2,451 attempts for one job, the earlier Linux app reported a limited
+scan and could not supply all 50 pages. The reader now spends the same
+128 MiB maximum metadata budget on the selected role. After 2,000 names,
+extra filename enumeration must still fit its one-second allowance. Reading
+metadata beyond the old window must fit two seconds and the remaining byte
+budget. A 2 MiB reservation for the serialized order bounds the worker
+response. A stopped scan reports its incomplete coverage.
+
+The compiled Linux check recovered every record, including the oldest record
+alone on page 50 after a restart. The first complete scan took 51.97 ms and
+the median across the 50 pages was 4.47 ms on this host. A second run combined
+that role with two 800-record roles. It verified all 4,051 records over 82
+pages, the late insertion, the older PDF review and the changed-PDF refusal.
+All six app listeners across the two runs closed. The executable was
+`c0a8f6e555c7f3607cc520a845cc4e6e7846a68b868dbd4c0054c6e4b645bb05`.
+Run the checked-in qualifier with `--long-role` for the combined case.
+[History reader](../../apps/web_app/src/attempt_record/history.rs) · [Compiled qualifier](../../tools/qualify_attempt_history.py)

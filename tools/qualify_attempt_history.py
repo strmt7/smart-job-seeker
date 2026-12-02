@@ -88,7 +88,7 @@ def check_pages(request, job, expected, timings, *, after_first=None):
     return revision
 
 
-def qualify(executable, folder, receipt):
+def qualify(executable, folder, receipt, *, long_role=False):
     workspace = folder / "workspace"
     env = private_environment(folder, workspace)
     exits = receipt["teardown"]
@@ -101,9 +101,9 @@ def qualify(executable, folder, receipt):
     archive = workspace / "application-records"
     archive.mkdir(exist_ok=True)
     expected = {}
-    for job in jobs:
+    for job, count in zip(jobs, (800, 800, 2451 if long_role else 800), strict=True):
         records = [write_record(archive, job, number, 1730000000 + number // 3,
-                                event=number == 799) for number in range(800)]
+                                event=number == count - 1) for number in range(count)]
         expected[job] = sorted(records, reverse=True)
     material = add_document_reviews(archive, jobs[1], pdf)
     timings = []
@@ -136,21 +136,29 @@ def qualify(executable, folder, receipt):
         if "Refresh application history" not in stale.get("error", ""):
             raise RuntimeError("A superseded page order did not offer to refresh history")
         check_document_review(request, jobs[1], document, pdf, material)
+        if long_role:
+            page = (len(expected[jobs[2]]) - 1) // PAGE_SIZE
+            last = request("/api/attempts/list", {"id": jobs[2], "page": page, "history_revision": revisions[jobs[2]]})
+            if (last["has_more"] or last["history_revision"] != revisions[jobs[2]] or
+                    [(row["started_at"], row["attempt_id"]) for row in last["attempts"]] != expected[jobs[2]][page * PAGE_SIZE:]):
+                raise RuntimeError("The last page of the largest role did not survive a restart")
     receipt.update(jobs=len(jobs), original_records=sum(map(len, expected.values())), checked_pages=len(timings),
                    page_median_ms=round(statistics.median(timings), 2), late_record_reopened=True,
                    original_review_reopened=True, stable_during_insert=True, pinned_after_restart=True,
                    superseded_order_refused=True, older_pdf_review_recovered=True,
-                   changed_pdf_refused=True)
+                   changed_pdf_refused=True, largest_role_records=max(map(len, expected.values())))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--executable", type=Path, required=True)
-    executable = parser.parse_args().executable.resolve(strict=True)
+    parser.add_argument("--long-role", action="store_true", help="Give one job 2,451 records and reopen its final page")
+    args = parser.parse_args()
+    executable = args.executable.resolve(strict=True)
     receipt = {"qualified": False, "executable_sha256": digest(executable), "teardown": {}}
     with tempfile.TemporaryDirectory(prefix="waypoint-history-") as temporary:
         try:
-            qualify(executable, Path(temporary), receipt)
+            qualify(executable, Path(temporary), receipt, long_role=args.long_role)
             receipt["qualified"] = True
         except (RuntimeError, ValueError, OSError, KeyError) as error:
             receipt["error"] = str(error)
