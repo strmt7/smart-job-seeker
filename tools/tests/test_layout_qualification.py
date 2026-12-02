@@ -33,13 +33,16 @@ class LayoutQualificationTests(unittest.TestCase):
         with self.assertRaises(RuntimeError): qualification.check_native_result('visual-followups',[])
 
     def test_layout_checks_retain_their_existing_failure_and_cleanup_requirements(self):
-        report={'completed':True,'failures':[],'scriptErrors':[],'cleanup':{'errors':[],'appExited':True}}
+        report={'completed':True,'failures':[],'scriptErrors':[],'cases':[{'label':'fictional rendered case'}],
+                'cleanup':{'errors':[],'appExited':True}}
         qualification.check_native_result('layout',report)
         with self.assertRaisesRegex(RuntimeError, 'does not qualify browser zoom'):
             qualification.check_native_result('layout', dict(report, browserZoom=False))
-        for field in ['failures','scriptErrors']:
-            invalid=copy.deepcopy(report);invalid[field]=['failure']
-            with self.assertRaises(RuntimeError): qualification.check_native_result('layout',invalid)
+        for field, value in [('cases', []), ('cases', 'unknown'), ('completed', 'true'),
+                             ('failures', ['failure']), ('scriptErrors', None), ('cleanup', None)]:
+            invalid=copy.deepcopy(report);invalid[field]=value
+            with self.subTest(field=field, value=value), self.assertRaises(RuntimeError):
+                qualification.check_native_result('layout',invalid)
         report['cleanup']['appExited']=False
         with self.assertRaises(RuntimeError): qualification.check_native_result('layout',report)
         with self.assertRaises(ValueError): qualification.check_native_result('unknown',{})

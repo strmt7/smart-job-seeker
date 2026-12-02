@@ -518,6 +518,11 @@ Matched compiled checks measured zero layout reads for two unrelated
 content changes. The full viewport-only matrix passed 90 cases.
 [Layout module](../../apps/web_app/web/layout.js) · [Measurement and qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#pane-measurement-after-content-changes)
 
+The layout controller and its tests were reviewed in full at 112 and 58
+lines (`cda1340d0996` and `c77548bc530d`). Empty, invalid and incomplete
+rendered reports now fail explicitly. The printed count binds to the same
+native bytes that passed validation. [Layout qualification summary](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#layout-qualification-summary)
+
 ### Preparation collection and retained packet review
 
 Read all 1,814 lines of the three owners below, then traced the native status

@@ -18,23 +18,24 @@ REPO = Path(__file__).resolve().parents[1]
 
 
 def check_native_result(flow, result):
+    if flow not in ('layout', 'visual-followups'):
+        raise ValueError('Unknown layout qualification flow')
     if not isinstance(result, dict):
         raise RuntimeError('Invalid native qualification report')
+    cleanup, cases = result.get('cleanup'), result.get('cases')
+    if (not isinstance(cleanup, dict) or cleanup.get('errors') != []
+            or cleanup.get('appExited') is not True or not isinstance(cases, list) or not cases):
+        raise RuntimeError('Native qualification lacks rendered cases or confirmed cleanup')
     if flow == 'visual-followups':
-        cleanup = result.get('cleanup', {})
         if (result.get('complete') is not True or result.get('error') or result.get('errors') != []
-                or cleanup.get('errors') != [] or cleanup.get('appExited') is not True
-                or cleanup.get('contextClosed') is not True or cleanup.get('browserDisconnected') is not True
-                or not isinstance(result.get('cases'), list) or not result['cases']):
+                or cleanup.get('contextClosed') is not True or cleanup.get('browserDisconnected') is not True):
             raise RuntimeError('Visual follow-up qualification or cleanup failed')
-    elif flow == 'layout':
+    else:
         if 'browserZoom' in result and result['browserZoom'] is not True:
             raise RuntimeError('Viewport geometry does not qualify browser zoom')
-        if (not result.get('completed') or result.get('error') or result['failures'] or result['scriptErrors']
-                or result['cleanup']['errors'] or not result['cleanup']['appExited']):
-            raise RuntimeError('Layout qualification failed; retained observations and cleanup status are not a pass')
-    else:
-        raise ValueError('Unknown layout qualification flow')
+        if (result.get('completed') is not True or result.get('error')
+                or result.get('failures') != [] or result.get('scriptErrors') != []):
+            raise RuntimeError('Layout qualification did not pass')
 
 
 def main():
@@ -70,7 +71,7 @@ def main():
     sources.append(script)
     hashes = lambda: {p.relative_to(REPO).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in sources}
     receipt = {'complete': False, 'started_at': datetime.now(timezone.utc).isoformat(),
-               'sources': hashes(), 'flow':args.flow, 'source_assets':args.source_assets,
+               'sources': hashes(), 'flow':args.flow, 'source_assets':args.source_assets, 'quick':args.quick,
                'available_ram_before': available_physical_bytes()}
     try:
         env = os.environ.copy()
@@ -86,15 +87,17 @@ def main():
             raise RuntimeError('Layout evidence escaped the private target folder')
         receipt['native'] = str(native)
         result_path = native / ('results.json' if args.flow == 'layout' else 'result.private.json')
-        result = json.loads(result_path.read_text(encoding='utf-8'))
-        receipt['result_sha256'] = hashlib.sha256(result_path.read_bytes()).hexdigest()
-        receipt['cases'] = len(result['cases'])
+        raw_result = result_path.read_bytes()
+        result = json.loads(raw_result)
+        receipt['result_sha256'] = hashlib.sha256(raw_result).hexdigest()
         if receipt['run']['exit_code']:
             raise RuntimeError('Native qualification process failed; inspect retained evidence')
         check_native_result(args.flow,result)
+        receipt['cases'] = len(result['cases'])
         if hashes() != receipt['sources']:
             raise RuntimeError('Layout controller source changed during qualification')
         receipt['complete'] = True
+        print(json.dumps({key: receipt[key] for key in ('flow', 'cases', 'source_assets', 'quick', 'result_sha256')}))
     except Exception as error:
         receipt['error'] = str(error)
         raise

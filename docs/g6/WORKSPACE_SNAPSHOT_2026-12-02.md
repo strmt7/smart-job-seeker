@@ -68,6 +68,15 @@ SHA-256 digests are
 `ac4fa1905cf3290c3718fd99c23d95d5c503fab114c93dfeb61f5474968cf38b` and
 `f1f6b8551d1db1d70ec81dd03765c863a3715440c51b0014bbd850f9b3673407`.
 
+## Layout qualification summary
+
+The Windows qualification controller requires a nonempty rendered case list,
+an explicit completion flag and a confirmed app exit. A viewport-only report
+cannot qualify real browser zoom. Successful runs print the checked case
+count, whether they used source assets or quick mode, and the SHA-256 of the
+exact native report that was graded. Those fields are available in CI logs
+even when the full artifact is stored separately. [Qualification controller](../../tools/qualify_layout.py)
+
 ## Next steps for large workspaces
 
 1. Trace refreshes after a profile edit, an archive decision and a fit result.
