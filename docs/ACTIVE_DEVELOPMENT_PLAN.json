@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-02",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "e1d6012ad7a11dc08efc57c5c7a12a8f20273c71",
+    "code_checkpoint": "fbf3ab5293af9e1ede66edd3ccca7dcee91ecced",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,17 +21,32 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-02",
-    "code_checkpoint": "e1d6012ad7a11dc08efc57c5c7a12a8f20273c71",
-    "rust_checkpoint": "e1d6012ad7a11dc08efc57c5c7a12a8f20273c71",
-    "linux_workspace": {"passed": 1506, "failed": 0, "ignored": 327, "sections": 43},
-    "linux_ui_scripts": {"passed": 172, "failed": 0},
+    "code_checkpoint": "fbf3ab5293af9e1ede66edd3ccca7dcee91ecced",
+    "rust_checkpoint": "fbf3ab5293af9e1ede66edd3ccca7dcee91ecced",
+    "linux_workspace": {"passed": 1511, "failed": 0, "ignored": 327, "sections": 43},
+    "linux_ui_scripts": {"passed": 173, "failed": 0},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "compiled_workspace": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md",
     "publisher_revision": "docs/g1/BOARD_LISTING_MOVES_2026-12-02.md",
     "remote_location": "docs/g1/JOBICY_REMOTE_LOCATION_2026-12-02.md",
     "saved_archives": "docs/g1/EMAIL_ARCHIVE_CPU_2026-12-02.md",
-    "observed_current_windows_code_check": {
+    "history_and_document_selection": {
+      "windows_head": "d60813eb8cef6914f52ec0b994a83b8d1d96dd3e", "windows_ci_run": 46924556553, "windows_job": 143615505288,
+      "windows_workspace": {"passed": 1635, "failed": 0, "ignored": 462, "sections": 43},
+      "windows_compiled_zoom_cases": 358, "roles": 3, "attempts": 4051, "pages": 82, "largest_role": 2451, "windows_median_page_ms": 217.59,
+      "pinned_after_restart": true, "superseded_order_refused": true, "older_pdf_review_recovered": true, "changed_pdf_refused": true,
+      "picker_source": "fbf3ab5293af9e1ede66edd3ccca7dcee91ecced", "picker_roles": 20000, "picker_widths": [1280,412],
+      "picker_old_options": 20001, "picker_max_options": 52, "picker_old_open_ms": [357.1,771.0], "picker_new_open_ms": [4.5,6.9]
+    },
+    "standard_account_install": {
+      "head_sha": "eb655b5b", "ci_run": 46925515854, "build_job": 143619009009,
+      "scope": "minimal Windows CPU bundle on a fresh standard account", "bundle_sha256": "b6ccf48908304430a9bf010cf2641b19975c167a20d2d784cc76940824c46d43",
+      "administrator": false, "default_path_and_shortcut": true, "repair": true, "pdf_tools": true, "uninstall": true,
+      "restore_bytes": 35984008, "draft_bytes": 14346385, "restored_pdfs": 5, "verified_packet_files": 9,
+      "missing_key_retry_verified": true, "closed_listeners": 3, "disposable_profile_removed": true, "disposable_account_removed": true
+    },
+    "previous_windows_code_check": {
       "head_sha": "e1d6012ad7a11dc08efc57c5c7a12a8f20273c71",
       "ci_run": 46902905318,
       "build_job": 143537093409,
@@ -200,6 +215,11 @@
       "line_ranges_sha256": "ab4238c42dc525215b9f1927eed751b52a8ae2ac90f004c7df34c1519546789e",
       "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md",
       "followup_scopes": ["cold restore and email archive", "compiled evaluation grader and seeder", "pane layout", "saved form archive and worker", "Windows package publication"]
+    },
+    "history_and_picker_source_review": {
+      "source": "fbf3ab5293af9e1ede66edd3ccca7dcee91ecced", "tracked_files": 1544, "first_party_files": 877, "first_party_lines": 263329,
+      "ledger_sha256": "99865c7b060bd6edcb12c53b773f05aa91f4eaa3707fe09840379fe44fca9906", "reviewed_files_in_this_scope": 8, "lines_in_scope": 1721,
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#release-work-through-the-searchable-document-picker"
     },
     "archive_read_followup": {
       "date": "2026-12-02",
@@ -1132,7 +1152,7 @@
       "execution_batch": "E",
       "steps": [
         "Complete per-attempt manifest for original ad, final PDFs, answers, screenshots, hashes and honest outcomes.",
-        "Index published attempts per job with recoverable legacy backfill and revision-bound pages. Reuse the current direct archive verifier and prove that 1,600 unrelated attempts cannot hide the selected job's newest record.",
+        "Extend the verified revision-bound per-job history with resumable legacy backfill. Interrupt rebuilding and restoring a workspace whose archive exceeds the bounded scan, then verify every recovered identity and the exact packet.",
         "Qualify crash/cancel/restart at journal and artifact boundaries; never auto-retry ambiguous external writes.",
         "Qualify inbox correlation and prepared email packages without application sending.",
         "Exercise final dispatch/confirmation/idempotency mechanisms only on fictional loopback forms/local mail server; retain explicit user-grant design."
@@ -1140,6 +1160,7 @@
       "next_action": "Qualify a native rehearsal that stops before its worker returns a result. Bind canonical role, accepted PDF and destination to a durable attempt and an independent receipt. Qualify startup recovery after an ambiguous effect, cancellation and disk pressure in a populated workspace. Exercise email packet recovery through the hosted Windows worker and the installed standard-user app.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
+        "2026-12-02: Linux and hosted Windows reopened 4,051 original attempts on 82 pinned pages, including 2,451 for one job. A later insert, restart, changed order, older exact PDF and same-length changed bytes all produced the independently expected results.",
         "2026-12-02: a restart retained the exact email bytes after an interruption between manifest publication and completion. A matched six-PDF saved-form reopen returned the same evidence with 13.3–13.4 MiB peak Linux memory versus 33.2–33.4 MiB. The compiled panel independently verifies all retained members before qualifying a final review.",
         "Bound failed-entry screenshots/readback now persist with entry_unverified, original failure and explicit unavailable states; full attempt/recovery/email gates remain open.",
         "2026-11-14: immutable qualification plan/entry evidence and stale-source annotations; compiled correction route saves once/refuses stale editor, and runtime-live facts change cancels/drains owned model. Complete record/journey, crash/restart and ambiguous external-write recovery remain unqualified.",
@@ -1190,6 +1211,7 @@
       ],
       "next_action": "Repeat standard-user installation, repair, cross-version upgrade, interrupted recovery, uninstall and reinstall with the complete native bundle on a clean Windows image. The revised installer passed fictional long-path and previous-runtime rollback checks in Windows PowerShell and PowerShell 7. Qualify live custom inference after installation and upgrade on the clean image. Qualify larger Q8 contexts through owned profile, cache and memory checks and matched long-input workflows. The embedded draft head passed repeated short native checks at 64K with higher decode throughput and about 1.8 GiB additional Job commit. Qualify any optional acceleration using matched complete workflows and the existing host reserve.",
       "completed_scopes": [
+        "2026-12-02: the hosted minimal package installed in a fresh standard account's default program directory with a working Start Menu shortcut. Repair, PDF tools, encrypted restore of five PDFs and the exact unsent draft, missing-key Retry, uninstall and disposable account/profile cleanup passed. Cross-version upgrade, interrupted setup and the complete native bundle remain open.",
         "2026-12-02: the hosted Windows app recovered an exact 14,346,385-byte unsent draft and its five PDFs from a cold SQLCipher/DPAPI copy, and reopened it after restoring the missing key. The package publisher retained exact build bytes across a concurrent rebuild and left its destination available on interruption.",
         "Hosted Windows passed the package repair fixture and retried an interrupted SQLCipher migration with the same DPAPI-sealed key. Competing encrypted exports published one readable destination while preserving the plaintext source bytes.",
         "Database backups flush the SQLite snapshot before publishing it. Plaintext and SQLCipher fixtures covered occupied paths, failed retry, competing copies, Unicode filenames and original-key reopening. Whole-workspace backup and restore also need the key and private artifact folders."
@@ -1233,6 +1255,7 @@
         "Apply shared style and interaction checks during every changed user flow; full interface acceptance remains a separate completion gate."
       ],
       "completed_scopes": [
+        "2026-12-02: all three document actions shared a 50-row native selector. On 20,000 saved roles a keyboard user opened an already archived role's exact document check at both 1,280 and 412 pixels, with at most 52 options rendered. Independent server-side role reads remain pending.",
         "2026-12-02: the compiled 5,000-job app reopened active and archived jobs by keyboard. Width-only observation and batched geometry reads removed split measurements for unrelated content growth. The Linux viewport matrix passed 90 cases and hosted Windows passed its browser-zoom step.",
         "2026-11-14: qualification controls/source notices and correction editor at five widths/200% zoom.61rendered cases pass; geometry-only first pass was visually inadequate, shared styling repaired and actual captures reinspected. Not whole-interface acceptance.",
         "2026-12-01: the compiled Linux workspace preserved keyboard focus for reviewed lesson edits, shortlisting and saved email downloads at desktop and narrow widths. Delayed responses, role switches and failed shortlisting preserved the relevant control. The compiled layout matrix passed 358 cases."

@@ -777,6 +777,37 @@ Bind each review to its source digest, note entry points and failure behavior,
 and retest observed defects through the compiled app. Full line coverage
 remains open.
 
+### Release work through the searchable document picker
+
+At `fbf3ab5293af9e1ede66edd3ccca7dcee91ecced`, the Git tree held 1,544
+files. The private byte inventory covers 877 first-party files with 263,329
+lines, 557 project records with 76,056 lines, 31 vendored texts with 316,577
+lines and 79 binaries. The ledger SHA-256 is
+`99865c7b060bd6edcb12c53b773f05aa91f4eaa3707fe09840379fe44fca9906`.
+Parsing succeeded for 99 Python files, 205 JavaScript files, 27 JSON files,
+16 TOML files, three YAML files and all 15 PowerShell scripts. Two browser
+expressions were parsed in their actual function-expression scope. The Rust
+workspace passed 1,511 tests, and all 173 UI scripts passed.
+
+| Reviewed file | Physical lines | SHA-256 prefix |
+| --- | ---: | --- |
+| `apps/web_app/src/attempt_history.rs` | 546 | `fce74ded298c` |
+| `apps/web_app/src/attempt_record/history.rs` | 353 | `4834e043df2d` |
+| `apps/web_app/src/attempt_record/document_reviews.rs` | 176 | `b82e859f1ae1` |
+| `crates/waypoint_store/src/archive_history.rs` | 149 | `7d8c3b016d66` |
+| `tools/qualify_attempt_history.py` | 170 | `a3400f370b2d` |
+| `apps/web_app/scripts/qualify-installed-workspace.ps1` | 148 | `0190906ba42b` |
+| `apps/web_app/scripts/qualify-standard-user.ps1` | 114 | `4378d8035533` |
+| `apps/web_app/tests/document-job-picker-ui.test.js` | 65 | `1f89f511a66c` |
+
+These eight files cover 1,721 lines at this revision. Some replace reviewed
+owners from the previous checkpoint. The UI review followed the three
+changed document actions and the shared selector within `app.js`. Continue
+the manual pass at the independent selected-job reads, ranked result pages
+and the archive scanner's interrupted rebuild, then work through the remaining
+handlers, workspace owners and deployment scripts. Record each reviewed file
+at its exact content digest. [Archive evidence](../g1/EMAIL_ARCHIVE_CPU_2026-12-02.md#keeping-a-page-order-while-browsing) · [Picker evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#choosing-a-job-for-document-checks)
+
 ### Application history and document evidence reads
 
 | Complete source file | Physical lines | SHA-256 prefix |

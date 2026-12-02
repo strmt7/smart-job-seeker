@@ -11,20 +11,19 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The latest CPU code checkpoint is `e1d6012a`. Each verification
+`acc24cee`. The latest CPU code checkpoint is `fbf3ab52`. Each verification
 row records its own scope and evidence. The queue retains all fourteen
 acceptance criteria and their historical evidence.
 This plan describes what to run, in what order, how to grade it and where to
-change the implementation when it fails. [CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/e1d6012ad7a11dc08efc57c5c7a12a8f20273c71) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+change the implementation when it fails. [CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/fbf3ab5293af9e1ede66edd3ccca7dcee91ecced) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source review inventoried 1,538 tracked files. The first pass
-read 12 files in full across discovery, ranking and state projection.
-Subsequent passes recorded exact file revisions for archived application
-evidence, the panel seeder and grader, window geometry and Windows package
-publication. The latest inventory covers 262,139 lines of first-party code,
-tests and configuration. It includes a structural pass and 45 documented
-whole-file reviews covering 14,436 lines at this revision. Full manual line
-review remains open.
+The December source inventory through `fbf3ab52` covers all 1,544 tracked
+files, including 263,329 first-party lines across 877 files. The preceding
+revision had 45 documented whole-file reviews covering 14,436 lines. The
+current ledger also binds eight reviewed archive, installation and document
+picker files to their exact revisions. Some replace earlier reviewed files.
+The remaining manual review queue includes workspace routes, ranked reads,
+recovery and the larger browser interface.
 [Current workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-2-workspace-architecture) · [Source line ledger](architecture/SOURCE_AUDIT_2026-11-21.md#current-source-inventory-and-review-progress)
 
 ## What changed for a job seeker
@@ -37,6 +36,7 @@ review remains open.
 | Check a saved Jobicy listing | A user-initiated batch keeps the selected role and other saved listings current with Jobicy's public status endpoint. The app shows confirmed closure and unverifiable listings outside Active, and retains the original application stage and history. | The provider's observation has its own check time. Verify the employer application route separately. |
 | Check where a remote job can be done | Jobicy's published eligibility can resolve an exact requested location. The selected job names the publisher as the evidence source. | Ambiguous or unconfirmed locations stay visible for review. Work authorization remains a separate requirement. |
 | Decide whether a role fits | A score can be traced to a listing excerpt and a reviewed candidate fact. The panel verifies each supported or contradicted row against the native review request, exact pair and verdict, including any reconciliation. | Historical native trial scored 57% and 50% on two inventory cases whose expected score was 79%. Neither passed and three of the five cases remained unassessed. |
+| Reopen a past application | History keeps its page order as new attempts arrive. A user can return to an earlier review for the selected PDF, even after many reviews of other files. | A scan that reaches its I/O or time budget reports incomplete coverage. A fresh complete scan can replace the cached order. |
 | Prepare and inspect PDFs | Native rendering exposes saved form values and annotation coverage. A text edit is checked against the original's rendered pages. A 50-page French sample isolated a changed page at page 29. | Readable text extraction and a valid PDF do not establish factual accuracy. Final CV and letter still need an installed model and full visual review. |
 | Reuse reviewed form advice | Retrieval, mapping and the last pre-entry check account for expiry, changed advice and competing reports. Only the selected batches that actually contributed to a prompt affect its freshness. | Acceptance requires a measured benefit on unfamiliar forms. Expired and revoked material stays in history. |
 | Prepare a role-specific email | Saved-contact use rechecks the full current listing, including reuse of its URL for a different vacancy. The app can reopen the exact unsent MIME file from history. A compiled case retained five PDFs in a 14,346,249-byte email. | Delivery is outside the product workflow. A reviewed recipient and an identical archive establish the preparation outcome. |
@@ -57,6 +57,8 @@ review remains open.
 | Is a remote listing closed after it leaves the feed? | Use Jobicy's point-in-time status for saved IDs. Aged-out jobs can still be active. A confirmation of closure and an inability to confirm public availability have separate labels. | [Jobicy batch status](https://jobicy.com/jobs-rss-feed#japi-status-check) |
 | Does a remote flag include hybrid work? | Ashby's summary flag includes hybrid. Use the explicit workplace type when available and reopen ambiguous legacy observations for review. Keep geographic eligibility separate from workplace mode. | [Workplace-mode evidence](g1/WORKPLACE_MODE_2026-12-02.md) |
 | Would another remote feed add coverage? | Across `data engineer`, `product designer` and `accountant`, no exact company-title key was shared by both feeds within a query. Some Himalayas keys repeated within a response and a Jobicy page returned 15 of 20 requested rows. The design needs source-specific expiry, publisher identity and the required application link. | [Remote-source comparison](g1/REMOTE_SOURCE_COMPARISON_2026-12-02.md) |
+| How do dense controls affect document work? | The three document actions now create at most 52 native options. A retained current selection and keyboard focus were checked at two widths over the same 20,000 saved roles. | [Browser DOM and interactions](https://web.dev/articles/dom-size-and-interactivity) · [Native fieldset](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/fieldset) |
+| How can a history page remain stable during concurrent edits? | Publish the ordered IDs in one transaction and seek by ordinal within that revision. Recheck the archived evidence on read. | [SQLite transactions](https://www.sqlite.org/lang_transaction.html) · [SQLite scrolling queries](https://www.sqlite.org/rowvalue.html#scrolling_window_queries) |
 | What should an independent evaluator inspect? | Keep truth outside the model input. Score the actual native output, exact field and artifact evidence. Explicitly count interruptions and missing receipts. A synthetic fit case with a numerically correct score and an opposing reviewer verdict reproduced a false pass in the previous grader. | [Inspect scorers](https://inspect.aisi.org.uk/scorers.html) · [Evaluation logs](https://inspect.aisi.org.uk/eval-logs.html) |
 | How do current skills taxonomies cover multilingual and technical terms? | ESCO v1.2.1 describes 13,939 skills in 28 languages. O*NET 31.0 lists occupation-linked technology skills. Evaluate any future reviewed alias mapping against independent positive pairs, ambiguous pairs and locale variants. Keep the saved phrase and original evidence visible for every match. | [European Commission ESCO](https://esco.ec.europa.eu/en/about-esco/what-esco) · [O*NET 31.0](https://www.onetcenter.org/database.html) |
 | When is a copied database sufficient for recovery? | Refuse a live workspace and residual journal files. Verify a fresh, complete file copy, retain the key and securely reopen the relocated workspace using the same account. | [SQLite WAL files](https://www.sqlite.org/wal.html#the_wal_file) · [SQLite snapshot behavior](https://www.sqlite.org/lang_vacuum.html#vacuuminto) · [Windows DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) |
@@ -71,7 +73,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 
 | Check | Result and scope |
 | --- | --- |
-| Rust workspace | At `e1d6012a`, Linux passed 1,506 tests with 327 explicitly ignored and hosted Windows passed 1,630 with 462 ignored. Both reported 43 sections and zero failures. Windows passed Clippy with warnings denied and the optimized build, then completed all 358 compiled layout cases including real browser zoom. The earlier Windows LCOV checkpoint recorded 99,991 lines hit out of 163,866 across 231 Rust files (61.02%). [Hosted Windows build](https://github.com/strmt7/smart-job-seeker/actions/runs/46902905318/job/143537093409) |
+| Rust workspace | Linux passed 1,511 tests, zero failed and 327 ignored in 43 sections at `fbf3ab52`. Hosted Windows at `d60813eb` passed 1,635, zero failed and 462 ignored in 43 sections. That Windows build also passed warnings-denied Clippy and 358 compiled layout cases including real browser zoom. Earlier LCOV measured 99,991 of 163,866 lines across 231 Rust files (61.02%). [Hosted Windows build](https://github.com/strmt7/smart-job-seeker/actions/runs/46924556553/job/143615505288) |
 | Browser fixture rerun | The first attempt at `e1d6012a` timed out opening the initial fictional loopback page in one fixture. It reported 139 passed and one failed. GitHub reran that job on the same commit, with 140 passed, zero failed and four filtered out. All five CI jobs finished successfully. [Initial browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/46902905318/job/143537094274) · [Browser rerun](https://github.com/strmt7/smart-job-seeker/actions/runs/46902905318/job/143551466303) |
 | Reopened board search | Direct connections from this cloud host to the Indeed Flex Greenhouse and Sport Alliance Lever EU feeds were refused. Both source failures survived restart with the diagnostic connection addresses removed. At 1,280 and 412 pixels the compiled UI showed that both boards could not be verified. Neither result establishes whether the employer had vacancies. |
 | Official board response replay | Independent, robots-permitted, anonymous HTTPS reads of those exact registered API URLs returned 15 and 8 postings respectively. The compiled workspace importer stored all 23. Replaying the same bytes inserted zero jobs and counted all 23 as unchanged. All 23 saved identities reopened and the compiled dashboard returned all 23 exact publisher URLs. This measures import, deduplication and persistence for those two responses. [Indeed Flex feed](https://boards-api.greenhouse.io/v1/boards/indeedflex/jobs?content=true) · [Sport Alliance feed](https://api.eu.lever.co/v0/postings/sportalliance?mode=json) |
@@ -83,11 +85,13 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | Availability check planning | With 50,000 other jobs and five saved Jobicy listings, the controlled compiled check reached the hourly limit response in a 6.8 ms median, down from 216.7 ms. The local reservation prevented a provider request. Two transient database-busy replies occurred during the candidate run. [Batch planning evidence](g1/JOBICY_AVAILABILITY_2026-12-02.md#planning-a-batch-in-a-large-workspace) |
 | Saved-job comparison | The compiled workspace indexed 208 jobs across 104 independently labeled fictional pairs. Both decision types and an exact pre-existing draft survived restart. The new manual comparison covered all five missed pairs, with keyboard and restart checks at desktop and narrow widths. [CPU duplicate review](g1/CPU_DUPLICATE_REVIEW_2026-12-02.md) |
 | Posting identifier comparison | In seven targeted fictional comparisons, the revised index removed one unsupported candidate and kept the other six with source-specific reasons. Every proposal in the original 104-pair cohort was unchanged. [Posting identifier comparison](g1/CPU_DUPLICATE_REVIEW_2026-12-02.md#posting-identifiers-across-job-boards) |
-| JavaScript and Python | The current Linux Node pass executed all 172 UI scripts and reported 186 passing cases. Of 193 Python tool tests, 174 passed with 19 platform skips. An earlier hosted Windows run passed 180 Python tests with two skips, plus all 17 browser-worker and 89 recorded-replay checks. |
+| JavaScript and Python | At `fbf3ab52` all 173 Linux UI scripts passed. Of 193 Python tool tests, 174 passed with 19 platform skips. An earlier hosted Windows run passed 180 Python tests with two skips, plus all 17 browser-worker and 89 recorded-replay checks. |
+| Windows default install as a standard user | A fresh account reported `administrator=false`. The minimal CPU bundle installed under the account's default program directory, created its Start Menu shortcut, repaired, and restored a 35,984,008-byte workspace. The installed app reopened a 14,346,385-byte unsent draft and all five PDFs after missing-key recovery. Uninstall, shortcut removal, three closed listeners, profile removal and account removal passed. [Windows standard-user run](https://github.com/strmt7/smart-job-seeker/actions/runs/46925515854/job/143619009009) |
 | Optimized application recovery | The real Linux executable restored 10 files totaling 424,818 bytes. The app verified six packet files and downloaded both PDFs. Two application processes exited normally and both loopback listeners closed. Linux used SQLite. |
 | Large packet after relocation | The current optimized Linux app restored 13 files and 35,754,364 workspace bytes. With the original offline, it reopened the exact saved profile, verified all nine packet files and downloaded the original five PDFs and 14,346,385-byte unsent draft. Both app processes and listeners closed. |
 | Saved email archive review | A matched Linux test reduced summary peak memory from about 41 MiB to 13 MiB. The same complete inventory and exact draft still reopened. The near-limit cold restore is now an option of the checked-in runner. [Email archive evidence](g1/EMAIL_ARCHIVE_CPU_2026-12-02.md) |
-| Finding a saved attempt | The earlier shared scan could hide a job's newest attempt. The corrected Linux app paged all 2,400 records across three jobs, then reopened a later record and the original review. Expensive metadata checks are bounded per job. A limited name scan remains visible in the response. [Original finding](architecture/SOURCE_AUDIT_2026-11-21.md#application-history-and-document-evidence-reads) · [Compiled verification](g1/EMAIL_ARCHIVE_CPU_2026-12-02.md#reading-a-large-shared-archive) |
+| Finding a saved attempt | The compiled Linux and hosted Windows apps checked all 4,051 records over 82 pages, including one job with 2,451 attempts. Each preserved the original page order through a later insertion and restart, refused a superseded order and verified the older PDF review. Windows median page time was 217.59 ms including the isolated worker. [Archive evidence](g1/EMAIL_ARCHIVE_CPU_2026-12-02.md#reading-beyond-40-pages-for-one-job) · [Windows run](https://github.com/strmt7/smart-job-seeker/actions/runs/46924556553/job/143615505288) |
+| Choosing a role for document checks | Across 20,000 saved jobs the three selectors opened in 4.5–6.9 ms, down from 357.1–771.0 ms across six matched action/width observations. Desktop and phone browsers retained an off-page archived selection and reopened the correct document check. All 90 compiled Linux viewport cases passed. [Measured actions and limits](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#choosing-a-job-for-document-checks) |
 | Near-limit Windows restore | Hosted Windows restored 14 files and 35,971,720 bytes with SQLCipher and the workspace DPAPI key. It reopened the exact 14,346,385-byte unsent draft and verified all nine members, including five PDFs. Missing-key startup preserved the database and reopened the same draft after restoring the key and selecting Retry. All three app processes exited and their listeners closed. [Hosted Windows check](https://github.com/strmt7/smart-job-seeker/actions/runs/46862855413/job/143396398676) |
 | Windows package assembly | A controlled interruption left the requested ZIP path free. A retry published a readable archive whose executable and library matched the retained build receipt even when the source paths changed later. A competing ZIP retained its bytes. Clean-host installation remains a separate check. [Packaging review](architecture/SOURCE_AUDIT_2026-11-21.md#windows-package-publication) |
 | Installed Windows package | The hosted minimal ZIP passed install, bundled PDF rendering, repair and uninstall. The installed executable restored the encrypted workspace's 14 files and reopened the same 14,346,385-byte unsent draft and five PDFs. Uninstall preserved the prior program copy. The hosted runner had administrator privileges. [Installed-package run](https://github.com/strmt7/smart-job-seeker/actions/runs/46878565270/job/143451191309) |
@@ -236,22 +240,20 @@ packet and the number of incorrect ready states are meaningful comparisons.
    Preserve the original status and any uncertain external effect. Exercise
    the cold restore with the original workspace inaccessible and check the
    same records through the app again.
-5. Add a rebuildable per-job attempt index in the workspace database. Store
-   job ID, attempt ID, creation time and document evidence references.
-   Keep the archive files authoritative for packet bytes and recorded
-   outcomes. Upsert only after publishing the attempt metadata. An interrupted
-   restore or write must reconcile existing archive entries by stable identity.
-   Reuse the bounded Windows archive worker for legacy scans. Report progress
-   and unreadable counts until a full pass finishes. Keep direct attempt
-   reads available during the scan.
-6. Read history by `(started_at, attempt_id)` in descending order for a
-   single job, and use an explicit history revision when paging. Filter
-   document candidates by exact PDF digest and recheck the selected archive
-   record and current context. Grade the same 2,400-record fixture plus a
-   late-created record, equal times, an interrupted rebuild and a cold
-   restore on Windows. The newest attempt must stay visible with all 1,600
-   other records present. Confirm packet bytes remain exact and incomplete
-   archive evidence stays visible at each stage.
+5. Per-job history now publishes a revision and ordinal entries after a
+   complete bounded scan. Later pages reopen the exact files. Next make a
+   scan that exceeds the existing budget resumable across requests and
+   restarts. Store a rebuild cursor and per-job progress, publish partial
+   progress separately from the last complete order, and reconcile a late
+   insertion or deletion before publishing a replacement. Keep direct
+   attempt reads available during the rebuild.
+6. The 4,051-record Linux and Windows checks cover tied times, later inserts,
+   stale revisions, page 50 of a single job, and an older reviewed PDF hidden
+   by unrelated reports. Next interrupt a rebuild on a populated installed
+   workspace. Restore the original folder offline, request each page again
+   and compare exact attempt identities, current context, packet bytes and
+   unreadable counts with independent truth. A missing file must stay visible
+   as an evidence gap. [History qualification](../tools/qualify_attempt_history.py)
 
 [Native document journey](../tools/qualify_document_journey.py) · [Email verifier](../tools/qualification_email.py) · [Experience storage](../crates/waypoint_workspace/src/form_experience.rs) · [Compiled recovery qualification](../tools/qualify_workspace_backup.py)
 
@@ -267,7 +269,15 @@ rendered a fictional DOCX, and completed the bundled-browser viewport
 matrix. The normal browser on that runner separately completed the real
 zoom matrix. The extended receipt binds the bundle, installed executable,
 Chromium binary and viewport report to their SHA-256 values.
-Standard-user acceptance remains a clean-host task. [Installed-workspace runner](../apps/web_app/scripts/qualify-installed-workspace.ps1) · [Hosted CPU bundle evidence](https://github.com/strmt7/smart-job-seeker/actions/runs/46897331169/job/143517209142) · [Hosted runner privileges](https://docs.github.com/en/actions/concepts/runners/github-hosted-runners#administrative-privileges)
+The `standard_user_install` run at `eb655b5b` verified the default path,
+Start Menu shortcut, repair, cold restore and uninstall under a fresh account
+without administrative membership. The earlier attempt stopped before account
+creation because its description exceeded the Windows limit. The successful
+run also checked missing-key recovery and removal of the disposable profile
+and account. The minimal package SHA-256 was
+`b6ccf48908304430a9bf010cf2641b19975c167a20d2d784cc76940824c46d43`.
+Separate acceptance remains for the complete bundle, cross-version upgrade,
+interrupted installation and offline setup. [Standard-user receipt](https://github.com/strmt7/smart-job-seeker/actions/runs/46925515854/job/143619009009) · [Installed-workspace runner](../apps/web_app/scripts/qualify-installed-workspace.ps1) · [Hosted CPU bundle evidence](https://github.com/strmt7/smart-job-seeker/actions/runs/46897331169/job/143517209142) · [Hosted runner privileges](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#administrative-privileges)
 
 1. On a clean standard-user Windows account record OS, architecture, scaling,
    free disk, RAM, GPU, drivers and package digest. Cover fresh install,
@@ -291,7 +301,10 @@ Standard-user acceptance remains a clean-host task. [Installed-workspace runner]
 4. Exercise shortlist, role details, document review, lessons, Settings,
    archive and download by keyboard and pointer. Test desktop and narrow
    browser widths, native DPI, real browser zoom, split-pane dragging, focus
-   restoration and modal dismissal. Reopen after changing settings. Compare
+   restoration and modal dismissal. The document selector now bounds rendered
+   options. Give it a server-side text search and exact-ID read before migrating
+   the full ranked list. Compare filters, stable counts, pending tasks, selected
+   archived jobs and stale cursors on the 90,000-job fixture. Reopen after changing settings. Compare
    the rendered state with the application's persisted state and retain any
    screenshot or accessibility disagreement by screen and action.
 

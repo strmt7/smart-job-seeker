@@ -209,3 +209,12 @@ All six app listeners across the two runs closed. The executable was
 `c0a8f6e555c7f3607cc520a845cc4e6e7846a68b868dbd4c0054c6e4b645bb05`.
 Run the checked-in qualifier with `--long-role` for the combined case.
 [History reader](../../apps/web_app/src/attempt_record/history.rs) · [Compiled qualifier](../../tools/qualify_attempt_history.py)
+
+The same 4,051-record qualification passed on hosted Windows using the
+compiled isolated archive worker. It checked 82 pages with a 217.59 ms
+median, including page 50 of the 2,451-record job. The original order held
+during insertion and after restart. A superseded order requested a refresh.
+The older PDF review reopened, and a same-length change to the PDF failed
+verification. All three app listeners closed. Executable SHA-256 was
+`e8141ced793836dc6e7c30d0097f8e822f01d4d17f599fffd939dbd287c1d57a`.
+[Hosted Windows archive qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/46924556553/job/143615505288)
