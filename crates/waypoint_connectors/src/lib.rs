@@ -10,6 +10,7 @@ use waypoint_policy::{Operation, PermissionRegistry};
 use waypoint_search::identity_key;
 
 mod description;
+pub mod jobicy_location;
 pub mod jobicy_status;
 pub use description::description_text;
 

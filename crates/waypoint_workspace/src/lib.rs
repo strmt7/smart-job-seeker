@@ -21,16 +21,18 @@ pub mod jobicy_status;
 mod public_discovery;
 
 use waypoint_connectors::{
-    board_for_listing, discovery_plan, is_public_host_url, parse_ashby, parse_greenhouse,
-    parse_jobicy, parse_lever_board, RawPosting,
+    board_for_listing, discovery_plan, is_public_host_url, jobicy_location, parse_ashby,
+    parse_greenhouse, parse_jobicy, parse_lever_board, RawPosting,
 };
-use waypoint_domain::{sha256_hex, ApplicationState, DomainError, JobIdentityId};
+use waypoint_domain::{
+    posting_identity::jobicy_listing_id, sha256_hex, ApplicationState, DomainError, JobIdentityId,
+};
 use waypoint_inference::ResourceBudgets;
 use waypoint_policy::PermissionRegistry;
 use waypoint_search::coverage::{CoverageReport, SourceFetchState, SourceStatus};
 use waypoint_search::{
-    check_constraints_with_remote, dedup_decision, freshness, identity_key, CampaignConstraints,
-    ConstraintOutcome, DedupDecision, EvidenceMatcher, Freshness,
+    check_constraints_with_remote_location, dedup_decision, freshness, identity_key,
+    CampaignConstraints, ConstraintOutcome, DedupDecision, EvidenceMatcher, Freshness,
 };
 use waypoint_store::job_visibility::{JobVisibility, JobVisibilityUpdate};
 use waypoint_store::{Store, StoreError, StoredJob};
@@ -209,6 +211,8 @@ pub struct RankedJob {
     pub description_available: bool,
     /// Source-supported remote status; legacy false values are unknown.
     pub remote_status: Option<bool>,
+    /// A requested location appears in the listing's remote eligibility.
+    pub remote_location_matches: bool,
     /// Hard constraints that could not be verified from the posting.
     pub unknown_constraints: Vec<String>,
     /// Fraction of the candidate's skills evidenced in the posting text.
@@ -223,6 +227,7 @@ pub struct ExcludedJob {
     pub reasons: Vec<String>,
     pub description_available: bool,
     pub remote_status: Option<bool>,
+    pub remote_location_matches: bool,
     pub unknown_constraints: Vec<String>,
     pub score: f32,
     pub matched_skills: Vec<String>,
@@ -1679,13 +1684,28 @@ impl Workspace {
         self.store
             .visit_rank_candidates(|job, description, remote_evidence| {
                 let remote_status = remote_evidence.or_else(|| job.remote.then_some(true));
-                let outcomes = check_constraints_with_remote(
+                let remote_location_matches = !constraints.locations.is_empty()
+                    && remote_evidence == Some(true)
+                    && job.source == "jobicy"
+                    && job
+                        .canonical_url
+                        .as_deref()
+                        .and_then(jobicy_listing_id)
+                        .is_some_and(|id| {
+                            job.requisition_id
+                                .as_deref()
+                                .and_then(|value| value.parse::<u64>().ok())
+                                == Some(id)
+                        })
+                    && jobicy_location::matches(&job.location, &constraints.locations);
+                let outcomes = check_constraints_with_remote_location(
                     constraints,
                     &[],  // adapters do not claim languages the payload never states
                     None, // nor salaries it never states
                     None, // nor sponsorship promises
                     remote_status,
                     &job.location,
+                    remote_location_matches,
                 );
                 let reasons: Vec<String> = outcomes
                     .iter()
@@ -1717,6 +1737,7 @@ impl Workspace {
                         job,
                         description_available,
                         remote_status,
+                        remote_location_matches,
                         unknown_constraints,
                         score,
                         matched_skills,
@@ -1728,6 +1749,7 @@ impl Workspace {
                         reasons,
                         description_available,
                         remote_status,
+                        remote_location_matches,
                         unknown_constraints,
                         score,
                         matched_skills,

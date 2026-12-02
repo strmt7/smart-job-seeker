@@ -73,6 +73,28 @@ pub fn check_constraints_with_remote(
     remote: Option<bool>,
     location: &str,
 ) -> Vec<(String, ConstraintOutcome)> {
+    check_constraints_with_remote_location(
+        c,
+        job_languages,
+        job_salary,
+        sponsorship_stated,
+        remote,
+        location,
+        false,
+    )
+}
+
+/// A remote location match must come from the source's eligibility field.
+/// The generic listing location alone cannot establish one for remote jobs.
+pub fn check_constraints_with_remote_location(
+    c: &CampaignConstraints,
+    job_languages: &[String],
+    job_salary: Option<&Amount>,
+    sponsorship_stated: Option<bool>,
+    remote: Option<bool>,
+    location: &str,
+    remote_location_matches: bool,
+) -> Vec<(String, ConstraintOutcome)> {
     let mut out = Vec::new();
 
     let required_languages: Vec<_> = c
@@ -196,6 +218,17 @@ pub fn check_constraints_with_remote(
         }
     }
     if c.locations.iter().any(|value| !value.trim().is_empty()) {
+        if remote == Some(true) {
+            if !remote_location_matches {
+                out.push((
+                    "location".into(),
+                    ConstraintOutcome::Unknown(
+                        "remote eligibility for the requested location is not established".into(),
+                    ),
+                ));
+            }
+            return out;
+        }
         let observed = location.trim();
         let listed_match = c
             .locations
@@ -223,16 +256,7 @@ pub fn check_constraints_with_remote(
                             })
                     })
                 });
-        if remote == Some(true) {
-            // A source's remote flag and office location do not establish the
-            // jurisdictions from which this particular job can be performed.
-            out.push((
-                "location".into(),
-                ConstraintOutcome::Unknown(
-                    "remote eligibility for the requested location is not established".into(),
-                ),
-            ));
-        } else if observed
+        if observed
             .split(['\n', ';'])
             .all(|part| part.trim().is_empty())
         {

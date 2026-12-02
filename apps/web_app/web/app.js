@@ -1156,6 +1156,9 @@ function renderSelectedJob(row, shown, observationElapsed) {
   const fitDetails = matchDetails(row, fitBadge);
   fitDetails.classList.add('selected-match');
   panel.append(head, signals, scores);
+  if (row.remote_location_matches === true) {
+    panel.append(element('p', 'Jobicy lists a requested remote location.', 'footnote'));
+  }
   if (applicationChecks.has(job.id)) {
     const checked = applicationChecks.get(job.id);
     panel.append(element('p', `Application route: ${applicationCheckMessage(checked, job, row)}`, 'selected-review-notice'));

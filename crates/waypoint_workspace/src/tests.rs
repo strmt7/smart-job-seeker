@@ -170,6 +170,67 @@ fn ranked_remote_role_keeps_location_eligibility_unknown() {
 }
 
 #[test]
+fn ranked_uses_only_bound_jobicy_remote_locations() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::open(directory.path()).unwrap();
+    let target = DiscoveryTarget::new("jobicy", "engineer");
+    let url = discovery_plan(&default_registry(), "jobicy", "engineer")
+        .unwrap()
+        .url;
+    let jobs: Vec<_> = [
+        (11, 11, "Germany,  UK,  USA"),
+        (12, 12, "Anywhere"),
+        (13, 13, "New York, USA"),
+        (14, 14, "Europe"),
+        (15, 16, "Anywhere"), // A listing address for a different ID.
+        (17, 17, "Belgium"),
+    ]
+    .into_iter()
+    .map(|(id, url_id, location)| {
+        serde_json::json!({
+            "id": id,
+            "url": format!("https://jobicy.com/jobs/{url_id}-fixture"),
+            "jobTitle": format!("Fixture {id}"),
+            "companyName": "Fictional employer",
+            "jobGeo": location,
+        })
+    })
+    .collect();
+    let feed = serde_json::json!({"success": true, "jobs": jobs}).to_string();
+    let fetcher = StaticFetcher::default().route(&url, &feed);
+    assert_eq!(ws.discover(&[target], &fetcher, 3_600).inserted, 6);
+    let mut manual = ws.jobs().unwrap().remove(0);
+    manual.id = JobIdentityId::new("manual-fixture").unwrap();
+    manual.title = "Manual listing".into();
+    manual.location = "Anywhere".into();
+    manual.canonical_url = Some("https://jobicy.com/jobs/99-fixture".into());
+    manual.requisition_id = Some("99".into());
+    ws.import_manual_job(manual, Some("Fictional duties"))
+        .unwrap();
+    drop(ws);
+
+    let ws = Workspace::open(directory.path()).unwrap();
+    let constraints = CampaignConstraints {
+        remote_only: true,
+        locations: vec!["United States".into(), "Germany".into()],
+        ..Default::default()
+    };
+    let ranked = ws.ranked(&constraints, &[], 3_601).unwrap();
+    assert!(ranked.excluded.is_empty());
+    assert_eq!(ranked.strict.len(), 7);
+    for row in ranked.strict {
+        let matches = matches!(row.job.title.as_str(), "Fixture 11" | "Fixture 12");
+        assert_eq!(row.remote_location_matches, matches, "{}", row.job.title);
+        assert_eq!(
+            row.unknown_constraints.is_empty(),
+            matches,
+            "{}",
+            row.job.title
+        );
+    }
+}
+
+#[test]
 fn lever_secondary_location_can_satisfy_location_filter() {
     let mut ws = Workspace::in_memory().unwrap();
     let payload = r#"[{"id":"fixture-locations","text":"Engineer","hostedUrl":"https://jobs.lever.co/spotify/fixture-locations","workplaceType":"on-site","categories":{"location":"New York, NY","allLocations":["New York, NY","San Francisco, CA"]}}]"#;
