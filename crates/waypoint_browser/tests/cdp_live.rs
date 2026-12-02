@@ -2092,10 +2092,10 @@ fn unlabelled_checkbox_group_context_is_advisory() {
 #[test]
 #[ignore = "launches a browser against fictional custom choice controls"]
 fn shared_radio_section_preserves_distinct_advisory_questions() {
+    let fixture =
+        loopback::HttpFixture::start(include_str!("fixtures/form_radio_shared_section.html"));
     let mut driver = CdpDriver::launch(vec![]).unwrap();
-    let live = driver
-        .open(&file_url("form_radio_shared_section.html"))
-        .unwrap();
+    let live = driver.open(&fixture.origin).unwrap();
     let groups: Vec<_> = live
         .schema
         .fields

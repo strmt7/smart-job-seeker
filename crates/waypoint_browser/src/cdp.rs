@@ -480,12 +480,12 @@ impl OwnedBrowserChild {
                 let mut root_identity = None;
                 if let Some(process) = &process {
                     if let Some(pid) = process.pid() {
-                        root_identity = processkit::process_info(pid)
+                        let creation_time = processkit::process_info(pid)
                             .ok()
                             .flatten()
                             .and_then(|info| info.start_time())
-                            .filter(|time| *time > 0)
-                            .map(|time| (pid, time));
+                            .filter(|time| *time > 0);
+                        root_identity = Some((pid, creation_time));
                         #[cfg(test)]
                         if delay != 0 {
                             std::thread::sleep(Duration::from_millis(delay));
@@ -565,18 +565,45 @@ impl OwnedBrowserChild {
 }
 
 #[cfg(windows)]
-fn confirms_browser_root_exit(identity: Option<(u32, u64)>) -> bool {
+fn confirms_browser_root_exit(identity: Option<(u32, Option<u64>)>) -> bool {
     let Some((pid, creation_time)) = identity else {
         return false;
     };
     match processkit::process_info(pid) {
         Ok(None) => true,
-        Ok(Some(info)) => info.start_time().is_some_and(|current| {
-            // A query handle may still exist after the process has left the
-            // snapshot. An earlier creation token binds the process we owned.
-            current != creation_time || info.ppid().is_none()
-        }),
+        Ok(Some(info)) => {
+            creation_time
+                .zip(info.start_time())
+                .is_some_and(|(original, current)| {
+                    // A query handle may still exist after the process has left the
+                    // snapshot. An earlier creation token binds the process we owned.
+                    current != original || info.ppid().is_none()
+                })
+        }
         Err(_) => false,
+    }
+}
+
+#[cfg(any(windows, test))]
+fn wait_for_browser_drain(
+    deadline: Instant,
+    mut job_empty: impl FnMut() -> Result<bool, String>,
+    mut root_exited: impl FnMut() -> bool,
+) -> Result<(), String> {
+    loop {
+        let empty = job_empty()?;
+        if empty && root_exited() {
+            return Ok(());
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(if empty {
+                "The browser job was empty at the end of the drain deadline.".into()
+            } else {
+                "Browser job still had live descendants".into()
+            });
+        }
+        std::thread::sleep(remaining.min(Duration::from_millis(20)));
     }
 }
 
@@ -585,7 +612,7 @@ fn drain_browser_job(
     runtime: &tokio::runtime::Runtime,
     group: processkit::ProcessGroup,
     process: Option<processkit::RunningProcess>,
-    root_identity: Option<(u32, u64)>,
+    root_identity: Option<(u32, Option<u64>)>,
 ) -> Result<(), String> {
     let killed = group
         .kill_all()
@@ -598,27 +625,30 @@ fn drain_browser_job(
             tokio::time::timeout(Duration::from_secs(2), processkit::wait_any(&mut processes)).await
         })
     });
-    let deadline = Instant::now() + Duration::from_secs(1);
-    let drained = loop {
-        match group.members() {
-            Ok(members) if members.is_empty() => break Ok(()),
-            Ok(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
-            Ok(_) => break Err("Browser job still had live descendants".into()),
-            Err(error) => break Err(format!("Could not verify the empty browser job: {error}")),
-        }
-    };
+    let wait_timed_out = matches!(&waited, Some(Err(_)));
+    // The job can empty before the process snapshot reflects the root's exit.
+    // Use the rest of the drain window to observe both.
+    let drained = wait_for_browser_drain(
+        Instant::now() + Duration::from_secs(1),
+        || {
+            group
+                .members()
+                .map(|members| members.is_empty())
+                .map_err(|error| format!("Could not verify the empty browser job: {error}"))
+        },
+        || !wait_timed_out || killed.is_err() || confirms_browser_root_exit(root_identity),
+    );
     // Close the kill-on-close handle even when exit verification fails.
     drop(group);
-    let waited = match waited {
-        None | Some(Ok(Ok(_))) => Ok(()),
-        Some(Ok(Err(error))) => Err(format!("Could not observe browser process exit: {error}")),
-        Some(Err(_)) if killed.is_ok() && drained.is_ok() && confirms_browser_root_exit(root_identity) => Ok(()),
-        Some(Err(_)) => Err(match &drained {
-            Ok(()) => "Browser process exit was not observed. The browser job was empty at the following check.".into(),
-            Err(error) => format!("Browser process exit was not observed. {error}"),
-        }),
-    };
-    killed.and(waited).and(drained)
+    killed?;
+    if let Some(Ok(Err(error))) = waited {
+        return Err(format!("Could not observe browser process exit: {error}"));
+    }
+    if wait_timed_out {
+        drained.map_err(|error| format!("Browser process exit was not observed. {error}"))
+    } else {
+        drained
+    }
 }
 
 impl BrowserProcess {
@@ -1680,7 +1710,7 @@ mod tests {
                     .is_some_and(|info| info.start_time() == start && info.ppid().is_some())
             };
             assert!(identities.iter().copied().all(alive));
-            let original_root = Some((identities[0].0, identities[0].1.unwrap()));
+            let original_root = Some(identities[0]);
             assert!(!confirms_browser_root_exit(original_root));
             assert!(!confirms_browser_root_exit(None));
             let members = browser.child.members().unwrap();
@@ -1735,6 +1765,37 @@ mod tests {
             assert!(browser.ws_url.is_empty());
             drop(locked);
         }
+    }
+
+    #[test]
+    fn browser_drain_waits_for_a_later_root_observation() {
+        let mut job_checks = 0;
+        let mut root_checks = 0;
+        wait_for_browser_drain(
+            Instant::now() + Duration::from_secs(2),
+            || {
+                job_checks += 1;
+                Ok(job_checks > 1)
+            },
+            || {
+                root_checks += 1;
+                root_checks > 1
+            },
+        )
+        .unwrap();
+        assert_eq!((job_checks, root_checks), (3, 2));
+    }
+
+    #[test]
+    fn browser_drain_reports_which_evidence_is_missing_at_the_deadline() {
+        let missing_root = wait_for_browser_drain(Instant::now(), || Ok(true), || false);
+        assert!(missing_root.unwrap_err().contains("job was empty"));
+        let descendants = wait_for_browser_drain(
+            Instant::now(),
+            || Ok(false),
+            || panic!("An observed root exit cannot stand in for an empty job"),
+        );
+        assert!(descendants.unwrap_err().contains("live descendants"));
     }
 
     #[test]
