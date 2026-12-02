@@ -510,8 +510,21 @@ const MIGRATIONS: &[&str] = &[
        WHERE remote=1 AND job_id IN(SELECT id FROM jobs WHERE source='ashby');
      UPDATE jobs SET remote=0 WHERE source='ashby' AND remote=1 AND content_hash IS NOT NULL;
      UPDATE meta SET value='60' WHERE key='schema_version';",
+    // v61 — rebuildable ordering of a job's archived attempts for paged reads.
+    "CREATE TABLE archive_history_snapshots(
+       job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE,
+       revision TEXT NOT NULL, entries INTEGER NOT NULL CHECK(entries >= 0)
+     ) STRICT, WITHOUT ROWID;
+     CREATE TABLE archive_history_entries(
+       job_id TEXT NOT NULL REFERENCES archive_history_snapshots(job_id) ON DELETE CASCADE,
+       position INTEGER NOT NULL CHECK(position >= 0),
+       attempt_id TEXT NOT NULL, started_at INTEGER NOT NULL,
+       PRIMARY KEY(job_id,position), UNIQUE(job_id,attempt_id)
+     ) STRICT, WITHOUT ROWID;
+     UPDATE meta SET value='61' WHERE key='schema_version';",
 ];
 
+pub mod archive_history;
 mod board_discovery;
 pub mod documents;
 pub mod duplicates;

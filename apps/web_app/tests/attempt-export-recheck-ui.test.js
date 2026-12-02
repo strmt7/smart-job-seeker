@@ -11,24 +11,82 @@ const notice=vm.runInNewContext(`(${noticeLine})`);
 assert.match(notice({truncated:false,unreadable:0}),/No saved preparation attempts/);
 assert.match(notice({truncated:true,unreadable:0}),/Some records may be missing/);
 assert.match(notice({truncated:false,unreadable:1}),/Some records may be missing/);
-const controls=source.slice(source.indexOf('if(historyPage>0 || data.has_more){'),source.indexOf('if(data.scan_truncated || data.email_handoffs_truncated)'));
-assert.ok(controls.startsWith('if(historyPage>0'));
-const nodes=[];let navigated=0;
-const element=(tag,text)=>({tag,text,children:[],append(...values){this.children.push(...values)},addEventListener(_,fn){this.click=fn}});
-const context={historyPage:0,data:{has_more:true},attemptsList:{append(...values){nodes.push(...values)}},element,loadHistory:()=>{navigated++}};
-vm.runInNewContext(controls,context);
-assert.equal(nodes[0].children[0].disabled,true);
-nodes[0].children[2].click();
-assert.equal(context.historyPage,1);
-assert.equal(navigated,1);
-nodes.length=0;
-context.data.has_more=false;
-vm.runInNewContext(controls,context);
-assert.equal(nodes[0].children[2].disabled,true);
-nodes[0].children[0].click();
-assert.equal(context.historyPage,0);
-assert.equal(navigated,2);
+async function checkHistoryNavigation() {
+  const start = source.indexOf('function attemptHistory(');
+  const end = source.indexOf('\nfunction appendAttemptHistoryRecord(', start);
+  assert.ok(start >= 0 && end > start);
+  const document = {activeElement: null};
+  function element(tag, textContent = '') {
+    return {tag, textContent, children: [], events: {}, isConnected: true,
+      setAttribute(key, value) { this[key] = value; },
+      append(...nodes) { this.children.push(...nodes); },
+      replaceChildren(...nodes) { this.children = nodes; },
+      addEventListener(event, fn) { this.events[event] = fn; },
+      focus() { document.activeElement = this; },
+    };
+  }
+  const requests = [];
+  const render = vm.runInNewContext(`(${source.slice(start, end)})`, {element, document,
+    api(path, body) {
+      assert.equal(path, '/api/attempts/list');
+      const promise = Promise.withResolvers();
+      requests.push({...promise, body: {...body}});
+      return promise.promise;
+    },
+    emptyAttemptNotice: notice,
+    appendAttemptHistoryRecord(list, job, record, handoff) { list.append({job, record, handoff}); },
+  });
+  const panel = render({id: 'role'});
+  const [, status, controls, list] = panel.children;
+  const [previous, next, refresh] = controls.children;
+  const revision = 'a'.repeat(64);
+  const handoff = {attempt_id: 'saved', state: 'reserved'};
+  const first = {page: 0, attempts: [{attempt_id: 'saved'}], email_handoffs: [handoff],
+    history_revision: revision, has_more: true};
+  panel.open = true;
+  let pending = panel.events.toggle();
+  assert.deepEqual(requests.at(-1).body, {id: 'role', page: 0});
+  requests.at(-1).resolve(first);
+  await pending;
+  assert.equal(list.children[0].handoff, handoff);
+  assert.equal(previous.disabled, true);
+  assert.equal(next.disabled, false);
+  next.focus();
+  pending = next.events.click();
+  assert.deepEqual(requests.at(-1).body, {id: 'role', page: 1, history_revision: revision});
+  requests.at(-1).resolve({...first, page: 1, attempts: [{attempt_id: 'older'}], has_more: false});
+  await pending;
+  assert.match(status.textContent, /Page 2/);
+  assert.match(list.children[1].textContent, /Email handoff saved/);
+  assert.equal(document.activeElement, previous);
+  pending = previous.events.click();
+  assert.deepEqual(requests.at(-1).body, {id: 'role', page: 0, history_revision: revision});
+  requests.at(-1).reject(new Error('The saved history order changed. Refresh application history.'));
+  await pending;
+  assert.match(status.textContent, /Refresh application history/);
+  assert.equal(document.activeElement, refresh);
+  assert.equal(list.children.length, 0);
+  const slow = refresh.events.click();
+  const stale = requests.at(-1);
+  const fresh = refresh.events.click();
+  assert.deepEqual(requests.at(-1).body, {id: 'role', page: 0});
+  requests.at(-1).resolve({...first, history_revision: null, scan_truncated: true, unreadable: 1});
+  await fresh;
+  stale.resolve(first);
+  await slow;
+  assert.ok(list.children.some(node => node.textContent?.includes('partly read')));
+  assert.ok(list.children.some(node => node.textContent?.includes('could not be read')));
+  pending = next.events.click();
+  assert.deepEqual(requests.at(-1).body, {id: 'role', page: 1});
+  panel.open = false;
+  panel.events.toggle();
+  requests.at(-1).resolve({...first, page: 1});
+  await pending;
+  assert.equal(list['aria-busy'], 'false');
+  assert.ok(list.children.some(node => node.textContent?.includes('partly read')));
+}
 (async()=>{
+  await checkHistoryNavigation();
   const calls=[];
   const context={element:(tag,text)=>({tag,text,addEventListener:(_,fn)=>{context.click=fn;}}),recheckExportText:async(result,output)=>{calls.push([result,output]);}};
   const run=vm.runInNewContext(`(${line})`,context);

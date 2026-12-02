@@ -34,7 +34,7 @@ const UNAVAILABLE: &str = "The application record reader returned an invalid res
 
 enum Finished {
     Listing {
-        listing: Value,
+        listing: crate::attempt_record::HistoryPage,
         revision: Sha256Digest,
     },
     Response {

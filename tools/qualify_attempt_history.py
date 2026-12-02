@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import statistics
 import tempfile
 import time
@@ -27,17 +28,30 @@ def write_record(archive, job, number, started_at, *, event=False):
     return started_at, attempt
 
 
-def check_pages(request, job, expected, timings):
+def check_pages(request, job, expected, timings, *, after_first=None):
+    revision = None
     for start in range(0, len(expected), PAGE_SIZE):
         page = start // PAGE_SIZE
         before = time.monotonic()
-        result = request("/api/attempts/list", {"id": job, "page": page})
+        body = {"id": job, "page": page}
+        if revision is not None:
+            body["history_revision"] = revision
+        result = request("/api/attempts/list", body)
         timings.append((time.monotonic() - before) * 1000)
         actual = [(row["started_at"], row["attempt_id"]) for row in result["attempts"]]
         if (result["page"] != page or result["scan_truncated"] or result["unreadable"]
                 or result["has_more"] != (start + PAGE_SIZE < len(expected))
                 or actual != expected[start:start + PAGE_SIZE]):
             raise RuntimeError(f"History page {page + 1} disagrees with the saved archive order or coverage")
+        if page == 0:
+            revision = result.get("history_revision")
+            if not isinstance(revision, str) or not re.fullmatch(r"[a-f0-9]{64}", revision):
+                raise RuntimeError("The complete archive did not supply a page order")
+            if after_first is not None:
+                after_first()
+        elif result.get("history_revision") != revision:
+            raise RuntimeError("The saved page order changed during navigation")
+    return revision
 
 
 def qualify(executable, folder, receipt):
@@ -56,22 +70,37 @@ def qualify(executable, folder, receipt):
         expected[job] = sorted(records, reverse=True)
     timings = []
     original = {"id": jobs[0], "attempt_id": expected[jobs[0]][0][1]}
+    revisions = {}
+    def add_newest():
+        write_record(archive, jobs[0], 800, 1730001000)
+
     with headless_workspace(executable, folder, env, "history", exits, ROUTES) as request:
         for job in jobs:
-            check_pages(request, job, expected[job], timings)
+            revisions[job] = check_pages(request, job, expected[job], timings,
+                                         after_first=add_newest if job == jobs[0] else None)
         review = request("/api/attempts/review-summary", original)
         if [entry["kind"] for entry in review["activity"]] != ["fill_incomplete"]:
             raise RuntimeError("The original saved event did not reopen")
-    newest = write_record(archive, jobs[0], 800, 1730001000)
+    newest = (1730001000, f"{800:032x}")
     with headless_workspace(executable, folder, env, "reopen", exits, ROUTES) as request:
+        pinned = {"id": jobs[0], "page": 0, "history_revision": revisions[jobs[0]]}
+        previous = request("/api/attempts/list", pinned)
+        if ([(row["started_at"], row["attempt_id"]) for row in previous["attempts"]] != expected[jobs[0]][:50]
+                or previous["history_revision"] != revisions[jobs[0]]):
+            raise RuntimeError("The original page order did not survive a restart")
         result = request("/api/attempts/list", {"id": jobs[0]})
         rows = [(row["started_at"], row["attempt_id"]) for row in result["attempts"]]
         if (result["scan_truncated"] or result["unreadable"] or rows != [newest, *expected[jobs[0]][:49]]
+                or result.get("history_revision") in (None, revisions[jobs[0]])
                 or request("/api/attempts/review-summary", original) != review):
             raise RuntimeError("The changed archive did not reopen with the new record and original review")
+        stale = request("/api/attempts/list", pinned, expected_status=400)
+        if "Refresh application history" not in stale.get("error", ""):
+            raise RuntimeError("A superseded page order did not offer to refresh history")
     receipt.update(jobs=len(jobs), original_records=sum(map(len, expected.values())), checked_pages=len(timings),
                    page_median_ms=round(statistics.median(timings), 2), late_record_reopened=True,
-                   original_review_reopened=True)
+                   original_review_reopened=True, stable_during_insert=True, pinned_after_restart=True,
+                   superseded_order_refused=True)
 
 
 def main():

@@ -28,7 +28,7 @@ use waypoint_connectors::{
 };
 use waypoint_domain::{
     posting_identity::matching_jobicy_listing_id, sha256_hex, ApplicationState, DomainError,
-    JobIdentityId,
+    JobIdentityId, Sha256Digest,
 };
 use waypoint_inference::ResourceBudgets;
 use waypoint_policy::PermissionRegistry;
@@ -614,6 +614,26 @@ impl Workspace {
         project: impl FnOnce(&Self) -> Result<T, E>,
     ) -> Result<T, E> {
         self.store.read_snapshot(|| project(self))
+    }
+
+    pub fn save_history_snapshot(
+        &self,
+        job: &JobIdentityId,
+        snapshot: &waypoint_store::archive_history::HistorySnapshot,
+    ) -> Result<(), StoreError> {
+        self.store.save_history_snapshot(job, snapshot)
+    }
+
+    pub fn history_snapshot_page(
+        &self,
+        job: &JobIdentityId,
+        revision: &Sha256Digest,
+        start: usize,
+        limit: usize,
+    ) -> Result<Option<(usize, Vec<waypoint_store::archive_history::ArchivedAttempt>)>, StoreError>
+    {
+        self.store
+            .history_snapshot_page(job, revision, start, limit)
     }
 
     /// How the candidate's own material is protected at rest, in words they can

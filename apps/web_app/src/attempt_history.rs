@@ -1,5 +1,5 @@
 //! Local archive requests and their evidence projections.
-use crate::attempt_record::{self, HistoryContext};
+use crate::attempt_record::{self, HistoryContext, HistoryPage};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -47,8 +47,14 @@ pub(crate) struct ReadRequest {
 
 #[derive(Serialize, Deserialize)]
 enum Read {
-    Listing { page: usize },
-    Attempt { id: String, part: Part },
+    Listing {
+        page: usize,
+        order: Option<Sha256Digest>,
+    },
+    Attempt {
+        id: String,
+        part: Part,
+    },
     SavedReview(SavedReview),
 }
 
@@ -80,7 +86,7 @@ pub(crate) struct ReviewRevision {
 #[derive(Serialize, Deserialize)]
 pub(crate) enum ReadResult {
     Listing {
-        listing: Value,
+        listing: HistoryPage,
         revision: Sha256Digest,
     },
     Attempt {
@@ -120,7 +126,16 @@ impl ReadRequest {
                         .and_then(|number| usize::try_from(number).ok())
                         .ok_or("Invalid application history page")?,
                 };
-                Read::Listing { page }
+                let order = body
+                    .get("history_revision")
+                    .map(|revision| {
+                        revision
+                            .as_str()
+                            .and_then(|value| Sha256Digest::new(value).ok())
+                            .ok_or("Invalid application history revision")
+                    })
+                    .transpose()?;
+                Read::Listing { page, order }
             }
             Route::GmailReview => Read::SavedReview(SavedReview::Gmail {
                 attempt: text(body, "attempt_id", "missing attempt id")?,
@@ -186,11 +201,16 @@ impl ReadRequest {
 
     fn read_workspace(&self, ws: &Workspace) -> Result<ReadResult, String> {
         match &self.read {
-            Read::Listing { page } => {
+            Read::Listing { page, order } => {
                 let context = HistoryContext::load(ws, &self.job);
                 let revision = context.digest();
-                let listing =
-                    attempt_record::list_page_with_context(ws, &self.job, *page, &context)?;
+                let listing = attempt_record::list_page_with_context(
+                    ws,
+                    &self.job,
+                    *page,
+                    &context,
+                    order.as_ref(),
+                )?;
                 Ok(ReadResult::Listing { listing, revision })
             }
             Read::SavedReview(review) => review.read(ws, &self.job),
@@ -342,22 +362,33 @@ pub(crate) fn check_answer_profile(
 pub(crate) fn finish_listing(
     ws: &Workspace,
     job: &JobIdentityId,
-    mut listing: Value,
+    listing: HistoryPage,
     revision: Sha256Digest,
 ) -> Result<Value, String> {
     if HistoryContext::load(ws, job).digest() != revision {
         return Err("The job or candidate record changed. Reload application history.".into());
     }
     let (handoffs, truncated) = ws.email_handoff_history(job)?;
-    listing["email_handoffs"] = json!(handoffs
+    let mut value = listing.value;
+    if let Some(snapshot) = listing.snapshot {
+        // A contended or full cache must leave the archive readable. A later
+        // pinned page can rebuild its order and verify the same revision.
+        if let Err(error) = ws.save_history_snapshot(job, &snapshot) {
+            value["history_index_cached"] = json!(false);
+            if !waypoint_store::is_database_busy(&error) {
+                eprintln!("Application history page order could not be cached: {error}");
+            }
+        }
+    }
+    value["email_handoffs"] = json!(handoffs
         .into_iter()
         .map(|item| json!({
             "attempt_id":item.id,"state":item.state,"reconciliation":item.reconciliation,
             "created_at":item.created_at
         }))
         .collect::<Vec<_>>());
-    listing["email_handoffs_truncated"] = json!(truncated);
-    Ok(listing)
+    value["email_handoffs_truncated"] = json!(truncated);
+    Ok(value)
 }
 
 fn cursor(body: &Value, error: &'static str) -> Result<u32, String> {
@@ -380,6 +411,55 @@ fn text(body: &Value, key: &str, error: &'static str) -> Result<String, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pinned_pages_keep_the_order_but_recheck_the_original_records() {
+        let (_folder, ws, job, _) = crate::source_answer::tests::fixture();
+        let list = |body: Value| {
+            let request = ReadRequest::prepare(&ws, Route::Listing, &body)?;
+            let ReadResult::Listing { listing, revision } = request.execute(&ws)? else {
+                panic!("expected application history")
+            };
+            finish_listing(&ws, &job, listing, revision)
+        };
+        let fresh = json!({"id":job});
+        let original = attempt_record::AttemptRecord::start(&ws, &job, "first", 10)
+            .unwrap()
+            .unwrap();
+        let before = list(fresh.clone()).unwrap();
+        let pinned = json!({"id":job,"page":0,"history_revision":before["history_revision"]});
+        assert!(pinned["history_revision"].is_string());
+        assert!(list(json!({"id":job,"history_revision":"malformed"})).is_err());
+        attempt_record::AttemptRecord::start(&ws, &job, "second", 11)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            list(pinned.clone()).unwrap()["attempts"],
+            before["attempts"]
+        );
+        let changed = list(fresh.clone()).unwrap();
+        assert_eq!(changed["attempts"][0]["attempt_id"], "second");
+        assert_ne!(before["history_revision"], changed["history_revision"]);
+        assert!(list(pinned)
+            .unwrap_err()
+            .contains("Refresh application history"));
+        std::fs::remove_file(original.test_directory().join("attempt.json")).unwrap();
+        assert!(
+            list(json!({"id":job, "history_revision":changed["history_revision"]}))
+                .unwrap_err()
+                .contains("Refresh application history")
+        );
+        let partial = list(fresh).unwrap();
+        assert_eq!(partial["unreadable"], 1);
+        assert!(partial["history_revision"].is_null());
+        let remaining: Vec<_> = changed["attempts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|record| record["attempt_id"] != "first")
+            .collect();
+        assert_eq!(partial["attempts"], json!(remaining));
+    }
 
     #[test]
     fn a_deferred_listing_cannot_report_an_old_candidate_revision_as_current() {

@@ -130,3 +130,36 @@ The corrected binary SHA-256 was
 `fe10ca09bffd432ed5dc9795534cbbcf07d91a4bdf7e576cf51f9298faa6bc90`.
 The `archive_history` CI input runs this fixture on compiled Windows.
 [Compiled qualification](../../tools/qualify_attempt_history.py)
+
+### Keeping a page order while browsing
+
+Opening or refreshing history reads the job's archive directories and sorts
+by descending creation time and attempt ID. A complete scan produces a
+job-specific digest of that sequence. Schema 61 stores the digest, count and
+positions in one transaction. Each subsequent page reads its header and 50
+positions in one SQLite snapshot, then reopens those folders to verify the
+current records. A busy cache can be rebuilt from the files. A partial scan
+reports its limits and omits the revision. The Windows reader returns the
+derived order to the workspace owner for publication.
+[SQLite scrolling queries](https://www.sqlite.org/rowvalue.html#scrolling_window_queries) · [SQLite transaction visibility](https://www.sqlite.org/lang_transaction.html)
+
+The compiled Linux check inserted a later record after opening page one,
+verified all 48 original pages, stopped the app and reopened the pinned
+order. Refresh then showed the new attempt. Requesting the superseded order
+returned the refresh instruction. The original review still contained its
+recorded event. Median page time was 4.82 ms on the same host, compared with
+11.30 ms for the per-job scanner. All three listeners closed. The tested
+binary SHA-256 was
+`a379c75fb6e148d691a616c935832f79e4cfdac7f10351f70c25ff0418751aee`.
+The original 2,000-metadata-read boundary per job still applies to discovery.
+[Compiled checks](../../tools/qualify_attempt_history.py) · [Store projection](../../crates/waypoint_store/src/archive_history.rs)
+
+In the Applications view, headless Chromium at widths 1,280 and 412 opened
+the recorded field-entry stop, followed all three pages of a 120-record
+role, and kept focus on an available control at the last page. A second
+reader refreshed the order after record 121 arrived. Both views recovered
+from the stale request using the keyboard. Both showed the new record and
+the original record together, with zero horizontal overflow or page errors.
+The four app listeners and browser closed. A separate cold restore reopened
+five PDFs totaling 10,482,875 bytes and the exact 14,346,385-byte unsent draft.
+[WAI button focus guidance](https://www.w3.org/WAI/ARIA/apg/patterns/button/) · [Workspace restore check](../../tools/qualify_workspace_backup.py)
