@@ -5,6 +5,7 @@
 //! through a broker that enforces the permission registry (T015); these
 //! adapters are pure parsers plus the URL/plan each source needs.
 
+use waypoint_domain::posting_identity::{ashby_board_posting, is_board_name, public_listing_url};
 use waypoint_policy::{Operation, PermissionRegistry};
 use waypoint_search::identity_key;
 
@@ -603,7 +604,7 @@ pub fn parse_lever_board(
     let mut jobs = parse_lever(company, payload)?;
     let namespace = format!("lever-eu:{company}");
     for job in &mut jobs {
-        let listing = employer_listing_url(&job.source_url).filter(|url| {
+        let listing = public_listing_url(&job.source_url).filter(|url| {
             let mut segments = url.path_segments().into_iter().flatten();
             url.host_str() == Some(host)
                 && segments.next() == Some(company)
@@ -630,34 +631,10 @@ pub fn parse_lever_board(
 }
 
 fn ashby_listing_id(board: &str, listing: &str) -> Option<String> {
-    let url = url::Url::parse(listing).ok()?;
-    if url.scheme() != "https"
-        || url.host_str() != Some("jobs.ashbyhq.com")
-        || url.port().is_some()
-        || !url.username().is_empty()
-        || url.password().is_some()
-    {
-        return None;
-    }
-    let mut segments = url
-        .path()
-        .trim_end_matches('/')
-        .strip_prefix('/')?
-        .split('/');
-    let namespace = segments.next()?;
-    let key = segments.next()?;
-    if !namespace.eq_ignore_ascii_case(board) || segments.next().is_some() || key.len() != 36 {
-        return None;
-    }
-    key.bytes()
-        .enumerate()
-        .all(|(index, byte)| {
-            if matches!(index, 8 | 13 | 18 | 23) {
-                byte == b'-'
-            } else {
-                byte.is_ascii_hexdigit()
-            }
-        })
+    let url = public_listing_url(listing)?;
+    let (namespace, key) = ashby_board_posting(&url)?;
+    namespace
+        .eq_ignore_ascii_case(board)
         .then(|| key.to_owned())
 }
 
@@ -824,25 +801,12 @@ pub fn discovery_provider(source: &str) -> &str {
 }
 
 pub fn is_employer_board(source: &str, board: &str) -> bool {
-    matches!(source, "greenhouse" | "lever" | "lever-eu" | "ashby")
-        && (1..=100).contains(&board.len())
-        && board
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-}
-
-fn employer_listing_url(listing: &str) -> Option<url::Url> {
-    let url = url::Url::parse(listing).ok()?;
-    (url.scheme() == "https"
-        && url.username().is_empty()
-        && url.password().is_none()
-        && url.port().is_none())
-    .then_some(url)
+    matches!(source, "greenhouse" | "lever" | "lever-eu" | "ashby") && is_board_name(board)
 }
 
 /// Resolve the feed for a saved, provider-hosted listing.
 pub fn board_for_listing(source: &str, listing: &str) -> Option<(&'static str, String)> {
-    let url = employer_listing_url(listing)?;
+    let url = public_listing_url(listing)?;
     let mut parts = url.path_segments()?;
     let board = parts.next()?;
     let entry = parts.next().filter(|entry| !entry.is_empty())?;

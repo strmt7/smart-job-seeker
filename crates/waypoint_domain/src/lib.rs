@@ -4,6 +4,7 @@
 //! Acceptance: schemas must reject unknown state, missing source, invalid
 //! currency basis and unbound approval.
 
+pub mod posting_identity;
 pub mod telephone;
 
 use serde::{Deserialize, Serialize};

@@ -94,38 +94,28 @@ impl<'a> From<&'a StoredJob> for Requisition<'a> {
 }
 
 impl<'a> Requisition<'a> {
-    fn lever_board(self, posting: &str) -> Option<(&'static str, &'a str)> {
-        if self.source != Some("lever") {
-            return None;
-        }
-        let (scheme, address) = self.url?.split_once("://")?;
-        let (authority, path) = address.split_once('/')?;
-        if !scheme.eq_ignore_ascii_case("https") {
-            return None;
-        }
-        let host = authority.strip_suffix(":443").unwrap_or(authority);
-        let region = ["jobs.lever.co", "jobs.eu.lever.co"]
-            .into_iter()
-            .find(|expected| host.eq_ignore_ascii_case(expected))?;
-        let mut parts = path.split(['?', '#']).next()?.split('/');
-        let board = parts.next()?;
-        let id = parts.next()?;
-        (id.eq_ignore_ascii_case(posting)
-            && (1..=100).contains(&board.len())
-            && board
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-            && parts.all(str::is_empty))
-        .then_some((region, board))
+    fn publisher(
+        self,
+        identifier: &str,
+    ) -> Option<waypoint_domain::posting_identity::PostingNamespace> {
+        waypoint_domain::posting_identity::posting_namespace(self.url?, self.source?, identifier)
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RequisitionEvidence {
     Missing,
     Different,
     Matching,
+    MatchingPosting,
     SeparateLeverBoards,
+    SeparatePostingNamespaces,
+}
+
+impl RequisitionEvidence {
+    fn matches(self) -> bool {
+        matches!(self, Self::Matching | Self::MatchingPosting)
+    }
 }
 
 fn compare_requisitions(first: Requisition<'_>, second: Requisition<'_>) -> RequisitionEvidence {
@@ -136,27 +126,40 @@ fn compare_requisitions(first: Requisition<'_>, second: Requisition<'_>) -> Requ
     if !a.eq_ignore_ascii_case(b) {
         return RequisitionEvidence::Different;
     }
-    if first.lever_board(a).zip(second.lever_board(b)).is_some_and(
-        |((region_a, board_a), (region_b, board_b))| {
-            region_a != region_b || !board_a.eq_ignore_ascii_case(board_b)
-        },
-    ) {
-        return RequisitionEvidence::SeparateLeverBoards;
+    match (first.publisher(a), second.publisher(b)) {
+        (Some(first), Some(second)) if first == second => RequisitionEvidence::MatchingPosting,
+        (Some(first), Some(second)) if first.is_lever() && second.is_lever() => {
+            RequisitionEvidence::SeparateLeverBoards
+        }
+        (Some(_), Some(_)) => RequisitionEvidence::SeparatePostingNamespaces,
+        _ => RequisitionEvidence::Matching,
     }
-    RequisitionEvidence::Matching
 }
 
 fn note_requisition_evidence(pair: &mut PossibleDuplicate, evidence: RequisitionEvidence) {
-    match evidence {
-        RequisitionEvidence::Different => pair.reason.push_str(" Requisition identifiers differ; sites may use different identifiers or list distinct positions."),
-        RequisitionEvidence::SeparateLeverBoards => {
-            const NOTE: &str = " The same posting ID appears on distinct Lever boards.";
-            pair.reason = pair.reason.replace(" Matching requisition identifiers.", "");
-            if !pair.reason.contains(NOTE) {
-                pair.reason.push_str(NOTE);
-            }
+    let note = match evidence {
+        RequisitionEvidence::Different => {
+            pair.reason.push_str(
+                " Requisition identifiers differ. Other sites may use different identifiers.",
+            );
+            return;
         }
-        _ => (),
+        RequisitionEvidence::MatchingPosting => " Matching posting ID on the same job board.",
+        RequisitionEvidence::SeparateLeverBoards => {
+            " The same posting ID appears on distinct Lever boards."
+        }
+        RequisitionEvidence::SeparatePostingNamespaces => {
+            " The same posting ID appears on distinct job boards."
+        }
+        _ => return,
+    };
+    if pair.reason.contains(" Matching requisition identifiers.") {
+        pair.reason = pair
+            .reason
+            .replace(" Matching requisition identifiers.", "");
+    }
+    if !pair.reason.contains(note) {
+        pair.reason.push_str(note);
     }
 }
 
@@ -659,7 +662,7 @@ impl Store {
                 .as_ref()
                 .is_some_and(|key| employer_acronym(&other.employer).as_ref() == Some(key));
             let requisitions = compare_requisitions(job.into(), (&other).into());
-            let same_requisition = requisitions == RequisitionEvidence::Matching;
+            let same_requisition = requisitions.matches();
             let same_url =
                 canonical_url.is_some_and(|url| other.canonical_url.as_deref() == Some(url));
             // An exact identifier with a related employer is a review signal,
@@ -735,7 +738,28 @@ impl Store {
                         "description unavailable or too short".into()
                     }
                 });
-            let reason = format!("Employer token overlap {employer_score}%; title overlap {score}%, {description_evidence}. {} {} {} {} {} {} Compare location, duties and requisition numbers.", if core_score > raw_score { "Title comparison omitted an explicitly matching location suffix." } else { "" }, if same_url { "Exact application URL matches; sites may reuse URLs for different positions." } else { "" }, if same_requisition { "Matching requisition identifiers." } else { "" }, if same_acronym && employer_score < 65 { "Employer initials match; initials can belong to different employers." } else { "" }, if missing_employer_pair { "Employer missing; identifiers can be reused by unrelated employers." } else { "" }, if dissimilar_employers { "Employer names differ; compare the listing details carefully." } else { "" });
+            let mut reason = format!("Employer token overlap {employer_score}%. Title overlap {score}%, {description_evidence}.");
+            if core_score > raw_score {
+                reason
+                    .push_str(" Title comparison omitted an explicitly matching location suffix.");
+            }
+            if same_url {
+                reason
+                    .push_str(" Exact application URL matches. One URL may serve different jobs.");
+            }
+            if requisitions == RequisitionEvidence::Matching {
+                reason.push_str(" Matching requisition identifiers.");
+            }
+            if same_acronym && employer_score < 65 {
+                reason.push_str(" Matching initials can belong to different employers.");
+            }
+            if missing_employer_pair {
+                reason.push_str(" Employer missing. Unrelated employers can reuse identifiers.");
+            }
+            if dissimilar_employers {
+                reason.push_str(" Employer names differ. Review both listings.");
+            }
+            reason.push_str(" Review location, duties and identifiers.");
             self.conn.execute("INSERT INTO possible_duplicates(job_a,job_b,score,reason,status) VALUES(?1,?2,?3,?4,'pending') ON CONFLICT(job_a,job_b) DO UPDATE SET score=excluded.score,reason=CASE WHEN possible_duplicates.status='pending' AND possible_duplicates.reason LIKE 'Listing changed after duplicate review; review again.%' THEN 'Listing changed after duplicate review; review again. ' || excluded.reason ELSE excluded.reason END", params![job_a,job_b,score,reason])?;
             let (status, preferred_job, stored_reason, revision) = self.conn.query_row(
                 "SELECT status,preferred_job,reason,revision FROM possible_duplicates WHERE job_a=?1 AND job_b=?2",
@@ -1025,8 +1049,7 @@ impl Store {
                         .as_ref()
                         .map_or(0, |source| job_title_score(source, &job));
                     let requisition = source.as_ref().is_some_and(|source| {
-                        compare_requisitions(source.into(), (&job).into())
-                            == RequisitionEvidence::Matching
+                        compare_requisitions(source.into(), (&job).into()).matches()
                     });
                     candidates.push((job, count, title, requisition));
                     candidates.sort_by(
@@ -2797,13 +2820,106 @@ mod tests {
                 url: Some("https://jobs.eu.lever.co.example.org/fixture/shared-1"),
                 ..european
             },
-            Requisition {
-                url: Some("https://jobs.lever.co/FIXTURE/shared-1"),
-                ..global
-            },
         ] {
             assert!(compare_requisitions(global, uncertain) == RequisitionEvidence::Matching);
         }
+        let board_alias = Requisition {
+            url: Some("https://jobs.lever.co/FIXTURE/shared-1"),
+            ..global
+        };
+        assert_eq!(
+            compare_requisitions(global, board_alias),
+            RequisitionEvidence::MatchingPosting
+        );
+    }
+
+    #[test]
+    fn publisher_posting_ids_require_the_same_board_to_support_a_match() {
+        const ID: &str = "757b906f-8367-46b9-9f4f-94e1dc129937";
+        let mut store = Store::in_memory().unwrap();
+        let listing = |id, source: &str, host, board, title| {
+            let mut job = job(id, title, "Fictional employer", Some(ID));
+            job.source = source.into();
+            job.canonical_url = Some(format!("https://{host}/{board}/{ID}"));
+            job
+        };
+        let lever = listing(
+            "lever",
+            "lever",
+            "jobs.lever.co",
+            "fixture",
+            "Plant Supervisor",
+        );
+        let ashby = listing(
+            "ashby",
+            "ashby",
+            "jobs.ashbyhq.com",
+            "fixture",
+            "Library Curator",
+        );
+        for item in [&lever, &ashby] {
+            store.upsert_job(item).unwrap();
+            assert!(store.find_possible_duplicates(item).unwrap().is_empty());
+        }
+
+        let mut same_board = listing(
+            "same",
+            "ashby",
+            "jobs.ashbyhq.com",
+            "FIXTURE",
+            "Collections Manager",
+        );
+        same_board
+            .canonical_url
+            .as_mut()
+            .unwrap()
+            .push_str("?utm_source=fixture");
+        store.upsert_job(&same_board).unwrap();
+        let pairs = store.find_possible_duplicates(&same_board).unwrap();
+        assert_eq!(pairs.len(), 1);
+        assert!(pairs[0]
+            .reason
+            .contains("Matching posting ID on the same job board"));
+        assert!(!pairs[0].reason.contains("Matching requisition identifiers"));
+
+        let other_board = listing(
+            "other",
+            "ashby",
+            "jobs.ashbyhq.com",
+            "fixture-two",
+            "Library Curator",
+        );
+        store.upsert_job(&other_board).unwrap();
+        let pairs = store.find_possible_duplicates(&other_board).unwrap();
+        assert_eq!(pairs.len(), 1);
+        assert!(pairs[0].reason.contains("distinct job boards"));
+
+        // A pre-upgrade proposal retains its decision and uses the corrected
+        // source explanation even if stored text still names a requisition.
+        store
+            .add_ai_duplicates(
+                "ashby",
+                &[(
+                    "lever".into(),
+                    "Existing suggestion. Matching requisition identifiers.".into(),
+                )],
+            )
+            .unwrap();
+        let legacy = store
+            .select_duplicate_pair("lever", "ashby")
+            .unwrap()
+            .unwrap();
+        assert!(legacy.reason.contains("distinct job boards"));
+        assert!(!legacy.reason.contains("Matching requisition identifiers"));
+        assert!(store
+            .decide_duplicate_at_revision("ashby", "lever", false, legacy.revision)
+            .unwrap());
+        let kept = store
+            .select_duplicate_pair("ashby", "lever")
+            .unwrap()
+            .unwrap();
+        assert_eq!(kept.status, "different");
+        assert_eq!(kept.revision, legacy.revision);
     }
 
     #[test]

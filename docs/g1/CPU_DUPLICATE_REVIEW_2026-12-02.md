@@ -41,6 +41,42 @@ owned application instances exited normally and their loopback listeners
 closed. The workspace passed 1,476 Rust tests across 43 sections with 326
 ignored. All 172 targeted JavaScript UI scripts passed.
 
+## Posting identifiers across job boards
+
+Lever names each job board by employer site and distinguishes its global
+and European origins. Ashby returns the hosted listing for each employer's
+board. Jobicy supplies a posting number. These identifiers help compare jobs
+when the saved address shows which board assigned them. An employer's own
+requisition can still appear in more than one applicant tracking system.
+[Lever postings](https://github.com/lever/postings-api) · [Ashby job-board API](https://developers.ashbyhq.com/docs/public-job-posting-api) · [Jobicy listing IDs](https://jobicy.com/jobs-rss-feed#japi-status-check)
+
+A second fictional cohort used the ordinary add-job and duplicate-review
+routes. All seven pairs appeared on the baseline. The revised comparison
+kept six suggestions and preserved their pending status.
+
+| Authored case | Revised behavior |
+| --- | --- |
+| Unrelated roles with a copied Lever and Ashby ID | The ID alone no longer creates a suggestion. |
+| Same job title on Lever and Ashby with copied ID text | The title and employer still reach review. The explanation identifies different boards. |
+| Two Ashby boards with the same ID text and title | The comparison reaches review with the distinct-board explanation. |
+| Two addresses on the same Ashby board with the same posting ID | The posting ID remains a review signal despite a rewritten title. |
+| An employer requisition shared by two systems | The matching requisition remains a review signal. |
+| The same ID text on global and European Lever boards | The existing regional distinction remains visible in review. |
+| Two addresses for the same Jobicy posting | The public posting ID remains a review signal. |
+
+The compiled workspace reran the original 104-pair corpus with identical
+membership for every suggestion. The two retained decisions reopened and
+the archived email matched exactly. An older stored proposal with the
+original requisition explanation reopened with the board distinction. Its
+recorded decision and revision remained available. The comparison never
+merges jobs on the basis of an identifier.
+
+The 86 unchanged proposals carried 16,166 bytes of explanation, down from
+18,676. The published Qwen tokenizer counted 3,313 tokens across the new
+explanations and 3,777 across the old ones, with special tokens disabled.
+That measures the displayed explanation text. It leaves native model usage
+and latency unmeasured. [Tokenizer and counting protocol](TOKEN_EFFICIENCY_2026-12-01.md)
+
 ## Remaining measurement
 
 The authored cohort measures how the comparison behaves under its chosen text
@@ -48,6 +84,6 @@ and identity changes. The next corpus should add independently labeled public
 roles with recycled identifiers, overlapping employer-board imports and
 cross-provider syndicated copies. Record the review workload, missed pairs,
 incorrect manual choices and retained application history. The automatic
-comparison criteria remain at the measured baseline.
+comparison still needs broader public fixtures for recycled identifiers.
 
 [Release implementation plan](../RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)

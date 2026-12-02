@@ -1,0 +1,115 @@
+//! Identify publisher posting IDs from their exact public listing addresses.
+use url::Url;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum PostingNamespace {
+    Lever(String),
+    LeverEu(String),
+    Ashby(String),
+    Jobicy,
+}
+
+impl PostingNamespace {
+    pub fn is_lever(&self) -> bool {
+        matches!(self, Self::Lever(_) | Self::LeverEu(_))
+    }
+}
+
+pub fn public_listing_url(raw: &str) -> Option<Url> {
+    let url = Url::parse(raw).ok()?;
+    (url.scheme() == "https"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.port().is_none())
+    .then_some(url)
+}
+
+pub fn is_board_name(board: &str) -> bool {
+    (1..=100).contains(&board.len())
+        && board
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+fn board_listing(url: &Url) -> Option<(&str, &str)> {
+    let (board, posting) = url
+        .path()
+        .strip_prefix('/')?
+        .trim_end_matches('/')
+        .split_once('/')?;
+    (!board.is_empty() && !posting.is_empty() && !posting.contains('/')).then_some((board, posting))
+}
+
+pub fn ashby_board_posting(url: &Url) -> Option<(&str, &str)> {
+    if url.host_str() != Some("jobs.ashbyhq.com") {
+        return None;
+    }
+    let (board, id) = board_listing(url)?;
+    let uuid = id.len() == 36
+        && id.bytes().enumerate().all(|(index, byte)| {
+            if matches!(index, 8 | 13 | 18 | 23) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_hexdigit()
+            }
+        });
+    uuid.then_some((board, id))
+}
+
+fn positive_posting_number(id: &str) -> Option<u64> {
+    if !id.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    id.parse().ok().filter(|id| *id > 0)
+}
+
+fn jobicy_posting_number(url: &Url) -> Option<u64> {
+    if url.host_str() != Some("jobicy.com") {
+        return None;
+    }
+    let (directory, listing) = board_listing(url)?;
+    let (id, slug) = listing.split_once('-')?;
+    if directory != "jobs" || slug.is_empty() {
+        return None;
+    }
+    positive_posting_number(id)
+}
+
+pub fn jobicy_listing_id(raw: &str) -> Option<u64> {
+    jobicy_posting_number(&public_listing_url(raw)?)
+}
+
+/// A saved identifier is a publisher ID only if the stored source and the
+/// exact listing address both corroborate it. Employer requisitions can be
+/// shared across publishers and need their own comparison.
+pub fn posting_namespace(raw: &str, source: &str, identifier: &str) -> Option<PostingNamespace> {
+    if !matches!(source, "lever" | "lever-eu" | "ashby" | "jobicy") {
+        return None;
+    }
+    let url = public_listing_url(raw)?;
+    match (source, url.host_str()?) {
+        ("lever" | "lever-eu", host @ ("jobs.lever.co" | "jobs.eu.lever.co")) => {
+            let (board, posting) = board_listing(&url)?;
+            if !is_board_name(board) || !posting.eq_ignore_ascii_case(identifier) {
+                return None;
+            }
+            let board = board.to_ascii_lowercase();
+            Some(if host == "jobs.lever.co" {
+                PostingNamespace::Lever(board)
+            } else {
+                PostingNamespace::LeverEu(board)
+            })
+        }
+        ("ashby", "jobs.ashbyhq.com") => {
+            let (board, posting) = ashby_board_posting(&url)?;
+            (is_board_name(board) && posting.eq_ignore_ascii_case(identifier))
+                .then(|| PostingNamespace::Ashby(board.to_ascii_lowercase()))
+        }
+        ("jobicy", "jobicy.com") => {
+            let posting = jobicy_posting_number(&url)?;
+            (positive_posting_number(identifier) == Some(posting))
+                .then_some(PostingNamespace::Jobicy)
+        }
+        _ => None,
+    }
+}

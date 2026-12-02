@@ -5,31 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use waypoint_domain::ObservationStatus;
 use waypoint_policy::{Operation, PermissionRegistry};
 
-pub const BATCH_LIMIT: usize = 100;
+pub use waypoint_domain::posting_identity::jobicy_listing_id as listing_id;
 
-/// A saved Jobicy listing carries its public posting ID in the URL. The
-/// optional requisition field can be user-supplied and is a separate identity.
-pub fn listing_id(raw: &str) -> Option<u64> {
-    let url = url::Url::parse(raw).ok()?;
-    if url.scheme() != "https"
-        || url.host_str() != Some("jobicy.com")
-        || url.port().is_some()
-        || !url.username().is_empty()
-        || url.password().is_some()
-    {
-        return None;
-    }
-    let listing = url.path().strip_prefix("/jobs/")?.trim_end_matches('/');
-    let (id, slug) = listing.split_once('-')?;
-    if id.is_empty()
-        || !id.bytes().all(|byte| byte.is_ascii_digit())
-        || slug.is_empty()
-        || slug.contains('/')
-    {
-        return None;
-    }
-    id.parse().ok().filter(|id| *id > 0)
-}
+pub const BATCH_LIMIT: usize = 100;
 
 pub fn plan(registry: &PermissionRegistry, ids: &BTreeSet<u64>) -> Result<String, ConnectorError> {
     registry
