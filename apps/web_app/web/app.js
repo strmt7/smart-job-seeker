@@ -1314,9 +1314,12 @@ function renderApplicationJob(row) {
   } else {
     panel.append(element('p', 'Open Job details to review the saved listing for this application.'));
   }
+  const savedDrafts = element('button', 'Saved AI drafts');
+  savedDrafts.type = 'button';
+  savedDrafts.addEventListener('click', () => showStoredDrafts(job));
   const records = attemptHistory(job, 'Saved application records');
   records.firstElementChild.dataset.jobFocus = 'records';
-  panel.append(records);
+  panel.append(savedDrafts, records);
 }
 
 function preparationActions(job) {
@@ -1354,13 +1357,10 @@ function preparationActions(job) {
       inspect.disabled = false;
     }
   });
-  const savedDrafts = element('button', 'Saved AI drafts');
-  savedDrafts.type = 'button';
-  savedDrafts.addEventListener('click', () => showStoredDrafts(job));
   const email = element('button', 'Prepare email');
   email.type = 'button';
   email.addEventListener('click', () => showEmailDraft(job));
-  actions.append(draft, inspect, savedDrafts, email);
+  actions.append(draft, inspect, email);
 
   const ai = element('details', '', 'workspace-disclosure ai-draft-actions');
   ai.append(element('summary', 'Draft with local AI'));
@@ -1649,40 +1649,78 @@ async function showStoredDrafts(job) {
   const panel = document.querySelector('#packet');
   const output = element('div');
   output.append(element('p', 'Loading drafts…'));
-  panel.replaceChildren(element('h3', `Saved AI drafts: ${job.title} · ${job.employer}`), output);
-  let requestedDraft = 0;
-  try {
-    const list = await api('/api/draft/list', { id: job.id });
-    if (!output.isConnected) return;
-    output.replaceChildren(element('p', 'Review every claim before exporting.', 'footnote'));
-    if (list.truncated) output.append(element('p', 'Showing the newest 50 drafts.', 'review-label'));
-    if (!list.drafts.length) output.append(element('p', 'No saved AI drafts for this job.'));
-    for (const entry of list.drafts) {
-      const label = entry.kind === 'cv' ? 'CV' : 'Cover letter';
-      const button = element('button', `${label} · ${new Date(entry.created_at * 1000).toLocaleString()}`);
-      button.type = 'button';
-      button.addEventListener('click', async () => {
-        const request = ++requestedDraft;
-        button.disabled = true;
-        try {
-          const response = await api('/api/draft/read', { id: job.id, draft_id: entry.id });
-          if (!button.isConnected || request !== requestedDraft) return;
-          if (response.current) {
-            if (response.job?.id !== job.id) throw new Error('The saved draft belongs to a different job.');
-            showLetter(response.job, response.result.draft, response.result.digest, entry.id);
-          }
-          else showHistoricalDraft(output, response.result.draft);
-        } catch (error) {
-          if (button.isConnected && request === requestedDraft) notify(error.message);
-        } finally {
-          button.disabled = false;
-        }
-      });
-      output.append(button);
+  const heading = element('h3', `Saved AI drafts: ${job.title} · ${job.employer}`);
+  heading.tabIndex = -1;
+  panel.replaceChildren(heading, output);
+  const pageStarts = [];
+  let requestedPage = 0, requestedDraft = 0;
+
+  async function openDraft(entry, button, page) {
+    const request = ++requestedDraft;
+    ++requestedPage;
+    button.disabled = true;
+    try {
+      const response = await api('/api/draft/read', { id: job.id, draft_id: entry.id });
+      if (!button.isConnected || request !== requestedDraft) return;
+      if (response.current) {
+        if (response.job?.id !== job.id) throw new Error('The saved draft belongs to a different job.');
+        showLetter(response.job, response.result.draft, response.result.digest, entry.id);
+      } else {
+        showHistoricalDraft(output, response.result.draft);
+        const back = element('button', 'Back to saved drafts');
+        back.type = 'button';
+        back.addEventListener('click', () => loadPage(pageStarts[page], page, true));
+        output.append(back);
+      }
+    } catch (error) {
+      if (button.isConnected && request === requestedDraft) notify(error.message);
+    } finally {
+      if (button.isConnected) button.disabled = false;
     }
-  } catch (error) {
-    if (output.isConnected) output.replaceChildren(element('p', `Could not load saved drafts: ${error.message}`, 'review-label'));
   }
+
+  async function loadPage(start, page, restoreFocus) {
+    const request = ++requestedPage;
+    ++requestedDraft;
+    try {
+      const list = await api('/api/draft/list', start ? { id: job.id, start } : { id: job.id });
+      if (!output.isConnected || request !== requestedPage) return;
+      pageStarts[page] = list.drafts[0]?.id;
+      output.replaceChildren(element('p', 'Review every claim before exporting.', 'footnote'));
+      if (!list.drafts.length) output.append(element('p', 'No saved AI drafts for this job.'));
+      for (const entry of list.drafts) {
+        const label = entry.kind === 'cv' ? 'CV' : 'Cover letter';
+        const button = element('button', `${label} · ${new Date(entry.created_at * 1000).toLocaleString()}`);
+        button.type = 'button';
+        button.addEventListener('click', () => openDraft(entry, button, page));
+        output.append(button);
+      }
+      if (page > 0 || list.next_start) {
+        const nav = element('nav');
+        nav.setAttribute('aria-label', 'Saved draft pages');
+        const position = element('span', `Page ${page + 1}`);
+        position.tabIndex = -1;
+        nav.append(position);
+        function pageButton(label, first, index) {
+          const button = element('button', label);
+          button.type = 'button';
+          button.addEventListener('click', () => loadPage(first, index, true));
+          nav.append(button);
+        }
+        if (page > 0) pageButton('Newer drafts', pageStarts[page - 1], page - 1);
+        if (list.next_start) pageButton('Older drafts', list.next_start, page + 1);
+        output.append(nav);
+        if (restoreFocus) position.focus();
+      } else if (restoreFocus) {
+        heading.focus();
+      }
+    } catch (error) {
+      if (!output.isConnected || request !== requestedPage) return;
+      if (restoreFocus) notify(error.message);
+      else output.replaceChildren(element('p', `Could not load saved drafts: ${error.message}`, 'review-label'));
+    }
+  }
+  await loadPage(null, 0, false);
 }
 async function followDraft(task, jobId) {
   if (draftFollowing) return;

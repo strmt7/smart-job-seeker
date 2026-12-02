@@ -428,3 +428,31 @@ and `9ffc242e82283ce61dc4cf55706fcbee3631fe420c630c89d341d51705b70aec`.
 The browser's session storage keeps the task pointer across a reload.
 SQLite read transactions keep the listing and the context inputs coherent.
 [MDN session storage, updated October 2026](https://developer.mozilla.org/en-US/docs/Web/API/Window/sessionStorage) · [SQLite isolation](https://sqlite.org/isolation.html)
+
+### Finding an older CV or letter
+
+**Saved AI drafts** is available in Applications for every selected role,
+including a discovered job whose preparation actions are unavailable. Each
+page contains up to 50 drafts. The user can move in either direction by
+keyboard. The current page position receives focus after navigation.
+Returning to a page uses its first draft ID, scoped to the same job. The
+database seeks by creation time and draft ID using the existing
+`generated_drafts_by_job` index. A draft for a different job cannot
+serve as that page's starting point.
+
+The matched Linux workspace contained 1,021 draft records for one role
+and three for another. The baseline displayed the newest 50 and offered
+no route to the other 971. At 1280 and 412 pixels, the candidate reached
+all 1,021 records across 21 pages, including groups with identical
+timestamps. The keyboard selection requested the exact oldest ID. A new
+draft inserted during navigation appeared on a fresh read. Back opened
+the original first page. The second job showed its own three entries.
+Median loopback request times across those pages were 4.72 and 3.62 ms
+at the respective widths. The browser and all four listeners closed.
+
+The Linux fixture exercised native metadata queries with fictional contents
+in the sealed column. The supported Windows test saves 55 additional
+encrypted drafts for the same job and opens the oldest through the ordinary
+list and read requests. The Linux candidate SHA-256 was
+`5d6b9995227ec11daed6db6030abb49e71cba1beef62402dfbac293f1093651f`.
+[SQLite row-value comparisons](https://www.sqlite.org/rowvalue.html)

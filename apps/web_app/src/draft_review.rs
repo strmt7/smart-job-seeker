@@ -170,14 +170,36 @@ pub(crate) fn status(ws: &Workspace, body: &Value) -> Result<Value, RequestError
 
 pub(crate) fn list(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     let job = selected_job(&body["id"])?;
-    let mut entries = ws.generated_drafts(&job)?;
-    let truncated = entries.len() > 50;
-    entries.truncate(50);
+    let mut entries = match body.get("start") {
+        None | Some(Value::Null) => ws.generated_drafts(&job)?,
+        Some(Value::String(id)) if !id.is_empty() && id.len() <= 64 => ws.read_snapshot(|ws| {
+            ws.generated_drafts_from(&job, id).map_err(|error| {
+                if matches!(
+                    error,
+                    waypoint_workspace::WorkspaceError::Store(
+                        waypoint_store::StoreError::QueryReturnedNoRows
+                    )
+                ) {
+                    RequestError::from(
+                        "This draft page is unavailable for the selected job. Reopen saved drafts.",
+                    )
+                } else {
+                    RequestError::from(error)
+                }
+            })
+        })?,
+        _ => return Err("Invalid saved draft page".into()),
+    };
+    let next_start = if entries.len() > 50 {
+        entries.pop().map(|(id, _, _)| id)
+    } else {
+        None
+    };
     let drafts = entries
         .into_iter()
         .map(|(id, kind, created_at)| json!({"id":id,"kind":kind,"created_at":created_at}))
         .collect::<Vec<_>>();
-    Ok(json!({"drafts":drafts,"truncated":truncated}))
+    Ok(json!({"drafts":drafts,"next_start":next_start,"truncated":next_start.is_some()}))
 }
 
 pub(crate) fn read(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {

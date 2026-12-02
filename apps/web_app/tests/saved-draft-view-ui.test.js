@@ -9,12 +9,15 @@ assert.ok(start >= 0 && end > start);
 function element(tag, text) {
   return {
     tag, text, children: [], parent: null,
+    setAttribute(name, value) { this[name] = value; },
+    focus() { focused = this; },
     get isConnected() { return this === panel || this.parent?.isConnected === true; },
     append(...children) { for (const child of children) { this.children.push(child); child.parent = this; } },
     replaceChildren(...children) { for (const child of this.children) child.parent = null; this.children = []; this.append(...children); },
     addEventListener(_type, click) { this.click = click; },
   };
 }
+let focused;
 const panel = element('section');
 const requests = [];
 const shown = [];
@@ -56,5 +59,29 @@ const entries = { drafts: ['draft-a', 'draft-b'].map(id => ({ id, kind: 'cv', cr
   await detached;
   assert.deepEqual(shown, [['fixture-role', 'newer selection']]);
   assert.deepEqual(panel.children, [otherWork]);
+  const firstPage = ctx.showStoredDrafts(job);
+  requests[5].resolve({ ...entries, next_start: 'draft-c' });
+  await firstPage;
+  const output = panel.children[1];
+  const nav = () => output.children.find(n => n.tag === 'nav');
+  const navigate = label => nav().children.find(n => n.text === label).click();
+  const older = navigate('Older drafts');
+  assert.equal(requests[6].body.start, 'draft-c');
+  requests[6].resolve({ drafts: [{ id: 'draft-c', kind: 'cv', created_at: 4 }], next_start: null });
+  await older;
+  assert.equal(focused.text, 'Page 2');
+  const newer = navigate('Newer drafts');
+  assert.equal(requests[7].body.start, 'draft-a');
+  requests[7].resolve({ ...entries, next_start: 'draft-c' });
+  await newer;
+  assert.equal(focused.text, 'Page 1');
+  const olderAgain = navigate('Older drafts');
+  const samePageSelection = output.children.find(n => n.tag === 'button').click();
+  requests[9].resolve({ current: false, result: { draft: 'chosen during page request' } });
+  await samePageSelection;
+  requests[8].resolve({ drafts: [], next_start: null });
+  await olderAgain;
+  assert.deepEqual(shown.at(-1), ['historical', 'chosen during page request']);
+  assert.ok(output.children.some(n => n.text === 'Back to saved drafts'));
   console.log('Saved drafts ignore responses for replaced panels and older selections.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

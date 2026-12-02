@@ -10895,6 +10895,28 @@ mod tests {
         );
         assert_eq!(reopened["current"], false);
         assert_eq!(reopened["result"], result);
+
+        for number in 0..55 {
+            ws.save_generated_draft(&format!("archived-cv-{number:03}"), &id, "cv", 1, &before)
+                .unwrap();
+        }
+        let first = request(&mut ws, "/api/draft/list", json!({"id":id}));
+        assert_eq!(first["drafts"].as_array().unwrap().len(), 50);
+        let last = request(
+            &mut ws,
+            "/api/draft/list",
+            json!({"id":id,"start":first["next_start"]}),
+        );
+        assert!(last["next_start"].is_null());
+        let oldest = last["drafts"].as_array().unwrap().last().unwrap();
+        assert_eq!(oldest["id"], "archived-cv-000");
+        let preview = request(
+            &mut ws,
+            "/api/draft/read",
+            json!({"id":id,"draft_id":oldest["id"]}),
+        );
+        assert_eq!(preview["current"], false);
+        assert_eq!(preview["result"], result);
     }
 
     #[test]

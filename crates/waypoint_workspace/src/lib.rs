@@ -903,6 +903,14 @@ impl Workspace {
         Ok(self.store.generated_drafts(job.as_str())?)
     }
 
+    pub fn generated_drafts_from(
+        &self,
+        job: &JobIdentityId,
+        start: &str,
+    ) -> Result<Vec<(String, String, i64)>, WorkspaceError> {
+        Ok(self.store.generated_drafts_from(job.as_str(), start)?)
+    }
+
     /// Persist a consumed prefill record before any browser field writes.
     pub fn record_consumed_prefill_grant(
         &mut self,
