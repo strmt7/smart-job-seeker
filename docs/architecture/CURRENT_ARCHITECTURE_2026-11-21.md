@@ -503,7 +503,7 @@ upgrade and recovery still need release evidence. [Build helper](../../apps/web_
 
 ## December 2 workspace architecture
 
-This update follows the running workspace at `78615029`. The earlier
+This update follows the running workspace at `e1d6012a`. The earlier
 diagrams provide the system context and crate boundaries.
 
 ```mermaid

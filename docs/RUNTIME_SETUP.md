@@ -1,7 +1,9 @@
 # Windows runtime setup
 
-Updated 2026-11-25. These mechanisms are implemented in the prototype. A clean
-Windows virtual-machine installation is still an acceptance gate.
+Updated 2026-12-02. Hosted Windows verified the installed CPU bundle,
+including the browser, PDF tools, LibreOffice and workspace recovery. The
+runner used an administrator account. Clean standard-user acceptance
+remains open. [Installed-package evidence](https://github.com/strmt7/smart-job-seeker/actions/runs/46897331169/job/143517209142)
 
 ## Back up and restore a closed workspace
 

@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-02",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "7861502947781a5c9f2ab9a38bb43840404554a4",
+    "code_checkpoint": "e1d6012ad7a11dc08efc57c5c7a12a8f20273c71",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,8 +21,8 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-02",
-    "code_checkpoint": "7861502947781a5c9f2ab9a38bb43840404554a4",
-    "rust_checkpoint": "7861502947781a5c9f2ab9a38bb43840404554a4",
+    "code_checkpoint": "e1d6012ad7a11dc08efc57c5c7a12a8f20273c71",
+    "rust_checkpoint": "e1d6012ad7a11dc08efc57c5c7a12a8f20273c71",
     "linux_workspace": {"passed": 1506, "failed": 0, "ignored": 327, "sections": 43},
     "linux_ui_scripts": {"passed": 172, "failed": 0},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
@@ -32,8 +32,9 @@
     "remote_location": "docs/g1/JOBICY_REMOTE_LOCATION_2026-12-02.md",
     "saved_archives": "docs/g1/EMAIL_ARCHIVE_CPU_2026-12-02.md",
     "observed_successful_hosted_check": {
-      "head_sha": "6bdc7edd89143fb47e0b5cfdaa10bcf15ec8818e",
-      "ci_run": 46891145907,
+      "head_sha": "16c7766eeb1bffcbb0c65da11ed3f15b74fac1c4",
+      "ci_run": 46897331169,
+      "build_job": 143517209142,
       "windows_workspace": {"passed": 1630, "failed": 0, "ignored": 462, "sections": 43},
       "real_browser_zoom_step_passed": true,
       "compiled_windows_layout_cases": {"passed": 358, "failed": 0},
@@ -47,7 +48,35 @@
         "pdf_tools_verified": true,
         "repair_verified": true,
         "removal_verified": true
+      },
+      "extended_installed_package": {
+        "head_sha": "16c7766eeb1bffcbb0c65da11ed3f15b74fac1c4",
+        "ci_run": 46897331169,
+        "build_job": 143517209142,
+        "bundle_sha256": "9437342b895ea6e304bf0b6bff81a196d38d9dbc7a7d4e6f134b0a1610a51788",
+        "executable_sha256": "63569f586545ac731d72d358fd9c185eafbaef7fa6532145b83669d2a1bb8920",
+        "administrator": true,
+        "pdf_tools_verified": true,
+        "repair_verified": true,
+        "removal_verified": true,
+        "viewport_cases": 90,
+        "viewport_report_sha256": "22948eee7ab6081d15c853d306c3442b6e7f9a64b95da66878613a2af9260b6d",
+        "browser_sha256": "18a6ae26964d5e987f1f3e339dc13f792ff664a6dddc48340f9a58d0a9f0b359",
+        "converted_pdf": {"pages": 1, "expected_text_present": true, "rendered": true, "sha256": "9ab04bd088cc16b49eb2585e3b841cd437d2c85eab26ef6dd98e0c783723ff6c"},
+        "encrypted_restore": {"files": 14, "bytes": 35996296, "draft_bytes": 14346385, "verified_packet_files": 9, "restored_pdfs": 5, "profile_reopened": true, "missing_key_retry_verified": true}
       }
+    },
+    "observed_public_provider_check": {
+      "head_sha": "69f44893b40bcb4f002905f2d807c5e88a8e22e4",
+      "ci_run": 46899006610,
+      "build_job": 143523119663,
+      "executable_sha256": "09619a82b60e04f998f24fe164e405bde950c4dbe4697975167650271e91c505",
+      "provider": "jobicy",
+      "query": "data engineer",
+      "feed_results": 50,
+      "persisted_observations": {"open": 50},
+      "cold_reopen_verified": true,
+      "owned_listeners_closed": 2
     }
   },
   "current_hosted_checks": {

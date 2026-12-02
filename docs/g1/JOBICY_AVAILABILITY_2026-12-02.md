@@ -36,6 +36,7 @@ status data may have been collected earlier. [Batch status contract](https://job
 | --- | --- |
 | Anonymous provider HTTP | An independent robots-permitted read returned five postings and one 273-byte status report with the same five IDs. All five were `active`. The report SHA-256 was `c63aab294cc9e6a09bc90f0389c0b5b848d29e6974a1de4bcad2daf3930a5cce`. |
 | Compiled public request | One direct request using the compiled Linux transport could not reach Jobicy from this cloud host. The five saved roles acquired zero status observations, and the workspace process and listener closed normally. |
+| Hosted Windows public request | The compiled Windows app saved 50 public results for `data engineer`. The native batch returned an open observation for each of the 50 and saved all timestamps. Cold reopen returned the same listing records and observations. Both app processes and listeners closed. [Native Windows run](https://github.com/strmt7/smart-job-seeker/actions/runs/46899006610/job/143523119663) |
 | Exact response replay | The workspace imported the captured public feed and parsed its exact 273-byte status response. The reopened compiled app returned all five observations as open with the provider's recorded check time. |
 | Compiled provider fixtures | Open, closed and unknown appeared in the workspace projection after reopening. The closed job stayed shortlisted, and the archive choice and last sighting were unaffected. The test derived IDs from listing URLs despite unrelated employer requisition text. |
 | Browser journey | At 1,280 pixels, the compiled UI started a controlled check by keyboard, kept focus through refresh, and left the open and unchecked roles in Active. At 412 pixels after restart, the two review labels stayed distinct and all four jobs remained in All. The shortlisted closed job's unsent one-PDF email matched all 1,166 original bytes. The browser and three workspace listeners closed. |
@@ -75,8 +76,8 @@ All 16 app processes and listeners closed.
 Extend the public routing cohort with independently labeled closed and
 inaccessible roles. The five live rows establish the current public format
 and an active sample. The closed and unknown cases above use controlled
-fixtures. Repeat the direct check from the target Windows installation to
-verify native connectivity. The check speaks for the publisher's listing
+fixtures. Repeat the hosted check on the target installation for its own
+network and runtime evidence. The check speaks for the publisher's listing
 and its observation time. Verify the employer application route separately.
 
 ## Native Windows qualification
@@ -88,6 +89,11 @@ and timestamps, and a cold reopen in a separate process. Its receipt records
 the executable digest and both listener exits. A failed or empty search
 reports its state and ends the run before the batch. The hosted check has no
 candidate profile and logs counts without posting titles or URLs.
+
+Run `46899006610` passed at `69f44893` with executable SHA-256
+`09619a82b60e04f998f24fe164e405bde950c4dbe4697975167650271e91c505`.
+All 50 rows were open in that sample. The fixture checks above supply the
+closed and unknown cases. [Hosted evidence](https://github.com/strmt7/smart-job-seeker/actions/runs/46899006610/job/143523119663)
 
 Run the check at most once per hour. From a built Windows checkout, the same
 check is available through the qualification tool.

@@ -11,19 +11,20 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The latest CPU code checkpoint is `78615029`. Each verification
+`acc24cee`. The latest CPU code checkpoint is `e1d6012a`. Each verification
 row records its own scope and evidence. The queue retains all fourteen
 acceptance criteria and their historical evidence.
 This plan describes what to run, in what order, how to grade it and where to
-change the implementation when it fails. [CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/7861502947781a5c9f2ab9a38bb43840404554a4) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+change the implementation when it fails. [CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/e1d6012ad7a11dc08efc57c5c7a12a8f20273c71) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
 The December source review inventoried 1,538 tracked files. The first pass
 read 12 files in full across discovery, ranking and state projection.
 Subsequent passes recorded exact file revisions for archived application
 evidence, the panel seeder and grader, window geometry and Windows package
-publication. The latest inventory covers 262,124 lines of first-party code,
-tests and configuration. It includes a structural pass and precise reviewed
-file ranges. Full manual line review remains open.
+publication. The latest inventory covers 262,139 lines of first-party code,
+tests and configuration. It includes a structural pass and 42 documented
+whole-file reviews covering 13,406 lines at this revision. Full manual line
+review remains open.
 [Current workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-2-workspace-architecture) · [Source line ledger](architecture/SOURCE_AUDIT_2026-11-21.md#current-source-inventory-and-review-progress)
 
 ## What changed for a job seeker
@@ -70,14 +71,14 @@ packet and the number of incorrect ready states are meaningful comparisons.
 
 | Check | Result and scope |
 | --- | --- |
-| Rust workspace | Linux passed 1,506 tests with 327 explicitly ignored at `78615029`. Hosted Windows passed 1,630 with 462 ignored at `6bdc7edd`. Both reported 43 sections and zero failures. Windows also completed all 358 compiled layout cases including real browser zoom. The earlier Windows LCOV checkpoint recorded 99,991 lines hit out of 163,866 across 231 Rust files (61.02%). [Hosted Windows run](https://github.com/strmt7/smart-job-seeker/actions/runs/46891145907/job/143495280090) |
+| Rust workspace | Linux passed 1,506 tests with 327 explicitly ignored at `e1d6012a`. Hosted Windows passed 1,630 with 462 ignored at `16c7766e`. Both reported 43 sections and zero failures. Windows also completed all 358 compiled layout cases including real browser zoom. The earlier Windows LCOV checkpoint recorded 99,991 lines hit out of 163,866 across 231 Rust files (61.02%). [Hosted Windows run](https://github.com/strmt7/smart-job-seeker/actions/runs/46897331169/job/143517209142) |
 | Reopened board search | Direct connections from this cloud host to the Indeed Flex Greenhouse and Sport Alliance Lever EU feeds were refused. Both source failures survived restart with the diagnostic connection addresses removed. At 1,280 and 412 pixels the compiled UI showed that both boards could not be verified. Neither result establishes whether the employer had vacancies. |
 | Official board response replay | Independent, robots-permitted, anonymous HTTPS reads of those exact registered API URLs returned 15 and 8 postings respectively. The compiled workspace importer stored all 23. Replaying the same bytes inserted zero jobs and counted all 23 as unchanged. All 23 saved identities reopened and the compiled dashboard returned all 23 exact publisher URLs. This measures import, deduplication and persistence for those two responses. [Indeed Flex feed](https://boards-api.greenhouse.io/v1/boards/indeedflex/jobs?content=true) · [Sport Alliance feed](https://api.eu.lever.co/v0/postings/sportalliance?mode=json) |
 | Moved employer listing | A fictional Ashby refresh replaced the listing URL and application route with the source's new addresses. The previous address, user-edited description and shortlist stage survived restart. A late older response left the new route in place. [Posting move evidence](g1/BOARD_LISTING_MOVES_2026-12-02.md) |
 | Imported listing text | The corrected HTML extraction retained eligibility wording after literal comparison signs and preserved previously reviewed text when new source evidence arrived. All 28 recorded provider rows kept identical descriptions, listing URLs and remote evidence. [Listing extraction evidence](g1/BOARD_DESCRIPTION_TEXT_2026-12-02.md) |
 | Greenhouse company names | Two public boards with European-hosted listing addresses returned 162 postings from the documented API. The compiled importer refreshed all 162 to their published company names with zero new jobs. A count mismatch or repeated posting identity appeared as degraded coverage and preserved the archived fixture role and its exact application route. [European board replay](g1/BOARD_DESCRIPTION_TEXT_2026-12-02.md#european-boards-and-published-company-names) |
 | Fully remote filtering | Ashby and Lever fixtures used explicit workplace type to exclude hybrid and on-site roles from the fully remote constraint. Older positive Ashby flags need review until rechecked. [Workplace-mode evidence](g1/WORKPLACE_MODE_2026-12-02.md) |
-| Saved listing availability | An independent public Jobicy read returned all five requested IDs as active. The compiled workspace replayed and reopened all five exact observations. A direct compiled request on this cloud host could not reach Jobicy and persisted zero statuses. Fixtures covered closed and unknown, missing IDs, older replies and moved URLs. [Jobicy availability evidence](g1/JOBICY_AVAILABILITY_2026-12-02.md) |
+| Saved listing availability | The compiled Windows app imported 50 public Jobicy results and saved an open check and timestamp for each. All 50 listing records and observations reopened exactly. The earlier compiled Linux probe could not connect and saved zero observations. Fixtures covered closed and unknown, missing IDs, older replies and moved URLs. [Jobicy availability evidence](g1/JOBICY_AVAILABILITY_2026-12-02.md) · [Hosted Windows run](https://github.com/strmt7/smart-job-seeker/actions/runs/46899006610/job/143523119663) |
 | Availability check planning | With 50,000 other jobs and five saved Jobicy listings, the controlled compiled check reached the hourly limit response in a 6.8 ms median, down from 216.7 ms. The local reservation prevented a provider request. Two transient database-busy replies occurred during the candidate run. [Batch planning evidence](g1/JOBICY_AVAILABILITY_2026-12-02.md#planning-a-batch-in-a-large-workspace) |
 | Saved-job comparison | The compiled workspace indexed 208 jobs across 104 independently labeled fictional pairs. Both decision types and an exact pre-existing draft survived restart. The new manual comparison covered all five missed pairs, with keyboard and restart checks at desktop and narrow widths. [CPU duplicate review](g1/CPU_DUPLICATE_REVIEW_2026-12-02.md) |
 | Posting identifier comparison | In seven targeted fictional comparisons, the revised index removed one unsupported candidate and kept the other six with source-specific reasons. Every proposal in the original 104-pair cohort was unchanged. [Posting identifier comparison](g1/CPU_DUPLICATE_REVIEW_2026-12-02.md#posting-identifiers-across-job-boards) |
@@ -88,6 +89,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | Near-limit Windows restore | Hosted Windows restored 14 files and 35,971,720 bytes with SQLCipher and the workspace DPAPI key. It reopened the exact 14,346,385-byte unsent draft and verified all nine members, including five PDFs. Missing-key startup preserved the database and reopened the same draft after restoring the key and selecting Retry. All three app processes exited and their listeners closed. [Hosted Windows check](https://github.com/strmt7/smart-job-seeker/actions/runs/46862855413/job/143396398676) |
 | Windows package assembly | A controlled interruption left the requested ZIP path free. A retry published a readable archive whose executable and library matched the retained build receipt even when the source paths changed later. A competing ZIP retained its bytes. Clean-host installation remains a separate check. [Packaging review](architecture/SOURCE_AUDIT_2026-11-21.md#windows-package-publication) |
 | Installed Windows package | The hosted minimal ZIP passed install, bundled PDF rendering, repair and uninstall. The installed executable restored the encrypted workspace's 14 files and reopened the same 14,346,385-byte unsent draft and five PDFs. Uninstall preserved the prior program copy. The hosted runner had administrator privileges. [Installed-package run](https://github.com/strmt7/smart-job-seeker/actions/runs/46878565270/job/143451191309) |
+| Installed Windows CPU bundle | The hosted administrator run passed installation, bundled PDF rendering, actual LibreOffice conversion, all 90 bundled Chromium viewport cases, repair and uninstall. The installed app restored 14 encrypted workspace files totaling 35,996,296 bytes, reopened the exact profile, and recovered the original 14,346,385-byte draft and five PDFs. The missing-key Retry recovered the same draft. [Extended package run](https://github.com/strmt7/smart-job-seeker/actions/runs/46897331169/job/143517209142) |
 | Workspace startup | Both compiled Linux builds refused a 96 MiB settings file. The bounded reader used about 7.4 MiB peak process memory versus about 104 MiB. Restoring a valid setting and selecting Retry opened the requested workspace in the same process. [Startup evidence](architecture/SOURCE_AUDIT_2026-11-21.md#workspace-opening-settings-and-file-requests) |
 | LibreOffice settings and PDF output | The same 96 MiB disrupted Office setting used about 13 MiB peak process memory versus about 110 MiB. Saving a valid path recovered the diagnostic in the same process. A separate real conversion produced matching text and page rendering, and each build reopened its exact 14,829-byte PDF after restart. [Conversion evidence](architecture/SOURCE_AUDIT_2026-11-21.md#libreoffice-settings-and-converted-pdf-reads) |
 | Ranking and focus | With 12,000 fictional roles the sparse dashboard response used 6,991,824 bytes versus 7,438,704, with matching role ranks. Paired optimized timings fell from 32.7 to 28.0 ms at 2,500 roles and from 240.4 to 185.3 ms at 12,000. Timings describe that machine and dataset. |
@@ -241,12 +243,13 @@ The optional `installed_workspace` CI input qualifies the Windows bundle
 with the CPU browser and document tools. The verified minimal package run
 covered a path with spaces and non-ASCII, the bundled PDF libraries on the
 system `PATH`, repair, the near-limit encrypted restore and uninstall with
-the previous program copy retained. The extended run also verifies the
-runtime paths selected by the installed app, converts a fictional DOCX
-through the app, and uses the bundled headless browser for the compiled
-viewport matrix. Its receipt includes the package digest and administrator
-token state.
-Standard-user acceptance remains a clean-host task. [Installed-workspace runner](../apps/web_app/scripts/qualify-installed-workspace.ps1) · [Hosted runner privileges](https://docs.github.com/en/actions/concepts/runners/github-hosted-runners#administrative-privileges)
+the previous program copy retained. The successful extended run also
+verified the runtime paths selected by the installed app, converted and
+rendered a fictional DOCX, and completed the bundled-browser viewport
+matrix. The normal browser on that runner separately completed the real
+zoom matrix. The extended receipt binds the bundle, installed executable,
+Chromium binary and viewport report to their SHA-256 values.
+Standard-user acceptance remains a clean-host task. [Installed-workspace runner](../apps/web_app/scripts/qualify-installed-workspace.ps1) · [Hosted CPU bundle evidence](https://github.com/strmt7/smart-job-seeker/actions/runs/46897331169/job/143517209142) · [Hosted runner privileges](https://docs.github.com/en/actions/concepts/runners/github-hosted-runners#administrative-privileges)
 
 1. On a clean standard-user Windows account record OS, architecture, scaling,
    free disk, RAM, GPU, drivers and package digest. Cover fresh install,

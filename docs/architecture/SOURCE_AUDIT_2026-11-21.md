@@ -750,15 +750,15 @@ for larger workspaces. [Capacity evidence and page plan](../g6/WORKSPACE_SNAPSHO
 
 ### Current source inventory and review progress
 
-At `7861502947781a5c9f2ab9a38bb43840404554a4`, the tracked source inventory
-contains 1,538 files and 654,375 UTF-8 lines. Its private ledger records every
+At `e1d6012ad7a11dc08efc57c5c7a12a8f20273c71`, the tracked source inventory
+contains 1,538 files and 654,496 UTF-8 lines. Its private ledger records every
 path, size, content digest and physical line count. The ledger SHA-256 is
-`32dcedd0bff2f7ca4f86b76e5da5efb705ff800f6daaafe8a73c9e615e14ffd7`.
+`c7b6350f1f8d04f0fb21fa0af7a1342e3df4fd3bdeadcee7dbd181f449a9d9bc`.
 
 | Scope | Files | Physical lines |
 | --- | ---: | ---: |
-| First-party code, tests and configuration | 871 | 262,124 |
-| Other text and project records | 557 | 75,674 |
+| First-party code, tests and configuration | 871 | 262,139 |
+| Other text and project records | 557 | 75,780 |
 | Vendored text | 31 | 316,577 |
 | Binary assets | 79 | — |
 
@@ -768,23 +768,30 @@ scripts. Two JavaScript files are async expressions passed to DevTools
 through `Runtime.callFunctionOn`. Both parsed in that function-expression
 scope. Rust formatting and workspace tests covered the compiled crate graph.
 
-The completed line reviews above cover individual owners and paths. Continue
-through the remaining first-party files by owner, starting with installed
-document conversion, workspace read and write coordination, and the saved
-form and application history boundaries. For each file, bind the review to
-its source digest, note the entry points and failure behavior, and retest
-observed defects through the compiled app. This inventory makes the
-remaining review visible. Full line coverage remains open.
+The recorded whole-file reviews that match this source revision cover 42
+first-party files and 13,406 lines. The ledger also records selective reviews
+of other files at their exact source revisions. Continue with the remaining
+route handlers in `apps/web_app/src/main.rs`, workspace state and recovery in
+`apps/web_app/web/app.js`, and the saved form and application history owners.
+Bind each review to its source digest, note entry points and failure behavior,
+and retest observed defects through the compiled app. Full line coverage
+remains open.
 
 ### Persisted visibility and qualification entry points
 
 | Complete source file | Physical lines | SHA-256 prefix |
 | --- | ---: | --- |
+| `apps/web_app/src/discovery_task.rs` | 946 | `f72f71d4766d` |
+| `apps/web_app/src/request_error.rs` | 149 | `c21cca8b2c0f` |
+| `crates/waypoint_store/src/board_discovery.rs` | 179 | `4f948ccfcea8` |
 | `crates/waypoint_store/src/job_visibility.rs` | 263 | `c0450cfcfe06` |
 | `crates/waypoint_store/src/jobicy_observations.rs` | 124 | `2630498f0c69` |
 | `crates/waypoint_workspace/src/jobicy_status.rs` | 284 | `8c96cf66cf43` |
+| `crates/waypoint_workspace/src/public_discovery.rs` | 196 | `ac74784b77eb` |
 | `tools/workspace_backup.py` | 228 | `e29c370dfe51` |
 | `tools/qualify_workspace_backup.py` | 292 | `3558c170a050` |
+| `tools/qualification_email.py` | 21 | `76c2eb65af25` |
+| `tools/tests/test_qualification_email.py` | 28 | `8c4bd274d5c5` |
 | `tools/qualify_layout.py` | 136 | `5bb086a4fccc` |
 | `apps/web_app/scripts/qualify-installed-workspace.ps1` | 119 | `97b240210fdc` |
 | `tools/qualify_jobicy_live.py` | 90 | `ffd7c017d720` |
@@ -796,6 +803,21 @@ from an ordered query, using persisted observations for the same exact
 address. The regression retains the selected job and the 100-posting limit,
 then prioritizes the previously unchecked posting on the next batch.
 [Batch evidence](../g1/JOBICY_AVAILABILITY_2026-12-02.md#planning-a-batch-in-a-large-workspace)
+
+The focused main application review at `82ad5b8e1134` covered lines
+2,461–2,640, 3,171–3,206 and 3,947–3,980. It checked the local workspace
+read dispatch, board admission and the saved availability routes. The
+typed error owner preserves database contention and stale-profile conflicts
+through the local response. The hosted native Jobicy run imported and
+reopened 50 exact saved records with one observation for each. [Native Jobicy evidence](https://github.com/strmt7/smart-job-seeker/actions/runs/46899006610/job/143523119663)
+
+Discovery reserves the provider slot and first report before its worker can
+request a board. Each accepted board import and its progress record commit
+together. An interrupted version-two receipt describes the committed
+prefix. Version-one receipts still convey uncertainty about unrecorded
+imports. The worker preserves the observed fetch time when collection is
+delayed and keeps provider failures visible in the report.
+[Discovery worker](../../apps/web_app/src/discovery_task.rs) · [Checkpoint store](../../crates/waypoint_store/src/board_discovery.rs)
 
 Cold backup holds the app's workspace lock while copying. The copy and a
 fresh source read must match before the manifest is published. Restore
@@ -844,6 +866,16 @@ application and forwards each executable path as one argument. A controlled
 PowerShell probe reproduced the two results, then verified the exact
 selected Node, browser and app paths with spaces and non-ASCII characters.
 [Installed-package runner](../../apps/web_app/scripts/qualify-installed-workspace.ps1) · [Hosted launcher failure](https://github.com/strmt7/smart-job-seeker/actions/runs/46891145585/job/143495292916) · [PowerShell command resolution](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/get-command?view=powershell-7.6)
+
+Hosted run `46897331169` completed the corrected launcher and all 90
+bundled-browser viewport cases. It verified that the installed app selected
+the bundled browser, Python and LibreOffice. The document check found the
+expected text on one rendered PDF page. The repair retained the exact
+program, and uninstall preserved the previous copy. The installed app
+restored 14 encrypted files, reopened the exact profile and verified the
+unsent draft and five PDFs. All three workspace listeners closed. The
+administrator token and the bundle, app and browser digests are recorded in
+the receipt. [Hosted package evidence](https://github.com/strmt7/smart-job-seeker/actions/runs/46897331169/job/143517209142)
 
 ### LibreOffice settings and converted PDF reads
 
