@@ -14,6 +14,10 @@ on:
         description: Check one public Jobicy search and status batch (run at most hourly)
         type: boolean
         default: false
+      board_pay_live:
+        description: Check three public Ashby boards and reopen their pay evidence using the optimized Windows build
+        type: boolean
+        default: false
       archive_history:
         description: Reopen 4,051 fictional records, including 2,451 attempts for one role
         type: boolean
@@ -182,6 +186,10 @@ jobs:
         if: inputs.jobicy_live
         timeout-minutes: 3
         run: python -B tools/qualify_jobicy_live.py --executable target/release/waypoint_web.exe --check-public-provider
+      - name: Check public compensation tiers through native board discovery
+        if: github.event_name == 'workflow_dispatch' && inputs.board_pay_live
+        timeout-minutes: 5
+        run: python -B tools/qualify_board_pay.py --executable target/release/waypoint_web.exe --check-public-provider
       - name: Retain layout observations
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -25,6 +25,16 @@ def private_environment(folder, workspace):
     return env
 
 
+def wait_for_report(request, route, task, *, timeout=40):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        report = request(route, {"task_id": task})
+        if report["status"] != "running":
+            return report
+        time.sleep(.25)
+    raise RuntimeError(f"No final report from {route}")
+
+
 def ready_address(child, output, *, wait_for_workspace=True):
     """Read the child's loopback address at the requested startup stage."""
     deadline = time.monotonic() + 30

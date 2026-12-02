@@ -5,24 +5,13 @@ from collections import Counter
 import json
 from pathlib import Path
 import tempfile
-import time
 
-from qualify_headless import headless_workspace, private_environment
+from qualify_headless import headless_workspace, private_environment, wait_for_report
 from qualify_rehearsal import digest
 
 KEYWORD = "data engineer"
 ROUTES = {"/api/discover/start", "/api/discover/status", "/api/jobicy-status/start",
           "/api/jobicy-status/poll", "/api/state"}
-
-
-def wait_for_report(request, route, task):
-    deadline = time.monotonic() + 40
-    while time.monotonic() < deadline:
-        report = request(route, {"task_id": task})
-        if report["status"] != "running":
-            return report
-        time.sleep(.25)
-    raise RuntimeError(f"No final report from {route}")
 
 
 def saved_listings(request):
