@@ -59,3 +59,11 @@ reopened all five PDFs totaling 10,482,875 bytes and the identical
 14,346,385-byte unsent draft. It verified all nine archive members. Both
 processes exited and their listeners closed. Same-account encrypted restore
 has a separate Windows control. [Qualification runner](../../tools/qualify_workspace_backup.py) · [Hosted CI](../../.github/workflows/ci.yml)
+
+Hosted Windows then restored 14 files and 35,971,720 bytes with SQLCipher
+and DPAPI. It verified all nine packet members, five PDFs totaling
+10,482,875 bytes and the exact 14,346,385-byte draft. A separate missing-key
+open left the database unchanged and blocked workspace reads and writes.
+Restoring the original key and selecting Retry recovered the same draft.
+The original, relocated and missing-key test processes all exited with code
+zero and closed their listeners. [Hosted Windows evidence](https://github.com/strmt7/smart-job-seeker/actions/runs/46862855413/job/143396398676)

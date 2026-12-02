@@ -468,6 +468,12 @@ the frozen digest, checks that the seeded snapshot differs only by its local
 job identity, and requires the explicit saved profile identity. The report
 lists the cases missing that proof under `missing_original_candidate_proof`.
 Earlier receipt formats still provide historical workflow counts.
+
+Version 4 checks the retained preparation inventory before the native runner
+qualifies a final review. It checks all recorded members and the required
+job, candidate, screenshots and selected PDFs. A failed file check keeps the
+observed screen result and records a scored, unqualified attempt. Later
+regrading checks the files again and retains any failure seen at collection.
 [Scorer](../tools/summarize_form_panel.py) · [Inspect evaluation logs](https://inspect.aisi.org.uk/eval-logs.html)
 
 ## Failed-entry evidence

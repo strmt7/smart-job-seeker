@@ -14,7 +14,7 @@ corpus=importlib.util.module_from_spec(spec);spec.loader.exec_module(corpus)
 
 with patch.object(sys, 'path', [str(TOOLS), *sys.path]):
     import summarize_form_panel as panel
-    from qualify_preparation_ui import CATALOGUE
+    from qualify_preparation_ui import CATALOGUE, qualify_frozen_case
 
 
 def native_admission(digest='a' * 64):
@@ -873,7 +873,8 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         inventory.write_bytes(manifest_bytes.replace(b'seeded', b'edited'))
         self.assertIn('Saved preparation inventory differs from its receipt', regrade_retained())
         inventory.write_bytes(manifest_bytes)
-        attachment.write_bytes(attachment.read_bytes().replace(b'resume', b'letter'))
+        original_pdf = attachment.read_bytes()
+        attachment.write_bytes(original_pdf.replace(b'resume', b'letter'))
         self.assertIn('A retained preparation file differs from its inventory', regrade_retained())
 
         reviewed = by_context[65536]
@@ -916,6 +917,33 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         strict = panel.summarize(path, [received], 'held_out', self.root, compiled=True)
         self.assertTrue(strict['cases'][0]['original_candidate_verified'])
         self.assertEqual(strict['cases'][0]['native_attempt_id'], attempt)
+        # A screen can be correct while the collected packet is incomplete.
+        # Collection and later regrading keep the same scored, unqualified case.
+        snapshot = json.loads(original.read_bytes())
+        grade, issue = qualify_frozen_case(compiled, binding, terminal, snapshot, copy)
+        self.assertTrue(grade['passed'])
+        self.assertEqual(issue, 'A retained preparation file differs from its inventory')
+        current = dict(receipt, receipt_version=4, complete=False, evaluation=grade,
+                       preparation_archive_issue=issue)
+        self.write('compiled/qualification.private.json', json.dumps(current))
+        damaged = panel.summarize(path, [received], 'held_out', self.root, compiled=True)
+        self.assertEqual(damaged['counts']['scored'], 1)
+        self.assertEqual(damaged['counts']['verified_final_reviews'], 0)
+        self.assertEqual(damaged['cases'][0]['issues'].count(issue), 1)
+        attachment.write_bytes(original_pdf)
+        restored = panel.summarize(path, [received], 'held_out', self.root, compiled=True)
+        self.assertEqual(restored['cases'][0]['outcome'], 'not_qualified')
+        self.assertIn(issue, restored['cases'][0]['issues'])
+        self.assertEqual(qualify_frozen_case(compiled, binding, terminal, snapshot, copy), (grade, None))
+        current.update(complete=True, preparation_archive_issue=None)
+        self.write('compiled/qualification.private.json', json.dumps(current))
+        passed = panel.summarize(path, [received], 'held_out', self.root, compiled=True)
+        self.assertEqual(passed['counts']['verified_final_reviews'], 1)
+        del current['preparation_archive_issue']
+        self.write('compiled/qualification.private.json', json.dumps(current))
+        with self.assertRaisesRegex(ValueError, 'valid saved preparation check'):
+            panel.summarize(path, [received], 'held_out', self.root, compiled=True)
+        self.write('compiled/qualification.private.json', json.dumps(receipt))
         first_row, other_row = strict['cases'][:2]
         relabeled = dict(first_row, case=other_row['case'], family=other_row['family'], expected=other_row['expected'],
                          receipt_sha256='e' * 64, native_evidence_sha256='f' * 64)

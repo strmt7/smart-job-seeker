@@ -517,3 +517,22 @@ The module observes width changes and the actual paired-review condition.
 Matched compiled checks measured zero layout reads for two unrelated
 content changes. The full viewport-only matrix passed 90 cases.
 [Layout module](../../apps/web_app/web/layout.js) · [Measurement and qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#pane-measurement-after-content-changes)
+
+### Preparation collection and retained packet review
+
+Read all 1,814 lines of the three owners below, then traced the native status
+and candidate-read paths in `job_capture.rs` and `rehearsal_candidate.rs`.
+
+| Complete source file | Physical lines | SHA-256 prefix |
+| --- | ---: | --- |
+| `tools/qualify_preparation_ui.py` | 810 | `c6cf6b426a1a` |
+| `apps/web_app/scripts/qualify-preparation-ui.cjs` | 596 | `3b9306023ad3` |
+| `apps/web_app/src/rehearsal_archive.rs` | 408 | `b464eb72f350` |
+
+The runner previously accepted the screen grade before independently checking
+the retained packet. Its grader performed that second check later. Both paths
+now use the same bounded file verification, and the runner records collection
+failure separately from the captured screen grade. A same-length fictional
+PDF substitution retained one scored screen and zero qualified final reviews.
+Restoring the original PDF supported a new check and left the original failed
+collection recorded. All 102 frozen inputs reverified on CPU. [Preparation collection contract](../FORM_EVALUATION.md#sequential-native-panel-runs) · [Inspect evaluation sets](https://inspect.aisi.org.uk/eval-sets.html) · [Playwright assertions](https://playwright.dev/docs/test-assertions) · [Python file hashing](https://docs.python.org/3/library/hashlib.html#file-hashing)

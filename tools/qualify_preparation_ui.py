@@ -9,8 +9,10 @@ import shutil
 import tempfile
 from urllib.parse import urlsplit
 
-from form_corpus import (MAX_CANDIDATE_BYTES, archived_transition_binds, bind_case, case_passed,
-                         evaluate_saved_preview, image_bound, model_evidence, read_corpus, validate_corpus)
+from form_corpus import (MAX_CANDIDATE_BYTES, SHA, archived_transition_binds, bind_case, case_passed,
+                         evaluate_saved_preview, exact_count, image_bound, model_evidence, read_corpus,
+                         validate_corpus)
+from json_input import decode_json
 from qualify_model_preferences import CATALOGUE, stage_reviewed_model
 from qualify_private_rehearsal import source_snapshot
 from qualify_rehearsal import (QualificationInterrupted, available_physical_bytes,
@@ -25,13 +27,18 @@ ORIGINAL_CANDIDATE_NAME = "frozen-original-candidate.private.json"
 PARTITIONS = ("development", "held_out")
 RECEIPT_NAME = "qualification.private.json"
 PANEL_RUN_NAME = "panel-run.private.json"
+PREPARATION_MANIFEST = 'preparation-manifest.json'
+PREPARATION_MANIFEST_BYTES = 512 * 1024
+PREPARATION_MAX_FILES = 2_000
+PREPARATION_MAX_BYTES = 384 * 1024**2
 
 
-def private_file(path):
+def private_file(path, root=None):
+    if path.is_symlink() or path.is_junction():
+        raise ValueError("Use ordinary qualification files")
     resolved = path.resolve(strict=True)
-    if (not resolved.is_relative_to(REPO / "target") or not resolved.is_file()
-            or path.is_symlink() or path.is_junction()):
-        raise ValueError("Frozen qualification inputs must be ordinary files under target")
+    if not resolved.is_relative_to(root if root is not None else REPO / "target") or not resolved.is_file():
+        raise ValueError("Qualification inputs must be files under the private root")
     return resolved
 
 
@@ -211,7 +218,7 @@ def bind_seeded_case(root, frozen, corpus, original):
     rebound = root / "frozen-truth.private.json"
     rebound.write_text(json.dumps(truth), encoding="utf-8")
     archive = archive_record(root, fixture["copy_id"]) / "source-page/archive/replay.json"
-    return bind_case(rebound, case_id, archive, PROFILE, candidate_snapshot=candidate)
+    return bind_case(rebound, case_id, archive, PROFILE, candidate_snapshot=candidate), fixture["copy_id"]
 
 
 def archive_record(root, attempt):
@@ -219,6 +226,101 @@ def archive_record(root, attempt):
         raise ValueError("Invalid attempt identity")
     [record] = (root / "workspace/application-records").glob(f"*-{attempt}")
     return record
+
+
+def preparation_file_matches(path, size, expected):
+    remaining = size
+    digest = hashlib.sha256()
+    with path.open('rb') as stream:
+        while remaining:
+            block = stream.read(min(remaining, 1024**2))
+            if not block:
+                return False
+            digest.update(block)
+            remaining -= len(block)
+        return not stream.read(1) and digest.hexdigest() == expected
+
+
+def verify_compiled_preparation(record, terminal, snapshot, source_attempt):
+    """Recheck the retained files before crediting a compiled final review."""
+    preview = terminal['result']['preview']
+    reference = preview.get('preparation_archive')
+    if not isinstance(reference, dict) or reference.get('status') != 'saved':
+        raise ValueError('Saved preparation has no verified file inventory')
+    size, expected = reference.get('bytes'), reference.get('sha256')
+    if (reference.get('name') != PREPARATION_MANIFEST or type(size) is not int
+            or not 1 <= size <= PREPARATION_MANIFEST_BYTES
+            or not isinstance(expected, str) or not SHA.fullmatch(expected)):
+        raise ValueError('Saved preparation has an invalid inventory reference')
+    inventory = record / PREPARATION_MANIFEST
+    if private_file(inventory, record) != inventory:
+        raise ValueError('Saved preparation inventory path changed')
+    with inventory.open('rb') as stream:
+        raw = stream.read(size + 1)
+    if len(raw) != size or hashlib.sha256(raw).hexdigest() != expected:
+        raise ValueError('Saved preparation inventory differs from its receipt')
+    try:
+        manifest = decode_json(raw)
+    except (ValueError, RecursionError) as error:
+        raise ValueError('Saved preparation inventory could not be decoded') from error
+    identity = ('job_id', 'attempt_id', 'request_sha256', 'source_page', 'candidate_snapshot_sha256')
+    source = terminal.get('source_page')
+    request = terminal.get('request_sha256')
+    if (not isinstance(manifest, dict) or not exact_count(manifest.get('schema'), 1)
+            or manifest.get('scope') != 'saved_form_preparation'
+            or manifest.get('run_status') != terminal['status'] or manifest.get('final_review_recorded') is not True
+            or not isinstance(source, dict) or source.get('attempt_id') != source_attempt
+            or not isinstance(request, str) or not SHA.fullmatch(request)
+            or any(name not in terminal or manifest.get(name) != terminal[name] for name in identity)):
+        raise ValueError('Saved preparation inventory belongs to a different run')
+    files = manifest.get('files')
+    if (not isinstance(files, dict) or len(files) > PREPARATION_MAX_FILES
+            or not exact_count(reference.get('files'), len(files))
+            or not {'original-job.json', 'original-job.txt'} <= files.keys()):
+        raise ValueError('Saved preparation inventory has an incomplete file list')
+
+    required = {'screenshots/rehearsal-candidate.json': terminal['candidate_snapshot_sha256']}
+    required.update({f'screenshots/{view["image"]}': view['sha256'] for view in preview['views']})
+    documents = snapshot.get('documents', [])
+    if not isinstance(documents, list) or len(documents) > 16:
+        raise ValueError('Saved preparation has an invalid document selection')
+    for index, document in enumerate(documents):
+        if not isinstance(document, dict):
+            raise ValueError('Saved preparation has an invalid document selection')
+        name, digest = document.get('filename'), document.get('sha256')
+        if (name not in ('resume.pdf', 'cover-letter.pdf', f'supporting-{index}.pdf')
+                or not isinstance(digest, str) or not SHA.fullmatch(digest)):
+            raise ValueError('Saved preparation has an invalid document selection')
+        required[f'materials/rehearsal-documents/{name}'] = digest
+    if not required.keys() <= files.keys():
+        raise ValueError('Saved preparation inventory omits a required artifact')
+
+    total = 0
+    for name, item in files.items():
+        if ('\\' in name or ':' in name or any(part in ('', '.', '..') for part in name.split('/'))
+                or not isinstance(item, dict)):
+            raise ValueError('Saved preparation inventory contains an invalid file')
+        size, expected = item.get('bytes'), item.get('sha256')
+        if (type(size) is not int or size < 0 or not isinstance(expected, str) or not SHA.fullmatch(expected)
+                or expected != required.get(name, expected)):
+            raise ValueError('Saved preparation inventory contains an invalid file reference')
+        total += size
+        if total > PREPARATION_MAX_BYTES:
+            raise ValueError('Saved preparation inventory exceeds its read budget')
+        path = record / name
+        if private_file(path, record) != path or not preparation_file_matches(path, size, expected):
+            raise ValueError('A retained preparation file differs from its inventory')
+
+
+def preparation_archive_issue(record, terminal, snapshot, source_attempt):
+    """Keep the observed screen grade when retained files cannot be verified."""
+    try:
+        verify_compiled_preparation(record, terminal, snapshot, source_attempt)
+    except ValueError as error:
+        return str(error)
+    except OSError:
+        return 'Saved preparation files are missing or unreadable'
+    return None
 
 
 def reviewed_model_matches(observed, *, minimum_completions=1):
@@ -243,6 +345,15 @@ def grade_frozen_case(root, binding, terminal):
     return {"passed": case_passed(evaluation)
             and reviewed_model_matches(evaluation, minimum_completions=0 if empty_manual_stop else 1),
             "case": evaluation, "memory": preview["model_admission"].get("memory")}
+
+
+def qualify_frozen_case(root, binding, terminal, snapshot, source_attempt):
+    evaluation = grade_frozen_case(root, binding, terminal)
+    issue = None
+    if evaluation["case"]["workflow_completion"] == "verified_declared_final_review":
+        issue = preparation_archive_issue(archive_record(root, terminal["attempt_id"]),
+                                          terminal, snapshot, source_attempt)
+    return evaluation, issue
 
 
 def grade_model_unavailable(root, terminal):
@@ -595,7 +706,7 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
         scenario = "history" if model_directory else "history-review"
     else:
         scenario = "interrupt" if args.interrupt else "complete" if model_directory else "stop"
-    receipt = {"receipt_version": 3 if args.fixture else 2, "complete": False, "scenario": scenario,
+    receipt = {"receipt_version": 4 if args.fixture else 2, "complete": False, "scenario": scenario,
                "sources": qualifier, "steps": [],
                "source_sha256": hashlib.sha256(json.dumps(sources, sort_keys=True).encode()).hexdigest()}
     if expected_binding is not None:
@@ -666,7 +777,7 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
             if name == "build":
                 app_sha, browser_sha = digest(app), digest(browser)
             if name == "seed" and args.fixture:
-                rebound = bind_seeded_case(root, frozen, corpus, original)
+                rebound, source_attempt = bind_seeded_case(root, frozen, corpus, original)
                 receipt["seeded_case"] = compiled_binding(rebound["case"], rebound["corpus_sha256"])
         if sources != source_snapshot(REPO) or any(digest(REPO / path) != sha for path, sha in qualifier.items()):
             raise RuntimeError("Qualification sources changed during execution")
@@ -681,9 +792,12 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
                 receipt["evaluation"] = grade_journey(root)
             else:
                 retained = json.loads(terminal.read_bytes())
-                receipt["evaluation"] = (grade_frozen_case(root, rebound, retained)
-                                         if model_directory else grade_model_unavailable(root, retained))
-            if not receipt["evaluation"]["passed"]:
+                if model_directory:
+                    evaluation, issue = qualify_frozen_case(root, rebound, retained, original, source_attempt)
+                    receipt.update(evaluation=evaluation, preparation_archive_issue=issue)
+                else:
+                    receipt["evaluation"] = grade_model_unavailable(root, retained)
+            if not receipt["evaluation"]["passed"] or receipt.get("preparation_archive_issue") is not None:
                 return False
         receipt["complete"] = True
         return True
