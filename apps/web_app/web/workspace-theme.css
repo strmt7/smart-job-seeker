@@ -214,6 +214,9 @@ dialog { border-radius: 12px; border-color: var(--line); }
 .document-preview-pane:has(#document-job-check:not(:empty),#document-review-task:not(:empty)) .preview-empty { display: none; }
 #document-job-check:not(:empty),#document-review-task:not(:empty) { padding: 16px; overflow-wrap: anywhere; }
 #document-job-check>h3,#document-review-task>h3 { padding: 0 0 12px; }
+.document-job-picker { display: grid; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.document-job-picker label { display: grid; gap: 4px; }
+.document-job-picker input,.document-job-picker select { box-sizing: border-box; width: 100%; min-width: 0; }
 #document-job-check>button { margin: 12px 0; }
 #document-job-check,#document-review-task { scroll-margin-top: 80px; }
 #document-job-check>.footnote { padding: 8px 0; }

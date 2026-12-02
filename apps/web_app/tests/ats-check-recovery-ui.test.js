@@ -16,6 +16,8 @@ function node(tag,text=''){return {tag,textContent:text,children:[],value:'',app
  };
  const ctx=vm.createContext({sessionStorage,api,state:{jobs:[{job:{id:'job-a',title:'Fictional',employer:'Example'}}]},openDocumentEvidencePanel(doc){assert.equal(doc.id,'doc-a');return panel;},notify(){},element:node,document:{createElement:node},Option:function(text,value){this.textContent=text;this.value=value;},setTimeout:fn=>fn()});
  vm.runInContext(get('function pendingAtsCheck()'),ctx);
+ const fullSource=source.join('\n');
+ vm.runInContext(fullSource.slice(fullSource.indexOf('function documentJobPicker('), fullSource.indexOf('function showDocumentVisual(')), ctx);
  vm.runInContext(get('function showAtsCheck(doc)'),ctx);
  ctx.showAtsCheck(doc);
  const button=panel.children.find(x=>x.textContent==='Check CV against job');

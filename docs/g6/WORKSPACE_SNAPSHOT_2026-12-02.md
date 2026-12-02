@@ -366,3 +366,34 @@ IDs returned by the workspace. Exercise existing selected and pending jobs
 outside the loaded page and stale cursors after a concurrent archive. That
 leaves the list renderer free to switch to a small ranked page while the
 compatibility snapshot is available for comparison.
+
+### Choosing a job for document checks
+
+The three document actions used to create one native option per saved job.
+A headless Chromium session opened each action on the same fictional
+20,000-job workspace before and after the change. Times below measure one
+synchronous panel-opening handler per width and action. They exclude paint,
+search time and subsequent document work.
+
+| Document action | 1,280 px before → after | 412 px before → after | Options before → after |
+| --- | ---: | ---: | ---: |
+| Visual PDF review | 681.1 → 6.7 ms | 357.1 → 5.8 ms | 20,001 → 51 |
+| CV readability check | 771.0 → 6.9 ms | 499.8 → 4.8 ms | 20,001 → 51 |
+| Saved evidence for a job | 488.5 → 5.2 ms | 366.9 → 4.5 ms | 20,001 → 52 |
+
+All three now share a labeled native job selector. Larger lists show 50
+matches per page. A current or pending selection outside the page gets its
+own option. At both widths the browser found an archived role near the end
+of the list, retained it across an unrelated search, and opened its exact
+document check. Keyboard paging retained focus, both layouts fit their
+viewport, and the fixture closed its browser and three workspace listeners.
+The 90-case compiled viewport matrix completed with zero layout, script or
+cleanup failures. Linux executable SHA-256 values were
+`c0a8f6e555c7f3607cc520a845cc4e6e7846a68b868dbd4c0054c6e4b645bb05`
+and `61b28e594006771444f197c9c276edbd2719ea294142e2d23e195d5631734348`.
+
+The picker still searches the loaded job snapshot. A bounded server read
+for search, exact selected IDs and pending work remains necessary for
+workspaces above the decoded response limit. The current native fieldset
+locks all picker controls for the duration of a document request.
+[DOM size and interaction latency](https://web.dev/articles/dom-size-and-interactivity) · [Native fieldset behavior](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/fieldset)

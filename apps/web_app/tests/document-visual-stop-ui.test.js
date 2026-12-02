@@ -27,5 +27,14 @@ vm.runInContext(helper, context);
   response = { requested: false };
   await control.stop.click();
   assert.match(control.notice.textContent, /already finished/);
-  assert.ok(source.includes('panel.append(select,button,stopper.stop,stopper.notice,preview,edit,output)'));
+  const field = context.element('fieldset');
+  const rendered = [];
+  context.documentJobPicker = () => ({field, select: {value: 'job'}});
+  context.openDocumentEvidencePanel = () => ({
+    replaceChildren() {}, scrollIntoView() {}, append(...children) { rendered.push(...children); },
+  });
+  vm.runInContext(source.split('\n').find(line => line.startsWith('function showDocumentVisual(')), context);
+  context.showDocumentVisual({id: 'doc', name: 'Fictional.pdf'});
+  assert.equal(rendered[0], field);
+  assert.ok(rendered.some(node => node.textContent === control.stop.textContent && !node.disabled));
 })().catch(e => { console.error(e); process.exitCode = 1; });
