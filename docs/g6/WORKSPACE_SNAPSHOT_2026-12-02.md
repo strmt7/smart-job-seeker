@@ -166,6 +166,21 @@ needs review. The previous build sent focus to the page body. The UI tests
 also cover returning focus to **Save personal details** when there are no
 field conflicts or a saved template option is unavailable. [Focus order](https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html)
 
+### Edits made while a save is in flight
+
+In each browser width, the test paused the successful profile-save response
+after the app committed the city. The user typed a newer name while another
+client saved the surname. The old interface closed the editor and replaced
+the newly read surname in the summary with the earlier value.
+
+The current interface keeps the newer draft visible and focused. The summary
+shows the newest saved profile. A second keyboard save reports the conflict,
+and the comparison adopts the saved surname while preserving the newer
+name. The final save moves focus to the editor summary. A separate unit test
+checks that a successful write followed by a failed refresh reports the
+saved details and preserves the editor. All 12 processes from the compiled
+comparison and recovery checks exited and closed their listeners.
+
 ## Browser response transport at 50,000 jobs
 
 The compiled browser now requests gzip on the workspace read. The existing

@@ -1951,7 +1951,49 @@ async function offerProfileRebase(form) {
     box.replaceChildren(element('p', `${error.message}. Your edits remain here. Copy them before reloading.`));
   }
 }
-document.querySelector('#profile-form').addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget,button=form.querySelector('button[type=submit]');button.disabled=true;try{const values=Object.fromEntries(new FormData(form));if(typeof profileEditRevision!=='string'||!/^[0-9a-f]{64}$/.test(profileEditRevision))throw new Error('Personal details could not be versioned. Copy your edits and reload before saving.');const saved=await api('/api/profile',{...values,_expected_profile_revision:profileEditRevision});profileEditRevision=typeof saved.profile_revision==='string'&&/^[0-9a-f]{64}$/.test(saved.profile_revision)?saved.profile_revision:null;profileEditBaseline={...values};form.querySelector('[data-profile-rebase]')?.remove();state.profile=values;await refresh();autoFitPaused=false;autoFitAttempted.clear();renderProfileSummary(values);scheduleAutomaticFit();document.querySelector('#profile-editor').open=false;notify('Personal details saved locally');}catch(e){notify(e.message);if(e.httpStatus===409&&e.code==='profile_changed')await offerProfileRebase(form);}finally{button.disabled=false;}});
+document.querySelector('#profile-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type=submit]');
+  const submittedFromForm = form.contains(document.activeElement);
+  button.disabled = true;
+  try {
+    const values = Object.fromEntries(new FormData(form));
+    if (typeof profileEditRevision !== 'string' || !/^[0-9a-f]{64}$/.test(profileEditRevision)) {
+      throw new Error('Personal details could not be versioned. Copy your edits and reload before saving.');
+    }
+    const saved = await api('/api/profile', { ...values, _expected_profile_revision: profileEditRevision });
+    profileEditRevision = typeof saved.profile_revision === 'string' && /^[0-9a-f]{64}$/.test(saved.profile_revision)
+      ? saved.profile_revision : null;
+    profileEditBaseline = values;
+    form.querySelector('[data-profile-rebase]')?.remove();
+    try {
+      await refresh();
+    } catch (error) {
+      notify(`Personal details saved. The workspace could not refresh. ${error.message}`);
+      return;
+    }
+    autoFitPaused = false;
+    autoFitAttempted.clear();
+    scheduleAutomaticFit();
+    if ([...new FormData(form)].some(([key, value]) => value !== values[key])) {
+      notify('Earlier edits were saved. Your latest changes are still open.');
+      return;
+    }
+    const editor = document.querySelector('#profile-editor');
+    const focused = document.activeElement;
+    editor.open = false;
+    if (form.contains(focused) || (submittedFromForm && focused === document.body)) {
+      editor.querySelector('summary')?.focus();
+    }
+    notify('Personal details saved locally');
+  } catch (error) {
+    notify(error.message);
+    if (error.httpStatus === 409 && error.code === 'profile_changed') await offerProfileRebase(form);
+  } finally {
+    button.disabled = false;
+  }
+});
 const documentForm = document.querySelector('#document-form');
 const documentUploadStatus = document.querySelector('#document-upload-status');
 function showDocumentUploadStatus(message, invalid = false) {

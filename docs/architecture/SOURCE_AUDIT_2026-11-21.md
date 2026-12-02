@@ -572,6 +572,17 @@ the archived input, candidate selection and exact source-inventory identity.
 The standalone script and the routine test use the encrypted workspace path
 under the Windows SQLCipher build.
 
+A later optimized Linux check reopened all 102 seeded workspaces with the
+ordinary loopback routes. In each, it verified the exact saved job address,
+source inventory and attempt, and contact and career profile. The check
+also matched the staged candidate digest to the seeder's receipt. It
+downloaded all 14 original fixture PDFs (6,104 bytes total) and compared
+their individual lengths and SHA-256 values. The run
+took 35.66 seconds, closed all 102 listeners and collected zero native
+model scores. The optimized executable SHA-256 was
+`524ffeea95823f9ab04ed02ef3b6cc29938590c8685e8093298948bacebf9928`.
+It used SQLite on Linux. [Evaluation scope](../FORM_EVALUATION.md#sequential-native-panel-runs)
+
 ### Saved form archive read and publication
 
 Reviewed each line of the archive-worker and candidate snapshot owners,
