@@ -16,6 +16,8 @@ import summarize_form_panel as grader
 
 
 class PreparationPanelTests(unittest.TestCase):
+    """Keep the original attempts and account for missing receipts."""
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -60,8 +62,9 @@ class PreparationPanelTests(unittest.TestCase):
 
         self.args.max_cases = 2
         self.assertFalse(self.run_segment(case))
-        first, second = launched
-        self.assertEqual([first[0], second[0]], ["first", "second"])
+        self.assertEqual([entry[0] for entry in launched], ["first", "second"])
+        first = launched[0]
+        second = launched[1]
         self.assertEqual(first[2], self.flags[3])
         self.assertTrue(second[2].is_relative_to(first[1]))
         self.args.after_case = "second"

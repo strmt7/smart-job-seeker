@@ -61,7 +61,7 @@ def digest(path: Path) -> str:
 def inventory(root: Path) -> dict[str, str]:
     if not root.is_absolute() or root.is_symlink() or root.is_junction() or not root.is_dir():
         raise ValueError('Engine must be an absolute directory without a reparse point')
-    files = {}
+    files: dict[str, str] = {}
     total = 0
     for path in root.rglob('*'):
         if path.is_symlink() or path.is_junction():
@@ -172,16 +172,19 @@ def run(command: list[str], environment: dict[str, str], log: Path, seconds: int
                 if interruption is None:
                     raise
                 cleanup_error = error
-    result = {'command': command, 'exit_code': code, 'seconds': round(time.monotonic() - started, 3),
-              'job_memory_limit': budget, 'peak_job_commit_bytes': peak, 'job_memory_observation_error': peak_error,
-              'log_sha256': digest(log)}
+    result: dict[str, object] = {
+        'command': command, 'exit_code': code, 'seconds': round(time.monotonic() - started, 3),
+        'job_memory_limit': budget, 'peak_job_commit_bytes': peak,
+        'job_memory_observation_error': peak_error, 'log_sha256': digest(log),
+    }
     if interruption is not None:
-        result['interruption'] = {
+        stop: dict[str, object] = {
             **interruption.details, 'owned_tree_drained': cleanup_error is None,
         }
+        result['interruption'] = stop
         interruption.result = result
         if cleanup_error is not None:
-            result['interruption']['cleanup_error_type'] = type(cleanup_error).__name__
+            stop['cleanup_error_type'] = type(cleanup_error).__name__
             raise interruption from cleanup_error
         raise interruption
     return result
@@ -339,6 +342,8 @@ def main() -> int:
         if network_controls:
             control = folder / 'control-engine'
             spec = importlib.util.spec_from_file_location('qualification_copy_worker', worker_path)
+            if spec is None or spec.loader is None:
+                raise ValueError('The verified copy worker could not be loaded')
             worker = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(worker)
             worker.copy_verified(args.engine, files, control, 600 * 1024**2)

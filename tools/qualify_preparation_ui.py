@@ -204,7 +204,9 @@ def bind_seeded_case(root, frozen, corpus, original):
         raise ValueError("Original case truth changed during seeding")
     truth = json.loads(truth_bytes)
     case_id = frozen["case"]["id"]
-    case = next(case for case in truth["cases"] if case["id"] == case_id)
+    case = next((case for case in truth["cases"] if case["id"] == case_id), None)
+    if case is None:
+        raise ValueError("The original frozen case is missing from the grading copy")
     case["candidate_snapshot_sha256"] = seeded_sha
     rebound = root / "frozen-truth.private.json"
     rebound.write_text(json.dumps(truth), encoding="utf-8")
@@ -406,6 +408,7 @@ def preflight_case(args):
 
 
 def frozen_panel_inputs(root, corpus_path):
+    """Resolve the private restored fixture tree and validate its corpus."""
     root = root.absolute()
     if not root.is_relative_to(REPO / "target") or root.resolve(strict=True) != root or not root.is_dir():
         raise ValueError("Choose an ordinary evaluation directory under target")
@@ -416,6 +419,7 @@ def frozen_panel_inputs(root, corpus_path):
 
 
 def panel_case_arguments(root, corpus, case_id):
+    """Locate the original fixture, archive, candidate and optional PDFs."""
     folder = root / case_id
     documents = folder / "pdfs"
     return dict(corpus=corpus, case_id=case_id, fixture=folder / "fixture.private.json",
@@ -424,10 +428,12 @@ def panel_case_arguments(root, corpus, case_id):
 
 
 def preflight_panel(root, corpus_path):
+    """Verify every archived case without starting the app or the model."""
     return verify_panel_inputs(*frozen_panel_inputs(root, corpus_path))
 
 
 def verify_panel_inputs(root, corpus_path, cases, expected_digest):
+    """Stage cases in sorted order and hash their individual bindings."""
     bindings = []
     counts = {}
     for case_id in sorted(cases):
@@ -449,10 +455,12 @@ def verify_panel_inputs(root, corpus_path, cases, expected_digest):
 
 
 def panel_case_folder(output, case_id):
+    """Return the case directory shared by the runner and receipt collector."""
     return output / f"case-{case_id}-run"
 
 
 def compiled_binding(case, corpus_digest):
+    """Select the frozen fields needed to identify an original or seeded case."""
     return dict(corpus_sha256=corpus_digest, **{name: case[name] for name in (
         "id", "partition", "used_for_tuning", "input_manifest_sha256",
         "profile_sha256", "candidate_snapshot_sha256",
@@ -460,6 +468,7 @@ def compiled_binding(case, corpus_digest):
 
 
 def selected_panel_cases(cases, partition, after_case, max_cases):
+    """Select an ordered segment within one frozen partition."""
     selected = sorted(case_id for case_id, case in cases.items() if case["partition"] == partition)
     if after_case is not None:
         if after_case not in selected:
@@ -473,6 +482,7 @@ def selected_panel_cases(cases, partition, after_case, max_cases):
 
 
 def run_panel(args, package, node, playwright, model_directory):
+    """Run a bounded case selection and retain each independent attempt."""
     root, corpus, cases, corpus_digest = frozen_panel_inputs(args.run_panel, args.corpus)
     selected = selected_panel_cases(cases, args.partition, args.after_case, args.max_cases)
     verify_panel_inputs(root, corpus, cases, corpus_digest)
@@ -574,6 +584,7 @@ def main():
 
 
 def run_case(root, args, package, node, playwright, model_directory, *, expected_binding=None):
+    """Stage and grade one compiled attempt inside its private directory."""
     shell = shutil.which("pwsh") or shutil.which("powershell")
     sources = source_snapshot(REPO)
     qualifier = {str(path.relative_to(REPO)): digest(path) for path in (
@@ -663,7 +674,7 @@ def run_case(root, args, package, node, playwright, model_directory, *, expected
             raise RuntimeError("Qualification app or browser changed during execution")
         receipt.update(app_sha256=app_sha, browser_sha256=browser_sha,
                        ui_sha256=digest(root / "recovery.private.json"))
-        if scenario != "stop" and scenario != "interrupt":
+        if scenario not in {"stop", "interrupt"}:
             terminal = root / "terminal.private.json"
             receipt["terminal_sha256"] = digest(terminal)
             if scenario == "complete":

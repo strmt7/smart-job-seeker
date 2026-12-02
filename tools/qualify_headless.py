@@ -13,6 +13,7 @@ import time
 
 
 def private_environment(folder, workspace):
+    """Direct a fictional application to its own profile, storage and scratch."""
     env = {key: value for key, value in os.environ.items()
            if not key.upper().startswith(("WAYPOINT_", "LLAMA_ARG_", "GGML_"))}
     for key, name in {"APPDATA": "appdata", "LOCALAPPDATA": "localappdata",
@@ -25,6 +26,7 @@ def private_environment(folder, workspace):
 
 
 def ready_address(child, output, *, wait_for_workspace=True):
+    """Read the child's loopback address at the requested startup stage."""
     deadline = time.monotonic() + 30
     received = bytearray()
     prefix = b"Smart Jobseeker: " if wait_for_workspace else b"Smart Jobseeker opening: "
@@ -41,23 +43,35 @@ def ready_address(child, output, *, wait_for_workspace=True):
 
 
 @contextmanager
-def headless_workspace(executable, folder, env, log, observer, routes, *, wait_for_workspace=True):
+def headless_workspace(executable, folder, env, log, observer, routes, *,
+                       wait_for_workspace=True):
+    """Run the local app and observe its listener through startup and teardown."""
     with tempfile.TemporaryDirectory(dir=folder) as scratch:
         startup = Path(scratch) / "startup.private.log"
-        with startup.open("xb") as stdout, (folder / f"{log}.private.log").open("xb") as stderr, subprocess.Popen(
-            [str(executable), "--headless"], cwd=folder, env=env, stdin=subprocess.PIPE, stdout=stdout,
-            stderr=stderr, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        ) as child:
+        with (
+            startup.open("xb") as stdout,
+            (folder / f"{log}.private.log").open("xb") as stderr,
+            subprocess.Popen(
+                [str(executable), "--headless"], cwd=folder, env=env,
+                stdin=subprocess.PIPE, stdout=stdout, stderr=stderr,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            ) as child,
+        ):
             port = None
             try:
                 with startup.open("rb") as output:
-                    port, token = ready_address(child, output, wait_for_workspace=wait_for_workspace)
+                    port, token = ready_address(child, output,
+                                                wait_for_workspace=wait_for_workspace)
                 origin = f"http://127.0.0.1:{port}"
 
-                def request(route, data=None, *, method="POST", raw=False, headers=None, expected_status=200):
+                def request(route, data=None, *, method="POST", raw=False, headers=None,
+                            expected_status=200):
+                    """Send one allowed request to the owned loopback listener."""
                     if route not in routes:
                         raise ValueError("Request outside this fictional qualification")
-                    payload = data if data is None or isinstance(data, bytes) else json.dumps(data).encode()
+                    payload = data
+                    if data is not None and not isinstance(data, bytes):
+                        payload = json.dumps(data).encode()
                     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
                     try:
                         connection.request(method, route, payload, {
@@ -67,7 +81,9 @@ def headless_workspace(executable, folder, env, log, observer, routes, *, wait_f
                         response = connection.getresponse()
                         body = response.read(2**20 + 1)
                         if response.status != expected_status or len(body) > 2**20:
-                            raise RuntimeError(f"Unexpected HTTP {response.status} or oversized response from {route}")
+                            raise RuntimeError(
+                                f"Unexpected HTTP {response.status} or response size for {route}"
+                            )
                         return body if raw else json.loads(body)
                     finally:
                         connection.close()
@@ -86,4 +102,4 @@ def headless_workspace(executable, folder, env, log, observer, routes, *, wait_f
                     closed = port is not None and probe.connect_ex(("127.0.0.1", port)) != 0
                 observer[log] = {"app_exit_code": code, "workspace_listener_closed": closed}
                 if port is not None and (code or not closed):
-                    raise RuntimeError("The qualified app or its loopback listener did not shut down cleanly")
+                    raise RuntimeError("The app process or its listener did not close")

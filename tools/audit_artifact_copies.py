@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 import re
 import stat
 import time
-from typing import BinaryIO, TypeVar
+from typing import BinaryIO, TypedDict, TypeVar
 
 from json_input import decode_json
 
@@ -26,6 +26,18 @@ CHUNK_BYTES = 1024 * 1024
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 WINDOWS_TEMPORARY_ACCESS_ERRORS = {5, 32, 33}
 T = TypeVar("T")
+
+
+class ArtifactObservation(TypedDict, total=False):
+    """Fields retained for each inspected file and any observed read failure."""
+
+    name: str
+    status: str
+    bytes: int
+    candidate_matches: bool
+    retained_matches: bool
+    error: str
+    os_error: int | None
 
 
 def relative_name(name: str) -> PurePosixPath:
@@ -147,11 +159,11 @@ def audit_copies(candidate: Path, retained: Path, inventory: dict[str, str],
     if max_bytes <= 0 or not protected <= inventory.keys():
         raise ValueError("Choose a positive read budget and known protected paths")
     reserved = 0
-    counts = Counter()
-    rows = []
+    counts: Counter[str] = Counter()
+    rows: list[ArtifactObservation] = []
     for name, expected in sorted(inventory.items()):
         relative = relative_name(name)
-        row = {"name": name}
+        row: ArtifactObservation = {"name": name}
         if name in protected:
             row["status"] = "protected"
         else:
@@ -188,7 +200,8 @@ def audit_copies(candidate: Path, retained: Path, inventory: dict[str, str],
             except OSError as error:
                 row["status"] = "unavailable"
                 row["error"] = error.strerror or str(error)
-                row["os_error"] = getattr(error, "winerror", error.errno)
+                windows_error = getattr(error, "winerror", None)
+                row["os_error"] = windows_error if isinstance(windows_error, int) else error.errno
             except ValueError as error:
                 row["status"] = "unavailable"
                 row["error"] = str(error)

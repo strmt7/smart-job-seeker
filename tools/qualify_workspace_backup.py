@@ -1,6 +1,7 @@
 """Reopen a cold workspace copy with the compiled app and verify its original unsent packet."""
 
 import argparse
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -20,9 +21,30 @@ ROUTES = {"/api/jobs/add", "/api/shortlist", "/api/jobs/visibility", "/api/docum
           "/api/attempts/review-summary", "/api/attempts/email-draft", "/api/state", "/api/facts"}
 STARTUP_STATUS = "/api/workspace/status"
 STARTUP_RETRY = "/api/workspace/retry"
+RECIPIENT = "recovery@fixture.invalid"
+FACT = "I maintained a fictional district energy model."
+
+
+@dataclass(frozen=True)
+class SavedPacket:
+    """Original fictional application evidence retained before the restore."""
+
+    job: str
+    fact_id: str
+    documents: tuple[str, ...]
+    pdfs: tuple[bytes, ...]
+    draft: bytes
+    history: dict
+
+
+def require(condition, reason):
+    """Reject an invalid observation even with Python optimizations enabled."""
+    if not condition:
+        raise RuntimeError(reason)
 
 
 def wait_for_workspace_status(request, expected):
+    """Allow the opener to run until it reaches the required terminal state."""
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
         state = request(STARTUP_STATUS, method="GET")
@@ -34,39 +56,95 @@ def wait_for_workspace_status(request, expected):
     raise TimeoutError(f"Workspace did not reach {expected}")
 
 
-def exercise_encrypted_key_recovery(executable, folder, workspace, draft, teardown):
+def exercise_encrypted_key_recovery(executable, folder, workspace, packet, teardown):
+    """Verify that restoring the key recovers the same draft through Retry."""
     key = workspace / "workspace-key.dpapi"
     saved_key = folder / "offline-key.dpapi"
     database = workspace / "jobs.encrypted.sqlite3"
     encrypted_fingerprint = digest(database)
     key_fingerprint = digest(key)
     key.rename(saved_key)
-    routes = {STARTUP_STATUS, STARTUP_RETRY, "/api/state", "/api/jobs/add", "/api/attempts/email-draft"}
+    routes = {
+        STARTUP_STATUS, STARTUP_RETRY, "/api/state", "/api/jobs/add", "/api/attempts/email-draft",
+    }
     with headless_workspace(executable, folder, private_environment(folder, workspace),
                             "missing_key", teardown, routes, wait_for_workspace=False) as request:
         missing = wait_for_workspace_status(request, "failed")
-        assert "database key file is missing" in missing["error"]
+        require("database key file is missing" in missing["error"], "Missing key was not reported")
         blocked_read = request("/api/state", method="GET", expected_status=503)
-        blocked_write = request("/api/jobs/add", {"title": "Blocked fictional write"}, expected_status=503)
-        assert blocked_read["code"] == blocked_write["code"] == "workspace_unavailable"
-        assert not key.exists() and not (workspace / "jobs.sqlite3").exists()
-        assert digest(database) == encrypted_fingerprint
+        blocked_write = request("/api/jobs/add", {"title": "Blocked fixture"}, expected_status=503)
+        require(blocked_read["code"] == blocked_write["code"] == "workspace_unavailable",
+                "The unavailable workspace did not block reads and writes")
+        require(not key.exists() and not (workspace / "jobs.sqlite3").exists(),
+                "Opening without the key created an unexpected key or plaintext database")
+        require(digest(database) == encrypted_fingerprint, "Opening without the key changed the DB")
         saved_key.rename(key)
-        assert digest(key) == key_fingerprint
-        assert request(STARTUP_RETRY, {}, expected_status=202)["status"] == "opening"
+        require(digest(key) == key_fingerprint, "The restored key differs from the original")
+        retry = request(STARTUP_RETRY, {}, expected_status=202)
+        require(retry["status"] == "opening", "Retry did not start a fresh workspace open")
         wait_for_workspace_status(request, "ready")
-        job_id, attempt_id, original_draft = draft
-        restored = request("/api/attempts/email-draft", {"id": job_id, "attempt_id": attempt_id}, raw=True)
-        assert restored == original_draft
+        binding = {"id": packet.job, "attempt_id": packet.history["attempt_id"]}
+        restored = request("/api/attempts/email-draft", binding, raw=True)
+        require(restored == packet.draft, "Retry recovered a different draft")
     return {"missing_key_reported": True, "read_and_write_blocked": True,
             "database_unchanged_while_blocked": True, "draft_reopened_after_retry": True}
 
 
+def seed_packet(request):
+    """Create the job, candidate fact and paired PDFs through the compiled app."""
+    pdfs = (fictional_pdf(612), fictional_pdf(595))
+    job = request("/api/jobs/add", {"title": "Fictional engineer", "employer": "Fictional lab",
+                                   "url": "https://example.invalid/recovery-role",
+                                   "description": FACT})["id"]
+    request("/api/shortlist", {"id": job})
+    fact_id = request("/api/facts", {"text": FACT})["id"]
+    documents = tuple(request("/api/documents/upload", pdf, headers={
+        "Content-Type": "application/octet-stream", "X-Document-Name": f"Fictional-{index}.pdf",
+    })["id"] for index, pdf in enumerate(pdfs))
+    draft = request("/api/email-draft", {
+        "id": job, "recipient": RECIPIENT, "subject": "Fictional application",
+        "message": "Unsent local draft.", "documents": documents,
+    }, raw=True)
+    history = request("/api/attempts/list", {"id": job})["attempts"]
+    require(len(history) == 1 and history[0]["status"] == "manual_review",
+            "The original draft must have one manual review record")
+    request("/api/jobs/visibility", {"id": job, "archived": True, "archive_revision": 0})
+    return SavedPacket(job, fact_id, documents, pdfs, draft, history[0])
+
+
+def verify_restored_packet(request, source, recovered, packet):
+    """Check the relocated job and download its file-backed application record."""
+    state = request("/api/state", method="GET")
+    matches = [item for item in state["jobs"] if item["job"]["id"] == packet.job]
+    require(len(matches) == 1, "The original job did not reopen exactly once")
+    row, = matches
+    require(row["archived"] and row["archive_revision"] == 1
+            and row["job"]["state"] == "shortlisted", "The saved job changed state")
+    require(any(item["id"] == packet.fact_id and item["text"] == FACT for item in state["facts"]),
+            "The reviewed fact did not reopen")
+    pdfs = tuple(request("/api/documents/download", {"id": id_}, raw=True)
+                 for id_ in packet.documents)
+    require(pdfs == packet.pdfs, "A reopened PDF differs from the selected original")
+    reopened, = request("/api/attempts/list", {"id": packet.job})["attempts"]
+    relative_attempt = Path(packet.history["folder"]).relative_to(source)
+    require(Path(reopened["folder"]) == recovered / relative_attempt,
+            "The reopened attempt does not use the relocated workspace")
+    require({**reopened, "folder": packet.history["folder"]} == packet.history,
+            "The relocated application history differs from the original")
+    binding = {"id": packet.job, "attempt_id": packet.history["attempt_id"]}
+    verified = request("/api/attempts/review-summary", binding)["email_packet"]
+    require(verified["status"] == "verified", "The restored attempt packet did not verify")
+    retained = request("/api/attempts/email-draft", binding, raw=True)
+    require(retained == packet.draft, "The retained draft differs from the original")
+    expected = [(f"Fictional-{index}.pdf", hashlib.sha256(pdf).hexdigest())
+                for index, pdf in enumerate(packet.pdfs)]
+    mime = verify_pdf_draft(retained, RECIPIENT, expected)
+    return mime["matched_pdfs"], verified["files"]
+
+
 def exercise(executable, folder):
+    """Qualify cold backup, relocation and startup recovery in one workspace."""
     teardown = {}
-    packets = [fictional_pdf(width) for width in (612, 595)]
-    recipient = "recovery@fixture.invalid"
-    fact = "I maintained a fictional district energy model."
     source = folder / "Fictional Δ workspace"
     budget = 32 * 2**20
     env = private_environment(folder, source)
@@ -78,19 +156,7 @@ def exercise(executable, folder):
                 raise
         else:
             raise RuntimeError("The backup admitted an active application workspace")
-        job = request("/api/jobs/add", {"title": "Fictional engineer", "employer": "Fictional lab",
-                                        "url": "https://example.invalid/recovery-role", "description": fact})["id"]
-        request("/api/shortlist", {"id": job})
-        fact_id = request("/api/facts", {"text": fact})["id"]
-        documents = [request("/api/documents/upload", pdf, headers={
-            "Content-Type": "application/octet-stream", "X-Document-Name": f"Fictional-{index}.pdf",
-        })["id"] for index, pdf in enumerate(packets)]
-        draft = request("/api/email-draft", {"id": job, "recipient": recipient, "subject": "Fictional application",
-                        "message": "Unsent local draft.", "documents": documents}, raw=True)
-        history = request("/api/attempts/list", {"id": job})["attempts"]
-        assert len(history) == 1 and history[0]["status"] == "manual_review"
-        attempt = history[0]["attempt_id"]
-        request("/api/jobs/visibility", {"id": job, "archived": True, "archive_revision": 0})
+        packet = seed_packet(request)
     capture = workspace_backup.create(source, folder, budget)
     backup = Path(capture["backup"])
     fingerprint = capture["manifest_sha256"]
@@ -99,43 +165,32 @@ def exercise(executable, folder):
     recovered = Path(copy["workspace"])
     encrypted = (recovered / "jobs.encrypted.sqlite3").is_file()
     if os.name == "nt" and not (encrypted and (recovered / "workspace-key.dpapi").is_file()):
-        raise RuntimeError("The Windows fixture needs the SQLCipher-enabled build and its original DPAPI key")
+        raise RuntimeError("The Windows fixture needs the encrypted build and DPAPI key")
     with headless_workspace(executable, folder, private_environment(folder, recovered),
                             "relocated", teardown, ROUTES) as request:
-        state = request("/api/state", method="GET")
-        row = next(item for item in state["jobs"] if item["job"]["id"] == job)
-        assert row["archived"] and row["archive_revision"] == 1 and row["job"]["state"] == "shortlisted"
-        assert any(item["id"] == fact_id and item["text"] == fact for item in state["facts"])
-        assert [request("/api/documents/download", {"id": id_}, raw=True) for id_ in documents] == packets
-        reopened, = request("/api/attempts/list", {"id": job})["attempts"]
-        relative_attempt = Path(history[0]["folder"]).relative_to(source)
-        assert Path(reopened["folder"]) == recovered / relative_attempt
-        assert {**reopened, "folder": history[0]["folder"]} == history[0]
-        binding = {"id": job, "attempt_id": attempt}
-        verified = request("/api/attempts/review-summary", binding)["email_packet"]
-        assert verified["status"] == "verified"
-        retained = request("/api/attempts/email-draft", binding, raw=True)
-        assert retained == draft
-        expected = [(f"Fictional-{index}.pdf", hashlib.sha256(pdf).hexdigest()) for index, pdf in enumerate(packets)]
-        mime = verify_pdf_draft(retained, recipient, expected)
+        restored_pdfs, packet_files = verify_restored_packet(request, source, recovered, packet)
     key_recovery = None
     if encrypted:
-        key_recovery = exercise_encrypted_key_recovery(executable, folder, recovered, (job, attempt, draft), teardown)
-    assert workspace_backup.verify_or_restore(backup, budget, fingerprint)["manifest_sha256"] == fingerprint
-    return {"binary_sha256": digest(executable), "workspace_files": capture["files"], "bytes": capture["bytes"],
-            "database": "SQLCipher and DPAPI" if encrypted else "SQLite", "restored_pdfs": mime["matched_pdfs"],
-            "attempt_status": history[0]["status"],
-            "verified_packet_files": verified["files"], "manifest_sha256": fingerprint,
-            "encrypted_key_recovery": key_recovery, "teardown": teardown}
+        key_recovery = exercise_encrypted_key_recovery(
+            executable, folder, recovered, packet, teardown,
+        )
+    final = workspace_backup.verify_or_restore(backup, budget, fingerprint)
+    require(final["manifest_sha256"] == fingerprint, "The verified backup fingerprint changed")
+    return {
+        "binary_sha256": digest(executable), "workspace_files": capture["files"],
+        "bytes": capture["bytes"], "database": "SQLCipher and DPAPI" if encrypted else "SQLite",
+        "restored_pdfs": restored_pdfs, "attempt_status": packet.history["status"],
+        "verified_packet_files": packet_files, "manifest_sha256": fingerprint,
+        "encrypted_key_recovery": key_recovery, "teardown": teardown,
+    }
 
 
 def main():
+    """Run qualification and contain the entire worker tree on Windows."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--executable", type=Path, required=True)
     parser.add_argument("--worker", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if not __debug__:
-        parser.error("Workspace qualification requires enabled assertions")
     executable = args.executable.resolve(strict=True)
     target = (REPO / "target").resolve(strict=True)
     if args.worker:
@@ -149,8 +204,10 @@ def main():
         folder = Path(scratch)
         if os.name == "nt":
             log = folder / "worker.private.log"
-            result = run([sys.executable, "-B", __file__, "--executable", str(executable), "--worker", str(folder)],
-                         {**os.environ, "SJS_RECOVERY_QUALIFICATION": "1"}, log, 120, 1024**3)
+            command = [sys.executable, "-B", __file__, "--executable", str(executable),
+                       "--worker", str(folder)]
+            result = run(command, {**os.environ, "SJS_RECOVERY_QUALIFICATION": "1"},
+                         log, 120, 1024**3)
             if result["exit_code"] != 0:
                 raise RuntimeError(log.read_text(encoding="utf-8", errors="replace")[-3500:])
             print(log.read_text(encoding="utf-8").strip())

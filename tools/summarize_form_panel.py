@@ -531,6 +531,7 @@ def summarize_compiled(corpus, corpus_digest, selected, rows, receipt_paths, par
 
 
 def panel_receipt_paths(directory, root, cases, partition, corpus_digest):
+    """Collect only ordinary receipts in the segment's declared selection."""
     if directory.is_symlink() or directory.is_junction():
         raise ValueError('Use an ordinary panel receipt directory')
     directory = directory.resolve(strict=True)
