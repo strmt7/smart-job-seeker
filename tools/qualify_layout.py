@@ -28,6 +28,8 @@ def check_native_result(flow, result):
                 or not isinstance(result.get('cases'), list) or not result['cases']):
             raise RuntimeError('Visual follow-up qualification or cleanup failed')
     elif flow == 'layout':
+        if 'browserZoom' in result and result['browserZoom'] is not True:
+            raise RuntimeError('Viewport geometry does not qualify browser zoom')
         if (not result.get('completed') or result.get('error') or result['failures'] or result['scriptErrors']
                 or result['cleanup']['errors'] or not result['cleanup']['appExited']):
             raise RuntimeError('Layout qualification failed; retained observations and cleanup status are not a pass')

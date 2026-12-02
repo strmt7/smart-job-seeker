@@ -507,3 +507,13 @@ requires that proof on every scored case. A controlled 84-case check kept
 all workflow counts unchanged while one historical row made the gate fail.
 The actual 102 archived inputs reverified, with zero scored held-out cases.
 [Panel source](../../tools/summarize_form_panel.py) · [Acceptance and regrading](../FORM_EVALUATION.md) · [Inspect scorers](https://inspect.aisi.org.uk/scorers.html)
+
+### Pane layout after workspace refresh
+
+Reviewed all 308 lines of the pane layout module. Its SHA-256 is
+`6604b946d1dab87ccdf0d26d32c1f5f94205bdd13def0a6b3237ae285cecceea`.
+Each refresh now completes its geometry reads before updating any split.
+The module observes width changes and the actual paired-review condition.
+Matched compiled checks measured zero layout reads for two unrelated
+content changes. The full viewport-only matrix passed 90 cases.
+[Layout module](../../apps/web_app/web/layout.js) · [Measurement and qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#pane-measurement-after-content-changes)

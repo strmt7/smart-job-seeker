@@ -89,12 +89,16 @@
   };
   const sizes = readSizes(reader);
   const splits = [];
+  const refreshSplits = () => {
+    const widths = splits.map(split => split.measure());
+    splits.forEach((split, index) => split.refresh(widths[index]));
+  };
   let frame = null;
   const schedule = () => {
     if (frame !== null) return;
     frame = root.requestAnimationFrame(() => {
       frame = null;
-      for (const split of splits) split.refresh();
+      refreshSplits();
     });
   };
   const save = () => {
@@ -116,8 +120,8 @@
     first.after(divider);
     first.classList.add('split-first');
     second.classList.add('split-second');
-    let drag = null,
-      previous = '';
+    let drag = null;
+    let previous;
     const cancel = () => {
       if (!drag) return;
       const id = drag.pointer;
@@ -126,15 +130,13 @@
       divider.classList.remove('dragging');
       if (divider.hasPointerCapture(id)) divider.releasePointerCapture(id);
     };
-    const refresh = () => {
-      const width = container.getBoundingClientRect().width;
+    const refresh = (width) => {
       const pixels = enabled(width)
         ? splitSize(width, sizes[key], minimumFirst, minimumSecond)
         : null;
       if (pixels === null) cancel();
-      const signature = pixels === null ? 'off' : `${pixels}:${width}`;
-      if (signature === previous) return;
-      previous = signature;
+      if (pixels === previous) return;
+      previous = pixels;
       divider.hidden = pixels === null;
       container.classList.toggle('resizable-split', pixels !== null);
       if (pixels === null) container.style.removeProperty('--split-columns');
@@ -185,9 +187,15 @@
       save();
       schedule();
     });
-    splits.push({ refresh, cancel });
-    new root.ResizeObserver(schedule).observe(container);
-    refresh();
+    splits.push({ measure: () => container.getBoundingClientRect().width, refresh, cancel });
+    let observedWidth;
+    new root.ResizeObserver(([entry]) => {
+      const width = entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect.width;
+      // List and document content can grow vertically without changing the split.
+      if (width === observedWidth) return;
+      observedWidth = width;
+      schedule();
+    }).observe(container, { box: 'border-box' });
   }
 
   const pdf = document.querySelector('#pdf-preview');
@@ -223,10 +231,16 @@
     (width) => width >= 640 && pairedReview(),
     'Resize PDF and extracted text',
   );
-  new root.MutationObserver(schedule).observe(document.querySelector('#documents-section'), {
-    childList: true,
-    subtree: true,
+  let reviewing = pairedReview();
+  const documentPanes = new root.MutationObserver(() => {
+    const active = pairedReview();
+    if (active === reviewing) return;
+    reviewing = active;
+    schedule();
   });
+  if (pdf) documentPanes.observe(pdf, { childList: true });
+  if (text) documentPanes.observe(text, { childList: true });
+  refreshSplits();
   root.addEventListener('resize', schedule);
   root.addEventListener('blur', () => {
     for (const split of splits) split.cancel();

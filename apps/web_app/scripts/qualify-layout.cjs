@@ -9,6 +9,7 @@ const { parseArgs } = require('node:util'),
 const { values: options } = parseArgs({
   options: {
     quick: { type: 'boolean' },
+    'geometry-only': { type: 'boolean' },
     'source-assets': { type: 'boolean' },
     browser: { type: 'string' },
     executable: { type: 'string' },
@@ -17,11 +18,12 @@ const { values: options } = parseArgs({
 });
 if (options.help) {
   console.log(
-    'Headless layout qualification using fictional data and actual browser zoom.\nOptions: --quick --source-assets --browser <Chromium exe> --executable <app exe>\nInstall dev dependency: npm install --prefix target/layout-qa --no-save --ignore-scripts playwright-core@1.65.0',
+    'Headless layout qualification using fictional data and actual browser zoom.\nOptions: --quick --geometry-only --source-assets --browser <Chromium exe> --executable <app exe>\nInstall dev dependency: npm install --prefix target/layout-qa --no-save --ignore-scripts playwright-core@1.65.0',
   );
   process.exit(0);
 }
 if(process.platform==='win32' && process.env.WAYPOINT_LAYOUT_CONTAINED!=='1')throw Error('Run python -B tools/qualify_layout.py so all layout processes are owned and bounded');
+const browserZoom = !options['geometry-only'];
 const repo = path.resolve(__dirname, '../../..');
 const { chromium } = require(path.join(repo, 'target/layout-qa/node_modules/playwright-core'));
 if (os.freemem() < Math.min(6 * 1024 ** 3, Math.max(2 * 1024 ** 3, os.totalmem() * 0.15)))
@@ -171,26 +173,28 @@ async function checkSavedEmailDownload(address) {
     const origin = new URL(address).origin,
       extensionPath = path.join(scratch, 'extension'),
       profile = path.join(scratch, 'browser');
-    fs.mkdirSync(extensionPath);
-    fs.writeFileSync(
-      path.join(extensionPath, 'manifest.json'),
-      JSON.stringify({
-        manifest_version: 3,
-        name: 'Smart Jobseeker layout qualification',
-        version: '1.0',
-        permissions: ['tabs'],
-      }),
-    );
-    fs.writeFileSync(
-      path.join(extensionPath, 'control.html'),
-      '<!doctype html><title>Layout test controller</title>',
-    );
+    if (browserZoom) {
+      fs.mkdirSync(extensionPath);
+      fs.writeFileSync(
+        path.join(extensionPath, 'manifest.json'),
+        JSON.stringify({
+          manifest_version: 3,
+          name: 'Smart Jobseeker layout qualification',
+          version: '1.0',
+          permissions: ['tabs'],
+        }),
+      );
+      fs.writeFileSync(
+        path.join(extensionPath, 'control.html'),
+        '<!doctype html><title>Layout test controller</title>',
+      );
+    }
     context = await chromium.launchPersistentContext(profile, {
       viewport: { width: 1440, height: 900 },
       executablePath: browserExecutable,
       headless: true,
-      args: ['--enable-automation', '--enable-unsafe-extension-debugging'],
-      ignoreDefaultArgs: ['--disable-extensions'],
+      args: browserZoom ? ['--enable-automation', '--enable-unsafe-extension-debugging'] : ['--enable-automation'],
+      ignoreDefaultArgs: browserZoom ? ['--disable-extensions'] : [],
     });
     browser = context.browser();
     const cdp = await browser.newBrowserCDPSession();
@@ -198,7 +202,8 @@ async function checkSavedEmailDownload(address) {
     if (!browserArgs.includes('--remote-debugging-pipe') ||
         browserArgs.some(arg => arg.startsWith('--remote-debugging-port')))
       throw Error('Layout qualification requires pipe-only browser debugging');
-    const extension = await cdp.send('Extensions.loadUnpacked', { path: extensionPath });
+    const extension = browserZoom
+      ? await cdp.send('Extensions.loadUnpacked', { path: extensionPath }) : null;
     page = await context.newPage();
     page.on('pageerror', (error) => errors.push(error.message));
     const pdf = {
@@ -277,8 +282,8 @@ async function checkSavedEmailDownload(address) {
     });
     await page.goto(address, { waitUntil: 'networkidle' });
     if ((await page.title()) !== 'Smart Jobseeker') throw Error('Unexpected application title');
-    const controller = await context.newPage();
-    await controller.goto('chrome-extension://' + extension.id + '/control.html');
+    const controller = extension ? await context.newPage() : null;
+    if (controller) await controller.goto('chrome-extension://' + extension.id + '/control.html');
     await page.bringToFront();
     await page.locator('#open-job-search').click();
     if (
@@ -293,6 +298,10 @@ async function checkSavedEmailDownload(address) {
     });
 
     async function zoom(factor) {
+      if (!controller) {
+        if (factor !== 1) throw Error('A browser zoom case requires the zoom controller');
+        return;
+      }
       const actual = await bounded(
         controller.evaluate(
           async ({ origin, factor }) => {
@@ -400,7 +409,7 @@ async function checkSavedEmailDownload(address) {
       [3840, 2160],
     ]) {
       await page.setViewportSize({ width, height });
-      for (const factor of [0.8, 1, 1.25, 1.5, 2, 4]) {
+      for (const factor of browserZoom ? [0.8, 1, 1.25, 1.5, 2, 4] : [1]) {
         if (width / factor < 319 || height / factor < 239 || options.quick) continue;
         await zoom(factor);
         for (const view of ['job', 'profile', 'documents', 'settings', 'applications']) {
@@ -569,6 +578,7 @@ async function checkSavedEmailDownload(address) {
       [390, 844, 1],
       [2560, 1440, 1.25],
     ]) {
+      if (!browserZoom && factor !== 1) continue;
       await page.setViewportSize({ width, height });
       await zoom(factor);
       await audit('paired-review-' + width + '@' + factor);
@@ -675,6 +685,7 @@ async function checkSavedEmailDownload(address) {
     )
       throw Error('Preference status did not recover after storage became available');
     for(const [width,height,factor] of [[1440,900,1],[768,1024,1],[320,844,1],[1280,960,4]]){
+      if (!browserZoom && factor !== 1) continue;
       await page.setViewportSize({width,height});
       await zoom(factor);
       const expected=await page.evaluate(job=>{
@@ -742,8 +753,8 @@ async function checkSavedEmailDownload(address) {
     }catch(error){cleanupErrors.push(error.message);}
     if(cleanupErrors.length)process.exitCode=1;
     const redact=text=>String(text).replace(/[a-f0-9]{64}/gi,'[redacted]');
-    fs.writeFileSync(path.join(scratch,'results.json'),JSON.stringify({completed,phase,build,cases,savedEmail,failures,scriptErrors:errors.map(redact),error:fatal?redact(fatal.stack||fatal.message):null,cleanup:{errors:cleanupErrors.map(redact),appExited:child.exitCode!==null||child.signalCode!==null}},null,2));
-    console.log(JSON.stringify({scratch,completed,compiledAssets:!options['source-assets'],cases:cases.length,failures:failures.length,scriptErrors:errors.length,phase,cleanupErrors:cleanupErrors.length,examples:failures.slice(0,5)}));
+    fs.writeFileSync(path.join(scratch,'results.json'),JSON.stringify({completed,phase,build,browserZoom,cases,savedEmail,failures,scriptErrors:errors.map(redact),error:fatal?redact(fatal.stack||fatal.message):null,cleanup:{errors:cleanupErrors.map(redact),appExited:child.exitCode!==null||child.signalCode!==null}},null,2));
+    console.log(JSON.stringify({scratch,completed,compiledAssets:!options['source-assets'],browserZoom,cases:cases.length,failures:failures.length,scriptErrors:errors.length,phase,cleanupErrors:cleanupErrors.length,examples:failures.slice(0,5)}));
     if(fatal)console.error(redact(fatal.stack||fatal.message));
   }
 })().catch((error) => {

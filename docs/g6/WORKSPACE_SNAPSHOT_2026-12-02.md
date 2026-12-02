@@ -36,6 +36,33 @@ Those observations include startup and the search and selection actions.
 Attributing them to response parsing or rendering requires a separate trace.
 [Chrome long-task guidance](https://web.dev/articles/optimize-long-tasks)
 
+## Pane measurement after content changes
+
+A later Chromium profile identified pane geometry reads during startup.
+The layout code now measures all split widths before writing pane CSS.
+Resize notifications schedule work when the observed width changes. The
+document observer tracks whether both review panes have content, so unrelated
+document updates leave pane geometry alone.
+[Chrome layout guidance](https://web.dev/articles/avoid-large-complex-layouts-and-layout-thrashing) · [ResizeObserver border-box size](https://developer.mozilla.org/en-US/docs/Web/API/ResizeObserverEntry/borderBoxSize)
+
+On the compiled 5,000-job fixture, layout geometry reads on startup changed
+from 12 to 9 at 1,280 pixels and from 18 to 9 at 412 pixels. At both widths,
+a controlled height-only change and an unrelated document insertion each
+changed from three reads to zero. At desktop width, drag increased the jobs
+pane and double-click restored its original width. The narrow layout kept
+the divider hidden.
+
+The native headless geometry suite passed all 90 cases with zero script or
+cleanup errors. It exercised viewport widths, document previews, dragging,
+dialog resizing, tab preferences and an exact saved email download. Cloud
+Chromium blocks unpacked extensions, which the full suite uses for browser
+zoom. The geometry result records `browserZoom: false` and the Windows
+qualification reader requires a full-zoom result for that gate.
+
+```bash
+node apps/web_app/scripts/qualify-layout.cjs --geometry-only --browser /usr/bin/chromium --executable target/release/waypoint_web
+```
+
 The baseline source is `6ac4d368`. Baseline and candidate Linux executable
 SHA-256 digests are
 `ac4fa1905cf3290c3718fd99c23d95d5c503fab114c93dfeb61f5474968cf38b` and

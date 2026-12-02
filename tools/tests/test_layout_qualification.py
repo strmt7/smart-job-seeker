@@ -35,6 +35,8 @@ class LayoutQualificationTests(unittest.TestCase):
     def test_layout_checks_retain_their_existing_failure_and_cleanup_requirements(self):
         report={'completed':True,'failures':[],'scriptErrors':[],'cleanup':{'errors':[],'appExited':True}}
         qualification.check_native_result('layout',report)
+        with self.assertRaisesRegex(RuntimeError, 'does not qualify browser zoom'):
+            qualification.check_native_result('layout', dict(report, browserZoom=False))
         for field in ['failures','scriptErrors']:
             invalid=copy.deepcopy(report);invalid[field]=['failure']
             with self.assertRaises(RuntimeError): qualification.check_native_result('layout',invalid)
