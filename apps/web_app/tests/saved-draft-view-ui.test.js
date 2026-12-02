@@ -44,7 +44,7 @@ const entries = { drafts: ['draft-a', 'draft-b'].map(id => ({ id, kind: 'cv', cr
   const first = buttons[0].click();
   const second = buttons[1].click();
   assert.deepEqual(requests.slice(2).map(request => request.body.draft_id), ['draft-a', 'draft-b']);
-  requests[3].resolve({ current: true, result: { draft: 'newer selection' } });
+  requests[3].resolve({ current: true, job, result: { draft: 'newer selection' } });
   await second;
   requests[2].resolve({ current: false, result: { draft: 'older selection' } });
   await first;
@@ -52,7 +52,7 @@ const entries = { drafts: ['draft-a', 'draft-b'].map(id => ({ id, kind: 'cv', cr
 
   const detached = buttons[1].click();
   panel.replaceChildren(otherWork);
-  requests[4].resolve({ current: true, result: { draft: 'detached response' } });
+  requests[4].resolve({ current: true, job, result: { draft: 'detached response' } });
   await detached;
   assert.deepEqual(shown, [['fixture-role', 'newer selection']]);
   assert.deepEqual(panel.children, [otherWork]);

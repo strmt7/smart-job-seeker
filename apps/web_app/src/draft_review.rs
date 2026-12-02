@@ -1,0 +1,250 @@
+//! Recover an exact generated document and check the inputs shown for review.
+use crate::{draft_task, request_error::RequestError};
+use serde_json::{json, Value};
+use waypoint_domain::{JobIdentityId, Sha256Digest};
+use waypoint_store::StoredJob;
+use waypoint_workspace::Workspace;
+
+pub(crate) fn draft_context_digest(
+    ws: &Workspace,
+    job_id: &JobIdentityId,
+    kind: &str,
+) -> Result<String, String> {
+    draft_context_with_revision(ws, job_id, kind).map(|(digest, _)| digest)
+}
+
+pub(crate) fn draft_context_with_revision(
+    ws: &Workspace,
+    job_id: &JobIdentityId,
+    kind: &str,
+) -> Result<(String, Sha256Digest), String> {
+    let job = ws
+        .job(job_id)
+        .map_err(|e| e.to_string())?
+        .ok_or("Job not found")?;
+    context_for_job(ws, &job, kind)
+}
+
+fn context_for_job(
+    ws: &Workspace,
+    job: &StoredJob,
+    kind: &str,
+) -> Result<(String, Sha256Digest), String> {
+    let description = ws.job_description(&job.id).map_err(|e| e.to_string())?;
+    let facts_digest = ws.active_facts_digest().map_err(|e| e.to_string())?;
+    let stored_profile = ws.candidate_profile().map_err(|e| e.to_string())?;
+    let revision = crate::candidate_revision(
+        job,
+        description.as_deref(),
+        &facts_digest,
+        stored_profile.as_deref(),
+    );
+    let profile: Value = match stored_profile {
+        Some(value) => serde_json::from_str(&value).map_err(|_| "stored profile is invalid")?,
+        None => json!({}),
+    };
+    let key = if kind == "cv" {
+        "cv_template_id"
+    } else if kind == "cover_letter" {
+        "cover_template_id"
+    } else {
+        return Err("Unknown draft type".into());
+    };
+    let template_hash = if let Some(id) = profile[key].as_str().filter(|id| !id.is_empty()) {
+        let bytes = ws
+            .document_content(id)
+            .map_err(|e| e.to_string())?
+            .ok_or("Selected template is unavailable")?;
+        Some(waypoint_domain::sha256_hex(&bytes))
+    } else {
+        None
+    };
+    let mut context = json!({"job":job,"description":description,"facts_digest":facts_digest,"profile":profile,"template_hash":template_hash,"kind":kind});
+    if kind == "cover_letter" {
+        context["letter_structure_version"] = json!(2);
+    }
+    Ok((
+        Sha256Digest::of(&context.to_string()).as_str().to_owned(),
+        revision,
+    ))
+}
+
+/// Read the sealed result selected by both keys. Its embedded identity must
+/// also agree before its document text can reach any reviewer.
+fn stored(ws: &Workspace, job: &JobIdentityId, id: &str) -> Result<Option<Value>, RequestError> {
+    let Some(bytes) = ws.generated_draft(id, job)? else {
+        return Ok(None);
+    };
+    let value: Value = serde_json::from_slice(&bytes).map_err(|_| "Saved draft is invalid")?;
+    if value["job_id"].as_str() != Some(job.as_str())
+        || value["status"] != "complete"
+        || !matches!(value["kind"].as_str(), Some("cv" | "cover_letter"))
+    {
+        return Err("Saved draft is invalid".into());
+    }
+    Ok(Some(value))
+}
+
+struct Resolved {
+    result: Value,
+    stored: bool,
+}
+
+fn resolve(
+    ws: &Workspace,
+    id: &str,
+    expected: Option<&JobIdentityId>,
+) -> Result<Resolved, RequestError> {
+    match draft_task::poll(id, expected) {
+        Ok(result) => Ok(Resolved {
+            result,
+            stored: false,
+        }),
+        Err(error) if error == "Draft task not found" => {
+            let job = expected.ok_or_else(|| error.clone())?;
+            let result = stored(ws, job, id)?.ok_or(error)?;
+            Ok(Resolved {
+                result,
+                stored: true,
+            })
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub(crate) fn load_draft_result(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    id: &str,
+) -> Result<Value, String> {
+    resolve(ws, id, Some(job))
+        .map(|source| source.result)
+        .map_err(|e| e.to_string())
+}
+
+fn selected_job(value: &Value) -> Result<JobIdentityId, RequestError> {
+    JobIdentityId::new(value.as_str().ok_or("missing job id")?).map_err(|e| e.to_string().into())
+}
+
+fn review(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    kind: &str,
+    result: &Value,
+) -> Result<(bool, Value), RequestError> {
+    ws.read_snapshot(|ws| {
+        let Some(row) = ws.job(job)? else {
+            return Ok((false, Value::Null));
+        };
+        let current = result["digest"].as_str().is_some_and(|expected| {
+            context_for_job(ws, &row, kind).is_ok_and(|(actual, _)| actual == expected)
+        });
+        Ok((
+            current,
+            json!({"id":row.id,"title":row.title,"employer":row.employer}),
+        ))
+    })
+}
+
+pub(crate) fn status(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
+    let id = body["task_id"].as_str().ok_or("missing task id")?;
+    let expected = body.get("job_id").map(selected_job).transpose()?;
+    let Resolved { mut result, stored } = resolve(ws, id, expected.as_ref())?;
+    if result["status"] == "complete" {
+        let job = selected_job(&result["job_id"])?;
+        let kind = result["kind"].as_str().ok_or("missing draft type")?;
+        let (current, header) = review(ws, &job, kind, &result)?;
+        let saved = if stored {
+            true
+        } else {
+            let bytes = serde_json::to_vec(&result).map_err(|_| "Could not serialize draft")?;
+            ws.save_generated_draft(id, &job, kind, crate::now(), &bytes)
+                .is_ok()
+        };
+        result["saved"] = json!(saved);
+        result["current"] = json!(current);
+        result["job"] = header;
+    }
+    Ok(result)
+}
+
+pub(crate) fn list(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
+    let job = selected_job(&body["id"])?;
+    let mut entries = ws.generated_drafts(&job)?;
+    let truncated = entries.len() > 50;
+    entries.truncate(50);
+    let drafts = entries
+        .into_iter()
+        .map(|(id, kind, created_at)| json!({"id":id,"kind":kind,"created_at":created_at}))
+        .collect::<Vec<_>>();
+    Ok(json!({"drafts":drafts,"truncated":truncated}))
+}
+
+pub(crate) fn read(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
+    let job = selected_job(&body["id"])?;
+    let id = body["draft_id"].as_str().ok_or("missing draft id")?;
+    let value = stored(ws, &job, id)?.ok_or("Saved draft not found")?;
+    let kind = value["kind"].as_str().ok_or("Saved draft is invalid")?;
+    let (current, header) = review(ws, &job, kind, &value)?;
+    Ok(json!({"current":current,"job":header,"result":value}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_owning_job_collects_a_draft_and_context_changes_make_it_historical() {
+        let _guard = draft_task::TEST_LOCK.lock().unwrap();
+        let mut ws = Workspace::in_memory().unwrap();
+        let row = crate::manual_job::add(
+            &mut ws,
+            &json!({"url":"https://example.org/draft-role","title":"Fictional editor","employer":"Fictional press"}),
+            1,
+        )
+        .unwrap();
+        let job = selected_job(&row["id"]).unwrap();
+        let task = "review-completed-document";
+        let digest = draft_context_digest(&ws, &job, "cv").unwrap();
+        draft_task::set_uncollected_fixture(
+            task,
+            job.as_str(),
+            &digest,
+            json!({"kind":"cv","paragraphs":[]}),
+        );
+
+        let wrong = json!({"task_id":task, "job_id":"different-role"});
+        assert_eq!(
+            status(&ws, &wrong).unwrap_err().to_string(),
+            "Draft task not found"
+        );
+        assert_eq!(
+            draft_task::pending().unwrap(),
+            Some((task.to_owned(), job.as_str().to_owned()))
+        );
+        let request = json!({"task_id":task,"job_id":job});
+        let current = status(&ws, &request).unwrap();
+        assert_eq!(current["current"], true);
+        assert_eq!(
+            current["job"],
+            json!({"id":job,"title":"Fictional editor","employer":"Fictional press"})
+        );
+        assert_eq!(
+            status(&ws, &wrong).unwrap_err().to_string(),
+            "Draft task not found"
+        );
+        assert_eq!(
+            status(&ws, &json!({"task_id":task})).unwrap()["job"],
+            current["job"]
+        );
+
+        ws.save_candidate_profile(r#"{"document_instructions":"Use the revised source"}"#)
+            .unwrap();
+        let earlier = status(&ws, &request).unwrap();
+        assert_eq!(earlier["current"], false);
+        assert_eq!(earlier["draft"], current["draft"]);
+        let mut unversioned = current;
+        unversioned.as_object_mut().unwrap().remove("digest");
+        assert!(!review(&ws, &job, "cv", &unversioned).unwrap().0);
+    }
+}

@@ -36,6 +36,7 @@ mod docx_notes;
 mod docx_revision;
 mod draft_history;
 mod draft_identity;
+mod draft_review;
 mod draft_task;
 mod duplicate_compare;
 mod duplicate_review;
@@ -155,6 +156,7 @@ use std::net::TcpListener;
 use std::net::TcpStream;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use draft_review::{draft_context_digest, draft_context_with_revision, load_draft_result};
 use serde_json::{json, Value};
 use waypoint_applications::driver::BrowserDriver;
 use waypoint_domain::{
@@ -1126,62 +1128,6 @@ fn verified_visual_review(
     Ok(review)
 }
 
-fn draft_context_digest(
-    ws: &Workspace,
-    job_id: &JobIdentityId,
-    kind: &str,
-) -> Result<String, String> {
-    draft_context_with_revision(ws, job_id, kind).map(|(digest, _)| digest)
-}
-
-fn draft_context_with_revision(
-    ws: &Workspace,
-    job_id: &JobIdentityId,
-    kind: &str,
-) -> Result<(String, Sha256Digest), String> {
-    let job = ws
-        .job(job_id)
-        .map_err(|e| e.to_string())?
-        .ok_or("Job not found")?;
-    let description = ws.job_description(job_id).map_err(|e| e.to_string())?;
-    let facts_digest = ws.active_facts_digest().map_err(|e| e.to_string())?;
-    let stored_profile = ws.candidate_profile().map_err(|e| e.to_string())?;
-    let revision = candidate_revision(
-        &job,
-        description.as_deref(),
-        &facts_digest,
-        stored_profile.as_deref(),
-    );
-    let profile: Value = match stored_profile {
-        Some(value) => serde_json::from_str(&value).map_err(|_| "stored profile is invalid")?,
-        None => json!({}),
-    };
-    let key = if kind == "cv" {
-        "cv_template_id"
-    } else if kind == "cover_letter" {
-        "cover_template_id"
-    } else {
-        return Err("Unknown draft type".into());
-    };
-    let template_hash = if let Some(id) = profile[key].as_str().filter(|id| !id.is_empty()) {
-        let bytes = ws
-            .document_content(id)
-            .map_err(|e| e.to_string())?
-            .ok_or("Selected template is unavailable")?;
-        Some(waypoint_domain::sha256_hex(&bytes))
-    } else {
-        None
-    };
-    let mut context = json!({"job":job,"description":description,"facts_digest":facts_digest,"profile":profile,"template_hash":template_hash,"kind":kind});
-    if kind == "cover_letter" {
-        context["letter_structure_version"] = json!(2);
-    }
-    Ok((
-        Sha256Digest::of(&context.to_string()).as_str().to_owned(),
-        revision,
-    ))
-}
-
 fn job_candidate_revision(
     ws: &Workspace,
     job: &waypoint_store::StoredJob,
@@ -1208,20 +1154,6 @@ fn candidate_revision(
     profile: Option<&str>,
 ) -> Sha256Digest {
     Sha256Digest::of(&json!([job, description, facts, profile.map(Sha256Digest::of)]).to_string())
-}
-
-fn load_draft_result(ws: &Workspace, job: &JobIdentityId, id: &str) -> Result<Value, String> {
-    match draft_task::poll(id) {
-        Ok(value) => Ok(value),
-        Err(error) if error == "Draft task not found" => {
-            let bytes = ws
-                .generated_draft(id, job)
-                .map_err(|e| e.to_string())?
-                .ok_or("Draft task not found")?;
-            serde_json::from_slice(&bytes).map_err(|_| "Saved draft is invalid".into())
-        }
-        Err(error) => Err(error),
-    }
 }
 
 fn fit_review_revision(value: &Value) -> String {
@@ -8665,57 +8597,9 @@ fn serve_request(
                 },
             );
         }
-        "/api/draft/status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            let mut result = draft_task::poll(id)?;
-            if result["status"] == "complete" {
-                let job_id =
-                    JobIdentityId::new(result["job_id"].as_str().ok_or("missing draft job")?)
-                        .map_err(|e| e.to_string())?;
-                let kind = result["kind"].as_str().ok_or("missing draft type")?;
-                let current = draft_context_digest(ws, &job_id, kind).ok().as_deref()
-                    == result["digest"].as_str();
-                let bytes = serde_json::to_vec(&result).map_err(|_| "Could not serialize draft")?;
-                result["saved"] = json!(ws
-                    .save_generated_draft(id, &job_id, kind, now(), &bytes)
-                    .is_ok());
-                result["current"] = json!(current);
-            }
-            json_reply(stream, "200 OK", result);
-        }
-        "/api/draft/list" => {
-            let job = JobIdentityId::new(body["id"].as_str().ok_or("missing id")?)
-                .map_err(|e| e.to_string())?;
-            let mut entries = ws.generated_drafts(&job).map_err(|e| e.to_string())?;
-            let truncated = entries.len() > 50;
-            entries.truncate(50);
-            json_reply(
-                stream,
-                "200 OK",
-                json!({"drafts":entries.into_iter().map(|(id, kind, created_at)| json!({"id":id,"kind":kind,"created_at":created_at})).collect::<Vec<_>>(),"truncated":truncated}),
-            );
-        }
-        "/api/draft/read" => {
-            let job = JobIdentityId::new(body["id"].as_str().ok_or("missing id")?)
-                .map_err(|e| e.to_string())?;
-            let id = body["draft_id"].as_str().ok_or("missing draft id")?;
-            let bytes = ws
-                .generated_draft(id, &job)
-                .map_err(|e| e.to_string())?
-                .ok_or("Saved draft not found")?;
-            let value: Value =
-                serde_json::from_slice(&bytes).map_err(|_| "Saved draft is invalid")?;
-            let kind = value["kind"].as_str().ok_or("Saved draft is invalid")?;
-            if value["job_id"].as_str() != Some(job.as_str())
-                || !matches!(kind, "cv" | "cover_letter")
-                || value["status"] != "complete"
-            {
-                return Err("Saved draft is invalid".into());
-            }
-            let current =
-                draft_context_digest(ws, &job, kind).ok().as_deref() == value["digest"].as_str();
-            json_reply(stream, "200 OK", json!({"current":current,"result":value}));
-        }
+        "/api/draft/status" => json_reply(stream, "200 OK", draft_review::status(ws, &body)?),
+        "/api/draft/list" => json_reply(stream, "200 OK", draft_review::list(ws, &body)?),
+        "/api/draft/read" => json_reply(stream, "200 OK", draft_review::read(ws, &body)?),
         "/api/packet/read" => {
             let id = JobIdentityId::new(body["id"].as_str().ok_or("missing id")?)
                 .map_err(|e| e.to_string())?;
@@ -10903,7 +10787,7 @@ mod tests {
         assert!(save_uncollected_draft(&ws).unwrap());
         assert!(!save_uncollected_draft(&ws).unwrap());
         assert_eq!(
-            draft_task::poll("uncollected").unwrap()["status"],
+            draft_task::poll("uncollected", Some(&id)).unwrap()["status"],
             "complete"
         );
         drop(ws);
@@ -10954,6 +10838,19 @@ mod tests {
             load_draft_result(&ws, &id, "draft-fixture").unwrap(),
             result
         );
+        let resume = json!({"task_id":"draft-fixture","job_id":id});
+        let recovered = request(&mut ws, "/api/draft/status", resume.clone());
+        assert_eq!(recovered["saved"], true);
+        assert_eq!(recovered["current"], true);
+        assert_eq!(recovered["job"]["id"], id.as_str());
+        assert_eq!(recovered["draft"], result["draft"]);
+        let before = ws.generated_draft("draft-fixture", &id).unwrap().unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&before).unwrap(), result);
+        assert!(draft_review::status(
+            &ws,
+            &json!({"task_id":"draft-fixture","job_id":"different-role"})
+        )
+        .is_err());
         let read = request(
             &mut ws,
             "/api/draft/read",
@@ -10973,6 +10870,14 @@ mod tests {
                 json!({"id":id.as_str(),"draft_id":"draft-fixture"})
             )["current"],
             false
+        );
+        let historical = request(&mut ws, "/api/draft/status", resume);
+        assert_eq!(historical["saved"], true);
+        assert_eq!(historical["current"], false);
+        assert_eq!(historical["draft"], recovered["draft"]);
+        assert_eq!(
+            ws.generated_draft("draft-fixture", &id).unwrap().unwrap(),
+            before
         );
         draft_task::set_completed_fixture("late-draft", result.clone());
         let late = request(

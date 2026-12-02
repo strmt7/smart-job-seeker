@@ -397,3 +397,34 @@ for search, exact selected IDs and pending work remains necessary for
 workspaces above the decoded response limit. The current native fieldset
 locks all picker controls for the duration of a document request.
 [DOM size and interaction latency](https://web.dev/articles/dom-size-and-interactivity) · [Native fieldset behavior](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/fieldset)
+
+### Recovering a completed document independently of the jobs list
+
+A pending CV or letter now polls with its draft task ID and job ID. A live
+result can only be collected for its owning job. After the process loses
+its in-memory result, the same request can reopen the exact sealed draft.
+The current title, employer and draft-context decision come from one
+database snapshot. A historical document opens for reading and a current
+one opens for review. Saved document bytes stay available under the
+original job and draft IDs. The browser checks immediately on recovery,
+then waits between polls while work is still running.
+
+A Chromium replay used the 90,000-role workspace, the six reviewed facts
+and search settings from the response-size experiment. The ordinary
+dashboard reached the 64 MiB decoded limit. The earlier recovery issued
+a second dashboard request, received the same HTTP 400 and made zero
+draft-status requests. The revised workspace issued one draft-status
+request and displayed the current document at 1280 and 412 pixels. At
+412 pixels a historical result displayed its text with the export action
+absent. Each run closed its browsers and workspace listeners.
+
+The Linux browser replay supplied a fictional completed task response.
+The request, encrypted-store fallback and job-binding logic have separate
+Rust coverage. The Windows encrypted-store regression reopens a database,
+evicts the completed task from memory and requests the same document again.
+The two Linux executable SHA-256 values were
+`055184c9e9d82afb9b17cfec56f5bea819861d64255da2aa597ec54a8a5ae70d`
+and `9ffc242e82283ce61dc4cf55706fcbee3631fe420c630c89d341d51705b70aec`.
+The browser's session storage keeps the task pointer across a reload.
+SQLite read transactions keep the listing and the context inputs coherent.
+[MDN session storage, updated October 2026](https://developer.mozilla.org/en-US/docs/Web/API/Window/sessionStorage) · [SQLite isolation](https://sqlite.org/isolation.html)

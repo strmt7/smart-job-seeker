@@ -671,7 +671,10 @@ pub(crate) fn set_uncollected_fixture(id: &str, job: &str, digest: &str, draft: 
         saved: false,
     });
 }
-pub fn poll(id: &str) -> Result<Value, String> {
+pub fn poll(
+    id: &str,
+    expected_job: Option<&waypoint_domain::JobIdentityId>,
+) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Draft state unavailable")?;
     let Some(task) = tasks.as_mut().filter(|task| task.id == id) else {
         let mut completed = COMPLETED.lock().map_err(|_| "Draft state unavailable")?;
@@ -683,10 +686,17 @@ pub fn poll(id: &str) -> Result<Value, String> {
         }
         return completed
             .as_ref()
-            .filter(|(task_id, _, _)| task_id == id)
+            .filter(|(task_id, result, _)| {
+                task_id == id
+                    && expected_job
+                        .is_none_or(|job| result["job_id"].as_str() == Some(job.as_str()))
+            })
             .map(|(_, result, _)| result.clone())
             .ok_or("Draft task not found".into());
     };
+    if expected_job.is_some_and(|job| job.as_str() != task.job_id) {
+        return Err("Draft task not found".into());
+    }
     let Some(result) = task.result.take() else {
         return Ok(json!({"status":"running"}));
     };
@@ -694,7 +704,7 @@ pub fn poll(id: &str) -> Result<Value, String> {
         Ok(draft) => {
             json!({"status":"complete","draft":draft,"job_id":task.job_id,"kind":task.kind,"digest":task.digest})
         }
-        Err(error) => json!({"status":"failed","error":error}),
+        Err(error) => json!({"status":"failed","error":error,"job_id":task.job_id}),
     };
     *COMPLETED.lock().map_err(|_| "Draft state unavailable")? =
         Some((id.to_owned(), output.clone(), std::time::Instant::now()));
@@ -2272,16 +2282,16 @@ mod tests {
             pending().unwrap(),
             Some(("fictional-draft".into(), "fictional-job".into()))
         );
-        let first = poll("fictional-draft").unwrap();
+        let first = poll("fictional-draft", None).unwrap();
         assert_eq!(first["status"], "complete");
-        assert_eq!(poll("fictional-draft").unwrap(), first);
-        assert!(poll("different").is_err());
+        assert_eq!(poll("fictional-draft", None).unwrap(), first);
+        assert!(poll("different", None).is_err());
         *COMPLETED.lock().unwrap() = Some((
             "expired".into(),
             json!({"status":"complete"}),
             std::time::Instant::now() - std::time::Duration::from_secs(601),
         ));
-        assert!(poll("expired").is_err());
+        assert!(poll("expired", None).is_err());
         assert!(COMPLETED.lock().unwrap().is_none());
     }
     #[test]
