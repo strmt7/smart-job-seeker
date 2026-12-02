@@ -45,7 +45,7 @@ try {
     }
     $target = [IO.Directory]::CreateDirectory((Join-Path $stage 'target')).FullName
     $password = ConvertTo-SecureString (([Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(36))) + 'aA!2') -AsPlainText -Force
-    $account = New-LocalUser -Name ('sjsqa' + $id.Substring(0,12)) -Password $password -Description 'Disposable Smart Jobseeker installer qualification'
+    $account = New-LocalUser -Name ('sjsqa' + $id.Substring(0,12)) -Password $password -Description 'Smart Jobseeker installer test'
     $users = Get-LocalGroup -SID 'S-1-5-32-545'
     if (-not (@(Get-LocalGroupMember -Group $users).SID.Value -contains $account.SID.Value)) {
         Add-LocalGroupMember -Group $users -Member $account
