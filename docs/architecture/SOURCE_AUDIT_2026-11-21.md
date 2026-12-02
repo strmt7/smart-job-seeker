@@ -855,6 +855,27 @@ scope. Semantic review of the remaining files is open. The next three
 extractions and their workflow checks are specified in the
 [release implementation plan](../RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md#architecture-work-that-can-proceed-on-cpu).
 
+### Draft review and recovery source update
+
+The same structural pass at `08ae09f95804ef2e883f1c56cc71bac911feab18` covers
+264,437 lines in 881 first-party files and 12,050 function nodes,
+within 1,549 tracked entries. The ledger SHA-256 is
+`358afe840780162ede39ddf12759489e61dc17f75442af944a947baed714f208`. The following whole-file reads traced task
+and job identity, sealed readback, pagination and UI request ordering.
+
+| Reviewed first-party source | Lines | Content SHA-256 prefix |
+| --- | ---: | --- |
+| `apps/web_app/src/draft_review.rs` | 272 | `7799430a93c9` |
+| `crates/waypoint_store/src/generated_drafts.rs` | 234 | `bdd0a761c909` |
+| `apps/web_app/tests/draft-recovery-ui.test.js` | 76 | `8e8ed9f3730d` |
+| `apps/web_app/tests/saved-draft-view-ui.test.js` | 87 | `d72575a8451c` |
+
+The single-job metadata query uses the existing descending creation-time
+and ID index. The endpoint checks a page anchor against that same job.
+The browser's response ordering also covers a page request overtaken by a
+document selection. Source inspection of the surrounding dispatcher and
+workspace UI remains partial. [Compiled archive experiment](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#finding-an-older-cv-or-letter)
+
 ### Application history and document evidence reads
 
 | Complete source file | Physical lines | SHA-256 prefix |

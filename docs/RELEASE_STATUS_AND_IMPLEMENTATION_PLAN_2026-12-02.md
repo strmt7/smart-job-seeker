@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU code checkpoint is `3edb6bbe`. Each verification row
+`acc24cee`. The CPU code checkpoint is `08ae09f9`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/3edb6bbe673bf6c7b5ef9260dfd5f2e99c4f380e) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/08ae09f95804ef2e883f1c56cc71bac911feab18) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December syntax map covers 263,971 physical lines across all 880
+The December syntax map covers 264,437 physical lines across all 881
 first-party source, test and configuration files on that commit. It maps
-12,022 function and callback spans. The recorded manual reviews cover 45
+12,050 function and callback spans. The recorded manual reviews cover 45
 whole files at an earlier revision and eight archive, installation and
 document files at a later revision, with overlap. The remaining semantic
 review starts at the route dispatcher, the form preview and browser form
@@ -74,7 +74,9 @@ packet and the number of incorrect ready states are meaningful comparisons.
 
 | Check | Result and scope |
 | --- | --- |
-| Rust workspace | Linux passed 1,515 tests, zero failed and 327 ignored in 43 sections with the listing revision check at `3edb6bbe`. The 174 UI scripts and 90 compiled Linux layout cases passed. Hosted Windows at `d60813eb` passed 1,635, zero failed and 462 ignored in 43 sections. That Windows build also passed warnings-denied Clippy and 358 compiled layout cases including real browser zoom. Earlier LCOV measured 99,991 of 163,866 lines across 231 Rust files (61.02%). [Hosted Windows build](https://github.com/strmt7/smart-job-seeker/actions/runs/46924556553/job/143615505288) |
+| Rust workspace | Linux passed 1,517 tests, zero failed and 327 ignored in 43 sections with full saved-draft paging at `08ae09f9`. The 174 UI scripts and 90 compiled Linux layout cases passed. Hosted Windows at `d60813eb` passed 1,635, zero failed and 462 ignored in 43 sections. That Windows build also passed warnings-denied Clippy and 358 compiled layout cases including real browser zoom. Earlier LCOV measured 99,991 of 163,866 lines across 231 Rust files (61.02%). [Hosted Windows build](https://github.com/strmt7/smart-job-seeker/actions/runs/46924556553/job/143615505288) |
+| Current listing checkpoint on Windows | At `3edb6bbe` all five CI jobs passed. The supported Windows build passed 1,639 workspace tests, zero failed, with 462 ignored in 43 sections. It also passed warnings-denied Clippy, the optimized build and the 358-case layout and real-zoom check. [All CI jobs](https://github.com/strmt7/smart-job-seeker/actions/runs/46933142311) |
+| Document recovery and history | With 90,000 roles, a browser with a pending completed document opened it independently of the oversized jobs list. With 1,021 drafts for one role, both widths reached the oldest exact ID across 21 pages. The Linux browser recovery used a fictional completed task and the archive test exercised metadata. [Recovery and paging evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-completed-document-independently-of-the-jobs-list) |
 | Browser fixture rerun | The first attempt at `e1d6012a` timed out opening the initial fictional loopback page in one fixture. It reported 139 passed and one failed. GitHub reran that job on the same commit, with 140 passed, zero failed and four filtered out. All five CI jobs finished successfully. [Initial browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/46902905318/job/143537094274) · [Browser rerun](https://github.com/strmt7/smart-job-seeker/actions/runs/46902905318/job/143551466303) |
 | Saved pay and concurrent refresh | A compiled replay of 61 public jobs recovered all 14 published ranges and all 13 accompanying Lever notes. The other 47 jobs showed no salary. On a fictional two-session revision, the app refused five independently changed display fields. Keyboard refresh at 1280 and 412 pixels reopened the same job with its new title and pay. [Import and refresh evidence](g1/BOARD_SALARY_2026-12-02.md) |
 | Reopened board search | Direct connections from this cloud host to the Indeed Flex Greenhouse and Sport Alliance Lever EU feeds were refused. Both source failures survived restart with the diagnostic connection addresses removed. At 1,280 and 412 pixels the compiled UI showed that both boards could not be verified. Neither result establishes whether the employer had vacancies. |
@@ -289,6 +291,17 @@ and account. The minimal package SHA-256 was
 Separate acceptance remains for the complete bundle, cross-version upgrade,
 interrupted installation and offline setup. [Standard-user receipt](https://github.com/strmt7/smart-job-seeker/actions/runs/46925515854/job/143619009009) · [Installed-workspace runner](../apps/web_app/scripts/qualify-installed-workspace.ps1) · [Hosted CPU bundle evidence](https://github.com/strmt7/smart-job-seeker/actions/runs/46897331169/job/143517209142) · [Hosted runner privileges](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#administrative-privileges)
 
+The combined standard-account run at `1787d05c` completed the default
+install and repair, converted and rendered a one-page DOCX with expected
+text, and passed all 90 installed-browser viewport cases. It restored 14
+files (36,012,680 bytes), the exact 14,346,385-byte unsent draft and its five
+PDFs. Missing-key recovery reopened the draft. All three listeners closed.
+Uninstall and disposable-account cleanup passed. The Windows build job
+passed. A separate job on that earlier lockfile flagged the subsequently
+withdrawn crate version. The corrected graph and embedded inventory passed
+all five CI jobs at `3edb6bbe`.
+[Extended standard-account run](https://github.com/strmt7/smart-job-seeker/actions/runs/46931214732/job/143640034440) · [Corrected dependency checkpoint](https://github.com/strmt7/smart-job-seeker/actions/runs/46933142311)
+
 1. On a clean standard-user Windows account record OS, architecture, scaling,
    free disk, RAM, GPU, drivers and package digest. Cover fresh install,
    interrupted setup, offline restart, custom paths and repair. Exercise a
@@ -344,11 +357,13 @@ interrupted installation and offline setup. [Standard-user receipt](https://gith
 
 ### Architecture work that can proceed on CPU
 
-1. Move one request family at a time from the 6,293-line HTTP dispatcher.
-   Begin with draft completion and recovery. Trace the persisted result,
-   job identity, current-context decision and recovery action. Test the same
-   request before and after the extraction, including a changed job and a
-   retry. Keep previously saved drafts readable.
+1. The dispatcher now delegates document status, listing and reads to
+   `draft_review`. That owner checks job membership, reads the current
+   context and title together, and preserves older generated documents.
+   Next trace pending email restoration. It currently refreshes the entire
+   dashboard and also needs the attachment manifest. Establish the exact
+   job, draft and document metadata before replacing that read. Compare
+   attachment availability, saved evidence and retry after interruption.
 2. Follow the form preview from initial display through field selection,
    corrections, refresh and return of keyboard focus. Extract a single
    rendering or event-handling responsibility and compare the ordinary

@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-02",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "3edb6bbe673bf6c7b5ef9260dfd5f2e99c4f380e",
+    "code_checkpoint": "08ae09f95804ef2e883f1c56cc71bac911feab18",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,9 +21,9 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-02",
-    "code_checkpoint": "3edb6bbe673bf6c7b5ef9260dfd5f2e99c4f380e",
-    "rust_checkpoint": "3edb6bbe673bf6c7b5ef9260dfd5f2e99c4f380e",
-    "linux_workspace": {"passed": 1515, "failed": 0, "ignored": 327, "sections": 43},
+    "code_checkpoint": "08ae09f95804ef2e883f1c56cc71bac911feab18",
+    "rust_checkpoint": "08ae09f95804ef2e883f1c56cc71bac911feab18",
+    "linux_workspace": {"passed": 1517, "failed": 0, "ignored": 327, "sections": 43},
     "linux_ui_scripts": {"passed": 174, "failed": 0},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
@@ -35,6 +35,26 @@
       "observed_jobs": 61, "published_ranges": 14, "exact_saved_ranges": 14, "published_notes_recovered": 13, "no_range": 47,
       "display_fields_checked": 5, "stale_refused": true, "keyboard_refresh_widths": [1280,412],
       "evidence": "docs/g1/BOARD_SALARY_2026-12-02.md"
+    },
+    "generated_document_recovery": {
+      "source": "08ae09f95804ef2e883f1c56cc71bac911feab18", "jobs_in_recovery_fixture": 90000,
+      "archive_rows": 1021, "archive_pages": 21, "widths": [1280,412], "median_page_ms": [4.72,3.62],
+      "older_draft_id_verified": true, "newer_insert_preserves_return_page": true,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-completed-document-independently-of-the-jobs-list"
+    },
+    "extended_standard_account_install": {
+      "source": "1787d05c", "ci_run": 46931214732, "build_job": 143640034440,
+      "bundle_sha256": "7bb99f7258d918bdcbbf8ef9ab6408edc5829ae76729befa1fbab0a946e6de20",
+      "executable_sha256": "a7e30e0d99cd16fdc5d82bbb388cd51777b37a0577be01c35370eb5dd8589812",
+      "browser_sha256": "18a6ae26964d5e987f1f3e339dc13f792ff664a6dddc48340f9a58d0a9f0b359",
+      "viewport_sha256": "0a4a0f713fa36e44477a6b1f3d2eaf2b7d3778935830aec6da1056521148e1f5", "installed_viewport_cases": 90,
+      "administrator": false, "shortcut": true, "repaired": true, "converted_docx_pages": 1, "rendered": true,
+      "restore_files": 14, "restore_bytes": 36012680, "draft_bytes": 14346385, "restored_pdfs": 5, "packet_files": 9,
+      "missing_key_retry_verified": true, "closed_listeners": 3, "uninstalled": true, "disposable_profile_and_account_removed": true
+    },
+    "hosted_listing_revision_check": {
+      "source": "3edb6bbe673bf6c7b5ef9260dfd5f2e99c4f380e", "ci_run": 46933142311,
+      "build_job": 143647385587, "all_five_jobs_passed": true, "windows_workspace": {"passed": 1639, "failed": 0, "ignored": 462, "sections": 43}
     },
     "history_and_document_selection": {
       "windows_head": "d60813eb8cef6914f52ec0b994a83b8d1d96dd3e", "windows_ci_run": 46924556553, "windows_job": 143615505288,
@@ -232,6 +252,11 @@
       "ledger_sha256": "5daad81ebaf9faf4240285495bea3fbcba43497183fbe0b11a03e9ef103f11d3",
       "remaining_semantic_review": ["HTTP request families", "form preview and recovery", "embedded browser form extraction", "remaining workspace and release paths"],
       "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#structural-coverage-of-the-december-2-tree"
+    },
+    "draft_review_source_update": {
+      "source": "08ae09f95804ef2e883f1c56cc71bac911feab18", "tracked_entries": 1549, "first_party_files": 881,
+      "first_party_physical_lines": 264437, "first_party_function_nodes": 12050,
+      "ledger_sha256": "358afe840780162ede39ddf12759489e61dc17f75442af944a947baed714f208", "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#draft-review-and-recovery-source-update"
     },
     "archive_read_followup": {
       "date": "2026-12-02",

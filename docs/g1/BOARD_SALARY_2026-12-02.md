@@ -83,3 +83,32 @@ using a fresh permitted detail response. Google's `baseSalary` describes
 employer-provided base pay. Preserve that distinction when comparing a page
 capture with a board whose pay category is unspecified.
 [Ashby public posting API](https://developers.ashbyhq.com/docs/public-job-posting-api) · [Greenhouse job board](https://docs.greenhouse.io/job-board.html) · [Google JobPosting guidance](https://developers.google.com/search/docs/appearance/structured-data/job-posting)
+
+## Public compensation tiers on three Ashby boards
+
+Anonymous reads of Ashby's documented public posting endpoint with
+`includeCompensation=true` on 2 December returned the following listed
+jobs. The counts use the structured tier and component arrays. Every row
+included a compensation object, including vacancies with empty arrays and
+null summaries.
+
+| Public board | Listed jobs | Jobs with tiers | Jobs with several tiers | Tiers | Components |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ashby | 74 | 74 | 61 | 225 | 490 |
+| Linear | 31 | 10 | 0 | 10 | 20 |
+| PostHog | 9 | 0 | 0 | 0 | 0 |
+
+Ashby's own board distinguished salary, commission, bonus and equity
+percentage. Linear also published equity cash value. A component can say
+“Offers Equity” with both numeric bounds absent. A tier label such as EU
+does not by itself establish that an applicant is eligible there. Retain
+the publisher's tier label, notes, currency, interval, component type,
+exact available bounds and summary. Show aggregate summaries separately.
+An empty object cannot establish either pay or the absence of an offer.
+
+The API host returned HTTP 401 for its robots file. The three documented
+public job-board endpoints returned HTTP 200 without credentials. The app
+registry permits public Ashby discovery and reading. The retained original
+payloads were 3,095,394, 451,506 and 178,786 bytes, respectively. These
+are observed source records for the next implementation and grading round.
+[Ashby API documentation](https://developers.ashbyhq.com/docs/public-job-posting-api) · [Ashby board](https://api.ashbyhq.com/posting-api/job-board/ashby?includeCompensation=true) · [Linear board](https://api.ashbyhq.com/posting-api/job-board/linear?includeCompensation=true) · [PostHog board](https://api.ashbyhq.com/posting-api/job-board/posthog?includeCompensation=true)

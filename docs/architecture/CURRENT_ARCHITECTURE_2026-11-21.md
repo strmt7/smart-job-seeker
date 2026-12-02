@@ -503,7 +503,7 @@ upgrade and recovery still need release evidence. [Build helper](../../apps/web_
 
 ## December 2 workspace architecture
 
-This update follows the running workspace through `3edb6bbe`. The earlier
+This update follows the running workspace through `08ae09f9`. The earlier
 diagrams provide the system context and crate boundaries.
 
 ```mermaid
@@ -530,9 +530,10 @@ flowchart LR
 | Dashboard read | Use one database snapshot to assemble the typed ranked rows and metadata. Enforce separate compressed and decoded bounds. Fetch the exact revisioned profile and selected listing evidence independently. [Read routes and response projection](../../apps/web_app/src/workspace_read.rs) |
 | Application history | A complete per-job scan publishes a content-addressed order and its ordinals in one database transaction. A later page seeks that order and reopens the corresponding archive files. A fresh request can replace the order. The browser then offers Refresh to a reader holding the preceding revision. Direct attempt reads remain available. [Order storage](../../crates/waypoint_store/src/archive_history.rs) · [History reader](../../apps/web_app/src/attempt_record/history.rs) |
 | Document evidence | PDF review lookup compares the requested digest before filling its result slots. It streams the archived file through the shared verifier and reports unreadable or incomplete evidence. The three document actions share a searchable 50-role selector. Selection survives filtering and paging. The initial job source is still the compatibility snapshot. [Exact PDF lookup](../../apps/web_app/src/attempt_record/document_reviews.rs) · [Compiled browser measurements](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#choosing-a-job-for-document-checks) |
+| Generated CVs and letters | The draft owner resolves a live task or sealed result by job and draft identity. A coherent read supplies the visible job and whether its draft inputs are current. A metadata page seeks the stored creation time and ID. Revisiting a page uses its original first row. [Draft review owner](../../apps/web_app/src/draft_review.rs) · [Compiled recovery and paging](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-completed-document-independently-of-the-jobs-list) |
 | Saved application and restore | Bind archived materials to exact file digests. The compiled recovery check reopens a relocated copy and compares both history and packet bytes. Windows evidence uses SQLCipher with the original account's DPAPI key. [Recovery qualifier](../../tools/qualify_workspace_backup.py) |
 
-The full workspace read still supplies the list, pending-task lookups and
+The full workspace read still supplies the list, pending email lookups and
 selection reconciliation. The indexed page design moves selected job and
 pending work to explicit revision-bound reads first. Then the jobs list can
 request a small ranked page with stable tie-breaks and exact archive and
