@@ -103,6 +103,34 @@ widths. Both builds saved the same sorted job IDs and restored them after
 reload. Selecting the archived view disabled the action. The focused UI test
 also retained an existing selection from another page.
 
+## Qualification matching within the saved workspace
+
+Ranking now indexes each distinct reviewed qualification by its first token.
+It scans the listing's tokens once, checks the remaining phrase words where
+the first token matches, and returns the matches in the original profile order.
+It uses the same lowercase conversion and punctuation rules as the old scorer.
+Greek and French casing, dotted skills, short language names, duplicate
+qualifications, and a phrase that spans the title and description are covered.
+[Matcher](../../crates/waypoint_search/src/lib.rs) · [Unicode case conversion](https://www.unicode.org/versions/Unicode17.0.0/core-spec/chapter-3/)
+
+Matched optimized Linux builds made seven timed loopback requests after two
+warmups per process. Four separate processes ran baseline, candidate,
+candidate, baseline. Except for observation age, both builds returned the
+same response values and ordering. Half of the fixture jobs had known remote
+constraint failures. One in five was archived.
+
+| Saved jobs | Qualifications | Response bytes | Baseline medians | Candidate medians |
+| ---: | ---: | ---: | ---: | ---: |
+| 500 | 1 | 356,273 | 8.91 and 7.82 ms | 9.76 and 9.51 ms |
+| 5,000 | 1 | 3,569,676 | 85.65 and 160.69 ms | 88.31 and 97.01 ms |
+| 5,000 | 6 | 4,060,040 | 119.92 and 200.40 ms | 102.37 and 97.16 ms |
+| 20,000 | 42 | 18,285,670 | 1,534.02 and 1,446.39 ms | 527.44 and 543.92 ms |
+
+The 20,000-job response arrived almost one second sooner on this fixture.
+The 500-job single-qualification case took roughly one extra millisecond.
+The 5,000-job timings varied across processes. Transfer, browser parsing and
+profile-change refreshes still need separate profiling.
+
 ## Next steps for large workspaces
 
 1. Trace refreshes after a profile edit, an archive decision and a fit result.

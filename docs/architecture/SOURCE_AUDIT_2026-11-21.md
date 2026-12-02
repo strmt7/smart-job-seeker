@@ -665,3 +665,21 @@ Retry opened that workspace in the same process and accepted a fictional role.
 Peak Linux resident memory went from 103.6–103.7 MiB to about 7.4 MiB across
 two fresh processes per build. All four listeners closed. The separate
 Windows encrypted restore uses a missing-key fixture. [Bounded read](https://doc.rust-lang.org/std/io/trait.Read.html#method.take) · [Settings writer](../../apps/web_app/src/storage_settings.rs) · [Encrypted restore](../g1/EMAIL_ARCHIVE_CPU_2026-12-02.md#repeat-the-cold-restore-with-a-near-limit-packet)
+
+### Qualification lookup and rank order
+
+The December 2 search review revisited the manifest, all 1,051 lines of
+`waypoint_search/src/lib.rs` (`cacd221d0747`) and all 141 lines of `coverage.rs`
+(`afb532520b16`). It traced ranking through the borrowed SQLite description
+visitor and the typed dashboard projection. An empty source set already fails
+the aggregate coverage predicate in the reviewed version.
+
+Before the change, each qualification independently scanned the listing's
+tokens. The prepared lookup now indexes qualification starts, checks the
+remaining token span only for a matching start, and emits results in original
+profile order. The lowercase and punctuation rules still apply across the
+same combined title and description. A direct differential check compared
+4,000 deterministic cases with the original implementation. The compiled
+comparison returned identical ranks, constraints and saved-role rows after
+excluding clock-driven observation ages. One deliberately small case took
+about one extra millisecond. [Benchmark and method](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#qualification-matching-within-the-saved-workspace) · [Rust lookup contract](https://doc.rust-lang.org/std/collections/struct.HashMap.html)

@@ -6,6 +6,7 @@
 
 pub mod coverage;
 
+use std::collections::{HashMap, HashSet};
 use waypoint_domain::{Amount, AmountBasis, CompensationCategory, JobIdentityId, PayPeriod};
 
 /// Hard vs soft constraint. Unknown facts never silently pass a hard check.
@@ -357,15 +358,16 @@ pub fn freshness(observed_at_unix: i64, now_unix: i64, stale_after_seconds: i64)
 ///
 /// Token-aware so short skills ("C", "R") cannot match inside unrelated words,
 /// while real-world tokens ("c++", "c#", ".net", "node.js") still match.
-/// Precompute profile normalization once when scoring many listings.
+/// Index the first token of each qualification once when scoring many listings.
 pub struct EvidenceMatcher<'a> {
-    skills: Vec<(&'a str, String)>,
-    denominator: usize,
+    skills: Vec<(&'a str, Vec<String>)>,
+    by_first_token: HashMap<String, Vec<usize>>,
 }
 impl<'a> EvidenceMatcher<'a> {
     pub fn new(profile_skills: &'a [String]) -> Self {
         let mut skills = Vec::new();
-        let mut seen = std::collections::HashSet::new();
+        let mut by_first_token: HashMap<String, Vec<usize>> = HashMap::new();
+        let mut seen = HashSet::new();
         for skill in profile_skills {
             let normalized = skill
                 .split_whitespace()
@@ -373,17 +375,22 @@ impl<'a> EvidenceMatcher<'a> {
                 .join(" ")
                 .to_lowercase();
             if !normalized.is_empty() && seen.insert(normalized.clone()) {
-                skills.push((skill.as_str(), normalized));
+                let mut words = normalized.split_whitespace();
+                let first = words.next().expect("normalized qualification is nonempty");
+                by_first_token
+                    .entry(first.to_owned())
+                    .or_default()
+                    .push(skills.len());
+                skills.push((skill.as_str(), words.map(str::to_owned).collect()));
             }
         }
-        let denominator = skills.len();
         Self {
             skills,
-            denominator,
+            by_first_token,
         }
     }
     pub fn score(&self, text: &str) -> (f32, Vec<String>) {
-        if self.denominator == 0 {
+        if self.skills.is_empty() {
             return (0.0, vec![]);
         }
         let hay = text.to_lowercase();
@@ -391,36 +398,52 @@ impl<'a> EvidenceMatcher<'a> {
             .split(|c: char| !(c.is_alphanumeric() || matches!(c, '+' | '#' | '.' | '-')))
             .filter(|token| !token.is_empty())
             .collect();
-        let mut matched = Vec::new();
-        for (original, skill) in &self.skills {
-            if skill.is_empty() {
-                continue;
+        let mut found = vec![false; self.skills.len()];
+        let mut count = 0;
+        for (offset, &token) in tokens.iter().enumerate() {
+            let spellings = [
+                Some(token),
+                token.ends_with('.').then(|| token.trim_end_matches('.')),
+                token
+                    .starts_with('.')
+                    .then(|| token.trim_start_matches('.')),
+            ];
+            let remaining = &tokens[offset + 1..];
+            for first in spellings.into_iter().flatten() {
+                let Some(indices) = self.by_first_token.get(first) else {
+                    continue;
+                };
+                for &index in indices {
+                    let (_, suffix) = &self.skills[index];
+                    if !found[index]
+                        && suffix.len() <= remaining.len()
+                        && suffix.iter().zip(remaining).all(|(word, token)| {
+                            *token == word
+                                || token.trim_end_matches('.') == word
+                                || token.trim_start_matches('.') == word
+                        })
+                    {
+                        found[index] = true;
+                        count += 1;
+                    }
+                }
             }
-            let hit = if skill.contains(' ') {
-                let parts: Vec<&str> = skill.split_whitespace().collect();
-                tokens.windows(parts.len()).any(|window| {
-                    window.iter().zip(&parts).all(|(token, part)| {
-                        *token == *part
-                            || token.trim_end_matches('.') == *part
-                            || token.trim_start_matches('.') == *part
-                    })
-                })
-            } else {
-                tokens.iter().any(|token| {
-                    *token == skill
-                        || token.trim_end_matches('.') == skill
-                        || token.trim_start_matches('.') == skill
-                })
-            };
-            if hit {
-                matched.push((*original).to_owned());
+            if count == self.skills.len() {
+                break;
             }
         }
-        (matched.len() as f32 / self.denominator as f32, matched)
+        let matched = self
+            .skills
+            .iter()
+            .zip(found)
+            .filter(|(_, found)| *found)
+            .map(|((original, _), _)| (*original).to_owned())
+            .collect();
+        (count as f32 / self.skills.len() as f32, matched)
     }
 
     pub fn score_listing(&self, title: &str, description: &str) -> (f32, Vec<String>) {
-        if self.denominator == 0 {
+        if self.skills.is_empty() {
             return (0.0, Vec::new());
         }
         self.score(&format!("{title} {description}"))
@@ -826,6 +849,46 @@ mod tests {
         let matcher = EvidenceMatcher::new(&skills);
         assert_eq!(matcher.score("metadata science fictional"), (0.0, vec![]));
         assert_eq!(matcher.score("data science and machine learning.").0, 1.0);
+    }
+    #[test]
+    fn indexed_qualification_matches_keep_original_order_and_token_rules() {
+        let skills: Vec<String> = [
+            ".NET",
+            "C",
+            "node.js",
+            "rust",
+            "data science",
+            "Élève",
+            "ΟΣ",
+            "C++",
+            "C# .NET",
+            " Data  Science ",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        let matcher = EvidenceMatcher::new(&skills);
+        let (score, matched) = matcher.score_listing(
+            "Data",
+            "SCIENCE; élève ΟΣ, C++ and C# .NET.; node.js. ..rust..",
+        );
+        assert_eq!(
+            matched,
+            [
+                ".NET",
+                "node.js",
+                "data science",
+                "Élève",
+                "ΟΣ",
+                "C++",
+                "C# .NET"
+            ]
+        );
+        assert_eq!(score, 7.0 / 9.0);
+        assert_eq!(
+            matcher.score("rust. .rust Rust"),
+            (1.0 / 9.0, vec!["rust".into()])
+        );
     }
     #[test]
     fn lexical_overlap_reports_missing() {
