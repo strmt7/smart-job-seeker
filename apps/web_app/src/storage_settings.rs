@@ -1,6 +1,8 @@
 //! Per-user pointer to the workspace. Changing it never moves existing data.
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+
+const MAX_SETTING_BYTES: usize = 8192;
 
 pub fn control_dir() -> Result<PathBuf, String> {
     std::env::var_os("APPDATA")
@@ -61,22 +63,27 @@ pub fn load_with_override(
 
 pub fn load_at(control: &Path, default: &Path) -> Result<PathBuf, String> {
     let path = control.join("workspace.json");
-    match std::fs::read(&path) {
-        Ok(bytes) => {
-            if bytes.len() > 8192 {
-                return Err("Workspace setting is too large".into());
-            }
-            let value: serde_json::Value =
-                serde_json::from_slice(&bytes).map_err(|_| "Workspace setting is invalid")?;
-            checked(
-                value["data_dir"]
-                    .as_str()
-                    .ok_or("Workspace setting is missing its folder")?,
-            )
+    let file = match std::fs::File::open(&path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(default.to_path_buf());
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(default.to_path_buf()),
-        Err(_) => Err("Cannot read workspace setting".into()),
+        Err(_) => return Err("Cannot read workspace setting".into()),
+    };
+    let mut bytes = Vec::new();
+    file.take(MAX_SETTING_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "Cannot read workspace setting")?;
+    if bytes.len() > MAX_SETTING_BYTES {
+        return Err("Workspace setting is too large".into());
     }
+    let value: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|_| "Workspace setting is invalid")?;
+    checked(
+        value["data_dir"]
+            .as_str()
+            .ok_or("Workspace setting is missing its folder")?,
+    )
 }
 
 pub fn save_at(control: &Path, value: &str) -> Result<PathBuf, String> {
@@ -87,7 +94,7 @@ pub fn save_at(control: &Path, value: &str) -> Result<PathBuf, String> {
     let data = serde_json::to_vec(&serde_json::json!({"data_dir":path.to_string_lossy()}))
         .map_err(|_| "Cannot encode workspace setting")?;
     tmp.write_all(&data)
-        .and_then(|_| tmp.flush())
+        .and_then(|_| tmp.as_file().sync_all())
         .map_err(|_| "Cannot write workspace setting")?;
     tmp.persist(control.join("workspace.json"))
         .map_err(|_| "Cannot save workspace setting")?;
@@ -118,5 +125,27 @@ mod tests {
             selected
         );
         assert!(load_with_override(&control, &default, Some("relative")).is_err());
+    }
+
+    #[test]
+    fn oversized_setting_requires_a_valid_replacement_before_opening() {
+        let root = tempfile::tempdir().unwrap();
+        let control = root.path().join("control");
+        let default = root.path().join("default");
+        let chosen = root.path().join("chosen");
+        save_at(&control, chosen.to_str().unwrap()).unwrap();
+        let path = control.join("workspace.json");
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes.resize(MAX_SETTING_BYTES, b' ');
+        std::fs::write(&path, &bytes).unwrap();
+        assert_eq!(load_at(&control, &default).unwrap(), chosen);
+        bytes.push(b' ');
+        std::fs::write(&path, &bytes).unwrap();
+        assert_eq!(
+            load_at(&control, &default).unwrap_err(),
+            "Workspace setting is too large"
+        );
+        save_at(&control, chosen.to_str().unwrap()).unwrap();
+        assert_eq!(load_at(&control, &default).unwrap(), chosen);
     }
 }

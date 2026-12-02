@@ -644,3 +644,24 @@ or upgrade. Repair can begin with damaged program files. Upgrade checks
 against its original package before moving the previous directory. The
 clean-host plan must qualify those two recovery cases with their original
 bytes, independently of preserving the workspace. [Installer source](../../apps/web_app/scripts/install-package.ps1) · [Earlier installation rehearsal](../g1/WINDOWS_INSTALL_REPAIR_RECOVERY_2026-11-23.md)
+
+### Workspace opening, settings and file requests
+
+| Complete source file | Physical lines | SHA-256 prefix |
+| --- | ---: | --- |
+| `apps/web_app/src/storage_settings.rs` | 151 | `38072d819a46` |
+| `apps/web_app/src/workspace_start.rs` | 217 | `e594aa111669` |
+| `apps/web_app/src/workspace_read.rs` | 561 | `abe736bbb78a` |
+| `apps/web_app/src/workspace_upload.rs` | 114 | `3f49e52d32b7` |
+| `apps/web_app/web/workspace-opening.js` | 67 | `6e1914b30eb4` |
+| `apps/web_app/web/workspace-opening.html` | 19 | `91219f41fbaf` |
+
+The saved workspace selection enforced its 8 KiB limit after reading the
+whole file into memory. The opener now reads at most 8,193 bytes. The settings
+writer flushes the temporary file to storage before publishing the replacement.
+Both builds rejected the same 96 MiB disrupted settings fixture and blocked
+writes while startup failed. After replacing the fixture with a valid path,
+Retry opened that workspace in the same process and accepted a fictional role.
+Peak Linux resident memory went from 103.6–103.7 MiB to about 7.4 MiB across
+two fresh processes per build. All four listeners closed. The separate
+Windows encrypted restore uses a missing-key fixture. [Bounded read](https://doc.rust-lang.org/std/io/trait.Read.html#method.take) · [Settings writer](../../apps/web_app/src/storage_settings.rs) · [Encrypted restore](../g1/EMAIL_ARCHIVE_CPU_2026-12-02.md#repeat-the-cold-restore-with-a-near-limit-packet)
