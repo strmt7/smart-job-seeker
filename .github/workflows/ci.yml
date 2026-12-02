@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       installed_workspace:
-        description: Qualify installation of a minimal Windows package
+        description: Qualify the Windows package with bundled CPU tools
         type: boolean
         default: false
 
@@ -148,16 +148,14 @@ jobs:
       - name: Restore a large encrypted workspace and reopen its unsent packet
         timeout-minutes: 3
         run: python -B tools/qualify_workspace_backup.py --executable target/release/waypoint_web.exe --large-packet
-      - name: Qualify a minimally packaged Windows installation
+      - name: Prepare the development browser qualification driver
+        run: npm install --prefix target/layout-qa --no-save --ignore-scripts playwright-core@1.65.0
+      - name: Qualify the Windows package with bundled CPU tools
         if: inputs.installed_workspace
-        timeout-minutes: 10
-        run: ./apps/web_app/scripts/qualify-installed-workspace.ps1
+        timeout-minutes: 15
+        run: ./apps/web_app/scripts/qualify-installed-workspace.ps1 -WithCpuTools
       - name: Check headless resizing, browser zoom and pane dragging
-        shell: pwsh
-        run: |
-          npm install --prefix target/layout-qa --no-save --ignore-scripts playwright-core@1.65.0
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -B tools/qualify_layout.py --executable target/release/waypoint_web.exe
+        run: python -B tools/qualify_layout.py --executable target/release/waypoint_web.exe
       - name: Retain layout observations
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

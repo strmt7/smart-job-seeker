@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from runpy import run_path
 import sys
 import tempfile
 import time
@@ -22,6 +23,8 @@ ROUTES = {"/api/jobs/add", "/api/shortlist", "/api/jobs/visibility", "/api/docum
           "/api/profile"}
 STARTUP_STATUS = "/api/workspace/status"
 STARTUP_RETRY = "/api/workspace/retry"
+INSTALLED_TOOL_ROUTES = {"/api/tool-status", "/api/documents/convert-pdf-start",
+                         "/api/documents/convert-pdf-status"}
 RECIPIENT = "recovery@fixture.invalid"
 FACT = "I maintained a fictional district energy model."
 PROFILE = {"search_locations": "Montréal, Canada", "auto_assess_ai": "off"}
@@ -163,13 +166,48 @@ def verify_restored_packet(request, source, recovered, packet):
     return mime["matched_pdfs"], verified["files"]
 
 
-def exercise(executable, folder, large_packet=False):
+def verify_installed_cpu_tools(request, installation, folder):
+    """Validate the app's selected tools and convert a fictional document."""
+    runtime = request("/api/tool-status", method="GET")
+    expected = {
+        "libreoffice": "dependencies/libreoffice/program/soffice.com",
+        "browser": "dependencies/chromium/chrome-headless-shell.exe",
+        "pdf_python": "dependencies/python/python.exe",
+    }
+    for name, relative in expected.items():
+        actual = runtime[name]
+        require(actual and Path(actual).resolve(strict=True) == (installation / relative).resolve(strict=True),
+                f"The app did not select the installed {name}")
+    smoke = run_path(str(REPO / "apps/web_app/src/runtime_setup_smoke.py"))
+    smoke["prepare"](folder)
+    document = request("/api/documents/upload", (folder / "fictional.docx").read_bytes(), headers={
+        "Content-Type": "application/octet-stream", "X-Document-Name": "Fictional package test.docx",
+    })["id"]
+    started = request("/api/documents/convert-pdf-start", {"id": document})
+    deadline = time.monotonic() + 60
+    while True:
+        converted = request("/api/documents/convert-pdf-status", {"task_id": started["task_id"]})
+        if converted["status"] == "complete":
+            break
+        require(converted["status"] == "running", converted.get("error") or "Package conversion failed")
+        require(time.monotonic() < deadline, "Package conversion timed out")
+        time.sleep(0.1)
+    pdf = request("/api/documents/download", {"id": converted["id"]}, raw=True, max_bytes=PDF_BYTES)
+    (folder / "fictional.pdf").write_bytes(pdf)
+    document_proof = smoke["pdf"](folder)
+    document_proof["pdf_sha256"] = hashlib.sha256(pdf).hexdigest()
+    return {"document": document_proof, "browser_path_verified": True}
+
+
+def exercise(executable, folder, large_packet=False, with_installed_cpu_tools=False):
     """Qualify cold backup, relocation and startup recovery in one workspace."""
     teardown = {}
     source = folder / "Fictional Δ workspace"
     budget = (64 if large_packet else 32) * 2**20
     env = private_environment(folder, source)
-    with headless_workspace(executable, folder, env, "original", teardown, ROUTES) as request:
+    routes = ROUTES | INSTALLED_TOOL_ROUTES if with_installed_cpu_tools else ROUTES
+    installed_tools = None
+    with headless_workspace(executable, folder, env, "original", teardown, routes) as request:
         try:
             workspace_backup.create(source, folder, budget)
         except ValueError as error:
@@ -177,6 +215,8 @@ def exercise(executable, folder, large_packet=False):
                 raise
         else:
             raise RuntimeError("The backup admitted an active application workspace")
+        if with_installed_cpu_tools:
+            installed_tools = verify_installed_cpu_tools(request, executable.parent, folder)
         packet = seed_packet(request, large_packet)
     capture = workspace_backup.create(source, folder, budget)
     backup = Path(capture["backup"])
@@ -204,6 +244,7 @@ def exercise(executable, folder, large_packet=False):
         "pdf_bytes": sum(map(len, packet.pdfs)), "draft_bytes": len(packet.draft),
         "verified_packet_files": packet_files, "manifest_sha256": fingerprint,
         "profile_reopened": True,
+        "installed_cpu_tools": installed_tools,
         "encrypted_key_recovery": key_recovery, "teardown": teardown,
     }
 
@@ -213,8 +254,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--executable", type=Path, required=True)
     parser.add_argument("--large-packet", action="store_true", help="Use five PDFs near the total attachment limit")
+    parser.add_argument("--with-installed-cpu-tools", action="store_true",
+                        help="Also exercise the installed Windows browser and LibreOffice")
     parser.add_argument("--worker", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.with_installed_cpu_tools and os.name != "nt":
+        parser.error("The installed CPU tools qualification requires Windows")
     executable = args.executable.resolve(strict=True)
     target = (REPO / "target").resolve(strict=True)
     if args.worker:
@@ -222,7 +267,7 @@ def main():
         if (folder.parent != target or not folder.name.startswith("workspace-recovery-")
                 or os.environ.get("SJS_RECOVERY_QUALIFICATION") != "1"):
             parser.error("Use the qualification's process supervisor")
-        print(json.dumps(exercise(executable, folder, args.large_packet)))
+        print(json.dumps(exercise(executable, folder, args.large_packet, args.with_installed_cpu_tools)))
         return
     with tempfile.TemporaryDirectory(prefix="workspace-recovery-", dir=target) as scratch:
         folder = Path(scratch)
@@ -232,6 +277,8 @@ def main():
                        "--worker", str(folder)]
             if args.large_packet:
                 command.append("--large-packet")
+            if args.with_installed_cpu_tools:
+                command.append("--with-installed-cpu-tools")
             result = run(command, {**os.environ, "SJS_RECOVERY_QUALIFICATION": "1"},
                          log, 120, 1024**3)
             if result["exit_code"] != 0:

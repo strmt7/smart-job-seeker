@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-02",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "6988555e0b951d83b01a5542179f68c5b38a753f",
+    "code_checkpoint": "88a73e33bdb1d32bf7a3da7e57c3ff5fb77e902c",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,9 +21,9 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-02",
-    "code_checkpoint": "6988555e0b951d83b01a5542179f68c5b38a753f",
-    "rust_checkpoint": "6988555e0b951d83b01a5542179f68c5b38a753f",
-    "linux_workspace": {"passed": 1500, "failed": 0, "ignored": 327, "sections": 43},
+    "code_checkpoint": "88a73e33bdb1d32bf7a3da7e57c3ff5fb77e902c",
+    "rust_checkpoint": "88a73e33bdb1d32bf7a3da7e57c3ff5fb77e902c",
+    "linux_workspace": {"passed": 1502, "failed": 0, "ignored": 327, "sections": 43},
     "linux_ui_scripts": {"passed": 172, "failed": 0},
     "linux_python_tools": {"passed": 167, "failed": 0, "skipped": 19},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},

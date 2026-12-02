@@ -1,9 +1,12 @@
 # Exercise the compiled program and bundled PDF tools in a disposable install.
+param([switch]$WithCpuTools)
+
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Installed workspace qualification requires Windows.' }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
 $target = (Resolve-Path -LiteralPath (Join-Path $repo 'target')).Path
+$nodePath = if ($WithCpuTools) { (Get-Command node.exe -CommandType Application -ErrorAction Stop).Source }
 $scratch = Join-Path $target ('installed-workspace-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $scratch | Out-Null
 $bundle = Join-Path $scratch 'qualification.zip'
@@ -15,7 +18,9 @@ $backupQualifier = Join-Path $repo 'tools/qualify_workspace_backup.py'
 $previousPath = $env:PATH
 
 try {
-    python -B (Join-Path $PSScriptRoot 'package-windows.py') --release --output $bundle --no-chromium --no-llama-cpp --no-libreoffice
+    $packageArguments = @('-B', (Join-Path $PSScriptRoot 'package-windows.py'), '--release', '--output', $bundle, '--no-llama-cpp')
+    if (-not $WithCpuTools) { $packageArguments += @('--no-chromium', '--no-libreoffice') }
+    python @packageArguments
     if ($LASTEXITCODE -ne 0) { throw "Package assembly failed ($LASTEXITCODE)." }
     $bundleHash = (Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash.ToLowerInvariant()
     [IO.Compression.ZipFile]::ExtractToDirectory($bundle, $extracted)
@@ -62,11 +67,33 @@ with pypdfium2.PdfDocument(sys.argv[1]) as document:
     if ((Get-FileHash -LiteralPath $previousProgram -Algorithm SHA256).Hash -ne $manifest.executable_sha256) {
         throw 'The retained program differs from the original install.'
     }
-    $observation = & $python -B -E -s $backupQualifier --executable $program --large-packet
+    $recoveryArguments = @('-B', '-E', '-s', $backupQualifier, '--executable', $program, '--large-packet')
+    if ($WithCpuTools) { $recoveryArguments += '--with-installed-cpu-tools' }
+    $observation = & $python @recoveryArguments
     if ($LASTEXITCODE -ne 0) { throw "Installed workspace recovery failed ($LASTEXITCODE)." }
     $restored = $observation | ConvertFrom-Json
     if ($restored.binary_sha256 -ne $manifest.executable_sha256 -or $restored.database -ne 'SQLCipher and DPAPI') {
         throw 'The recovery result does not identify the packaged encrypted executable.'
+    }
+    $viewport = $null
+    if ($WithCpuTools) {
+        if (-not $restored.installed_cpu_tools.document.rendered -or -not $restored.installed_cpu_tools.browser_path_verified) {
+            throw 'The recovery result is missing the installed CPU tools checks.'
+        }
+        $systemPath = $env:PATH
+        try {
+            $env:PATH = [IO.Path]::GetDirectoryName($nodePath) + [IO.Path]::PathSeparator + $systemPath
+            $browser = Join-Path $installed 'dependencies/chromium/chrome-headless-shell.exe'
+            $layout = Join-Path $repo 'tools/qualify_layout.py'
+            $layoutOutput = & $python -B -E -s $layout --flow viewport --browser $browser --executable $program
+            if ($LASTEXITCODE -ne 0) { throw "Installed browser viewport checks failed ($LASTEXITCODE)." }
+            $viewport = $layoutOutput | Where-Object { $_.StartsWith('{') } | ConvertFrom-Json
+            if ($viewport.flow -ne 'viewport' -or $viewport.cases -lt 1 -or $viewport.quick -ne $false -or $viewport.source_assets -ne $false) {
+                throw 'The installed browser viewport receipt is incomplete.'
+            }
+        } finally {
+            $env:PATH = $systemPath
+        }
     }
 
     & $installer -InstallDirectory $installed -NoShortcut -Uninstall
@@ -76,13 +103,14 @@ with pypdfium2.PdfDocument(sys.argv[1]) as document:
     }
     $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     @{
-        scope = 'Minimal bundle, no shortcuts, system PATH, fictional workspace'
+        scope = if ($WithCpuTools) { 'CPU bundle, no shortcuts, system PATH, fictional workspace' } else { 'Minimal bundle, no shortcuts, system PATH, fictional workspace' }
         bundle_sha256 = $bundleHash
         administrator = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
         pdf_tools_verified = $true
         repaired = $true
         uninstalled = $true
         restored = $restored
+        viewport = $viewport
     } | ConvertTo-Json -Depth 10 -Compress
 } finally {
     $env:PATH = $previousPath

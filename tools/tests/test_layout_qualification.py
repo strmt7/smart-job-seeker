@@ -47,6 +47,14 @@ class LayoutQualificationTests(unittest.TestCase):
         with self.assertRaises(RuntimeError): qualification.check_native_result('layout',report)
         with self.assertRaises(ValueError): qualification.check_native_result('unknown',{})
 
+    def test_viewport_results_require_an_explicit_scope(self):
+        report = {'completed': True, 'failures': [], 'scriptErrors': [], 'cases': [{'label': 'rendered case'}],
+                  'cleanup': {'errors': [], 'appExited': True}}
+        qualification.check_native_result('viewport', dict(report, browserZoom=False))
+        for invalid in [report, dict(report, browserZoom=True), dict(report, browserZoom=0)]:
+            with self.assertRaisesRegex(RuntimeError, 'viewport-only'):
+                qualification.check_native_result('viewport', invalid)
+
     def test_unsupported_fast_visual_mode_cannot_start_a_child(self):
         with patch.object(sys,'argv',['qualify_layout.py','--flow','visual-followups','--quick']), \
                 patch.object(qualification.shutil,'which',return_value='node'), \

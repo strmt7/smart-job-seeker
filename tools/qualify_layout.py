@@ -18,7 +18,7 @@ REPO = Path(__file__).resolve().parents[1]
 
 
 def check_native_result(flow, result):
-    if flow not in ('layout', 'visual-followups'):
+    if flow not in ('layout', 'viewport', 'visual-followups'):
         raise ValueError('Unknown layout qualification flow')
     if not isinstance(result, dict):
         raise RuntimeError('Invalid native qualification report')
@@ -31,8 +31,10 @@ def check_native_result(flow, result):
                 or cleanup.get('contextClosed') is not True or cleanup.get('browserDisconnected') is not True):
             raise RuntimeError('Visual follow-up qualification or cleanup failed')
     else:
-        if 'browserZoom' in result and result['browserZoom'] is not True:
+        if flow == 'layout' and 'browserZoom' in result and result['browserZoom'] is not True:
             raise RuntimeError('Viewport geometry does not qualify browser zoom')
+        if flow == 'viewport' and result.get('browserZoom') is not False:
+            raise RuntimeError('Expected an explicit viewport-only result')
         if (result.get('completed') is not True or result.get('error')
                 or result.get('failures') != [] or result.get('scriptErrors') != []):
             raise RuntimeError('Layout qualification did not pass')
@@ -41,7 +43,7 @@ def check_native_result(flow, result):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--quick', action='store_true')
-    parser.add_argument('--flow', choices=['layout','visual-followups'], default='layout')
+    parser.add_argument('--flow', choices=['layout', 'viewport', 'visual-followups'], default='layout')
     parser.add_argument('--source-assets', action='store_true')
     parser.add_argument('--browser', type=Path)
     parser.add_argument('--executable', type=Path)
@@ -49,10 +51,13 @@ def main():
     node = shutil.which('node')
     if os.name != 'nt' or not node:
         parser.error('Windows and the development Node runtime are required')
-    if args.quick and args.flow != 'layout':
+    if args.quick and args.flow == 'visual-followups':
         parser.error('--quick is available only for layout qualification')
-    script = REPO / 'apps/web_app/scripts' / ('qualify-layout.cjs' if args.flow == 'layout' else 'qualify-visual-followups.cjs')
+    uses_layout_script = args.flow != 'visual-followups'
+    script = REPO / 'apps/web_app/scripts' / ('qualify-layout.cjs' if uses_layout_script else 'qualify-visual-followups.cjs')
     command = [node, str(script)]
+    if args.flow == 'viewport':
+        command.append('--geometry-only')
     for flag in ['quick', 'source_assets']:
         if getattr(args, flag):
             command.append('--' + flag.replace('_', '-'))
@@ -78,7 +83,7 @@ def main():
         env['WAYPOINT_LAYOUT_CONTAINED'] = '1'
         log = folder / 'native.private.log'
         receipt['run'] = run(command, env, log, 600)
-        prefix = 'Layout evidence' if args.flow == 'layout' else 'Visual follow-up evidence'
+        prefix = 'Layout evidence' if uses_layout_script else 'Visual follow-up evidence'
         matches = re.findall(r'^' + prefix + r': (.+)$', log.read_text(encoding='utf-8'), re.MULTILINE)
         if len(matches) != 1:
             raise RuntimeError('Missing layout evidence; inspect the private log')
@@ -86,7 +91,7 @@ def main():
         if not native.is_relative_to((REPO / 'target').resolve(strict=True)):
             raise RuntimeError('Layout evidence escaped the private target folder')
         receipt['native'] = str(native)
-        result_path = native / ('results.json' if args.flow == 'layout' else 'result.private.json')
+        result_path = native / ('results.json' if uses_layout_script else 'result.private.json')
         raw_result = result_path.read_bytes()
         result = json.loads(raw_result)
         receipt['result_sha256'] = hashlib.sha256(raw_result).hexdigest()
