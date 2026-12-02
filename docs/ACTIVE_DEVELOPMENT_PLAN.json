@@ -32,9 +32,9 @@
     "remote_location": "docs/g1/JOBICY_REMOTE_LOCATION_2026-12-02.md",
     "saved_archives": "docs/g1/EMAIL_ARCHIVE_CPU_2026-12-02.md",
     "observed_successful_hosted_check": {
-      "head_sha": "d8dbc1855afd3e35b71862c74b087f9f03d22533",
-      "ci_run": 46880058005,
-      "windows_workspace": {"passed": 1622, "failed": 0, "ignored": 462, "sections": 43},
+      "head_sha": "88a73e33bdb1d32bf7a3da7e57c3ff5fb77e902c",
+      "ci_run": 46884381395,
+      "windows_workspace": {"passed": 1626, "failed": 0, "ignored": 462, "sections": 43},
       "real_browser_zoom_step_passed": true,
       "compiled_windows_layout_cases": {"passed": 358, "failed": 0},
       "encrypted_restore": {"files": 14, "bytes": 35971720, "draft_bytes": 14346385, "verified_packet_files": 9, "restored_pdfs": 5, "profile_reopened": true},

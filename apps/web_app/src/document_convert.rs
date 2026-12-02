@@ -1,8 +1,9 @@
 //! Bounded local conversion using an installed LibreOffice; no user profile is reused.
+use crate::storage_settings::{read_setting_bytes, SettingReadError};
 #[cfg(not(windows))]
 use std::time::{Duration, Instant};
 use std::{
-    io::Write,
+    io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -28,11 +29,11 @@ fn checked_office_path(value: &str) -> Result<PathBuf, String> {
 }
 
 fn stored_office_path(control: &Path) -> Result<Option<String>, String> {
-    let bytes = match std::fs::read(control.join("office-path.json")) {
-        Ok(bytes) if bytes.len() <= 8192 => bytes,
-        Ok(_) => return Err("LibreOffice setting is too large".into()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(_) => return Err("Cannot read LibreOffice setting".into()),
+    let bytes = match read_setting_bytes(&control.join("office-path.json")) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return Ok(None),
+        Err(SettingReadError::TooLarge) => return Err("LibreOffice setting is too large".into()),
+        Err(SettingReadError::Unreadable) => return Err("Cannot read LibreOffice setting".into()),
     };
     let value: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|_| "Invalid LibreOffice setting")?;
@@ -73,7 +74,8 @@ pub fn set_office_path(control: &Path, value: &str) -> Result<(), String> {
         tempfile::NamedTempFile::new_in(control).map_err(|_| "Cannot write LibreOffice setting")?;
     serde_json::to_writer(&mut file, &serde_json::json!({"path":value}))
         .map_err(|_| "Cannot write LibreOffice setting")?;
-    file.flush()
+    file.as_file()
+        .sync_all()
         .map_err(|_| "Cannot write LibreOffice setting")?;
     file.persist(control.join("office-path.json"))
         .map_err(|_| "Cannot save LibreOffice setting")?;
@@ -409,11 +411,21 @@ fn office_to_pdf_using(
     Ok((pdf, prepared.is_some()))
 }
 fn read_pdf(path: &Path) -> Result<Vec<u8>, String> {
-    let metadata = std::fs::metadata(path).map_err(|_| "LibreOffice did not produce a PDF")?;
-    if metadata.len() == 0 || metadata.len() > 20 * 1024 * 1024 {
+    const LIMIT: u64 = 20 * 1024 * 1024;
+    let file = std::fs::File::open(path).map_err(|_| "LibreOffice did not produce a PDF")?;
+    let size = file.metadata().map_err(|e| e.to_string())?.len();
+    if size == 0 || size > LIMIT {
         return Err("Converted PDF is empty or exceeds 20 MiB".into());
     }
-    let pdf = std::fs::read(path).map_err(|e| e.to_string())?;
+    let mut pdf = Vec::new();
+    pdf.try_reserve_exact((size + 1) as usize)
+        .map_err(|_| "Converted PDF buffer is unavailable")?;
+    file.take(size + 1)
+        .read_to_end(&mut pdf)
+        .map_err(|e| e.to_string())?;
+    if pdf.len() as u64 != size {
+        return Err("Converted PDF changed while it was being read".into());
+    }
     if !pdf.starts_with(b"%PDF-") {
         return Err("Conversion did not produce a PDF".into());
     }
@@ -422,6 +434,37 @@ fn read_pdf(path: &Path) -> Result<Vec<u8>, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn oversized_office_setting_can_be_replaced() {
+        let control = tempfile::tempdir().unwrap();
+        let settings = control.path().join("office-path.json");
+        let file = std::fs::File::create(&settings).unwrap();
+        file.set_len(96 * 1024 * 1024).unwrap();
+        drop(file);
+        assert_eq!(
+            super::stored_office_path(control.path()).unwrap_err(),
+            "LibreOffice setting is too large"
+        );
+        super::set_office_path(control.path(), "").unwrap();
+        assert_eq!(super::stored_office_path(control.path()).unwrap(), None);
+    }
+
+    #[test]
+    fn converted_pdf_reader_checks_the_file_and_retains_exact_bytes() {
+        use std::io::Write;
+        let mut output = tempfile::NamedTempFile::new().unwrap();
+        assert!(super::read_pdf(output.path())
+            .unwrap_err()
+            .contains("empty"));
+        let exact = b"%PDF-1.7\nFictional PDF body\n";
+        output.write_all(exact).unwrap();
+        assert_eq!(super::read_pdf(output.path()).unwrap(), exact);
+        output.as_file().set_len(20 * 1024 * 1024 + 1).unwrap();
+        assert!(super::read_pdf(output.path())
+            .unwrap_err()
+            .contains("exceeds 20 MiB"));
+    }
+
     #[test]
     fn custom_office_path_is_persistent_validated_and_clearable() {
         let dir = tempfile::tempdir().unwrap();

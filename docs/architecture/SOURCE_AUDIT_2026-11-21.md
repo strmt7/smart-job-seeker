@@ -767,3 +767,23 @@ assets. When the run specifies an executable, it also compares the native
 report's binary digest to that file before grading. The compiled and
 source-assets viewport reports passed their own scope and could not qualify
 real browser zoom. [Layout controller](../../tools/qualify_layout.py)
+
+### LibreOffice settings and converted PDF reads
+
+Reviewed all 666 lines of `document_convert.rs` at `e8289e1417a3` and all
+163 lines of `storage_settings.rs` at `27ef408fb9d5`. Workspace and LibreOffice
+settings now share the reader that stops at 8,193 bytes. The Office writer
+syncs the temporary file before publishing the replacement. Converted PDFs
+are checked and read through one handle with a bound based on the observed
+size. A changed length produces an error before any document is returned.
+
+In two fresh Linux processes per build, checking the same disrupted 96 MiB
+Office setting used 109.39–109.61 MiB before and 13.20–13.23 MiB after. Both
+builds showed the same diagnostic. Saving a valid path recovered the Settings
+read in the same process, and the fixture path was never executed.
+
+A separate compiled conversion used real LibreOffice and the same fictional
+DOCX source. Both builds reported matching document text and produced the
+same independently extracted text and rendered page. Each reopened its exact
+14,829-byte saved PDF after restart. All eight app listeners in the paired
+settings and conversion checks closed. [LibreOffice command-line reference](https://help.libreoffice.org/latest/en-US/text/shared/guide/start_parameters.html) · [Bounded reads](https://doc.rust-lang.org/std/io/trait.Read.html#method.take)

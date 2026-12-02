@@ -4,6 +4,27 @@ use std::path::{Path, PathBuf};
 
 const MAX_SETTING_BYTES: usize = 8192;
 
+pub(crate) enum SettingReadError {
+    Unreadable,
+    TooLarge,
+}
+
+pub(crate) fn read_setting_bytes(path: &Path) -> Result<Option<Vec<u8>>, SettingReadError> {
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(SettingReadError::Unreadable),
+    };
+    let mut bytes = Vec::new();
+    file.take(MAX_SETTING_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| SettingReadError::Unreadable)?;
+    if bytes.len() > MAX_SETTING_BYTES {
+        return Err(SettingReadError::TooLarge);
+    }
+    Ok(Some(bytes))
+}
+
 pub fn control_dir() -> Result<PathBuf, String> {
     std::env::var_os("APPDATA")
         .or_else(|| std::env::var_os("USERPROFILE"))
@@ -62,21 +83,12 @@ pub fn load_with_override(
 }
 
 pub fn load_at(control: &Path, default: &Path) -> Result<PathBuf, String> {
-    let path = control.join("workspace.json");
-    let file = match std::fs::File::open(&path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(default.to_path_buf());
-        }
-        Err(_) => return Err("Cannot read workspace setting".into()),
+    let bytes = match read_setting_bytes(&control.join("workspace.json")) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return Ok(default.to_path_buf()),
+        Err(SettingReadError::Unreadable) => return Err("Cannot read workspace setting".into()),
+        Err(SettingReadError::TooLarge) => return Err("Workspace setting is too large".into()),
     };
-    let mut bytes = Vec::new();
-    file.take(MAX_SETTING_BYTES as u64 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| "Cannot read workspace setting")?;
-    if bytes.len() > MAX_SETTING_BYTES {
-        return Err("Workspace setting is too large".into());
-    }
     let value: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|_| "Workspace setting is invalid")?;
     checked(
