@@ -18,6 +18,28 @@ additional visible variety. More than one title can describe the same vacancy,
 and the two search endpoints apply their own ranking and coverage filters.
 [Himalayas reference](https://himalayas.app/docs/remote-jobs-api) · [Jobicy reference](https://jobicy.com/jobs-rss-feed)
 
+## Second anonymous sample
+
+Two additional exact queries passed the current robots checks on both APIs.
+All four first-page responses returned HTTP 200 without credentials.
+
+| Query | Himalayas rows and exact keys | Jobicy rows and exact keys | Shared normalized company keys |
+| --- | ---: | ---: | ---: |
+| `product designer` | 20 rows, 18 keys | 20 rows, 20 keys | 0 |
+| `accountant` | 20 rows, 19 keys | 15 rows, 15 keys | 0 |
+
+All 40 Himalayas results reported a future expiry, location restrictions
+and a publisher application URL. Each Jobicy row had a nonempty publisher
+location and listing link. The short Jobicy accountant response demonstrates
+that requesting 20 results can legitimately return fewer. Exact company-title
+keys within a feed can repeat. Preserve the publisher's listing identity when
+offering comparison and keep any unresolved pair available for review.
+
+The comparison retained aggregate counts and response digests. Job titles,
+company names and descriptions stayed in the probe. Same-company comparison
+found zero candidate pairs across providers in these pages. Distinct vacancy
+counts still require independent role-level labels. [Himalayas search filters](https://himalayas.app/docs/remote-jobs-api) · [Jobicy feed filters](https://jobicy.com/jobs-rss-feed)
+
 ## Source-specific product decisions
 
 Jobicy expressly allows retained listing and application history when closed
