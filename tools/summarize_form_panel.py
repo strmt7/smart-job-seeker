@@ -700,15 +700,17 @@ def main():
             stream.write('\n')
     except (KeyError, OSError, TypeError, ValueError) as error:
         parser.exit(1, f'Panel qualification failed: {error}\n')
-    counts = summary['counts']
+    printed_counts = dict(summary['counts'])
     if 'comparison' in summary:
-        counts = dict(counts, comparison=summary['comparison']['counts'])
+        printed_counts['comparison'] = summary['comparison']['counts']
     if 'release_intake' in summary:
-        release = summary['release_intake']
-        counts = dict(counts, release_intake={**release, 'reused_entry_groups': len(release['reused_entry_groups'])})
+        intake = summary['release_intake']
+        printed_counts['release_intake'] = {
+            **intake, 'reused_entry_groups': len(intake['reused_entry_groups']),
+        }
     if 'form_outcome_gate' in summary:
-        counts = dict(counts, form_outcome_gate=summary['form_outcome_gate'])
-    print(json.dumps(counts))
+        printed_counts['form_outcome_gate'] = summary['form_outcome_gate']
+    print(json.dumps(printed_counts))
 
 
 if __name__ == '__main__':

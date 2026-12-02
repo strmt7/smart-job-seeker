@@ -93,9 +93,10 @@ def exercise_encrypted_key_recovery(executable, folder, workspace, packet, teard
 def seed_packet(request):
     """Create the job, candidate fact and paired PDFs through the compiled app."""
     pdfs = (fictional_pdf(612), fictional_pdf(595))
-    job = request("/api/jobs/add", {"title": "Fictional engineer", "employer": "Fictional lab",
-                                   "url": "https://example.invalid/recovery-role",
-                                   "description": FACT})["id"]
+    job = request("/api/jobs/add", {
+        "title": "Fictional engineer", "employer": "Fictional lab",
+        "url": "https://example.invalid/recovery-role", "description": FACT,
+    })["id"]
     request("/api/shortlist", {"id": job})
     fact_id = request("/api/facts", {"text": FACT})["id"]
     documents = tuple(request("/api/documents/upload", pdf, headers={
