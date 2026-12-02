@@ -10,22 +10,34 @@
   "implementation_status": {
     "date": "2026-12-02",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "71d5c3f08b719e0f328298f395719d10343d292d",
+    "code_checkpoint": "055bac1de819b977131f685e2227c96d39daa4a8",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
     "verified_development_inputs": 18,
     "verified_held_out_inputs": 84,
+    "compiled_cpu_seeded_cases": 102,
     "native_scored_on_this_intake": 0
   },
   "latest_cpu_verification": {
     "date": "2026-12-02",
-    "code_checkpoint": "71d5c3f08b719e0f328298f395719d10343d292d",
-    "linux_workspace": {"passed": 1489, "failed": 0, "ignored": 326, "sections": 43},
+    "code_checkpoint": "055bac1de819b977131f685e2227c96d39daa4a8",
+    "rust_checkpoint": "06e67f6e8370c890baf19fb1292c6145f32892f4",
+    "linux_workspace": {"passed": 1495, "failed": 0, "ignored": 327, "sections": 43},
+    "linux_ui_scripts": {"passed": 172, "failed": 0},
+    "linux_python_tools": {"passed": 167, "failed": 0, "skipped": 19},
+    "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "compiled_workspace": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md",
     "publisher_revision": "docs/g1/BOARD_LISTING_MOVES_2026-12-02.md",
     "remote_location": "docs/g1/JOBICY_REMOTE_LOCATION_2026-12-02.md",
-    "observed_successful_hosted_check": {"head_sha": "eed8f92f9c313655726062b2dca1b82abd571aee", "ci_run": 46853583977}
+    "saved_archives": "docs/g1/EMAIL_ARCHIVE_CPU_2026-12-02.md",
+    "observed_successful_hosted_check": {
+      "head_sha": "abe74fbc10c5a9cdac459e4a70670e5e50152660",
+      "ci_run": 46866362989,
+      "windows_workspace": {"passed": 1617, "failed": 0, "ignored": 462, "sections": 43},
+      "real_browser_zoom_step_passed": true,
+      "encrypted_restore": {"files": 14, "bytes": 35971720, "draft_bytes": 14346385, "verified_packet_files": 9, "restored_pdfs": 5}
+    }
   },
   "current_hosted_checks": {
     "head_sha": "85e27328100889e8d344a0cc3caa69470a2cd036",
@@ -132,7 +144,8 @@
       "full_lines_read": 3258,
       "inventory_sha256": "925533c2a9f19ef14261bc06e082247d01686042c86de20278b43a444281a62a",
       "line_ranges_sha256": "ab4238c42dc525215b9f1927eed751b52a8ae2ac90f004c7df34c1519546789e",
-      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md"
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md",
+      "followup_scopes": ["cold restore and email archive", "compiled evaluation grader and seeder", "pane layout", "saved form archive and worker", "Windows package publication"]
     }
   },
   "boundaries": [
@@ -453,6 +466,7 @@
       "next_action": "Run all 18 frozen revision 5 development cases through the compiled Windows preparation flow with the reviewed 64K native model. Eleven expect final review and seven expect manual review. The separate CPU intake contains 60 final-review drafts and 24 manual stops across 13 families and seven locales. The archived browser checks and private restore passed. Review the cohort before collecting held-out model receipts. Use the paired evaluator and record the terminal outcome, first failure and teardown for each family.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
+        "2026-12-02: the compiled seeder accepted the actual panel case directories and seeded all 102 cases through the scheduler on Linux. Each candidate rebound to the original archive and profile. The grader requires original-candidate proof and verifies retained packet bytes at collection and regrading. There are zero native held-out scores on this intake.",
         "2026-12-01: revision 5 uses the compiled inspector's section-qualified labels with the same revision 4 archives, candidate snapshots and terminal rows. All 18 passed independent Chromium preflight and archive intake. Optional native inactive controls remained protected and named radio groups retained their section in Chromium regressions. Native model receipts remain pending.",
         "2026-12-01: froze 18 development journeys across 18 fictional workflow families. All staged and passed independent Chromium preflight. The verifier rejected substituted PDF bytes, incorrect employment rows, an enabled control on the closed vacancy and a removed account barrier. All 18 compiled receipts remain missing.",
         "2026-12-01: grounded paired evaluation regrades separate receipt collections against the same frozen partition. Synthetic controls retain false-ready and unscored cases and refuse a reused receipt. Reviewed native runs remain pending.",
@@ -1061,6 +1075,7 @@
       "next_action": "Qualify a native rehearsal that stops before its worker returns a result. Bind canonical role, accepted PDF and destination to a durable attempt and an independent receipt. Qualify startup recovery after an ambiguous effect, cancellation and disk pressure in a populated workspace. Exercise email packet recovery through the hosted Windows worker and the installed standard-user app.",
       "completion_rule": "All listed acceptance criteria need identity-bound evidence; a successful fixture or substep alone does not complete this package.",
       "completed_scopes": [
+        "2026-12-02: a restart retained the exact email bytes after an interruption between manifest publication and completion. A matched six-PDF saved-form reopen returned the same evidence with 13.3–13.4 MiB peak Linux memory versus 33.2–33.4 MiB. The compiled panel independently verifies all retained members before qualifying a final review.",
         "Bound failed-entry screenshots/readback now persist with entry_unverified, original failure and explicit unavailable states; full attempt/recovery/email gates remain open.",
         "2026-11-14: immutable qualification plan/entry evidence and stale-source annotations; compiled correction route saves once/refuses stale editor, and runtime-live facts change cancels/drains owned model. Complete record/journey, crash/restart and ambiguous external-write recovery remain unqualified.",
         "2026-11-25: finalized candidate rehearsals index the posting, selected PDFs, retained answers and screenshots in a manifest bound to the committed report. The compiled model-unavailable case reopened with all six listed artifacts verified and manual review preserved. Fixture tests refused changed captures and a changed manifest.",
@@ -1110,6 +1125,7 @@
       ],
       "next_action": "Repeat standard-user installation, repair, cross-version upgrade, interrupted recovery, uninstall and reinstall with the complete native bundle on a clean Windows image. The revised installer passed fictional long-path and previous-runtime rollback checks in Windows PowerShell and PowerShell 7. Qualify live custom inference after installation and upgrade on the clean image. Qualify larger Q8 contexts through owned profile, cache and memory checks and matched long-input workflows. The embedded draft head passed repeated short native checks at 64K with higher decode throughput and about 1.8 GiB additional Job commit. Qualify any optional acceleration using matched complete workflows and the existing host reserve.",
       "completed_scopes": [
+        "2026-12-02: the hosted Windows app recovered an exact 14,346,385-byte unsent draft and its five PDFs from a cold SQLCipher/DPAPI copy, and reopened it after restoring the missing key. The package publisher retained exact build bytes across a concurrent rebuild and left its destination available on interruption.",
         "Hosted Windows passed the package repair fixture and retried an interrupted SQLCipher migration with the same DPAPI-sealed key. Competing encrypted exports published one readable destination while preserving the plaintext source bytes.",
         "Database backups flush the SQLite snapshot before publishing it. Plaintext and SQLCipher fixtures covered occupied paths, failed retry, competing copies, Unicode filenames and original-key reopening. Whole-workspace backup and restore also need the key and private artifact folders."
       ],
@@ -1152,6 +1168,7 @@
         "Apply shared style and interaction checks during every changed user flow; full interface acceptance remains a separate completion gate."
       ],
       "completed_scopes": [
+        "2026-12-02: the compiled 5,000-job app reopened active and archived jobs by keyboard. Width-only observation and batched geometry reads removed split measurements for unrelated content growth. The Linux viewport matrix passed 90 cases and hosted Windows passed its browser-zoom step.",
         "2026-11-14: qualification controls/source notices and correction editor at five widths/200% zoom.61rendered cases pass; geometry-only first pass was visually inadequate, shared styling repaired and actual captures reinspected. Not whole-interface acceptance.",
         "2026-12-01: the compiled Linux workspace preserved keyboard focus for reviewed lesson edits, shortlisting and saved email downloads at desktop and narrow widths. Delayed responses, role switches and failed shortlisting preserved the relevant control. The compiled layout matrix passed 358 cases."
       ]
