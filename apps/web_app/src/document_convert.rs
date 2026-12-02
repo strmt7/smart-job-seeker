@@ -264,7 +264,7 @@ fn provision_missing_office() -> Result<PathBuf, String> {
     }
     #[cfg(not(windows))]
     {
-        return Err("Automatic LibreOffice setup supports Windows x64 only".into());
+        Err("Automatic LibreOffice setup supports Windows x64 only".into())
     }
 }
 
