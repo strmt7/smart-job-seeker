@@ -146,6 +146,8 @@ pub struct DiscoveryOutcome {
     pub inserted: usize,
     pub updated: usize,
     pub unchanged: usize,
+    /// Updated observations that retained different, previously saved description text.
+    pub kept_saved_descriptions: usize,
     /// Responses received before the current saved observation for that job.
     pub superseded: usize,
     /// Postings dropped because their URL failed the public-host guard.
@@ -178,6 +180,12 @@ impl DiscoveryOutcome {
         );
         if self.superseded > 0 {
             summary.push_str(&format!(". {} older observations skipped", self.superseded));
+        }
+        if self.kept_saved_descriptions > 0 {
+            summary.push_str(&format!(
+                ". Saved description text kept for {} updated listings",
+                self.kept_saved_descriptions
+            ));
         }
         summary
     }
@@ -1475,16 +1483,14 @@ impl Workspace {
         // Content hash covers the posting's *content* (with the source ref for
         // provenance), so "same requisition, changed title/location" is
         // detected as a new observation rather than a silent no-op.
-        let content = format!(
-            "{}|{}|{}|{}|{:?}|{:?}",
-            posting.title,
-            posting.employer,
-            posting.location,
-            posting.content_hash_source,
-            posting.description,
-            posting.remote_evidence
+        let hash = board_content_hash(
+            &posting.title,
+            &posting.employer,
+            &posting.location,
+            &posting.content_hash_source,
+            posting.description.as_deref(),
+            posting.remote_evidence,
         );
-        let hash = sha256_hex(content.as_bytes());
         let now = now_unix.to_string();
 
         match existing {
@@ -1579,6 +1585,29 @@ impl Workspace {
                     }
                     DedupDecision::NewObservation { .. } | DedupDecision::DifferentJob => {
                         outcome.updated += 1;
+                        let saved_description = store.job_description(&id)?;
+                        let retain_description = match (
+                            existing.content_hash.as_deref(),
+                            saved_description.as_deref(),
+                        ) {
+                            (Some(previous), Some(saved))
+                                if existing.source == posting.source
+                                    && posting.description.as_deref() != Some(saved) =>
+                            {
+                                // If saved text no longer reproduces the previous publisher
+                                // revision, keep it for the user's explicit reinspection choice.
+                                previous
+                                    != board_content_hash(
+                                        &existing.title,
+                                        &existing.employer,
+                                        &existing.location,
+                                        &posting.content_hash_source,
+                                        Some(saved),
+                                        store.job_remote_evidence(&id)?,
+                                    )
+                            }
+                            _ => false,
+                        };
                         let mut merged = existing.clone();
                         // Re-discovery refreshes posting facts but must never
                         // regress an application state the user already drove.
@@ -1592,7 +1621,12 @@ impl Workspace {
                         merged.source = posting.source.clone();
                         merged.requisition_id = posting.requisition_id.clone();
                         merged.posted_at = posting.posted_at.clone();
-                        store.upsert_observed_job(&merged, posting.description.as_deref())?;
+                        if retain_description {
+                            store.upsert_job(&merged)?;
+                            outcome.kept_saved_descriptions += 1;
+                        } else {
+                            store.upsert_observed_job(&merged, posting.description.as_deref())?;
+                        }
                         store.find_possible_duplicates(&merged)?;
                         store.record_observation(
                             &id,
@@ -1713,6 +1747,18 @@ impl Workspace {
 pub fn default_registry() -> PermissionRegistry {
     PermissionRegistry::from_json(waypoint_policy::INITIAL_REGISTRY_JSON)
         .expect("shipped source registry must always parse")
+}
+
+fn board_content_hash(
+    title: &str,
+    employer: &str,
+    location: &str,
+    source: &str,
+    description: Option<&str>,
+    remote: Option<bool>,
+) -> String {
+    let content = format!("{title}|{employer}|{location}|{source}|{description:?}|{remote:?}");
+    sha256_hex(content.as_bytes())
 }
 
 fn latest_seen(previous: Option<&str>, observed_at: i64) -> Option<String> {

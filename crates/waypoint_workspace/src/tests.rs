@@ -445,6 +445,72 @@ fn moved_board_listing_keeps_the_reviewed_role_and_uses_its_new_route() {
 }
 
 #[test]
+fn new_board_description_preserves_previous_review_and_updates_unedited_text() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::open(folder.path()).unwrap();
+    let source = [DiscoveryTarget::new("greenhouse", "vercel")];
+    let feed = |content: &str| {
+        let jobs: Vec<_> = [(21, "Engineer (Remote)"), (22, "Analyst (Remote)")].into_iter().map(|(id, title)| {
+            serde_json::json!({"id":id,"title":title,"location":{"name":"Berlin"},"content":content,
+                "absolute_url":format!("https://boards.greenhouse.io/vercel/jobs/{id}")})
+        }).collect();
+        StaticFetcher::default().route(GH_URL, &serde_json::json!({"jobs":jobs}).to_string())
+    };
+    // The earlier normalizer saved only the description before the '<'.
+    assert_eq!(
+        ws.discover(&source, &feed("<p>Verify pressure</p>"), 100)
+            .inserted,
+        2
+    );
+    let saved = ws.jobs().unwrap();
+    let edited = saved
+        .iter()
+        .find(|job| job.title.starts_with("Engineer"))
+        .unwrap();
+    let untouched = saved
+        .iter()
+        .find(|job| job.title.starts_with("Analyst"))
+        .unwrap();
+    ws.set_state(&edited.id, ApplicationState::Shortlisted)
+        .unwrap();
+    assert_eq!(
+        ws.replace_reviewed_description(
+            &edited.id,
+            Some("Verify pressure"),
+            "Candidate-reviewed duties",
+            "101"
+        )
+        .unwrap(),
+        waypoint_store::ReviewedDescriptionResult::Updated
+    );
+    let observed = "&lt;p&gt;Verify pressure &lt; 5. Remote work is not available.&lt;/p&gt;";
+    let update = ws.discover(&source, &feed(observed), 102);
+    assert_eq!(update.updated, 2);
+    assert_eq!(update.kept_saved_descriptions, 1);
+
+    drop(ws);
+    let ws = Workspace::open(folder.path()).unwrap();
+    for prior in [edited, untouched] {
+        let current = ws.job(&prior.id).unwrap().unwrap();
+        assert_ne!(current.content_hash, prior.content_hash);
+        assert_eq!(current.last_seen.as_deref(), Some("102"));
+        assert!(!current.remote);
+    }
+    assert_eq!(
+        ws.job(&edited.id).unwrap().unwrap().state,
+        ApplicationState::Shortlisted
+    );
+    assert_eq!(
+        ws.job_description(&edited.id).unwrap().as_deref(),
+        Some("Candidate-reviewed duties")
+    );
+    assert_eq!(
+        ws.job_description(&untouched.id).unwrap().as_deref(),
+        Some("Verify pressure < 5. Remote work is not available.")
+    );
+}
+
+#[test]
 fn unchanged_board_refresh_preserves_reviewed_text_and_repairs_missing_text() {
     let mut ws = Workspace::in_memory().unwrap();
     let target = [DiscoveryTarget::new("ashby", "ashby")];

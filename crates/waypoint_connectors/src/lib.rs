@@ -9,7 +9,9 @@ use waypoint_domain::posting_identity::{ashby_board_posting, is_board_name, publ
 use waypoint_policy::{Operation, PermissionRegistry};
 use waypoint_search::identity_key;
 
+mod description;
 pub mod jobicy_status;
+pub use description::description_text;
 
 /// A parsed posting, before dedup/constraint evaluation.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -186,89 +188,6 @@ struct AshbyLocation {
     location: Option<String>,
 }
 
-/// Bounded, best-effort text for matching, not a general HTML renderer.
-pub fn description_text(input: &str) -> String {
-    fn decode(s: &str) -> String {
-        let mut out = String::new();
-        let mut chars = s.chars().peekable();
-        while let Some(c) = chars.next() {
-            if c != '&' {
-                out.push(c);
-                continue;
-            }
-            let mut entity = String::new();
-            while entity.len() < 12
-                && chars
-                    .peek()
-                    .is_some_and(|ch| *ch != ';' && !ch.is_whitespace())
-            {
-                entity.push(chars.next().unwrap());
-            }
-            if chars.peek() != Some(&';') {
-                out.push('&');
-                out.push_str(&entity);
-                continue;
-            }
-            chars.next();
-            let decoded = match entity.as_str() {
-                "amp" => Some('&'),
-                "lt" => Some('<'),
-                "gt" => Some('>'),
-                "quot" => Some('"'),
-                "apos" | "#39" => Some('\''),
-                "nbsp" => Some(' '),
-                _ => entity
-                    .strip_prefix("#x")
-                    .or_else(|| entity.strip_prefix("#X"))
-                    .and_then(|v| u32::from_str_radix(v, 16).ok())
-                    .or_else(|| entity.strip_prefix('#').and_then(|v| v.parse::<u32>().ok()))
-                    .and_then(char::from_u32),
-            };
-            if let Some(ch) = decoded {
-                out.push(ch);
-            } else {
-                out.push('&');
-                out.push_str(&entity);
-                out.push(';');
-            }
-        }
-        out
-    }
-    let source: String = input.chars().take(200_000).collect();
-    let decoded = decode(&decode(&source));
-    let mut result = String::new();
-    let mut chars = decoded.chars();
-    let mut hidden = false;
-    while let Some(ch) = chars.next() {
-        if ch == '<' {
-            let mut tag = String::new();
-            for next in chars.by_ref() {
-                if next == '>' {
-                    break;
-                }
-                tag.push(next);
-            }
-            let tag = tag.trim().to_ascii_lowercase();
-            if tag.starts_with("script") || tag.starts_with("style") {
-                hidden = true;
-            }
-            if tag.starts_with("/script") || tag.starts_with("/style") {
-                hidden = false;
-            }
-            result.push(' ');
-        } else if !hidden {
-            result.push(ch);
-        }
-    }
-    result
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(100_000)
-        .collect()
-}
-
 /// Accept both a bare JSON array and {"<wrapper>": [...]} shapes, since live
 /// endpoints differ and drift is a recorded risk (T034).
 fn extract_job_list(
@@ -347,16 +266,16 @@ pub fn parse_greenhouse(board: &str, payload: &str) -> Result<Vec<RawPosting>, C
     Ok(jobs
         .into_iter()
         .map(|j| {
-            let description = j.content.as_deref().map(description_text);
+            let description = j.content.as_deref().map(description::greenhouse_text);
             // The normalizer truncates exceptionally long HTML/text. Do not
             // claim non-conflicting evidence when the rest was not checked.
             let complete = j
                 .content
                 .as_ref()
-                .is_none_or(|text| text.chars().count() <= 200_000)
+                .is_none_or(|text| text.chars().count() <= description::SOURCE_CHAR_LIMIT)
                 && description
                     .as_ref()
-                    .is_none_or(|text| text.chars().count() < 100_000);
+                    .is_none_or(|text| text.chars().count() < description::TEXT_CHAR_LIMIT);
             let remote_evidence = if complete {
                 greenhouse_remote_title_evidence(&j.title, &j.location.name, description.as_deref())
             } else {
@@ -992,6 +911,27 @@ mod tests {
             super::greenhouse_remote_title_evidence("Engineer - not (Remote)", "Berlin", None),
             None
         );
+    }
+
+    #[test]
+    fn technical_comparisons_in_board_descriptions_keep_the_following_terms() {
+        let content = "<p data-test='a > b'>Use <b>C++</b> &lt;class&gt; and verify pressure < 5. Remote work is not available.</p><script>hidden</script>";
+        let expected = "Use C++ <class> and verify pressure < 5. Remote work is not available.";
+        assert_eq!(super::description_text(content), expected);
+        let exported = content
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;");
+        let fixture = serde_json::json!({"jobs":[{"id":1,"title":"Engineer (Remote)",
+            "absolute_url":"https://boards.greenhouse.io/fixture/jobs/1",
+            "location":{"name":"Berlin"},"content":format!("Role details. {exported}")}]})
+        .to_string();
+        let jobs = super::parse_greenhouse("fixture", &fixture).unwrap();
+        assert_eq!(
+            jobs[0].description.as_deref(),
+            Some(format!("Role details. {expected}").as_str())
+        );
+        assert_eq!(jobs[0].remote_evidence, None);
     }
 
     use super::*;
