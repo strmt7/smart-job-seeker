@@ -131,11 +131,37 @@ The 500-job single-qualification case took roughly one extra millisecond.
 The 5,000-job timings varied across processes. Transfer, browser parsing and
 profile-change refreshes still need separate profiling.
 
+## Comparing changes from a stale profile editor
+
+When a second editor saves, **Compare and rebase edits** now reads only the
+saved profile and its revision. Both fields come from the same stored value.
+The dashboard still reads the complete workspace when a save succeeds.
+[Read routes](../../apps/web_app/src/workspace_read.rs)
+
+In both compiled browser runs, the first editor changed the fictional name.
+The second editor saved another name and a different city. The first editor
+got a conflict, kept the unsaved name, merged the city after review, and then
+saved the rebased profile. The selected role stayed open. Archiving it put
+focus on **Restore job**, and keyboard navigation reopened the same role in
+the archived view. All application listeners closed.
+
+| Viewport | Comparison response before | Comparison response after | Time to compare before | Time to compare after |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,280 px | 16,196,394 bytes | 637 bytes | 996 ms | 86 ms |
+| 412 px | 16,196,394 bytes | 637 bytes | 1,048 ms | 89 ms |
+
+Each width ran once per optimized Linux build with 20,000 saved roles and
+six reviewed qualifications. Time runs from keyboard activation of the stale
+save through the appearance of the comparison action. The large cold restore
+also reopened the original profile and revision, the unsent draft and its
+five exact PDFs.
+
 ## Next steps for large workspaces
 
-1. Trace refreshes after a profile edit, an archive decision and a fit result.
+1. Trace full refreshes after a successful profile save and a fit result.
    Measure server work, JSON parsing, DOM work and requests separately. Include
-   500, 5,000 and 20,000 saved roles and a long multibyte description.
+   500, 5,000 and 20,000 saved roles and a long multibyte description. The
+   stale-profile comparison and keyboard archive journey have separate evidence above.
 2. Keep the saved job ID as the selection and application-history key. Design
    an indexed page cursor only after defining which workspace and ranking
    revision makes its score and tie-breakers valid. Store or compute the

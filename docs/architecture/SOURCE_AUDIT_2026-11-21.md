@@ -683,3 +683,18 @@ same combined title and description. A direct differential check compared
 comparison returned identical ranks, constraints and saved-role rows after
 excluding clock-driven observation ages. One deliberately small case took
 about one extra millisecond. [Benchmark and method](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#qualification-matching-within-the-saved-workspace) · [Rust lookup contract](https://doc.rust-lang.org/std/collections/struct.HashMap.html)
+
+### Profile revision reads and recovery
+
+The profile comparison now shares the dashboard's decoding and revision
+calculation. The separate read asks SQLite for the candidate profile once.
+It returns the exact same profile values and digest without invoking ranking.
+The full route module has 587 lines at `3cc19249b0e8`. The updated compiled
+cold-restore qualifier has 245 lines at `29438a420cbc`. It binds the saved
+profile values and revision to the same restored workspace as the selected
+job, candidate fact and original five PDFs.
+
+The 20,000-job browser fixture compared one stale save per build at each
+width. The response changed from 16,196,394 bytes to 637. The recorded merge,
+subsequent save, selected identity, archive revision and keyboard focus were
+the same. [Browser evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#comparing-changes-from-a-stale-profile-editor)

@@ -13203,6 +13203,10 @@ mod tests {
         };
         let original = call("GET", "/api/state", Value::Null).unwrap();
         let revision = original["profile_revision"].as_str().unwrap();
+        assert_eq!(
+            call("GET", "/api/profile", Value::Null).unwrap(),
+            json!({"profile":{},"profile_revision":revision})
+        );
         let saved = call(
             "POST",
             "/api/profile",
@@ -13220,6 +13224,10 @@ mod tests {
         let current = call("GET", "/api/state", Value::Null).unwrap();
         assert_eq!(current["profile"]["first_name"], "Avery");
         assert_eq!(current["profile_revision"], saved["profile_revision"]);
+        assert_eq!(
+            call("GET", "/api/profile", Value::Null).unwrap(),
+            json!({"profile":current["profile"],"profile_revision":saved["profile_revision"]})
+        );
         for (key, label) in [
             ("cv_template_id", "CV"),
             ("cover_template_id", "cover letter"),

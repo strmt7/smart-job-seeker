@@ -18,11 +18,13 @@ import workspace_backup
 REPO = Path(__file__).resolve().parents[1]
 ROUTES = {"/api/jobs/add", "/api/shortlist", "/api/jobs/visibility", "/api/documents/upload",
           "/api/documents/download", "/api/email-draft", "/api/attempts/list",
-          "/api/attempts/review-summary", "/api/attempts/email-draft", "/api/state", "/api/facts"}
+          "/api/attempts/review-summary", "/api/attempts/email-draft", "/api/state", "/api/facts",
+          "/api/profile"}
 STARTUP_STATUS = "/api/workspace/status"
 STARTUP_RETRY = "/api/workspace/retry"
 RECIPIENT = "recovery@fixture.invalid"
 FACT = "I maintained a fictional district energy model."
+PROFILE = {"search_locations": "Montréal, Canada", "auto_assess_ai": "off"}
 DRAFT_BYTES = 15 * 2**20
 PDF_BYTES = 10 * 2**20
 
@@ -37,6 +39,7 @@ class SavedPacket:
     pdfs: tuple[bytes, ...]
     draft: bytes
     history: dict
+    profile: dict
 
 
 def require(condition, reason):
@@ -105,6 +108,14 @@ def seed_packet(request, large_packet=False):
     })["id"]
     request("/api/shortlist", {"id": job})
     fact_id = request("/api/facts", {"text": FACT})["id"]
+    original_profile = request("/api/profile", method="GET")
+    stored = request("/api/profile", {**PROFILE,
+        "_expected_profile_revision": original_profile["profile_revision"],
+    })
+    profile = request("/api/profile", method="GET")
+    require(profile["profile_revision"] == stored["profile_revision"]
+            and all(profile["profile"][key] == value for key, value in PROFILE.items()),
+            "The app did not return the saved profile and revision")
     documents = tuple(request("/api/documents/upload", pdf, headers={
         "Content-Type": "application/octet-stream", "X-Document-Name": f"Fictional-{index}.pdf",
     })["id"] for index, pdf in enumerate(pdfs))
@@ -116,12 +127,15 @@ def seed_packet(request, large_packet=False):
     require(len(history) == 1 and history[0]["status"] == "manual_review",
             "The original draft must have one manual review record")
     request("/api/jobs/visibility", {"id": job, "archived": True, "archive_revision": 0})
-    return SavedPacket(job, fact_id, documents, pdfs, draft, history[0])
+    return SavedPacket(job, fact_id, documents, pdfs, draft, history[0], profile)
 
 
 def verify_restored_packet(request, source, recovered, packet):
     """Check the relocated job and download its file-backed application record."""
     state = request("/api/state", method="GET")
+    require(request("/api/profile", method="GET") == packet.profile
+            == {key: state[key] for key in packet.profile},
+            "The relocated workspace returned a different profile or revision")
     matches = [item for item in state["jobs"] if item["job"]["id"] == packet.job]
     require(len(matches) == 1, "The original job did not reopen exactly once")
     row, = matches
@@ -189,6 +203,7 @@ def exercise(executable, folder, large_packet=False):
         "restored_pdfs": restored_pdfs, "attempt_status": packet.history["status"],
         "pdf_bytes": sum(map(len, packet.pdfs)), "draft_bytes": len(packet.draft),
         "verified_packet_files": packet_files, "manifest_sha256": fingerprint,
+        "profile_reopened": True,
         "encrypted_key_recovery": key_recovery, "teardown": teardown,
     }
 

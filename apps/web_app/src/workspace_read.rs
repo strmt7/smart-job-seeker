@@ -12,6 +12,7 @@ use waypoint_workspace::{DiscoveryTarget, Workspace};
 
 pub(crate) enum Route {
     State,
+    Profile,
     ListingDescription,
     Document,
     Duplicates,
@@ -22,6 +23,7 @@ impl Route {
     pub(crate) fn select(request: &Request) -> Option<Self> {
         match (request.method.as_str(), request.path.as_str()) {
             ("GET", "/api/state") => Some(Self::State),
+            ("GET", "/api/profile") => Some(Self::Profile),
             ("POST", "/api/listing-description") => Some(Self::ListingDescription),
             ("POST", "/api/documents/download") => Some(Self::Document),
             ("POST", "/api/duplicates/review-page") => Some(Self::Duplicates),
@@ -35,6 +37,7 @@ impl Route {
             Self::State => Read::State {
                 sealing: ws.sealing_status(),
             },
+            Self::Profile => Read::Profile,
             Self::ListingDescription => {
                 let body: Value =
                     serde_json::from_slice(&request.body).map_err(|_| "invalid JSON")?;
@@ -90,6 +93,7 @@ pub(crate) enum Read {
     State {
         sealing: String,
     },
+    Profile,
     ListingDescription {
         job: JobIdentityId,
         content_hash: Option<String>,
@@ -113,6 +117,11 @@ impl Read {
             Self::State { sealing } => {
                 let snapshot = ws.read_snapshot(|workspace| project(workspace, sealing))?;
                 let body = serde_json::to_string(&snapshot).map_err(|error| error.to_string())?;
+                crate::reply(stream, "200 OK", "application/json; charset=utf-8", &body);
+            }
+            Self::Profile => {
+                let profile = read_profile(ws)?;
+                let body = serde_json::to_string(&profile).map_err(|error| error.to_string())?;
                 crate::reply(stream, "200 OK", "application/json; charset=utf-8", &body);
             }
             Self::ListingDescription { job, content_hash } => {
@@ -151,6 +160,26 @@ impl Read {
         }
         Ok(())
     }
+}
+
+#[derive(Serialize)]
+struct SavedProfile {
+    profile: Value,
+    profile_revision: String,
+}
+
+fn read_profile(ws: &Workspace) -> Result<SavedProfile, RequestError> {
+    let stored_profile = ws.candidate_profile()?;
+    let profile_revision =
+        waypoint_domain::sha256_hex(stored_profile.as_deref().unwrap_or("").as_bytes());
+    let profile = match stored_profile {
+        Some(content) => serde_json::from_str(&content).map_err(|_| "stored profile is invalid")?,
+        None => json!({}),
+    };
+    Ok(SavedProfile {
+        profile,
+        profile_revision,
+    })
 }
 
 #[derive(Serialize)]
@@ -219,13 +248,10 @@ fn project(ws: &Workspace, sealing: String) -> Result<Snapshot, RequestError> {
         .filter(|fact| !fact.requires_review && !fact.text.trim().is_empty())
         .map(|fact| fact.text.clone())
         .collect();
-    let stored_profile = ws.candidate_profile()?;
-    let profile_revision =
-        waypoint_domain::sha256_hex(stored_profile.as_deref().unwrap_or("").as_bytes());
-    let profile: Value = match stored_profile {
-        Some(content) => serde_json::from_str(&content).map_err(|_| "stored profile is invalid")?,
-        None => json!({}),
-    };
+    let SavedProfile {
+        profile,
+        profile_revision,
+    } = read_profile(ws)?;
     let constraints = crate::campaign_constraints(&profile)?;
     let observed_now = crate::now();
     let ranked = ws.ranked(&constraints, &skills, observed_now)?;

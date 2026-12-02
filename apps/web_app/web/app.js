@@ -1869,7 +1869,53 @@ recoverDiscovery().catch(error=>notify(`Could not recover board search: ${error.
 document.querySelector('#fact-form').addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget;try{await api('/api/facts',Object.fromEntries(new FormData(form)));form.reset();await refresh();notify('Qualification saved');}catch(e){notify(e.message);}});
 document.querySelector('#edit-preferences').addEventListener('click',()=>{setWorkspaceView('profile');document.querySelector('#profile-editor').open=true;document.querySelector('#profile-form [name=instructions]').focus();});
 function planProfileRebase(baseline,draft,saved){if(!baseline||!draft||!saved||typeof baseline!=='object'||typeof draft!=='object'||typeof saved!=='object'||Array.isArray(baseline)||Array.isArray(draft)||Array.isArray(saved))throw new Error('Profile comparison is unavailable');const merged={},conflicts=[],adopted=[];for(const [key,value] of Object.entries(draft)){const base=baseline[key]??'',latest=saved[key]??'';if(typeof value!=='string'||typeof base!=='string'||typeof latest!=='string')throw new Error('Profile comparison is unavailable');if(value===base){merged[key]=latest;if(latest!==base)adopted.push(key);}else{merged[key]=value;if(latest!==base&&latest!==value)conflicts.push(key);}}return {merged,conflicts,adopted};}
-async function offerProfileRebase(form){const prior=form.querySelector('[data-profile-rebase]');if(prior)prior.remove();const box=element('div','','wide review-label');box.setAttribute('data-profile-rebase','');box.setAttribute('role','status');box.append(element('p','Loading the latest saved personal details for comparison…'));form.append(box);try{const latest=await api('/api/state');if(typeof latest.profile_revision!=='string'||!/^[0-9a-f]{64}$/.test(latest.profile_revision)||!latest.profile||typeof latest.profile!=='object'||Array.isArray(latest.profile))throw new Error('Current details are unavailable');box.replaceChildren(element('p','Your unsaved edits are still here. Rebase to bring in fields you did not edit; conflicting fields keep your edits and must be reviewed before saving.'));const rebase=element('button','Compare and rebase edits');rebase.type='button';rebase.addEventListener('click',()=>{try{const draft=Object.fromEntries(new FormData(form)),plan=planProfileRebase(profileEditBaseline,draft,latest.profile);for(const [key,value] of Object.entries(plan.merged)){const field=form.elements[key];if(!field)throw new Error('A profile field is unavailable');if(field.tagName==='SELECT'&&![...field.options].some(option=>option.value===value))throw new Error('A saved selection is unavailable; copy your edits and reload');}for(const [key,value] of Object.entries(plan.merged))form.elements[key].value=value;if(form.elements.career_history)globalThis.CandidateHistory?.load(form.elements.career_history.value);profileEditRevision=latest.profile_revision;profileEditBaseline=Object.fromEntries(Object.keys(draft).map(key=>[key,latest.profile[key]??'']));const labels=plan.conflicts.map(key=>{const label=form.elements[key].labels?.[0]?.textContent?.trim();return label?Array.from(label).slice(0,100).join(''):(key==='career_history'?'Career history':key);});box.replaceChildren(element('p',labels.length?`Rebased. Review these conflicting fields before saving: ${labels.join(', ')}.`:'Rebased with no conflicting fields. Review the details before saving.'));}catch(error){box.replaceChildren(element('p',`${error.message}. Your edits were not saved.`));}});box.append(rebase);}catch(error){box.replaceChildren(element('p',`Could not compare saved details: ${error.message}. Your edits remain here; copy them before reloading.`));}}
+async function offerProfileRebase(form) {
+  form.querySelector('[data-profile-rebase]')?.remove();
+  const box = element('div', '', 'wide review-label');
+  box.setAttribute('data-profile-rebase', '');
+  box.setAttribute('role', 'status');
+  box.append(element('p', 'Loading the latest saved personal details for comparison…'));
+  form.append(box);
+  try {
+    const {profile, profile_revision: revision} = await api('/api/profile');
+    if (typeof revision !== 'string' || !/^[0-9a-f]{64}$/.test(revision)
+      || !profile || typeof profile !== 'object' || Array.isArray(profile)) {
+      throw new Error('Current details are unavailable');
+    }
+    box.replaceChildren(element('p', 'Your edits are still here. Rebase to bring in the fields you left unchanged. Review any conflicting fields before saving.'));
+    const rebase = element('button', 'Compare and rebase edits');
+    rebase.type = 'button';
+    rebase.addEventListener('click', () => {
+      try {
+        const draft = Object.fromEntries(new FormData(form));
+        const {merged, conflicts} = planProfileRebase(profileEditBaseline, draft, profile);
+        for (const [key, value] of Object.entries(merged)) {
+          const field = form.elements[key];
+          if (!field) throw new Error('A profile field is unavailable');
+          if (field.tagName === 'SELECT' && ![...field.options].some(option => option.value === value)) {
+            throw new Error('A saved selection is unavailable. Copy your edits and reload');
+          }
+        }
+        for (const [key, value] of Object.entries(merged)) form.elements[key].value = value;
+        if (form.elements.career_history) globalThis.CandidateHistory?.load(form.elements.career_history.value);
+        profileEditRevision = revision;
+        profileEditBaseline = Object.fromEntries(Object.keys(draft).map(key => [key, profile[key] ?? '']));
+        const labels = conflicts.map(key => {
+          const label = form.elements[key].labels?.[0]?.textContent?.trim();
+          return label ? Array.from(label).slice(0, 100).join('') : (key === 'career_history' ? 'Career history' : key);
+        });
+        box.replaceChildren(element('p', labels.length
+          ? `Rebased. Review the conflicting fields before saving (${labels.join(', ')}).`
+          : 'Rebased with no conflicting fields. Review the details before saving.'));
+      } catch (error) {
+        box.replaceChildren(element('p', `${error.message}. Your edits are still here.`));
+      }
+    });
+    box.append(rebase);
+  } catch (error) {
+    box.replaceChildren(element('p', `${error.message}. Your edits remain here. Copy them before reloading.`));
+  }
+}
 document.querySelector('#profile-form').addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget,button=form.querySelector('button[type=submit]');button.disabled=true;try{const values=Object.fromEntries(new FormData(form));if(typeof profileEditRevision!=='string'||!/^[0-9a-f]{64}$/.test(profileEditRevision))throw new Error('Personal details could not be versioned. Copy your edits and reload before saving.');const saved=await api('/api/profile',{...values,_expected_profile_revision:profileEditRevision});profileEditRevision=typeof saved.profile_revision==='string'&&/^[0-9a-f]{64}$/.test(saved.profile_revision)?saved.profile_revision:null;profileEditBaseline={...values};form.querySelector('[data-profile-rebase]')?.remove();state.profile=values;await refresh();autoFitPaused=false;autoFitAttempted.clear();renderProfileSummary(values);scheduleAutomaticFit();document.querySelector('#profile-editor').open=false;notify('Personal details saved locally');}catch(e){notify(e.message);if(e.message.startsWith('Personal details changed in another session.'))await offerProfileRebase(form);}finally{button.disabled=false;}});
 const documentForm = document.querySelector('#document-form');
 const documentUploadStatus = document.querySelector('#document-upload-status');

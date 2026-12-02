@@ -8,8 +8,10 @@ function fixture(missingOption=false){
   const fields={first_name:{value:'My edit',labels:[{textContent:'First name'}]},city:{value:'Old city',labels:[{textContent:'City'}]},cv_template_id:{tagName:'SELECT',value:'old',options:[{value:'old'},...(missingOption?[]:[{value:'new'}])],labels:[{textContent:'CV template'}]}};
   const form={elements:fields,children:[],querySelector(){return null;},append(item){this.children.push(item)}};
   const latest={profile_revision:'b'.repeat(64),profile:{first_name:'Other edit',city:'New city',cv_template_id:'new'}};
-  const ctx={profileEditRevision:'a'.repeat(64),profileEditBaseline:{first_name:'Original',city:'Old city',cv_template_id:'old'},api:async()=>latest,element:node,FormData:function(){return Object.entries(fields).map(([key,field])=>[key,field.value]);}};
-  vm.createContext(ctx);vm.runInContext(`${line('planProfileRebase')}\n${line('offerProfileRebase')}`,ctx);
+  const ctx={profileEditRevision:'a'.repeat(64),profileEditBaseline:{first_name:'Original',city:'Old city',cv_template_id:'old'},api:async(path)=>{assert.equal(path,'/api/profile');return latest;},element:node,FormData:function(){return Object.entries(fields).map(([key,field])=>[key,field.value]);}};
+  const offerProfileRebase = source.match(/^async function offerProfileRebase\([^]*?^}/m)?.[0];
+  assert.ok(offerProfileRebase);
+  vm.createContext(ctx);vm.runInContext(`${line('planProfileRebase')}\n${offerProfileRebase}`,ctx);
   return {ctx,form,fields};
 }
 (async()=>{
