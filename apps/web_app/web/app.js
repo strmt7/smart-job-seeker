@@ -812,18 +812,18 @@ function duplicateReview(job, expanded, allowSelection = false) {
 function filteredJobRows() {
   const query = document.querySelector('#filter').value.toLowerCase();
   const visibility = document.querySelector('#job-visibility-filter')?.value;
-  const reviewOnly = document.querySelector('#review-only').checked;
+  const reviewIds = document.querySelector('#review-only').checked
+    ? new Set(state.reviews.map(review => review.job_id)) : null;
   const observationOnly = document.querySelector('#observation-filter')?.checked;
   const elapsed = observationOnly ? observationElapsedSeconds() : null;
-  const reviewIds = new Set(state.reviews.map(review => review.job_id));
   return state.jobs.filter(row => {
     const {job} = row;
     if (visibility === 'archived' && row.archived !== true) return false;
     if (visibility === 'availability' && !jobNeedsAvailabilityReview(row)) return false;
     if ((!visibility || visibility === 'active') && !activeWorkspaceJob(row)) return false;
-    if (reviewOnly && !reviewIds.has(job.id)) return false;
+    if (reviewIds && !reviewIds.has(job.id)) return false;
     if (observationOnly && !jobNeedsAvailabilityReview(row) && !jobObservationNeedsReview(row.observation, elapsed)) return false;
-    return `${job.title} ${job.employer} ${job.location}`.toLowerCase().includes(query);
+    return !query || `${job.title} ${job.employer} ${job.location}`.toLowerCase().includes(query);
   });
 }
 function orderByReviewedFit(rows,scores){return rows.map((row,index)=>({row,index})).sort((a,b)=>{const ax=Array.isArray(a.row.excluded_reasons)&&a.row.excluded_reasons.length>0,bx=Array.isArray(b.row.excluded_reasons)&&b.row.excluded_reasons.length>0;if(ax!==bx)return ax?1:-1;const as=scores.get(a.row.job.id),bs=scores.get(b.row.job.id);if(as===undefined&&bs!==undefined)return 1;if(bs===undefined&&as!==undefined)return -1;return as!==undefined&&bs!==undefined&&as!==bs?bs-as:a.index-b.index;}).map(item=>item.row);}

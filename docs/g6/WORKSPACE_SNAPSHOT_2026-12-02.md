@@ -77,6 +77,23 @@ count, whether they used source assets or quick mode, and the SHA-256 of the
 exact native report that was graded. Those fields are available in CI logs
 even when the full artifact is stored separately. [Qualification controller](../../tools/qualify_layout.py)
 
+## Default filtering with 20,000 saved jobs
+
+The compiled app normalized 16,000 archived-fixture title, employer and
+location strings for an empty search on startup at each width. It now skips
+that work until the user enters a query and builds the manual-review lookup
+only when that filter is enabled. Both matched builds returned the same
+14,396,000-byte workspace snapshot. Keyboard search reopened the same active
+and archived roles and their current saved details at 1,280 and 412 pixels.
+
+The direct filter comparison retained the same ordered IDs across active,
+archived, all, availability, manual-review and observation filters. It also
+retained case-insensitive multibyte searches. The earlier profiling trace
+recorded five long tasks at 1,280 pixels and four at 412 pixels. The trace
+includes test-driver work. The measured improvement is zero unused search-key
+conversions with the empty query. The full response still warrants an indexed
+page design. [Filtered list](../../apps/web_app/web/app.js)
+
 ## Next steps for large workspaces
 
 1. Trace refreshes after a profile edit, an archive decision and a fit result.
