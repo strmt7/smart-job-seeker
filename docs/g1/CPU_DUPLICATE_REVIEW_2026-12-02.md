@@ -84,6 +84,28 @@ explanations and 3,777 across the old ones, with special tokens disabled.
 That measures the displayed explanation text. It leaves native model usage
 and latency unmeasured. [Tokenizer and counting protocol](TOKEN_EFFICIENCY_2026-12-01.md)
 
+## Repeat the CPU qualification
+
+Run the checked-in fictional cohort against a compiled application. The
+Windows command below uses the release-profile binary. On Linux, use
+`python3.13` and the executable path ending in `waypoint_web`.
+
+```powershell
+py -3.13 -B tools/qualify_duplicate_review.py `
+  --executable target/release/waypoint_web.exe `
+  --receipt target/duplicate-review.private.json
+```
+
+The tool derives the same 104 pairs from its source recipe, checks every
+pair from both saved jobs and records the exact corpus and binary digests.
+It also manually compares any misses, saves one decision of each type, and
+verifies the chosen keeper's archive state and exact draft after restart.
+The first run reopened seven decisions, including all five misses, and
+matched all 1,165 bytes of the archived keeper's unsent email. It recorded
+both application exits and closed listeners. Compare the receipt's case
+membership and reasons when changing discovery or duplicate review.
+[CPU qualification tool](../../tools/qualify_duplicate_review.py)
+
 ## Remaining measurement
 
 The authored cohort measures how the comparison behaves under its chosen text

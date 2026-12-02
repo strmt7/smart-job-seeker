@@ -11,8 +11,9 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`, and the product checks below cover `e0e0c74e`. The queue retains
-all fourteen acceptance criteria and their historical evidence.
+`acc24cee`. The first product checkpoint was `e0e0c74e`. Each later verification
+row records its own scope and evidence. The queue retains all fourteen
+acceptance criteria and their historical evidence.
 This plan describes what to run, in what order, how to grade it and where to
 change the implementation when it fails. [Product checkpoint](https://github.com/strmt7/smart-job-seeker/commit/e0e0c74e4550c1c442664611ac4617333af65ca0) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
@@ -148,6 +149,8 @@ packet and the number of incorrect ready states are meaningful comparisons.
    criterion judgments and their supporting facts must survive the change.
 5. Extend the 104-pair fictional comparison with independently labeled public
    examples of recycled requisitions and cross-provider syndicated copies.
+   Run the checked-in CPU qualification on the candidate and retain its binary
+   and corpus digests, proposal membership and decision reopen results.
    Include jobs already in application history. Record missed pairs, review
    workload and incorrect merges. Use the manual comparison when a known pair
    falls outside the queue. Reopen after overlapping import and verify the

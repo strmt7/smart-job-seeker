@@ -926,7 +926,9 @@
       "title": "Fit calibration and near-duplicate/application exclusion",
       "paths": [
         "apps/web_app/src/fit_task.rs",
-        "crates/waypoint_search/src/lib.rs"
+        "crates/waypoint_search/src/lib.rs",
+        "crates/waypoint_store/src/duplicates.rs",
+        "tools/qualify_duplicate_review.py"
       ],
       "acceptance": [
         "Versioned objective rubric plus supported semantic assessment",
