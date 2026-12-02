@@ -1416,7 +1416,7 @@ impl HistoryContext {
     }
 }
 
-/// Return one bounded page from the first 2,000 directory entries inspected.
+/// Return one bounded page of saved attempts for the selected job.
 #[cfg(test)]
 pub fn list_page(ws: &Workspace, id: &JobIdentityId, page: usize) -> Result<Value, String> {
     list_page_with_context(ws, id, page, &HistoryContext::load(ws, id))
@@ -1444,11 +1444,18 @@ fn collect_attempt_index(
     };
     let hash = Sha256Digest::of(id.as_str());
     let prefix = format!("{}-", &hash.as_str()[..16]);
-    let mut indices = Vec::new();
+    // Reserve the expensive metadata reads for this job. Directory order is
+    // unspecified and a busy unrelated job can otherwise hide every result.
+    // The Windows archive worker also needs time to verify the selected page
+    // and serialize it within its five-second lifetime.
+    const MATCH_LIMIT: usize = 2000;
+    const NAME_SCAN_BUDGET: std::time::Duration = std::time::Duration::from_secs(1);
+    let deadline = std::time::Instant::now() + NAME_SCAN_BUDGET;
+    let mut matching = Vec::new();
     let mut unreadable = 0;
     let mut truncated = false;
-    for (index, entry) in entries.enumerate() {
-        if index >= 2000 {
+    for (position, entry) in entries.enumerate() {
+        if position >= MATCH_LIMIT && std::time::Instant::now() >= deadline {
             truncated = true;
             break;
         }
@@ -1466,7 +1473,15 @@ fn collect_attempt_index(
         else {
             continue;
         };
-        if !valid_attempt_id(attempt_id)
+        if matching.len() == MATCH_LIMIT {
+            truncated = true;
+            break;
+        }
+        matching.push((entry, attempt_id.to_owned()));
+    }
+    let mut indices = Vec::with_capacity(matching.len());
+    for (entry, attempt_id) in matching {
+        if !valid_attempt_id(&attempt_id)
             || !entry
                 .file_type()
                 .is_ok_and(|kind| kind.is_dir() && !kind.is_symlink())
@@ -1490,7 +1505,7 @@ fn collect_attempt_index(
             continue;
         };
         if value["job_id"].as_str() != Some(id.as_str())
-            || value["attempt_id"].as_str() != Some(attempt_id)
+            || value["attempt_id"].as_str() != Some(attempt_id.as_str())
             || !value["status"].is_string()
         {
             unreadable += 1;
@@ -1500,7 +1515,7 @@ fn collect_attempt_index(
             unreadable += 1;
             continue;
         };
-        indices.push((started, attempt_id.to_owned(), dir));
+        indices.push((started, attempt_id, dir));
     }
     indices.sort_unstable_by(|(a_time, a_id, _), (b_time, b_id, _)| {
         b_time.cmp(a_time).then_with(|| b_id.cmp(a_id))
@@ -4743,6 +4758,34 @@ mod tests {
         let result = list(&ws, &job).unwrap();
         assert_eq!(result["attempts"][0]["material_manifest_incomplete"], true);
         assert_eq!(result["attempts"][0]["status"], "manual_review");
+    }
+
+    #[test]
+    fn unrelated_archives_do_not_limit_job_history_or_document_candidates() {
+        let root = tempfile::tempdir().unwrap();
+        let ws = Workspace::open(root.path()).unwrap();
+        let job = JobIdentityId::new("fictional-selected-job").unwrap();
+        let attempts = root.path().join("application-records");
+        fs::create_dir(&attempts).unwrap();
+        let unrelated = Sha256Digest::of("fictional-other-job");
+        for number in 0..2001 {
+            fs::create_dir(attempts.join(format!("{}-{number}", &unrelated.as_str()[..16])))
+                .unwrap();
+        }
+        let selected = Sha256Digest::of(job.as_str());
+        let dir = attempts.join(format!("{}-export", &selected.as_str()[..16]));
+        fs::create_dir(&dir).unwrap();
+        let metadata = json!({"job_id":job.as_str(),"attempt_id":"export","started_at":42,"status":"manual_review"});
+        fs::write(dir.join("attempt.json"), metadata.to_string()).unwrap();
+        fs::write(dir.join("document-export.json"), b"{}").unwrap();
+
+        let page = list_page(&ws, &job, 0).unwrap();
+        assert_eq!(page["scan_truncated"], false);
+        assert_eq!(page["unreadable"], 0);
+        assert_eq!(page["attempts"][0]["attempt_id"], "export");
+        let documents = generated_evidence_index(&ws, &job).unwrap();
+        assert_eq!(documents.attempts, ["export"]);
+        assert!(!documents.incomplete);
     }
 
     #[test]

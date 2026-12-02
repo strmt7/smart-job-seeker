@@ -14,6 +14,10 @@ on:
         description: Check one public Jobicy search and status batch (run at most hourly)
         type: boolean
         default: false
+      archive_history:
+        description: Reopen and page 2,400 fictional application records
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -152,6 +156,10 @@ jobs:
       - name: Restore a large encrypted workspace and reopen its unsent packet
         timeout-minutes: 3
         run: python -B tools/qualify_workspace_backup.py --executable target/release/waypoint_web.exe --large-packet
+      - name: Verify large saved application histories
+        if: inputs.archive_history
+        timeout-minutes: 3
+        run: python -B tools/qualify_attempt_history.py --executable target/release/waypoint_web.exe
       - name: Prepare the development browser qualification driver
         run: npm install --prefix target/layout-qa --no-save --ignore-scripts playwright-core@1.65.0
       - name: Qualify the Windows package with bundled CPU tools

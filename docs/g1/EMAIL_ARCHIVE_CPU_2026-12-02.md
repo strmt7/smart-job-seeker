@@ -107,3 +107,26 @@ build showed the correct result at 1,280 and 412 pixels for the intact, missing,
 same-length changed and restored image cases. All eight candidate observations
 kept the original report. Four processes closed their listeners and no jobs
 left the loopback workspace. [Saved review projection](../../apps/web_app/src/attempt_record.rs) · [Status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html)
+
+## Reading a large shared archive
+
+The legacy directory stores each attempt under a prefix derived from its job
+ID. The previous scan spent its entire 2,000-entry allowance on whichever
+names the filesystem returned first. The reader now spends that metadata
+allowance on the selected job. It checks filenames separately and reports a
+limited scan if the extra name search reaches its one-second budget. The
+Windows file worker has five seconds for the entire read and projection.
+Directory enumeration order can vary between calls on both supported test
+platforms. [Rust directory iteration](https://doc.rust-lang.org/std/fs/fn.read_dir.html) · [Windows directory enumeration](https://learn.microsoft.com/en-us/windows/win32/fileio/listing-the-files-in-a-directory)
+
+The compiled check created three fictional jobs and supplied 800 legacy
+records per job, including equal creation times. It compared all 48 pages
+against an independent sort by creation time and attempt ID, then reopened
+the workspace after adding a later record. The previous app failed the first
+page. The corrected Linux app returned all 2,400 records, recovered the new
+first result, and reopened the same original review event. Median page time
+was 11.30 ms on this host. All three app processes closed their listeners.
+The corrected binary SHA-256 was
+`fe10ca09bffd432ed5dc9795534cbbcf07d91a4bdf7e576cf51f9298faa6bc90`.
+The `archive_history` CI input runs this fixture on compiled Windows.
+[Compiled qualification](../../tools/qualify_attempt_history.py)
