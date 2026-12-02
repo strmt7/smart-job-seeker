@@ -533,8 +533,12 @@ flowchart LR
 | Generated CVs and letters | The draft owner resolves a live task or sealed result by job and draft identity. A coherent read supplies the visible job and whether its draft inputs are current. A metadata page seeks the stored creation time and ID. Revisiting a page uses its original first row. [Draft review owner](../../apps/web_app/src/draft_review.rs) · [Compiled recovery and paging](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-completed-document-independently-of-the-jobs-list) |
 | Saved application and restore | Bind archived materials to exact file digests. The compiled recovery check reopens a relocated copy and compares both history and packet bytes. Windows evidence uses SQLCipher with the original account's DPAPI key. [Recovery qualifier](../../tools/qualify_workspace_backup.py) |
 
-The full workspace read still supplies the list, pending email lookups and
-selection reconciliation. The indexed page design moves selected job and
+The full workspace read still supplies the list and selection reconciliation.
+The email composer reads its selected role and PDF names in one SQLite
+snapshot. The answer worker binds each live and replayed result to its
+producing workflow. Email suggestion polls also bind the displayed job.
+[Composer recovery](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-an-email-suggestion-and-its-attachments)
+ The indexed page design moves selected job and
 pending work to explicit revision-bound reads first. Then the jobs list can
 request a small ranked page with stable tie-breaks and exact archive and
 text-filter semantics. A stale page cursor must let the browser refresh the

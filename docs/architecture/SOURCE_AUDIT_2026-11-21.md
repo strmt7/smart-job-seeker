@@ -876,6 +876,25 @@ The browser's response ordering also covers a page request overtaken by a
 document selection. Source inspection of the surrounding dispatcher and
 workspace UI remains partial. [Compiled archive experiment](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#finding-an-older-cv-or-letter)
 
+### Compensation and composer source update
+
+At `d18178e98c3f1adcea64a885dd8a4c806a56a254` the same Git-object pass
+mapped 265,582 lines in 886 first-party files and 12,118 functions or
+callbacks. The tree contained 1,554 tracked files. The ledger SHA-256 was
+`3b3c02db60f0d488a2d685c4bf4b0edc5ed84e62c833b7d4da44f555c5f03aec`.
+The route dispatcher spans 6,227 lines with 794 direct branch sites under
+this grammar. The form preview still spans 99,322 source bytes and the
+browser’s form extractor spans 91,701. These counts locate review work.
+
+The compensation pass followed published decimal fields, tier membership,
+empty observations, revision ordering and reopening on Windows. The email
+pass followed a tab pointer through the selected-job read, worker and
+replay ownership, user acceptance, attachment selection and downloaded
+MIME bytes. The browser and native worker used separate tests. Both paths
+have named cases in the release plan. Whole-file semantic coverage remains
+open for the surrounding dispatcher, form preview and browser extractor.
+[Pay evidence](../g1/BOARD_SALARY_2026-12-02.md) · [Composer and attachment checks](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-an-email-suggestion-and-its-attachments)
+
 ### Application history and document evidence reads
 
 | Complete source file | Physical lines | SHA-256 prefix |

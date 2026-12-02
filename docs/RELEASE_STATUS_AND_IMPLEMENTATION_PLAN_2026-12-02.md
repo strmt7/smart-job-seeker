@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU code checkpoint is `08ae09f9`. Each verification row
+`acc24cee`. The CPU code checkpoint is `d18178e9`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/08ae09f95804ef2e883f1c56cc71bac911feab18) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/d18178e98c3f1adcea64a885dd8a4c806a56a254) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December syntax map covers 264,437 physical lines across all 881
+The December syntax map covers 265,582 physical lines across all 886
 first-party source, test and configuration files on that commit. It maps
-12,050 function and callback spans. The recorded manual reviews cover 45
+12,118 function and callback spans. The recorded manual reviews cover 45
 whole files at an earlier revision and eight archive, installation and
 document files at a later revision, with overlap. The remaining semantic
 review starts at the route dispatcher, the form preview and browser form
@@ -34,7 +34,8 @@ extraction. Each refactor has an entry point and a workflow test below.
 | Import an employer board | Jobs, listing revisions, source observations, routes and run progress commit in one transaction. A content or employer-name change preserves the saved job when its publisher identity still agrees. The completion report reopens after restart. | Earlier reports can lack the parsed and rejected counts needed to verify that a board returned no listed jobs. Ambiguous publisher IDs need review. |
 | Check a saved Jobicy listing | A user-initiated batch keeps the selected role and other saved listings current with Jobicy's public status endpoint. The app shows confirmed closure and unverifiable listings outside Active, and retains the original application stage and history. | The provider's observation has its own check time. Verify the employer application route separately. |
 | Check where a remote job can be done | Jobicy's published eligibility can resolve an exact requested location. The selected job names the publisher as the evidence source. | Ambiguous or unconfirmed locations stay visible for review. Work authorization remains a separate requirement. |
-| Inspect advertised pay | The saved job shows the amounts, currency, period and published terms from Jobicy and Lever. A refresh that changes the open listing requires the user to reopen its current version before using its evidence. | A range with unknown basis, geography or compensation category cannot establish a strict salary match. |
+| Inspect advertised pay | Jobicy and Lever ranges retain their amount, period and currency. Ashby compensation retains the publisher’s tier, component and currency, including bonus and equity. The optimized Windows executable reopened all 114 jobs from three live Ashby boards. | Ambiguous period, pay category, gross/net basis and geographic eligibility still require review. |
+| Resume an email suggestion | The composer opens the selected role and its PDF list even when the dashboard exceeds its size limit. The user must choose to copy the suggestion into the message. Two compiled browser journeys downloaded the expected unsent email and exact PDF. | Unused suggestions have a ten-minute in-process replay window. Saved unsent email files persist in the application record. |
 | Decide whether a role fits | A score can be traced to a listing excerpt and a reviewed candidate fact. The panel verifies each supported or contradicted row against the native review request, exact pair and verdict, including any reconciliation. | Historical native trial scored 57% and 50% on two inventory cases whose expected score was 79%. Neither passed and three of the five cases remained unassessed. |
 | Reopen a past application | History keeps its page order as new attempts arrive. A user can return to an earlier review for the selected PDF, even after many reviews of other files. | A scan that reaches its I/O or time budget reports incomplete coverage. A fresh complete scan can replace the cached order. |
 | Prepare and inspect PDFs | Native rendering exposes saved form values and annotation coverage. A text edit is checked against the original's rendered pages. A 50-page French sample isolated a changed page at page 29. | Readable text extraction and a valid PDF do not establish factual accuracy. Final CV and letter still need an installed model and full visual review. |
@@ -48,7 +49,7 @@ extraction. Each refactor has an entry point and a workflow test below.
 
 | Research question | Consequence for the product | Primary source |
 | --- | --- | --- |
-| What compensation did the publisher actually specify? | Preserve the numeric lexemes and available terms at the observed listing revision. Check the entire response, including every row without pay. Keep separate location tiers and compensation components when extending the importer. | [Lever posting fields](https://github.com/lever/postings-api) · [Jobicy public API](https://jobicy.com/jobs-rss-feed) · [Ashby compensation](https://developers.ashbyhq.com/docs/public-job-posting-api) |
+| What compensation did the publisher actually specify? | Three Ashby feeds supplied 235 tiers, 510 tier-specific components and 180 summary components. Twelve individual Greenhouse responses exposed seven published ranges and five empty arrays. Two Discord ranges explicitly described on-target earnings. | [Matched public board evidence](g1/BOARD_SALARY_2026-12-02.md) · [Greenhouse Job Board API](https://docs.greenhouse.io/job-board.html) |
 | How do other products help users focus on current applications? | Implemented reversible archiving with a separate visibility revision. A stale tab cannot discard a more recent choice. Check retained stage, history, packet and keyboard focus together. | [Teal application tracking](https://help.tealhq.com/en/articles/14435727-how-to-track-your-job-applications) |
 | What does it mean to collect materials for one application? | Treat the vacancy, chosen documents, recipient and attempt as one retrievable packet. After restart or restore, download and independently parse the returned bytes. | [Huntr application packets](https://help.huntr.co/en/articles/14367332-application-hub-and-packets) |
 | How should users carry work between installations? | Reactive Resume documents PDF, Word and reimportable JSON alongside its job tracker. Smart Jobseeker now measures exact PDF and application history recovery on the original Windows account. A future study should measure portable resume text separately from exact application packet recovery across accounts. | [Reactive Resume](https://rxresu.me/) |
@@ -80,6 +81,8 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | Browser fixture rerun | The first attempt at `e1d6012a` timed out opening the initial fictional loopback page in one fixture. It reported 139 passed and one failed. GitHub reran that job on the same commit, with 140 passed, zero failed and four filtered out. All five CI jobs finished successfully. [Initial browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/46902905318/job/143537094274) · [Browser rerun](https://github.com/strmt7/smart-job-seeker/actions/runs/46902905318/job/143551466303) |
 | Saved pay and concurrent refresh | A compiled replay of 61 public jobs recovered all 14 published ranges and all 13 accompanying Lever notes. The other 47 jobs showed no salary. On a fictional two-session revision, the app refused five independently changed display fields. Keyboard refresh at 1280 and 412 pixels reopened the same job with its new title and pay. [Import and refresh evidence](g1/BOARD_SALARY_2026-12-02.md) |
 | Reopened board search | Direct connections from this cloud host to the Indeed Flex Greenhouse and Sport Alliance Lever EU feeds were refused. Both source failures survived restart with the diagnostic connection addresses removed. At 1,280 and 412 pixels the compiled UI showed that both boards could not be verified. Neither result establishes whether the employer had vacancies. |
+| Native Windows compensation and draft recovery | The optimized Windows executable read all three live Ashby boards, reopened all 114 jobs after restart and returned identical saved compensation. All five CI jobs passed. The Windows workspace ran 1,644 Rust tests with zero failures and 462 ignored tests in 43 sections. Separate Windows checks passed the sealed draft recovery and pagination tests. [Public compensation run](https://github.com/strmt7/smart-job-seeker/actions/runs/46937908505/job/143664292558) · [Saved draft pagination run](https://github.com/strmt7/smart-job-seeker/actions/runs/46934958904/job/143653960923) |
+| Email composer at 90,000 jobs | Desktop and narrow Chromium each recovered the selected job and both available PDFs. Independent MIME parsing verified the unsent message and chosen attachment. The model completion was fictional. Linux passed 1,521 workspace tests, all 175 UI scripts and 90 compiled layout cases. [Email recovery workload](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-an-email-suggestion-and-its-attachments) |
 | Official board response replay | Independent, robots-permitted, anonymous HTTPS reads of those exact registered API URLs returned 15 and 8 postings respectively. The compiled workspace importer stored all 23. Replaying the same bytes inserted zero jobs and counted all 23 as unchanged. All 23 saved identities reopened and the compiled dashboard returned all 23 exact publisher URLs. This measures import, deduplication and persistence for those two responses. [Indeed Flex feed](https://boards-api.greenhouse.io/v1/boards/indeedflex/jobs?content=true) · [Sport Alliance feed](https://api.eu.lever.co/v0/postings/sportalliance?mode=json) |
 | Moved employer listing | A fictional Ashby refresh replaced the listing URL and application route with the source's new addresses. The previous address, user-edited description and shortlist stage survived restart. A late older response left the new route in place. [Posting move evidence](g1/BOARD_LISTING_MOVES_2026-12-02.md) |
 | Imported listing text | The corrected HTML extraction retained eligibility wording after literal comparison signs and preserved previously reviewed text when new source evidence arrived. All 28 recorded provider rows kept identical descriptions, listing URLs and remote evidence. [Listing extraction evidence](g1/BOARD_DESCRIPTION_TEXT_2026-12-02.md) |
@@ -217,13 +220,16 @@ packet and the number of incorrect ready states are meaningful comparisons.
    falls outside the queue. Reopen after overlapping import and verify the
    reviewed choice and authoritative application identity.
 
-6. Extend compensation evidence in source order. Start with one permitted
-   Ashby response that has multiple geographic tiers. Bind each amount,
-   currency, interval, component and place to its tier. A displayed total
-   must identify what the publisher included. Repeat with a Greenhouse
-   detail that reports cents. Keep missing units, geographic eligibility and
-   gross/net basis unresolved. Replay revisions, partial ranges, removals
-   and late observations before enabling a new comparison in ranking.
+6. Ashby tiered compensation now survives issuer revisions, a schema-62
+   upgrade and a native Windows restart. Implement a user-requested Greenhouse
+   detail lookup for a saved job. Use the documented public posting ID, verify
+   the returned ID and listing URL, and retain every range title, amount in
+   cents, currency and disclosure. Show the check time and distinguish an
+   empty range list from a failed lookup. The December sample includes annual
+   base salary and on-target earnings. Keep these categories distinct.
+   Qualify a changed posting, late response, source outage and reopen before
+   enabling any compensation comparison in ranking.
+   [Greenhouse detail sample](g1/BOARD_SALARY_2026-12-02.md#greenhouse-pay-on-individual-postings)
 
 [Discovery cohort](g1/PUBLIC_DISCOVERY_COHORT_2026-11-20.md) · [Fit protocol](g1/FIT_PANEL_PROTOCOL_2026-11-23.md) · [Compiled fit workflow](../tools/qualify_fit_workflow.py) · [CPU duplicate review](g1/CPU_DUPLICATE_REVIEW_2026-12-02.md)
 

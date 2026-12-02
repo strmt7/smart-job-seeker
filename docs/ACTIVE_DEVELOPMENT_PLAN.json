@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-02",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "08ae09f95804ef2e883f1c56cc71bac911feab18",
+    "code_checkpoint": "d18178e98c3f1adcea64a885dd8a4c806a56a254",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,10 +21,10 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-02",
-    "code_checkpoint": "08ae09f95804ef2e883f1c56cc71bac911feab18",
-    "rust_checkpoint": "08ae09f95804ef2e883f1c56cc71bac911feab18",
-    "linux_workspace": {"passed": 1517, "failed": 0, "ignored": 327, "sections": 43},
-    "linux_ui_scripts": {"passed": 174, "failed": 0},
+    "code_checkpoint": "d18178e98c3f1adcea64a885dd8a4c806a56a254",
+    "rust_checkpoint": "873330af9e5e1fae9b48f86abc3e61a9528bb049",
+    "linux_workspace": {"passed": 1521, "failed": 0, "ignored": 327, "sections": 43},
+    "linux_ui_scripts": {"passed": 175, "failed": 0},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "compiled_workspace": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md",
@@ -119,6 +119,38 @@
         "converted_pdf": {"pages": 1, "expected_text_present": true, "rendered": true, "sha256": "9ab04bd088cc16b49eb2585e3b841cd437d2c85eab26ef6dd98e0c783723ff6c"},
         "encrypted_restore": {"files": 14, "bytes": 35996296, "draft_bytes": 14346385, "verified_packet_files": 9, "restored_pdfs": 5, "profile_reopened": true, "missing_key_retry_verified": true}
       }
+    },
+    "native_ashby_compensation": {
+      "commit": "0637ce89645841346bf426b509b54b374dad05a6",
+      "run": 46937908505,
+      "job": 143664292558,
+      "feeds": 3,
+      "jobs_reopened": 114,
+      "jobs_with_compensation": 84,
+      "jobs_with_multiple_tiers": 61,
+      "tiers": 235,
+      "tier_components": 510,
+      "partial": 0,
+      "closed_listeners": 2,
+      "executable_sha256": "a823ec584233a71a8b3df46640d21fa0ea4aa25ec5dfe21dd7d340c32ec011ee",
+      "windows_rust": {
+        "passed": 1644,
+        "failed": 0,
+        "ignored": 462,
+        "sections": 43
+      },
+      "evidence": "docs/g1/BOARD_SALARY_2026-12-02.md#native-windows-discovery-and-cold-reopen"
+    },
+    "email_composer_recovery": {
+      "jobs_in_fixture": 90000,
+      "browser_widths": [
+        1280,
+        412
+      ],
+      "pdfs_offered": 2,
+      "downloaded_attachments_verified": 1,
+      "model_response": "fictional",
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-an-email-suggestion-and-its-attachments"
     },
     "observed_public_provider_check": {
       "head_sha": "69f44893b40bcb4f002905f2d807c5e88a8e22e4",

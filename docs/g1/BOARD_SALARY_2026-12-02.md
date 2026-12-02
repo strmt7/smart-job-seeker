@@ -149,3 +149,43 @@ The original public fetch and the compiled replay used separate transports.
 On this Linux host the compiled app's direct live connections reported
 network errors for all three boards. The text-matching and salary
 constraints continue to require their own evidence.
+
+### Native Windows discovery and cold reopen
+
+The optimized Windows executable read the public Ashby, Linear and PostHog
+boards through its ordinary discovery worker. The three feeds returned 74,
+31 and nine jobs. The workspace reopened all 114 after a process restart,
+with identical pay evidence and 30 absent records. It preserved 235 tiers
+and 510 tier-specific components across 84 jobs. Sixty-one jobs had
+multiple tiers. Both app listeners closed. The executable SHA-256 was
+`a823ec584233a71a8b3df46640d21fa0ea4aa25ec5dfe21dd7d340c32ec011ee`.
+[Hosted native discovery](https://github.com/strmt7/smart-job-seeker/actions/runs/46937908505/job/143664292558) · [Qualification implementation](../../tools/qualify_board_pay.py)
+
+## Greenhouse pay on individual postings
+
+The public Job Board API documents `pay_transparency=true` on an individual
+posting. The American and European employer samples were fetched on
+2 December. The API host’s robots response permitted these unauthenticated
+GETs. Four evenly spaced postings in each published job list were selected
+before inspecting pay. Every returned posting ID and listing address
+matched the corresponding board row.
+
+| Employer board | Listed jobs | Details sampled | Published pay ranges | Empty range lists |
+| --- | ---: | ---: | ---: | ---: |
+| Figma | 136 | 4 | 3 | 1 |
+| Discord | 30 | 4 | 4 | 0 |
+| HR Wallingford | 6 | 4 | 0 | 4 |
+
+All twelve bulk rows omitted the structured range field. All twelve detail
+responses contained it. The three populated Figma labels said “Annual Base
+Salary Range”. Two Discord labels said “On Target Earnings” and two said
+“Base Salary”. The amounts used `min_cents`, `max_cents` and currency
+`USD`. The detail also carried employer disclosure text. Location, period
+and pay category need evidence from that particular published range.
+
+The next implementation step is an explicit read from a selected saved
+posting. Bind its response to the publisher’s job ID, saved address and
+local revision. Preserve a previous observation when retrieval fails. A
+successful empty list records an observation with its own time. Compare
+exact cents and labels after restart and across a later employer update.
+[Greenhouse Job Board API](https://docs.greenhouse.io/job-board.html) · [Figma posting](https://boards-api.greenhouse.io/v1/boards/figma/jobs/5426468004?pay_transparency=true) · [Discord on-target earnings](https://boards-api.greenhouse.io/v1/boards/discord/jobs/8945798002?pay_transparency=true) · [HR Wallingford posting](https://boards-api.greenhouse.io/v1/boards/hrwallingford/jobs/5048532101?pay_transparency=true)
