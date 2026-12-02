@@ -768,14 +768,42 @@ scripts. Two JavaScript files are async expressions passed to DevTools
 through `Runtime.callFunctionOn`. Both parsed in that function-expression
 scope. Rust formatting and workspace tests covered the compiled crate graph.
 
-The recorded whole-file reviews that match this source revision cover 42
-first-party files and 13,406 lines. The ledger also records selective reviews
+The recorded whole-file reviews that match this source revision cover 45
+first-party files and 14,436 lines. The ledger also records selective reviews
 of other files at their exact source revisions. Continue with the remaining
 route handlers in `apps/web_app/src/main.rs`, workspace state and recovery in
 `apps/web_app/web/app.js`, and the saved form and application history owners.
 Bind each review to its source digest, note entry points and failure behavior,
 and retest observed defects through the compiled app. Full line coverage
 remains open.
+
+### Application history and document evidence reads
+
+| Complete source file | Physical lines | SHA-256 prefix |
+| --- | ---: | --- |
+| `apps/web_app/src/attempt_history.rs` | 466 | `0011a23d92ca` |
+| `apps/web_app/src/attempt_review.rs` | 268 | `6f2872205e94` |
+| `apps/web_app/src/document_job_check.rs` | 296 | `29203a588544` |
+
+The Linux route reads through the active workspace. The Windows worker opens
+the archive and its database projection outside the main request loop. The
+parent compares saved listing or document context again before replying.
+Saved answer history reads the current profile only when an answer refers
+to a career entry. Activity displays the latest bounded event summaries and
+leaves both resolution and submission status unassessed. A selected document
+review is tied to the exact PDF digest and reports whether its context is
+current. [Read dispatcher](../../apps/web_app/src/attempt_history.rs) · [Windows dispatch](../../apps/web_app/src/archive_read.rs) · [Document evidence](../../apps/web_app/src/document_job_check.rs)
+
+The history and document evidence searches first enumerate 2,000 entries in
+one shared archive directory. The job filter and sort run inside that window.
+When a compiled Linux fixture held 2,400 records for three fictional jobs,
+the newest attempt for the selected job sat at directory position 2,001 and
+was absent from its first page. The response reported a limited scan with
+zero unreadable records. Moving only the other jobs' 1,600 directories out of
+the scan restored the expected first result. The exact-ID review returned
+identical activity in both runs. All three app listeners closed. The build
+SHA-256 was `d4bc4238f8342a91a166974f21fc70035223e179c672307bacdfecd31627cc2b`.
+[Shared enumeration](../../apps/web_app/src/attempt_record.rs#L1432) · [Direct read](../../apps/web_app/src/attempt_record.rs#L1635) · [Implementation steps](../RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md#3-prove-the-document-packet-and-the-effect-of-learning--r06-r09-r10)
 
 ### Persisted visibility and qualification entry points
 

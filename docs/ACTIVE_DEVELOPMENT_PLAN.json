@@ -31,6 +31,20 @@
     "publisher_revision": "docs/g1/BOARD_LISTING_MOVES_2026-12-02.md",
     "remote_location": "docs/g1/JOBICY_REMOTE_LOCATION_2026-12-02.md",
     "saved_archives": "docs/g1/EMAIL_ARCHIVE_CPU_2026-12-02.md",
+    "observed_current_windows_code_check": {
+      "head_sha": "e1d6012ad7a11dc08efc57c5c7a12a8f20273c71",
+      "ci_run": 46902905318,
+      "build_job": 143537093409,
+      "build_attempt": 1,
+      "executable_sha256": "99bbe25dd53b8659b49a7a2b1d6e7c7c4ab9f3c3c7a272fa573401f2d5c23087",
+      "windows_workspace": {"passed": 1630, "failed": 0, "ignored": 462, "sections": 43},
+      "warnings_denied_clippy_passed": true,
+      "compiled_windows_layout_cases": {"passed": 358, "failed": 0, "real_browser_zoom_passed": true, "report_sha256": "8b63ccab34b738d6bc88c2838bb6d4a45e9c23394aa5aaa1e19bffaa87d278bb"},
+      "encrypted_restore": {"files": 14, "bytes": 35971720, "draft_bytes": 14346385, "verified_packet_files": 9, "restored_pdfs": 5, "profile_reopened": true, "missing_key_retry_verified": true},
+      "first_browser_job": {"id": 143537094274, "passed": 139, "failed": 1, "filtered_out": 4, "failure": "Timed out before the first fictional loopback page opened in one fixture."},
+      "browser_job_rerun": {"id": 143551466303, "workflow_attempt": 2, "passed": 140, "failed": 0, "ignored": 0, "filtered_out": 4},
+      "ci_final_conclusion": "success"
+    },
     "observed_successful_hosted_check": {
       "head_sha": "16c7766eeb1bffcbb0c65da11ed3f15b74fac1c4",
       "ci_run": 46897331169,
@@ -186,6 +200,16 @@
       "line_ranges_sha256": "ab4238c42dc525215b9f1927eed751b52a8ae2ac90f004c7df34c1519546789e",
       "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md",
       "followup_scopes": ["cold restore and email archive", "compiled evaluation grader and seeder", "pane layout", "saved form archive and worker", "Windows package publication"]
+    },
+    "archive_read_followup": {
+      "date": "2026-12-02",
+      "source": "e1d6012ad7a11dc08efc57c5c7a12a8f20273c71",
+      "line_ranges_sha256": "733294c091fb2b00f25a34d5f48b6fd5dcd13c7db5795a802c94879698902e37",
+      "additional_whole_files": 3,
+      "additional_whole_file_lines": 1030,
+      "selected_lines_read": 666,
+      "compiled_replay_sha256": "23dcd10b5d4441014c4d8df04e15ea704f95e29af1446c6b9ef8e278c2c83cdb",
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#application-history-and-document-evidence-reads"
     }
   },
   "boundaries": [
@@ -1108,6 +1132,7 @@
       "execution_batch": "E",
       "steps": [
         "Complete per-attempt manifest for original ad, final PDFs, answers, screenshots, hashes and honest outcomes.",
+        "Index published attempts per job with recoverable legacy backfill and revision-bound pages. Reuse the current direct archive verifier and prove that 1,600 unrelated attempts cannot hide the selected job's newest record.",
         "Qualify crash/cancel/restart at journal and artifact boundaries; never auto-retry ambiguous external writes.",
         "Qualify inbox correlation and prepared email packages without application sending.",
         "Exercise final dispatch/confirmation/idempotency mechanisms only on fictional loopback forms/local mail server; retain explicit user-grant design."

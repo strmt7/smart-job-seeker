@@ -22,8 +22,8 @@ read 12 files in full across discovery, ranking and state projection.
 Subsequent passes recorded exact file revisions for archived application
 evidence, the panel seeder and grader, window geometry and Windows package
 publication. The latest inventory covers 262,139 lines of first-party code,
-tests and configuration. It includes a structural pass and 42 documented
-whole-file reviews covering 13,406 lines at this revision. Full manual line
+tests and configuration. It includes a structural pass and 45 documented
+whole-file reviews covering 14,436 lines at this revision. Full manual line
 review remains open.
 [Current workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-2-workspace-architecture) · [Source line ledger](architecture/SOURCE_AUDIT_2026-11-21.md#current-source-inventory-and-review-progress)
 
@@ -71,7 +71,8 @@ packet and the number of incorrect ready states are meaningful comparisons.
 
 | Check | Result and scope |
 | --- | --- |
-| Rust workspace | Linux passed 1,506 tests with 327 explicitly ignored at `e1d6012a`. Hosted Windows passed 1,630 with 462 ignored at `16c7766e`. Both reported 43 sections and zero failures. Windows also completed all 358 compiled layout cases including real browser zoom. The earlier Windows LCOV checkpoint recorded 99,991 lines hit out of 163,866 across 231 Rust files (61.02%). [Hosted Windows run](https://github.com/strmt7/smart-job-seeker/actions/runs/46897331169/job/143517209142) |
+| Rust workspace | At `e1d6012a`, Linux passed 1,506 tests with 327 explicitly ignored and hosted Windows passed 1,630 with 462 ignored. Both reported 43 sections and zero failures. Windows passed Clippy with warnings denied and the optimized build, then completed all 358 compiled layout cases including real browser zoom. The earlier Windows LCOV checkpoint recorded 99,991 lines hit out of 163,866 across 231 Rust files (61.02%). [Hosted Windows build](https://github.com/strmt7/smart-job-seeker/actions/runs/46902905318/job/143537093409) |
+| Browser fixture rerun | The first attempt at `e1d6012a` timed out opening the initial fictional loopback page in one fixture. It reported 139 passed and one failed. GitHub reran that job on the same commit, with 140 passed, zero failed and four filtered out. All five CI jobs finished successfully. [Initial browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/46902905318/job/143537094274) · [Browser rerun](https://github.com/strmt7/smart-job-seeker/actions/runs/46902905318/job/143551466303) |
 | Reopened board search | Direct connections from this cloud host to the Indeed Flex Greenhouse and Sport Alliance Lever EU feeds were refused. Both source failures survived restart with the diagnostic connection addresses removed. At 1,280 and 412 pixels the compiled UI showed that both boards could not be verified. Neither result establishes whether the employer had vacancies. |
 | Official board response replay | Independent, robots-permitted, anonymous HTTPS reads of those exact registered API URLs returned 15 and 8 postings respectively. The compiled workspace importer stored all 23. Replaying the same bytes inserted zero jobs and counted all 23 as unchanged. All 23 saved identities reopened and the compiled dashboard returned all 23 exact publisher URLs. This measures import, deduplication and persistence for those two responses. [Indeed Flex feed](https://boards-api.greenhouse.io/v1/boards/indeedflex/jobs?content=true) · [Sport Alliance feed](https://api.eu.lever.co/v0/postings/sportalliance?mode=json) |
 | Moved employer listing | A fictional Ashby refresh replaced the listing URL and application route with the source's new addresses. The previous address, user-edited description and shortlist stage survived restart. A late older response left the new route in place. [Posting move evidence](g1/BOARD_LISTING_MOVES_2026-12-02.md) |
@@ -86,6 +87,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | Optimized application recovery | The real Linux executable restored 10 files totaling 424,818 bytes. The app verified six packet files and downloaded both PDFs. Two application processes exited normally and both loopback listeners closed. Linux used SQLite. |
 | Large packet after relocation | The current optimized Linux app restored 13 files and 35,754,364 workspace bytes. With the original offline, it reopened the exact saved profile, verified all nine packet files and downloaded the original five PDFs and 14,346,385-byte unsent draft. Both app processes and listeners closed. |
 | Saved email archive review | A matched Linux test reduced summary peak memory from about 41 MiB to 13 MiB. The same complete inventory and exact draft still reopened. The near-limit cold restore is now an option of the checked-in runner. [Email archive evidence](g1/EMAIL_ARCHIVE_CPU_2026-12-02.md) |
+| Finding a saved attempt | In a 2,400-record fixture, shared directory enumeration omitted the selected job's newest attempt and reported a limited scan. Its exact review still opened. Excluding the 1,600 records for other jobs restored the expected first result. The current history and document evidence lookups still share this scan limit. [Source and compiled evidence](architecture/SOURCE_AUDIT_2026-11-21.md#application-history-and-document-evidence-reads) |
 | Near-limit Windows restore | Hosted Windows restored 14 files and 35,971,720 bytes with SQLCipher and the workspace DPAPI key. It reopened the exact 14,346,385-byte unsent draft and verified all nine members, including five PDFs. Missing-key startup preserved the database and reopened the same draft after restoring the key and selecting Retry. All three app processes exited and their listeners closed. [Hosted Windows check](https://github.com/strmt7/smart-job-seeker/actions/runs/46862855413/job/143396398676) |
 | Windows package assembly | A controlled interruption left the requested ZIP path free. A retry published a readable archive whose executable and library matched the retained build receipt even when the source paths changed later. A competing ZIP retained its bytes. Clean-host installation remains a separate check. [Packaging review](architecture/SOURCE_AUDIT_2026-11-21.md#windows-package-publication) |
 | Installed Windows package | The hosted minimal ZIP passed install, bundled PDF rendering, repair and uninstall. The installed executable restored the encrypted workspace's 14 files and reopened the same 14,346,385-byte unsent draft and five PDFs. Uninstall preserved the prior program copy. The hosted runner had administrator privileges. [Installed-package run](https://github.com/strmt7/smart-job-seeker/actions/runs/46878565270/job/143451191309) |
@@ -234,6 +236,22 @@ packet and the number of incorrect ready states are meaningful comparisons.
    Preserve the original status and any uncertain external effect. Exercise
    the cold restore with the original workspace inaccessible and check the
    same records through the app again.
+5. Add a rebuildable per-job attempt index in the workspace database. Store
+   job ID, attempt ID, creation time and document evidence references.
+   Keep the archive files authoritative for packet bytes and recorded
+   outcomes. Upsert only after publishing the attempt metadata. An interrupted
+   restore or write must reconcile existing archive entries by stable identity.
+   Reuse the bounded Windows archive worker for legacy scans. Report progress
+   and unreadable counts until a full pass finishes. Keep direct attempt
+   reads available during the scan.
+6. Read history by `(started_at, attempt_id)` in descending order for a
+   single job, and use an explicit history revision when paging. Filter
+   document candidates by exact PDF digest and recheck the selected archive
+   record and current context. Grade the same 2,400-record fixture plus a
+   late-created record, equal times, an interrupted rebuild and a cold
+   restore on Windows. The newest attempt must stay visible with all 1,600
+   other records present. Confirm packet bytes remain exact and incomplete
+   archive evidence stays visible at each stage.
 
 [Native document journey](../tools/qualify_document_journey.py) · [Email verifier](../tools/qualification_email.py) · [Experience storage](../crates/waypoint_workspace/src/form_experience.rs) · [Compiled recovery qualification](../tools/qualify_workspace_backup.py)
 
