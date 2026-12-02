@@ -2358,7 +2358,62 @@ mod tests {
         json!({"task_id":ID,"archive_written":true,"archive_inventory_sha256":Sha256Digest::of(&test_inventory()).as_str(),"needs_review":false,"report":{"recorded_resources":1,"requests":2}})
     }
 
-    #[cfg(all(windows, feature = "sqlcipher"))]
+    fn preparation_fixture_root(target: &Path, root: &Path) -> bool {
+        let Ok(relative) = root.strip_prefix(target) else {
+            return false;
+        };
+        let mut parts = relative
+            .iter()
+            .map(|part| part.to_str().unwrap_or_default());
+        match (parts.next(), parts.next(), parts.next()) {
+            (Some(single), None, None) => single.starts_with("preparation-ui-"),
+            (Some(panel), Some(case), None) if panel.starts_with("preparation-panel-") => case
+                .strip_prefix("case-")
+                .and_then(|id| id.strip_suffix("-run"))
+                .is_some_and(|id| {
+                    id.len() <= 96
+                        && id.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+                        && id.bytes().all(|byte| {
+                            byte.is_ascii_lowercase()
+                                || byte.is_ascii_digit()
+                                || matches!(byte, b'_' | b'.' | b'-')
+                        })
+                }),
+            _ => false,
+        }
+    }
+
+    #[test]
+    fn preparation_seed_accepts_single_and_panel_run_directories() {
+        let target = Path::new("checkout/target");
+        for path in [
+            "preparation-ui-fixture",
+            "preparation-panel-fixture/case-realistic.panel_01-run",
+        ] {
+            assert!(
+                preparation_fixture_root(target, &target.join(path)),
+                "{path}"
+            );
+        }
+        for path in [
+            "preparation-panel-fixture",
+            "preparation-panel-fixture/case--run",
+            "preparation-panel-fixture/case-.hidden-run",
+            "preparation-panel-fixture/case-Upper-run",
+            "preparation-panel-fixture/case-valid-run/child",
+            "preparation-ui-fixture/case-valid-run",
+        ] {
+            assert!(
+                !preparation_fixture_root(target, &target.join(path)),
+                "{path}"
+            );
+        }
+        assert!(!preparation_fixture_root(
+            target,
+            Path::new("unrelated/preparation-ui-fixture")
+        ));
+    }
+
     #[test]
     #[ignore = "seeds only the owned fictional compiled-UI qualification workspace"]
     fn seed_preparation_ui_workspace() {
@@ -2392,15 +2447,16 @@ mod tests {
             .join("../../target")
             .canonicalize()
             .unwrap();
-        assert_eq!(root.parent(), Some(target.as_path()));
-        assert!(root
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .starts_with("preparation-ui-"));
+        assert!(
+            preparation_fixture_root(&target, &root),
+            "Use a single preparation fixture or a case directory in a panel segment"
+        );
         let workspace = root.join("workspace");
         fs::create_dir(&workspace).unwrap();
+        #[cfg(all(windows, feature = "sqlcipher"))]
         let mut ws = Workspace::open_encrypted(&workspace).unwrap();
+        #[cfg(not(all(windows, feature = "sqlcipher")))]
+        let mut ws = Workspace::open(&workspace).unwrap();
         let scenario = std::env::var("WAYPOINT_PREPARATION_UI_CASE").unwrap();
         let frozen: Option<FrozenCandidate> = match scenario.as_str() {
             "history" | "history-review" | "contacts" | "contacts-review" | "mixed"

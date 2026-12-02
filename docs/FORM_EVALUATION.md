@@ -438,6 +438,14 @@ runtime. Later cases in a segment hard-link the first staged model pair on
 the qualification volume. Keep space for each case's runtime files and
 retained archives.
 
+Each case directory under `target/preparation-panel-*/` uses the frozen case
+ID, as in `case-example-run`. The compiled fixture seeder accepts this
+directory and the separate `target/preparation-ui-*/` single-run directory.
+A CPU check used the compiled seeder for all 102 cases and verified the
+reopened source record for contacts, checked history and selected PDFs.
+Windows qualification uses the encrypted workspace path.
+[Seeder verification](architecture/SOURCE_AUDIT_2026-11-21.md#compiled-fixture-seeding-for-panel-runs)
+
 Use `--max-cases` to fit a segment into the available time or storage. A failed
 grade is recorded and the remaining cases run. A harness error or interruption
 stops the segment. Once the fault is understood and the previous owned process

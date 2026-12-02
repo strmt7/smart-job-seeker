@@ -536,3 +536,21 @@ failure separately from the captured screen grade. A same-length fictional
 PDF substitution retained one scored screen and zero qualified final reviews.
 Restoring the original PDF supported a new check and left the original failed
 collection recorded. All 102 frozen inputs reverified on CPU. [Preparation collection contract](../FORM_EVALUATION.md#sequential-native-panel-runs) · [Inspect evaluation sets](https://inspect.aisi.org.uk/eval-sets.html) · [Playwright assertions](https://playwright.dev/docs/test-assertions) · [Python file hashing](https://docs.python.org/3/library/hashlib.html#file-hashing)
+
+### Compiled fixture seeding for panel runs
+
+The Python scheduler creates a fresh `target/preparation-panel-*/case-*-run`
+directory for each selected case. The Rust seeder only admitted an immediate
+`target/preparation-ui-*` child, which would stop a panel before a model ran.
+The seeder now admits both generated shapes with the frozen case-ID grammar.
+Its test rejects a panel parent, unrelated containers, malformed case IDs
+and extra nesting. Both checks use the same canonical repository target.
+
+The CPU rehearsal ran the actual compiled seed test from the scheduler for
+all 18 development and 84 held-out cases using SQLite. The case rebinder
+verified every seeded snapshot against its original archive and profile.
+One independent single-case seed also passed. The optimized loopback app
+reopened a source record for each candidate input mode, and all three
+processes and listeners closed. The seeder binary SHA-256 was
+`e95dba437df47bec45d72607ba1586c2bdfca0b7518e8d2b4c105ffc7ccae0c9`.
+The check made zero native inference attempts. [Seeder and recovery fixtures](../../apps/web_app/src/job_capture.rs) · [Panel commands and scope](../FORM_EVALUATION.md#sequential-native-panel-runs)
