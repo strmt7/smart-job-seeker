@@ -3075,7 +3075,6 @@ fn fetch_interception_does_not_block_existing_websocket_messages() {
 #[ignore = "headless protocol experiment with fictional loopback requests across two targets"]
 fn fetch_request_stage_can_block_a_loopback_post() {
     use serde_json::{json, Value};
-    use std::io::{Read, Write};
     use std::sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -3116,57 +3115,35 @@ fn fetch_request_stage_can_block_a_loopback_post() {
             cdp.pump_checked(Duration::from_millis(30)).unwrap();
         }
     }
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    listener.set_nonblocking(true).unwrap();
-    let stopped = Arc::new(AtomicBool::new(false));
     let received = Arc::new(AtomicBool::new(false));
-    let (worker_stop, worker_received) = (stopped.clone(), received.clone());
-    let server = std::thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while !worker_stop.load(Ordering::Relaxed) && Instant::now() < deadline {
-            match listener.accept() {
-                Ok((mut stream, _)) => {
-                    let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
-                    let mut data = [0u8; 2048];
-                    let size = stream.read(&mut data).unwrap_or(0);
-                    if data[..size].starts_with(b"POST /fictional-submit ")
-                        || data[..size].starts_with(b"GET /fictional-submit ")
-                    {
-                        worker_received.store(true, Ordering::Relaxed);
-                    }
-                    // Make the earlier-document load signal observably stale.
-                    if data[..size].starts_with(b"GET /second-fixture ") {
-                        std::thread::sleep(Duration::from_millis(350));
-                    }
-                    let body=b"<!doctype html><html><head><link rel=icon href=data:,></head><body>Fictional interception fixture</body></html>";
-                    let header=format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",body.len());
-                    let _ = stream
-                        .write_all(header.as_bytes())
-                        .and_then(|_| stream.write_all(body));
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(20))
-                }
-                Err(_) => break,
+    let worker_received = received.clone();
+    let fixture = loopback::HttpFixture::start_with_observer(
+        "<!doctype html><html><head><link rel=icon href=data:,></head><body>Fictional interception fixture</body></html>",
+        move |path| {
+            if path == "/fictional-submit" {
+                worker_received.store(true, Ordering::Relaxed);
             }
-        }
-    });
+            if path == "/second-fixture" {
+                // Leave time for the previous document's signal to arrive first.
+                std::thread::sleep(Duration::from_millis(350));
+            }
+            Ok(())
+        },
+    );
+    let primary_url = format!("{}/fixture", fixture.origin);
+    let secondary_url = format!("{}/second-fixture", fixture.origin);
     let browser = BrowserProcess::launch(Duration::from_secs(20)).unwrap();
     let mut cdp = Cdp::new(browser.connect().unwrap()).unwrap();
     cdp.call("Page.enable", json!({})).unwrap();
     cdp.call("Runtime.enable", json!({})).unwrap();
     let primary_navigation = cdp
-        .call(
-            "Page.navigate",
-            json!({"url":format!("http://127.0.0.1:{port}/fixture")}),
-        )
+        .call("Page.navigate", json!({"url":primary_url}))
         .unwrap();
     let primary_session = cdp.session.clone();
     wait_for_fixture(
         &mut cdp,
         &primary_session,
-        &format!("http://127.0.0.1:{port}/fixture"),
+        &primary_url,
         &primary_navigation,
     );
     cdp.take_events();
@@ -3201,33 +3178,15 @@ fn fetch_request_stage_can_block_a_loopback_post() {
         .iter()
         .any(|(name, event)| name == "Page.loadEventFired" && event["sessionId"] == second));
     let second_navigation = cdp
-        .call_session(
-            &second,
-            "Page.navigate",
-            json!({"url":format!("http://127.0.0.1:{port}/second-fixture")}),
-        )
+        .call_session(&second, "Page.navigate", json!({"url":secondary_url}))
         .unwrap();
-    wait_for_fixture(
-        &mut cdp,
-        &second,
-        &format!("http://127.0.0.1:{port}/second-fixture"),
-        &second_navigation,
-    );
+    wait_for_fixture(&mut cdp, &second, &secondary_url, &second_navigation);
     // The same URL alone cannot establish that a reload reached its new loader.
     let reloaded = cdp
-        .call_session(
-            &second,
-            "Page.navigate",
-            json!({"url":format!("http://127.0.0.1:{port}/second-fixture")}),
-        )
+        .call_session(&second, "Page.navigate", json!({"url":secondary_url}))
         .unwrap();
     assert_ne!(reloaded["loaderId"], second_navigation["loaderId"]);
-    wait_for_fixture(
-        &mut cdp,
-        &second,
-        &format!("http://127.0.0.1:{port}/second-fixture"),
-        &reloaded,
-    );
+    wait_for_fixture(&mut cdp, &second, &secondary_url, &reloaded);
     cdp.call(
         "Fetch.enable",
         json!({"patterns":[{"urlPattern":"*","requestStage":"Request"}]}),
@@ -3289,8 +3248,7 @@ fn fetch_request_stage_can_block_a_loopback_post() {
     assert!(cdp.fail_next_paused_request().is_err());
     assert!(cdp.saw_event("Fetch.requestPaused"));
     cdp.pump(Duration::from_millis(500));
-    stopped.store(true, Ordering::Relaxed);
-    server.join().unwrap();
+    fixture.finish();
     assert!(
         !received.load(Ordering::Relaxed),
         "loopback server received the blocked POST"

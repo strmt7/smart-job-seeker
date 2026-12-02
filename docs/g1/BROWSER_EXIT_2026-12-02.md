@@ -28,3 +28,20 @@ cloud Chromium blocks `file:` navigation. That fixture passed three
 repetitions with native headless Linux Chromium. Windows ownership and
 profile cleanup still need the exact revision's hosted browser run.
 [Ownership source](../../crates/waypoint_browser/src/cdp.rs) · [Fictional radio fixture](../../crates/waypoint_browser/tests/cdp_live.rs)
+
+## Separate hosted fixture failures
+
+At `f353a5ef`, the hosted browser suite reported that the second fictional
+page stayed in `loading`. The workspace suite also recorded a `WouldBlock`
+error while its fake readiness server was reading an accepted connection.
+Windows accepted sockets inherit settings from their listener. The
+readiness fixture explicitly selects blocking reads with its existing
+timeout. The browser test uses the shared loopback server, which separates
+idle preconnections from HTTP requests and processes concurrent connections.
+Its checks still bind the requested frame and loader before advancing.
+[Hosted run](https://github.com/strmt7/smart-job-seeker/actions/runs/46861807788) · [Winsock accept](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-accept)
+
+The socket fixture passed on Linux. The fictional browser fixture passed
+three native headless Chromium runs. The exact-revision Windows suite can
+confirm both transport changes under its own scheduling.
+[Shared loopback fixture](../../crates/waypoint_browser/tests/support/loopback.rs)

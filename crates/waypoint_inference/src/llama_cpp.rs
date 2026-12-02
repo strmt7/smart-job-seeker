@@ -912,6 +912,8 @@ mod tests {
                     Err(error) => panic!("Native fixture accept: {error}"),
                 }
             };
+            // Winsock can pass the listener's nonblocking mode to the accepted socket.
+            client.set_nonblocking(false).unwrap();
             client
                 .set_read_timeout(Some(Duration::from_secs(1)))
                 .unwrap();
