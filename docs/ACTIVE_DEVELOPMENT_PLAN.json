@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-02",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "055bac1de819b977131f685e2227c96d39daa4a8",
+    "code_checkpoint": "787f9eb4efbdf0d12f047bbc6c2231581c9dc431",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,9 +21,9 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-02",
-    "code_checkpoint": "055bac1de819b977131f685e2227c96d39daa4a8",
-    "rust_checkpoint": "06e67f6e8370c890baf19fb1292c6145f32892f4",
-    "linux_workspace": {"passed": 1495, "failed": 0, "ignored": 327, "sections": 43},
+    "code_checkpoint": "787f9eb4efbdf0d12f047bbc6c2231581c9dc431",
+    "rust_checkpoint": "787f9eb4efbdf0d12f047bbc6c2231581c9dc431",
+    "linux_workspace": {"passed": 1498, "failed": 0, "ignored": 327, "sections": 43},
     "linux_ui_scripts": {"passed": 172, "failed": 0},
     "linux_python_tools": {"passed": 167, "failed": 0, "skipped": 19},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
@@ -32,10 +32,11 @@
     "remote_location": "docs/g1/JOBICY_REMOTE_LOCATION_2026-12-02.md",
     "saved_archives": "docs/g1/EMAIL_ARCHIVE_CPU_2026-12-02.md",
     "observed_successful_hosted_check": {
-      "head_sha": "abe74fbc10c5a9cdac459e4a70670e5e50152660",
-      "ci_run": 46866362989,
-      "windows_workspace": {"passed": 1617, "failed": 0, "ignored": 462, "sections": 43},
+      "head_sha": "0e0d2b21c96935fbc5658bab692e634cf63ad872",
+      "ci_run": 46874722073,
+      "windows_workspace": {"passed": 1621, "failed": 0, "ignored": 462, "sections": 43},
       "real_browser_zoom_step_passed": true,
+      "compiled_windows_layout_cases": {"passed": 358, "failed": 0},
       "encrypted_restore": {"files": 14, "bytes": 35971720, "draft_bytes": 14346385, "verified_packet_files": 9, "restored_pdfs": 5}
     }
   },

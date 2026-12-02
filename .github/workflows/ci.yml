@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      installed_workspace:
+        description: Qualify installation of a minimal Windows package
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -142,6 +148,10 @@ jobs:
       - name: Restore a large encrypted workspace and reopen its unsent packet
         timeout-minutes: 3
         run: python -B tools/qualify_workspace_backup.py --executable target/release/waypoint_web.exe --large-packet
+      - name: Qualify a minimally packaged Windows installation
+        if: inputs.installed_workspace
+        timeout-minutes: 10
+        run: ./apps/web_app/scripts/qualify-installed-workspace.ps1
       - name: Check headless resizing, browser zoom and pane dragging
         shell: pwsh
         run: |

@@ -65,7 +65,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 
 | Check | Result and scope |
 | --- | --- |
-| Rust workspace | Linux passed 1,497 tests with 327 explicitly ignored at `0e0d2b21`. Hosted Windows passed 1,621 with 462 ignored at the same commit. Both reported 43 sections and zero failures. Windows also completed all 358 compiled layout cases including real browser zoom. The earlier Windows LCOV checkpoint recorded 99,991 lines hit out of 163,866 across 231 Rust files (61.02%). [Hosted Windows run](https://github.com/strmt7/smart-job-seeker/actions/runs/46874722073/job/143437783207) |
+| Rust workspace | Linux passed 1,498 tests with 327 explicitly ignored at `787f9eb4`. Hosted Windows passed 1,621 with 462 ignored at `0e0d2b21`. Both reported 43 sections and zero failures. Windows also completed all 358 compiled layout cases including real browser zoom. The earlier Windows LCOV checkpoint recorded 99,991 lines hit out of 163,866 across 231 Rust files (61.02%). [Hosted Windows run](https://github.com/strmt7/smart-job-seeker/actions/runs/46874722073/job/143437783207) |
 | Reopened board search | Direct connections from this cloud host to the Indeed Flex Greenhouse and Sport Alliance Lever EU feeds were refused. Both source failures survived restart with the diagnostic connection addresses removed. At 1,280 and 412 pixels the compiled UI showed that both boards could not be verified. Neither result establishes whether the employer had vacancies. |
 | Official board response replay | Independent, robots-permitted, anonymous HTTPS reads of those exact registered API URLs returned 15 and 8 postings respectively. The compiled workspace importer stored all 23. Replaying the same bytes inserted zero jobs and counted all 23 as unchanged. All 23 saved identities reopened and the compiled dashboard returned all 23 exact publisher URLs. This measures import, deduplication and persistence for those two responses. [Indeed Flex feed](https://boards-api.greenhouse.io/v1/boards/indeedflex/jobs?content=true) · [Sport Alliance feed](https://api.eu.lever.co/v0/postings/sportalliance?mode=json) |
 | Moved employer listing | A fictional Ashby refresh replaced the listing URL and application route with the source's new addresses. The previous address, user-edited description and shortlist stage survived restart. A late older response left the new route in place. [Posting move evidence](g1/BOARD_LISTING_MOVES_2026-12-02.md) |
@@ -220,6 +220,15 @@ packet and the number of incorrect ready states are meaningful comparisons.
 [Native document journey](../tools/qualify_document_journey.py) · [Email verifier](../tools/qualification_email.py) · [Experience storage](../crates/waypoint_workspace/src/form_experience.rs) · [Compiled recovery qualification](../tools/qualify_workspace_backup.py)
 
 ### 4. Qualify an installation a user can operate and recover • R01, R11, R12
+
+Run the optional `installed_workspace` input in the Windows CI workflow to
+qualify a disposable minimal package from the optimized build. It checks an
+install path with spaces and non-ASCII, the bundled PDF libraries on the
+system `PATH`, repair of the installed tree, the near-limit encrypted restore
+through the installed executable, and uninstall with the previous program
+copy retained. The receipt includes the package digest and administrator
+token state. GitHub-hosted Windows runs with administrative privileges, so
+the standard-user acceptance remains a clean-host task. [Installed-workspace runner](../apps/web_app/scripts/qualify-installed-workspace.ps1) · [Hosted runner privileges](https://docs.github.com/en/actions/concepts/runners/github-hosted-runners#administrative-privileges)
 
 1. On a clean standard-user Windows account record OS, architecture, scaling,
    free disk, RAM, GPU, drivers and package digest. Cover fresh install,
