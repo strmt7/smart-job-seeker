@@ -19,6 +19,23 @@ These counts apply to the measured text fragments. Native chat rendering,
 reasoning, visual tokens and latency require their own runtime measurements.
 [Qwen tokenizer](https://huggingface.co/Qwen/Qwen3.8-27B/resolve/main/tokenizer.json) · [llama.cpp native tokenization and usage](https://github.com/ggml-org/llama.cpp/tree/master/tools/server)
 
+## Automatic assessment admission on 2 December
+
+Saved jobs with a failed search criterion stay available for manual
+assessment. The automatic queue checks eligibility when it builds the batch
+and again just before starting an assessment. A fictional response sequence
+reduced four new starts to two. The discarded requests were for a known
+mismatch and for a role whose criteria changed while the queue checked the
+runtime. A matching role and a role with an unknown criterion still ran,
+and the queue collected the earlier pending result. The manual selected
+batch also exercised the known mismatch. These counts measure requests to
+start work in the CPU fixture. Native token usage remains to be measured.
+
+At 1,280 and 412 pixels, the compiled workspace read the saved search
+criteria and started two fixture assessments automatically. The keyboard
+action for selected jobs then started the excluded role on demand. The
+fixture used recorded-in-process task responses and made zero model calls.
+
 Fit selects and accounts for distinct texts while retaining the number of
 reviewed records. A repeat can free room for a different qualification, so the
 total prompt can grow on a crowded profile. An earlier assessment or draft whose

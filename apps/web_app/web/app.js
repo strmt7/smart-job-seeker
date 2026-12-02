@@ -1659,6 +1659,10 @@ function saveFitBatch(){if(fitBatch)sessionStorage.setItem('waypoint-fit-batch',
 function renderFitBatch(){const status=document.querySelector('#fit-batch-status'),stop=document.querySelector('#stop-fit-batch');if(!fitBatch){stop.hidden=true;updateSelection();return;}stop.hidden=false;stop.disabled=fitBatch.stop && fitBatchRunning;status.textContent=`AI assessments: ${fitBatch.index} of ${fitBatch.ids.length} processed${fitBatch.skipped ? ` · ${fitBatch.skipped} archived or unavailable` : ''}${fitBatch.failed ? ` · ${fitBatch.failed} could not be assessed` : ''}${fitBatch.stop ? ' · stopping after the current job' : ''}.`;updateSelection();}
 function scheduleAutomaticFit(){if(autoFitRunning){autoFitRescan=true;return;}if(!autoFitPaused)void runAutomaticFit();}
 function automaticFitFailureText(id,result,jobs){const title=jobs.find(row=>row?.job?.id===id)?.job?.title || 'Listing',reason=typeof result?.error==='string' && result.error.trim()?result.error:'Assessment could not be saved';return `${Array.from(title).slice(0,100).join('')}: ${Array.from(reason).slice(0,240).join('')}`;}
+function automaticFitEligible(row) {
+  return activeWorkspaceJob(row) && !row.excluded_reasons?.length
+    && ['discovered', 'shortlisted', 'prepared'].includes(row.job.state);
+}
 async function runAutomaticFit(){
  if(autoFitRunning || autoFitPaused)return;
  let pending;try{pending=JSON.parse(sessionStorage.getItem('waypoint-auto-fit')||'null');}catch(_){sessionStorage.removeItem('waypoint-auto-fit');}
@@ -1675,19 +1679,20 @@ async function runAutomaticFit(){
  try{
   if(!hasPending && intent){const current=await api('/api/fit/pending',{});if(current.active && current.job_id===intent){pending={job:intent,task:current.task_id};sessionStorage.setItem('waypoint-auto-fit',JSON.stringify(pending));}sessionStorage.removeItem('waypoint-auto-fit-intent');}
   if(pending?.task && pending?.job){let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/fit/status',{task_id:pending.task});}while(result.status==='running');sessionStorage.removeItem('waypoint-auto-fit');if(result.status==='complete' && result.saved){showAutomaticFit(pending.job,result);}else{autoFitAttempted.add(pending.job);failed++;if(failureDetails.length<3)failureDetails.push(automaticFitFailureText(pending.job,result,state.jobs));}}
-  const ids=state.jobs.filter(row=>activeWorkspaceJob(row)&&['discovered','shortlisted','prepared'].includes(row.job.state)).map(row=>row.job.id);
+  const ids=state.jobs.filter(automaticFitEligible).map(row=>row.job.id);
+  const stillEligible=id=>state.jobs.some(row=>row.job.id===id && automaticFitEligible(row));
   for(let offset=0;offset<ids.length;offset+=20){
    if(state.profile?.auto_assess_ai==='off' || fitBatch || sessionStorage.getItem('waypoint-single-fit'))break;
    const slice=ids.slice(offset,offset+20).filter(id=>!autoFitAttempted.has(id));if(!slice.length)continue;
    const items=(await api('/api/fit/batch',{ids:slice})).results;
    for(const item of items){
     if(state.profile?.auto_assess_ai==='off' || fitBatch || sessionStorage.getItem('waypoint-single-fit'))break;
-    if(inactiveSavedJob(item.id))continue;
+    if(!stillEligible(item.id))continue;
     if(!['missing','stale'].includes(item.status)){if(item.status!=='current')failed++;continue;}
     const current=await api('/api/fit/pending',{});
-    if(current.active){autoFitPaused=true;retry.hidden=false;status.textContent='Automatic estimates are waiting for another assessment. Collect or discard it, then retry.';return;}
     if(state.profile?.auto_assess_ai==='off' || fitBatch || sessionStorage.getItem('waypoint-single-fit'))break;
-    if(inactiveSavedJob(item.id))continue;
+    if(!stillEligible(item.id))continue;
+    if(current.active){autoFitPaused=true;retry.hidden=false;status.textContent='Automatic estimates are waiting for another assessment. Collect or discard it, then retry.';return;}
     status.textContent='Estimating job matches locally, one at a time…';
     sessionStorage.setItem('waypoint-auto-fit-intent',item.id);
     const started=await api('/api/fit/start',{id:item.id});

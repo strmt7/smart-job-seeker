@@ -134,13 +134,19 @@ test('a stale action reloads the other window’s revision once and waits for an
   assert.match(notices[0], /changed in another window/);
 });
 
-test('automatic assessments collect pending results and skip roles archived before admission', async () => {
+test('automatic assessments collect pending results and skip roles outside the current criteria', async () => {
   const finished = [];
   const checked = [];
   const started = [];
   const nodes = new Map();
   const memory = new Map([['waypoint-auto-fit', JSON.stringify({ job: 'previous', task: 'existing' })]]);
-  const jobs = [row('previous', true, 1), row('racing', false), row('active', false)];
+  const reason = 'remote: hybrid or on-site work stated';
+  const archivedWhileChecking = row('archived-while-checking', false);
+  const excludedWhileChecking = row('excluded-while-checking', false);
+  const jobs = [row('previous', true, 1), archivedWhileChecking, excludedWhileChecking,
+    { ...row('excluded'), excluded_reasons: [reason] }, row('active'),
+    { ...row('unconfirmed'), unknown_constraints: ['remote: remote status not established'] }];
+  let pendingReads = 0;
   const context = {
     autoFitRunning: false,
     autoFitPaused: false,
@@ -164,7 +170,9 @@ test('automatic assessments collect pending results and skip roles archived befo
         return { results: body.ids.map(id => ({ id, status: 'missing' })) };
       }
       if (path === '/api/fit/pending') {
-        jobs[1].archived = true;
+        pendingReads += 1;
+        if (pendingReads === 1) archivedWhileChecking.archived = true;
+        if (pendingReads === 2) excludedWhileChecking.excluded_reasons = [reason];
         return { active: false };
       }
       if (path === '/api/fit/start') {
@@ -175,9 +183,9 @@ test('automatic assessments collect pending results and skip roles archived befo
       return { status: 'complete', saved: true };
     },
   };
-  vm.runInNewContext([...availability, block('function inactiveSavedJob('), block('async function runAutomaticFit(')].join('\n'), context);
+  vm.runInNewContext([...availability, block('function automaticFitEligible('), block('async function runAutomaticFit(')].join('\n'), context);
   await context.runAutomaticFit();
-  assert.deepEqual(checked, ['racing', 'active']);
-  assert.deepEqual(started, ['active']);
-  assert.deepEqual(finished, ['previous', 'active']);
+  assert.deepEqual(checked, ['archived-while-checking', 'excluded-while-checking', 'active', 'unconfirmed']);
+  assert.deepEqual(started, ['active', 'unconfirmed']);
+  assert.deepEqual(finished, ['previous', 'active', 'unconfirmed']);
 });
