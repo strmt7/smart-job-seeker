@@ -3,6 +3,8 @@ import copy
 import importlib.util
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -69,11 +71,27 @@ class LayoutQualificationTests(unittest.TestCase):
             qualification.check_native_result('layout', report)
 
     def test_unsupported_fast_visual_mode_cannot_start_a_child(self):
-        with patch.object(sys,'argv',['qualify_layout.py','--flow','visual-followups','--quick']), \
-                patch.object(qualification.shutil,'which',return_value='node'), \
-                patch.object(qualification,'run') as run, self.assertRaises(SystemExit):
+        argv = ['qualify_layout.py', '--flow', 'visual-followups', '--quick', '--node', sys.executable]
+        with patch.object(sys, 'argv', argv), patch.object(qualification, 'os', SimpleNamespace(name='nt')), \
+                patch.object(qualification, 'run') as run, self.assertRaises(SystemExit):
             qualification.main()
         run.assert_not_called()
+
+    def test_explicit_node_starts_the_controller_without_searching_path(self):
+        argv = ['qualify_layout.py', '--flow', 'viewport', '--node', sys.executable]
+        with TemporaryDirectory() as folder, patch.object(sys, 'argv', argv), \
+                patch.object(qualification, 'os', SimpleNamespace(name='nt', environ={'PATH': ''})), \
+                patch.object(qualification.shutil, 'which') as which, \
+                patch.object(qualification.tempfile, 'mkdtemp', return_value=folder), \
+                patch.object(qualification, 'available_physical_bytes', return_value=1), \
+                patch.object(qualification, 'run', side_effect=RuntimeError('test stop')) as run:
+            with self.assertRaisesRegex(RuntimeError, 'test stop'):
+                qualification.main()
+        which.assert_not_called()
+        command, env, _, _ = run.call_args.args
+        self.assertEqual(command[0], str(Path(sys.executable).resolve()))
+        self.assertEqual(command[2:], ['--geometry-only'])
+        self.assertEqual(env['PATH'], '')
 
 
 if __name__ == '__main__': unittest.main()

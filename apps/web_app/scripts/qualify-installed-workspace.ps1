@@ -80,20 +80,17 @@ with pypdfium2.PdfDocument(sys.argv[1]) as document:
         if (-not $restored.installed_cpu_tools.document.rendered -or -not $restored.installed_cpu_tools.browser_path_verified) {
             throw 'The recovery result is missing the installed CPU tools checks.'
         }
-        $systemPath = $env:PATH
-        try {
-            $env:PATH = [IO.Path]::GetDirectoryName($nodePath) + [IO.Path]::PathSeparator + $systemPath
-            $browser = Join-Path $installed 'dependencies/chromium/chrome-headless-shell.exe'
-            $layout = Join-Path $repo 'tools/qualify_layout.py'
-            $layoutOutput = & $python -B -E -s $layout --flow viewport --browser $browser --executable $program
-            if ($LASTEXITCODE -ne 0) { throw "Installed browser viewport checks failed ($LASTEXITCODE)." }
-            $viewport = $layoutOutput | Where-Object { $_.StartsWith('{') } | ConvertFrom-Json
-            if ($viewport.flow -ne 'viewport' -or $viewport.cases -lt 1 -or $viewport.quick -ne $false -or $viewport.source_assets -ne $false) {
-                throw 'The installed browser viewport receipt is incomplete.'
-            }
-        } finally {
-            $env:PATH = $systemPath
+        $browser = Join-Path $installed 'dependencies/chromium/chrome-headless-shell.exe'
+        $layout = Join-Path $repo 'tools/qualify_layout.py'
+        $layoutOutput = & $python -B -E -s $layout --flow viewport --node $nodePath --browser $browser --executable $program
+        if ($LASTEXITCODE -ne 0) { throw "Installed browser viewport checks failed ($LASTEXITCODE)." }
+        $viewport = $layoutOutput | Where-Object { $_.StartsWith('{') } | ConvertFrom-Json
+        if ($viewport.flow -ne 'viewport' -or $viewport.cases -lt 1 -or $viewport.quick -ne $false -or
+            $viewport.source_assets -ne $false -or $viewport.browser_zoom -ne $false -or
+            $viewport.executable_sha256 -ne $manifest.executable_sha256) {
+            throw 'The installed browser viewport receipt is incomplete.'
         }
+        $viewport | Add-Member -NotePropertyName browser_sha256 -NotePropertyValue ((Get-FileHash -LiteralPath $browser -Algorithm SHA256).Hash.ToLowerInvariant())
     }
 
     & $installer -InstallDirectory $installed -NoShortcut -Uninstall

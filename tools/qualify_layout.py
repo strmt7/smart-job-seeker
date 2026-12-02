@@ -54,15 +54,18 @@ def main():
     parser.add_argument('--source-assets', action='store_true')
     parser.add_argument('--browser', type=Path)
     parser.add_argument('--executable', type=Path)
+    parser.add_argument('--node', type=Path, help='Use this development Node executable instead of searching PATH')
     args = parser.parse_args()
-    node = shutil.which('node')
-    if os.name != 'nt' or not node:
-        parser.error('Windows and the development Node runtime are required')
+    if os.name != 'nt':
+        parser.error('Windows is required for owned layout qualification')
+    node = args.node.resolve() if args.node else shutil.which('node')
+    if not node or not Path(node).is_file():
+        parser.error('Select a development Node executable with --node or add it to PATH')
     if args.quick and args.flow == 'visual-followups':
         parser.error('--quick is available only for layout qualification')
     uses_layout_script = args.flow != 'visual-followups'
     script = REPO / 'apps/web_app/scripts' / ('qualify-layout.cjs' if uses_layout_script else 'qualify-visual-followups.cjs')
-    command = [node, str(script)]
+    command = [str(node), str(script)]
     if args.flow == 'viewport':
         command.append('--geometry-only')
     for flag in ['quick', 'source_assets']:
