@@ -22,6 +22,23 @@ fn invalid(message: &'static str) -> StoreError {
 }
 
 impl Store {
+    /// Return the selected listing first, then unchecked and older exact addresses.
+    pub fn jobicy_check_candidates(
+        &self,
+        selected: &JobIdentityId,
+    ) -> Result<Vec<(JobIdentityId, String)>, StoreError> {
+        let mut query = self.conn.prepare_cached(
+            "SELECT j.id, j.canonical_url FROM jobs j
+             LEFT JOIN jobicy_observations o ON j.id=o.job_id AND j.canonical_url=o.listing_url
+             WHERE j.source='jobicy' AND j.canonical_url IS NOT NULL
+             ORDER BY j.id<>?1, o.checked_at, j.id",
+        )?;
+        let rows = query.query_map([selected.as_str()], |row| {
+            Ok((Self::read_job_id(row, 0)?, row.get(1)?))
+        })?;
+        rows.collect()
+    }
+
     /// Find saved Jobicy rows for this publisher ID. The observation flag
     /// establishes a feed import for jobs whose older ID contains an employer name.
     pub fn jobicy_posting_candidates(

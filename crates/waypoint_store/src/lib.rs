@@ -1356,18 +1356,24 @@ impl Store {
         ).optional()
     }
 
+    fn read_job_id(
+        row: &rusqlite::Row<'_>,
+        column: usize,
+    ) -> Result<JobIdentityId, rusqlite::Error> {
+        JobIdentityId::new(row.get::<_, String>(column)?).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(
+                column,
+                rusqlite::types::Type::Text,
+                Box::new(error),
+            )
+        })
+    }
+
     fn row_to_job(r: &rusqlite::Row<'_>) -> Result<StoredJob, rusqlite::Error> {
         let state_json: String = r.get(4)?;
         let state = serde_json::from_str(&state_json).unwrap_or(ApplicationState::Prepared);
-        let id_str: String = r.get(0)?;
         Ok(StoredJob {
-            id: JobIdentityId::new(id_str).map_err(|e| {
-                rusqlite::Error::FromSqlConversionFailure(
-                    0,
-                    rusqlite::types::Type::Text,
-                    Box::new(e),
-                )
-            })?,
+            id: Self::read_job_id(r, 0)?,
             title: r.get(1)?,
             employer: r.get(2)?,
             location: r.get(3)?,

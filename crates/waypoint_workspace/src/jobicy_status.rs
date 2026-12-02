@@ -35,18 +35,14 @@ impl Workspace {
     /// Keep a selected listing first and recheck the oldest observations first.
     /// A single request carries only public posting IDs, in a bounded batch.
     pub fn plan_jobicy_check(&self, selected: &JobIdentityId) -> Result<Check, WorkspaceError> {
-        let observations = self.jobicy_observations()?;
         let mut bindings: Vec<_> = self
-            .jobs()?
+            .store
+            .jobicy_check_candidates(selected)?
             .into_iter()
-            .filter_map(|job| {
-                if job.source != "jobicy" {
-                    return None;
-                }
-                let listing_url = job.canonical_url?;
+            .filter_map(|(job, listing_url)| {
                 let posting = jobicy_status::listing_id(&listing_url)?;
                 Some(Binding {
-                    job: job.id,
+                    job,
                     listing_url,
                     posting,
                 })
@@ -57,19 +53,6 @@ impl Workspace {
                 "No supported Jobicy listing is saved for this job".into(),
             ));
         }
-        bindings.sort_by(|first, second| {
-            let order = |binding: &Binding| {
-                (
-                    &binding.job != selected,
-                    observations
-                        .get(binding.job.as_str())
-                        .map(|value| value.checked_at),
-                )
-            };
-            order(first)
-                .cmp(&order(second))
-                .then_with(|| first.job.as_str().cmp(second.job.as_str()))
-        });
         let mut postings = BTreeSet::new();
         bindings.retain(|binding| {
             if postings.len() < BATCH_LIMIT {
@@ -291,5 +274,11 @@ mod tests {
         };
         assert_eq!(ws.record_jobicy_check(&check, &report).unwrap(), 101);
         assert_eq!(ws.jobicy_observations().unwrap().len(), 101);
+        let next = ws.plan_jobicy_check(&selected).unwrap();
+        assert_eq!(next.bindings[0].job, selected);
+        assert_eq!(next.bindings[1].posting, 101);
+        assert!(next.postings.contains(&101));
+        assert!(!next.postings.contains(&100));
+        assert_eq!(next.listing_count(), 101);
     }
 }

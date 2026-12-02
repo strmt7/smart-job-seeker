@@ -54,6 +54,24 @@ eligible publisher IDs. It stored 101 exact local observations. Both copies
 retained their separate saved records and shared that provider result.
 [Batch selection](../../crates/waypoint_workspace/src/jobicy_status.rs) · [Observation update](../../crates/waypoint_store/src/jobicy_observations.rs)
 
+### Planning a batch in a large workspace
+
+One SQLite query now reads the saved Jobicy IDs and addresses in check order.
+It uses an observation only when the observed address still matches the
+saved address. The selected listing comes first, then unchecked listings
+and older observations. A batch covers up to 100 distinct postings. The repeated
+101-posting regression proves the next check prioritizes the posting left
+out of the previous batch.
+
+A matched compiled Linux run used 50,000 other jobs and five fictional
+Jobicy listings. The app planned the batch and returned the same hourly
+limit response in both builds. A recorded reservation prevented a provider
+request. Across 21 measured requests per build, the median fell from 216.7
+ms to 6.8 ms and peak app memory fell from 56.9–58.7 MiB to 16.8–17.2 MiB.
+The timing sample excluded two explicit database-busy responses on the
+candidate build. At 500 other jobs, the median fell from 4.2 ms to 0.5 ms.
+All 16 app processes and listeners closed.
+
 Extend the public routing cohort with independently labeled closed and
 inaccessible roles. The five live rows establish the current public format
 and an active sample. The closed and unknown cases above use controlled
