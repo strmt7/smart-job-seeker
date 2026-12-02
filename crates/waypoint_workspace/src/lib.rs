@@ -182,9 +182,10 @@ impl DiscoveryOutcome {
             summary.push_str(&format!(". {} older observations skipped", self.superseded));
         }
         if self.kept_saved_descriptions > 0 {
+            let count = self.kept_saved_descriptions;
+            let listings = if count == 1 { "listing" } else { "listings" };
             summary.push_str(&format!(
-                ". Saved description text kept for {} updated listings",
-                self.kept_saved_descriptions
+                ". Saved description text kept for {count} updated {listings}"
             ));
         }
         summary
@@ -1544,6 +1545,11 @@ impl Workspace {
                         // Correct these even when listing content is unchanged.
                         let mut corrected = existing.clone();
                         corrected.last_seen = latest_seen(existing.last_seen.as_deref(), now_unix);
+                        let remote_changed =
+                            existing.source == posting.source && existing.remote != posting.remote;
+                        if remote_changed {
+                            corrected.remote = posting.remote;
+                        }
                         let metadata_changed = existing.source == "greenhouse"
                             && posting.source == "greenhouse"
                             && (existing.posted_at != posting.posted_at
@@ -1555,7 +1561,11 @@ impl Workspace {
                         if moved {
                             corrected.canonical_url = Some(posting.source_url.clone());
                         }
-                        if corrected.last_seen != existing.last_seen || metadata_changed || moved {
+                        if corrected.last_seen != existing.last_seen
+                            || metadata_changed
+                            || moved
+                            || remote_changed
+                        {
                             store.upsert_job(&corrected)?;
                         }
                         if metadata_changed || moved {
@@ -1568,6 +1578,10 @@ impl Workspace {
                             if let Some(url) = previous_url {
                                 store.add_alias(&id, url)?;
                             }
+                        } else if url_changed {
+                            store.add_alias(&id, &posting.source_url)?;
+                        }
+                        if moved || remote_changed {
                             store.record_observation(
                                 &id,
                                 &now,
@@ -1577,9 +1591,6 @@ impl Workspace {
                             )?;
                             outcome.updated += 1;
                         } else {
-                            if url_changed {
-                                store.add_alias(&id, &posting.source_url)?;
-                            }
                             outcome.unchanged += 1;
                         }
                     }
@@ -1603,7 +1614,7 @@ impl Workspace {
                                         &existing.location,
                                         &posting.content_hash_source,
                                         Some(saved),
-                                        store.job_remote_evidence(&id)?,
+                                        store.job_remote_observation(&id)?,
                                     )
                             }
                             _ => false,

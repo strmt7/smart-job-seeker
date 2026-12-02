@@ -504,6 +504,12 @@ const MIGRATIONS: &[&str] = &[
        status TEXT NOT NULL CHECK(status IN ('open','closed','unknown'))
      ) STRICT, WITHOUT ROWID;
      UPDATE meta SET value='59' WHERE key='schema_version';",
+    // v60 — Ashby's earlier isRemote flag also included hybrid postings.
+    "ALTER TABLE job_remote_evidence ADD COLUMN needs_review INTEGER NOT NULL DEFAULT 0 CHECK(needs_review IN (0,1));
+     UPDATE job_remote_evidence SET needs_review=1
+       WHERE remote=1 AND job_id IN(SELECT id FROM jobs WHERE source='ashby');
+     UPDATE jobs SET remote=0 WHERE source='ashby' AND remote=1 AND content_hash IS NOT NULL;
+     UPDATE meta SET value='60' WHERE key='schema_version';",
 ];
 
 mod board_discovery;
@@ -1233,7 +1239,11 @@ impl Store {
         remote: Option<bool>,
     ) -> Result<(), rusqlite::Error> {
         if let Some(remote) = remote {
-            self.conn.execute("INSERT INTO job_remote_evidence(job_id,content_hash,remote) VALUES(?1,?2,?3) ON CONFLICT(job_id) DO UPDATE SET content_hash=excluded.content_hash,remote=excluded.remote", params![id.as_str(), hash, remote as i64])?;
+            self.conn.execute(
+                "INSERT INTO job_remote_evidence(job_id,content_hash,remote) VALUES(?1,?2,?3)
+                 ON CONFLICT(job_id) DO UPDATE SET content_hash=excluded.content_hash,remote=excluded.remote,needs_review=0",
+                params![id.as_str(), hash, remote as i64],
+            )?;
         } else {
             self.conn.execute(
                 "DELETE FROM job_remote_evidence WHERE job_id=?1",
@@ -1245,9 +1255,26 @@ impl Store {
 
     /// Source-provided remote value only when it belongs to the current revision.
     pub fn job_remote_evidence(&self, id: &JobIdentityId) -> Result<Option<bool>, rusqlite::Error> {
+        self.read_job_remote_value(id, false)
+    }
+
+    /// Reproduce the prior board digest using its original workplace input.
+    pub fn job_remote_observation(
+        &self,
+        id: &JobIdentityId,
+    ) -> Result<Option<bool>, rusqlite::Error> {
+        self.read_job_remote_value(id, true)
+    }
+
+    fn read_job_remote_value(
+        &self,
+        id: &JobIdentityId,
+        include_review_only: bool,
+    ) -> Result<Option<bool>, rusqlite::Error> {
         self.conn.query_row(
-            "SELECT e.remote FROM jobs j JOIN job_remote_evidence e ON e.job_id=j.id AND e.content_hash=j.content_hash WHERE j.id=?1",
-            params![id.as_str()], |row| row.get::<_, i64>(0),
+            "SELECT e.remote FROM jobs j JOIN job_remote_evidence e ON e.job_id=j.id AND e.content_hash=j.content_hash
+             WHERE j.id=?1 AND (e.needs_review=0 OR ?2)",
+            params![id.as_str(), include_review_only], |row| row.get::<_, i64>(0),
         ).optional().map(|value| value.map(|value| value != 0))
     }
 
@@ -1269,7 +1296,7 @@ impl Store {
         j.canonical_url,j.content_hash,j.first_seen,j.last_seen,j.remote,j.source,j.requisition_id,
         j.posted_at,d.content,e.remote FROM jobs j
         LEFT JOIN job_descriptions d ON d.job_id=j.id
-        LEFT JOIN job_remote_evidence e ON e.job_id=j.id AND e.content_hash=j.content_hash";
+        LEFT JOIN job_remote_evidence e ON e.job_id=j.id AND e.content_hash=j.content_hash AND e.needs_review=0";
 
     /// Stream ranking inputs without sorting or copying the listing descriptions.
     pub fn visit_rank_candidates(
@@ -2002,6 +2029,56 @@ mod tests {
         assert_eq!(all.len(), 2);
         let ids: Vec<&str> = all.iter().map(|j| j.id.as_str()).collect();
         assert!(ids.contains(&"a") && ids.contains(&"b"));
+    }
+
+    #[test]
+    fn legacy_ashby_remote_summary_needs_revalidation_after_migration() {
+        let connection = Connection::open_in_memory().unwrap();
+        for migration in &MIGRATIONS[..59] {
+            connection.execute_batch(migration).unwrap();
+        }
+        let legacy = |id, source: &str, hash: Option<&str>| {
+            let mut item = job(id);
+            item.source = source.into();
+            item.remote = true;
+            item.content_hash = hash.map(str::to_owned);
+            item.state = ApplicationState::Shortlisted;
+            Store::write_job_row(&connection, &item).unwrap();
+            if let Some(hash) = hash {
+                connection.execute("INSERT INTO job_remote_evidence(job_id,content_hash,remote) VALUES(?1,?2,1)",
+                    params![item.id.as_str(), hash]).unwrap();
+            }
+            item
+        };
+        let ashby = legacy("old-ashby", "ashby", Some("ashby-prior-hash"));
+        let lever = legacy("old-lever", "lever", Some("lever-prior-hash"));
+        let manual = legacy("manual-ashby", "ashby", None);
+        Store::write_job_description(&connection, &ashby.id, Some("Retained reviewed text"))
+            .unwrap();
+        let store = Store::migrate(connection).unwrap();
+        let saved = store.get_job(&ashby.id).unwrap().unwrap();
+        assert_eq!(saved.content_hash, ashby.content_hash);
+        assert_eq!(saved.state, ApplicationState::Shortlisted);
+        assert!(!saved.remote);
+        assert_eq!(
+            store.job_description(&ashby.id).unwrap().as_deref(),
+            Some("Retained reviewed text")
+        );
+        assert_eq!(store.job_remote_evidence(&ashby.id).unwrap(), None);
+        assert_eq!(store.job_remote_observation(&ashby.id).unwrap(), Some(true));
+        assert_eq!(store.job_remote_evidence(&lever.id).unwrap(), Some(true));
+        assert!(store.get_job(&manual.id).unwrap().unwrap().remote);
+        store
+            .visit_rank_candidates(|row, _, evidence| {
+                if row.id == ashby.id {
+                    assert_eq!(evidence, None);
+                }
+            })
+            .unwrap();
+        store
+            .set_job_remote_evidence(&ashby.id, "ashby-prior-hash", Some(true))
+            .unwrap();
+        assert_eq!(store.job_remote_evidence(&ashby.id).unwrap(), Some(true));
     }
 
     #[test]

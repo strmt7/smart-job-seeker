@@ -13856,7 +13856,10 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .any(|value| value.as_str().unwrap().contains("not remote")));
+            .any(|value| value
+                .as_str()
+                .unwrap()
+                .contains("hybrid or on-site work stated")));
         assert_eq!(state["profile"]["search_remote_only"], "on");
         worker.join().unwrap();
     }

@@ -178,6 +178,8 @@ struct AshbyPosting {
     employment_type_sniffed: Option<String>,
     #[serde(default, rename = "isRemote")]
     is_remote: Option<bool>,
+    #[serde(default, rename = "workplaceType")]
+    workplace_type: Option<String>,
     #[serde(default, rename = "descriptionPlain")]
     description_plain: Option<String>,
 }
@@ -461,6 +463,14 @@ fn safe_application_url(listing: &str, application: &str) -> Option<String> {
     Some(application.to_string())
 }
 
+fn fully_remote(workplace_type: &str) -> Option<bool> {
+    match workplace_type.to_ascii_lowercase().as_str() {
+        "remote" => Some(true),
+        "hybrid" | "onsite" | "on-site" => Some(false),
+        _ => None,
+    }
+}
+
 /// Parse a Lever postings payload.
 pub fn parse_lever(company: &str, payload: &str) -> Result<Vec<RawPosting>, ConnectorError> {
     let jobs: Vec<LeverPosting> = serde_json::from_str(payload)
@@ -479,11 +489,7 @@ pub fn parse_lever(company: &str, payload: &str) -> Result<Vec<RawPosting>, Conn
                 (Some(value), _) | (None, Some(value)) => Some(value),
                 _ => None,
             };
-            let evidence = workplace.and_then(|value| match value.to_ascii_lowercase().as_str() {
-                "remote" => Some(true),
-                "on-site" | "onsite" => Some(false),
-                _ => None,
-            });
+            let evidence = workplace.and_then(fully_remote);
             let description = lever_description(&j);
             let location = lever_locations(&j.categories);
             RawPosting {
@@ -557,6 +563,26 @@ fn ashby_listing_id(board: &str, listing: &str) -> Option<String> {
         .then(|| key.to_owned())
 }
 
+fn ashby_remote_evidence(job: &AshbyPosting) -> Option<bool> {
+    let workplace = job
+        .workplace_type
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    match workplace {
+        Some(kind) if kind.eq_ignore_ascii_case("remote") && job.is_remote == Some(false) => None,
+        Some(kind)
+            if (kind.eq_ignore_ascii_case("onsite") || kind.eq_ignore_ascii_case("on-site"))
+                && job.is_remote == Some(true) =>
+        {
+            None
+        }
+        Some(kind) => fully_remote(kind),
+        // The summary bit is also true for hybrid work.
+        None => job.is_remote.filter(|remote| !remote),
+    }
+}
+
 /// Parse an Ashby postings payload.
 pub fn parse_ashby(org: &str, payload: &str) -> Result<Vec<RawPosting>, ConnectorError> {
     // Ashby returns {"results": [...]} on some endpoints and a bare list on
@@ -573,6 +599,7 @@ pub fn parse_ashby(org: &str, payload: &str) -> Result<Vec<RawPosting>, Connecto
     jobs.into_iter()
         .filter(|j| j.is_listed != Some(false))
         .map(|j| {
+            let remote_evidence = ashby_remote_evidence(&j);
             let source_url = j.job_url.unwrap_or_default();
             let requisition_id =
                 j.id.filter(|key| !key.trim().is_empty())
@@ -614,8 +641,8 @@ pub fn parse_ashby(org: &str, payload: &str) -> Result<Vec<RawPosting>, Connecto
                             .filter_map(|location| location.location.as_deref()),
                     ),
                 ),
-                remote: j.is_remote.unwrap_or(false),
-                remote_evidence: j.is_remote,
+                remote: remote_evidence == Some(true),
+                remote_evidence,
                 posted_at: j.published_at,
                 description: j.description_plain.as_deref().map(plain_description_text),
                 content_hash_source,
@@ -914,6 +941,30 @@ mod tests {
     }
 
     #[test]
+    fn ashby_uses_the_workplace_type_to_distinguish_hybrid_from_fully_remote() {
+        let inputs = [
+            (Some("Remote"), Some(true), Some(true)),
+            (Some("Hybrid"), Some(true), Some(false)),
+            (Some("OnSite"), Some(false), Some(false)),
+            (None, Some(true), None),
+            (None, Some(false), Some(false)),
+            (Some("Remote"), Some(false), None),
+            (Some("UnknownType"), Some(true), None),
+        ];
+        let jobs: Vec<_> = inputs.iter().enumerate().map(|(index, (workplace, summary, _))| {
+            serde_json::json!({"id":format!("fixture-{index}"),"title":"Engineer","jobUrl":format!("https://jobs.ashbyhq.com/fixture/job-{index}"),
+                "workplaceType":workplace,"isRemote":summary})
+        }).collect();
+        let source = serde_json::json!({"jobs":jobs}).to_string();
+        let parsed = super::parse_ashby("fixture", &source).unwrap();
+        assert_eq!(parsed.len(), inputs.len());
+        for (row, (_, _, expected)) in parsed.iter().zip(inputs) {
+            assert_eq!(row.remote_evidence, expected);
+            assert_eq!(row.remote, expected == Some(true));
+        }
+    }
+
+    #[test]
     fn technical_comparisons_in_board_descriptions_keep_the_following_terms() {
         let content = "<p data-test='a > b'>Use <b>C++</b> &lt;class&gt; and verify pressure < 5. Remote work is not available.</p><script>hidden</script>";
         let expected = "Use C++ <class> and verify pressure < 5. Remote work is not available.";
@@ -1110,7 +1161,7 @@ mod tests {
             rows.iter()
                 .map(|row| row.remote_evidence)
                 .collect::<Vec<_>>(),
-            vec![Some(true), Some(false), None, None, None]
+            vec![Some(true), Some(false), Some(false), None, None]
         );
         assert_eq!(
             rows.iter().map(|row| row.remote).collect::<Vec<_>>(),

@@ -186,7 +186,7 @@ pub fn check_constraints_with_remote(
         match remote {
             Some(false) => out.push((
                 "remote".into(),
-                ConstraintOutcome::Fail("not remote".into()),
+                ConstraintOutcome::Fail("hybrid or on-site work stated".into()),
             )),
             None => out.push((
                 "remote".into(),

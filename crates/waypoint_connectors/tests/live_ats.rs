@@ -121,7 +121,7 @@ fn captured_lever_workplace_metadata_matches_payload() {
             .as_deref()
         {
             Some("remote") => Some(true),
-            Some("on-site" | "onsite") => Some(false),
+            Some("hybrid" | "on-site" | "onsite") => Some(false),
             _ => None,
         };
         assert_eq!(row.remote_evidence, expected);

@@ -18,47 +18,30 @@ pub struct ExtractedFacts {
     pub title: String,
     pub location: String,
     pub remote: bool,
+    pub remote_evidence: Option<bool>,
     pub req_id: Option<String>,
 }
 
 /// Compare what a parser extracts now vs the recorded expectation.
 pub fn assert_no_drift(source: &str, pinned: &str, expected: &[ExtractedFacts]) {
-    let got: Vec<ExtractedFacts> = match source {
-        "greenhouse" => parse_greenhouse("acme", pinned)
-            .unwrap()
-            .into_iter()
-            .map(|p| ExtractedFacts {
-                identity: p.identity,
-                title: p.title,
-                location: p.location,
-                remote: p.remote,
-                req_id: p.requisition_id,
-            })
-            .collect(),
-        "lever" => parse_lever("acme", pinned)
-            .unwrap()
-            .into_iter()
-            .map(|p| ExtractedFacts {
-                identity: p.identity,
-                title: p.title,
-                location: p.location,
-                remote: p.remote,
-                req_id: p.requisition_id,
-            })
-            .collect(),
-        "ashby" => parse_ashby("acme", pinned)
-            .unwrap()
-            .into_iter()
-            .map(|p| ExtractedFacts {
-                identity: p.identity,
-                title: p.title,
-                location: p.location,
-                remote: p.remote,
-                req_id: p.requisition_id,
-            })
-            .collect(),
+    let rows = match source {
+        "greenhouse" => parse_greenhouse("acme", pinned),
+        "lever" => parse_lever("acme", pinned),
+        "ashby" => parse_ashby("acme", pinned),
         other => panic!("unknown source {other}"),
     };
+    let got: Vec<_> = rows
+        .unwrap()
+        .into_iter()
+        .map(|posting| ExtractedFacts {
+            identity: posting.identity,
+            title: posting.title,
+            location: posting.location,
+            remote: posting.remote,
+            remote_evidence: posting.remote_evidence,
+            req_id: posting.requisition_id,
+        })
+        .collect();
     assert_eq!(
         got,
         expected.to_vec(),
@@ -80,6 +63,7 @@ mod tests {
                 title: "Senior Rust Engineer".into(),
                 location: "Zurich".into(),
                 remote: false,
+                remote_evidence: None,
                 // Greenhouse posting ID is an identity key, not necessarily
                 // the employer's separate requisition ID.
                 req_id: None,
@@ -109,6 +93,7 @@ mod tests {
                 title: "Platform Engineer".into(),
                 location: "Berlin".into(),
                 remote: true,
+                remote_evidence: Some(true),
                 req_id: Some("abc-123".into()),
             }],
         );
@@ -123,7 +108,8 @@ mod tests {
                 identity: "ashby::req::ash-9".into(),
                 title: "Firmware Developer".into(),
                 location: "Remote (EU)".into(),
-                remote: true,
+                remote: false,
+                remote_evidence: None,
                 req_id: Some("ash-9".into()),
             }],
         );

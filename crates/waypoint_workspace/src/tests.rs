@@ -588,8 +588,12 @@ fn discovery_preserves_explicit_remote_evidence_across_updates() {
     };
     for (remote, expected) in [
         (r#", "isRemote": false"#, "excluded"),
-        ("", "unknown"),
-        (r#", "isRemote": true"#, "remote"),
+        (r#", "isRemote": true"#, "unknown"),
+        (
+            r#", "isRemote": true, "workplaceType": "Hybrid""#,
+            "excluded",
+        ),
+        (r#", "isRemote": true, "workplaceType": "Remote""#, "remote"),
     ] {
         let fetcher = StaticFetcher::default().route(ASHBY_URL, &payload(remote));
         let outcome = ws.discover(&targets, &fetcher, 100);
