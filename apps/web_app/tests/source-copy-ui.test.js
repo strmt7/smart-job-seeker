@@ -387,6 +387,7 @@ function harness(api, onFinished, latest = () => null) {
     const panel = harness(async () => {}).preview({views:[preview.views[0],{...terminal,final_review,final_summary}],
       truncated:false,uninspected_frames:0,replay,manifest_sha256:digest,preparation_archive,
       verified_candidate_inputs:savedCandidate?.readback,
+      final_review_image_verified:savedCandidate?.imageVerified,
       rehearsal:{scope:savedCandidate?.source.scope || 'fictional_saved_form',candidate_source:savedCandidate?.source,
         halted:true,sections:[{view:1,status:'stopped',reason:'no_editable_fields',review_view:2}]}},options);
     button(panel,'Open review view')?.listeners.click();
@@ -420,6 +421,11 @@ function harness(api, onFinished, latest = () => null) {
   const inventory = {status:'saved',name:'preparation-manifest.json',bytes:650,sha256:digest,files:4};
   const boundReview = summaryPreview(true,verifiedRecord,{},isolatedReplay,inventory,boundInputs);
   assert(find(boundReview,node => node.textContent==='Summary answers verified'));
+  const missingReviewImage = summaryPreview(true,verifiedRecord,{},isolatedReplay,inventory,
+    {...boundInputs,imageVerified:false});
+  assert(find(missingReviewImage,node => node.textContent==='The final review image could not be verified. Check the saved evidence.'));
+  assert(find(missingReviewImage,node => node.textContent==='Summary needs review'));
+  assert.equal(find(missingReviewImage,node => node.textContent==='Summary answers verified'),undefined);
   for (const [archive, candidate] of [
     [undefined,boundInputs],
     [{status:'saved'},boundInputs],

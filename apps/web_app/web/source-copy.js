@@ -14,6 +14,9 @@
   function count(value) { return Number.isSafeInteger(value) && value >= 0 ? value : null; }
   function preparationArchiveIssue(preview) {
     const archive = preview?.preparation_archive;
+    if (preview?.final_review_image_verified === false) {
+      return 'The final review image could not be verified. Check the saved evidence.';
+    }
     if (archive?.status === 'incomplete') {
       return typeof archive.error === 'string' && archive.error.trim()
         ? archive.error.slice(0, 400) : 'The file inventory could not be saved. Check the available files in the application record.';

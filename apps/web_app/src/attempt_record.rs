@@ -1088,6 +1088,7 @@ fn source_page_copy_summary(
         Ok(value)
             if value.get("candidate_snapshot_sha256").is_some()
                 || value.get("source_page").is_some()
+                || final_review_view(&value).is_some()
                 || (run.is_some() && value["retained_preparation"].is_object()) =>
         {
             json!({"status":"deferred","details_available":true})
@@ -1116,8 +1117,35 @@ fn clear_verified_projection(value: &mut Value) -> Option<&mut serde_json::Map<S
         .and_then(Value::as_object_mut)?;
     preview.remove("verified_candidate_inputs");
     preview.remove("linked_visual_context_current");
+    preview.remove("final_review_image_verified");
     preview.remove("source_page");
     Some(preview)
+}
+
+fn final_review_view(report: &Value) -> Option<&Value> {
+    report
+        .pointer("/result/preview/views")?
+        .as_array()?
+        .last()
+        .filter(|view| view["final_review"] == true)
+}
+
+fn verify_final_review_image(root: &Path, view: &Value) -> bool {
+    let Some(name) = view["image"]
+        .as_str()
+        .filter(|name| screenshot_number(name).is_some())
+    else {
+        return false;
+    };
+    let directory = root.join("screenshots");
+    crate::recorded_preview::directory(&directory)
+        .and_then(|_| {
+            crate::recorded_preview::fingerprint_file(
+                &directory.join(name),
+                crate::recorded_preview::MAX_SCREENSHOT_BYTES,
+            )
+        })
+        .is_ok_and(|(digest, bytes)| bytes >= 8 && view["sha256"] == digest)
 }
 
 fn project_source_page_copy(
@@ -1256,12 +1284,17 @@ impl SourcePage {
             .as_ref()
             .filter(|run| run.kind != waypoint_store::source_runs::SourceRunKind::Copy)
             .and_then(|_| value.get("source_page").cloned());
+        let final_review_image =
+            final_review_view(&value).map(|view| verify_final_review_image(&root, view));
         if let Some(preview) = clear_verified_projection(&mut value) {
             if let Some(verified) = verified {
                 preview.insert("verified_candidate_inputs".into(), verified);
             }
             if let Some(source_page) = source_page {
                 preview.insert("source_page".into(), source_page);
+            }
+            if let Some(verified) = final_review_image {
+                preview.insert("final_review_image_verified".into(), json!(verified));
             }
         }
         Ok((root, value))

@@ -92,3 +92,18 @@ Baseline and candidate executable SHA-256 digests are
 `91cc96a5c2eeceb74a574608742c26b23299b35dab0c80bfb3b57af14236293a`.
 Windows uses the separate file reader for the same retained review. Its
 peak memory remains unmeasured. [Rehearsal archive](../../apps/web_app/src/rehearsal_archive.rs) · [Rust bounded reads](https://doc.rust-lang.org/std/io/trait.Read.html#method.take)
+
+## Reopening the exact final review image
+
+Selecting a saved review checks its final screenshot against the report
+before showing the verified status. This work runs when opening the specific
+record. A missing or changed image leaves the captured answers and terminal
+report available with a review notice. The original verified status returns
+when the exact archived image becomes available again.
+
+In a compiled Linux rehearsal with a fictional terminal report, the baseline
+still showed a verified review when the image was removed or changed. The new
+build showed the correct result at 1,280 and 412 pixels for the intact, missing,
+same-length changed and restored image cases. All eight candidate observations
+kept the original report. Four processes closed their listeners and no jobs
+left the loopback workspace. [Saved review projection](../../apps/web_app/src/attempt_record.rs) · [Status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html)

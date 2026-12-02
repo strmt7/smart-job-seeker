@@ -3593,8 +3593,11 @@ mod tests {
                 .contains("differs from its recorded fingerprint")
         );
         std::fs::write(snapshots.join("0001.png"), image).unwrap();
+        let final_view = json!({"kind":"page","review_observation":true,"final_review":true,
+            "image":"0001.png","sha256":image_digest});
         let result = json!({"preview":{
             "retained_screenshot_digests":images,
+            "views":[final_view],
             "rehearsal":{"candidate_source":candidate,"progress_checkpoints":[{"file":checkpoint,"sha256":answer_digest}]}
         }});
         let (published, receipt) =
@@ -3657,6 +3660,33 @@ mod tests {
         let preview = &restored["result"]["preview"];
         assert_eq!(preview["verified_candidate_inputs"], candidate);
         assert_eq!(preview["linked_visual_context_current"], true);
+        assert_eq!(preview["final_review_image_verified"], true);
+        let final_image = snapshots.join("0001.png");
+        std::fs::remove_file(&final_image).unwrap();
+        let incomplete = lookup();
+        assert_eq!(incomplete["status"], "complete");
+        assert_eq!(
+            incomplete["result"]["preview"]["final_review_image_verified"],
+            false
+        );
+        assert_eq!(incomplete["result"]["preview"]["views"][0], final_view);
+        let history = crate::attempt_record::source_page_details(&ws, &job, ID).unwrap();
+        assert_eq!(
+            history["details"]["preview"]["final_review_image_verified"],
+            false
+        );
+        let mut changed_image = image.to_vec();
+        *changed_image.last_mut().unwrap() ^= 1;
+        std::fs::write(&final_image, changed_image).unwrap();
+        assert_eq!(
+            lookup()["result"]["preview"]["final_review_image_verified"],
+            false
+        );
+        std::fs::write(&final_image, image).unwrap();
+        assert_eq!(
+            lookup()["result"]["preview"]["final_review_image_verified"],
+            true
+        );
         let manifest_path = attempt.join("preparation-manifest.json");
         let mut changed = manifest_bytes.clone();
         changed[0] ^= 1;

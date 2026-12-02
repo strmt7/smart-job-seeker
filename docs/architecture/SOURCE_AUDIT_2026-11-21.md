@@ -593,3 +593,12 @@ Windows. A competing destination keeps its own bytes. The interrupted Linux
 case left the destination free, and a fresh run produced a valid archive at
 the same path. The Linux probe packaged fictional dependency members.
 [Packaging source](../../apps/web_app/scripts/package-windows.py) · [Python ZIP close](https://docs.python.org/3/library/zipfile.html#zipfile.ZipFile.close) · [Windows move](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-movefilew)
+
+### Reopened final review evidence
+
+Traced the selected report reader, history projection, screenshot fetch and
+visible status. The result and inventory were bound to the committed attempt.
+Only the separate image download checked that its current bytes still matched.
+The selected report now streams the final image fingerprint and projects its
+availability without changing the saved report. The attempt list defers old
+inline final-review reports to that same reader. [Reopen evidence](../g1/EMAIL_ARCHIVE_CPU_2026-12-02.md#reopening-the-exact-final-review-image)
