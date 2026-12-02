@@ -698,3 +698,15 @@ The 20,000-job browser fixture compared one stale save per build at each
 width. The response changed from 16,196,394 bytes to 637. The recorded merge,
 subsequent save, selected identity, archive revision and keyboard focus were
 the same. [Browser evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#comparing-changes-from-a-stale-profile-editor)
+
+### Greenhouse board counts, names and identity
+
+Traced the board envelope and posting parser at `60337a23f68b`, the refresh
+transaction and all 136 lines of `listing_identity.rs` at `2e82cea82321`.
+The refreshed connector decodes the board directly into the fields it uses.
+It checks the advertised total, where present, before emitting any posting.
+Names from the publisher remain distinct from the board identity, and the
+transaction retains the last display name when the field is missing. The
+archived fixture retained its stage and content digest on an unchanged
+response with that field missing. The two public response replays retained
+162 exact addresses and added zero duplicate records. [Board replay](../g1/BOARD_DESCRIPTION_TEXT_2026-12-02.md#european-boards-and-published-company-names)

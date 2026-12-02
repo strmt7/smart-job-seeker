@@ -35,4 +35,41 @@ The recorded public bodies establish equivalent output for those responses.
 For a future parser change, repeat the comparison against a frozen mixed
 sample before attributing any change in downstream fit or retrieval to it.
 
+## European boards and published company names
+
+Greenhouse's documented global API returned HTTP 200 for two public boards
+whose job addresses all use `job-boards.eu.greenhouse.io`. Both API requests
+passed the provider's robots rules. The separately suggested European API
+hostname did not resolve on the research host. The app keeps using the
+documented API and retains each exact hosted listing address.
+[Greenhouse Job Board API](https://docs.greenhouse.io/job-board) · [Hosted board tokens](https://support.greenhouse.io/hc/en-us/articles/360020776251-Job-board-URL-for-Greenhouse-hosted-job-board)
+
+| Board token | Published company name | Exact listing addresses | Response SHA-256 |
+| --- | --- | ---: | --- |
+| `hrwallingford` | HR Wallingford | 6 | `f3269ad587213fd9976c77741655ede1cfb7e13bd1da8401ca18af3b4a3ac83d` |
+| `thirdbridge` | Third Bridge | 156 | `94979d9f2d70be779a25b9668020c411ce9a1968af5cdbfebe36fb0cc72da51b` |
+
+The parser uses a valid `company_name` for display and keeps the board
+token and public posting ID for identity. A later response without a usable
+name keeps the last saved label. A new role without a name uses its board
+token. The parser reads the documented envelope and the legacy bare list.
+A present `meta.total` that differs from the returned array length yields a
+degraded board result and retains the existing workspace.
+
+The optimized old importer inserted all 162 roles under their board tokens.
+The new importer refreshed those same rows with their published company names
+and inserted none. Replaying the same response again found all 162 unchanged.
+The normalized descriptions, source addresses, dates and remote evidence
+matched across the builds. Third Bridge had 156 public postings and 87
+distinct internal job IDs. The replay retained every public posting.
+The compiled app reopened all 162 exact listing addresses. Keyboard search
+by each published company name returned the same six and 156 roles at
+1,280 and 412 pixels, and all three app listeners closed.
+
+A fictional refresh also preserved an archived role's shortlist stage,
+description and saved ID across the name correction, restart and subsequent
+response without a company name. A response claiming one role and returning
+zero was reported as parser drift.
+[HR Wallingford feed](https://boards-api.greenhouse.io/v1/boards/hrwallingford/jobs?content=true) · [Third Bridge feed](https://boards-api.greenhouse.io/v1/boards/thirdbridge/jobs?content=true)
+
 [Release implementation plan](../RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)

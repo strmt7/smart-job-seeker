@@ -152,6 +152,55 @@ fn greenhouse_requisition_is_distinct_from_listing_identity_on_refresh() {
 }
 
 #[test]
+fn greenhouse_display_name_refresh_keeps_the_saved_role() {
+    let directory = tempfile::tempdir().unwrap();
+    let target = [DiscoveryTarget::new("greenhouse", "vercel")];
+    let listing = "https://job-boards.eu.greenhouse.io/vercel/jobs/401";
+    let mut payload = serde_json::json!({"jobs":[{"id":401,"title":"Engineer","content":"Published description","absolute_url":listing}]});
+    let original = payload.to_string();
+    payload["jobs"][0]["company_name"] = serde_json::json!("Fictional Énergie");
+    let named = payload.to_string();
+    let mut ws = Workspace::open(directory.path()).unwrap();
+    let fetch = |body: &str| StaticFetcher::default().route(GH_URL, body);
+    assert_eq!(ws.discover(&target, &fetch(&original), 100).inserted, 1);
+    let before = ws.jobs().unwrap().remove(0);
+    assert_eq!(before.employer, "vercel");
+    ws.set_state(&before.id, ApplicationState::Shortlisted)
+        .unwrap();
+    ws.set_job_visibility(&before.id, true, 0).unwrap();
+    let refresh = ws.discover(&target, &fetch(&named), 101);
+    assert_eq!((refresh.inserted, refresh.updated), (0, 1));
+    let updated = ws.job(&before.id).unwrap().unwrap();
+    assert_eq!(updated.employer, "Fictional Énergie");
+    drop(ws);
+
+    let mut reopened = Workspace::open(directory.path()).unwrap();
+    let refresh = reopened.discover(&target, &fetch(&original), 102);
+    assert_eq!(
+        (refresh.inserted, refresh.updated, refresh.unchanged),
+        (0, 0, 1)
+    );
+    let retained = reopened.job(&before.id).unwrap().unwrap();
+    assert_eq!(retained.employer, updated.employer);
+    assert_eq!(retained.content_hash, updated.content_hash);
+    assert_eq!(retained.canonical_url.as_deref(), Some(listing));
+    assert_eq!(retained.state, ApplicationState::Shortlisted);
+    assert!(reopened.job_visibility_overrides().unwrap()[before.id.as_str()].archived);
+    assert_eq!(
+        reopened.job_description(&before.id).unwrap().as_deref(),
+        Some("Published description")
+    );
+
+    let partial = fetch(r#"{"jobs":[],"meta":{"total":1}}"#);
+    let result = reopened.discover(&target, &partial, 103);
+    assert_eq!(
+        result.coverage.sources[0].state,
+        SourceFetchState::ParserDrift
+    );
+    assert_eq!(reopened.job_count().unwrap(), 1);
+}
+
+#[test]
 fn ranked_remote_role_keeps_location_eligibility_unknown() {
     let mut ws = Workspace::in_memory().unwrap();
     ws.test_insert_job("remote-fixture", "Engineer", "Example");

@@ -31,6 +31,9 @@ pub struct RawPosting {
     pub employer_namespace: String,
     pub title: String,
     pub employer: String,
+    /// Whether the publisher supplied this display name instead of a board slug.
+    #[serde(default)]
+    pub employer_from_source: bool,
     pub location: String,
     pub remote: bool,
     #[serde(default)]
@@ -94,6 +97,8 @@ struct GreenhouseJob {
     id: Option<serde_json::Value>,
     #[serde(default)]
     requisition_id: Option<serde_json::Value>,
+    #[serde(default)]
+    company_name: Option<serde_json::Value>,
     title: String,
     #[serde(default)]
     location: GreenhouseLocation,
@@ -103,6 +108,17 @@ struct GreenhouseJob {
     first_published: Option<String>,
     #[serde(default)]
     content: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct GreenhouseBoard {
+    jobs: Vec<GreenhouseJob>,
+    meta: Option<GreenhouseMeta>,
+}
+
+#[derive(serde::Deserialize)]
+struct GreenhouseMeta {
+    total: Option<usize>,
 }
 
 #[derive(serde::Deserialize, Default)]
@@ -191,28 +207,6 @@ struct AshbyLocation {
     location: Option<String>,
 }
 
-/// Accept both a bare JSON array and {"<wrapper>": [...]} shapes, since live
-/// endpoints differ and drift is a recorded risk (T034).
-fn extract_job_list(
-    payload: &str,
-    wrappers: &[&str],
-    source: &str,
-) -> Result<Vec<GreenhouseJob>, ConnectorError> {
-    let v: serde_json::Value = serde_json::from_str(payload)
-        .map_err(|e| ConnectorError::Parse(format!("{source} list: {e}")))?;
-    let arr = v
-        .as_array()
-        .cloned()
-        .or_else(|| {
-            wrappers
-                .iter()
-                .find_map(|w| v.get(*w).and_then(|x| x.as_array().cloned()))
-        })
-        .ok_or_else(|| ConnectorError::Parse(format!("{source}: no job array found")))?;
-    serde_json::from_value(serde_json::Value::Array(arr))
-        .map_err(|e| ConnectorError::Parse(format!("{source} items: {e}")))
-}
-
 fn greenhouse_remote_title_evidence(
     title: &str,
     location: &str,
@@ -265,8 +259,25 @@ fn has_remote_negation(text: &str) -> bool {
 
 /// Parse a Greenhouse board JSON payload into raw postings.
 pub fn parse_greenhouse(board: &str, payload: &str) -> Result<Vec<RawPosting>, ConnectorError> {
-    let jobs = extract_job_list(payload, &["jobs"], "greenhouse")?;
-    Ok(jobs
+    // Both the documented envelope and older bare lists use the same fields.
+    let response: GreenhouseBoard = if payload.trim_start().starts_with('[') {
+        serde_json::from_str(payload).map(|jobs| GreenhouseBoard { jobs, meta: None })
+    } else {
+        serde_json::from_str(payload)
+    }
+    .map_err(|error| ConnectorError::Parse(format!("greenhouse list: {error}")))?;
+    let count = response.jobs.len();
+    if let Some(total) = response
+        .meta
+        .and_then(|meta| meta.total)
+        .filter(|&total| total != count)
+    {
+        return Err(ConnectorError::Parse(format!(
+            "greenhouse reported {total} postings and returned {count}"
+        )));
+    }
+    Ok(response
+        .jobs
         .into_iter()
         .map(|j| {
             let description = j.content.as_deref().map(description::greenhouse_text);
@@ -296,6 +307,14 @@ pub fn parse_greenhouse(board: &str, payload: &str) -> Result<Vec<RawPosting>, C
                 }
                 _ => None,
             };
+            let employer = j
+                .company_name
+                .as_ref()
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|name| {
+                    !name.is_empty() && name.len() <= 200 && !name.chars().any(char::is_control)
+                });
             RawPosting {
                 identity: identity_key("greenhouse", req.as_deref(), &j.absolute_url),
                 source: "greenhouse".into(),
@@ -305,7 +324,8 @@ pub fn parse_greenhouse(board: &str, payload: &str) -> Result<Vec<RawPosting>, C
                 requisition_id: requisition,
                 employer_namespace: board.to_string(),
                 title: j.title,
-                employer: board.to_string(),
+                employer: employer.unwrap_or(board).to_owned(),
+                employer_from_source: employer.is_some(),
                 location: j.location.name,
                 remote: remote_evidence == Some(true),
                 remote_evidence,
@@ -506,6 +526,7 @@ pub fn parse_lever(company: &str, payload: &str) -> Result<Vec<RawPosting>, Conn
                 employer_namespace: company.to_string(),
                 title: j.text,
                 employer: company.to_string(),
+                employer_from_source: false,
                 location,
                 remote: evidence == Some(true),
                 remote_evidence: evidence,
@@ -634,6 +655,7 @@ pub fn parse_ashby(org: &str, payload: &str) -> Result<Vec<RawPosting>, Connecto
                 employer_namespace: org.to_string(),
                 title: j.title,
                 employer: org.to_string(),
+                employer_from_source: false,
                 location: normalized_locations(
                     j.location.as_deref().into_iter().chain(
                         j.secondary_locations
@@ -714,6 +736,7 @@ pub fn parse_jobicy(payload: &str) -> Result<Vec<RawPosting>, ConnectorError> {
             employer_namespace: employer.into(),
             title: title.into(),
             employer: employer.into(),
+            employer_from_source: true,
             location: job
                 .get("jobGeo")
                 .and_then(|v| v.as_str())
@@ -1032,6 +1055,41 @@ mod tests {
         let payload = r#"{"jobs":[{"id":1,"title":"Engineer","first_published":"2025-01-01T00:00:00Z","updated_at":"2026-11-01T00:00:00Z"}]}"#;
         let out = parse_greenhouse("acme", payload).unwrap();
         assert_eq!(out[0].posted_at.as_deref(), Some("2025-01-01T00:00:00Z"));
+    }
+
+    #[test]
+    fn greenhouse_display_name_is_independent_of_board_identity() {
+        let payload = serde_json::json!({"jobs":[
+            {"id": 401, "title": "Engineer", "company_name": "  Fictional Énergie  ",
+             "absolute_url": "https://job-boards.eu.greenhouse.io/fixture/jobs/401"},
+            {"id": 402, "title": "Engineer", "company_name": " \t "},
+            {"id": 403, "title": "Engineer", "company_name": 52},
+            {"id": 404, "title": "Engineer", "company_name": "Invalid\nCompany"},
+            {"id": 405, "title": "Engineer", "company_name": "x".repeat(201)}
+        ],"meta":{"total":5}});
+        let rows = parse_greenhouse("fixture", &payload.to_string()).unwrap();
+        assert_eq!(rows[0].employer, "Fictional Énergie");
+        assert!(rows[0].employer_from_source);
+        assert_eq!(rows[0].identity_requisition_id.as_deref(), Some("401"));
+        assert_eq!(
+            board_for_listing(&rows[0].source, &rows[0].source_url),
+            Some(("greenhouse", "fixture".into()))
+        );
+        assert!(rows.iter().all(|row| row.employer_namespace == "fixture"));
+        assert!(rows[1..]
+            .iter()
+            .all(|row| row.employer == "fixture" && !row.employer_from_source));
+        assert_eq!(parse_greenhouse("fixture", "[]").unwrap().len(), 0);
+        assert_eq!(
+            parse_greenhouse("fixture", r#"{"jobs":[]}"#).unwrap().len(),
+            0
+        );
+        assert!(parse_greenhouse("fixture", r#"{"jobs":{},"meta":{"total":8}}"#).is_err());
+        let incomplete =
+            parse_greenhouse("fixture", r#"{"jobs":[],"meta":{"total":2}}"#).unwrap_err();
+        assert!(incomplete
+            .to_string()
+            .contains("reported 2 postings and returned 0"));
     }
 
     #[test]

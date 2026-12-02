@@ -1469,12 +1469,22 @@ impl Workspace {
                 return Ok(false);
             }
         };
+        let employer = match existing.as_ref() {
+            Some(job)
+                if posting.source == "greenhouse"
+                    && job.source == posting.source
+                    && !posting.employer_from_source =>
+            {
+                job.employer.clone()
+            }
+            _ => posting.employer.clone(),
+        };
         // Content hash covers the posting's *content* (with the source ref for
         // provenance), so "same requisition, changed title/location" is
         // detected as a new observation rather than a silent no-op.
         let hash = board_content_hash(
             &posting.title,
-            &posting.employer,
+            &employer,
             &posting.location,
             &posting.content_hash_source,
             posting.description.as_deref(),
@@ -1487,7 +1497,7 @@ impl Workspace {
                 let job = StoredJob {
                     id: id.clone(),
                     title: posting.title.clone(),
-                    employer: posting.employer.clone(),
+                    employer,
                     location: posting.location.clone(),
                     state: ApplicationState::Discovered,
                     canonical_url: Some(posting.source_url.clone()),
@@ -1603,7 +1613,7 @@ impl Workspace {
                         // Re-discovery refreshes posting facts but must never
                         // regress an application state the user already drove.
                         merged.title = posting.title.clone();
-                        merged.employer = posting.employer.clone();
+                        merged.employer = employer;
                         merged.location = posting.location.clone();
                         if moved {
                             merged.canonical_url = Some(posting.source_url.clone());
