@@ -138,6 +138,10 @@ saved profile and its revision. Both fields come from the same stored value.
 The dashboard still reads the complete workspace when a save succeeds.
 [Read routes](../../apps/web_app/src/workspace_read.rs)
 
+A stale save returns HTTP 409 with a stable conflict code. The comparison
+action uses that code, so changing the notice text leaves edit recovery
+available. [HTTP Conflict](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.10)
+
 In both compiled browser runs, the first editor changed the fictional name.
 The second editor saved another name and a different city. The first editor
 got a conflict, kept the unsaved name, merged the city after review, and then

@@ -4093,7 +4093,7 @@ fn serve_request(
                 })
                 .ok_or("Profile revision is missing or invalid; reload the page before saving")?;
             if !ws.save_candidate_profile_if_current(expected, &content)? {
-                return Err("Personal details changed in another session. Copy your edits, reload the page, and review the current details before saving.".into());
+                return Err(request_error::RequestError::ProfileChanged);
             }
             let revision = waypoint_domain::sha256_hex(content.as_bytes());
             if revision != expected {

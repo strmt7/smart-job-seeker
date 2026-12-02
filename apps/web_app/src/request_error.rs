@@ -6,6 +6,7 @@ use waypoint_workspace::WorkspaceError;
 #[derive(Debug)]
 pub(crate) enum RequestError {
     WorkspaceBusy,
+    ProfileChanged,
     Message(String),
 }
 
@@ -14,6 +15,9 @@ impl fmt::Display for RequestError {
         match self {
             Self::WorkspaceBusy => {
                 f.write_str("The workspace database is busy. Try again shortly.")
+            }
+            Self::ProfileChanged => {
+                f.write_str("Personal details changed in another session. Compare your edits with the latest saved profile.")
             }
             Self::Message(message) => f.write_str(message),
         }
@@ -58,8 +62,8 @@ impl From<RequestError> for String {
 impl RequestError {
     pub(crate) fn workspace(operation: &str, error: WorkspaceError) -> Self {
         match Self::from(error) {
-            Self::WorkspaceBusy => Self::WorkspaceBusy,
             Self::Message(message) => Self::Message(format!("{operation}: {message}")),
+            other => other,
         }
     }
 
@@ -69,6 +73,11 @@ impl RequestError {
                 stream,
                 "503 Service Unavailable",
                 json!({"code":"workspace_busy","error":self.to_string()}),
+            ),
+            Self::ProfileChanged => crate::json_reply(
+                stream,
+                "409 Conflict",
+                json!({"code":"profile_changed","error":self.to_string()}),
             ),
             Self::Message(message) => {
                 crate::json_reply(stream, "400 Bad Request", json!({"error":message}));
@@ -84,6 +93,21 @@ mod tests {
     use rusqlite::{Connection, TransactionBehavior};
     use std::time::Duration;
     use waypoint_workspace::Workspace;
+
+    #[test]
+    fn profile_change_returns_a_conflict_with_a_stable_code() {
+        let mut bytes = Vec::new();
+        RequestError::ProfileChanged.reply(&mut bytes);
+        let response = String::from_utf8(bytes).unwrap();
+        let (header, body) = response.split_once("\r\n\r\n").unwrap();
+        assert!(header.starts_with("HTTP/1.1 409 Conflict"));
+        let body: serde_json::Value = serde_json::from_str(body).unwrap();
+        assert_eq!(body["code"], "profile_changed");
+        assert!(body["error"]
+            .as_str()
+            .unwrap()
+            .contains("Compare your edits"));
+    }
 
     #[test]
     fn contended_job_add_reports_busy_and_can_be_retried_without_a_partial_save() {
