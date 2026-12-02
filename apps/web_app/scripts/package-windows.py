@@ -404,6 +404,40 @@ def dependency_license_files(root, package):
     return files
 
 
+def file_sha256(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def add_verified_build_file(archive, source, destination, expected_sha256):
+    digest = hashlib.sha256()
+    with source.open('rb') as stream, archive.open(destination, 'w') as member:
+        while chunk := stream.read(1024 * 1024):
+            digest.update(chunk)
+            member.write(chunk)
+    if digest.hexdigest() != expected_sha256:
+        raise ValueError(f'Build file changed during packaging: {source.name}')
+
+
+@contextmanager
+def publish_package(output):
+    """Publish a complete ZIP without replacing another package."""
+    with tempfile.TemporaryDirectory(prefix='.waypoint-package-', dir=output.parent) as staging:
+        candidate = Path(staging) / 'candidate.zip'
+        with candidate.open('x+b') as raw:
+            with zipfile.ZipFile(raw, 'w', zipfile.ZIP_DEFLATED, strict_timestamps=False) as archive:
+                yield archive
+            raw.flush()
+            os.fsync(raw.fileno())
+        try:
+            if os.name == 'nt':
+                candidate.rename(output)
+            else:
+                os.link(candidate, output)
+        except FileExistsError as error:
+            raise ValueError('Another process created the package destination') from error
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--output', required=True, help='New ZIP path inside this repository')
@@ -437,13 +471,13 @@ def main():
         raise ValueError('Build Smart Jobseeker first and ensure exactly one libcrypto DLL is next to the executable')
     receipt_path = build / 'waypoint-build.json'
     if not receipt_path.is_file(): raise ValueError('Build receipt is missing; use build-windows.ps1 first')
-    receipt = json.loads(receipt_path.read_text(encoding='utf-8-sig'))
-    digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+    receipt_bytes = receipt_path.read_bytes()
+    receipt = json.loads(receipt_bytes.decode('utf-8-sig'))
     if (receipt.get('profile') != profile or receipt.get('sqlcipher') is not True
-        or receipt.get('executable_sha256') != digest(exe)
+        or receipt.get('executable_sha256') != file_sha256(exe)
         or receipt.get('openssl_dll') != dlls[0].name
-        or receipt.get('openssl_sha256') != digest(dlls[0])
-        or receipt.get('cargo_lock_sha256') != digest(REPO / 'Cargo.lock')):
+        or receipt.get('openssl_sha256') != file_sha256(dlls[0])
+        or receipt.get('cargo_lock_sha256') != file_sha256(REPO / 'Cargo.lock')):
         raise ValueError('Build receipt does not match the executable, runtime or Cargo.lock; rebuild first')
     program_files = Path(os.environ.get('ProgramFiles', 'C:/Program Files'))
     # The build may have run in another process with a custom OpenSSL root.
@@ -452,7 +486,7 @@ def main():
              [Path(receipt['openssl_root'])] if isinstance(receipt.get('openssl_root'), str) and receipt['openssl_root'] else
              [program_files / 'OpenSSL-Win64', program_files / 'OpenSSL'])
     matching = [root for root in roots if (root / 'bin' / dlls[0].name).is_file()
-                and digest(root / 'bin' / dlls[0].name) == digest(dlls[0])
+                and file_sha256(root / 'bin' / dlls[0].name) == receipt['openssl_sha256']
                 and (root / 'license.txt').is_file()]
     if not matching:
         raise ValueError('OpenSSL runtime does not match the specified license source')
@@ -497,7 +531,7 @@ def main():
             fallback = REPO / 'docs/SELECTORS_LICENSE.txt'
             if (package.get('license') != 'MPL-2.0'
                 or revision.get('git', {}).get('sha1') != '34d25f741765a0bdb894f8271852e633299352d8'
-                or digest(fallback) != '3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04'):
+                or file_sha256(fallback) != '3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04'):
                 raise ValueError('The published selectors package or its Mozilla license differs from the reviewed copy')
             files.add(fallback)
         if not files: raise ValueError(f'No local license text for {name} {version}')
@@ -520,14 +554,11 @@ def main():
         print(f'Bundling LibreOffice from {office_root}; this can substantially increase package size.')
     else:
         print('LibreOffice bundling was explicitly disabled; document conversion will require separate setup.')
-    # Exclusive creation avoids replacing an existing artifact; remove a partial ZIP on failure.
-    created = False
     try:
-        raw = output.open('x+b')
-        created = True
-        with raw, zipfile.ZipFile(raw,'w',zipfile.ZIP_DEFLATED,strict_timestamps=False) as archive:
+        with publish_package(output) as archive:
             def add(path, dest): archive.write(path, dest)
-            add(exe,'app/SmartJobseeker.exe');add(dlls[0],f'app/{dlls[0].name}')
+            add_verified_build_file(archive, exe, 'app/SmartJobseeker.exe', receipt['executable_sha256'])
+            add_verified_build_file(archive, dlls[0], f'app/{dlls[0].name}', receipt['openssl_sha256'])
             # Check native extraction before the large browser/model downloads.
             with tempfile.TemporaryDirectory(prefix='waypoint-vcrt-', dir=REPO / 'target') as vcrt_stage:
                 vcrt_root = provision_vcrt(Path(vcrt_stage), args.vcrt_installer)
@@ -561,7 +592,7 @@ def main():
             add(REPO/'apps/web_app/scripts/install-package.ps1','install.ps1')
             add(REPO/'apps/web_app/README.md','app/README.md')
             add(REPO/'docs/WEB_PROTOTYPE_CHECKPOINT.md','app/docs/WEB_PROTOTYPE_CHECKPOINT.md')
-            add(receipt_path,'app/build-receipt.json')
+            archive.writestr('app/build-receipt.json', receipt_bytes)
             add(REPO/'LICENSE','app/licenses/waypoint-LICENSE')
             add(REPO/'docs/SQLCIPHER_LICENSE.txt','app/licenses/sqlcipher-LICENSE.txt')
             add(openssl_license,'app/licenses/openssl-LICENSE.txt')
@@ -574,7 +605,16 @@ def main():
                     entry['source_revision'] = 'https://github.com/servo/stylo/tree/34d25f741765a0bdb894f8271852e633299352d8/selectors'
                 inventory.append(entry)
             archive.writestr('app/licenses/dependencies.json',json.dumps(inventory,indent=2))
-            archive.writestr('app/package-manifest.json',json.dumps({'profile':profile,'executable_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'openssl_dll':dlls[0].name,'openssl_sha256':hashlib.sha256(dlls[0].read_bytes()).hexdigest(),'static_crt_requested':receipt.get('static_crt_requested') is True,'python_files':runtime_hashes,'libreoffice_files':office_hashes,'llama_cpp_files':llama_hashes,'chromium_files':chromium_hashes,'vcrt_files':vcrt_hashes,'note':'Prototype bundle. Website interactions can transmit or submit data; do not interact with real forms when an application must not be sent.'},indent=2))
+            archive.writestr('app/package-manifest.json', json.dumps({
+                'profile': profile, 'executable_sha256': receipt['executable_sha256'],
+                'openssl_dll': receipt['openssl_dll'], 'openssl_sha256': receipt['openssl_sha256'],
+                'static_crt_requested': receipt.get('static_crt_requested') is True,
+                'python_files': runtime_hashes, 'libreoffice_files': office_hashes,
+                'llama_cpp_files': llama_hashes, 'chromium_files': chromium_hashes,
+                'vcrt_files': vcrt_hashes,
+                'note': ('Prototype bundle. Website interactions can transmit or submit data; '
+                         'do not interact with real forms when an application must not be sent.'),
+            }, indent=2))
             office_note = 'LibreOffice is bundled.' if office_hashes else 'LibreOffice is not bundled and needs separate setup for document conversion.'
             llama_note = 'The private llama.cpp server is bundled.' if llama_hashes else 'The private llama.cpp server is available from Settings.'
             browser_note = 'The application browser is bundled.' if chromium_hashes else 'Browser bundling was explicitly disabled; browser features need a compatible browser.'
@@ -595,9 +635,6 @@ def main():
                 f'Python and PDF libraries are included. {office_note} {llama_note} {browser_note} '
                 'Microsoft C++ runtime DLLs are included beside their consumers. See app/README.md.\n',
             )
-    except BaseException:
-        if created and output.is_file(): output.unlink()
-        raise
     finally:
         if office_stage is not None:
             target_dir = (REPO / 'target').resolve()

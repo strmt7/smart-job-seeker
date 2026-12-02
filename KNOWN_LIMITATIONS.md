@@ -476,7 +476,7 @@ These are distinct scopes, not universal model or resource guarantees.
    scoped research and broad held-out workflow comparisons remain open.
    [Compiled form evidence](docs/g1/COMPILED_FORM_LAYOUTS_2026-11-25.md) · [Windows memory evidence](docs/g1/LLAMA_CPP_LOAD_RESIDENCY_2026-11-25.md)
 3. **Accessibility observation incomplete (T006).** Keyboard navigation is implemented; Narrator/NVDA announcement quality, IME composition, 125–200% DPI and multi-monitor behavior have NOT been observed and recorded. Gate G1 stays partially open for this reason.
-4. **No code signing / installer.** The release binary builds; signing certificates and MSIX/NSIS packaging are not produced. Until signed, users must verify hashes manually.
+4. **Unsigned packaging and clean-host qualification.** The local ZIP supports a per-user PowerShell install, repair, upgrade and recovery. Verify its digest before use. A full package still needs qualification on a clean Windows standard-user account. [Packaging and installation](apps/web_app/README.md)
 5. **No update channel.** Update metadata/signing blocked on T044 signing; store-level migration rollback is implemented and tested.
 6. **No submission has been made to a real employer site.**
    The engine and a real Chrome DevTools Protocol driver both exist and are tested:

@@ -573,3 +573,17 @@ The worker's bounded request/response and attempt status remain separate
 from artifact verification. Matched compiled requests with six archived
 PDFs returned identical result bytes and used about 20 MiB less peak memory.
 [Matched archive measurements](../g1/EMAIL_ARCHIVE_CPU_2026-12-02.md#saved-form-review-with-six-pdfs)
+
+### Windows package publication
+
+Read all 651 lines of `package-windows.py` at `c53a438cec48` and all
+385 lines of `test-package-windows.py` at `35e20e2f5c25`. Abruptly ending
+the fictional packager previously left a 233-byte file at its final path
+without the ZIP directory. A separate controlled rebuild after the executable
+was copied produced a readable ZIP whose program bytes disagreed with its
+manifest. The packager now verifies those bytes as it copies them, retains the
+original build receipt and publishes the closed ZIP by a same-volume move on
+Windows. A competing destination keeps its own bytes. The interrupted Linux
+case left the destination free, and a fresh run produced a valid archive at
+the same path. The Linux probe packaged fictional dependency members.
+[Packaging source](../../apps/web_app/scripts/package-windows.py) · [Python ZIP close](https://docs.python.org/3/library/zipfile.html#zipfile.ZipFile.close) · [Windows move](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-movefilew)

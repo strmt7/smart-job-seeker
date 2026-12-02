@@ -2,6 +2,7 @@
 import hashlib
 import importlib.util
 import io
+import json
 import os
 import sys
 from pathlib import Path
@@ -57,6 +58,68 @@ for component in ('LibreOffice', 'Chromium'):
 
 target = script.resolve().parents[3] / 'target'
 target.mkdir(exist_ok=True)
+with tempfile.TemporaryDirectory(prefix='waypoint-publication-fixture-', dir=target) as temp:
+    root = Path(temp)
+    output = root / 'bundle.zip'
+    try:
+        with packager.publish_package(output) as archive:
+            archive.writestr('stage.txt', b'fictional partial package')
+            assert not output.exists()
+            raise RuntimeError('packager interrupted')
+    except RuntimeError as error:
+        assert str(error) == 'packager interrupted'
+    assert not list(root.iterdir())
+    try:
+        with packager.publish_package(output) as archive:
+            archive.writestr('stage.txt', b'fictional package')
+            output.write_bytes(b'other package')
+    except ValueError as error:
+        assert 'Another process created' in str(error)
+    else:
+        raise AssertionError('The package replaced a competing output')
+    assert output.read_bytes() == b'other package'
+    assert list(root.iterdir()) == [output]
+
+with tempfile.TemporaryDirectory(prefix='waypoint-build-identity-fixture-', dir=target) as temp:
+    root = Path(temp)
+    output = root / 'bundle.zip'
+    exe, dll = root / 'waypoint_web.exe', root / 'libcrypto-fixture.dll'
+    exe.write_bytes(b'fictional executable')
+    dll.write_bytes(b'fictional OpenSSL DLL')
+    (root / 'bin').mkdir()
+    (root / 'bin' / dll.name).write_bytes(dll.read_bytes())
+    (root / 'license.txt').write_text('fictional OpenSSL license', encoding='utf-8')
+    build_receipt = root / 'waypoint-build.json'
+    expected = dict(profile='release', sqlcipher=True, openssl_dll=dll.name,
+                    openssl_root=str(root), executable_sha256=packager.file_sha256(exe),
+                    openssl_sha256=packager.file_sha256(dll),
+                    cargo_lock_sha256=packager.file_sha256(packager.REPO / 'Cargo.lock'))
+    receipt_bytes = json.dumps(expected).encode()
+    build_receipt.write_bytes(receipt_bytes)
+
+    def stage_python(archive, _):
+        archive.writestr('app/dependencies/python/python.exe', b'fictional Python distribution')
+        exe.write_bytes(b'rebuilt executable')
+        dll.write_bytes(b'rebuilt DLL')
+        build_receipt.write_bytes(b'replaced build receipt')
+
+    args = [str(script), '--output', str(output), '--build-dir', str(root), '--release', '--openssl-root', str(root),
+            '--no-libreoffice', '--no-chromium', '--no-llama-cpp']
+    metadata = json.dumps({'packages': [], 'workspace_members': []})
+    with (patch.object(sys, 'argv', args),
+          patch.object(packager.subprocess, 'check_output', side_effect=['', metadata]),
+          patch.object(packager, 'provision_vcrt', return_value=root),
+          patch.object(packager, 'add_vcrt', return_value={}),
+          patch.object(packager, 'add_python_runtime', side_effect=stage_python),
+          patch.object(packager, 'add_pdf_wheels')):
+        packager.main()
+    with zipfile.ZipFile(output) as archive:
+        assert archive.testzip() is None
+        manifest = json.loads(archive.read('app/package-manifest.json'))
+        assert archive.read('app/build-receipt.json') == receipt_bytes
+        for name, key in [('SmartJobseeker.exe', 'executable_sha256'), (dll.name, 'openssl_sha256')]:
+            assert hashlib.sha256(archive.read('app/' + name)).hexdigest() == manifest[key] == expected[key]
+
 with tempfile.TemporaryDirectory(prefix='waypoint-license-fixture-', dir=target) as temp:
     root = Path(temp) / 'crate'
     (root / 'native').mkdir(parents=True)
