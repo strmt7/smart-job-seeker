@@ -11,20 +11,19 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The latest CPU code checkpoint is `fbf3ab52`. Each verification
-row records its own scope and evidence. The queue retains all fourteen
+`acc24cee`. The CPU code checkpoint is `3edb6bbe`. Each verification row
+records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-This plan describes what to run, in what order, how to grade it and where to
-change the implementation when it fails. [CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/fbf3ab5293af9e1ede66edd3ccca7dcee91ecced) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/3edb6bbe673bf6c7b5ef9260dfd5f2e99c4f380e) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source inventory through `fbf3ab52` covers all 1,544 tracked
-files, including 263,329 first-party lines across 877 files. The preceding
-revision had 45 documented whole-file reviews covering 14,436 lines. The
-current ledger also binds eight reviewed archive, installation and document
-picker files to their exact revisions. Some replace earlier reviewed files.
-The remaining manual review queue includes workspace routes, ranked reads,
-recovery and the larger browser interface.
-[Current workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-2-workspace-architecture) · [Source line ledger](architecture/SOURCE_AUDIT_2026-11-21.md#current-source-inventory-and-review-progress)
+The December syntax map covers 263,971 physical lines across all 880
+first-party source, test and configuration files on that commit. It maps
+12,022 function and callback spans. The recorded manual reviews cover 45
+whole files at an earlier revision and eight archive, installation and
+document files at a later revision, with overlap. The remaining semantic
+review starts at the route dispatcher, the form preview and browser form
+extraction. Each refactor has an entry point and a workflow test below.
+[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-2-workspace-architecture) · [Source map and review coverage](architecture/SOURCE_AUDIT_2026-11-21.md#structural-coverage-of-the-december-2-tree)
 
 ## What changed for a job seeker
 
@@ -35,6 +34,7 @@ recovery and the larger browser interface.
 | Import an employer board | Jobs, listing revisions, source observations, routes and run progress commit in one transaction. A content or employer-name change preserves the saved job when its publisher identity still agrees. The completion report reopens after restart. | Earlier reports can lack the parsed and rejected counts needed to verify that a board returned no listed jobs. Ambiguous publisher IDs need review. |
 | Check a saved Jobicy listing | A user-initiated batch keeps the selected role and other saved listings current with Jobicy's public status endpoint. The app shows confirmed closure and unverifiable listings outside Active, and retains the original application stage and history. | The provider's observation has its own check time. Verify the employer application route separately. |
 | Check where a remote job can be done | Jobicy's published eligibility can resolve an exact requested location. The selected job names the publisher as the evidence source. | Ambiguous or unconfirmed locations stay visible for review. Work authorization remains a separate requirement. |
+| Inspect advertised pay | The saved job shows the amounts, currency, period and published terms from Jobicy and Lever. A refresh that changes the open listing requires the user to reopen its current version before using its evidence. | A range with unknown basis, geography or compensation category cannot establish a strict salary match. |
 | Decide whether a role fits | A score can be traced to a listing excerpt and a reviewed candidate fact. The panel verifies each supported or contradicted row against the native review request, exact pair and verdict, including any reconciliation. | Historical native trial scored 57% and 50% on two inventory cases whose expected score was 79%. Neither passed and three of the five cases remained unassessed. |
 | Reopen a past application | History keeps its page order as new attempts arrive. A user can return to an earlier review for the selected PDF, even after many reviews of other files. | A scan that reaches its I/O or time budget reports incomplete coverage. A fresh complete scan can replace the cached order. |
 | Prepare and inspect PDFs | Native rendering exposes saved form values and annotation coverage. A text edit is checked against the original's rendered pages. A 50-page French sample isolated a changed page at page 29. | Readable text extraction and a valid PDF do not establish factual accuracy. Final CV and letter still need an installed model and full visual review. |
@@ -48,6 +48,7 @@ recovery and the larger browser interface.
 
 | Research question | Consequence for the product | Primary source |
 | --- | --- | --- |
+| What compensation did the publisher actually specify? | Preserve the numeric lexemes and available terms at the observed listing revision. Check the entire response, including every row without pay. Keep separate location tiers and compensation components when extending the importer. | [Lever posting fields](https://github.com/lever/postings-api) · [Jobicy public API](https://jobicy.com/jobs-rss-feed) · [Ashby compensation](https://developers.ashbyhq.com/docs/public-job-posting-api) |
 | How do other products help users focus on current applications? | Implemented reversible archiving with a separate visibility revision. A stale tab cannot discard a more recent choice. Check retained stage, history, packet and keyboard focus together. | [Teal application tracking](https://help.tealhq.com/en/articles/14435727-how-to-track-your-job-applications) |
 | What does it mean to collect materials for one application? | Treat the vacancy, chosen documents, recipient and attempt as one retrievable packet. After restart or restore, download and independently parse the returned bytes. | [Huntr application packets](https://help.huntr.co/en/articles/14367332-application-hub-and-packets) |
 | How should users carry work between installations? | Reactive Resume documents PDF, Word and reimportable JSON alongside its job tracker. Smart Jobseeker now measures exact PDF and application history recovery on the original Windows account. A future study should measure portable resume text separately from exact application packet recovery across accounts. | [Reactive Resume](https://rxresu.me/) |
@@ -73,8 +74,9 @@ packet and the number of incorrect ready states are meaningful comparisons.
 
 | Check | Result and scope |
 | --- | --- |
-| Rust workspace | Linux passed 1,511 tests, zero failed and 327 ignored in 43 sections at `fbf3ab52`. Hosted Windows at `d60813eb` passed 1,635, zero failed and 462 ignored in 43 sections. That Windows build also passed warnings-denied Clippy and 358 compiled layout cases including real browser zoom. Earlier LCOV measured 99,991 of 163,866 lines across 231 Rust files (61.02%). [Hosted Windows build](https://github.com/strmt7/smart-job-seeker/actions/runs/46924556553/job/143615505288) |
+| Rust workspace | Linux passed 1,515 tests, zero failed and 327 ignored in 43 sections with the listing revision check at `3edb6bbe`. The 174 UI scripts and 90 compiled Linux layout cases passed. Hosted Windows at `d60813eb` passed 1,635, zero failed and 462 ignored in 43 sections. That Windows build also passed warnings-denied Clippy and 358 compiled layout cases including real browser zoom. Earlier LCOV measured 99,991 of 163,866 lines across 231 Rust files (61.02%). [Hosted Windows build](https://github.com/strmt7/smart-job-seeker/actions/runs/46924556553/job/143615505288) |
 | Browser fixture rerun | The first attempt at `e1d6012a` timed out opening the initial fictional loopback page in one fixture. It reported 139 passed and one failed. GitHub reran that job on the same commit, with 140 passed, zero failed and four filtered out. All five CI jobs finished successfully. [Initial browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/46902905318/job/143537094274) · [Browser rerun](https://github.com/strmt7/smart-job-seeker/actions/runs/46902905318/job/143551466303) |
+| Saved pay and concurrent refresh | A compiled replay of 61 public jobs recovered all 14 published ranges and all 13 accompanying Lever notes. The other 47 jobs showed no salary. On a fictional two-session revision, the app refused five independently changed display fields. Keyboard refresh at 1280 and 412 pixels reopened the same job with its new title and pay. [Import and refresh evidence](g1/BOARD_SALARY_2026-12-02.md) |
 | Reopened board search | Direct connections from this cloud host to the Indeed Flex Greenhouse and Sport Alliance Lever EU feeds were refused. Both source failures survived restart with the diagnostic connection addresses removed. At 1,280 and 412 pixels the compiled UI showed that both boards could not be verified. Neither result establishes whether the employer had vacancies. |
 | Official board response replay | Independent, robots-permitted, anonymous HTTPS reads of those exact registered API URLs returned 15 and 8 postings respectively. The compiled workspace importer stored all 23. Replaying the same bytes inserted zero jobs and counted all 23 as unchanged. All 23 saved identities reopened and the compiled dashboard returned all 23 exact publisher URLs. This measures import, deduplication and persistence for those two responses. [Indeed Flex feed](https://boards-api.greenhouse.io/v1/boards/indeedflex/jobs?content=true) · [Sport Alliance feed](https://api.eu.lever.co/v0/postings/sportalliance?mode=json) |
 | Moved employer listing | A fictional Ashby refresh replaced the listing URL and application route with the source's new addresses. The previous address, user-edited description and shortlist stage survived restart. A late older response left the new route in place. [Posting move evidence](g1/BOARD_LISTING_MOVES_2026-12-02.md) |
@@ -213,6 +215,14 @@ packet and the number of incorrect ready states are meaningful comparisons.
    falls outside the queue. Reopen after overlapping import and verify the
    reviewed choice and authoritative application identity.
 
+6. Extend compensation evidence in source order. Start with one permitted
+   Ashby response that has multiple geographic tiers. Bind each amount,
+   currency, interval, component and place to its tier. A displayed total
+   must identify what the publisher included. Repeat with a Greenhouse
+   detail that reports cents. Keep missing units, geographic eligibility and
+   gross/net basis unresolved. Replay revisions, partial ranges, removals
+   and late observations before enabling a new comparison in ranking.
+
 [Discovery cohort](g1/PUBLIC_DISCOVERY_COHORT_2026-11-20.md) · [Fit protocol](g1/FIT_PANEL_PROTOCOL_2026-11-23.md) · [Compiled fit workflow](../tools/qualify_fit_workflow.py) · [CPU duplicate review](g1/CPU_DUPLICATE_REVIEW_2026-12-02.md)
 
 ### 3. Prove the document packet and the effect of learning • R06, R09, R10
@@ -331,6 +341,29 @@ interrupted installation and offline setup. [Standard-user receipt](https://gith
    together. State exactly which workflows met their gates, which require
    manual review and which were untested. The maintainer decides supported
    scope, signing, distribution and release after reviewing that record.
+
+### Architecture work that can proceed on CPU
+
+1. Move one request family at a time from the 6,293-line HTTP dispatcher.
+   Begin with draft completion and recovery. Trace the persisted result,
+   job identity, current-context decision and recovery action. Test the same
+   request before and after the extraction, including a changed job and a
+   retry. Keep previously saved drafts readable.
+2. Follow the form preview from initial display through field selection,
+   corrections, refresh and return of keyboard focus. Extract a single
+   rendering or event-handling responsibility and compare the ordinary
+   compiled view at both widths. Repeat on the same saved form before
+   extracting the next responsibility.
+3. For browser form extraction, map the Rust wrapper, embedded browser
+   expression, result fields and consumers. Preserve field identity, order,
+   accessible name, repeated groups, missing values and truncation metadata
+   across the existing fictional forms. Add an unfamiliar example for a
+   demonstrated mismatch and run the compiled capture again.
+4. Record each reviewed file and digest. Distinguish structural coverage,
+   full semantic reads and exercised workflows. Revisit changed files at
+   the next checkpoint. Use the actual host language to resolve parser
+   recovery markers in PowerShell, CSS or embedded expressions.
+[Source and parser scope](architecture/SOURCE_AUDIT_2026-11-21.md#structural-coverage-of-the-december-2-tree)
 
 ## PC-return runbook
 

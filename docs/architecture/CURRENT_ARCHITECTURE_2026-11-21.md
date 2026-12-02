@@ -503,7 +503,7 @@ upgrade and recovery still need release evidence. [Build helper](../../apps/web_
 
 ## December 2 workspace architecture
 
-This update follows the running workspace through `fbf3ab52`. The earlier
+This update follows the running workspace through `3edb6bbe`. The earlier
 diagrams provide the system context and crate boundaries.
 
 ```mermaid
@@ -526,6 +526,7 @@ flowchart LR
 | Workspace import | Resolve the publisher identity and atomically update the job, source revision, exact route and discovery receipt. Keep the application stage and existing records when the publisher moves a listing. [Import transaction](../../crates/waypoint_workspace/src/lib.rs) · [Listing identity](../../crates/waypoint_workspace/src/listing_identity.rs) |
 | Availability observation | Store Jobicy's check time and result against the checked listing address. A later address and a newer observation take precedence. Saved history stays addressable by the local job ID. [Observation storage](../../crates/waypoint_store/src/jobicy_observations.rs) |
 | Personal details and archive writes | Compare the persisted profile digest or the row's archive revision before writing. The UI can rebase a stale profile edit and keep newer unsaved text visible during a save. Archiving changes workspace visibility while retaining the application's stage. [Profile and archive writes](../../crates/waypoint_workspace/src/lib.rs) · [Workspace interface](../../apps/web_app/web/app.js) |
+| Listing pay and contact evidence | The import transaction replaces board pay for the exact saved job, source, address and content digest. An open workspace submits the title, employer, source, address and digest that it displayed. A single SQLite read snapshot checks those fields and loads the pay and listing captures. A changed listing returns a refresh action before the UI displays its pay or uses its contact. [Evidence reader](../../apps/web_app/src/saved_listing_evidence.rs) · [Matched board responses](../g1/BOARD_SALARY_2026-12-02.md) |
 | Dashboard read | Use one database snapshot to assemble the typed ranked rows and metadata. Enforce separate compressed and decoded bounds. Fetch the exact revisioned profile and selected listing evidence independently. [Read routes and response projection](../../apps/web_app/src/workspace_read.rs) |
 | Application history | A complete per-job scan publishes a content-addressed order and its ordinals in one database transaction. A later page seeks that order and reopens the corresponding archive files. A fresh request can replace the order. The browser then offers Refresh to a reader holding the preceding revision. Direct attempt reads remain available. [Order storage](../../crates/waypoint_store/src/archive_history.rs) · [History reader](../../apps/web_app/src/attempt_record/history.rs) |
 | Document evidence | PDF review lookup compares the requested digest before filling its result slots. It streams the archived file through the shared verifier and reports unreadable or incomplete evidence. The three document actions share a searchable 50-role selector. Selection survives filtering and paging. The initial job source is still the compatibility snapshot. [Exact PDF lookup](../../apps/web_app/src/attempt_record/document_reviews.rs) · [Compiled browser measurements](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#choosing-a-job-for-document-checks) |

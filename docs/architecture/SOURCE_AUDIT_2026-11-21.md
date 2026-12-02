@@ -808,6 +808,53 @@ and the archive scanner's interrupted rebuild, then work through the remaining
 handlers, workspace owners and deployment scripts. Record each reviewed file
 at its exact content digest. [Archive evidence](../g1/EMAIL_ARCHIVE_CPU_2026-12-02.md#keeping-a-page-order-while-browsing) · [Picker evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#choosing-a-job-for-document-checks)
 
+### Structural coverage of the December 2 tree
+
+The map at `3edb6bbe673bf6c7b5ef9260dfd5f2e99c4f380e` classifies
+all 1,548 Git entries. It covers 880 first-party source, test and
+configuration files, 558 other project text files, 31 vendored text files
+and 79 binary assets. The private map binds each mapped file to the SHA-256
+of its Git blob contents. Its canonical JSON SHA-256 is
+`5daad81ebaf9faf4240285495bea3fbcba43497183fbe0b11a03e9ef103f11d3`.
+
+| Disjoint first-party physical line class | Lines |
+| --- | ---: |
+| Nonblank line within a function or callback span | 223,603 |
+| Other nonblank file-scope code or configuration | 28,631 |
+| Other nonblank line within a comment span | 2,683 |
+| Blank | 9,054 |
+| **Total** | **263,971** |
+
+The pass read the exact blobs with `git cat-file --batch`, parsed every
+byte, and assigned each physical line once. It includes 273 Rust, 206
+JavaScript/CommonJS, 99 Python, 239 HTML, two CSS, 15 PowerShell, 27 JSON,
+16 TOML and three YAML files. Tree-sitter 0.27.0 supplied the syntax
+trees. The ledger records the byte and line extents of 12,022 first-party
+functions and callbacks. An inner function owns its own branches.
+[Tree-sitter parsing and syntax nodes](https://tree-sitter.github.io/tree-sitter/using-parsers/2-basic-parsing.html)
+
+| Largest first-party function bodies by bytes | Bytes | Physical lines | Direct syntactic branch sites |
+| --- | ---: | ---: | ---: |
+| HTTP dispatch in `apps/web_app/src/main.rs`, `serve_request` | 313,179 | 6,293 | 799 |
+| Saved-form workspace in `apps/web_app/web/app.js`, `showFormPreview` | 99,322 | 339 | 61 |
+| Browser form extraction in `crates/waypoint_browser/src/lib.rs`, `read_form_document` | 91,701 | 1,937 | 265 |
+
+Function spans include comments and embedded host-language strings. A
+syntactic branch count describes the parsed host source. Embedded DevTools
+JavaScript and HTML scripts also need checking in their invocation context.
+The host parsers resolved the twelve recovery nodes across five first-party
+files. PowerShell 7.6.5 parsed all 15 scripts. Chromium 156 accepted all
+seven container queries and their 16 nested rules, including the six named
+queries the CSS grammar flagged. The pass also mapped 315,806 lines in
+19 vendor sources and configuration files. Twelve other vendor text files
+contribute 771 lines. Four untranslated C sources and headers account for
+4,978 vendor grammar recovery nodes around preprocessor and macro syntax.
+
+The earlier whole-file reviews above retain their original revision and
+scope. Semantic review of the remaining files is open. The next three
+extractions and their workflow checks are specified in the
+[release implementation plan](../RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md#architecture-work-that-can-proceed-on-cpu).
+
 ### Application history and document evidence reads
 
 | Complete source file | Physical lines | SHA-256 prefix |
