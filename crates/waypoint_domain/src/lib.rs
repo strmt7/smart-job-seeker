@@ -8,6 +8,8 @@ pub mod posting_identity;
 pub mod telephone;
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::io::{self, Read};
 
 /// A typed, immutable identifier for an entity kind.
 macro_rules! id_type {
@@ -86,12 +88,31 @@ pub struct Sha256Digest(String);
 /// SHA-256 as lowercase hex. Central helper so every hash in the product is
 /// real cryptography rather than an opaque caller-supplied string.
 pub fn sha256_hex(data: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    let mut hasher = Sha256::new();
-    hasher.update(data);
-    let out = hasher.finalize();
+    digest_hex(&Sha256::digest(data))
+}
+
+/// Hash a caller-bounded stream without retaining its bytes. Return the digest
+/// and the number of bytes read so persisted lengths can be checked as well.
+pub fn sha256_stream(mut input: impl Read) -> io::Result<(String, u64)> {
+    let mut hash = Sha256::new();
+    let mut total = 0;
+    let mut buffer = [0; 32 * 1024];
+    loop {
+        let count = match input.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(count) => count,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error),
+        };
+        total += count as u64;
+        hash.update(&buffer[..count]);
+    }
+    Ok((digest_hex(&hash.finalize()), total))
+}
+
+fn digest_hex(digest: &[u8]) -> String {
     let mut s = String::with_capacity(64);
-    for byte in out {
+    for byte in digest {
         use std::fmt::Write as _;
         let _ = write!(s, "{byte:02x}");
     }

@@ -89,14 +89,20 @@ pub(crate) fn directory(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn read(path: &Path, max: usize) -> Result<Vec<u8>, String> {
+pub(crate) fn open_bounded(path: &Path, max: usize) -> Result<impl Read, String> {
     let meta = fs::symlink_metadata(path).map_err(|_| "Saved page evidence is unavailable")?;
     if !meta.is_file() || linked(&meta) || meta.len() > max as u64 {
         return Err("Saved page evidence is invalid".into());
     }
-    let mut data = Vec::new();
     fs::File::open(path)
-        .and_then(|file| file.take(max as u64 + 1).read_to_end(&mut data))
+        .map(|file| file.take(max as u64 + 1))
+        .map_err(|_| "Cannot read saved page evidence".into())
+}
+
+pub(crate) fn read(path: &Path, max: usize) -> Result<Vec<u8>, String> {
+    let mut data = Vec::new();
+    open_bounded(path, max)?
+        .read_to_end(&mut data)
         .map_err(|_| "Cannot read saved page evidence")?;
     if data.len() > max {
         return Err("Saved page evidence exceeds its limit".into());

@@ -1,11 +1,11 @@
 //! Verify the exact local files retained for an unsent email draft.
 use super::{ATTACHMENT_BYTES, DRAFT_BYTES};
 use crate::attempt_record::{preserve_attempt_receipt, GmailReviewAttachment};
-use crate::recorded_preview::{directory, read};
+use crate::recorded_preview::{directory, open_bounded, read};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, path::Path};
-use waypoint_domain::{sha256_hex, JobIdentityId, Sha256Digest};
+use waypoint_domain::{sha256_hex, sha256_stream, JobIdentityId, Sha256Digest};
 
 const NAME: &str = "email-packet-manifest.json";
 const MIME: &str = "email-draft.eml";
@@ -38,6 +38,16 @@ impl Fingerprint {
             return Err("Archived email packet bytes changed".into());
         }
         Ok(bytes)
+    }
+
+    fn verify(&self, path: &Path) -> Result<(), String> {
+        let stream = open_bounded(path, self.bytes)?;
+        let (digest, bytes) =
+            sha256_stream(stream).map_err(|_| "Cannot read archived email packet")?;
+        if bytes != self.bytes as u64 || digest != self.sha256 {
+            return Err("Archived email packet bytes changed".into());
+        }
+        Ok(())
     }
 }
 
@@ -104,7 +114,7 @@ fn file_limit(path: &str) -> Result<usize, String> {
 }
 
 impl Packet {
-    fn verified_mime(&self, dir: &Path) -> Result<Vec<u8>, String> {
+    fn verify(&self, dir: &Path, retain_mime: bool) -> Result<Option<Vec<u8>>, String> {
         let mut total = 0usize;
         if self.schema != 1
             || self.files.len() > MAX_FILES
@@ -123,11 +133,13 @@ impl Packet {
         if self.files.keys().any(|path| path.starts_with("materials/")) {
             directory(&dir.join("materials"))?;
         }
-        let mut mime = Vec::new();
+        let mut mime = None;
         for (path, entry) in &self.files {
-            let bytes = entry.read(&dir.join(path))?;
-            if path == MIME {
-                mime = bytes;
+            let file = dir.join(path);
+            if path == MIME && retain_mime {
+                mime = Some(entry.read(&file)?);
+            } else {
+                entry.verify(&file)?;
             }
         }
         Ok(mime)
@@ -208,7 +220,7 @@ pub(super) fn publish(
         preparation_revision: revision.clone(),
         files,
     };
-    packet.verified_mime(dir)?;
+    packet.verify(dir, false)?;
     let bytes = serde_json::to_vec_pretty(&packet)
         .map_err(|_| "Cannot encode the email packet inventory")?;
     preserve_attempt_receipt(dir, NAME, &bytes)?;
@@ -220,7 +232,8 @@ fn open(
     job: &JobIdentityId,
     attempt: &str,
     info: &Value,
-) -> Result<(Packet, Vec<u8>), String> {
+    retain_mime: bool,
+) -> Result<(Packet, Option<Vec<u8>>), String> {
     archive_directory(dir)?;
     let reference: Fingerprint = serde_json::from_value(info["email_packet_manifest"].clone())
         .map_err(|_| "This draft has no verified packet inventory")?;
@@ -238,7 +251,7 @@ fn open(
     if packet.job_id != *job || packet.attempt_id != attempt {
         return Err("The email packet belongs to a different attempt".into());
     }
-    let mime = packet.verified_mime(dir)?;
+    let mime = packet.verify(dir, retain_mime)?;
     Ok((packet, mime))
 }
 
@@ -248,7 +261,9 @@ pub(crate) fn mime(
     attempt: &str,
     info: &Value,
 ) -> Result<Vec<u8>, String> {
-    open(dir, job, attempt, info).map(|(_, mime)| mime)
+    open(dir, job, attempt, info, true)?
+        .1
+        .ok_or_else(|| "The email packet has no message".into())
 }
 
 pub(crate) fn summary(dir: &Path, job: &JobIdentityId, attempt: &str, info: &Value) -> Value {
@@ -256,7 +271,7 @@ pub(crate) fn summary(dir: &Path, job: &JobIdentityId, attempt: &str, info: &Val
         return json!({"status":"incomplete"});
     }
     if info.get("email_packet_manifest").is_some() {
-        return match open(dir, job, attempt, info) {
+        return match open(dir, job, attempt, info, false) {
             Ok((packet, _)) => json!({"status":"verified","files":packet.files.len()}),
             Err(_) => json!({"status":"unavailable"}),
         };

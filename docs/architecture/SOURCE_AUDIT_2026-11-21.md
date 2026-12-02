@@ -473,3 +473,25 @@ Chrome's long-task guidance and W3C's status-message examples give separate
 browser responsiveness and announcement checks. Capture actual large-workspace
 revisions before changing those UI contracts.
 [SQLite query planner](https://www.sqlite.org/queryplanner.html) · [SQLite row values](https://www.sqlite.org/rowvalue.html) · [Chrome long tasks](https://web.dev/articles/optimize-long-tasks) · [WCAG status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html)
+
+### Unsent draft and cold restore line review
+
+Reviewed the email preparation and archive owners, the two backup tools and
+the revised loopback qualification runner. The complete files contain 1,519
+physical lines, including a newer revision of the previously reviewed loopback
+runner. The attempt metadata and status-update call sites were reviewed in
+their relevant ranges.
+
+| Complete source file | Physical lines | SHA-256 prefix |
+| --- | ---: | --- |
+| `apps/web_app/src/email_prepare.rs` | 671 | `f8cb6dfdcf5e` |
+| `apps/web_app/src/email_prepare/archive.rs` | 285 | `6a539cc7570a` |
+| `tools/workspace_backup.py` | 228 | `e29c370dfe51` |
+| `tools/qualify_workspace_backup.py` | 230 | `b644609ef6eb` |
+| `tools/qualify_headless.py` | 105 | `21ae2c012e61` |
+
+The archive must carry both the verified inventory and the attempt's
+completion reference. Reopening the workspace checked the interruption
+between those writes. Whole-workspace backup requires a closed source and
+validates inputs and the restored directory before use. The normal large
+packet control now checks those contracts together. [Reopen and large-packet evidence](../g1/EMAIL_ARCHIVE_CPU_2026-12-02.md)

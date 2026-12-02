@@ -1333,7 +1333,12 @@ fn read_attempt_metadata(directory: &Path) -> Result<Value, String> {
     if bytes.len() as u64 > LIMIT {
         return Err("Application record metadata exceeds its limit".into());
     }
-    serde_json::from_slice(&bytes).map_err(|_| "Invalid application record metadata".into())
+    let value: Value =
+        serde_json::from_slice(&bytes).map_err(|_| "Invalid application record metadata")?;
+    if !value.is_object() {
+        return Err("Invalid application record metadata".into());
+    }
+    Ok(value)
 }
 
 fn valid_attempt_id(attempt: &str) -> bool {
@@ -2811,11 +2816,7 @@ impl AttemptRecord {
             return Err("Invalid attempt status".into());
         }
         let path = self.dir.join("attempt.json");
-        let bytes = fs::read(&path).map_err(|e| e.to_string())?;
-        if bytes.len() > 65536 {
-            return Err("Attempt metadata exceeds limit".into());
-        }
-        let mut meta: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+        let mut meta = read_attempt_metadata(&self.dir)?;
         let saving_email = meta["status"] == "email_draft_incomplete";
         if let Some(reference) = email_packet {
             if !saving_email || !matches!(status, "email_draft_saved" | "manual_review") {
@@ -5822,6 +5823,11 @@ mod tests {
             .as_array()
             .unwrap()
             .is_empty());
+        fs::write(record.dir.join("attempt.json"), b"[]").unwrap();
+        assert_eq!(
+            record.status("manual_review", 124).unwrap_err(),
+            "Invalid application record metadata"
+        );
         fs::write(record.dir.join("attempt.json"), b"not JSON").unwrap();
         let invalid = list(&ws, &id).unwrap();
         assert_eq!(invalid["unreadable"], 1);

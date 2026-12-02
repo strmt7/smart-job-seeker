@@ -23,6 +23,8 @@ STARTUP_STATUS = "/api/workspace/status"
 STARTUP_RETRY = "/api/workspace/retry"
 RECIPIENT = "recovery@fixture.invalid"
 FACT = "I maintained a fictional district energy model."
+DRAFT_BYTES = 15 * 2**20
+PDF_BYTES = 10 * 2**20
 
 
 @dataclass(frozen=True)
@@ -84,15 +86,19 @@ def exercise_encrypted_key_recovery(executable, folder, workspace, packet, teard
         require(retry["status"] == "opening", "Retry did not start a fresh workspace open")
         wait_for_workspace_status(request, "ready")
         binding = {"id": packet.job, "attempt_id": packet.history["attempt_id"]}
-        restored = request("/api/attempts/email-draft", binding, raw=True)
+        restored = request("/api/attempts/email-draft", binding, raw=True, max_bytes=DRAFT_BYTES)
         require(restored == packet.draft, "Retry recovered a different draft")
     return {"missing_key_reported": True, "read_and_write_blocked": True,
             "database_unchanged_while_blocked": True, "draft_reopened_after_retry": True}
 
 
-def seed_packet(request):
-    """Create the job, candidate fact and paired PDFs through the compiled app."""
-    pdfs = (fictional_pdf(612), fictional_pdf(595))
+def seed_packet(request, large_packet=False):
+    """Create the job, candidate fact and PDFs through the compiled app."""
+    if large_packet:
+        content = b" " * (2**21 - 1024) + b"\n"
+        pdfs = tuple(fictional_pdf(width, content) for width in range(600, 605))
+    else:
+        pdfs = (fictional_pdf(612), fictional_pdf(595))
     job = request("/api/jobs/add", {
         "title": "Fictional engineer", "employer": "Fictional lab",
         "url": "https://example.invalid/recovery-role", "description": FACT,
@@ -105,7 +111,7 @@ def seed_packet(request):
     draft = request("/api/email-draft", {
         "id": job, "recipient": RECIPIENT, "subject": "Fictional application",
         "message": "Unsent local draft.", "documents": documents,
-    }, raw=True)
+    }, raw=True, max_bytes=DRAFT_BYTES)
     history = request("/api/attempts/list", {"id": job})["attempts"]
     require(len(history) == 1 and history[0]["status"] == "manual_review",
             "The original draft must have one manual review record")
@@ -123,7 +129,7 @@ def verify_restored_packet(request, source, recovered, packet):
             and row["job"]["state"] == "shortlisted", "The saved job changed state")
     require(any(item["id"] == packet.fact_id and item["text"] == FACT for item in state["facts"]),
             "The reviewed fact did not reopen")
-    pdfs = tuple(request("/api/documents/download", {"id": id_}, raw=True)
+    pdfs = tuple(request("/api/documents/download", {"id": id_}, raw=True, max_bytes=PDF_BYTES)
                  for id_ in packet.documents)
     require(pdfs == packet.pdfs, "A reopened PDF differs from the selected original")
     reopened, = request("/api/attempts/list", {"id": packet.job})["attempts"]
@@ -135,7 +141,7 @@ def verify_restored_packet(request, source, recovered, packet):
     binding = {"id": packet.job, "attempt_id": packet.history["attempt_id"]}
     verified = request("/api/attempts/review-summary", binding)["email_packet"]
     require(verified["status"] == "verified", "The restored attempt packet did not verify")
-    retained = request("/api/attempts/email-draft", binding, raw=True)
+    retained = request("/api/attempts/email-draft", binding, raw=True, max_bytes=DRAFT_BYTES)
     require(retained == packet.draft, "The retained draft differs from the original")
     expected = [(f"Fictional-{index}.pdf", hashlib.sha256(pdf).hexdigest())
                 for index, pdf in enumerate(packet.pdfs)]
@@ -143,11 +149,11 @@ def verify_restored_packet(request, source, recovered, packet):
     return mime["matched_pdfs"], verified["files"]
 
 
-def exercise(executable, folder):
+def exercise(executable, folder, large_packet=False):
     """Qualify cold backup, relocation and startup recovery in one workspace."""
     teardown = {}
     source = folder / "Fictional Δ workspace"
-    budget = 32 * 2**20
+    budget = (64 if large_packet else 32) * 2**20
     env = private_environment(folder, source)
     with headless_workspace(executable, folder, env, "original", teardown, ROUTES) as request:
         try:
@@ -157,7 +163,7 @@ def exercise(executable, folder):
                 raise
         else:
             raise RuntimeError("The backup admitted an active application workspace")
-        packet = seed_packet(request)
+        packet = seed_packet(request, large_packet)
     capture = workspace_backup.create(source, folder, budget)
     backup = Path(capture["backup"])
     fingerprint = capture["manifest_sha256"]
@@ -181,6 +187,7 @@ def exercise(executable, folder):
         "binary_sha256": digest(executable), "workspace_files": capture["files"],
         "bytes": capture["bytes"], "database": "SQLCipher and DPAPI" if encrypted else "SQLite",
         "restored_pdfs": restored_pdfs, "attempt_status": packet.history["status"],
+        "pdf_bytes": sum(map(len, packet.pdfs)), "draft_bytes": len(packet.draft),
         "verified_packet_files": packet_files, "manifest_sha256": fingerprint,
         "encrypted_key_recovery": key_recovery, "teardown": teardown,
     }
@@ -190,6 +197,7 @@ def main():
     """Run qualification and contain the entire worker tree on Windows."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--executable", type=Path, required=True)
+    parser.add_argument("--large-packet", action="store_true", help="Use five PDFs near the total attachment limit")
     parser.add_argument("--worker", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     executable = args.executable.resolve(strict=True)
@@ -199,7 +207,7 @@ def main():
         if (folder.parent != target or not folder.name.startswith("workspace-recovery-")
                 or os.environ.get("SJS_RECOVERY_QUALIFICATION") != "1"):
             parser.error("Use the qualification's process supervisor")
-        print(json.dumps(exercise(executable, folder)))
+        print(json.dumps(exercise(executable, folder, args.large_packet)))
         return
     with tempfile.TemporaryDirectory(prefix="workspace-recovery-", dir=target) as scratch:
         folder = Path(scratch)
@@ -207,13 +215,15 @@ def main():
             log = folder / "worker.private.log"
             command = [sys.executable, "-B", __file__, "--executable", str(executable),
                        "--worker", str(folder)]
+            if args.large_packet:
+                command.append("--large-packet")
             result = run(command, {**os.environ, "SJS_RECOVERY_QUALIFICATION": "1"},
                          log, 120, 1024**3)
             if result["exit_code"] != 0:
                 raise RuntimeError(log.read_text(encoding="utf-8", errors="replace")[-3500:])
             print(log.read_text(encoding="utf-8").strip())
         else:
-            print(json.dumps(exercise(executable, folder)))
+            print(json.dumps(exercise(executable, folder, args.large_packet)))
 
 
 if __name__ == "__main__":

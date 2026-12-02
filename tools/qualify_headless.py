@@ -65,7 +65,7 @@ def headless_workspace(executable, folder, env, log, observer, routes, *,
                 origin = f"http://127.0.0.1:{port}"
 
                 def request(route, data=None, *, method="POST", raw=False, headers=None,
-                            expected_status=200):
+                            expected_status=200, max_bytes=2**20):
                     """Send one allowed request to the owned loopback listener."""
                     if route not in routes:
                         raise ValueError("Request outside this fictional qualification")
@@ -79,8 +79,8 @@ def headless_workspace(executable, folder, env, log, observer, routes, *,
                             "Origin": origin, "X-Workspace-Token": token,
                         })
                         response = connection.getresponse()
-                        body = response.read(2**20 + 1)
-                        if response.status != expected_status or len(body) > 2**20:
+                        body = response.read(max_bytes + 1)
+                        if response.status != expected_status or len(body) > max_bytes:
                             raise RuntimeError(
                                 f"Unexpected HTTP {response.status} or response size for {route}"
                             )

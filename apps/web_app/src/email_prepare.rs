@@ -559,6 +559,46 @@ mod tests {
     }
 
     #[test]
+    fn published_inventory_alone_does_not_complete_an_interrupted_draft() {
+        let (directory, ws, job, _) = crate::source_answer::tests::fixture();
+        let request = json!({"id":job,"recipient":"hiring@example.invalid","subject":"Fictional role","message":"Fictional local draft","documents":[]});
+        let preparation = Preparation::admit(&ws, &request, false).unwrap();
+        let attempt = &preparation.attempt;
+        let mut record =
+            AttemptRecord::start_email_draft(&ws, &job, attempt, preparation.timestamp).unwrap();
+        let folder = attempt_record::attempt_directory(&ws, &job, attempt).unwrap();
+        let mime = b"To: hiring@example.invalid\r\n\r\nFictional interrupted draft";
+        record.email_draft(mime).unwrap();
+        archive::publish(
+            &folder,
+            &job,
+            attempt,
+            &preparation.revision,
+            mime,
+            &[],
+            false,
+        )
+        .unwrap();
+        drop(record);
+        drop(ws);
+
+        let reopened = Workspace::open(directory.path()).unwrap();
+        let root = attempt_record::archive_root(&reopened).unwrap();
+        let summary = attempt_record::review_summary(root, &job, attempt).unwrap();
+        assert_eq!(summary["email_packet"]["status"], "incomplete");
+        assert!(download(&reopened, &job, attempt).is_err());
+        assert_eq!(std::fs::read(folder.join("email-draft.eml")).unwrap(), mime);
+
+        let retry = Preparation::admit(&reopened, &request, false).unwrap();
+        let saved = retry.save(&reopened).unwrap();
+        assert_ne!(retry.attempt, *attempt);
+        assert_eq!(
+            download(&reopened, &job, &retry.attempt).unwrap(),
+            saved.mime
+        );
+    }
+
+    #[test]
     fn archived_pdf_must_match_the_attachment_used_to_build_mime() {
         let (_directory, ws, job, _) = crate::source_answer::tests::fixture();
         let request = json!({"id":job,"recipient":"hiring@example.invalid","subject":"Fictional role","message":"Fictional local draft","documents":[]});
