@@ -15,10 +15,11 @@ function element(tag,text=''){
 }
 const first={id:'first',title:'Primary listing',employer:'Fixture'};
 const second={id:'second',title:'Other listing',employer:'Fixture'};
-const requests=[];
+const requests=[], opened=[];
 const row=vm.runInNewContext(`(${source.slice(start,end)})`,{
  element,
- state:{jobs:[{job:first},{job:second}]},
+ state:{jobs:[{job:first},{job:second,archived:true}]},
+ openJobDetails:(id)=>opened.push(id),
  priorDuplicateDecisionText:describe,
  duplicateComparison:()=>({compare:element('button'),resultBox:element('div')}),
  api:async(path,body)=>requests.push({path,body:JSON.parse(JSON.stringify(body))}),
@@ -30,5 +31,12 @@ const row=vm.runInNewContext(`(${source.slice(start,end)})`,{
  const actions=panel.children.find(node=>node.children.length===3);
  await actions.children.find(node=>node.textContent==='Same job, keep this').listeners.click();
  assert.deepEqual(requests,[{path:'/api/duplicates/decide',body:{keep_or_first:'first',other:'second',same:true,revision:17}}]);
+ const kept={job_a:'first',job_b:'second',status:'same',preferred_job:'second'};
+ const jump=row(first,kept).children.find(node=>node.textContent==='Open kept listing');
+ assert.equal(jump.type,'button');
+ jump.listeners.click();
+ assert.deepEqual(opened,['second']);
+ assert.ok(row(second,kept).children.every(node=>node.tag!=='button'));
+ assert.ok(row(first,{...kept,preferred_job:'absent'}).children.every(node=>node.tag!=='button'));
  console.log('Duplicate review context checks passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

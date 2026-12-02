@@ -687,6 +687,12 @@ function duplicateReviewPair(job, pair) {
  if (pair.status === 'same') {
   const outcome = pair.preferred_job === job.id ? 'Same position confirmed. This listing is kept.' : 'Same position confirmed. Use the kept listing.';
   entry.append(element('p', `${outcome} Other listing: ${description}`, 'review-label'));
+  if (other && pair.preferred_job === otherId) {
+   const open = element('button', 'Open kept listing', 'button-secondary');
+   open.type = 'button';
+   open.addEventListener('click', () => openJobDetails(otherId));
+   entry.append(open);
+  }
   return entry;
  }
  entry.append(element('p', `Possible duplicate: ${description}. ${pair.reason}`, 'review-label'));

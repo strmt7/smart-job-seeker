@@ -31,6 +31,13 @@ available for comparison. Choose a result to inspect the two records and make
 the existing keep or separate decision. Selecting a previously reviewed pair
 opens its saved decision. **Show all pairs** returns to the ordinary queue.
 
+A confirmed match on the alternate record offers **Open kept listing**.
+The action opens the saved workspace record and focuses its heading. In the
+1,280- and 412-pixel browser checks after restart, the keeper remained
+archived and shortlisted, and its application history reopened. The unsent
+one-PDF email matched all 1,166 original bytes at both widths. The browser
+and four application listeners closed. [Keyboard focus conventions](https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/#discernibleandpredictablekeyboardfocus)
+
 All five missed pairs opened through the compiled comparison endpoint. From
 either listing the endpoint returned the same pending pair and revision. Each
 retained the selected keeper after an application restart. The browser check
