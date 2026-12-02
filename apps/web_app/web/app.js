@@ -17,6 +17,7 @@ let activeJobId = (() => {
 })();
 const listingDescriptions = new WeakMap();
 const listingComparisons = new WeakMap();
+let renderedJobPage = null;
 let applicationJobRow;
 let applicationJobShortlisting;
 let documentJobCheckGeneration = 0;
@@ -1323,16 +1324,7 @@ const attempts=element('details','','attempt-records'),attemptsSummary=element('
 return attempts;
 }
 
-function renderJobs() {
-  const focused = document.activeElement;
-  const focusKey = focused?.dataset.jobFocus;
-  const focusPanel = focusKey ? focused.closest('#selected-job, #application-job') : null;
-  const focusJob = focusPanel?.dataset.jobId;
-  showDuplicateCoverage(state.duplicate_coverage, state.duplicate_index_pending);
-  fitObserver?.disconnect();
-  fitBadges.clear();
-  const generation = ++fitRenderGeneration;
-  const container = document.querySelector('#jobs');
+function renderJobs({ reuseVisiblePage = false } = {}) {
   const rows = filteredJobRows();
   const filtered = reviewedOrder ? orderByReviewedFit(rows, reviewedOrder) : rows;
   const pages = Math.max(1, Math.ceil(filtered.length / jobsPerPage));
@@ -1342,23 +1334,41 @@ function renderJobs() {
   const label = `${filtered.length} ${filtered.length === 1 ? 'job' : 'jobs'}`;
   if (count.textContent !== label) count.textContent = label;
   document.querySelector('#job-pagination').hidden = pages <= 1;
-  document.querySelector('#job-page-label').textContent = `Page ${jobPage + 1} of ${pages} · ${jobs.length} shown`;
+  const pageLabel = document.querySelector('#job-page-label');
+  const pageText = `Page ${jobPage + 1} of ${pages} · ${jobs.length} shown`;
+  if (pageLabel.textContent !== pageText) pageLabel.textContent = pageText;
   document.querySelector('#job-page-previous').disabled = jobPage === 0;
   document.querySelector('#job-page-next').disabled = jobPage + 1 >= pages;
 
   const activeRow = state.jobs.find(row => row.job.id === activeJobId) ?? jobs[0];
   setActiveJob(activeRow?.job.id ?? null);
+  const visibility = document.querySelector('#job-visibility-filter')?.value;
+  const observationElapsed = observationElapsedSeconds();
+  if (reuseVisiblePage && renderedJobPage && renderedJobPage.refreshSequence === stateRefreshApplied
+      && renderedJobPage.activeRow === activeRow && renderedJobPage.visibility === visibility
+      && renderedJobPage.observationElapsed === observationElapsed && renderedJobPage.jobs.length === jobs.length
+      && jobs.every((row, index) => row === renderedJobPage.jobs[index])) return;
+
+  renderedJobPage = null;
+  const focused = document.activeElement;
+  const focusKey = focused?.dataset.jobFocus;
+  const focusPanel = focusKey ? focused.closest('#selected-job, #application-job') : null;
+  const focusJob = focusPanel?.dataset.jobId;
+  showDuplicateCoverage(state.duplicate_coverage, state.duplicate_index_pending);
+  fitObserver?.disconnect();
+  fitBadges.clear();
+  const generation = ++fitRenderGeneration;
+  const container = document.querySelector('#jobs');
   const context = {
     expandedRecords: new Set([...container.querySelectorAll('.job-more[open]')].map(node => node.dataset.jobId)),
     expandedDuplicateReviews: new Set([...container.querySelectorAll('.duplicate-review[open]')].map(node => node.dataset.jobId)),
     reviewById: new Map(state.reviews.map(review => [review.job_id, review])),
-    observationElapsed: observationElapsedSeconds(),
+    observationElapsed,
     fitEntries: [],
   };
   const cards = document.createDocumentFragment();
   for (const row of jobs) cards.append(renderSavedJobCard(row, context));
   if (!jobs.length) {
-    const visibility = document.querySelector('#job-visibility-filter')?.value;
     const message = visibility === 'archived' ? 'No archived jobs match these filters.'
       : visibility === 'availability' ? 'No checked jobs are closed or unverified.'
       : state.jobs.length ? 'No jobs match the current filters.'
@@ -1378,6 +1388,7 @@ function renderJobs() {
   updateSelection();
   updateReviewSelection();
   loadFitBadges(context.fitEntries, generation);
+  renderedJobPage = { jobs, activeRow, visibility, observationElapsed, refreshSequence: stateRefreshApplied };
 }
 
 function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, reviewById, observationElapsed, fitEntries }) {
@@ -1767,7 +1778,7 @@ document.querySelector('#assess-selected').addEventListener('click',()=>{if(fitB
 document.querySelector('#stop-fit-batch').addEventListener('click',async()=>{if(!fitBatch)return;fitBatch.stop=true;saveFitBatch();renderFitBatch();if(!fitBatchRunning && fitBatch.task){try{await api('/api/fit/discard',{task_id:fitBatch.task});fitBatch.task=null;saveFitBatch();}catch(error){document.querySelector('#fit-batch-status').textContent=`Cannot discard the current assessment: ${error.message}. Resume to collect it.`;return;}}if(!fitBatchRunning)void runFitBatch();});
 try{const pending=JSON.parse(sessionStorage.getItem('waypoint-fit-batch') || 'null');if(pending && Array.isArray(pending.ids) && pending.ids.length>0 && pending.ids.length<=FIT_BATCH_LIMIT && Number.isInteger(pending.index) && pending.index>=0 && pending.index<=pending.ids.length && Number.isInteger(pending.failed)){fitBatch=pending;void runFitBatch();}else sessionStorage.removeItem('waypoint-fit-batch');}catch(_){sessionStorage.removeItem('waypoint-fit-batch');}
 document.querySelector('#shortlist-selected').addEventListener('click',async()=>{if(!selectionReconciled || shortlisting || !selectedJobs.size)return;shortlisting=true;renderJobs();const ids=[...selectedJobs];let succeeded=0;const failed=[];for(const id of ids){if(inactiveSavedJob(id))continue;try{await api('/api/shortlist',{id});selectedJobs.delete(id);succeeded++;}catch(error){failed.push(error.message);}}shortlisting=false;try{await refresh();}catch(error){notify(`Shortlisted ${succeeded}; could not refresh: ${error.message}`);return;}notify(failed.length ? `Shortlisted ${succeeded}; ${failed.length} could not be shortlisted. ${failed[0]}` : `Shortlisted ${succeeded} jobs.`);});
-document.querySelector('#filter').addEventListener('input',()=>{resetReviewedOrder();jobPage=0;renderJobs();});
+document.querySelector('#filter').addEventListener('input',()=>{resetReviewedOrder();jobPage=0;renderJobs({ reuseVisiblePage: true });});
 document.querySelector('#review-only').addEventListener('change',()=>{resetReviewedOrder();jobPage=0;renderJobs();});
 document.querySelector('#observation-filter').addEventListener('change',()=>{resetReviewedOrder();jobPage=0;renderJobs();});
 document.querySelector('#job-visibility-filter').addEventListener('change',()=>{resetReviewedOrder();jobPage=0;renderJobs();});

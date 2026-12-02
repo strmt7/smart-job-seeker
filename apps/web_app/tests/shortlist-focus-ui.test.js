@@ -82,12 +82,15 @@ test('redraw preserves a marked control only within its still-selected visible j
     panel.dataset.jobId = row.job.id;
     panel.controls = ['preparation', 'original', 'heading'].map(role => control(role));
   }
-  const list = { querySelectorAll: () => [], replaceChildren() {} };
+  let listRedraws = 0;
+  const list = { querySelectorAll: () => [], replaceChildren() { listRedraws++; } };
   document.querySelector = selector => selector === '#jobs' ? list : {};
   document.createDocumentFragment = () => ({ append() {} });
   const context = {
     document,
     state: { jobs: rows, reviews: [] },
+    stateRefreshApplied: 1,
+    renderedJobPage: null,
     activeJobId: 'one',
     jobPage: 0,
     jobsPerPage: 100,
@@ -126,4 +129,17 @@ test('redraw preserves a marked control only within its still-selected visible j
   document.activeElement = nav;
   context.renderJobs();
   assert.equal(document.activeElement, nav);
+
+  const before = listRedraws;
+  context.renderJobs({ reuseVisiblePage: true });
+  assert.equal(listRedraws, before);
+  context.observationElapsedSeconds = () => 1;
+  context.renderJobs({ reuseVisiblePage: true });
+  assert.equal(listRedraws, before + 1);
+  context.stateRefreshApplied++;
+  context.renderJobs({ reuseVisiblePage: true });
+  assert.equal(listRedraws, before + 2);
+  context.filteredJobRows = () => rows.slice(0, 1);
+  context.renderJobs({ reuseVisiblePage: true });
+  assert.equal(listRedraws, before + 3);
 });

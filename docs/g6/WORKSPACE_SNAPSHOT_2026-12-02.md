@@ -195,6 +195,35 @@ The compiled viewport qualification passed all 90 Linux cases. The separate
 source-assets qualification retained access to the plain endpoint on the
 previous executable and passed all 90 viewport cases with the new scripts.
 
+## Search updates on the same visible page
+
+Two optimized builds opened the same 50,000 saved roles, with 40,000 active.
+Six query edits reduced the result to 20,000 matches and eventually one. The
+first five edits kept the same leading 100 roles. The app now updates the
+match count and pagination without rebuilding those cards or their detail
+panels when the workspace revision, selection and observation time match.
+The final edit rebuilt the list with the single result. The test also
+verified that a fresh workspace revision or observation time rebuilds the
+affected view.
+
+| Browser width | Earlier handler medians | Current handler medians |
+| ---: | ---: | ---: |
+| 1,280 pixels | 51.6–53.1 ms | 9.3–9.4 ms |
+| 412 pixels | 39.5–42.9 ms | 9.4–10.1 ms |
+
+Each value is the median of the last five synthetic input handlers in one
+of two runs per build. The clock stayed fixed within each input sequence so
+the test could check card identity separately from time-sensitive notices.
+Both builds produced the same counts, opened the same active and archived
+roles by keyboard, and closed all 12 app listeners. The compiled Linux
+viewport suite passed all 90 cases.
+
+A separate candidate cached lowercase text. It saved less handler time,
+added about 3.5 MB of retained browser heap and slowed the first query in
+the paired run. The current app keeps a reference to the rendered page of
+up to 100 rows and uses the existing search comparison. Paint timing and
+typical user interactions need separate measurement. [Interaction to Next Paint](https://web.dev/articles/inp) · [WeakMap lifetime](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/WeakMap)
+
 ## Next steps for large workspaces
 
 1. Trace full refreshes after a successful profile save and a fit result.
@@ -248,3 +277,43 @@ first and return a stale-cursor response so the UI can request a new page.
 The experiment measured SQLite page reads on precomputed keys. Ranking,
 arbitrary text filters, and the excluded bucket's date order still need
 separate implementation and measurement.
+
+### Indexed substring search experiment
+
+A second isolated projection used 100,000 fictional jobs with accented
+city names, Greek and Turkish text, punctuation and phrases that cross
+display fields. SQLite 3.53.1 returned the same exact counts and first 100
+ordered rows for all ten test queries with at least three Unicode scalar
+values. The index used FTS5 with a case-sensitive trigram tokenizer over
+already-lowercase text. The direct comparison used `instr` on the same
+text. Both counted matches and sorted the requested page. The two-character
+query `qa` needed the direct scan for its 18,461 active matches.
+[SQLite trigram tokenizer](https://www.sqlite.org/fts5.html#the_trigram_tokenizer)
+
+| Search on the precomputed projection | Scan median | Trigram median |
+| --- | ---: | ---: |
+| `editor` | 133.4 ms | 19.9 ms |
+| `fictional employer 173` | 254.4 ms | 19.2 ms |
+| `αθήνας` | 136.8 ms | 15.3 ms |
+| `engineer fictional` | 125.9 ms | 50.8 ms |
+
+The prototype index added 15.25 MB to a 7.41 MB projection and took 0.42
+seconds to build. These figures describe a synthetic local SQLite database.
+The Windows app's SQLCipher build and the write cost of replacing records
+still need measurement before choosing an index.
+
+Rust and the development Node runtime agreed on the lowercase mapping of
+all 1,112,064 Unicode scalar values under Unicode 17. They also agreed on
+nine multicharacter examples with final sigma, combining marks, punctuation
+and emoji. Verify the bundled browser and supported external browser
+versions before moving the lowercase operation to the server.
+[Unicode case mapping](https://www.unicode.org/versions/Unicode17.0.0/core-spec/chapter-3/#G33992)
+
+The current UI reads `state.jobs` on 30 lines. Migrate exact job
+lookups for task recovery, the selected job and linked listings first.
+Give document-to-job pickers their own bounded, searchable read. Next move
+bulk-selection reconciliation and automatic fit admission to revision-bound
+IDs returned by the workspace. Exercise existing selected and pending jobs
+outside the loaded page and stale cursors after a concurrent archive. That
+leaves the list renderer free to switch to a small ranked page while the
+compatibility snapshot is available for comparison.
