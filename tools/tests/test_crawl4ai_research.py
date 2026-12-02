@@ -57,7 +57,8 @@ class CaptureTests(unittest.TestCase):
                 patch.dict(sys.modules, {'crawl4ai': module}), \
                 patch.object(research.importlib.metadata, 'version', return_value='fixture'):
             path = Path(temporary) / 'capture.json'
-            row = asyncio.run(research.fetch(owner, 'https://example.org/', 'public page', path))
+            row, native = asyncio.run(research.fetch(owner, 'https://example.org/', 'public page'))
+            research.retain_capture(path, 'https://example.org/', native, row)
             self.assertTrue(row['success'])
             self.assertTrue(owner.arun.call_args.kwargs['config']['check_robots_txt'])
             self.assertEqual(owner.arun.call_args.kwargs['config']['page_timeout'], 30000)
@@ -83,6 +84,61 @@ class CaptureTests(unittest.TestCase):
             args.settle_seconds = 11
             with self.assertRaisesRegex(ValueError, 'limit'):
                 asyncio.run(research.execute(args))
+
+    def test_capture_records_missing_provider_and_does_not_repeat_existing_request(self):
+        missing = research.importlib.metadata.PackageNotFoundError('crawl4ai')
+        with tempfile.TemporaryDirectory() as temporary, \
+                patch.object(research.importlib.metadata, 'version', side_effect=missing) as version:
+            path = Path(temporary) / 'failure.json'
+            args = SimpleNamespace(command='capture', url='https://example.invalid/', marker='', capture=path,
+                                   settle_seconds=0.1)
+            self.assertEqual(asyncio.run(research.execute(args)), 1)
+            original = path.read_bytes()
+            capture = json.loads(original)
+            self.assertIsNone(capture['provider_version'])
+            self.assertIsNone(capture['native_result'])
+            self.assertIn('PackageNotFoundError', capture['diagnosis']['error'])
+            version.reset_mock()
+            with self.assertRaisesRegex(FileExistsError, 'already exists'):
+                asyncio.run(research.execute(args))
+            self.assertEqual(path.read_bytes(), original)
+            version.assert_not_called()
+
+    def test_capture_keeps_native_result_when_provider_cleanup_fails(self):
+        class Owner:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_):
+                raise RuntimeError('Fictional provider teardown error')
+
+        native = SimpleNamespace(model_dump=lambda **_: {'success': True, 'status_code': 200})
+        row = {'success': True, 'native_success': True, 'url': 'https://example.invalid/'}
+        with tempfile.TemporaryDirectory() as temporary, patch.object(research, 'crawler', return_value=Owner()), \
+                patch.object(research, 'fetch', return_value=(row, native)), \
+                patch.object(research.importlib.metadata, 'version', return_value='fixture'):
+            path = Path(temporary) / 'failure.json'
+            args = SimpleNamespace(command='capture', url=row['url'], marker='', capture=path, settle_seconds=0.1)
+            self.assertEqual(asyncio.run(research.execute(args)), 1)
+            capture = json.loads(path.read_bytes())
+            self.assertEqual(capture['native_result'], {'success': True, 'status_code': 200})
+            self.assertFalse(capture['diagnosis']['success'])
+            self.assertIn('provider teardown', capture['diagnosis']['error'])
+
+    def test_capture_records_when_native_result_exceeds_evidence_budget(self):
+        native = SimpleNamespace(model_dump=lambda **_: {'html': 'x' * 2000})
+        row = {'success': True, 'native_success': True, 'url': 'https://example.invalid/'}
+        with tempfile.TemporaryDirectory() as temporary, \
+                patch.object(research, 'crawler', return_value=AsyncMock()), \
+                patch.object(research, 'fetch', return_value=(row, native)), \
+                patch.object(research, 'MAX_CAPTURE_BYTES', 1000), \
+                patch.object(research.importlib.metadata, 'version', return_value='fixture'):
+            path = Path(temporary) / 'failure.json'
+            args = SimpleNamespace(command='capture', url=row['url'], marker='', capture=path, settle_seconds=0.1)
+            self.assertEqual(asyncio.run(research.execute(args)), 1)
+            capture = json.loads(path.read_bytes())
+            self.assertIsNone(capture['native_result'])
+            self.assertEqual(capture['diagnosis']['failure_category'], 'capture_error')
 
 
 if __name__ == '__main__':

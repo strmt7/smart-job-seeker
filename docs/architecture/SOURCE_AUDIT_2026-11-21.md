@@ -787,3 +787,19 @@ DOCX source. Both builds reported matching document text and produced the
 same independently extracted text and rendered page. Each reopened its exact
 14,829-byte saved PDF after restart. All eight app listeners in the paired
 settings and conversion checks closed. [LibreOffice command-line reference](https://help.libreoffice.org/latest/en-US/text/shared/guide/start_parameters.html) · [Bounded reads](https://doc.rust-lang.org/std/io/trait.Read.html#method.take)
+
+### Research capture completion
+
+Reviewed all 361 lines of `crawl4ai_research.py` at `b3f69c676538` and 145
+lines of its test file at `4cab618a09b6`. A capture now writes its diagnosis
+after the browser owner's shutdown attempt. A controlled shutdown error previously
+left a successful receipt on disk and raised a second-file error. The new
+receipt keeps the returned source data and records the shutdown failure. An
+existing evidence path stops before opening the browser.
+
+Running with a Python environment that lacked Crawl4AI previously failed
+again while forming the diagnosis. It now exits with a readable failure,
+an unspecified provider version and no native result. Oversized evidence
+still yields a compact failure receipt. A separate capture from the pinned
+environment successfully retained the official Python documentation, HTTP
+status and content digest. [Python package metadata](https://docs.python.org/3/library/importlib.metadata.html#importlib.metadata.PackageNotFoundError) · [Capture code](../../tools/crawl4ai_research.py)

@@ -184,10 +184,14 @@ def inspect_result(result, marker: str = "") -> dict:
 
 def retain_capture(path: Path, url: str, result, row: dict) -> dict:
     """Purpose: Retain inspectable native evidence. Inputs: New file/result/diagnosis. Outputs: File identity."""
+    try:
+        provider_version = importlib.metadata.version("crawl4ai")
+    except importlib.metadata.PackageNotFoundError:
+        provider_version = None
     capture = {
         "schema": 1,
         "requested_url": url,
-        "provider_version": importlib.metadata.version("crawl4ai"),
+        "provider_version": provider_version,
         "diagnosis": row,
         # The public serializer adds Markdown. Limit other fields to the
         # research contract, excluding deprecated properties and binary artifacts.
@@ -201,9 +205,8 @@ def retain_capture(path: Path, url: str, result, row: dict) -> dict:
     return {"capture": path.name, "capture_sha256": hashlib.sha256(content).hexdigest()}
 
 
-async def fetch(owner, url: str, marker: str = "", capture: Path | None = None,
-                settle_seconds: float = 0.1) -> dict:
-    """Purpose: Crawl with finite lifetime. Inputs: Owner/URL/marker/new capture. Outputs: Diagnosis and evidence."""
+async def fetch(owner, url: str, marker: str = "", settle_seconds: float = 0.1) -> tuple[dict, object | None]:
+    """Crawl with a finite lifetime and return the diagnosis and native result."""
     from crawl4ai import CacheMode, CrawlerRunConfig
 
     started = time.monotonic()
@@ -219,9 +222,7 @@ async def fetch(owner, url: str, marker: str = "", capture: Path | None = None,
     except Exception as error:
         row.update(failure_category="request_error", error=f"{type(error).__name__}: {error}"[:500])
     row["seconds"] = round(time.monotonic() - started, 3)
-    if capture is not None:
-        row.update(retain_capture(capture, url, result, row))
-    return row
+    return row, result
 
 
 def source_identity() -> dict[str, str]:
@@ -286,13 +287,19 @@ async def execute(args) -> int:
         destination = args.capture.resolve()
         if destination.is_relative_to(ROOT) and not destination.is_relative_to(ROOT / 'target'):
             raise ValueError("Research captures must stay outside Git or under target")
+        if destination.exists():
+            raise FileExistsError("Research capture already exists; select a new evidence destination")
         destination.parent.mkdir(parents=True, exist_ok=True)
+        row, result = {"url": args.url, "success": False}, None
         try:
             async with crawler() as owner:
-                row = await fetch(owner, args.url, args.marker, destination, args.settle_seconds)
+                row, result = await fetch(owner, args.url, args.marker, args.settle_seconds)
         except Exception as error:
-            row = {"url": args.url, "success": False, "failure_category": "provider_error",
-                   "error": f"{type(error).__name__}: {error}"[:500]}
+            row.update(success=False, failure_category="provider_error", error=f"{type(error).__name__}: {error}"[:500])
+        try:
+            row.update(retain_capture(destination, args.url, result, row))
+        except ValueError as error:
+            row.update(success=False, failure_category="capture_error", error=str(error)[:500])
             row.update(retain_capture(destination, args.url, None, row))
         print(json.dumps(row), flush=True)
         return 0 if row['success'] else 1
@@ -305,7 +312,9 @@ async def execute(args) -> int:
     before = source_identity()
     async with crawler() as owner:
         for index, site in enumerate(sites):
-            row = await fetch(owner, site["url"], site["marker"], captures / f"{index:04d}.json")
+            url = site["url"]
+            row, result = await fetch(owner, url, site["marker"])
+            row.update(retain_capture(captures / f"{index:04d}.json", url, result, row))
             rows.append(row)
             print(json.dumps(row), flush=True)
     successful_domains = {urlsplit(row["url"]).hostname for row in rows if row["success"]}
