@@ -198,6 +198,19 @@ fn greenhouse_display_name_refresh_keeps_the_saved_role() {
         SourceFetchState::ParserDrift
     );
     assert_eq!(reopened.job_count().unwrap(), 1);
+
+    let repeated = fetch(
+        r#"{"jobs":[{"id":401,"title":"Expected role","absolute_url":"https://job-boards.eu.greenhouse.io/vercel/jobs/401"},{"id":"401","title":"Conflicting role","absolute_url":"https://job-boards.eu.greenhouse.io/vercel/jobs/402"}],"meta":{"total":2}}"#,
+    );
+    let result = reopened.discover(&target, &repeated, 104);
+    assert_eq!(
+        result.coverage.sources[0].state,
+        SourceFetchState::ParserDrift
+    );
+    assert_eq!(result.coverage.sources[0].results, 0);
+    let after_repeated_id = reopened.job(&before.id).unwrap().unwrap();
+    assert_eq!(after_repeated_id.canonical_url, retained.canonical_url);
+    assert_eq!(after_repeated_id.content_hash, retained.content_hash);
 }
 
 #[test]

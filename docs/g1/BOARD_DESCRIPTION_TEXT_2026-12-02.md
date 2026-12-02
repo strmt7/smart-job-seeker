@@ -72,4 +72,12 @@ response without a company name. A response claiming one role and returning
 zero was reported as parser drift.
 [HR Wallingford feed](https://boards-api.greenhouse.io/v1/boards/hrwallingford/jobs?content=true) · [Third Bridge feed](https://boards-api.greenhouse.io/v1/boards/thirdbridge/jobs?content=true)
 
+A second fictional refresh returned one posting ID twice, as a number and a
+string, with conflicting routes. The old importer reported two results and
+replaced the archived role's saved route. The new importer reports parser
+drift with zero results and preserves the exact saved route and description
+digest. It also checks repeated exact URLs in legacy rows without posting
+IDs. The optimized importer still accepted all 162 recorded public postings
+with the same normalized listing field digests.
+
 [Release implementation plan](../RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)

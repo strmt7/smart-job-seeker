@@ -276,7 +276,7 @@ pub fn parse_greenhouse(board: &str, payload: &str) -> Result<Vec<RawPosting>, C
             "greenhouse reported {total} postings and returned {count}"
         )));
     }
-    Ok(response
+    let postings: Vec<_> = response
         .jobs
         .into_iter()
         .map(|j| {
@@ -335,7 +335,24 @@ pub fn parse_greenhouse(board: &str, payload: &str) -> Result<Vec<RawPosting>, C
                 content_hash_source: format!("gh://{board}/{}", req.unwrap_or_default()),
             }
         })
-        .collect())
+        .collect();
+    let mut identities = std::collections::HashSet::new();
+    let repeated = postings
+        .iter()
+        .filter(|posting| {
+            !posting.source_url.is_empty()
+                || posting
+                    .identity_requisition_id
+                    .as_deref()
+                    .is_some_and(|id| !id.trim().is_empty())
+        })
+        .any(|posting| !identities.insert(posting.identity.as_str()));
+    if repeated {
+        return Err(ConnectorError::Parse(
+            "Greenhouse returned repeated listing identities".into(),
+        ));
+    }
+    Ok(postings)
 }
 
 /// Preserve literal characters in a provider's explicitly plain-text field.
@@ -1090,6 +1107,17 @@ mod tests {
         assert!(incomplete
             .to_string()
             .contains("reported 2 postings and returned 0"));
+    }
+
+    #[test]
+    fn greenhouse_rejects_repeated_listing_identities_before_import() {
+        let payload = r#"{"jobs":[{"id":401,"title":"Engineer","absolute_url":"https://example.invalid/401"},{"id":"401","title":"Different title","absolute_url":"https://example.invalid/402"}],"meta":{"total":2}}"#;
+        assert!(parse_greenhouse("fixture", payload)
+            .unwrap_err()
+            .to_string()
+            .contains("repeated listing identities"));
+        let legacy = r#"[{"title":"Engineer","absolute_url":"https://example.invalid/401"},{"title":"Different title","absolute_url":"https://example.invalid/401"}]"#;
+        assert!(parse_greenhouse("fixture", legacy).is_err());
     }
 
     #[test]
