@@ -1,37 +1,66 @@
 # Exercise the compiled program and bundled PDF tools in a disposable install.
-param([switch]$WithCpuTools)
+param([switch]$WithCpuTools, [string]$PackagePath, [string]$ExpectedStandardUserSid)
 
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Installed workspace qualification requires Windows.' }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
 $target = (Resolve-Path -LiteralPath (Join-Path $repo 'target')).Path
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$principal = [Security.Principal.WindowsPrincipal]::new($identity)
+$administrator = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if ($ExpectedStandardUserSid -and ($identity.User.Value -ne $ExpectedStandardUserSid -or
+    $administrator -or $identity.Groups.Value -contains 'S-1-5-32-544')) {
+    throw 'The installer must run as the designated standard user.'
+}
 $nodePath = if ($WithCpuTools) {
     (Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 }
 $scratch = Join-Path $target ('installed-workspace-' + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $scratch | Out-Null
-$bundle = Join-Path $scratch 'qualification.zip'
+$bundle = if ($PackagePath) { (Resolve-Path -LiteralPath $PackagePath).Path } else { Join-Path $scratch 'qualification.zip' }
 $extracted = Join-Path $scratch 'Extracted package'
 $installed = Join-Path $scratch ('Smart Jobseeker ' + [char]0x00e9)
+$installOptions = @{ InstallDirectory = $installed; NoShortcut = $true }
+$shortcut = $null
+if ($ExpectedStandardUserSid) {
+    $local = [Environment]::GetFolderPath('LocalApplicationData')
+    if (-not $local -or $local -ne $env:LOCALAPPDATA) { throw 'The standard user profile was not loaded.' }
+    $installed = [IO.Path]::GetFullPath((Join-Path $local 'Programs/Smart Jobseeker'))
+    $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Smart Jobseeker.lnk'
+    if ((Test-Path -LiteralPath $installed) -or (Test-Path -LiteralPath $shortcut)) {
+        throw 'The disposable profile already contains the program or its shortcut.'
+    }
+    $installOptions = @{}
+}
 $program = Join-Path $installed 'SmartJobseeker.exe'
 $installer = Join-Path $extracted 'install.ps1'
 $backupQualifier = Join-Path $repo 'tools/qualify_workspace_backup.py'
 $previousPath = $env:PATH
 
+New-Item -ItemType Directory -Path $scratch | Out-Null
 try {
-    $packageArguments = @('-B', (Join-Path $PSScriptRoot 'package-windows.py'), '--release', '--output', $bundle, '--no-llama-cpp')
-    if (-not $WithCpuTools) { $packageArguments += @('--no-chromium', '--no-libreoffice') }
-    python @packageArguments
-    if ($LASTEXITCODE -ne 0) { throw "Package assembly failed ($LASTEXITCODE)." }
+    if (-not $PackagePath) {
+        $packageArguments = @('-B', (Join-Path $PSScriptRoot 'package-windows.py'), '--release', '--output', $bundle, '--no-llama-cpp')
+        if (-not $WithCpuTools) { $packageArguments += @('--no-chromium', '--no-libreoffice') }
+        python @packageArguments
+        if ($LASTEXITCODE -ne 0) { throw "Package assembly failed ($LASTEXITCODE)." }
+    }
     $bundleHash = (Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash.ToLowerInvariant()
     [IO.Compression.ZipFile]::ExtractToDirectory($bundle, $extracted)
     $manifestPath = Join-Path $extracted 'app/package-manifest.json'
     $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 
-    & $installer -InstallDirectory $installed -NoShortcut
+    & $installer @installOptions
     if ((Get-FileHash -LiteralPath $program -Algorithm SHA256).Hash -ne $manifest.executable_sha256) {
         throw 'The installed program differs from the package.'
+    }
+    if ($shortcut) {
+        if (-not (Test-Path -LiteralPath $shortcut -PathType Leaf)) { throw 'Missing Start Menu shortcut.' }
+        $shell = New-Object -ComObject WScript.Shell
+        $link = $shell.CreateShortcut($shortcut)
+        if ($link.TargetPath -ne $program -or $link.WorkingDirectory -ne $installed) {
+            throw 'The Start Menu shortcut does not open the installed program.'
+        }
     }
     $env:PATH = (Join-Path $env:SystemRoot 'System32') + [IO.Path]::PathSeparator + $env:SystemRoot
     $python = Join-Path $installed 'dependencies/python/python.exe'
@@ -62,8 +91,8 @@ with pypdfium2.PdfDocument(sys.argv[1]) as document:
     & $python -B -I $probePath $fixture
     if ($LASTEXITCODE -ne 0) { throw "Installed PDF tools failed ($LASTEXITCODE)." }
 
-    & $installer -InstallDirectory $installed -NoShortcut -Repair
-    $previous = @(Get-ChildItem -LiteralPath $scratch -Filter '.smart-jobseeker-install-*' -Directory -Force)
+    & $installer @installOptions -Repair
+    $previous = @(Get-ChildItem -LiteralPath (Split-Path -Parent $installed) -Filter '.smart-jobseeker-install-*' -Directory -Force)
     if ($previous.Count -ne 1) { throw 'One previous program directory should remain after repair.' }
     $previousProgram = Join-Path $previous[0].FullName 'previous/SmartJobseeker.exe'
     if ((Get-FileHash -LiteralPath $previousProgram -Algorithm SHA256).Hash -ne $manifest.executable_sha256) {
@@ -97,16 +126,16 @@ with pypdfium2.PdfDocument(sys.argv[1]) as document:
         $viewport | Add-Member -NotePropertyName browser_sha256 -NotePropertyValue ((Get-FileHash -LiteralPath $browser -Algorithm SHA256).Hash.ToLowerInvariant())
     }
 
-    & $installer -InstallDirectory $installed -NoShortcut -Uninstall
-    if ((Test-Path -LiteralPath $installed) -or
+    & $installer @installOptions -Uninstall
+    if ((Test-Path -LiteralPath $installed) -or ($shortcut -and (Test-Path -LiteralPath $shortcut)) -or
         (Get-FileHash -LiteralPath $previousProgram -Algorithm SHA256).Hash -ne $manifest.executable_sha256) {
         throw 'Uninstall did not remove the current program and preserve the previous copy.'
     }
-    $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     @{
-        scope = if ($WithCpuTools) { 'CPU bundle, no shortcuts, system PATH, fictional workspace' } else { 'Minimal bundle, no shortcuts, system PATH, fictional workspace' }
+        scope = if ($WithCpuTools) { 'CPU bundle, system PATH, fictional workspace' } else { 'Minimal bundle, system PATH, fictional workspace' }
         bundle_sha256 = $bundleHash
-        administrator = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+        administrator = $administrator
+        default_install_and_shortcut = [bool]$shortcut
         pdf_tools_verified = $true
         repaired = $true
         uninstalled = $true

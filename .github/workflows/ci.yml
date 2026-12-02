@@ -18,6 +18,10 @@ on:
         description: Reopen and page 2,400 fictional application records
         type: boolean
         default: false
+      standard_user_install:
+        description: Install, restore and remove a minimal package under a fresh standard Windows account
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -166,6 +170,10 @@ jobs:
         if: inputs.installed_workspace
         timeout-minutes: 15
         run: ./apps/web_app/scripts/qualify-installed-workspace.ps1 -WithCpuTools
+      - name: Check the default install and shortcut as a fresh standard user
+        if: inputs.standard_user_install
+        timeout-minutes: 15
+        run: ./apps/web_app/scripts/qualify-standard-user.ps1
       - name: Check headless resizing, browser zoom and pane dragging
         run: python -B tools/qualify_layout.py --executable target/release/waypoint_web.exe
       - name: Check native public Jobicy availability

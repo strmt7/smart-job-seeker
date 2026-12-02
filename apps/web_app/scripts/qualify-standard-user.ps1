@@ -1,0 +1,114 @@
+# Run the published per-user install flow in a new local profile on a disposable Windows VM.
+[CmdletBinding()]
+param()
+$ErrorActionPreference = 'Stop'
+if ($env:OS -ne 'Windows_NT') { throw 'This installer qualification requires Windows.' }
+$principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
+if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    throw 'Creating the disposable local account requires an administrator on the test VM.'
+}
+$repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../../..')).Path
+$id = [guid]::NewGuid().ToString('N')
+$build = Join-Path $repo "target/standard-user-$id"
+$stage = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) "SmartJobseekerTest-$id"
+$account = $null
+$result = $null
+$ownedDirectories = [Collections.Generic.List[string]]::new()
+
+function Grant-DirectoryAccess($Path, $Sid, $Rights) {
+    $acl = Get-Acl -LiteralPath $Path
+    $rule = [Security.AccessControl.FileSystemAccessRule]::new($Sid, $Rights,
+        'ContainerInherit, ObjectInherit', 'None', 'Allow')
+    $acl.AddAccessRule($rule)
+    Set-Acl -LiteralPath $Path -AclObject $acl
+}
+
+try {
+    foreach ($directory in @($build, $stage)) {
+        New-Item -ItemType Directory -Path $directory | Out-Null
+        $ownedDirectories.Add($directory)
+    }
+    $bundle = Join-Path $build 'qualification.zip'
+    python -B (Join-Path $PSScriptRoot 'package-windows.py') --release --no-llama-cpp --no-chromium --no-libreoffice --output $bundle
+    if ($LASTEXITCODE -ne 0) { throw 'Could not assemble the minimal Windows package.' }
+    $expectedHash = (Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash
+    $stagedBundle = Join-Path $stage 'qualification.zip'
+    Move-Item -LiteralPath $bundle -Destination $stagedBundle
+
+    # The second account only needs the public qualification drivers and its own scratch space.
+    $files = @(git -C $repo ls-files -- ':(top,glob)tools/*.py' 'apps/web_app/scripts/qualify-installed-workspace.ps1' 'apps/web_app/tests/fictional-annotation-page.pdf')
+    if ($LASTEXITCODE -ne 0 -or -not $files.Contains('tools/qualify_workspace_backup.py')) { throw 'Qualification drivers unavailable.' }
+    foreach ($file in $files) {
+        $destination = Join-Path $stage $file
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $destination)) | Out-Null
+        [IO.File]::Copy((Join-Path $repo $file), $destination)
+    }
+    $target = [IO.Directory]::CreateDirectory((Join-Path $stage 'target')).FullName
+    $password = ConvertTo-SecureString (([Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(36))) + 'aA!2') -AsPlainText -Force
+    $account = New-LocalUser -Name ('sjsqa' + $id.Substring(0,12)) -Password $password -Description 'Disposable Smart Jobseeker installer qualification'
+    $users = Get-LocalGroup -SID 'S-1-5-32-545'
+    if (-not (@(Get-LocalGroupMember -Group $users).SID.Value -contains $account.SID.Value)) {
+        Add-LocalGroupMember -Group $users -Member $account
+    }
+    Grant-DirectoryAccess $stage $account.SID 'ReadAndExecute'
+    Grant-DirectoryAccess $target $account.SID 'Modify'
+
+    $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $PSHOME 'pwsh.exe'))
+    $start.WorkingDirectory = $stage
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.UserName = $account.Name
+    $start.Domain = $env:COMPUTERNAME
+    $start.Password = $password
+    $start.LoadUserProfile = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $driver = Join-Path $stage 'apps/web_app/scripts/qualify-installed-workspace.ps1'
+    foreach ($argument in @('-NoLogo', '-NoProfile', '-NonInteractive', '-File', $driver,
+            '-PackagePath', $stagedBundle, '-ExpectedStandardUserSid', $account.SID.Value)) {
+        $start.ArgumentList.Add($argument)
+    }
+    $process = [Diagnostics.Process]::Start($start)
+    try {
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        if (-not $process.WaitForExit(480000)) {
+            $process.Kill($true)
+            $process.WaitForExit()
+            throw 'The standard-user install and restore did not finish in eight minutes.'
+        }
+        if ($process.ExitCode -ne 0) { throw "The standard-user qualification failed. $($stderr.Result)" }
+        $receipt = @($stdout.Result -split '\r?\n' | Where-Object { $_.StartsWith('{') }) | Select-Object -Last 1
+        $result = $receipt | ConvertFrom-Json
+        if (-not $result -or $result.administrator -ne $false -or -not $result.default_install_and_shortcut -or
+            $result.bundle_sha256 -ne $expectedHash -or -not $result.repaired -or -not $result.uninstalled) {
+            throw 'The returned receipt does not identify a completed standard-user install.'
+        }
+    } finally { $process.Dispose() }
+} finally {
+    try {
+        if ($account) {
+            try {
+                $filter = "SID='$($account.SID.Value)'"
+                $deadline = [Diagnostics.Stopwatch]::StartNew()
+                $profile = Get-CimInstance Win32_UserProfile -Filter $filter
+                while ($profile.Loaded -and $deadline.Elapsed.TotalSeconds -lt 20) {
+                    Start-Sleep -Milliseconds 250
+                    $profile = Get-CimInstance Win32_UserProfile -Filter $filter
+                }
+                if ($profile.Loaded -or $profile.Special) { throw 'The disposable profile is still in use or is a special profile.' }
+                if ($profile) { $profile | Remove-CimInstance }
+                if (Get-CimInstance Win32_UserProfile -Filter $filter) { throw 'The disposable profile remained after cleanup.' }
+            } finally { Remove-LocalUser -SID $account.SID }
+        }
+    } finally {
+        foreach ($directory in $ownedDirectories) {
+            if (Test-Path -LiteralPath $directory) { Remove-Item -LiteralPath $directory -Recurse -Force }
+        }
+        if ($password) { $password.Dispose() }
+    }
+}
+if (Get-LocalUser -SID $account.SID -ErrorAction SilentlyContinue) { throw 'The disposable account remained after cleanup.' }
+$result | Add-Member -NotePropertyName disposable_profile_removed -NotePropertyValue $true
+$result | Add-Member -NotePropertyName disposable_account_removed -NotePropertyValue $true
+$result | ConvertTo-Json -Depth 10 -Compress
