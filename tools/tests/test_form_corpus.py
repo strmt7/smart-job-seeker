@@ -920,7 +920,8 @@ class SavedJourneyCorpusTests(unittest.TestCase):
         # A screen can be correct while the collected packet is incomplete.
         # Collection and later regrading keep the same scored, unqualified case.
         snapshot = json.loads(original.read_bytes())
-        grade, issue = qualify_frozen_case(compiled, binding, terminal, snapshot, copy)
+        alternate_spelling = compiled / 'workspace' / '..'
+        grade, issue = qualify_frozen_case(alternate_spelling, binding, terminal, snapshot, copy)
         self.assertTrue(grade['passed'])
         self.assertEqual(issue, 'A retained preparation file differs from its inventory')
         current = dict(receipt, receipt_version=4, complete=False, evaluation=grade,

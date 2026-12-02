@@ -348,6 +348,7 @@ def grade_frozen_case(root, binding, terminal):
 
 
 def qualify_frozen_case(root, binding, terminal, snapshot, source_attempt):
+    root = root.resolve(strict=True)
     evaluation = grade_frozen_case(root, binding, terminal)
     issue = None
     if evaluation["case"]["workflow_completion"] == "verified_declared_final_review":

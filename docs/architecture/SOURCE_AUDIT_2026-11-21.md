@@ -537,6 +537,12 @@ PDF substitution retained one scored screen and zero qualified final reviews.
 Restoring the original PDF supported a new check and left the original failed
 collection recorded. All 102 frozen inputs reverified on CPU. [Preparation collection contract](../FORM_EVALUATION.md#sequential-native-panel-runs) · [Inspect evaluation sets](https://inspect.aisi.org.uk/eval-sets.html) · [Playwright assertions](https://playwright.dev/docs/test-assertions) · [Python file hashing](https://docs.python.org/3/library/hashlib.html#file-hashing)
 
+A hosted Windows regression exposed an alternate spelling of its temporary
+root in the new collection check. The runner now resolves the selected root
+once before verifying its files. The portable regression also passes an
+equivalent path with a dot-dot component and checks the actual PDF mismatch.
+[Hosted failure evidence](https://github.com/strmt7/smart-job-seeker/actions/runs/46867352324/job/143412114822)
+
 ### Compiled fixture seeding for panel runs
 
 The Python scheduler creates a fresh `target/preparation-panel-*/case-*-run`
