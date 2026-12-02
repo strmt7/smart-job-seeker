@@ -29,3 +29,29 @@ address. The Greenhouse fixture compares an attribution-only refresh with a
 change to a substantive query parameter. Both preserve one saved job.
 The connector and workspace suites passed 86 tests with one ignored in the
 library suites. [Workspace fixtures](../../crates/waypoint_workspace/src/tests.rs)
+
+## Moves with revised text and employer names
+
+A second Ashby fixture reproduced an address move accompanied by revised
+publisher text. The importer previously lost the former address from its
+aliases. A Greenhouse fixture also showed that revised text could replace the
+canonical address with a tracking variant. Both branches now identify a move
+the same way before updating text, routes and aliases. The application history
+keeps its existing job ID. [Importer](../../crates/waypoint_workspace/src/lib.rs)
+
+Jobicy provides a numeric posting ID and a listing address. The previous
+import keyed saved rows by the employer's display name, so a change to that
+name added another saved job for the same publisher posting. New records use
+the publisher ID after the ID and address agree. Existing records keep their
+local IDs. When older copies share the same publisher ID, a unique current
+address selects the corresponding record. An unresolved address or ID is
+reported in the board coverage and leaves the existing histories available.
+[Jobicy public API](https://jobicy.com/jobs-rss-feed) · [Identity lookup](../../crates/waypoint_workspace/src/listing_identity.rs)
+
+The compiled Linux app reopened the legacy Jobicy ID after both the employer
+name and listing address changed. The previous address resolved through the
+normal saved-job intake. The archived shortlist and reviewed description
+remained available, and the 1,156-byte unsent draft reopened byte for byte.
+An injected write failure rolled back both rows of a separate board response.
+The corrected retry imported both. The legacy direct route and the durable
+board route now share the transactional import logic.

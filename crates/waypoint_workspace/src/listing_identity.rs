@@ -1,0 +1,136 @@
+//! Find the saved identity for a publisher observation before updating its contents.
+
+use crate::{DiscoveryTarget, WorkspaceError};
+use waypoint_connectors::RawPosting;
+use waypoint_domain::{posting_identity::matching_jobicy_listing_id, sha256_hex, JobIdentityId};
+use waypoint_search::identity_key;
+use waypoint_store::{Store, StoredJob};
+
+pub(super) enum ImportIdentity {
+    Existing(Box<StoredJob>),
+    New(JobIdentityId),
+    UnresolvedJobicy,
+    Invalid,
+}
+
+pub(super) fn resolve(
+    store: &Store,
+    posting: &RawPosting,
+) -> Result<ImportIdentity, WorkspaceError> {
+    if posting.source == "jobicy" {
+        if let Some(number) = posting
+            .requisition_id
+            .as_deref()
+            .and_then(|id| matching_jobicy_listing_id(&posting.source_url, id))
+        {
+            return resolve_jobicy(store, number, &posting.source_url);
+        }
+        return Ok(ImportIdentity::UnresolvedJobicy);
+    }
+
+    let key = identity_key(
+        &posting.employer_namespace,
+        if posting.source == "greenhouse" {
+            posting.identity_requisition_id.as_deref()
+        } else {
+            posting.requisition_id.as_deref()
+        },
+        &posting.source_url,
+    );
+    let scoped = source_scoped_id(&posting.source, &key);
+    let Ok(primary) = JobIdentityId::new(key) else {
+        return Ok(ImportIdentity::Invalid);
+    };
+    let lever_eu_board = (posting.source == "lever")
+        .then(|| posting.employer_namespace.strip_prefix("lever-eu:"))
+        .flatten();
+    let new_id = match store.get_job(&primary)? {
+        Some(job)
+            if job.source == posting.source
+                && (posting.source != "lever"
+                    || lever_eu_board.is_some()
+                    || !is_lever_eu_listing(&job, &posting.employer)) =>
+        {
+            return Ok(ImportIdentity::Existing(Box::new(job)));
+        }
+        Some(_) => scoped.clone(),
+        None => primary,
+    };
+    if let Some(job) = store.get_job(&scoped)? {
+        return Ok(ImportIdentity::Existing(Box::new(job)));
+    }
+
+    // Keep the ID of a European listing already stored before the feeds
+    // had separate namespaces.
+    if let Some(board) = lever_eu_board {
+        let key = identity_key(
+            board,
+            posting.requisition_id.as_deref(),
+            &posting.source_url,
+        );
+        let legacy_scoped = source_scoped_id("lever", &key);
+        for legacy in [JobIdentityId::new(key)?, legacy_scoped] {
+            if let Some(job) = store
+                .get_job(&legacy)?
+                .filter(|job| is_lever_eu_listing(job, board))
+            {
+                return Ok(ImportIdentity::Existing(Box::new(job)));
+            }
+        }
+    }
+    Ok(ImportIdentity::New(new_id))
+}
+
+fn resolve_jobicy(
+    store: &Store,
+    number: u64,
+    address: &str,
+) -> Result<ImportIdentity, WorkspaceError> {
+    let publisher_key = JobIdentityId::new(format!("jobicy::posting::{number}"))?;
+    let mut candidates = store.jobicy_posting_candidates(number)?;
+    candidates.retain(|(saved, observed)| {
+        let (Some(url), Some(reported)) = (
+            saved.canonical_url.as_deref(),
+            saved.requisition_id.as_deref(),
+        ) else {
+            return false;
+        };
+        if matching_jobicy_listing_id(url, reported) != Some(number) {
+            return false;
+        }
+        if *observed || saved.id == publisher_key {
+            return true;
+        }
+        let legacy = identity_key(&saved.employer, Some(reported), url);
+        saved.id.as_str() == legacy || saved.id == source_scoped_id("jobicy", &legacy)
+    });
+    if candidates.len() > 1 {
+        // Prefer an unambiguous exact address among records already using the
+        // publisher ID. Keep all histories intact when the address cannot decide.
+        candidates.retain(|(saved, _)| saved.canonical_url.as_deref() == Some(address));
+        if candidates.len() != 1 {
+            return Ok(ImportIdentity::UnresolvedJobicy);
+        }
+    }
+    if let Some((saved, _)) = candidates.pop() {
+        return Ok(ImportIdentity::Existing(Box::new(saved)));
+    }
+    if store.get_job(&publisher_key)?.is_some() {
+        return Ok(ImportIdentity::UnresolvedJobicy);
+    }
+    Ok(ImportIdentity::New(publisher_key))
+}
+
+fn is_lever_eu_listing(job: &StoredJob, board: &str) -> bool {
+    DiscoveryTarget::for_listing(job)
+        .is_some_and(|target| target.source == "lever-eu" && target.board == board)
+}
+
+fn source_scoped_id(source: &str, key: &str) -> JobIdentityId {
+    let qualified = format!("{}:{source}{key}", source.len());
+    JobIdentityId::new(format!(
+        "source-scoped::{}",
+        sha256_hex(qualified.as_bytes())
+    ))
+    .expect("nonempty derived identity")
+}

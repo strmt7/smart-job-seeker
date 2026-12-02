@@ -1,5 +1,5 @@
 //! Retain Jobicy observations for the exact saved posting that was checked.
-use crate::{Store, StoreError};
+use crate::{Store, StoreError, StoredJob};
 use rusqlite::params;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -22,6 +22,26 @@ fn invalid(message: &'static str) -> StoreError {
 }
 
 impl Store {
+    /// Find saved Jobicy rows for this publisher ID. The observation flag
+    /// establishes a feed import for jobs whose older ID contains an employer name.
+    pub fn jobicy_posting_candidates(
+        &self,
+        posting: u64,
+    ) -> Result<Vec<(StoredJob, bool)>, StoreError> {
+        let mut query = self.conn.prepare_cached(
+            "SELECT j.id,j.title,j.employer,j.location,j.state,j.canonical_url,j.content_hash,
+                    j.first_seen,j.last_seen,j.remote,j.source,j.requisition_id,j.posted_at,
+                    COALESCE(e.remote,0)
+             FROM jobs j LEFT JOIN job_remote_evidence e
+               ON e.job_id=j.id AND e.content_hash=j.content_hash AND e.needs_review=0
+             WHERE j.source='jobicy' AND lower(trim(j.requisition_id))=?1",
+        )?;
+        let rows = query.query_map([posting.to_string()], |row| {
+            Ok((Self::row_to_job(row)?, row.get::<_, bool>(13)?))
+        })?;
+        rows.collect()
+    }
+
     /// Store the whole batch together and ignore a response for a superseded URL or time.
     pub fn record_jobicy_observations(
         &mut self,

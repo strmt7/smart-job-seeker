@@ -19,7 +19,8 @@ application requirements remain separate.
 
 The fictional workspace regression reopened seven listings. It resolved two
 and kept five for location review, including a manual record with a Jobicy
-URL and a feed record whose URL ID differed from its reported ID. A separate
+URL and an older feed record whose URL ID differed from its reported ID. New
+imports report and skip such an ID mismatch. A separate
 replay imported the five captured public rows and reopened them in the
 compiled Linux app. `United States` matched two and left three for review.
 `Belgium` matched one, and `New York, USA` left all five for review. At 1,280

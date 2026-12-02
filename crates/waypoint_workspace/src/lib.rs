@@ -18,21 +18,24 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 pub mod jobicy_status;
+mod listing_identity;
 mod public_discovery;
 
+use listing_identity::ImportIdentity;
 use waypoint_connectors::{
     board_for_listing, discovery_plan, is_public_host_url, jobicy_location, parse_ashby,
     parse_greenhouse, parse_jobicy, parse_lever_board, RawPosting,
 };
 use waypoint_domain::{
-    posting_identity::jobicy_listing_id, sha256_hex, ApplicationState, DomainError, JobIdentityId,
+    posting_identity::matching_jobicy_listing_id, sha256_hex, ApplicationState, DomainError,
+    JobIdentityId,
 };
 use waypoint_inference::ResourceBudgets;
 use waypoint_policy::PermissionRegistry;
 use waypoint_search::coverage::{CoverageReport, SourceFetchState, SourceStatus};
 use waypoint_search::{
-    check_constraints_with_remote_location, dedup_decision, freshness, identity_key,
-    CampaignConstraints, ConstraintOutcome, DedupDecision, EvidenceMatcher, Freshness,
+    check_constraints_with_remote_location, dedup_decision, freshness, CampaignConstraints,
+    ConstraintOutcome, DedupDecision, EvidenceMatcher, Freshness,
 };
 use waypoint_store::job_visibility::{JobVisibility, JobVisibilityUpdate};
 use waypoint_store::{Store, StoreError, StoredJob};
@@ -154,6 +157,8 @@ pub struct DiscoveryOutcome {
     pub superseded: usize,
     /// Postings dropped because their URL failed the public-host guard.
     pub rejected_urls: usize,
+    /// Jobicy postings whose publisher ID and saved identity did not resolve.
+    pub unresolved_postings: usize,
     /// Sources whose payload did not match the pinned adapter (T034 drift).
     pub drift: usize,
     /// Sources whose fetch was refused by the bounded-worker budget.
@@ -182,6 +187,13 @@ impl DiscoveryOutcome {
         );
         if self.superseded > 0 {
             summary.push_str(&format!(". {} older observations skipped", self.superseded));
+        }
+        if self.unresolved_postings > 0 {
+            let count = self.unresolved_postings;
+            let postings = if count == 1 { "posting" } else { "postings" };
+            summary.push_str(&format!(
+                ". Skipped {count} Jobicy {postings} with unresolved identity"
+            ));
         }
         if self.kept_saved_descriptions > 0 {
             let count = self.kept_saved_descriptions;
@@ -1290,13 +1302,16 @@ impl Workspace {
                 &mut scheduled,
                 &mut outcome,
             );
-            for posting in postings {
-                match Self::persist_posting(&mut self.store, &posting, now_unix, &mut outcome) {
-                    Ok(visible) => status.record_posting(visible),
-                    Err(error) => {
-                        status.state = SourceFetchState::NetworkError;
-                        status.detail = Some(format!("store error: {error}"));
-                    }
+            if !postings.is_empty() {
+                let before_import = outcome.clone();
+                let import = self.store.atomic_write(|store| {
+                    Self::persist_board(store, postings, now_unix, &mut status, &mut outcome)
+                });
+                if let Err(error) = import {
+                    outcome = before_import;
+                    status.state = SourceFetchState::NetworkError;
+                    status.results = 0;
+                    status.detail = Some(format!("store error: {error}"));
                 }
             }
             outcome.coverage.sources.push(status);
@@ -1339,14 +1354,7 @@ impl Workspace {
         let value = self
             .store
             .atomic_write(|store| -> Result<T, WorkspaceError> {
-                for posting in postings {
-                    status.record_posting(Self::persist_posting(
-                        store,
-                        &posting,
-                        observed_at,
-                        &mut outcome,
-                    )?);
-                }
+                Self::persist_board(store, postings, observed_at, &mut status, &mut outcome)?;
                 outcome.coverage.sources.push(status);
                 let (value, checkpoint) = report(&outcome)?;
                 if let Some(content) = checkpoint {
@@ -1419,6 +1427,24 @@ impl Workspace {
         }
     }
 
+    fn persist_board(
+        store: &mut Store,
+        postings: Vec<RawPosting>,
+        observed_at: i64,
+        status: &mut SourceStatus,
+        outcome: &mut DiscoveryOutcome,
+    ) -> Result<(), WorkspaceError> {
+        for posting in postings {
+            status.record_posting(Self::persist_posting(
+                store,
+                &posting,
+                observed_at,
+                outcome,
+            )?);
+        }
+        Ok(())
+    }
+
     /// Persist one parsed posting. Returns whether it is now visible as a job.
     fn persist_posting(
         store: &mut Store,
@@ -1431,61 +1457,18 @@ impl Workspace {
             outcome.rejected_urls += 1;
             return Ok(false);
         }
-        let key = identity_key(
-            &posting.employer_namespace,
-            if posting.source == "greenhouse" {
-                posting.identity_requisition_id.as_deref()
-            } else {
-                posting.requisition_id.as_deref()
-            },
-            &posting.source_url,
-        );
-        let scoped = source_scoped_id(&posting.source, &key);
-        let primary = match JobIdentityId::new(key) {
-            Ok(id) => id,
-            Err(_) => {
+        let (id, existing) = match listing_identity::resolve(store, posting)? {
+            ImportIdentity::Existing(job) => (job.id.clone(), Some(*job)),
+            ImportIdentity::New(id) => (id, None),
+            ImportIdentity::UnresolvedJobicy => {
+                outcome.unresolved_postings += 1;
+                return Ok(false);
+            }
+            ImportIdentity::Invalid => {
                 outcome.rejected_urls += 1;
                 return Ok(false);
             }
         };
-        let lever_eu_board = (posting.source == "lever")
-            .then(|| posting.employer_namespace.strip_prefix("lever-eu:"))
-            .flatten();
-        let (mut id, mut existing) = match store.get_job(&primary)? {
-            Some(job)
-                if job.source == posting.source
-                    && (posting.source != "lever"
-                        || lever_eu_board.is_some()
-                        || !is_lever_eu_listing(&job, &posting.employer)) =>
-            {
-                (primary, Some(job))
-            }
-            Some(_) => (scoped.clone(), store.get_job(&scoped)?),
-            None => match store.get_job(&scoped)? {
-                Some(job) => (scoped, Some(job)),
-                None => (primary, None),
-            },
-        };
-        // Keep the ID (and user work) of a European listing already stored
-        // before the feeds had separate namespaces.
-        if let Some(board) = lever_eu_board.filter(|_| existing.is_none()) {
-            let key = identity_key(
-                board,
-                posting.requisition_id.as_deref(),
-                &posting.source_url,
-            );
-            let legacy_scoped = source_scoped_id("lever", &key);
-            for legacy in [JobIdentityId::new(key)?, legacy_scoped] {
-                if let Some(job) = store
-                    .get_job(&legacy)?
-                    .filter(|job| is_lever_eu_listing(job, board))
-                {
-                    id = legacy;
-                    existing = Some(job);
-                    break;
-                }
-            }
-        }
         // Content hash covers the posting's *content* (with the source ref for
         // provenance), so "same requisition, changed title/location" is
         // detected as a new observation rather than a silent no-op.
@@ -1538,13 +1521,12 @@ impl Workspace {
                     outcome.superseded += 1;
                     return Ok(true);
                 }
+                let previous_url = existing.canonical_url.as_deref();
+                let url_changed = previous_url != Some(posting.source_url.as_str());
+                let moved = url_changed
+                    && !previous_url.is_some_and(|url| posting.is_greenhouse_tracking_variant(url));
                 match dedup_decision(&existing.id, &id, existing.content_hash.as_deref(), &hash) {
                     DedupDecision::SameObservation => {
-                        let previous_url = existing.canonical_url.as_deref();
-                        let url_changed = previous_url != Some(posting.source_url.as_str());
-                        let moved = url_changed
-                            && !previous_url
-                                .is_some_and(|url| posting.is_greenhouse_tracking_variant(url));
                         // Older Greenhouse imports mislabeled update time and
                         // listing ID as publication date and requisition number.
                         // Correct these even when listing content is unchanged.
@@ -1578,13 +1560,6 @@ impl Workspace {
                         }
                         if let Some(description) = posting.description.as_deref() {
                             store.restore_missing_job_description(&id, description)?;
-                        }
-                        if moved {
-                            if let Some(url) = previous_url {
-                                store.add_alias(&id, url)?;
-                            }
-                        } else if url_changed {
-                            store.add_alias(&id, &posting.source_url)?;
                         }
                         if moved || remote_changed {
                             store.record_observation(
@@ -1630,7 +1605,9 @@ impl Workspace {
                         merged.title = posting.title.clone();
                         merged.employer = posting.employer.clone();
                         merged.location = posting.location.clone();
-                        merged.canonical_url = Some(posting.source_url.clone());
+                        if moved {
+                            merged.canonical_url = Some(posting.source_url.clone());
+                        }
                         merged.content_hash = Some(hash.clone());
                         merged.last_seen = latest_seen(existing.last_seen.as_deref(), now_unix);
                         merged.remote = posting.remote;
@@ -1651,12 +1628,15 @@ impl Workspace {
                             merged.state,
                             &hash,
                         )?;
-                        if let Some(url) = &existing.canonical_url {
-                            if url != &posting.source_url {
-                                store.add_alias(&id, &posting.source_url)?;
-                            }
-                        }
                     }
+                }
+                let alias = if moved {
+                    previous_url
+                } else {
+                    url_changed.then_some(posting.source_url.as_str())
+                };
+                if let Some(url) = alias {
+                    store.add_alias(&id, url)?;
                 }
                 store.set_job_remote_evidence(&id, &hash, posting.remote_evidence)?;
             }
@@ -1690,12 +1670,9 @@ impl Workspace {
                     && job
                         .canonical_url
                         .as_deref()
-                        .and_then(jobicy_listing_id)
-                        .is_some_and(|id| {
-                            job.requisition_id
-                                .as_deref()
-                                .and_then(|value| value.parse::<u64>().ok())
-                                == Some(id)
+                        .zip(job.requisition_id.as_deref())
+                        .is_some_and(|(address, id)| {
+                            matching_jobicy_listing_id(address, id).is_some()
                         })
                     && jobicy_location::matches(&job.location, &constraints.locations);
                 let outcomes = check_constraints_with_remote_location(
@@ -1802,20 +1779,6 @@ fn latest_seen(previous: Option<&str>, observed_at: i64) -> Option<String> {
         Some(value) if value >= observed_at => previous.map(str::to_owned),
         _ => Some(observed_at.to_string()),
     }
-}
-
-fn is_lever_eu_listing(job: &StoredJob, board: &str) -> bool {
-    DiscoveryTarget::for_listing(job)
-        .is_some_and(|target| target.source == "lever-eu" && target.board == board)
-}
-
-fn source_scoped_id(source: &str, key: &str) -> JobIdentityId {
-    let qualified = format!("{}:{source}{key}", source.len());
-    JobIdentityId::new(format!(
-        "source-scoped::{}",
-        sha256_hex(qualified.as_bytes())
-    ))
-    .expect("nonempty derived identity")
 }
 
 pub fn parse_discovery_payload(

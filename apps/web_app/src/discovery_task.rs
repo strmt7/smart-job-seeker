@@ -420,6 +420,7 @@ pub fn poll(id: &str, ws: &mut Workspace) -> Result<Value, String> {
                 };
                 let report = json!({"source":target.source,"board":target.board,"summary":summary,
                     "coverage":outcome.coverage,"parsed":outcome.parsed,"rejected_urls":outcome.rejected_urls,
+                    "unresolved_postings":outcome.unresolved_postings,
                     "has_more":more,"listing_check":listing_check});
                 let checkpoint = task.next_checkpoint(&report).map_err(WorkspaceError::Journal)?;
                 Ok((report, checkpoint))

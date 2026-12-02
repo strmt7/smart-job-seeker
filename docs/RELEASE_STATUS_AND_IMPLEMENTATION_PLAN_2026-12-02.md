@@ -23,7 +23,7 @@ change the implementation when it fails. [Product checkpoint](https://github.com
 | --- | --- | --- |
 | Find and return to a role | Archiving is reversible and preserves shortlist stage, application history and exact saved files. A stale tab must refresh before it can reverse a newer choice. The focused role and keyboard action survive list changes. | Public retrieval can still miss a vacancy. A listed application URL needs a current role-specific check. |
 | Compare overlapping vacancies | A job seeker can compare any two saved jobs, then open the kept listing and its application records directly from a confirmed match. The chosen keeper reopened correctly for all five missed pairs in the fictional cohort. | Automatic comparison still proposed 47 of 52 known same-vacancy pairs and 39 of 52 separate postings in that cohort. |
-| Import an employer board | Jobs, listing revisions, source observations, routes and run progress commit in one transaction. The completion screen distinguishes returned postings, genuinely empty responses, rejected postings and unavailable boards. The report reopens after restart. | Earlier reports can lack the parsed and rejected counts needed to verify that a board returned no listed jobs. The UI keeps that uncertainty visible. |
+| Import an employer board | Jobs, listing revisions, source observations, routes and run progress commit in one transaction. A content or employer-name change preserves the saved job when its publisher identity still agrees. The completion report reopens after restart. | Earlier reports can lack the parsed and rejected counts needed to verify that a board returned no listed jobs. Ambiguous publisher IDs need review. |
 | Check a saved Jobicy listing | A user-initiated batch keeps the selected role and other saved listings current with Jobicy's public status endpoint. The app shows confirmed closure and unverifiable listings outside Active, and retains the original application stage and history. | The provider's observation has its own check time. Verify the employer application route separately. |
 | Check where a remote job can be done | Jobicy's published eligibility can resolve an exact requested location. The selected job names the publisher as the evidence source. | Ambiguous or unconfirmed locations stay visible for review. Work authorization remains a separate requirement. |
 | Decide whether a role fits | A score can be traced to a listing excerpt and a reviewed candidate fact. The panel verifies each supported or contradicted row against the native review request, exact pair and verdict, including any reconciliation. | Historical native trial scored 57% and 50% on two inventory cases whose expected score was 79%. Neither passed and three of the five cases remained unassessed. |
@@ -141,6 +141,10 @@ packet and the number of incorrect ready states are meaningful comparisons.
    after a source failure, interrupted import and restart. Inject a changed
    requisition at the same saved URL in a fictional fixture. Preserve the old
    observation and require a new current check before contact use.
+   Include a publisher rename, a changed description at a new address and two
+   older rows sharing one publisher ID. Check retained application bytes,
+   current and former addresses, rollback after a partial write and the
+   unresolved-identity count. [Listing moves](g1/BOARD_LISTING_MOVES_2026-12-02.md)
 3. Run the five frozen native fit cases. Grade both numbers and individual
    criterion judgments. Keep missing cases in the denominator. The stock
    controls cover equivalent wording and addition of a verified credential.

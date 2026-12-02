@@ -79,11 +79,19 @@ pub fn jobicy_listing_id(raw: &str) -> Option<u64> {
     jobicy_posting_number(&public_listing_url(raw)?)
 }
 
+pub fn matching_jobicy_listing_id(raw: &str, reported: &str) -> Option<u64> {
+    let listing = jobicy_listing_id(raw)?;
+    (positive_posting_number(reported) == Some(listing)).then_some(listing)
+}
+
 /// A saved identifier is a publisher ID only if the stored source and the
 /// exact listing address both corroborate it. Employer requisitions can be
 /// shared across publishers and need their own comparison.
 pub fn posting_namespace(raw: &str, source: &str, identifier: &str) -> Option<PostingNamespace> {
-    if !matches!(source, "lever" | "lever-eu" | "ashby" | "jobicy") {
+    if source == "jobicy" {
+        return matching_jobicy_listing_id(raw, identifier).map(|_| PostingNamespace::Jobicy);
+    }
+    if !matches!(source, "lever" | "lever-eu" | "ashby") {
         return None;
     }
     let url = public_listing_url(raw)?;
@@ -104,11 +112,6 @@ pub fn posting_namespace(raw: &str, source: &str, identifier: &str) -> Option<Po
             let (board, posting) = ashby_board_posting(&url)?;
             (is_board_name(board) && posting.eq_ignore_ascii_case(identifier))
                 .then(|| PostingNamespace::Ashby(board.to_ascii_lowercase()))
-        }
-        ("jobicy", "jobicy.com") => {
-            let posting = jobicy_posting_number(&url)?;
-            (positive_posting_number(identifier) == Some(posting))
-                .then_some(PostingNamespace::Jobicy)
         }
         _ => None,
     }

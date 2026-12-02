@@ -198,8 +198,22 @@ fn ranked_uses_only_bound_jobicy_remote_locations() {
     .collect();
     let feed = serde_json::json!({"success": true, "jobs": jobs}).to_string();
     let fetcher = StaticFetcher::default().route(&url, &feed);
-    assert_eq!(ws.discover(&[target], &fetcher, 3_600).inserted, 6);
+    let imported = ws.discover(&[target], &fetcher, 3_600);
+    assert_eq!((imported.inserted, imported.unresolved_postings), (5, 1));
     let mut manual = ws.jobs().unwrap().remove(0);
+    let invalid = StoredJob {
+        id: JobIdentityId::new("Fictional employer::req::15").unwrap(),
+        title: "Earlier unbound observation".into(),
+        location: "Anywhere".into(),
+        canonical_url: Some("https://jobicy.com/jobs/16-fixture".into()),
+        requisition_id: Some("15".into()),
+        content_hash: Some("historical-feed-hash".into()),
+        ..manual.clone()
+    };
+    ws.import_job(invalid.clone()).unwrap();
+    ws.store
+        .set_job_remote_evidence(&invalid.id, "historical-feed-hash", Some(true))
+        .unwrap();
     manual.id = JobIdentityId::new("manual-fixture").unwrap();
     manual.title = "Manual listing".into();
     manual.location = "Anywhere".into();
@@ -228,6 +242,159 @@ fn ranked_uses_only_bound_jobicy_remote_locations() {
             row.job.title
         );
     }
+}
+
+#[test]
+fn jobicy_publisher_id_keeps_a_legacy_job_through_employer_and_url_changes() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::open(folder.path()).unwrap();
+    let old_address = "https://jobicy.com/jobs/85-original";
+    let new_address = "https://jobicy.com/jobs/85-renamed";
+    let id = JobIdentityId::new("Fictional publisher::req::85").unwrap();
+    let legacy = StoredJob {
+        id: id.clone(),
+        title: "Engineer".into(),
+        employer: "Fictional publisher".into(),
+        location: "Canada".into(),
+        state: ApplicationState::Shortlisted,
+        canonical_url: Some(old_address.into()),
+        content_hash: Some("earlier-import-revision".into()),
+        first_seen: Some("100".into()),
+        last_seen: Some("100".into()),
+        remote: true,
+        source: "jobicy".into(),
+        requisition_id: Some("85".into()),
+        posted_at: None,
+    };
+    ws.import_manual_job(legacy, Some("Reviewed fictional duties"))
+        .unwrap();
+    let target = DiscoveryTarget::new("jobicy", "engineer");
+    let url = discovery_plan(&default_registry(), "jobicy", "engineer")
+        .unwrap()
+        .url;
+    let intake = |ws: &mut Workspace, employer, id, address, time| {
+        let payload = serde_json::json!({"success":true,"jobs":[{
+            "id":id,"url":address,"jobTitle":"Engineer","companyName":employer,
+            "jobGeo":"Canada","jobDescription":"Changed public description",
+        }]})
+        .to_string();
+        ws.discover(
+            std::slice::from_ref(&target),
+            &StaticFetcher::default().route(&url, &payload),
+            time,
+        )
+    };
+    for (employer, address, time) in [
+        ("Renamed publisher", new_address, 200),
+        ("Current publisher", new_address, 300),
+    ] {
+        let imported = intake(&mut ws, employer, 85, address, time);
+        assert_eq!((imported.inserted, imported.updated), (0, 1));
+    }
+    let invalid = intake(
+        &mut ws,
+        "Current publisher",
+        85,
+        "https://jobicy.com/jobs/86-mismatched",
+        400,
+    );
+    assert_eq!(invalid.unresolved_postings, 1);
+    assert_eq!(
+        invalid.coverage.sources[0].state,
+        SourceFetchState::Filtered
+    );
+    assert!(invalid
+        .summary()
+        .contains("1 Jobicy posting with unresolved identity"));
+    assert_eq!(
+        intake(&mut ws, "Fictional publisher", 85, old_address, 150).superseded,
+        1
+    );
+    drop(ws);
+
+    let ws = Workspace::open(folder.path()).unwrap();
+    assert_eq!(ws.job_count().unwrap(), 1);
+    let saved = ws.job(&id).unwrap().unwrap();
+    assert_eq!(saved.canonical_url.as_deref(), Some(new_address));
+    assert_eq!(saved.employer, "Current publisher");
+    assert_eq!(saved.state, ApplicationState::Shortlisted);
+    assert_eq!(saved.first_seen.as_deref(), Some("100"));
+    assert_eq!(saved.last_seen.as_deref(), Some("300"));
+    assert_eq!(
+        ws.job_description(&id).unwrap().as_deref(),
+        Some("Reviewed fictional duties")
+    );
+    assert_eq!(
+        ws.resolve_alias(old_address).unwrap().as_deref(),
+        Some(id.as_str())
+    );
+}
+
+#[test]
+fn jobicy_conflict_keeps_separate_histories_until_an_exact_address_distinguishes_them() {
+    let mut ws = Workspace::in_memory().unwrap();
+    let target = DiscoveryTarget::new("jobicy", "engineer");
+    let url = discovery_plan(&default_registry(), "jobicy", "engineer")
+        .unwrap()
+        .url;
+    let first = JobIdentityId::new("Publishing partner A::req::93").unwrap();
+    let second = JobIdentityId::new("Publishing partner B::req::93").unwrap();
+    for (id, employer, slug) in [
+        (&first, "Publishing partner A", "one"),
+        (&second, "Publishing partner B", "two"),
+    ] {
+        ws.import_manual_job(
+            StoredJob {
+                id: id.clone(),
+                title: "Engineer".into(),
+                employer: employer.into(),
+                location: "Canada".into(),
+                state: ApplicationState::Discovered,
+                canonical_url: Some(format!("https://jobicy.com/jobs/93-{slug}")),
+                content_hash: None,
+                first_seen: Some("100".into()),
+                last_seen: Some("100".into()),
+                remote: true,
+                source: "jobicy".into(),
+                requisition_id: Some("93".into()),
+                posted_at: None,
+            },
+            None,
+        )
+        .unwrap();
+    }
+    let intake = |ws: &mut Workspace, slug, time| {
+        let payload = serde_json::json!({"success":true,"jobs":[{
+            "id":93,"url":format!("https://jobicy.com/jobs/93-{slug}"),
+            "jobTitle":"Engineer","companyName":"Current publisher","jobGeo":"Canada",
+        }]})
+        .to_string();
+        ws.discover(
+            std::slice::from_ref(&target),
+            &StaticFetcher::default().route(&url, &payload),
+            time,
+        )
+    };
+    let unresolved = intake(&mut ws, "third", 200);
+    assert_eq!(
+        (
+            unresolved.inserted,
+            unresolved.updated,
+            unresolved.unresolved_postings
+        ),
+        (0, 0, 1)
+    );
+    assert_eq!(ws.job_count().unwrap(), 2);
+    assert_eq!(intake(&mut ws, "two", 300).updated, 1);
+    assert_eq!(
+        ws.job(&first).unwrap().unwrap().employer,
+        "Publishing partner A"
+    );
+    assert_eq!(
+        ws.job(&second).unwrap().unwrap().employer,
+        "Current publisher"
+    );
+    assert_eq!(ws.job_count().unwrap(), 2);
 }
 
 #[test]
@@ -444,23 +611,25 @@ fn moved_board_listing_keeps_the_reviewed_role_and_uses_its_new_route() {
     let target = [DiscoveryTarget::new("ashby", "ashby")];
     let original_url = "https://jobs.ashbyhq.com/ashby/fixture";
     let moved_url = "https://jobs.ashbyhq.com/ashby/current-fixture";
+    let revised_url = "https://jobs.ashbyhq.com/ashby/revised-fixture";
     let original_route = format!("{original_url}/application");
     let moved_route = format!("{moved_url}/application");
-    let fetch = |url: &str, route: &str| {
+    let revised_route = format!("{revised_url}/application");
+    let fetch = |url: &str, route: &str, description: &str| {
         StaticFetcher::default().route(
             ASHBY_URL,
             &serde_json::json!({"jobs": [{
                 "id": "fixture",
                 "title": "Engineer",
-                "descriptionPlain": "Official description",
+                "descriptionPlain": description,
                 "jobUrl": url,
                 "applyUrl": route,
             }]})
             .to_string(),
         )
     };
-    let original = fetch(original_url, &original_route);
-    let moved = fetch(moved_url, &moved_route);
+    let original = fetch(original_url, &original_route, "Official description");
+    let moved = fetch(moved_url, &moved_route, "Official description");
     assert_eq!(ws.discover(&target, &original, 100).inserted, 1);
     let id = ws.jobs().unwrap().remove(0).id;
     assert!(ws.set_state(&id, ApplicationState::Shortlisted).unwrap());
@@ -503,6 +672,29 @@ fn moved_board_listing_keeps_the_reviewed_role_and_uses_its_new_route() {
         Some(moved_route.as_str())
     );
     assert_eq!(ws.discover(&target, &moved, 201).unchanged, 1);
+    let revised = fetch(revised_url, &revised_route, "Revised publisher description");
+    assert_eq!(ws.discover(&target, &revised, 202).updated, 1);
+    drop(ws);
+
+    let ws = Workspace::open(folder.path()).unwrap();
+    assert_eq!(ws.job_count().unwrap(), 1);
+    let job = ws.job(&id).unwrap().unwrap();
+    assert_eq!(job.canonical_url.as_deref(), Some(revised_url));
+    assert_eq!(job.state, ApplicationState::Shortlisted);
+    assert_eq!(
+        ws.job_description(&id).unwrap().as_deref(),
+        Some("My reviewed description")
+    );
+    assert_eq!(
+        ws.job_application_route(&id).unwrap().as_deref(),
+        Some(revised_route.as_str())
+    );
+    for previous in [original_url, moved_url] {
+        assert_eq!(
+            ws.resolve_alias(previous).unwrap().as_deref(),
+            Some(id.as_str())
+        );
+    }
 }
 
 #[test]
@@ -1163,6 +1355,25 @@ fn same_requisition_under_a_new_url_becomes_an_alias_not_a_second_job() {
     );
     assert_eq!(
         ws.resolve_alias(first_url).unwrap().as_deref(),
+        Some(job.id.as_str())
+    );
+    let tracking_update = "https://example.com/careers?gh_jid=401&locale=fr&gh_src=new-source";
+    let revised = payload(tracking_update).replace("Backend Engineer", "Platform Engineer");
+    assert_ne!(revised, payload(tracking_update));
+    assert_eq!(
+        ws.discover(
+            &[DiscoveryTarget::new("greenhouse", "vercel")],
+            &StaticFetcher::default().route(GH_URL, &revised),
+            1_758_901_001
+        )
+        .updated,
+        1
+    );
+    let saved = ws.job(&job.id).unwrap().unwrap();
+    assert_eq!(saved.canonical_url.as_deref(), Some(company_url));
+    assert_eq!(saved.title, "Platform Engineer");
+    assert_eq!(
+        ws.resolve_alias(tracking_update).unwrap().as_deref(),
         Some(job.id.as_str())
     );
 }
