@@ -1,5 +1,6 @@
 //! Evaluate saved jobs against one set of reviewed qualifications and search preferences.
 use crate::{Workspace, WorkspaceError, STALE_AFTER_SECONDS};
+use std::cmp::Ordering;
 use waypoint_connectors::jobicy_location;
 use waypoint_domain::{posting_identity::matching_jobicy_listing_id, JobIdentityId};
 use waypoint_search::{
@@ -54,11 +55,47 @@ pub enum RankedEntry {
     Excluded(ExcludedJob),
 }
 
+/// Rank within an eligibility bucket, with the same stable tie-breaks for
+/// full rows and projections that discard their matched evidence.
+#[derive(Clone, Copy)]
+pub enum RankOrder {
+    Eligible(f32),
+    Excluded,
+}
+
+impl RankOrder {
+    pub fn compare(self, job: &StoredJob, other: Self, other_job: &StoredJob) -> Ordering {
+        match (self, other) {
+            (Self::Eligible(score), Self::Eligible(other_score)) => other_score
+                .partial_cmp(&score)
+                .unwrap_or(Ordering::Equal)
+                .then_with(|| job.employer.cmp(&other_job.employer))
+                .then_with(|| job.title.cmp(&other_job.title))
+                .then_with(|| job.id.as_str().cmp(other_job.id.as_str())),
+            (Self::Excluded, Self::Excluded) => other_job
+                .last_seen
+                .as_deref()
+                .unwrap_or_default()
+                .cmp(job.last_seen.as_deref().unwrap_or_default())
+                .then_with(|| job.id.as_str().cmp(other_job.id.as_str())),
+            (Self::Eligible(_), Self::Excluded) => Ordering::Less,
+            (Self::Excluded, Self::Eligible(_)) => Ordering::Greater,
+        }
+    }
+}
+
 impl RankedEntry {
     pub fn job(&self) -> &StoredJob {
         match self {
             Self::Eligible(row) => &row.job,
             Self::Excluded(row) => &row.job,
+        }
+    }
+
+    pub fn order(&self) -> RankOrder {
+        match self {
+            Self::Eligible(row) => RankOrder::Eligible(row.score),
+            Self::Excluded(_) => RankOrder::Excluded,
         }
     }
 }
@@ -72,31 +109,40 @@ impl Workspace {
         now_unix: i64,
     ) -> Result<RankedResults, WorkspaceError> {
         let mut results = RankedResults::default();
+        self.visit_ranked(constraints, profile_skills, now_unix, |row| match row {
+            RankedEntry::Eligible(row) => results.strict.push(row),
+            RankedEntry::Excluded(row) => results.excluded.push(row),
+        })?;
+        results.strict.sort_by(|a, b| {
+            RankOrder::Eligible(a.score).compare(&a.job, RankOrder::Eligible(b.score), &b.job)
+        });
+        results
+            .excluded
+            .sort_by(|a, b| RankOrder::Excluded.compare(&a.job, RankOrder::Excluded, &b.job));
+        Ok(results)
+    }
+
+    /// Evaluate each listing once and let the caller retain its own projection.
+    pub fn visit_ranked(
+        &self,
+        constraints: &CampaignConstraints,
+        profile_skills: &[String],
+        now_unix: i64,
+        mut visit: impl FnMut(RankedEntry),
+    ) -> Result<(), WorkspaceError> {
         let matcher = EvidenceMatcher::new(profile_skills);
         self.store
             .visit_rank_candidates(|job, description, remote| {
-                match evaluate_job(job, description, remote, constraints, &matcher, now_unix) {
-                    RankedEntry::Eligible(row) => results.strict.push(row),
-                    RankedEntry::Excluded(row) => results.excluded.push(row),
-                }
+                visit(evaluate_job(
+                    job,
+                    description,
+                    remote,
+                    constraints,
+                    &matcher,
+                    now_unix,
+                ));
             })?;
-        results.strict.sort_by(|a, b| {
-            b.score
-                .partial_cmp(&a.score)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| a.job.employer.cmp(&b.job.employer))
-                .then_with(|| a.job.title.cmp(&b.job.title))
-                .then_with(|| a.job.id.as_str().cmp(b.job.id.as_str()))
-        });
-        results.excluded.sort_by(|a, b| {
-            b.job
-                .last_seen
-                .as_deref()
-                .unwrap_or_default()
-                .cmp(a.job.last_seen.as_deref().unwrap_or_default())
-                .then_with(|| a.job.id.as_str().cmp(b.job.id.as_str()))
-        });
-        Ok(results)
+        Ok(())
     }
 
     /// Evaluate only the requested saved role with the dashboard's ranking rules.

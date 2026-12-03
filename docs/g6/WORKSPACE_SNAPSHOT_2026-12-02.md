@@ -964,3 +964,25 @@ The production design needs short reads and a bounded indexed search path.
 Qualify those with the supported encrypted Windows workspace, serialized
 pages and concurrent job updates before switching the dashboard.
 [SQLite snapshot isolation](https://www.sqlite.org/isolation.html) · [SQLite trigram indexing](https://www.sqlite.org/fts5.html#the_trigram_tokenizer)
+
+### Projecting ranked rows while scanning listings · 3 December 2026
+
+The compiled dashboard now keeps each projected row as its listing is
+scored. The shared response interns repeated evidence before sorting. The
+workspace and the dashboard use the same eligibility buckets and sort
+comparison. Exact decoded jobs, order and workspace fields agreed at 5,000
+and 90,000 fictional jobs after normalizing the time-dependent age field.
+
+| Workload | Previous peak | Candidate peak | Previous median response | Candidate median response |
+| --- | ---: | ---: | ---: | ---: |
+| 5,000, plain response | 32,546 KiB | 32,430 KiB | 110 ms | 103 ms |
+| 90,000, shared response | 164,494 KiB | 110,962 KiB | 2,388 ms | 2,003 ms |
+| 120,000, response limit | 207,868 KiB | 128,576 KiB | 2,779 ms | 2,678 ms |
+
+The plain-response row uses eight processes for each binary. It follows
+an initial two-process run that showed higher candidate latency. The
+large workloads used two processes per binary, so their times describe
+these runs. Both 120,000-job responses reached the 64 MiB decoded limit.
+All 32 listeners closed, 195 JavaScript tests and 90 compiled Chromium
+layout cases passed. The candidate SHA-256 was
+`6858143bd5552933fceed6bd0356cf61aa5e243c9650e7a44e325ee20f2e7958`.

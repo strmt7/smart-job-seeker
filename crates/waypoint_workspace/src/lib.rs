@@ -24,7 +24,7 @@ mod public_discovery;
 mod ranking;
 mod shortlisting;
 
-pub use ranking::{ExcludedJob, RankedEntry, RankedJob, RankedResults};
+pub use ranking::{ExcludedJob, RankOrder, RankedEntry, RankedJob, RankedResults};
 pub use shortlisting::{ListingActivity, ShortlistStatus};
 
 use listing_identity::ImportIdentity;

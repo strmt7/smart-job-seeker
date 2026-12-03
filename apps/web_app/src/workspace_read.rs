@@ -15,7 +15,7 @@ use waypoint_store::work::StoredClaim;
 use waypoint_store::{
     job_visibility::JobVisibility, jobicy_observations::JobicyObservation, StoredJob,
 };
-use waypoint_workspace::{DiscoveryTarget, ListingActivity, RankedEntry, Workspace};
+use waypoint_workspace::{DiscoveryTarget, ListingActivity, RankOrder, RankedEntry, Workspace};
 
 pub(crate) enum Route {
     State { gzip: bool },
@@ -435,6 +435,8 @@ struct Snapshot<E> {
 #[derive(Serialize)]
 struct SavedJob<E> {
     job: StoredJob,
+    #[serde(skip)]
+    order: RankOrder,
     score: Option<f64>,
     matched: E,
     match_basis: &'static str,
@@ -516,25 +518,26 @@ fn project<E>(
     } = read_profile(ws)?;
     let constraints = crate::campaign_constraints(&profile)?;
     let observed_now = crate::now();
-    let ranked = ws.ranked(&constraints, &skills, observed_now)?;
     let mut routes = ws.job_application_routes()?;
     let visibility = ws.job_visibility_overrides()?;
     let jobicy = ws.jobicy_observations()?;
-    let jobs = ranked
-        .strict
-        .into_iter()
-        .map(RankedEntry::Eligible)
-        .chain(ranked.excluded.into_iter().map(RankedEntry::Excluded))
-        .map(|entry| {
-            let id = entry.job().id.as_str();
-            let metadata = JobRowMetadata {
-                route: routes.remove(id),
-                visibility: visibility.get(id).copied(),
-                jobicy: jobicy.get(id).copied(),
-            };
-            project_job(entry, metadata, &skills, observed_now, &mut evidence)
-        })
-        .collect();
+    let mut jobs = Vec::new();
+    ws.visit_ranked(&constraints, &skills, observed_now, |entry| {
+        let id = entry.job().id.as_str();
+        let metadata = JobRowMetadata {
+            route: routes.remove(id),
+            visibility: visibility.get(id).copied(),
+            jobicy: jobicy.get(id).copied(),
+        };
+        jobs.push(project_job(
+            entry,
+            metadata,
+            &skills,
+            observed_now,
+            &mut evidence,
+        ));
+    })?;
+    jobs.sort_unstable_by(|a, b| a.order.compare(&a.job, b.order, &b.job));
     let facts = qualification_entries(facts);
     let documents = document_entries(ws.documents()?);
     let reviews = ws
@@ -569,6 +572,7 @@ fn project_job<E>(
     observed_now: i64,
     mut evidence: impl FnMut(Vec<String>) -> E,
 ) -> SavedJob<E> {
+    let order = entry.order();
     let (
         job,
         description_available,
@@ -611,6 +615,7 @@ fn project_job<E>(
         archived: metadata.visibility.map(|value| value.archived),
         archive_revision: metadata.visibility.map(|value| value.archive_revision),
         job,
+        order,
         // Preserve the number emitted by the previous JSON value projection.
         score: has_overlap.then(|| f64::from(score)),
         matched: evidence(if has_overlap { matched } else { Vec::new() }),
