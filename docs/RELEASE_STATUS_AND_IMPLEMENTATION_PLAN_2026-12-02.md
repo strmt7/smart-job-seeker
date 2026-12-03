@@ -82,9 +82,10 @@ packet and the number of incorrect ready states are meaningful comparisons.
 
 | Check | Result and scope |
 | --- | --- |
-| Current CPU checkpoint | Linux passed 1,541 Rust tests, zero failed and 332 ignored in 43 sections at `4dd74d73`. All 198 JavaScript cases and 90 compiled Chromium layout cases passed. The two saved-fit sorts walked exact IDs and rejected concurrent archive or instruction changes. [Saved-assessment sort qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-saved-assessment-sort-on-one-revision--3-december-2026) |
+| Current CPU checkpoint | Linux passed 1,542 Rust tests, zero failed and 332 ignored in 43 sections at `6d8c5dcb`. All 198 JavaScript cases and 90 compiled Chromium layout cases passed at the unchanged browser source. The two saved-fit sorts walked exact IDs and rejected concurrent archive or instruction changes. [Saved-assessment sort qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-saved-assessment-sort-on-one-revision--3-december-2026) |
 | Duplicate review across Unicode encodings | A composed and decomposed French title now reach the same proposal from either saved listing. The original 104-case cohort retained the same 86 proposals, exact reasons and archived draft bytes. [Unicode duplicate qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#comparing-canonically-equivalent-role-names--3-december-2026) |
 | Requisition evidence from public boards | The compiled before/after comparison of 36 distinct internal jobs from one Greenhouse board reduced pending comparisons from 630 to four. A genuine shared requisition and the original 104-case outcomes survived. [Greenhouse qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-greenhouse-requisition-references-out-of-duplicate-suggestions--3-december-2026) |
+| Archived requisition correction and held-out duplicates | A historical Greenhouse reference became a verified identifier on the same archived, shortlisted job and survived restart. Across five boards, review found 23 of 25 related pairs and also proposed all 21 purposely selected same-title pairs with distinct internal IDs. The sample had zero automatic decisions. [Correction and sampling method](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#archived-correction-and-held-out-related-postings) |
 | Browser zoom and workspace reflow | One Windows run observed a desktop column extending beyond the 320 CSS pixel viewport at 400% zoom. CSS now applies the one-column width before the resize handler runs. The older Linux build failed a deterministic reproduction. The updated build passed 358 actual zoom and 90 geometry cases. [Reflow qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reflowing-the-workspace-during-browser-zoom--3-december-2026) |
 | Ranked reload at 120,000 jobs | After an oversized read, the opened ranked view reopens directly in the same tab. Both widths made zero repeat full requests and kept the exact selected role. An explicit successful full retry restored the full view in a separate small-workspace case. [Ranked reload qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-ranked-pages-without-another-oversized-read--3-december-2026) |
 | Keyboard pane sizing | The main, library and PDF/text dividers passed keyboard minimum, maximum, focus and saved preference checks. The compiled Linux geometry and actual browser-zoom suites passed all 90 and 358 cases. [Keyboard divider qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resizing-workspace-panes-with-the-keyboard--3-december-2026) |
@@ -260,6 +261,16 @@ packet and the number of incorrect ready states are meaningful comparisons.
    criterion judgments and their supporting facts must survive the change.
 5. The public Greenhouse comparison separated internal job IDs from the
    opening-reference label and replayed 36 distinct jobs for review.
+   A separate five-board holdout preserved 23 strong existing proposals
+   and exposed two missed related pairs. Before adding board-internal
+   evidence, keep the external posting ID as the saved job key. Bind any
+   underlying job ID to the verified board and exact public post. Backfill
+   only when a permitted board refresh supplies that evidence. Treat a
+   shared internal ID as a candidate for human review, and show different
+   internal IDs alongside the existing title and requisition evidence.
+   Replay both halves of the holdout including changed and absent internal
+   IDs. Verify exact attachments and application histories after refresh
+   and restart before using the hint in the default review.
    Extend the 104-pair fictional set with independently labeled public
    examples of genuine reused requisitions and cross-provider syndicated
    copies. Run the checked-in CPU qualification and retain its binary and

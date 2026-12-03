@@ -21,9 +21,9 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "4dd74d73c35f91267779aab0a7a9adb12e33ee27",
-    "rust_checkpoint": "4dd74d73c35f91267779aab0a7a9adb12e33ee27",
-    "linux_workspace": {"passed": 1541, "failed": 0, "ignored": 332, "sections": 43},
+    "code_checkpoint": "6d8c5dcb239981e8973ab2f67aff92185fefd063",
+    "rust_checkpoint": "6d8c5dcb239981e8973ab2f67aff92185fefd063",
+    "linux_workspace": {"passed": 1542, "failed": 0, "ignored": 332, "sections": 43},
     "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 198},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
@@ -248,6 +248,14 @@
       "proposed_before": 630, "proposed_after": 4, "genuine_shared_requisition_preserved": true,
       "unchanged_fictional_case_reports": 104, "closed_listeners": 6,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-greenhouse-requisition-references-out-of-duplicate-suggestions--3-december-2026"
+    },
+    "greenhouse_requisition_correction_and_holdout": {
+      "correction_source": "6d8c5dcb239981e8973ab2f67aff92185fefd063", "correction_closed_listeners": 3,
+      "archive_revision_and_shortlist_stage_preserved": true, "different_requisition_refused": true,
+      "holdout_source": "4dd74d73c35f91267779aab0a7a9adb12e33ee27", "holdout_boards": 5,
+      "related_pairs": 25, "related_pairs_proposed": 23, "distinct_same_title_pairs": 21,
+      "distinct_same_title_pairs_proposed": 21, "automatic_decisions": 0,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#archived-correction-and-held-out-related-postings"
     },
     "email_composer_context_race": {
       "source": "2b7e3501356fc8d8637a710826e2647c0d37ea80", "jobs_in_fixture": 120000, "widths": [1280,412],

@@ -1539,3 +1539,41 @@ compiled app omitted the matching pair. The updated app proposed it in
 both directions with 100 percent title overlap and named the location
 suffix in its evidence. It kept the original 104-case outcomes and
 passed 51 duplicate-store tests.
+
+#### Archived correction and held-out related postings
+
+The compiled app saved the uncorrected reference with a prior binary,
+shortlisted and archived that job, then reopened it with `6d8c5dcb`.
+Adding the verified `REQ-42` updated the same ID. A later `REQ-43` did
+not replace it. The next restart showed the same shortlist stage, archive
+revision and corrected identifier. All three listeners closed. The focused
+test also compared the original description. The correction build SHA-256
+was `4f67c03d611549065955424c4ba3fb4ad59958b160533d69909311248ae1cb45`.
+
+A separate held-out comparison used five public boards. Sort posts by
+external ID and discard rows with a missing internal ID for this labeled
+comparison. Make one list of groups that share an internal ID. Make a
+second list of identical NFC case-folded titles that have different
+internal IDs. Order the first list by internal ID and the second by title.
+Take up to five evenly spaced groups from each list and compare the first
+eligible pair in each group. Replay titles, locations and requisition
+relationships under a fictional employer per pair. Keep the provider's
+internal ID out of the replay so it serves as independent ground truth.
+
+| Board | Related pairs proposed | Distinct same-title pairs proposed |
+| --- | ---: | ---: |
+| Anthropic | 5 of 5 | 5 of 5 |
+| Canonical | 5 of 5 | 1 of 1 |
+| Cloudflare | 4 of 5 | 5 of 5 |
+| Databricks | 5 of 5 | 5 of 5 |
+| Stripe | 4 of 5 | 5 of 5 |
+| Total | 23 of 25 | 21 of 21 |
+
+Both missed pairs had changed titles. One also had a different location.
+All proposals were pending manual review. There were zero automatic
+decisions. The held-out sample deliberately contains hard same-title
+negatives and cannot estimate workload across an entire board. The
+receipt SHA-256 was
+`b9f720cf048386c3664d2c0e15d388f034e4a987f717f801bdcc2460a3c22d44`.
+The study used the `4dd74d73` build identified above and closed its listener.
+[Greenhouse public job-board fields](https://docs.greenhouse.io/job-board.html#list-jobs)
