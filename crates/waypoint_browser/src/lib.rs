@@ -5247,22 +5247,27 @@ impl CdpDriver {
                 }
             }
         }
-        for group_ref in radio_containers
-            .values()
-            .map(|(_, _, group_ref)| group_ref)
-            .chain(
-                field_containers
-                    .values()
-                    .flat_map(|groups| groups.iter().map(|(_, _, group_ref, _, _, _)| group_ref)),
-            )
+        // After direct field labels, spend the remaining budget in visible
+        // document order. Hash-map order can change the verified groups on a rescan.
+        let group_references = controls.iter().flat_map(|control| {
+            let radio = radio_containers
+                .get(&control.node_id)
+                .and_then(|(_, _, reference)| reference.as_deref());
+            let sections = field_containers
+                .get(&control.node_id)
+                .into_iter()
+                .flatten()
+                .filter_map(|(_, _, reference, _, _, _)| reference.as_deref());
+            radio.into_iter().chain(sections)
+        });
+        for id in group_references
+            .filter(|ids| ids.len() <= 512)
+            .flat_map(|ids| ids.split_whitespace().take(16))
         {
-            if let Some(ids) = group_ref.as_ref().filter(|s| s.len() <= 512) {
-                for id in ids.split_whitespace().take(16) {
-                    if wanted.len() < 160 {
-                        wanted.insert(id.to_owned());
-                    }
-                }
+            if wanted.len() >= 160 {
+                break;
             }
+            wanted.insert(id.to_owned());
         }
         let mut referenced: HashMap<String, Option<String>> = HashMap::new();
         walk(root, false, &mut |node, _| {

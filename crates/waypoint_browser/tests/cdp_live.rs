@@ -4543,6 +4543,51 @@ fn ambiguous_fieldset_accessible_name_requires_review() {
 }
 
 #[test]
+#[ignore = "launches a browser against a local section-label budget fixture"]
+fn section_reference_budget_keeps_the_first_visible_groups() {
+    let mut html = String::from("<style>section { height: 30px }</style><form>");
+    for group in 0..12 {
+        let references: Vec<_> = (0..16).map(|part| format!("g{group}-{part}")).collect();
+        html.push_str(&format!(
+            "<section aria-labelledby='{}'>",
+            references.join(" ")
+        ));
+        for (part, id) in references.iter().enumerate() {
+            html.push_str(&format!("<span id='{id}'>part{part}</span> "));
+        }
+        html.push_str(&format!(
+            "<input id='input-{group}' aria-label='Question {group}'></section>"
+        ));
+    }
+    html.push_str("</form>");
+    let server = loopback::HttpFixture::start_bound(
+        std::net::TcpListener::bind("127.0.0.1:0").unwrap(),
+        html,
+    );
+    let mut driver = CdpDriver::launch(vec![]).unwrap();
+    let first = driver.open(&server.origin).unwrap();
+    assert_eq!(first.schema.fields.len(), 12);
+    let groups: Vec<_> = first
+        .schema
+        .fields
+        .iter()
+        .map(|field| field.context.sections.len())
+        .collect();
+    assert_eq!(groups, [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0]);
+    assert!(first
+        .walls
+        .iter()
+        .any(|wall| wall == "a field group has an unresolved or ambiguous accessible label"));
+    let digest = first.schema.schema_hash_input();
+    for _ in 0..3 {
+        let again = driver.inspect_current().unwrap();
+        assert_eq!(again.schema.schema_hash_input(), digest);
+        assert_eq!(again.walls, first.walls);
+    }
+    assert!(driver.trace.iter().all(|line| !line.contains("submitted")));
+}
+
+#[test]
 #[ignore = "launches a real browser (Edge/Chrome)"]
 fn the_schema_comes_from_the_real_page() {
     let mut driver = CdpDriver::launch(vec![upload_dir()]).expect("launch browser");
