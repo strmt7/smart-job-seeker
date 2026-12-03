@@ -2287,8 +2287,9 @@ function emailAttachment(form, job, doc) {
     }
     if (!findings.some(page => page.issues?.length)) detail.append(element('p', 'No issues reported; this is not proof of correctness.', 'review-label'));
   });
-  box.addEventListener('change', async () => {
+  async function loadLinkedReviews() {
     const current = ++request;
+    const isCurrent = () => current === request && box.checked && row.isConnected;
     reviews.replaceChildren(new Option('No linked visual review', ''));
     options = [];
     detail.replaceChildren();
@@ -2296,21 +2297,33 @@ function emailAttachment(form, job, doc) {
     ackLabel.hidden = true;
     reviews.disabled = true;
     if (!box.checked) return;
+    const progress = element('p', 'Checking saved PDF reviews…', 'footnote');
+    progress.setAttribute('role', 'status');
+    detail.append(progress);
     try {
       const data = await api('/api/documents/visual-review-candidates', {job_id: job.id, document_id: doc.id});
-      if (current !== request) return;
+      if (!isCurrent()) return;
       options = (data.reviews || []).filter(item => item.status === 'complete' && item.context_current && item.report?.complete);
+      detail.replaceChildren();
       for (const item of options) {
         reviews.append(new Option(`Review ${new Date(item.started_at * 1000).toLocaleString()}`, item.attempt_id));
       }
+      reviews.disabled = options.length === 0;
       if (!options.length) detail.append(element('p', 'No current visual review found for this PDF and job.', 'review-label'));
       if (data.truncated || data.unreadable) detail.append(element('p', 'The review search was limited or some records could not be read.', 'review-label'));
     } catch (error) {
-      if (current === request) detail.append(element('p', `Could not load visual reviews: ${error.message}`, 'review-label'));
-    } finally {
-      if (current === request) reviews.disabled = !box.checked;
+      if (!isCurrent()) return;
+      const retry = element('button', 'Retry linked PDF reviews', 'button-secondary');
+      retry.type = 'button';
+      retry.addEventListener('click', () => {
+        if (!isCurrent()) return;
+        box.focus({preventScroll: true});
+        void loadLinkedReviews();
+      });
+      detail.replaceChildren(element('p', `Could not load visual reviews: ${error.message}`, 'review-label'), retry);
     }
-  });
+  }
+  box.addEventListener('change', loadLinkedReviews);
   row.append(label, reviews, detail, ackLabel);
   form.append(row);
   return {box, reviews, ack};

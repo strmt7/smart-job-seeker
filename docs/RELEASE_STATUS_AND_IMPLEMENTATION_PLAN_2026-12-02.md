@@ -100,7 +100,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | Concurrent archive in a single shortlist | The shortlist write returned 409, reloaded the job and focused Restore job. Restoring then allowed shortlisting. The test exercised 5,000 jobs on desktop and 120,000 on the narrow browser. [Single shortlist qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#rechecking-a-single-shortlist-action--3-december-2026) |
 | Ranked pagination prototype with scorer output | Three reads of 120,000 fictional jobs returned the same strict and excluded buckets. The SQLite prototype reproduced every ranked ID across six views. The scorer took a median 1,869 ms and generation publication took 768 ms. [Actual scorer pagination evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#paginating-the-actual-scorer-output--3-december-2026) |
 | Compiled ranked pages at 120,000 jobs | The fallback walked every ranked ID across all six views at 50,000, 90,000 and 120,000 jobs. Both browser widths expired a cursor safely and kept the selected job and keyboard focus. Cached page medians at 120,000 jobs were 1.12–1.72 ms. [Durable ranked pages](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-durable-ranked-pages--3-december-2026) |
-| Windows ranking worker | The first Windows build caught a constructor error in the ranking worker. Commit `e3c308c7` initializes each field directly. The encrypted reader and writer test is in the hosted test suite and remains pending. [Initial Windows build](https://github.com/strmt7/smart-job-seeker/actions/runs/47100331078/job/144232089002) · [Follow-up build](https://github.com/strmt7/smart-job-seeker/actions/runs/47102269536) |
+| Windows ranking worker | The first Windows build caught a constructor error in the ranking worker. Commit `e3c308c7` initializes each field directly. All five hosted jobs passed, including the encrypted reader and writer test, 1,660 workspace tests and 358 compiled browser layout cases. The native 120,000-job workflow remains to be measured. [Initial Windows build](https://github.com/strmt7/smart-job-seeker/actions/runs/47100331078/job/144232089002) · [Follow-up build](https://github.com/strmt7/smart-job-seeker/actions/runs/47102269536) |
 | Archive status in ranked recovery | At 120,000 jobs, a restoration in another session changed the archived list while page two was open. Both widths resumed at the first page and kept the exact selected role after switching filters. [Archive filter qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-by-archive-status-after-ranked-recovery--3-december-2026) |
 | Draft and stage transaction | A forced stage-write failure rolled back the draft on both widths. Retry saved both in one transaction. The exact draft reopened from an older incomplete stage, after archive and after process restart. [Draft transaction qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preparing-a-first-draft-in-one-transaction--3-december-2026) |
 | Peak memory for ranked reads | Both versions returned the same decoded rows and order at 90,000 jobs, with median peak memory of 164,494 KiB before and 110,962 KiB after. The 120,000-job workload reached the decoded response limit. [Ranked projection comparison](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#projecting-ranked-rows-while-scanning-listings--3-december-2026) |
@@ -477,9 +477,10 @@ all five CI jobs at `3edb6bbe`.
    Email recovery and manual preparation now share the exact job and PDF
    manifest read. The compiled browser held the first response while a
    second job opened, renamed one attachment, removed another, then resumed
-   the original task explicitly. Next, interrupt the attachment evidence
-   read itself and verify that switching PDFs keeps the evidence and
-   acknowledgement bound to the currently checked attachment.
+   the original task explicitly. The attachment evidence check held one PDF
+   response, interrupted another, and retried the current lookup at both
+   widths. The older response could not change either attachment's status or
+   acknowledgement. [Attachment retry qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-a-linked-pdf-review--3-december-2026)
 2. Follow the form preview from initial display through field selection,
    corrections, refresh and return of keyboard focus. Extract a single
    rendering or event-handling responsibility and compare the ordinary

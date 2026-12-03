@@ -1190,3 +1190,19 @@ reads and zero inspection starts. All three owned listeners closed.
 Linux passed 1,535 Rust tests in 43 sections, 198 JavaScript cases and 90
 compiled viewport cases. The evidence asset SHA-256 was
 `95d70dcc251ed1eb1952433b8378d03b5ea4519fed4f429ce2cf46d7db0f0560`.
+
+### Retrying a linked PDF review · 3 December 2026
+
+An interrupted PDF review lookup now has a retry on the attachment that
+owns it. The review selector stays unavailable until a current result
+provides a choice. Retry returns keyboard focus to the attachment checkbox.
+
+At 1,280 and 412 pixels, a 120,000-job fixture held the first PDF response,
+unchecked that PDF, and interrupted the second lookup. Retrying recovered
+only the second PDF's fictional finding. Delivering the older response had
+no effect. The first PDF then reopened with its own finding and an unchecked
+acknowledgement while the second retained its acknowledgement. The browser
+made zero mail preparation or delivery requests. All four listeners closed.
+All 198 JavaScript cases and 90 compiled viewport cases passed. The
+browser asset SHA-256 was
+`b3ee49a5b322acc126f68f3dd2d52a563260c34ae9e9c258c716edac8d84fd46`.

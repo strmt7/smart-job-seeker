@@ -25,7 +25,7 @@ const saved = {task: 'first', job: job.id};
 const next = {task: 'second', job: 'another'};
 const key = 'waypoint-email-answer';
 
-function fixture(status, readContext) {
+function fixture(status, readContext, readReviews) {
   const values = new Map([[key, JSON.stringify(saved)]]);
   const calls = [], notices = [], panel = element('div');
   const context = {
@@ -42,6 +42,7 @@ function fixture(status, readContext) {
     api: async (path, body) => {
       calls.push([path, JSON.parse(JSON.stringify(body))]);
       if (path === '/api/email-draft/context') return readContext(body.id);
+      if (path === '/api/documents/visual-review-candidates') return readReviews(body);
       assert.equal(path, '/api/email-answer/status');
       return status(values);
     },
@@ -120,5 +121,49 @@ async function run(status, contextJob = job) {
   await staleContact.context.showEmailDraft({...job, content_hash: 'old'}, null, 'jobs@example.test');
   assert.match(staleContact.notices[0], /saved listing changed/);
   assert.ok(!staleContact.nodes().some(node => node.name === 'recipient'));
+
+  const attempt = (id, description) => ({
+    attempt_id: id, started_at: 1700000000, status: 'complete', context_current: true,
+    report: {complete: true, findings: [{page: 1, issues: [{category: 'Layout', description}]}]},
+  });
+  let releaseReview;
+  const heldReview = new Promise(resolve => { releaseReview = resolve; });
+  let secondReads = 0;
+  const reviews = fixture(() => { throw new Error('unexpected status request'); }, () => null, body => {
+    assert.equal(body.job_id, job.id);
+    if (body.document_id === 'first-pdf') return heldReview;
+    assert.equal(body.document_id, 'second-pdf');
+    if (++secondReads === 1) throw new Error('Temporary review read error');
+    return {reviews: [attempt('second-review', 'Second PDF finding')]};
+  });
+  const form = element('form');
+  const firstPdf = reviews.context.emailAttachment(form, job, {id: 'first-pdf', name: 'First.pdf'});
+  const secondPdf = reviews.context.emailAttachment(form, job, {id: 'second-pdf', name: 'Second.pdf'});
+  firstPdf.box.checked = true;
+  const pendingReview = firstPdf.box.events.change();
+  firstPdf.box.checked = false;
+  await firstPdf.box.events.change();
+  secondPdf.box.checked = true;
+  await secondPdf.box.events.change();
+  assert.equal(secondPdf.reviews.disabled, true);
+  const retryReview = reviews.nodes(form).find(node => node.text === 'Retry linked PDF reviews');
+  let retryFocused = false;
+  secondPdf.box.focus = () => { retryFocused = true; };
+  retryReview.events.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(retryFocused, true);
+  assert.equal(secondPdf.reviews.disabled, false);
+  assert.deepEqual(secondPdf.reviews.children.map(option => option.value), ['', 'second-review']);
+  secondPdf.reviews.value = 'second-review';
+  secondPdf.reviews.events.change();
+  assert.equal(secondPdf.ack.checked, false);
+  secondPdf.ack.checked = true;
+  releaseReview({reviews: [attempt('first-review', 'Older PDF finding')]});
+  await pendingReview;
+  assert.equal(firstPdf.reviews.disabled, true);
+  assert.deepEqual(firstPdf.reviews.children.map(option => option.value), ['']);
+  assert.equal(secondPdf.ack.checked, true);
+  assert.ok(reviews.nodes(form).some(node => node.text.includes('Second PDF finding')));
+  assert.ok(!reviews.nodes(form).some(node => node.text.includes('Older PDF finding')));
   console.log('Email recovery, task ownership, retry and explicit use passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
