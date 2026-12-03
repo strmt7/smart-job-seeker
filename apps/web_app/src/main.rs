@@ -8632,6 +8632,9 @@ mod tests {
             }
         };
         let id = start(&mut ws);
+        // Recover the exact check after a lost start response, regardless of
+        // whether the worker has completed before the repeated request.
+        assert_eq!(start(&mut ws), id);
         let first = poll(&mut ws, &id);
         assert_eq!(first["status"], "complete");
         assert_eq!(first["record_saved"], true);
@@ -8642,7 +8645,8 @@ mod tests {
         assert_eq!(ws.documents().unwrap().len(), 1);
         let events = std::fs::read_to_string(dir.join("events.jsonl")).unwrap();
         assert_eq!(events.matches("export_text_rechecked").count(), 1);
-        let id = start(&mut ws);
+        let next_id = start(&mut ws);
+        assert_ne!(next_id, id);
         let receipt: Value =
             serde_json::from_slice(&std::fs::read(dir.join("document-export.json")).unwrap())
                 .unwrap();
@@ -8652,9 +8656,14 @@ mod tests {
             b"changed",
         )
         .unwrap();
-        let stale = poll(&mut ws, &id);
+        let stale = poll(&mut ws, &next_id);
         assert_eq!(stale["status"], "failed");
         assert!(stale["error"].as_str().unwrap().contains("changed"));
+        assert_eq!(poll(&mut ws, &next_id), stale);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("events.jsonl")).unwrap(),
+            events
+        );
     }
 
     #[test]

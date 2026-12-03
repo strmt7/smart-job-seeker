@@ -116,8 +116,8 @@ fn status(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     Ok(letter_export::poll(id, ws)?)
 }
 
-/// Starts a text recheck for the saved PDF, binding it to the original
-/// export attempt and its reviewed text.
+/// Returns the task ID for the saved PDF and its original export attempt.
+/// Repeating the same request recovers an uncollected check for the same bytes.
 fn start_recheck(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     let job = JobIdentityId::new(body["job_id"].as_str().ok_or("missing job id")?)
         .map_err(|e| e.to_string())?;
@@ -145,15 +145,7 @@ fn start_recheck(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     let text = evidence
         .reviewed_text
         .ok_or("This older export has no bound reviewed text; export again or review manually")?;
-    let task_id = random_id()?;
-    letter_export::start_recheck(
-        task_id.clone(),
-        job.as_str().into(),
-        document.into(),
-        evidence.attempt_id,
-        pdf,
-        text,
-    )?;
+    let task_id = letter_export::start_recheck(&job, document, evidence.attempt_id, pdf, text)?;
     Ok(json!({"task_id":task_id}))
 }
 

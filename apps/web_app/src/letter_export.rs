@@ -30,28 +30,47 @@ struct RecheckTask {
 static RECHECK: Mutex<Option<RecheckTask>> = Mutex::new(None);
 static RECHECK_COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
 
-pub fn start_recheck(
-    id: String,
-    job: String,
-    document: String,
+/// Starts a selectable-text check for the exact saved job, document and
+/// attempt. The PDF and reviewed text bytes identify the comparison. Returns
+/// the task ID, including for a repeat request before collection.
+///
+/// # Errors
+/// Reports an unavailable task owner or an unrelated running recheck.
+pub(crate) fn start_recheck(
+    job: &JobIdentityId,
+    document: &str,
     attempt: String,
     pdf: Vec<u8>,
     text: Vec<u8>,
-) -> Result<(), String> {
+) -> Result<String, String> {
+    let pdf_hash = waypoint_domain::sha256_hex(&pdf);
+    let text_hash = waypoint_domain::sha256_hex(&text);
     let mut task = RECHECK.lock().map_err(|_| "PDF text recheck unavailable")?;
-    if task.as_ref().is_some_and(|task| task.outcome.is_none()) {
-        return Err("A PDF text recheck is running".into());
+    if let Some(active) = task.as_ref() {
+        if active.job == job.as_str()
+            && active.document == document
+            && active.attempt == attempt
+            && active.pdf_hash == pdf_hash
+            && active.text_hash == text_hash
+        {
+            return Ok(active.id.clone());
+        }
+        if active.outcome.is_none() {
+            return Err("A PDF text recheck is running".into());
+        }
     }
+    let id = crate::random_id()?;
     *task = Some(RecheckTask {
         id: id.clone(),
-        job,
-        document,
+        job: job.as_str().to_owned(),
+        document: document.to_owned(),
         attempt,
-        pdf_hash: waypoint_domain::sha256_hex(&pdf),
-        text_hash: waypoint_domain::sha256_hex(&text),
+        pdf_hash,
+        text_hash,
         outcome: None,
     });
     drop(task);
+    let worker_id = id.clone();
     std::thread::spawn(move || {
         let result = std::panic::catch_unwind(|| {
             crate::convert_task::compare_pdf_text(
@@ -63,12 +82,12 @@ pub fn start_recheck(
             |_| json!({"status":"unavailable","reason":"PDF text recheck stopped unexpectedly"}),
         );
         if let Ok(mut tasks) = RECHECK.lock() {
-            if let Some(task) = tasks.as_mut().filter(|task| task.id == id) {
+            if let Some(task) = tasks.as_mut().filter(|task| task.id == worker_id) {
                 task.outcome = Some(result);
             }
         }
     });
-    Ok(())
+    Ok(id)
 }
 
 pub fn poll_recheck(id: &str) -> Result<Value, String> {
