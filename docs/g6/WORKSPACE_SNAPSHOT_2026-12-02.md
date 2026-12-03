@@ -1242,3 +1242,22 @@ The 198 JavaScript cases, 1,535 Rust tests in 43 sections and 90 compiled
 viewport cases passed. The evidence asset SHA-256 was
 `4f4240f3963163ca3299f20c0ed7674cc0de5648a6ff016a08d8b717e518fddd`.
 [HTTP service-unavailable semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.6.4)
+
+### Sorting ranked pages with saved assessment reviews · 3 December 2026
+
+The regular view and ranked fallback now share the saved-assessment reader
+and sort rules. The fallback asks the user to narrow results above 2,000
+jobs. It reads the matching ranked IDs through one view, reads assessments
+in groups of at most 20, and verifies the ranked cursor before showing the
+order. Paging within the sorted results keeps the same eligibility groups
+and stable ties. An expired view restores the regular ranked order.
+
+At 1,280 and 412 pixels, a 120,000-job fixture compared every ID in two
+106-job orders over three pages. It used fictional saved-assessment replies
+including ties, a full-range review, excluded jobs and incomplete evidence.
+Archiving a job while a reply was held discarded that sort and reopened the
+105-job view. Restoring the default order kept focus on the sort control.
+Each width made 18 bounded assessment reads and zero assessment starts.
+All three owned listeners closed. The 198 JavaScript cases and 90 compiled
+viewport cases passed. The browser asset SHA-256 was
+`ae04df8d7be6247744a04e9b3b9d2e55fb794f790e9d8fd851e93ad52dd824bc`.

@@ -29,6 +29,7 @@ let documentJobCheckGeneration = 0;
 let jobPage = 0;
 const jobsPerPage = 100;
 const FIT_BATCH_LIMIT = 100;
+const FIT_SORT_LIMIT = 2000;
 let reviewedOrder=null,reviewedOrderGeneration=0,attentionSnapshot=false;
 let duplicateBatch=null;
 async function stopDuplicateBatch(jobId){if(!duplicateBatch || duplicateBatch.job!==jobId)return;duplicateBatch.stop=true;notify('The duplicate scan will stop after the current model batch.');try{const pending=JSON.parse(sessionStorage.getItem('waypoint-duplicate-search')||'null');if(pending?.job===jobId && typeof pending.task==='string')await api('/api/duplicates/search-cancel',{task_id:pending.task});}catch(error){notify(`Stop request could not be confirmed: ${error.message}. The current group may continue.`);}}
@@ -1095,12 +1096,95 @@ function filteredJobRows() {
     return !query || `${job.title} ${job.employer} ${job.location}`.toLowerCase().includes(query);
   });
 }
-function orderByReviewedFit(rows,scores){return rows.map((row,index)=>({row,index})).sort((a,b)=>{const ax=Array.isArray(a.row.excluded_reasons)&&a.row.excluded_reasons.length>0,bx=Array.isArray(b.row.excluded_reasons)&&b.row.excluded_reasons.length>0;if(ax!==bx)return ax?1:-1;const as=scores.get(a.row.job.id),bs=scores.get(b.row.job.id);if(as===undefined&&bs!==undefined)return 1;if(bs===undefined&&as!==undefined)return -1;return as!==undefined&&bs!==undefined&&as!==bs?bs-as:a.index-b.index;}).map(item=>item.row);}
+function orderByReviewedFit(rows, scores) {
+  const entries = rows.map((row, index) => ({
+    row, index, score: scores.get(row.job?.id ?? row.id),
+    excluded: row.excluded === true || (Array.isArray(row.excluded_reasons) && row.excluded_reasons.length > 0),
+  }));
+  return entries.sort((a, b) => {
+    if (a.excluded !== b.excluded) return a.excluded ? 1 : -1;
+    if (a.score === b.score) return a.index - b.index;
+    if (a.score === undefined) return 1;
+    if (b.score === undefined) return -1;
+    return b.score - a.score;
+  }).map(item => item.row);
+}
+
 function resetReviewedOrder(){reviewedOrderGeneration++;reviewedOrder=null;attentionSnapshot=false;document.querySelector('#sort-reviewed').disabled=false;document.querySelector('#sort-attention').disabled=false;document.querySelector('#sort-default').hidden=true;document.querySelector('#sort-reviewed-status').textContent='';}
 function reviewedOrderChanged(){const button=document.querySelector('#sort-reviewed'),attention=document.querySelector('#sort-attention'),wasRunning=button.disabled||attention.disabled;reviewedOrderGeneration++;button.disabled=false;attention.disabled=false;if(reviewedOrder||wasRunning)document.querySelector('#sort-reviewed-status').textContent='Fit information changed; sort again to update this snapshot.';}
-async function sortByReviewedFit(){const rows=filteredJobRows(),button=document.querySelector('#sort-reviewed'),status=document.querySelector('#sort-reviewed-status');if(rows.length>2000){status.textContent='Narrow the search to 2,000 jobs or fewer to sort reviewed matches.';return;}const generation=++reviewedOrderGeneration,scores=new Map();attentionSnapshot=false;button.disabled=true;document.querySelector('#sort-attention').disabled=true;status.textContent=`Checking saved reviews: 0 of ${rows.length} jobs…`;try{for(let offset=0;offset<rows.length;offset+=20){const ids=rows.slice(offset,offset+20).map(row=>row.job.id),response=await api('/api/fit/batch',{ids});if(generation!==reviewedOrderGeneration)return;if(!Array.isArray(response.results)||response.results.length!==ids.length||new Set(response.results.map(item=>item.id)).size!==ids.length||response.results.some(item=>!ids.includes(item.id)))throw new Error('Saved review results were incomplete');for(const item of response.results){const r=item.review_range,n=item.review_score;if(item.status==='current'&&Number.isInteger(n)&&n>=0&&n<=100&&r&&Number.isInteger(r.lower)&&Number.isInteger(r.upper)&&r.lower>=0&&r.upper<=100&&r.lower<=n&&n<=r.upper&&!(r.lower===0&&r.upper===100))scores.set(item.id,n);}status.textContent=`Checking saved reviews: ${Math.min(offset+20,rows.length)} of ${rows.length} jobs…`;}reviewedOrder=scores;jobPage=0;document.querySelector('#sort-default').hidden=false;status.textContent=`Sorted ${scores.size} reviewed matches; other jobs remain in default order. Constraint mismatches remain last. This is a snapshot; sort again after changing a review.`;renderJobs();}catch(error){if(generation===reviewedOrderGeneration)status.textContent=`Could not sort reviewed matches: ${error.message}`;}finally{if(generation===reviewedOrderGeneration){button.disabled=false;document.querySelector('#sort-attention').disabled=false;}}}
+
+function reviewedFitScore(item) {
+  const range = item.review_range, score = item.review_score;
+  if (item.status === 'current' && Number.isInteger(score) && score >= 0 && score <= 100
+      && range && Number.isInteger(range.lower) && Number.isInteger(range.upper)
+      && range.lower >= 0 && range.upper <= 100 && range.lower <= score && score <= range.upper
+      && !(range.lower === 0 && range.upper === 100)) return score;
+}
+
 function fitAttentionPriority(item){if(item.status!=='current')return 1;const r=item.requirement_coverage,p=item.preference_coverage;if(r==='possible_conflict'||p==='possible_conflict')return 3;if(r==='needs_review'||p==='needs_review')return 2;if(r!=='supported'||!['included','not_requested'].includes(p)||item.qualification_coverage!=='complete')return 1;return 0;}
-async function sortByFitAttention(){const rows=filteredJobRows(),button=document.querySelector('#sort-attention'),other=document.querySelector('#sort-reviewed'),status=document.querySelector('#sort-reviewed-status');if(rows.length>2000){status.textContent='Narrow the search to 2,000 jobs or fewer to prioritize fit review.';return;}const generation=++reviewedOrderGeneration,scores=new Map(),counts=[0,0,0,0];attentionSnapshot=true;button.disabled=true;other.disabled=true;status.textContent=`Checking saved assessments: 0 of ${rows.length} jobs…`;try{for(let offset=0;offset<rows.length;offset+=20){const ids=rows.slice(offset,offset+20).map(row=>row.job.id),response=await api('/api/fit/batch',{ids});if(generation!==reviewedOrderGeneration)return;if(!Array.isArray(response.results)||response.results.length!==ids.length||new Set(response.results.map(item=>item.id)).size!==ids.length||response.results.some(item=>!ids.includes(item.id)))throw new Error('Saved assessment results were incomplete');for(const item of response.results){const priority=fitAttentionPriority(item);scores.set(item.id,priority);counts[priority]++;}status.textContent=`Checking saved assessments: ${Math.min(offset+20,rows.length)} of ${rows.length} jobs…`;}reviewedOrder=scores;jobPage=0;document.querySelector('#sort-default').hidden=false;status.textContent=`Fit review order — possible conflicts: ${counts[3]}; unknown required criteria or preferences: ${counts[2]}; missing assessments or incomplete input: ${counts[1]}; no flagged issue: ${counts[0]}. Search-constraint mismatches remain last. This is an AI snapshot, not an eligibility decision; sort again after an assessment changes.`;renderJobs();}catch(error){if(generation===reviewedOrderGeneration)status.textContent=`Could not prioritize fit review: ${error.message}`;}finally{if(generation===reviewedOrderGeneration){button.disabled=false;other.disabled=false;}}}
+
+async function collectFitSort(ids, attention, isCurrent, progress) {
+  const scores = new Map(), counts = [0, 0, 0, 0];
+  const label = attention ? 'saved assessments' : 'saved reviews';
+  progress(`Checking ${label}: 0 of ${ids.length} jobs…`);
+  for (let offset = 0; offset < ids.length; offset += 20) {
+    if (!isCurrent()) return null;
+    const batch = ids.slice(offset, offset + 20);
+    const response = await api('/api/fit/batch', {ids: batch});
+    if (!isCurrent()) return null;
+    const items = response?.results;
+    if (!Array.isArray(items) || items.length !== batch.length
+        || new Set(items.map(item => item?.id)).size !== batch.length
+        || items.some(item => !batch.includes(item?.id))) {
+      throw new Error(attention ? 'Saved assessment results were incomplete' : 'Saved review results were incomplete');
+    }
+    for (const item of items) {
+      const score = attention ? fitAttentionPriority(item) : reviewedFitScore(item);
+      if (score !== undefined) scores.set(item.id, score);
+      if (attention) counts[score]++;
+    }
+    progress(`Checking ${label}: ${offset + batch.length} of ${ids.length} jobs…`);
+  }
+  const message = attention
+    ? `Fit review order — possible conflicts: ${counts[3]}; unknown required criteria or preferences: ${counts[2]}; missing assessments or incomplete input: ${counts[1]}; no flagged issue: ${counts[0]}. Search-constraint mismatches remain last. This is an AI snapshot, not an eligibility decision; sort again after an assessment changes.`
+    : `Sorted ${scores.size} reviewed matches; other jobs remain in default order. Constraint mismatches remain last. This is a snapshot; sort again after changing a review.`;
+  return {scores, message};
+}
+
+async function sortSavedFit(attention) {
+  const rows = filteredJobRows();
+  const buttons = ['#sort-reviewed', '#sort-attention'].map(selector => document.querySelector(selector));
+  const status = document.querySelector('#sort-reviewed-status');
+  if (rows.length > FIT_SORT_LIMIT) {
+    status.textContent = attention ? 'Narrow the search to 2,000 jobs or fewer to prioritize fit review.'
+      : 'Narrow the search to 2,000 jobs or fewer to sort reviewed matches.';
+    return;
+  }
+  const generation = ++reviewedOrderGeneration;
+  const isCurrent = () => generation === reviewedOrderGeneration;
+  attentionSnapshot = attention;
+  for (const button of buttons) button.disabled = true;
+  try {
+    const result = await collectFitSort(rows.map(row => row.job.id), attention, isCurrent, message => {
+      status.textContent = message;
+    });
+    if (!result || !isCurrent()) return;
+    reviewedOrder = result.scores;
+    jobPage = 0;
+    document.querySelector('#sort-default').hidden = false;
+    status.textContent = result.message;
+    renderJobs();
+  } catch (error) {
+    if (isCurrent()) status.textContent = attention ? `Could not prioritize fit review: ${error.message}`
+      : `Could not sort reviewed matches: ${error.message}`;
+  } finally {
+    if (isCurrent()) for (const button of buttons) button.disabled = false;
+  }
+}
+
+function sortByReviewedFit() { return sortSavedFit(false); }
+function sortByFitAttention() { return sortSavedFit(true); }
+
 function setActiveJob(jobId) {
   if (activeJobId === jobId) return false;
   activeJobId = jobId;
@@ -1998,15 +2082,25 @@ function rankedRecoveryPages(openJob, selectionChanged) {
   const next = element('button', 'Next ranked page');
   const refreshPage = element('button', 'Refresh ranked pages');
   const selectVisible = element('button', 'Select visible jobs for shortlist');
+  const sortReviewed = element('button', 'Sort ranked jobs by reviewed fit');
+  const sortAttention = element('button', 'Prioritize ranked fit review');
+  const resetOrder = element('button', 'Restore ranked order');
+  const sortStatus = element('p', '', 'footnote');
+  sortStatus.setAttribute('aria-live', 'polite');
   const selectedCount = element('p', '', 'footnote');
   selectedCount.setAttribute('aria-live', 'polite');
   selectedCount.setAttribute('aria-atomic', 'true');
-  previous.type = next.type = refreshPage.type = selectVisible.type = 'button';
+  previous.type = next.type = refreshPage.type = selectVisible.type = sortReviewed.type = sortAttention.type = resetOrder.type = 'button';
+  const sortControls = element('div', '', 'multi-paging');
+  sortControls.append(sortReviewed, sortAttention, resetOrder);
   navigation.append(previous, next, refreshPage);
-  panel.append(element('summary', 'Browse ranked pages'), filters, status, selectVisible, selectedCount, results, navigation);
+  panel.append(element('summary', 'Browse ranked pages'), filters, status, sortControls, sortStatus,
+    selectVisible, selectedCount, results, navigation);
 
   let trail = [null], nextCursor = null, filtersApplied, total = 0;
   let request = 0, pending = false, choices = [];
+  let sorted = null, sortedPage = 0, sortedFitRevision = 0, sortedCursor = null, visibleRows = [];
+  const pageSize = 50;
   const limit = 10000;
   function syncSelection() {
     for (const {id, box} of choices) {
@@ -2033,27 +2127,69 @@ function rankedRecoveryPages(openJob, selectionChanged) {
     saveSelection();
   });
   function updateNavigation() {
-    previous.setAttribute('aria-disabled', String(pending || trail.length === 1));
-    next.setAttribute('aria-disabled', String(pending || nextCursor === null));
+    previous.setAttribute('aria-disabled', String(pending || (sorted ? sortedPage === 0 : trail.length === 1)));
+    next.setAttribute('aria-disabled', String(pending || (sorted ? (sortedPage + 1) * pageSize >= sorted.length : nextCursor === null)));
     refreshPage.setAttribute('aria-disabled', String(pending));
+    sortReviewed.setAttribute('aria-disabled', String(pending || total === 0));
+    sortAttention.setAttribute('aria-disabled', String(pending || total === 0));
+    resetOrder.hidden = !sorted;
+    resetOrder.setAttribute('aria-disabled', String(pending));
     syncSelection();
   }
-  async function load(page, wanted) {
+  const readPage = (wanted, cursor) => readWorkspace('/api/jobs/ranked-page', {...wanted, cursor});
+
+  function showRows(rows, wanted, current) {
+    visibleRows = rows;
+    choices = [];
+    results.replaceChildren(...rows.map(job => {
+      const row = element('li', '', 'ranked-page-job');
+      const open = element('button', job.title, 'job-title');
+      open.type = 'button';
+      open.setAttribute('aria-label', `Open ${job.title} at ${job.employer}`);
+      open.addEventListener('click', async () => {
+        open.disabled = true;
+        try { await openJob(job.id, current); }
+        catch (error) { if (current()) status.textContent = error.message; }
+        finally { open.disabled = false; }
+      });
+      const details = [job.employer, job.location, job.excluded && 'Outside search criteria',
+        job.archived && 'Archived', job.availability_review && 'Availability needs review'].filter(Boolean);
+      row.append(open, element('p', details.join(' · '), 'footnote'));
+      if (job.can_shortlist && ['active', 'all'].includes(wanted.visibility)) {
+        const label = element('label', ' Select for shortlist');
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.setAttribute('aria-label', `Select ${job.title} at ${job.employer} for shortlist`);
+        box.addEventListener('change', () => {
+          if (!shortlisting && !box.checked) selectedJobs.delete(job.id);
+          if (!shortlisting && box.checked && selectedJobs.size < limit) selectedJobs.add(job.id);
+          saveSelection();
+        });
+        label.prepend(box);
+        row.append(label);
+        choices.push({id: job.id, box});
+      }
+      if (job.can_queue_review) row.append(reviewQueueJobAction(job));
+      return row;
+    }));
+  }
+
+  async function load(page, wanted, knownChange = false) {
     const sequence = ++request;
     const current = () => panel.isConnected && sequence === request;
-    const fetchPage = cursor => readWorkspace('/api/jobs/ranked-page', {...wanted, cursor});
     pending = true;
+    sorted = null;
+    sortStatus.textContent = '';
     updateNavigation();
     status.textContent = 'Loading ranked jobs…';
-    choices = [];
-    results.replaceChildren();
+    showRows([], wanted, current);
     try {
-      let data = await fetchPage(page[page.length - 1]);
+      let data = await readPage(wanted, page[page.length - 1]);
       if (!current()) return;
       const changed = data.status === 'changed';
       if (changed) {
         page = [null];
-        data = await fetchPage(null);
+        data = await readPage(wanted, null);
         if (!current()) return;
       }
       if (data.status !== 'current') throw new Error('Ranked jobs changed again. Refresh to retry.');
@@ -2064,45 +2200,16 @@ function rankedRecoveryPages(openJob, selectionChanged) {
       filtersApplied = wanted;
       nextCursor = data.next;
       trail = page;
-      results.replaceChildren(...data.jobs.map(job => {
-        const row = element('li', '', 'ranked-page-job');
-        const open = element('button', job.title, 'job-title');
-        open.type = 'button';
-        open.setAttribute('aria-label', `Open ${job.title} at ${job.employer}`);
-        open.addEventListener('click', async () => {
-          open.disabled = true;
-          try { await openJob(job.id, current); }
-          catch (error) { if (current()) status.textContent = error.message; }
-          finally { open.disabled = false; }
-        });
-        const details = [job.employer, job.location, job.excluded && 'Outside search criteria',
-          job.archived && 'Archived', job.availability_review && 'Availability needs review'].filter(Boolean);
-        row.append(open, element('p', details.join(' · '), 'footnote'));
-        if (job.can_shortlist && ['active', 'all'].includes(wanted.visibility)) {
-          const label = element('label', ' Select for shortlist');
-          const box = document.createElement('input');
-          box.type = 'checkbox';
-          box.setAttribute('aria-label', `Select ${job.title} at ${job.employer} for shortlist`);
-          box.addEventListener('change', () => {
-            if (!shortlisting && !box.checked) selectedJobs.delete(job.id);
-            if (!shortlisting && box.checked && selectedJobs.size < limit) selectedJobs.add(job.id);
-            saveSelection();
-          });
-          label.prepend(box);
-          row.append(label);
-          choices.push({id: job.id, box});
-        }
-        if (job.can_queue_review) row.append(reviewQueueJobAction(job));
-        return row;
-      }));
+      showRows(data.jobs, wanted, current);
       const label = total === 1 ? 'job' : 'jobs';
-      status.textContent = (changed ? 'Saved jobs changed. ' : '')
+      status.textContent = (changed || knownChange ? 'Saved jobs changed. ' : '')
         + (total ? `Page ${trail.length} · ${data.jobs.length} shown · ${total} ${label}` : 'No ranked jobs match these filters.');
     } catch (error) {
       if (!current()) return;
       trail = [null];
       nextCursor = null;
-      results.replaceChildren();
+      total = 0;
+      showRows([], wanted, current);
       status.textContent = `Could not load ranked jobs. ${error.message}`;
     } finally {
       if (current()) {
@@ -2111,15 +2218,127 @@ function rankedRecoveryPages(openJob, selectionChanged) {
       }
     }
   }
+
+  function displaySortedPage(index, wanted, current) {
+    sortedPage = index;
+    const rows = sorted.slice(index * pageSize, (index + 1) * pageSize);
+    showRows(rows, wanted, current);
+    status.textContent = `Page ${index + 1} · ${rows.length} shown · ${total} ${total === 1 ? 'job' : 'jobs'}`;
+  }
+
+  async function sortRankedFit(attention) {
+    if (pending || !total) return;
+    if (total > FIT_SORT_LIMIT) {
+      sortStatus.textContent = 'Narrow the ranked search to 2,000 jobs or fewer to sort saved assessments.';
+      return;
+    }
+    const sequence = ++request;
+    const current = () => panel.isConnected && sequence === request;
+    const fitRevision = reviewedOrderGeneration;
+    const isCurrent = () => current() && fitRevision === reviewedOrderGeneration;
+    const wanted = filtersApplied;
+    const first = trail[0];
+    pending = true;
+    updateNavigation();
+    sortStatus.textContent = 'Reading matching ranked pages…';
+    try {
+      const entries = [];
+      let cursor = first;
+      let verificationCursor = first;
+      do {
+        const page = await readPage(wanted, cursor);
+        if (!isCurrent()) return;
+        if (page.status === 'changed') return await load([null], wanted, true);
+        if (page.status !== 'current' || !page.jobs.length || entries.length + page.jobs.length > total) {
+          throw new Error('The saved ranked pages were incomplete. Refresh to retry.');
+        }
+        if (!entries.length && page.next) verificationCursor = page.next;
+        entries.push(...page.jobs);
+        cursor = page.next;
+      } while (cursor && entries.length < total);
+      const ids = entries.map(job => job.id);
+      if (cursor || ids.length !== total || new Set(ids).size !== total) {
+        throw new Error('The saved ranked pages were incomplete. Refresh to retry.');
+      }
+      const result = await collectFitSort(ids, attention, isCurrent, message => { sortStatus.textContent = message; });
+      if (!result || !isCurrent()) return;
+      const latest = await readPage(wanted, verificationCursor);
+      if (!isCurrent()) return;
+      if (latest.status === 'changed') return await load([null], wanted, true);
+      if (latest.status !== 'current') throw new Error('The saved rank order is unavailable. Refresh to retry.');
+      sorted = orderByReviewedFit(entries, result.scores);
+      sortedFitRevision = fitRevision;
+      sortedCursor = verificationCursor;
+      sortStatus.textContent = result.message;
+      displaySortedPage(0, wanted, current);
+    } catch (error) {
+      if (current()) {
+        showRows(visibleRows, wanted, current);
+        sortStatus.textContent = `Could not sort ranked jobs. ${error.message}`;
+      }
+    } finally {
+      if (current()) {
+        if (fitRevision !== reviewedOrderGeneration) {
+          showRows(visibleRows, wanted, current);
+          sortStatus.textContent = 'Fit information changed. Sort again to check the current reviews.';
+        }
+        pending = false;
+        updateNavigation();
+      }
+    }
+  }
+
+  async function loadSortedPage(index) {
+    const sequence = ++request;
+    const current = () => panel.isConnected && sequence === request;
+    const wanted = filtersApplied;
+    pending = true;
+    updateNavigation();
+    try {
+      const latest = await readPage(wanted, sortedCursor);
+      if (!current()) return;
+      if (latest.status === 'changed') return await load([null], wanted, true);
+      if (latest.status !== 'current') throw new Error('The saved rank order is unavailable.');
+      if (sortedFitRevision !== reviewedOrderGeneration) {
+        const reload = request + 1;
+        await load([trail[0]], wanted);
+        if (panel.isConnected && request === reload) sortStatus.textContent = 'Fit information changed. Sort again to check the current reviews.';
+        return;
+      }
+      displaySortedPage(index, wanted, current);
+    } catch (error) {
+      if (current()) {
+        showRows(visibleRows, wanted, current);
+        sortStatus.textContent = `Could not open the sorted page. ${error.message}`;
+      }
+    } finally {
+      if (current()) {
+        pending = false;
+        updateNavigation();
+      }
+    }
+  }
+
   const searchFirstPage = () => load([null], {query: search.value, visibility: visibility.value,
     review_only: review.checked, observation_only: observation.checked});
   filters.addEventListener('submit', event => { event.preventDefault(); void searchFirstPage(); });
   refreshPage.addEventListener('click', () => { if (!pending) void searchFirstPage(); });
   previous.addEventListener('click', () => {
-    if (!pending && trail.length > 1) void load(trail.slice(0, -1), filtersApplied);
+    if (pending) return;
+    if (sorted && sortedPage > 0) void loadSortedPage(sortedPage - 1);
+    else if (!sorted && trail.length > 1) void load(trail.slice(0, -1), filtersApplied);
   });
   next.addEventListener('click', () => {
-    if (!pending && nextCursor !== null) void load([...trail, nextCursor], filtersApplied);
+    if (pending) return;
+    if (sorted && (sortedPage + 1) * pageSize < sorted.length) void loadSortedPage(sortedPage + 1);
+    else if (!sorted && nextCursor !== null) void load([...trail, nextCursor], filtersApplied);
+  });
+  sortReviewed.addEventListener('click', () => void sortRankedFit(false));
+  sortAttention.addEventListener('click', () => void sortRankedFit(true));
+  resetOrder.addEventListener('click', () => {
+    if (!sorted || pending) return;
+    if (document.activeElement === resetOrder) sortReviewed.focus({preventScroll: true});
+    void load([trail[0]], filtersApplied);
   });
   panel.addEventListener('toggle', () => { if (panel.open && request === 0) void searchFirstPage(); });
   updateNavigation();

@@ -26,7 +26,9 @@ const context = {state:{jobs:rows,reviews:[]},reviewedOrder:null,reviewedOrderGe
 const filter = source.match(/^function filteredJobRows\([^]*?^}/m)?.[0];
 assert.ok(filter);
 vm.runInNewContext([line('jobNeedsAvailabilityReview'), line('activeWorkspaceJob'), filter].join('\n'), context);
-for (const name of ['orderByReviewedFit','resetReviewedOrder','reviewedOrderChanged','fitAttentionPriority','sortByFitAttention']) context[name] = vm.runInNewContext('('+line(name)+')',context);
+const sortBlock = source.slice(source.indexOf('function orderByReviewedFit('),source.indexOf('function setActiveJob('));
+const sortLimit = source.split('\n').find(line => line.startsWith('const FIT_SORT_LIMIT'));
+vm.runInNewContext(sortLimit+'\n'+sortBlock,context);
 (async()=>{
   assert.equal(context.fitAttentionPriority({status:'current',requirement_coverage:'none_identified',preference_coverage:'not_requested'}),1);
   assert.equal(context.fitAttentionPriority({status:'current',requirement_coverage:'incomplete',preference_coverage:'not_requested'}),1);

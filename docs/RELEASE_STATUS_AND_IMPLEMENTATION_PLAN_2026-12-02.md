@@ -432,11 +432,12 @@ all five CI jobs at `3edb6bbe`.
       order, reopen and refusal after a concurrent archive change. Qualify
       interrupted replies for both workflows before switching the default.
       [Ranked shortlist selection](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#selecting-jobs-across-ranked-pages--3-december-2026) · [Ranked form queue actions](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#queueing-form-reviews-from-ranked-pages--3-december-2026)
-   3. Read the bounded reviewed-fit set for the active filters. Keep strict
-      and excluded partitions, preserve the current order within ties, and
-      expire reviewed sort when a contributing review changes. Compare the
-      whole ID sequence with the current 2,000-job sort limit and test the
-      automatic fit queue independently.
+   3. Both fallback sort modes now share the existing saved-assessment rules
+      and the 2,000-job limit. The compiled browser compared both complete
+      orderings over 106 matching jobs at two widths and discarded a held
+      sort after a concurrent archive change. Verify shared assessment input
+      changes during longer sorts. Exercise automatic fit independently on
+      the supported model setup. [Ranked fit sort qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#sorting-ranked-pages-with-saved-assessment-reviews--3-december-2026)
    4. Run on the installed encrypted Windows app with the normal read,
       rank and preparation workers. The opt-in `large_ranked_workspace`
       CI input exercises the compiled ranked worker on a 120,000-job
