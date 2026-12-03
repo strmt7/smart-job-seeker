@@ -47,6 +47,10 @@ pub(crate) struct Pending {
 }
 
 impl Pending {
+    /// Admits a draft-preparation POST `request` using the current `ws`.
+    /// Returns true if it gained ownership of `connection`, either by replying
+    /// through `server` or by starting the preparation worker. Returns false for
+    /// unrelated routes.
     pub(crate) fn handle(
         &mut self,
         ws: &Workspace,
@@ -99,6 +103,9 @@ impl Pending {
         true
     }
 
+    /// Collects the active worker result and checks its saved receipt against `ws`.
+    /// Replies through `server` only while the original connection is waiting.
+    /// Requests worker stop if that connection has gone away.
     pub(crate) fn poll(&mut self, ws: &Workspace, server: &mut Server) {
         let Some(running) = &self.running else { return };
         if !server.is_handling(running.connection) {

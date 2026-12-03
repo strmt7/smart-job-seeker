@@ -107,6 +107,10 @@ impl Pending {
         }
     }
 
+    /// Admits a framed `request` for this worker lane using the current `ws`.
+    /// Returns true if it replied through `server` or queued work for `connection`.
+    /// An admitted upload transfers its raw body into the queue. A request
+    /// outside this lane returns false with its body intact.
     pub(crate) fn handle(
         &mut self,
         ws: &Workspace,
@@ -170,6 +174,9 @@ impl Pending {
         true
     }
 
+    /// Advances pending work and finalizes completed results against `ws`.
+    /// Uses `server` to identify disconnected waiters and reply to live ones.
+    /// Refuses queued work if the previous worker's exit is unconfirmed.
     pub(crate) fn poll(&mut self, ws: &mut Workspace, server: &mut Server) {
         self.waiting
             .retain(|(connection, _, _)| server.is_handling(*connection));

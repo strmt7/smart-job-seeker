@@ -2537,6 +2537,14 @@ fn serve(
     http_server::write_test_response(stream, response)
 }
 
+/// Dispatches one framed `request` against `ws` and its current review `session`.
+/// Writes the handled HTTP response to `stream`. The workspace loop admits
+/// deferred settings reads and Windows file work before calling this dispatcher.
+/// Test builds accept a fictional model `readiness_fixture`.
+///
+/// # Errors
+/// Returns a request or workspace error for the caller to render in a fresh
+/// response buffer.
 fn serve_request(
     stream: &mut impl Write,
     request: http_server::Request,
@@ -7976,6 +7984,11 @@ fn serve_loop_with_fixtures(
     );
 }
 
+/// Serves an `Opened` workspace on the bound `transport` until `stop` is set.
+/// Owns the live review session, collects background results, and replies only
+/// to connections still waiting for them. Signals child work and drains its
+/// owned workers before returning. Tests may inject `readiness_fixture` and
+/// `settings_reads` in place of the default probes.
 fn serve_open_workspace(
     workspace_start::Opened {
         workspace: mut ws,

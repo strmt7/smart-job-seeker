@@ -1651,6 +1651,27 @@ computed targets all reconciled. The method and indirect receipt SHA-256
 values were `deefe9e4e50f7c31e2ad91d2496e6d691d9d6039d80cc595e2e619c1f5c5930c`
 and `88ad87bfb482a95e5102a97492c931ed609d16baa6718e3bb23a48c07576dc2f`.
 
+### Dispatcher admission and reply contracts
+
+The December 3 manual pass traced the entry and exit of `serve_request`, the
+workspace loop, deferred archive and email preparation admission, and live
+answer collection at `48cd4199`.
+
+| Boundary | Inputs and outputs | State the caller must account for |
+| --- | --- | --- |
+| Workspace loop | Takes the opened workspace, bound transport and shared stop flag. Receives a request and connection ID, then sends a complete response on that connection or queues it with an owner. | On Windows the report, archived-file, ranked-page and email workers get first admission. Deferred settings probes share a separate path. A disconnected waiter cannot receive a later result. Shutdown signals the file workers before waiting for them. |
+| Synchronous dispatcher | Takes a framed request and mutable access to the workspace, active session and response writer. Writes a handled reply or returns `RequestError` for the caller to render. | The local document upload consumes raw bytes before JSON decoding. Asset and ready-state GETs are handled before the POST gateway. The workspace loop uses a fresh buffer after a handler error. |
+| Route-family reply | Takes a decoded POST body, route path, writer and the state that family owns. The optional result distinguishes fallthrough from an accepted or rejected route. | A handled error returns to the workspace responder. Changing a family requires checking that the next owner still receives an unrelated path and that its original response body and status survive. |
+| Deferred archive and email work | Takes a connection ID and framed request. A true admission result consumes the route, either by replying immediately or by recording work for a live connection. | A local input error has a complete reply. Busy or unconfirmed worker exit is separately reported. File replies and email preparation need coverage through the Windows loop as well as direct handler fixtures. |
+| Live answer collection | Takes a task ID and checks the current browser page, selected field and captured evidence digest before returning a usable result. | A changed form or candidate fact invalidates the draft. A completed text draft can occupy one of 20 provenance slots. Checkbox advice does not occupy a slot. |
+
+Preserve these boundaries when extracting the adjacent live answer,
+replacement snapshot and fill handlers. First record the request and response
+shape and the exact retry state. Exercise a valid request, a changed page or
+candidate fact, and a repeat after the task completes. Run the Windows worker
+fixture if the path crosses deferred archive, attachment or sealed storage.
+[Dispatcher and loop](../../apps/web_app/src/main.rs) · [Error responses](../../apps/web_app/src/request_error.rs) · [Deferred archive admission](../../apps/web_app/src/archive_read.rs) · [Deferred email admission](../../apps/web_app/src/email_prepare_worker.rs) · [Form route contract](../../apps/web_app/src/form_navigation_routes.rs)
+
 ### Shared candidate and document evidence
 
 At `48b7174a`, selection and direct inspection use the same candidate URL
