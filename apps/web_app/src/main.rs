@@ -519,17 +519,6 @@ fn protect_navigation_experience_snapshot(
     unchanged
 }
 
-/// Checks that `id` is still saved in `ws` and returns the reviewed navigation hints.
-fn navigation_experiences(
-    ws: &Workspace,
-    id: &JobIdentityId,
-) -> Result<Vec<waypoint_workspace::form_experience::ExperienceMatch>, String> {
-    ws.job(id)
-        .map_err(|e| e.to_string())?
-        .ok_or("Job not found")?;
-    form_hint_inventory(ws)
-}
-
 /// Returns usable text and choice hints from `ws` for form entry and review.
 /// The browser's observed origin determines their relevance after navigation.
 fn form_hint_inventory(
@@ -12350,14 +12339,7 @@ mod tests {
             Control, Experience, Observation, Outcome, Response, Stage,
         };
         let root = tempfile::tempdir().unwrap();
-        let mut ws = Workspace::open(root.path()).unwrap();
-        let added = manual_job::add(
-            &mut ws,
-            &json!({"url":"https://example.org/job","title":"Role","employer":"Fixture"}),
-            1,
-        )
-        .unwrap();
-        let job = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
+        let ws = Workspace::open(root.path()).unwrap();
         let id = "a".repeat(32);
         let experience = Experience {
             version: 1,
@@ -12393,7 +12375,7 @@ mod tests {
             multi_step: false,
             steps: 1,
         };
-        let inventory = navigation_experiences(&ws, &job).unwrap();
+        let inventory = form_hint_inventory(&ws).unwrap();
         let selected = form_task::relevant_experiences(&schema, &inventory);
         assert_eq!(selected.len(), 1);
         assert_eq!(selected[0].experience.stage, Stage::Review);

@@ -1589,7 +1589,10 @@ mod tests {
             if body["status"] == "complete" {
                 let review = returned.as_ref().unwrap();
                 assert_eq!(body["session_id"], review.id);
-                assert_eq!(body["fields"], serde_json::json!(review.preview.fields_for_review()));
+                assert_eq!(
+                    body["fields"],
+                    serde_json::json!(review.preview.fields_for_review())
+                );
                 assert_eq!(body["origin"], review.preview.schema.origin);
                 assert_eq!(body["fill_attempted"], true);
                 break;
@@ -1598,6 +1601,25 @@ mod tests {
             assert!(std::time::Instant::now() < deadline);
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
+        let current = returned.as_ref().unwrap();
+        let next_session = current.id.clone();
+        let job_id = current.job_id.clone();
+        ws.set_job_visibility(&job_id, true, 0).unwrap();
+        let refused = crate::form_navigation_routes::reply(
+            &mut Vec::new(),
+            &ws,
+            &mut returned,
+            "/api/form/rescan-start",
+            &serde_json::json!({"session_id":next_session}),
+        )
+        .unwrap()
+        .unwrap_err();
+        assert_eq!(
+            refused.to_string(),
+            "Restore the archived job before inspecting its application."
+        );
+        assert_eq!(returned.as_ref().unwrap().id, next_session);
+        ws.set_job_visibility(&job_id, false, 1).unwrap();
         let mut returned = returned.unwrap();
         assert_ne!(returned.id, "wizard-session");
         assert_eq!(returned.navigation_task_id.as_deref(), Some("wizard-task"));

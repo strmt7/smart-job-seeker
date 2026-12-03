@@ -1,15 +1,17 @@
 //! HTTP routes for navigation within a live application review.
 
 use crate::{
-    attempt_record, form_destination_current, form_links, form_preview,
-    form_review_context::CompletedReviewPage, form_task, json_reply, model_preferences,
-    navigation_experiences, now, protect_navigation_experience_snapshot, random_id,
-    record_navigation_failure, remaining_session_seconds, request_error::RequestError,
+    attempt_record, form_destination_current, form_hint_inventory, form_links, form_preview,
+    form_review_context::CompletedReviewPage,
+    form_task, json_reply, model_preferences, now, protect_navigation_experience_snapshot,
+    random_id, record_navigation_failure, remaining_session_seconds,
+    request_error::RequestError,
+    workspace_read::{review_queue_status, ReviewQueueStatus},
     ReviewSession,
 };
 use serde_json::{json, Value};
 use std::io::Write;
-use waypoint_domain::{ApplicationState, Sha256Digest};
+use waypoint_domain::Sha256Digest;
 use waypoint_workspace::Workspace;
 
 /// Routes a decoded navigation POST `body` by `path` using `ws` and the live `session`.
@@ -63,23 +65,36 @@ fn start(
     if current.id != requested || current.created.elapsed() > current.ttl {
         return Err("Form session expired or does not match".into());
     }
-    let profile: Value = match ws.candidate_profile().map_err(|error| error.to_string())? {
-        Some(text) => serde_json::from_str(&text).map_err(|_| "stored profile is invalid")?,
-        None => json!({}),
-    };
     let allow_other = open_link && body["allow_other"].as_bool() == Some(true);
-    let reviewed_label = if allow_other {
-        Some(
-            body["reviewed_label"]
-                .as_str()
-                .filter(|label| label.chars().count() <= 200)
-                .ok_or("Missing or invalid reviewed link label")?
-                .to_owned(),
-        )
-    } else {
-        None
-    };
-    let experiences = navigation_experiences(ws, &current.job_id)?;
+    let (profile, reviewed_label, experiences) =
+        ws.read_snapshot(|ws| -> Result<_, RequestError> {
+            let job = ws.job(&current.job_id)?.ok_or("Job not found")?;
+            if let Some(reason) = review_queue_status(ws, &job)?.blocker(false) {
+                return Err(reason.into());
+            }
+            if !form_destination_current(ws, &job, &current.url, current.listing_binding.as_ref())?
+            {
+                return Err("Job or destination changed. Inspect the application again.".into());
+            }
+            let profile: Value = match ws.candidate_profile().map_err(|error| error.to_string())? {
+                Some(text) => {
+                    serde_json::from_str(&text).map_err(|_| "stored profile is invalid")?
+                }
+                None => json!({}),
+            };
+            let reviewed_label = if allow_other {
+                Some(
+                    body["reviewed_label"]
+                        .as_str()
+                        .filter(|label| label.chars().count() <= 200)
+                        .ok_or("Missing or invalid reviewed link label")?
+                        .to_owned(),
+                )
+            } else {
+                None
+            };
+            Ok((profile, reviewed_label, form_hint_inventory(ws)?))
+        })?;
     let model = model_preferences::for_native(ws)?;
     let task_id = random_id()?;
     let pending_revision = form_links::begin_pending(ws, &current.job_id, &task_id, now())?;
@@ -136,28 +151,7 @@ fn status(
                     inference = None;
                 }
             }
-            let job = ws.job(&current.job_id).map_err(|e| e.to_string())?;
-            let job_unchanged = if let Some(job) = job.as_ref() {
-                matches!(
-                    job.state,
-                    ApplicationState::Shortlisted | ApplicationState::Prepared
-                ) && form_destination_current(
-                    ws,
-                    job,
-                    &current.url,
-                    current.listing_binding.as_ref(),
-                )?
-            } else {
-                false
-            };
-            let profile = match ws.candidate_profile().map_err(|e| e.to_string())? {
-                Some(text) => serde_json::from_str::<Value>(&text).ok(),
-                None => Some(json!({})),
-            };
-            let profile_unchanged = profile.is_some_and(|profile| {
-                Sha256Digest::of(&profile.to_string()) == current.profile_digest
-            });
-            if !job_unchanged || !profile_unchanged {
+            if !current_review_inputs(ws, &current)? {
                 inference = None;
                 current.preview.suggestions.clear();
                 current
@@ -226,4 +220,31 @@ fn status(
             Ok(response)
         }
     }
+}
+
+/// Checks whether `current` still matches the active saved role, route and
+/// candidate profile in one `ws` snapshot. Returns false for a stale review.
+fn current_review_inputs(ws: &Workspace, current: &ReviewSession) -> Result<bool, RequestError> {
+    ws.read_snapshot(|ws| {
+        let job = ws.job(&current.job_id).map_err(|error| error.to_string())?;
+        let job_current = if let Some(job) = job.as_ref() {
+            review_queue_status(ws, job)? == ReviewQueueStatus::Ready
+                && form_destination_current(
+                    ws,
+                    job,
+                    &current.url,
+                    current.listing_binding.as_ref(),
+                )?
+        } else {
+            false
+        };
+        let profile = match ws.candidate_profile().map_err(|error| error.to_string())? {
+            Some(text) => serde_json::from_str::<Value>(&text).ok(),
+            None => Some(json!({})),
+        };
+        Ok(job_current
+            && profile.is_some_and(|profile| {
+                Sha256Digest::of(&profile.to_string()) == current.profile_digest
+            }))
+    })
 }
