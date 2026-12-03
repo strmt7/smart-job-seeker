@@ -8,6 +8,12 @@ const line = prefix => {
   assert.ok(found, `Missing ${prefix}`);
   return found;
 };
+const block = prefix => {
+  const start = source.indexOf(`\n${prefix}`);
+  const end = source.indexOf('\n}', start);
+  assert.ok(start !== -1 && end !== -1, `Missing ${prefix}`);
+  return source.slice(start + 1, end + 2);
+};
 const limit = line('const FIT_BATCH_LIMIT');
 const update = line('function updateSelection()');
 const click = line("document.querySelector('#assess-selected').addEventListener");
@@ -22,7 +28,7 @@ function context(size, saved = null) {
   const storage = new Map(saved ? [['waypoint-fit-batch', JSON.stringify(saved)]] : []);
   const ctx = {
     selectedJobs: new Set(Array.from({length:size}, (_, i) => `job-${i}`)),
-    shortlisting: false, fitBatchRunning: false, autoFitRunning: false, selectionReconciled: true,
+    shortlisting: false, fitBatchRunning: false, autoFitRunning: false, selectionReconciled: true, rankedRecovery: false,
     saveJobSelection: () => true,
     fitBatch: null, runs: 0,
     document: {querySelector(selector) {
@@ -50,7 +56,8 @@ const saved = {ids:Array.from({length:100}, (_, i) => `job-${i}`), index:42, fai
 const resumed = context(0, saved);
 vm.runInNewContext(restore, resumed.ctx);
 assert.equal(resumed.ctx.fitBatch.index, 42);
-assert.equal(resumed.ctx.runs, 1);
+assert.equal(resumed.ctx.runs, 0);
+assert.match(block('async function openSavedWorkspace('), /await refresh\(\);\s*if \(fitBatch\) void runFitBatch\(\);/);
 const oversized = context(0, {...saved, ids:[...saved.ids, 'job-100']});
 vm.runInNewContext(restore, oversized.ctx);
 assert.equal(oversized.ctx.fitBatch, null);
@@ -73,7 +80,8 @@ assert.equal(oversized.storage.has('waypoint-fit-batch'), false);
     },
   });
   vm.runInNewContext([line('function jobNeedsAvailabilityReview('), line('function activeWorkspaceJob('), inactiveCheck,
-    line('async function runFitBatch()')].join('\n'), test);
+    block('async function refreshFitBatchWorkspace('), block('async function inactiveFitBatchJob('),
+    block('async function runFitBatch(')].join('\n'), test);
   await test.runFitBatch();
   assert.equal(started, 100);
   assert.equal(maxActive, 1);
@@ -87,5 +95,29 @@ assert.equal(oversized.storage.has('waypoint-fit-batch'), false);
   test.fitBatch = { ids: ['job-0'], index: 0, failed: 0, task: null, stop: false };
   await test.runFitBatch();
   assert.equal(started, 102, 'a user-selected assessment can include a constraint mismatch');
+
+  test.rankedRecovery = true;
+  test.selectionReconciled = false;
+  active = 1;
+  test.fitBatch = {ids:['previous','archived','remaining'],index:0,failed:0,task:'pending',stop:false};
+  test.refresh = async () => { throw Error('Ranked workspace response limit'); };
+  test.showAutomaticFit = () => {};
+  const scoped = [];
+  test.readWorkspace = async (path, {id}) => {
+    assert.equal(path, '/api/jobs/selected');
+    scoped.push(id);
+    return {row:{job:{id},archived:id==='archived'}};
+  };
+  await test.runFitBatch();
+  assert.equal(test.fitBatch.index, 1);
+  assert.equal(test.fitBatch.task, null);
+  assert.equal(started, 102);
+  assert.deepEqual(scoped, []);
+  assert.match(test.document.querySelector('#fit-batch-status').textContent, /Resume assessments/);
+  await test.runFitBatch({resumeRanked:true});
+  assert.deepEqual(scoped, ['archived', 'remaining']);
+  assert.equal(started, 103);
+  assert.equal(test.fitBatch, null);
+  assert.match(test.document.querySelector('#fit-batch-status').textContent, /1 archived or unavailable job skipped/);
   console.log('Selected fit batch limit, recovery and sequential execution checks passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

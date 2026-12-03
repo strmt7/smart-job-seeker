@@ -5,6 +5,7 @@ if (launchToken) { sessionStorage.setItem('waypoint-token', token); history.repl
 let state = {jobs:[], facts:[], reviews:[], documents:[], profile:{}};
 let rankedRecovery = false;
 let openScopedSavedJob = null;
+let restoreRankedFitBatchControls = null;
 let jobObservationSnapshotAt = Date.now();
 let stateRefreshIssued = 0, stateRefreshApplied = 0;
 const rankedRefreshPending = new Set();
@@ -134,7 +135,7 @@ async function recoverPendingApplicationCheck(){
  }finally{applicationCheckRecovering=false;}
 }
 function element(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;}
-function updateSelection(){const saved=!selectionReconciled||saveJobSelection(sessionStorage,selectedJobs),browseOnly=['archived','availability'].includes(document.querySelector('#job-visibility-filter')?.value);document.querySelector('#selected-count').textContent=`${selectedJobs.size} selected${!saved?' · selection may not survive reload':''}`;document.querySelector('#shortlist-selected').disabled=!selectionReconciled || browseOnly || shortlisting || selectedJobs.size===0;document.querySelector('#assess-selected').disabled=!selectionReconciled || shortlisting || fitBatchRunning || autoFitRunning || (!fitBatch && (browseOnly || selectedJobs.size===0 || selectedJobs.size>FIT_BATCH_LIMIT));document.querySelector('#select-visible').disabled=!selectionReconciled || browseOnly || shortlisting;document.querySelector('#clear-selection').disabled=shortlisting || selectedJobs.size===0;}
+function updateSelection(){const saved=!selectionReconciled||saveJobSelection(sessionStorage,selectedJobs),browseOnly=['archived','availability'].includes(document.querySelector('#job-visibility-filter')?.value);document.querySelector('#selected-count').textContent=`${selectedJobs.size} selected${!saved?' · selection may not survive reload':''}`;document.querySelector('#shortlist-selected').disabled=!selectionReconciled || browseOnly || shortlisting || selectedJobs.size===0;document.querySelector('#assess-selected').disabled=(!selectionReconciled && (!fitBatch || !rankedRecovery)) || shortlisting || fitBatchRunning || autoFitRunning || (!fitBatch && (browseOnly || selectedJobs.size===0 || selectedJobs.size>FIT_BATCH_LIMIT));document.querySelector('#select-visible').disabled=!selectionReconciled || browseOnly || shortlisting;document.querySelector('#clear-selection').disabled=shortlisting || selectedJobs.size===0;}
 function constraintReviewLabel(row){return Array.isArray(row?.unknown_constraints)&&row.unknown_constraints.some(reason=>typeof reason==='string'&&reason.trim())?'Search criteria need review':null;}
 function showPreferenceEvidence(output,item){if(item.source!=='preference')return;if(item.status==='unknown'&&typeof item.review_evidence==='string'&&item.review_evidence){output.append(element('p',`Unscored job excerpt for review: ${item.review_evidence}`,'footnote'));if(typeof item.review_evidence_context==='string'&&item.review_evidence_context!==item.review_evidence)output.append(element('p',`Surrounding job text: ${item.review_evidence_context}`,'footnote'));return;}if(!item.qualification)return;output.append(element('p',`Job evidence: ${item.qualification}`,'footnote'));if(typeof item.evidence_context==='string' && item.evidence_context!==item.qualification)output.append(element('p',`Surrounding job text: ${item.evidence_context}`,'footnote'));}
 function repeatabilityRangeMessage(change){if(!change || !['previous_lower','previous_upper','lower_change','upper_change'].every(key=>Number.isInteger(change[key])))return 'Previous range unavailable. ';const {previous_lower:lower,previous_upper:upper,lower_change:dl,upper_change:du}=change;if(lower<0||upper>100||lower>upper||lower+dl<0||upper+du>100||lower+dl>upper+du)return 'Previous range unavailable. ';const signed=n=>n>0?`+${n}`:String(n);return `Previous range ${lower}–${upper}%; lower bound change ${signed(dl)}, upper bound change ${signed(du)} percentage points. `;}
@@ -2012,7 +2013,11 @@ function renderJobs({ reuseVisiblePage = false } = {}) {
 
 function setRankedRecovery(active) {
   rankedRecovery = active;
-  if (!active) openScopedSavedJob = null;
+  if (!active) {
+    openScopedSavedJob = null;
+    restoreRankedFitBatchControls?.();
+    restoreRankedFitBatchControls = null;
+  }
   document.querySelector('#jobs-pane').classList.toggle('ranked-recovery', active);
 }
 
@@ -2156,6 +2161,7 @@ function showRankedRecovery({sizeLimit = false, resume = false} = {}) {
   const remember = sizeLimit || resume ? rememberRankedPagesOnReload : null;
   const ranked = rankedRecoveryPages(selectSavedJob, shortlist.sync, remember);
   jobs.replaceChildren(field, open, retry, message, ranked.panel, shortlist.panel);
+  if (fitBatch) message.after(rankedFitBatchPanel());
   if (resume) ranked.panel.open = true;
 
   const previous = activeJobId;
@@ -3508,7 +3514,42 @@ document.querySelector('#clear-selection').addEventListener('click',()=>{selecte
 document.querySelector('#job-page-previous').addEventListener('click',()=>{if(jobPage>0){jobPage--;renderJobs();}});
 document.querySelector('#job-page-next').addEventListener('click',()=>{jobPage++;renderJobs();});
 function saveFitBatch(){if(fitBatch)sessionStorage.setItem('waypoint-fit-batch',JSON.stringify(fitBatch));else sessionStorage.removeItem('waypoint-fit-batch');}
-function renderFitBatch(){const status=document.querySelector('#fit-batch-status'),stop=document.querySelector('#stop-fit-batch');if(!fitBatch){stop.hidden=true;updateSelection();return;}stop.hidden=false;stop.disabled=fitBatch.stop && fitBatchRunning;status.textContent=`AI assessments: ${fitBatch.index} of ${fitBatch.ids.length} processed${fitBatch.skipped ? ` · ${fitBatch.skipped} archived or unavailable` : ''}${fitBatch.failed ? ` · ${fitBatch.failed} could not be assessed` : ''}${fitBatch.stop ? ' · stopping after the current job' : ''}.`;updateSelection();}
+function renderFitBatch() {
+ const assess = document.querySelector('#assess-selected');
+ const stop = document.querySelector('#stop-fit-batch');
+ assess.textContent = fitBatch ? 'Resume assessments' : 'Assess selected with local AI';
+ assess.hidden = rankedRecovery && !fitBatch;
+ stop.hidden = !fitBatch;
+ if (fitBatch) {
+  stop.disabled = fitBatch.stop && fitBatchRunning;
+  const progress = [`${fitBatch.index} of ${fitBatch.ids.length} processed`];
+  if (fitBatch.skipped) progress.push(`${fitBatch.skipped} archived or unavailable`);
+  if (fitBatch.failed) progress.push(`${fitBatch.failed} could not be assessed`);
+  if (fitBatch.stop) progress.push('stopping after the current job');
+  document.querySelector('#fit-batch-status').textContent = `AI assessments: ${progress.join(' · ')}.`;
+ }
+ updateSelection();
+}
+
+function rankedFitBatchPanel() {
+ const panel = element('section', '', 'ranked-fit-batch');
+ const toolbar = element('div', '', 'multi-paging');
+ panel.append(toolbar);
+ const places = ['#fit-batch-status', '#assess-selected', '#stop-fit-batch'].map((selector, index) => {
+  const node = document.querySelector(selector);
+  const place = document.createComment('Fit batch control');
+  node.before(place);
+  if (index === 0) panel.prepend(node);
+  else toolbar.append(node);
+  return [place, node];
+ });
+ restoreRankedFitBatchControls = () => {
+  for (const [place, node] of places) place.replaceWith(node);
+  renderFitBatch();
+ };
+ return panel;
+}
+
 function scheduleAutomaticFit(){if(autoFitRunning){autoFitRescan=true;return;}if(!autoFitPaused)void runAutomaticFit();}
 function automaticFitFailureText(id,result,jobs){const title=jobs.find(row=>row?.job?.id===id)?.job?.title || 'Listing',reason=typeof result?.error==='string' && result.error.trim()?result.error:'Assessment could not be saved';return `${Array.from(title).slice(0,100).join('')}: ${Array.from(reason).slice(0,240).join('')}`;}
 function automaticFitEligible(row) {
@@ -3575,10 +3616,97 @@ async function runAutomaticFit(){
  finally{autoFitRunning=false;updateSelection();const rescan=autoFitRescan;autoFitRescan=false;if(rescan)scheduleAutomaticFit();}
 }
 document.querySelector('#auto-fit-retry').addEventListener('click',()=>{autoFitPaused=false;autoFitAttempted.clear();scheduleAutomaticFit();});
-async function runFitBatch(){if(!fitBatch || fitBatchRunning)return;fitBatchRunning=true;let failure=null;renderFitBatch();try{if(!selectionReconciled&&!fitBatch.task)await refresh();while(fitBatch && fitBatch.index<fitBatch.ids.length){if(fitBatch.stop && !fitBatch.task)break;const id=fitBatch.ids[fitBatch.index];if(!fitBatch.task){const current=await api('/api/fit/pending',{});if(inactiveSavedJob(id)&&(!current.active||current.job_id!==id)){fitBatch.index++;fitBatch.skipped=(fitBatch.skipped||0)+1;saveFitBatch();renderFitBatch();continue;}if(current.active && current.job_id!==id){const job=state.jobs.find(item=>item.job.id===current.job_id)?.job;throw new Error(`Resume the pending assessment for ${job?.title || 'the other job'} first.`);}if(current.active){fitBatch.task=current.task_id;}else{const started=await api('/api/fit/start',{id});fitBatch.task=started.task_id;}saveFitBatch();}let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/fit/status',{task_id:fitBatch.task});}while(result.status==='running');if(result.status!=='complete' || !result.saved)fitBatch.failed++;fitBatch.index++;fitBatch.task=null;saveFitBatch();renderFitBatch();await refresh();}const stopped=fitBatch.stop,done=fitBatch.index,total=fitBatch.ids.length,failed=fitBatch.failed,skipped=fitBatch.skipped||0;fitBatch=null;saveFitBatch();document.querySelector('#fit-batch-status').textContent=`AI assessments ${stopped?'stopped':'finished'}: ${done} of ${total}. ${failed} need attention or could not be saved.${skipped?` ${skipped} archived or unavailable ${skipped===1?'job':'jobs'} skipped.`:''}`;}catch(e){if(fitBatch && fitBatch.task && e.message==='Assessment not found'){fitBatch.task=null;saveFitBatch();}failure=`Assessment paused: ${e.message}. Use Resume assessments to retry.`;}finally{fitBatchRunning=false;renderFitBatch();if(failure)document.querySelector('#fit-batch-status').textContent=failure;document.querySelector('#assess-selected').textContent=fitBatch?'Resume assessments':'Assess selected with local AI';updateSelection();if(!fitBatch)scheduleAutomaticFit();}}
-document.querySelector('#assess-selected').addEventListener('click',()=>{if(fitBatch){void runFitBatch();return;}if(!selectionReconciled || !selectedJobs.size || selectedJobs.size>FIT_BATCH_LIMIT)return;fitBatch={ids:[...selectedJobs],index:0,failed:0,task:null,stop:false};saveFitBatch();void runFitBatch();});
+async function refreshFitBatchWorkspace() {
+ if (rankedRecovery) return;
+ try { await refresh(); }
+ catch (error) { if (!rankedRecovery) throw error; }
+}
+
+async function inactiveFitBatchJob(id) {
+ if (!rankedRecovery) return inactiveSavedJob(id);
+ const selected = await readWorkspace('/api/jobs/selected', {id});
+ if (selected.row === null) return true;
+ if (selected.row?.job.id !== id) throw new Error('The saved-job response did not match the assessment.');
+ return !activeWorkspaceJob(selected.row);
+}
+
+async function runFitBatch({resumeRanked = false} = {}) {
+ if (!fitBatch || fitBatchRunning) return;
+ fitBatchRunning = true;
+ let failure = null;
+ const resumeMessage = 'Use Resume assessments to continue this saved batch from ranked pages.';
+ renderFitBatch();
+ try {
+  if (!selectionReconciled && !fitBatch.task) await refreshFitBatchWorkspace();
+  while (fitBatch && fitBatch.index < fitBatch.ids.length) {
+   if (fitBatch.stop && !fitBatch.task) break;
+   const id = fitBatch.ids[fitBatch.index];
+   if (!fitBatch.task) {
+    const current = await api('/api/fit/pending', {});
+    if (current.active && current.job_id === id) {
+     fitBatch.task = current.task_id;
+    } else {
+     if (fitBatch.stop) break;
+     if (rankedRecovery && !resumeRanked) {
+      failure = resumeMessage;
+      return;
+     }
+     const inactive = await inactiveFitBatchJob(id);
+     if (fitBatch.stop) break;
+     if (inactive) {
+      fitBatch.index++;
+      fitBatch.skipped = (fitBatch.skipped || 0) + 1;
+      saveFitBatch();
+      renderFitBatch();
+      continue;
+     }
+     if (current.active) {
+      const job = state.jobs.find(item => item.job.id === current.job_id)?.job;
+      throw new Error(`Resume the pending assessment for ${job?.title || 'the other job'} first.`);
+     }
+     if (rankedRecovery && !resumeRanked) {
+      failure = resumeMessage;
+      return;
+     }
+     const started = await api('/api/fit/start', {id});
+     fitBatch.task = started.task_id;
+    }
+    saveFitBatch();
+   }
+   let result;
+   do {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    result = await api('/api/fit/status', {task_id: fitBatch.task});
+   } while (result.status === 'running');
+   if (result.status !== 'complete' || !result.saved) fitBatch.failed++;
+   else if (rankedRecovery) showAutomaticFit(id, result);
+   fitBatch.index++;
+   fitBatch.task = null;
+   saveFitBatch();
+   renderFitBatch();
+   await refreshFitBatchWorkspace();
+  }
+  const {stop, index, ids, failed, skipped = 0} = fitBatch;
+  fitBatch = null;
+  saveFitBatch();
+  document.querySelector('#fit-batch-status').textContent = `AI assessments ${stop ? 'stopped' : 'finished'}: ${index} of ${ids.length}. ${failed} need attention or could not be saved.${skipped ? ` ${skipped} archived or unavailable ${skipped === 1 ? 'job' : 'jobs'} skipped.` : ''}`;
+ } catch (error) {
+  if (fitBatch?.task && error.message === 'Assessment not found') {
+   fitBatch.task = null;
+   saveFitBatch();
+  }
+  failure = `Assessment paused: ${error.message}. Use Resume assessments to retry.`;
+ } finally {
+  fitBatchRunning = false;
+  renderFitBatch();
+  if (failure) document.querySelector('#fit-batch-status').textContent = failure;
+  if (!fitBatch) scheduleAutomaticFit();
+ }
+}
+
+document.querySelector('#assess-selected').addEventListener('click',()=>{if(fitBatch){void runFitBatch({resumeRanked:rankedRecovery});return;}if(!selectionReconciled || !selectedJobs.size || selectedJobs.size>FIT_BATCH_LIMIT)return;fitBatch={ids:[...selectedJobs],index:0,failed:0,task:null,stop:false};saveFitBatch();void runFitBatch();});
 document.querySelector('#stop-fit-batch').addEventListener('click',async()=>{if(!fitBatch)return;fitBatch.stop=true;saveFitBatch();renderFitBatch();if(!fitBatchRunning && fitBatch.task){try{await api('/api/fit/discard',{task_id:fitBatch.task});fitBatch.task=null;saveFitBatch();}catch(error){document.querySelector('#fit-batch-status').textContent=`Cannot discard the current assessment: ${error.message}. Resume to collect it.`;return;}}if(!fitBatchRunning)void runFitBatch();});
-try{const pending=JSON.parse(sessionStorage.getItem('waypoint-fit-batch') || 'null');if(pending && Array.isArray(pending.ids) && pending.ids.length>0 && pending.ids.length<=FIT_BATCH_LIMIT && Number.isInteger(pending.index) && pending.index>=0 && pending.index<=pending.ids.length && Number.isInteger(pending.failed)){fitBatch=pending;void runFitBatch();}else sessionStorage.removeItem('waypoint-fit-batch');}catch(_){sessionStorage.removeItem('waypoint-fit-batch');}
+try{const pending=JSON.parse(sessionStorage.getItem('waypoint-fit-batch') || 'null');if(pending && Array.isArray(pending.ids) && pending.ids.length>0 && pending.ids.length<=FIT_BATCH_LIMIT && pending.ids.every(id=>typeof id==='string' && id.length>0 && id.length<=200) && Number.isInteger(pending.index) && pending.index>=0 && pending.index<=pending.ids.length && Number.isInteger(pending.failed)){fitBatch=pending;}else sessionStorage.removeItem('waypoint-fit-batch');}catch(_){sessionStorage.removeItem('waypoint-fit-batch');}
 const shortlistSkippedLabels = new Map([
   ['archived', 'archived'], ['unavailable', 'closed or unverified'],
   ['missing', 'no longer saved'], ['other_stage', 'at another application stage'],
@@ -4081,9 +4209,11 @@ async function openSavedWorkspace() {
   } else {
     try {
       await refresh();
+      if (fitBatch) void runFitBatch();
       return;
     } catch (error) { rankedError = error; }
   }
+  if (fitBatch) void runFitBatch();
   if (!profileLoaded) void refreshSavedProfile().catch(showProfileReadFailure);
   if (!qualificationSequence) void refreshSavedQualifications().catch(showQualificationReadFailure);
   try {
