@@ -11,13 +11,13 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU code checkpoint is `0f8332d7`. Each verification row
+`acc24cee`. The CPU code checkpoint is `662d10f9`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/0f8332d72d3176505c786ed44ab0a2b419f59243) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/662d10f97affc6bdbd16126874fe5b9f0cf86e8e) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December syntax map covers 268,224 physical lines across all 897
-first-party source, test and configuration files on that commit. It maps
+The December syntax map for `0f8332d7` covers 268,224 physical lines across
+all 897 first-party source, test and configuration files. It maps
 12,285 function and callback spans. A separate pass matched 228 literal
 browser API addresses and resolved five operations behind one computed path.
 HTTP method and address agreed at all 294 statically classifiable browser
@@ -79,20 +79,23 @@ packet and the number of incorrect ready states are meaningful comparisons.
 
 | Check | Result and scope |
 | --- | --- |
-| Current CPU checkpoint | Linux passed 1,528 Rust tests, zero failed and 330 ignored in 43 sections. All 195 JavaScript cases across 177 test files and 90 compiled Chromium layout cases passed. The touched Rust crates passed the focused Clippy checks. The separate Windows pay run passed all five jobs with 1,650 Rust tests, zero failed and 463 ignored in 43 sections. [Native pay run](https://github.com/strmt7/smart-job-seeker/actions/runs/47065058081) |
+| Current CPU checkpoint | Linux passed 1,529 Rust tests, zero failed and 330 ignored in 43 sections at `199bd9d9`. All 195 JavaScript cases and 90 compiled Chromium layout cases passed at `662d10f9`. The separate Windows pay run passed all five jobs with 1,650 Rust tests, zero failed and 463 ignored in 43 sections. [Native pay run](https://github.com/strmt7/smart-job-seeker/actions/runs/47065058081) |
 | Native HTML form ownership | The reader separates same-name choices owned by different forms and groups same-name choices with no form owner in the same document. A native group spanning visual containers appears as one required question for manual review. The 53-case Linux form cohort passed at the earlier checkpoint and all 13 radio cases passed after the ownerless-group fix. The fictional fixtures recorded zero submissions. [Form ownership evidence](FORM_INTELLIGENCE_RELEASE_PLAN.md#native-form-ownership--2-december-2026) · [Hosted cross-container check](https://github.com/strmt7/smart-job-seeker/actions/runs/47066222632) |
 | Ranked workspace at 90,000 jobs | Chromium at 1,280 and 412 pixels reopened exact active and archived jobs. Every row and sort agreed with the two baseline partitions. The shared response removed 7,978,674 decoded bytes on the 50,000-job workload. The 120,000-job case still reaches the 64 MiB decoded limit. [Ranked evidence comparison](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#sharing-repeated-evidence-across-ranked-rows) |
 | Documents at 120,000 jobs | The library reopened at both widths and downloaded the exact saved PDF. An upload refreshed metadata in 301 bytes. The independent 50-role pages retained an archived selection after another session edited the archive. Both widths opened the same saved document check from the exact selected role. [Library workload](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-the-document-library-independently--3-december-2026) · [Role pages](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#seeking-document-role-pages--3-december-2026) |
 | Selected job at 120,000 jobs | Both widths used one scoped read for the exact archived role, its original listing, description, manual review and history. A separate full comparison retained the order and evidence for 52,318 ranked rows, including 7,558 excluded jobs. [Selected job and ranking comparison](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-saved-job-details-at-the-response-limit--3-december-2026) |
 | Archive and restore at 120,000 jobs | Both widths refused a stale restoration with a real HTTP 409, kept focus on the current action and preserved the shortlist stage through archive, restore and cold reopen. Only startup made a ranked request. [Scoped visibility check](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#archiving-and-restoring-a-selected-job-at-the-response-limit--3-december-2026) |
 | Profile and template at 120,000 jobs | Both widths loaded the profile in a 670-byte read, exercised a real concurrent save conflict, kept the local edits and saved the other editor's surname. The template row and filtered view agreed, and fresh apps reopened the final profile and template. [Profile recovery and keyboard check](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#editing-personal-details-at-the-response-limit--3-december-2026) |
+| Qualifications and preparation at 120,000 jobs | Both widths added and corrected qualifications, prepared a draft for the selected role, and reopened the same draft after reload. A delayed job-restoration response preserved the newer selection. [Qualification edits](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#maintaining-qualifications-at-the-response-limit--3-december-2026) · [Application reload](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-the-selected-application-after-reload--3-december-2026) |
+| Template editing at 120,000 jobs | The editor retained a linked job while searching, saved a real PDF edit to the newly selected job, and refreshed the document library independently. Both widths verified the edited text and original PDF bytes. [Template editor qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#editing-a-template-for-a-saved-job--3-december-2026) |
+| Duplicate review at 120,000 jobs | Both widths showed the exact archived counterpart and its source address, confirmed the pair and opened the kept listing. The same decision reopened in a fresh process. Only startup requested the ranked list. [Duplicate review qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#comparing-saved-jobs--3-december-2026) |
 | Completed form review at 120,000 jobs | Both widths opened the selected role, profile and saved PDF name using one scoped review context. A separate native Chromium case exercised the real endpoint and checked mismatched session and job, a profile edit and exclusion of DOCX metadata. [Form review recovery](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-a-completed-form-review--3-december-2026) |
 | Selected Greenhouse pay | The compiled parser reproduced all 12 captured responses, including two on-target earnings ranges and five empty lists. Schema 63 upgraded to 64 and reopened the same three roles. Native Linux requests returned reachability failures. The supported Windows build checked three live boards and reopened nine selected observations, including five with pay and four empty. [Implementation and replay evidence](g1/BOARD_SALARY_2026-12-02.md#selected-posting-check--3-december-2026) |
 | Rust workspace | Linux passed 1,517 tests, zero failed and 327 ignored in 43 sections with full saved-draft paging at `08ae09f9`. The 174 UI scripts and 90 compiled Linux layout cases passed. Hosted Windows at `d60813eb` passed 1,635, zero failed and 462 ignored in 43 sections. That Windows build also passed warnings-denied Clippy and 358 compiled layout cases including real browser zoom. Earlier LCOV measured 99,991 of 163,866 lines across 231 Rust files (61.02%). [Hosted Windows build](https://github.com/strmt7/smart-job-seeker/actions/runs/46924556553/job/143615505288) |
 | Current listing checkpoint on Windows | At `3edb6bbe` all five CI jobs passed. The supported Windows build passed 1,639 workspace tests, zero failed, with 462 ignored in 43 sections. It also passed warnings-denied Clippy, the optimized build and the 358-case layout and real-zoom check. [All CI jobs](https://github.com/strmt7/smart-job-seeker/actions/runs/46933142311) |
 | Document recovery and history | With 90,000 roles, a browser with a pending completed document opened it independently of the oversized jobs list. With 1,021 drafts for one role, both widths reached the oldest exact ID across 21 pages. The Linux browser recovery used a fictional completed task and the archive test exercised metadata. [Recovery and paging evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-completed-document-independently-of-the-jobs-list) |
 | Browser fixture rerun | The first attempt at `e1d6012a` timed out opening the initial fictional loopback page in one fixture. It reported 139 passed and one failed. GitHub reran that job on the same commit, with 140 passed, zero failed and four filtered out. All five CI jobs finished successfully. [Initial browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/46902905318/job/143537094274) · [Browser rerun](https://github.com/strmt7/smart-job-seeker/actions/runs/46902905318/job/143551466303) |
-| Windows browser navigation at the form-context checkpoint | At `4b22f82b`, two fictional radio fixtures timed out at `Page.navigate` before they reached form assertions. The browser job recorded 140 passed and two failed. The Windows build and the other three jobs passed. The same browser job passed on the next code checkpoint. A repeat on the original revision was requested to retain the exact comparison. [Original run](https://github.com/strmt7/smart-job-seeker/actions/runs/47072121796) · [Next browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47072797656/job/144136242547) |
+| Windows browser navigation at the form-context checkpoint | At `4b22f82b`, two fictional radio fixtures timed out at `Page.navigate` before they reached form assertions. The browser job recorded 140 passed and two failed. The Windows build and the other three jobs passed. The browser job also passed on the next code checkpoint and on rerun at the original revision. [Original attempt](https://github.com/strmt7/smart-job-seeker/actions/runs/47072121796/attempts/1) · [Successful rerun](https://github.com/strmt7/smart-job-seeker/actions/runs/47072121796/attempts/2) |
 | Saved pay and concurrent refresh | A compiled replay of 61 public jobs recovered all 14 published ranges and all 13 accompanying Lever notes. The other 47 jobs showed no salary. On a fictional two-session revision, the app refused five independently changed display fields. Keyboard refresh at 1280 and 412 pixels reopened the same job with its new title and pay. [Import and refresh evidence](g1/BOARD_SALARY_2026-12-02.md) |
 | Reopened board search | Direct connections from this cloud host to the Indeed Flex Greenhouse and Sport Alliance Lever EU feeds were refused. Both source failures survived restart with the diagnostic connection addresses removed. At 1,280 and 412 pixels the compiled UI showed that both boards could not be verified. Neither result establishes whether the employer had vacancies. |
 | Native Windows compensation and draft recovery | The optimized Windows executable read all three live Ashby boards, reopened all 114 jobs after restart and returned identical saved compensation. All five CI jobs passed. The Windows workspace ran 1,644 Rust tests with zero failures and 462 ignored tests in 43 sections. Separate Windows checks passed the sealed draft recovery and pagination tests. [Public compensation run](https://github.com/strmt7/smart-job-seeker/actions/runs/46937908505/job/143664292558) · [Saved draft pagination run](https://github.com/strmt7/smart-job-seeker/actions/runs/46934958904/job/143653960923) |
@@ -347,9 +350,10 @@ all five CI jobs at `3edb6bbe`.
    restoration and modal dismissal. At 120,000 jobs, the document tools use
    bounded role pages, saved job details use the exact ID and the profile
    can recover and save independently. Archive and restore preserve the
-   selected job and its stage. Next, qualify shortlist in the selected view
-   and move qualifications and resumable
-   task context off the full list. Compare filters, stable counts, pending
+   selected job and its stage. Both widths have qualified shortlist, draft
+   preparation, profile qualifications, reload, manual PDF editing and duplicate review
+   through scoped reads. Next, move the saved review queue and remaining
+   bulk-selection reconciliation off the full list. Compare filters, stable counts, pending
    tasks, selected archived jobs and stale cursors. Reopen after changing
    settings. Compare
    the rendered state with the application's persisted state and retain any
@@ -377,6 +381,21 @@ all five CI jobs at `3edb6bbe`.
    page latency at the beginning and end, generation build time, CPU and
    memory, and cleanup when a writer or reader is interrupted.
    [Snapshot isolation](https://www.sqlite.org/isolation.html) · [SQLite WAL checkpoints](https://www.sqlite.org/wal.html#ckpt) · [Stable pagination and tie-breaks](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/paginate-search-results)
+
+   For the first compiled slice, keep the current dashboard beside the
+   candidate endpoint and qualify it against the current ranking. Capture
+   every named ranking input and the calculation time. Verify independently
+   that a job insertion, description edit, qualification or campaign edit,
+   archive revision and availability update invalidate the relevant view.
+   Use the same filter and immutable generation for every cursor in a walk.
+   Restart explicitly after expiry, retain the selected job by its own ID,
+   and announce the refreshed result count without shifting focus. Compare
+   the complete order by walking both views on 50,000, 90,000 and 120,000
+   jobs, including exact ties and Unicode search. An interrupted writer must
+   leave the preceding published generation readable. Measure CPU, peak
+   memory, compressed and decoded page sizes, and the lifetime of pinned WAL
+   pages on Windows and Linux before using the candidate as the default.
+   [Kubernetes consistent collection chunks](https://kubernetes.io/docs/reference/using-api/api-concepts/#retrieving-large-results-sets-in-chunks) · [Google pagination guidance](https://google.aip.dev/158) · [W3C status messages](https://www.w3.org/WAI/WCAG22/Techniques/aria/ARIA22.html)
 
 [Setup, resource admission and restore](RUNTIME_SETUP.md) · [Interface contract](design/2026-11-smart-jobseeker/README.md) · [Layout qualification](../tools/qualify_layout.py)
 

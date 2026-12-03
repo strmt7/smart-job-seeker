@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-03",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "0f8332d72d3176505c786ed44ab0a2b419f59243",
+    "code_checkpoint": "662d10f97affc6bdbd16126874fe5b9f0cf86e8e",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,9 +21,9 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "0f8332d72d3176505c786ed44ab0a2b419f59243",
-    "rust_checkpoint": "0f8332d72d3176505c786ed44ab0a2b419f59243",
-    "linux_workspace": {"passed": 1528, "failed": 0, "ignored": 330, "sections": 43},
+    "code_checkpoint": "662d10f97affc6bdbd16126874fe5b9f0cf86e8e",
+    "rust_checkpoint": "199bd9d96e467775b5f925f4c12e48abc083528a",
+    "linux_workspace": {"passed": 1529, "failed": 0, "ignored": 330, "sections": 43},
     "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 195},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
@@ -62,7 +62,23 @@
     "completed_form_review_recovery": {
       "source": "4b22f82be74091094f31881c55ca94f53d59abdc", "jobs_in_fixture": 120000, "widths": [1280,412],
       "session_context_reads_per_width": 1, "scope_verified_by_native_browser_fixture": true, "closed_listeners": 4,
+      "windows_rerun": 47072121796, "successful_workflow_attempt": 2,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-a-completed-form-review--3-december-2026"
+    },
+    "application_reload": {
+      "source": "5f0584a4f1422d644f0b2530eb30a392bbb0cd6c", "jobs_in_fixture": 120000, "widths": [1280,412],
+      "exact_draft_after_reload": true, "newer_selection_retained": true, "closed_listeners": 4,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-the-selected-application-after-reload--3-december-2026"
+    },
+    "template_editing_with_scoped_jobs": {
+      "source": "bfbb4d6960e331644b339cac783c9a44b5ea381f", "jobs_in_fixture": 120000, "widths": [1280,412],
+      "exact_archive_binding": true, "edited_text_and_original_bytes_verified": true, "closed_listeners": 4,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#editing-a-template-for-a-saved-job--3-december-2026"
+    },
+    "duplicate_review_with_scoped_jobs": {
+      "source": "662d10f97affc6bdbd16126874fe5b9f0cf86e8e", "jobs_in_fixture": 120000, "widths": [1280,412],
+      "exact_archived_counterpart": true, "preferred_listing_reopened": true, "decision_reopened_after_restart": true, "closed_listeners": 6,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#comparing-saved-jobs--3-december-2026"
     },
     "schema_65_installed_standard_account": {
       "source": "58b1f2fcaa4c79fca37350407b44d92e5a1dad07", "ci_run": 47071398380, "build_job": 144131467963,
