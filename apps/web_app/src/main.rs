@@ -22,6 +22,7 @@ mod custom_choice_action;
 mod db_compat_qualification;
 #[cfg(windows)]
 mod dialog_planning;
+mod discovery_routes;
 mod discovery_task;
 mod doc_suggest;
 mod document_convert;
@@ -173,7 +174,9 @@ use waypoint_domain::{
     ApplicationState, ApprovalGrant, GrantId, GrantOperation, IntentId, JobIdentityId, Sha256Digest,
 };
 use waypoint_search::CampaignConstraints;
-use waypoint_workspace::{DiscoveryTarget, FactOrigin, LiveFetcher, Workspace};
+#[cfg(test)]
+use waypoint_workspace::DiscoveryTarget;
+use waypoint_workspace::{FactOrigin, Workspace};
 
 const MAX_REQUEST: usize = 64 * 1024;
 const MAX_FORM_FILL_REQUEST: usize = 1024 * 1024;
@@ -2658,6 +2661,9 @@ fn serve_request(
     if let Some(result) = search_plan_routes::reply(stream, ws, &path, &body) {
         return result;
     }
+    if let Some(result) = discovery_routes::reply(stream, ws, &path, &body) {
+        return result;
+    }
     match path.as_str() {
         "/api/form-experiences/list" => {
             let entries = ws.form_experiences().map_err(|e| e.to_string())?;
@@ -3228,48 +3234,6 @@ fn serve_request(
             })?;
             json_reply(stream, "200 OK", json!({"current":current}));
         }
-        "/api/discover/start" => {
-            search_plan_routes::check_binding(ws, &body)?;
-            let mut targets = body["targets"]
-                .as_array()
-                .ok_or("missing boards")?
-                .iter()
-                .map(|entry| {
-                    Ok(DiscoveryTarget::new(
-                        entry["source"].as_str().ok_or("missing source")?,
-                        entry["board"].as_str().ok_or("missing board")?,
-                    ))
-                })
-                .collect::<Result<Vec<_>, &str>>()?;
-            let listing = if let Some(id) = body["listing_id"].as_str() {
-                let [requested] = targets.as_mut_slice() else {
-                    return Err("Choose one supported source board to check a listing".into());
-                };
-                let id = JobIdentityId::new(id).map_err(|e| e.to_string())?;
-                let job = ws
-                    .job(&id)
-                    .map_err(|e| e.to_string())?
-                    .ok_or("Job not found")?;
-                let target = DiscoveryTarget::for_listing(&job)
-                    .ok_or("The saved listing has no supported source board")?;
-                // Older clients labeled both Lever regions as "lever".
-                let same_source = requested.source == target.source
-                    || (requested.source == "lever" && target.source == "lever-eu");
-                if !same_source || requested.board != target.board {
-                    return Err("Listing source board changed. Refresh the job list".into());
-                }
-                *requested = target;
-                Some((
-                    id.as_str().to_owned(),
-                    job.canonical_url.ok_or("Job has no URL")?,
-                ))
-            } else {
-                None
-            };
-            let id = random_id()?;
-            discovery_task::start(id.clone(), targets, ws, listing)?;
-            json_reply(stream, "200 OK", json!({"task_id":id}));
-        }
         "/api/web-search/batch-start" => {
             search_plan_routes::check_binding(ws, &body)?;
             let provider = body["provider"].as_str().ok_or("missing provider")?;
@@ -3758,9 +3722,6 @@ fn serve_request(
                 }
             }
         }
-        "/api/discover/pending" => {
-            json_reply(stream, "200 OK", discovery_task::pending(ws)?);
-        }
         "/api/jobicy-status/start" => {
             let job = JobIdentityId::new(body["id"].as_str().ok_or("Missing job ID")?)
                 .map_err(|error| error.to_string())?;
@@ -3776,28 +3737,6 @@ fn serve_request(
         "/api/jobicy-status/poll" => {
             let id = body["task_id"].as_str().ok_or("Missing task ID")?;
             json_reply(stream, "200 OK", jobicy_status_task::poll(ws, id)?);
-        }
-        "/api/discover/status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", discovery_task::poll(id, ws)?);
-        }
-        "/api/discover/cancel" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            discovery_task::cancel(id)?;
-            json_reply(stream, "200 OK", json!({"ok":true}));
-        }
-        "/api/discover" => {
-            let source = body["source"].as_str().ok_or("missing source")?;
-            let board = body["board"].as_str().ok_or("missing board")?;
-            if !waypoint_connectors::is_employer_board(source, board) {
-                return Err("invalid source or board".into());
-            }
-            let outcome = ws.discover(
-                &[DiscoveryTarget::new(source, board)],
-                &LiveFetcher::default(),
-                now(),
-            );
-            json_reply(stream, "200 OK", json!({"summary":outcome.summary()}));
         }
         "/api/facts" => {
             let text = body["text"].as_str().ok_or("missing fact")?;
