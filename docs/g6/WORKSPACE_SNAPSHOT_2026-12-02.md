@@ -1577,3 +1577,23 @@ receipt SHA-256 was
 `b9f720cf048386c3664d2c0e15d388f034e4a987f717f801bdcc2460a3c22d44`.
 The study used the `4dd74d73` build identified above and closed its listener.
 [Greenhouse public job-board fields](https://docs.greenhouse.io/job-board.html#list-jobs)
+
+#### Same listing text in two Unicode forms
+
+The compiled `6d8c5dcb` app refused to reopen an exact saved address
+after the same French title and employer came back in composed form.
+The `8e570549` build accepts canonically equivalent text, adds the
+reviewed requisition on the existing job and preserves its original
+display text and shortlist stage after restart. A separate submission
+with the accent removed still received HTTP 400. The selected Greenhouse
+pay parser accepted the same Unicode equivalents only after the exact
+posting ID and listing address matched. Its other-posting and
+other-employer controls still failed comparison.
+
+The new compiled SHA-256 was
+`500fc898b2232a73c1c825467ff219f05a140a09aecc157db29ac1075e339f9a`.
+All three listeners closed. Linux passed 1,544 workspace tests in 43
+sections. The existing pinned normalization crate gained a direct
+dependency from the domain crate. The resolved package count stayed
+at 393 and the refreshed locked attribution passed its three tests.
+[Unicode Normalization Forms](https://www.unicode.org/reports/tr15/) · [W3C string matching](https://www.w3.org/TR/charmod-norm/)

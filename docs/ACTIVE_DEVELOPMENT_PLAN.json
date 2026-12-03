@@ -21,9 +21,9 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "6d8c5dcb239981e8973ab2f67aff92185fefd063",
-    "rust_checkpoint": "6d8c5dcb239981e8973ab2f67aff92185fefd063",
-    "linux_workspace": {"passed": 1542, "failed": 0, "ignored": 332, "sections": 43},
+    "code_checkpoint": "8e5705492775841e67ae6262e4e52d3e0ef0c16f",
+    "rust_checkpoint": "8e5705492775841e67ae6262e4e52d3e0ef0c16f",
+    "linux_workspace": {"passed": 1544, "failed": 0, "ignored": 332, "sections": 43},
     "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 198},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
@@ -256,6 +256,12 @@
       "related_pairs": 25, "related_pairs_proposed": 23, "distinct_same_title_pairs": 21,
       "distinct_same_title_pairs_proposed": 21, "automatic_decisions": 0,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#archived-correction-and-held-out-related-postings"
+    },
+    "unicode_exact_listing_identity": {
+      "source": "8e5705492775841e67ae6262e4e52d3e0ef0c16f", "manual_baseline_status": 400,
+      "equivalent_input_status": 200, "different_spelling_status": 400, "closed_listeners": 3,
+      "same_id_original_display_and_stage_reopened": true, "exact_greenhouse_pay_binding_retained": true,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#same-listing-text-in-two-unicode-forms"
     },
     "email_composer_context_race": {
       "source": "2b7e3501356fc8d8637a710826e2647c0d37ea80", "jobs_in_fixture": 120000, "widths": [1280,412],
