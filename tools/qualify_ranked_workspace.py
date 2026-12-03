@@ -19,8 +19,9 @@ RANK = "/api/jobs/ranked-page"
 PROFILE = "/api/profile"
 SELECTED = "/api/jobs/selected"
 VISIBILITY = "/api/jobs/visibility"
+TRACKER = "/api/jobs/tracker-export"
 STORAGE = "/api/storage/status"
-ROUTES = {RANK, PROFILE, SELECTED, VISIBILITY, STORAGE, "/api/facts"}
+ROUTES = {RANK, PROFILE, SELECTED, VISIBILITY, TRACKER, STORAGE, "/api/facts"}
 SEED_TEST = "workspace_read::ranked_pages::tests::seed_large_ranked_workspace"
 ROWS = 120_000
 PAGE_SIZE = 50
@@ -77,6 +78,28 @@ def check_order(data, employer, start):
     expected = [f"fixture-{employer + n * 400:06}" for n in range(start, start + PAGE_SIZE)]
     if [job["id"] for job in data["jobs"]] != expected or any(job["excluded"] for job in data["jobs"]):
         raise RuntimeError("The strict page lost the expected employer and listing tie order")
+
+
+def tracker_export(request, archived_job):
+    start = time.perf_counter()
+    wire = read_current(request, TRACKER, method="GET", raw=True, max_bytes=32 * 2**20)
+    elapsed = (time.perf_counter() - start) * 1000
+    decoded = gzip.decompress(wire)
+    data = json.loads(decoded)
+    jobs = data["jobs"]
+    if data["schema_version"] != 1 or len(jobs) != ROWS:
+        raise RuntimeError("The job tracker export did not include the full fixture")
+    fields = {"id", "title", "employer", "location", "listing_url", "source", "stage", "archived", "requisition_id"}
+    archived = 0
+    for index, row in enumerate(jobs):
+        job = f"fixture-{index:06}"
+        should_archive = index % 5 == 0 or job == archived_job
+        stage = "shortlisted" if index % 11 == 0 else "discovered"
+        if set(row) != fields or row["id"] != job or row["archived"] is not should_archive or row["stage"] != stage:
+            raise RuntimeError("The job tracker export changed a saved ID, stage or archive flag")
+        archived += row["archived"]
+    return {"jobs": len(jobs), "archived": archived, "ms": round(elapsed, 2),
+            "wire_bytes": len(wire), "decoded_bytes": len(decoded)}
 
 
 def qualify(executable, folder, receipt):
@@ -146,6 +169,7 @@ def qualify(executable, folder, receipt):
     with headless_workspace(executable, folder, env, "reopen", receipt["teardown"], ROUTES) as request:
         if page(request, measurements, "reopened", visibility="all") != rebuilt:
             raise RuntimeError("A fresh process failed to reuse the saved rank publication")
+        receipt["tracker_export"] = tracker_export(request, job)
     receipt.update(qualified=True, jobs=ROWS, encrypted_workspace=encrypted,
                    archived_role_retained=True, stale_views_and_order_refused=True,
                    rank_publication_reopened=True, database_bytes=database.stat().st_size)

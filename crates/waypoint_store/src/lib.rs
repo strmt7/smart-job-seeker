@@ -589,6 +589,7 @@ pub mod form_experiences;
 pub mod generated_drafts;
 pub mod greenhouse_pay;
 pub mod job_capture;
+pub mod job_tracker;
 pub mod job_visibility;
 pub mod jobicy_observations;
 pub mod mail_credentials;

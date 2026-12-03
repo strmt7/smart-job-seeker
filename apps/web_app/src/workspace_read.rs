@@ -26,6 +26,7 @@ pub(crate) enum Route {
     Qualifications,
     DocumentLibrary,
     DocumentRoles,
+    JobTracker,
     SelectedJob,
     RankedPage,
     ReviewQueue,
@@ -47,6 +48,7 @@ impl Route {
             ("GET", "/api/facts") => Some(Self::Qualifications),
             ("GET", "/api/documents/library") => Some(Self::DocumentLibrary),
             ("POST", "/api/documents/roles") => Some(Self::DocumentRoles),
+            ("GET", "/api/jobs/tracker-export") => Some(Self::JobTracker),
             ("POST", "/api/jobs/selected") => Some(Self::SelectedJob),
             ("POST", "/api/jobs/ranked-page") => Some(Self::RankedPage),
             ("POST", "/api/jobs/review-queue") => Some(Self::ReviewQueue),
@@ -72,6 +74,7 @@ impl Route {
             Self::Profile => Read::Profile,
             Self::Qualifications => Read::Qualifications,
             Self::DocumentLibrary => Read::DocumentLibrary,
+            Self::JobTracker => Read::JobTracker,
             Self::DocumentRoles => {
                 if request.body.len() > 8192 {
                     return Err("Saved role search request is too large".into());
@@ -167,6 +170,7 @@ pub(crate) enum Read {
     Qualifications,
     DocumentLibrary,
     DocumentRoles(DocumentRoleSearch),
+    JobTracker,
     SelectedJob {
         job: JobIdentityId,
     },
@@ -244,6 +248,7 @@ impl Read {
                 let snapshot = ws.read_snapshot(|ws| shared_snapshot(ws, sealing))?;
                 write_snapshot(stream, &snapshot, true)?;
             }
+            Self::JobTracker => write_job_tracker(ws, stream)?,
             Self::Profile => {
                 let profile = read_profile(ws)?;
                 let body = serde_json::to_string(&profile).map_err(|error| error.to_string())?;
@@ -369,14 +374,22 @@ fn write_snapshot(
 }
 
 fn compress_snapshot(snapshot: &impl Serialize) -> Result<Vec<u8>, RequestError> {
+    compress_workspace_read(|output| {
+        serde_json::to_writer(output, snapshot)
+            .map_err(|error| snapshot_error(error.io_error_kind(), error))
+    })
+}
+
+fn compress_workspace_read(
+    write: impl FnOnce(&mut dyn Write) -> Result<(), RequestError>,
+) -> Result<Vec<u8>, RequestError> {
     let buffer = ByteBudget::new(Vec::new(), MAX_COMPRESSED_STATE);
     let encoder = GzEncoder::new(buffer, Compression::fast());
     let mut output = ByteBudget::new(
         BufWriter::with_capacity(32 * 1024, encoder),
         MAX_DECODED_STATE,
     );
-    serde_json::to_writer(&mut output, snapshot)
-        .map_err(|error| snapshot_error(error.io_error_kind(), error))?;
+    write(&mut output)?;
     let encoder = output
         .inner
         .into_inner()
@@ -385,6 +398,35 @@ fn compress_snapshot(snapshot: &impl Serialize) -> Result<Vec<u8>, RequestError>
         .finish()
         .map_err(|error| snapshot_error(Some(error.kind()), error))?;
     Ok(compressed.inner)
+}
+
+fn write_job_tracker(ws: &Workspace, stream: &mut impl Write) -> Result<(), RequestError> {
+    let body = compress_workspace_read(|mut output| {
+        let io_error = |error: io::Error| snapshot_error(Some(error.kind()), error);
+        output
+            .write_all(br#"{"schema_version":1,"jobs":["#)
+            .map_err(io_error)?;
+        let mut first = true;
+        ws.read_snapshot(|ws| {
+            ws.visit_tracker_jobs(|job| {
+                if !first {
+                    output.write_all(b",").map_err(io_error)?;
+                }
+                first = false;
+                serde_json::to_writer(&mut output, &job)
+                    .map_err(|error| snapshot_error(error.io_error_kind(), error))
+            })
+        })?;
+        output.write_all(b"]}").map_err(io_error)
+    })?;
+    crate::reply_bytes(
+        stream,
+        "200 OK",
+        "application/json; charset=utf-8",
+        true,
+        &body,
+    );
+    Ok(())
 }
 
 fn snapshot_error(kind: Option<io::ErrorKind>, error: impl ToString) -> RequestError {
@@ -791,6 +833,53 @@ mod tests {
     use super::*;
     use std::io::Read as _;
     use waypoint_domain::ObservationStatus;
+
+    #[test]
+    fn tracker_export_preserves_exact_job_identity_and_archive_state() {
+        let mut ws = Workspace::in_memory().unwrap();
+        let mut expected = Vec::new();
+        for (index, title) in ["Rôle de contrôle · 東京", "Fictional engineer"]
+            .into_iter()
+            .enumerate()
+        {
+            let url = format!("https://example.invalid/job/{index}");
+            let saved = crate::manual_job::add(&mut ws, &json!({"url":url,"title":title,"employer":"Example",
+                "location":"Berlin","requisition_id":"REQ-3","description":"Fictional listing body"}), 10).unwrap();
+            let id = JobIdentityId::new(saved["id"].as_str().unwrap()).unwrap();
+            let archived = index == 0;
+            let stage = if archived {
+                ApplicationState::Shortlisted
+            } else {
+                ApplicationState::Discovered
+            };
+            if archived {
+                ws.set_state(&id, stage).unwrap();
+                ws.set_job_visibility(&id, true, 0).unwrap();
+            }
+            expected.push(json!({"id":id,"title":title,"employer":"Example","location":"Berlin","listing_url":url,
+                "source":ws.job(&id).unwrap().unwrap().source,"stage":stage,"archived":archived,"requisition_id":"REQ-3"}));
+        }
+        expected.sort_by(|left, right| left["id"].as_str().cmp(&right["id"].as_str()));
+        let request = Request {
+            method: "GET".into(),
+            path: "/api/jobs/tracker-export".into(),
+            filename: String::new(),
+            body: Vec::new(),
+        };
+        let mut response = Vec::new();
+        crate::serve_request(&mut response, request, &mut ws, &mut None, None).unwrap();
+        let body_start = response
+            .windows(4)
+            .position(|bytes| bytes == b"\r\n\r\n")
+            .unwrap()
+            + 4;
+        let head = std::str::from_utf8(&response[..body_start]).unwrap();
+        assert!(head.starts_with("HTTP/1.1 200 OK"));
+        assert!(head.contains("Content-Encoding: gzip"));
+        let data: Value =
+            serde_json::from_reader(flate2::read::GzDecoder::new(&response[body_start..])).unwrap();
+        assert_eq!(data, json!({"schema_version":1,"jobs":expected}));
+    }
 
     #[test]
     fn bulk_shortlist_rechecks_visibility_and_returns_each_saved_stage() {

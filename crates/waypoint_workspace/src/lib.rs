@@ -1165,6 +1165,13 @@ impl Workspace {
         Ok(self.store.job_count()?)
     }
 
+    pub fn visit_tracker_jobs<E: From<StoreError>>(
+        &self,
+        visit: impl FnMut(waypoint_store::job_tracker::TrackerJob) -> Result<(), E>,
+    ) -> Result<(), E> {
+        self.store.visit_tracker_jobs(visit)
+    }
+
     /// Resolve a known mirror URL back to its canonical job identity. The UI
     /// uses this so a pasted/duplicated posting URL finds the tracked job.
     pub fn resolve_alias(&self, url: &str) -> Result<Option<String>, WorkspaceError> {

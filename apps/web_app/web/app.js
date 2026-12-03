@@ -5273,6 +5273,32 @@ document.querySelector('#gmail-disconnect').addEventListener('click',async()=>{t
 const pendingGmail=sessionStorage.getItem('waypoint-gmail-connect');if(pendingGmail)followGmail(pendingGmail);else gmailStatus().catch(()=>{});
 
 async function storageStatus(){const result=await api('/api/storage/status',{}),form=document.querySelector('#storage-form'),temporary=result.process_override===true;document.querySelector('#storage-info').textContent=temporary?`Active temporary workspace: ${result.active || 'unavailable'}. This process uses a workspace override; restart without it to change the saved folder.`:`Active: ${result.active || 'unavailable'} · Configured: ${result.configured}`;form.elements.path.value=result.configured;form.elements.path.disabled=temporary;form.querySelector('button').disabled=temporary;}
+document.querySelector('#job-tracker-export').addEventListener('click', async event => {
+  const button = event.currentTarget, status = document.querySelector('#job-tracker-export-status');
+  if (button.getAttribute('aria-disabled') === 'true') return;
+  button.setAttribute('aria-disabled', 'true');
+  status.textContent = 'Preparing saved jobs…';
+  try {
+    const response = await fetch('/api/jobs/tracker-export', {headers: {'X-Workspace-Token': token}});
+    if (!response.ok) {
+      const error = await response.json().catch(() => null);
+      throw new Error(error?.code === 'workspace_snapshot_limit'
+        ? 'The saved job tracker exceeds the download size limit.' : (error?.error || 'The workspace could not prepare the file.'));
+    }
+    const file = await response.blob();
+    if (file.size === 0 || !file.type.startsWith('application/json')) throw new Error('The saved jobs download was incomplete.');
+    const url = URL.createObjectURL(file), link = document.createElement('a');
+    link.href = url;
+    link.download = 'smart-jobseeker-jobs.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    status.textContent = 'Saved jobs download started.';
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.removeAttribute('aria-disabled');
+  }
+});
 document.querySelector('#storage-form').addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget,button=form.querySelector('button');button.disabled=true;try{await api('/api/storage/configure',{path:form.elements.path.value.trim()});await storageStatus();notify('Folder saved. Restart Smart Jobseeker to use it; existing data stays where it is.');}catch(e){notify(e.message);}finally{button.disabled=false;}});
 storageStatus().catch(e=>{document.querySelector('#storage-info').textContent=e.message;});
 
