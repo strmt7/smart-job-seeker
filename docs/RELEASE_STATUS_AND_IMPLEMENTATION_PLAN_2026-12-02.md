@@ -622,20 +622,47 @@ child's exit before completing shutdown.
    intent and continues only when the next role can still be assessed.
    [Automatic assessment request contract](../apps/web_app/src/fit_routes.rs)
 
-   Finish ranked-queue admission by reading only the active rank order in
-   bounded pages. Use the existing publication and membership cursor. Within
-   each page, keep the existing strict criteria and assess only Discovered,
-   Shortlisted and Prepared roles. Check the saved assessment state in
-   batches of at most 20 IDs. Resume an owned in-flight task by its exact job
-   and task IDs before taking another page. On cursor invalidation, reopen
-   from the first page and recheck saved assessments. Scope every worker
-   start to the saved eligibility check. A newly archived role must return an
-   inactive outcome. A change that turns automatic assessment off must stop
-   additional starts. Report how far the queue scanned and preserve the user's
-   selected role. Compare ordered starts, skipped jobs and cursor traffic on
-   the same 50,000-, 90,000- and 120,000-job fixtures before enabling it by
-   default in the paged view.
-   [Ranked publication and cursor](../apps/web_app/src/workspace_read/ranked_pages.rs) · [Exact admission](../apps/web_app/src/fit_routes.rs)
+   At `a659e3ee`, the CPU candidate read accepts `automatic_fit_only: true` on
+   `/api/jobs/ranked-page`. It returns up to 50 candidates in the published
+   order, using the fixed active view and the persisted Discovered,
+   Shortlisted and Prepared stages. The filter excludes out-of-scope,
+   archived and unavailable or unverified roles. Schema 70 adds a revision
+   for changes across the assessment stage boundary. Only candidate
+   cursors use that revision. Ordinary rank publications and the ordinary
+   cursor format survive the upgrade. An excluded role can still appear in
+   ordinary browsing with its reason.
+   [Candidate view commit](https://github.com/strmt7/smart-job-seeker/commit/a659e3ee) · [Ranked publication and cursor](../apps/web_app/src/workspace_read/ranked_pages.rs) · [SQLite trigger behavior](https://www.sqlite.org/lang_createtrigger.html)
+
+   In compiled SQLite fixtures, the candidate view returned the same ordered
+   IDs as filtering every ordinary active page by scope and stage. The
+   50,000-, 90,000- and 120,000-job fixtures yielded 20,000, 36,000 and
+   48,000 candidates respectively. Page requests changed from 800 to 400,
+   1,440 to 720, and 1,920 to 960. Combined gzip response bytes changed
+   from 5,345,775 to 2,366,355. Remote roles with unverified location
+   eligibility remained candidates. The check used the disabled automatic
+   setting and recorded zero model requests.
+
+   The previous compiled app created an ordinary rank cursor at schema 69.
+   After upgrade to 70, the new process returned the identical next page and
+   reused the publication for candidate paging. A separate closed-workspace
+   upgrade retained the profile, all five PDFs, the identical tracker and
+   the original 14,346,385-byte unsent draft. The latest 120,000-job Linux
+   qualifier passed the cursor and tracker checks. The cold read completed
+   before the control request in that run, leaving the Linux concurrency
+   check unmet.
+   [Ranked workspace qualification](../tools/qualify_ranked_workspace.py) · [Workspace upgrade qualification](../tools/qualify_workspace_backup.py)
+
+   Connect the ranked browser controller to that view. Check saved
+   assessment status in batches of at most 20 IDs. Resume an owned in-flight
+   task by its exact job and task IDs before reading another page. On cursor
+   invalidation, restart at the first page and recheck saved assessments.
+   Recheck the saved eligibility before each start. A newly archived role
+   must return an inactive outcome. Turning automatic assessment off must
+   stop additional starts. Report how far the queue scanned and preserve
+   the user's selected role. Before enabling the queue by default, compare
+   ordered starts, skipped jobs and cursor traffic on the same 50,000-,
+   90,000- and 120,000-job fixtures with simulated workers.
+   [Exact admission](../apps/web_app/src/fit_routes.rs)
 
    A saved document batch can now be resumed on ranked pages. It collects the
    matching document kind, verifies the next saved role by ID, and skips an

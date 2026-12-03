@@ -137,6 +137,18 @@
       "skipped_disabled": true, "skipped_archived": true, "manual_response_equal": true,
       "real_model_starts": 0, "closed_listeners": 2
     },
+    "automatic_fit_ranked_candidate_view": {
+      "source": "a659e3eeb849f238a4da6d8c1fa7f5849ea7f738", "page_size": 50,
+      "linux_workspace": {"passed": 1562, "failed": 0, "ignored": 332},
+      "fixture_jobs": [50000,90000,120000], "candidates": [20000,36000,48000],
+      "ordinary_pages": [800,1440,1920], "candidate_pages": [400,720,960],
+      "ordinary_wire_bytes": [1028595,1851261,2465919], "candidate_wire_bytes": [455429,819031,1091895],
+      "same_ordered_ids": true, "compiled_linux_upgrade": {"from_schema": 69, "to_schema": 70,
+        "ordinary_cursor_retained": true, "publication_reused": true, "restored_pdfs": 5,
+        "draft_bytes": 14346385, "verified_packet_members": 9, "tracker_unchanged": true},
+      "real_model_starts": 0, "browser_queue_connected": false,
+      "latest_linux_ranked_control_completed_during_cold_read": false
+    },
     "fit_completion_snapshot": {
       "source": "704c3913fb50c12df3baee0b31a2f42e7308717f", "matched_http_responses": 20,
       "focused_rust_passed": 96, "real_model_starts": 0,
