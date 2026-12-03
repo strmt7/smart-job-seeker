@@ -6432,11 +6432,13 @@ function webCandidate(item) {
 
   const inspect = element('button', 'Inspect and add');
   const inspectionStatus = element('p', '', 'review-label');
+  const inspectionActions = element('div');
+  inspectionActions.hidden = true;
   inspectionStatus.setAttribute('role', 'status');
   inspectionStatus.setAttribute('aria-live', 'polite');
   inspect.type = 'button';
-  inspect.addEventListener('click', () => inspectWebCandidate(card, item, inspect, inspectionStatus));
-  card.append(inspect, inspectionStatus);
+  inspect.addEventListener('click', () => inspectWebCandidate(card, item, inspect, inspectionStatus, inspectionActions));
+  card.append(inspect, inspectionStatus, inspectionActions);
 
   const add = element('button', 'Enter details manually');
   add.type = 'button';
@@ -6484,14 +6486,6 @@ function selectedWebCandidate(item) {
 }
 
 /**
- * Starts and collects inspection for the selected result and updates its card.
- * @param {HTMLElement} card Result card that receives review controls.
- * @param {object} item Selected result with its exact URL and provider context.
- * @param {HTMLButtonElement} button Action disabled while inspection runs.
- * @param {HTMLElement} status Live status for that action.
- * @returns {Promise<void>} Resolves after displaying completion or recovery.
- */
-/**
  * Describes an inspection result that requires review before a listing can be saved.
  * @param {object} result Terminal receipt for a review-only inspection.
  * @returns {string} The reason and any warning about the inspected excerpts.
@@ -6512,7 +6506,16 @@ function listingReviewOnlyMessage(result) {
   return message;
 }
 
-async function inspectWebCandidate(card, item, button, status) {
+/**
+ * Starts and collects inspection for the selected result and updates its card.
+ * @param {HTMLElement} card Result card that receives review controls.
+ * @param {object} item Selected result with its exact URL and provider context.
+ * @param {HTMLButtonElement} button Action disabled while inspection runs.
+ * @param {HTMLElement} status Live status for that action.
+ * @param {HTMLElement} actions Holds the open control for the latest confirmed result.
+ * @returns {Promise<void>} Resolves after displaying completion or recovery.
+ */
+async function inspectWebCandidate(card, item, button, status, actions) {
   button.disabled = true;
   status.textContent = 'Inspecting listing…';
   try {
@@ -6531,6 +6534,22 @@ async function inspectWebCandidate(card, item, button, status) {
     }
     if (result.review_only !== true && result.job?.classification_sampled === true) summary += ' Classification used excerpts; omitted text may change its meaning.';
     status.textContent = summary + searchTitleNotice(item.title, result);
+    actions.replaceChildren();
+    actions.hidden = true;
+    const id = result.saved?.id;
+    if (result.review_only !== true && typeof id === 'string' && id) {
+      const open = element('button', 'Open saved job', 'button-secondary');
+      open.type = 'button';
+      const title = result.job?.title || item.title;
+      open.setAttribute('aria-label', `Open saved job for ${title}`);
+      open.addEventListener('click', async () => {
+        const isCurrent = () => open.isConnected;
+        try { await openConfirmedSavedJob(id, isCurrent); }
+        catch (error) { if (isCurrent()) notify(error.message); }
+      });
+      actions.append(open);
+      actions.hidden = false;
+    }
     showReviewOnlyRecovery(card, item, result);
     showOtherRoles(card, result);
     showReinspectionPreview(card, result);

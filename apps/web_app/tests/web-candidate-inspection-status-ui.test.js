@@ -9,15 +9,19 @@ const titleNotice = source.split('\n').find(line => line.startsWith('function se
 assert.ok(candidate);
 assert.ok(titleNotice);
 function node(tag, text = '') {
-  return {tag, textContent:text, children:[], listeners:{}, attributes:{},
+  return {tag, textContent:text, children:[], listeners:{}, attributes:{}, isConnected:true,
     append(...items){this.children.push(...items)}, addEventListener(event,fn){this.listeners[event]=fn},
+    replaceChildren(...items){this.children=items},
     setAttribute(key,value){this.attributes[key]=value}};
 }
+const opened = [];
 const context = {candidateSelectionReady:true, selectedCandidates:new Map(), element:node,
   document:{createElement:node,createTextNode:text=>node('text',text)},
   api:async()=>{throw new Error('The page returned HTTP 404; manual review is required')},
   notify(){}, offerListingRecovery:async()=>{}, updateCandidateSelection(){}, queueCandidateSelectionSave(){},
-  sessionStorage:{setItem(){}},followListingInspection:async()=>({saved:{existing:false},job:{title:'Different role'}}),showReviewOnlyRecovery(){},showOtherRoles(){},showReinspectionPreview(){}};
+  sessionStorage:{setItem(){}},followListingInspection:async()=>({saved:{id:'exact-saved-role',existing:false},job:{title:'Different role'}}),
+  async openConfirmedSavedJob(id, isCurrent) { if (isCurrent()) opened.push(id); },
+  showReviewOnlyRecovery(){},showOtherRoles(){},showReinspectionPreview(){}};
 const render = vm.runInNewContext(`${titleNotice}\n${sponsored}\n${candidate}\nwebCandidate`, context);
 (async()=>{
   const item = {url:'https://example.org/role',title:'Role',snippet:'',engines:['provider'],
@@ -40,10 +44,19 @@ const render = vm.runInNewContext(`${titleNotice}\n${sponsored}\n${candidate}\nw
   };
   await button.listeners.click();
   assert.match(status.textContent, /Inspected page title: Different role.*different roles/);
+  const actions = card.children[card.children.indexOf(status) + 1];
+  assert.equal(actions.hidden, false);
+  const open = actions.children[0];
+  assert.equal(open.attributes['aria-label'], 'Open saved job for Different role');
+  await open.listeners.click();
+  assert.deepEqual(opened, ['exact-saved-role']);
+  assert.equal(button.disabled, false);
   context.followListingInspection=async()=>({review_only:true,review_reason:'uncertain',saved:null,job:{title:'Role'}});
   await button.listeners.click();
   assert.match(status.textContent, /could not confirm this is a vacancy; nothing was saved/);
   assert.match(status.textContent, /Enter details manually/);
+  assert.equal(actions.children.length, 0);
+  assert.equal(actions.hidden, true);
   context.followListingInspection=async()=>({review_only:true,review_reason:'not_vacancy',saved:null,job:{title:'Role',classification_sampled:true}});
   await button.listeners.click();
   assert.match(status.textContent, /used excerpts; omitted text/);
