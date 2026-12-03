@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-03",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "48cd41994d1f5f4fdf4e090a7290b2f179a0aa93",
+    "code_checkpoint": "cf0234a902d1fe96c9c0392eef2f0e32a9b69d7c",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,15 +21,16 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "48cd41994d1f5f4fdf4e090a7290b2f179a0aa93",
-    "rust_checkpoint": "48cd41994d1f5f4fdf4e090a7290b2f179a0aa93",
-    "linux_workspace": {"passed": 1560, "failed": 0, "ignored": 331, "sections": 43},
-    "linux_ui_scripts": {"passed": 177, "failed": 0, "all_js_files": 178, "all_js_cases": 208},
-    "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "source": "04dd94b8d7f358adc634c5f1b23d9199730262ac"},
+    "code_checkpoint": "cf0234a902d1fe96c9c0392eef2f0e32a9b69d7c",
+    "rust_checkpoint": "cf0234a902d1fe96c9c0392eef2f0e32a9b69d7c",
+    "linux_workspace": {"passed": 1561, "failed": 0, "ignored": 331, "sections": 43},
+    "linux_ui_scripts": {"passed": 177, "failed": 0, "all_js_files": 178, "all_js_cases": 208, "source": "cf0234a902d1fe96c9c0392eef2f0e32a9b69d7c"},
+    "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "source": "cf0234a902d1fe96c9c0392eef2f0e32a9b69d7c"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
-      "source": "48cd41994d1f5f4fdf4e090a7290b2f179a0aa93", "passed": 358, "failed": 0,
-      "executable_sha256": "042124bc83d3efee1097491dbe4e293f898270ca6bd099cfccdb4f2e98f139bd"
+      "source": "cf0234a902d1fe96c9c0392eef2f0e32a9b69d7c", "passed": 358, "failed": 0,
+      "keyboard_dividers": 3, "app_exited": true,
+      "executable_sha256": "4d6589bdd4bca269601255e6cf9fd4e0ac42b3d61acc17f89a8628022ffb760a"
     },
     "latest_linux_browser_fixtures": {
       "source": "025dbd73a7ea71f068154d429db341d7e19b0c27", "passed": 142, "failed": 0,
@@ -40,13 +41,35 @@
       "windows_failure_job": 144505694083, "windows_candidate_run": 47186218598,
       "retry_budget_ms": 750, "windows_target_library_check": true, "linux_transport_cases_passed": 16,
       "linux_normal_browser_shutdown_cases_passed": 1, "windows_browser_job": 144538790925,
-      "windows_browser_cases_passed": 144, "windows_normal_profile_shutdown_passed": true
+      "windows_browser_cases_passed": 144, "windows_normal_profile_shutdown_passed": true,
+      "windows_build_job": 144538790820, "windows_brief_lock_retry_passed": true,
+      "windows_profile_error_reporting_passed": true, "successful_jobs": 5
+    },
+    "windows_browser_timing_observations": {
+      "unconfirmed_root_exit_run": 47182136313, "unconfirmed_root_exit_job": 144524007537,
+      "navigation_timeout_run": 47184539174, "navigation_timeout_job": 144532729825,
+      "navigation_cases_failed": 2, "navigation_cases_passed": 142,
+      "same_source_passing_run": 47184565554, "same_source_passing_job": 144532836751
+    },
+    "encrypted_export_admission": {
+      "source": "3c1f597043272941d9b6fbf9e8aa3b735cb6490a", "windows_failure_run": 47190804700,
+      "windows_failure_job": 144555458816, "windows_candidate_run": 47197498257,
+      "linux_sqlcipher_store_cases_passed": 135, "linux_sqlcipher_store_cases_ignored": 4,
+      "linux_competing_export_repetitions_passed": {"baseline": 30, "candidate": 30},
+      "committed_wal_row_copied": true
+    },
+    "form_review_label_index": {
+      "source": "05901ee1eaa3ae551fd78821691b4f2ab59e52de", "focused_cases_passed": 32,
+      "chromium_cases_passed": 4, "fields_in_largest_probe": 200, "paired_trials": 7,
+      "projections_per_trial": 14, "mixed_labels_median_microseconds": [343280,2870],
+      "all_repeated_labels_median_microseconds": [226828,2679], "display_labels_and_selectors_identical": true
     },
     "tracked_markdown_rendered": 408,
+    "project_markdown_link_review": {"documents": 405, "broken_internal_paths_or_anchors": 0},
     "strict_rustdoc_crates": 16,
     "source_and_route_inventory": {
-      "source": "48cd41994d1f5f4fdf4e090a7290b2f179a0aa93", "files": 916, "physical_lines": 278681,
-      "function_and_callback_spans": 12797, "server_addresses": 244, "explicit_browser_calls": 304,
+      "source": "cf0234a902d1fe96c9c0392eef2f0e32a9b69d7c", "files": 916, "physical_lines": 278914,
+      "function_and_callback_spans": 12801, "server_addresses": 244, "explicit_browser_calls": 304,
       "reviewed_indirect_calls": 29, "choices_of_one_computed_route": 3,
       "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#expanded-december-3-route-ledger"
     },
@@ -54,7 +77,10 @@
       "source": "c3b0ed5d9f71c96a6826ae607210a3a454cbd2d2", "run": 47176948580, "build_job": 144505320980,
       "successful_jobs": 5, "native_fixture_cases_passed": 1, "requires_windows_sealed_drafts": true,
       "native_model_required": false, "held_out_cases_scored": 0,
-      "answer_snapshot_followup": {"source": "48cd41994d1f5f4fdf4e090a7290b2f179a0aa93", "run": 47194800998, "build_job": 144569828484}
+      "answer_snapshot_followup": {
+        "source": "48cd41994d1f5f4fdf4e090a7290b2f179a0aa93", "run": 47194800998, "build_job": 144569828484,
+        "browser_job": 144569828431, "browser_cases_passed": 144
+      }
     },
     "desktop_tool_settings": {
       "matched_http_responses": 34, "widths": [1280,412], "pending_tasks_recovered_without_new_start": true,

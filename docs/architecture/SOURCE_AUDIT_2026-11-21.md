@@ -1651,6 +1651,23 @@ computed targets all reconciled. The method and indirect receipt SHA-256
 values were `deefe9e4e50f7c31e2ad91d2496e6d691d9d6039d80cc595e2e619c1f5c5930c`
 and `88ad87bfb482a95e5102a97492c931ed609d16baa6718e3bb23a48c07576dc2f`.
 
+At `3c1f5970`, the same 916 files contain 278,747 physical lines and 12,798
+function or callback spans. The structural receipt SHA-256 is
+`ac12250f426e92237255df99126d26f07c26899e29a53fcec0e2599d3c9da15d`.
+All 244 server addresses, 304 explicit call sites, 29 indirect sites and
+three computed targets reconcile to the same methods. The method receipt
+is `070d2711a529d1d855c742610b10d224cd7df295730369a0d5b97613a54a5918`
+and the indirect review receipt is
+`cb0513510c2039a9b47829a0cba368744d3845ffa733e6fce810f2c142798aee`.
+
+The follow-up at `cf0234a9` maps 278,914 lines and 12,801 function or callback
+spans across the same 916 files. The structural receipt is
+`2d5f3a6f373401885e7702174ddf14edec50ebcfa6508664901d0feb78fdc4e6`.
+The route totals and verified methods remain the same. The method receipt is
+`45393be603c8ee2fcec08cc8063ea9015e52d61d8c7297a93e4e7e9a964147f4`
+and the indirect review receipt is
+`026c63f1a038bef5b364ba2e04b317e2e68ebe046243f5d2655ec043ea018213`.
+
 ### Dispatcher admission and reply contracts
 
 The December 3 manual pass traced the entry and exit of `serve_request`, the
@@ -1671,6 +1688,39 @@ shape and the exact retry state. Exercise a valid request, a changed page or
 candidate fact, and a repeat after the task completes. Run the Windows worker
 fixture if the path crosses deferred archive, attachment or sealed storage.
 [Dispatcher and loop](../../apps/web_app/src/main.rs) · [Error responses](../../apps/web_app/src/request_error.rs) · [Deferred archive admission](../../apps/web_app/src/archive_read.rs) · [Deferred email admission](../../apps/web_app/src/email_prepare_worker.rs) · [Form route contract](../../apps/web_app/src/form_navigation_routes.rs)
+
+### Form preview, fill and readback
+
+The manual pass read the production form preview from its inputs through
+warning refresh. Live inspection, exact-label fallback and recorded rehearsal
+consume the original schema. The UI gets a copy with disambiguated labels and
+review flags. Proposed mappings and current field values are checked separately.
+The archived source question retains the site's wording and the review label
+used to distinguish repetitions.
+
+Before applying reviewed values, the fill path checks the current role,
+destination, page structure, replacement snapshots and field constraints. It
+records the consumed approval before applying any field. Existing matching
+values count only after readback. A partial error retains the attempted fields
+and their known verification state. A final read rechecks all accepted values
+and the page structure. For later navigation or focus, the verification pass
+accepts the distinct, completed selector list and checks its selected member
+first. It reports observed failures separately from unchecked fields. The
+128-field and eight-second budgets are checked between browser reads.
+
+At `05901ee1`, the UI projection, fill coverage and warning refresh reuse the
+normalized label groups in each operation. The schema and archived question
+wording keep their original spelling. An indexed group retains selector order
+and the first matching ordinal for a repeated selector. The optimized paired
+probe checked both output lists for empty, single-field, 20-, 100- and 200-field
+forms. It included case and whitespace variants and deliberately repeated
+selectors. Seven interleaved trials each ran 14 projections. At 200 fields,
+the mixed-label medians were 343.280 and 2.870 ms. With all labels repeating,
+the medians were 226.828 and 2.679 ms. This measures label projection in
+isolation. Thirty-two focused tests and four real Chromium fixtures passed,
+including duplicate labels, case variants, wizard rescan and phone-country
+recovery. The live tests prepared forms locally and performed no submission.
+[Form preview and fill](../../apps/web_app/src/form_preview.rs) · [Application navigation](../../apps/web_app/src/form_links.rs) · [Review response](../../apps/web_app/src/form_review_context.rs)
 
 ### Shared candidate and document evidence
 

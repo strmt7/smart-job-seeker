@@ -11,7 +11,7 @@ below; DeepSource's stale-analysis, quota and history limitations remain open.
 
 Reviewed 2026-11-10 against GitHub main `1c411684` and the accessible provider
 state. No finding state was changed through a dashboard or API. The
-[agent instructions](../AGENTS.md#findings-remain-under-detector-control) prohibit
+[agent instructions for the follow-up](https://github.com/strmt7/smart-job-seeker/blob/c05037e154ea89ee480d7b236b071773ccdc12ff/AGENTS.md#findings-remain-under-detector-control) prohibit
 manual closure, dismissal, suppression, ignores and equivalent status changes
 across all current and future detection tools. Fix code and let the detector
 recheck. Unfixable findings remain visible; publishing remains the user's decision.
