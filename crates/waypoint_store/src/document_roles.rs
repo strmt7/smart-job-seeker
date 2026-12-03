@@ -26,6 +26,7 @@ pub struct DocumentRole {
     employer: String,
     location: String,
     requisition_id: Option<String>,
+    canonical_url: Option<String>,
     archived: bool,
 }
 
@@ -37,6 +38,7 @@ impl DocumentRole {
             employer: row.get(2)?,
             location: row.get(3)?,
             requisition_id: row.get(4)?,
+            canonical_url: row.get(5)?,
             archived: row.get(6)?,
         })
     }

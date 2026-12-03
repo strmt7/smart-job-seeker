@@ -792,6 +792,20 @@ JavaScript tests and 90 compiled Chromium layout scenarios passed. The
 candidate SHA-256 was
 `cad763e5513819ddc44251bdeb715e9aad2b54ad00be0fa562fe39c7888dc591`.
 
+### Comparing saved jobs · 3 December 2026
+
+In a compiled workspace with 120,000 fictional jobs, the previous app
+could open the saved listing but offered no duplicate review after the
+ranking reached its response limit. At 1,280 and 412 pixels, the candidate
+opened the bounded comparison picker, disabled the current listing, and
+showed the archived counterpart and its exact source address. The browser
+opened the pair, confirmed both listings described the same position, and
+followed the kept listing. The same decision was read back after starting
+a fresh workspace process. Only the initial ranked request reached the
+response limit. All six listeners closed, 195 JavaScript tests and 90
+compiled Chromium layout scenarios passed. The candidate SHA-256 was
+`d5fec4a00440f90920af1ebb218a21751a457b3718d4b57294396c5bd5f910d3`.
+
 ### Prototyping stable ranked pages · 3 December 2026
 
 A disposable SQLite prototype stored 120,000 fictional ranked IDs under a

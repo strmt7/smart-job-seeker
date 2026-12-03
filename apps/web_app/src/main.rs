@@ -13649,6 +13649,8 @@ mod tests {
         let page: Value = serde_json::from_str(page.split_once("\r\n\r\n").unwrap().1).unwrap();
         let pair = &page["pairs"][0];
         assert_eq!(pair["status"], "pending");
+        assert_eq!(pair["other"]["id"], "second");
+        assert_eq!(pair["other"]["location"], "Berlin");
         assert!(pair["reason"].as_str().unwrap().contains("review it again"));
         let revision = pair["revision"].as_i64().unwrap();
         let body = |revision| {

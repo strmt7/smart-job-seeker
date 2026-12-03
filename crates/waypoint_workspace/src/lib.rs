@@ -1242,6 +1242,17 @@ impl Workspace {
             .select_duplicate_pair(first.as_str(), second.as_str())?)
     }
 
+    pub fn select_duplicate_pair_with_listing(
+        &self,
+        first: &JobIdentityId,
+        second: &JobIdentityId,
+    ) -> Result<Option<(waypoint_store::duplicates::PossibleDuplicate, StoredJob)>, WorkspaceError>
+    {
+        Ok(self
+            .store
+            .select_duplicate_pair_with_listing(first.as_str(), second.as_str())?)
+    }
+
     pub fn has_duplicate_hold(&self, id: &JobIdentityId) -> Result<bool, WorkspaceError> {
         Ok(self.store.has_duplicate_hold(id.as_str())?)
     }

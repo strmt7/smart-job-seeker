@@ -18,7 +18,6 @@ const second={id:'second',title:'Other listing',employer:'Fixture'};
 const requests=[], opened=[];
 const row=vm.runInNewContext(`(${source.slice(start,end)})`,{
  element,
- state:{jobs:[{job:first},{job:second,archived:true}]},
  openJobDetails:(id)=>opened.push(id),
  priorDuplicateDecisionText:describe,
  duplicateComparison:()=>({compare:element('button'),resultBox:element('div')}),
@@ -27,16 +26,21 @@ const row=vm.runInNewContext(`(${source.slice(start,end)})`,{
  refresh:async()=>{},
 });
 (async()=>{
- const panel=row(first,{job_a:'first',job_b:'second',status:'pending',reason:'Fixture',revision:17});
+ const panel=row(first,{job_a:'first',job_b:'second',status:'pending',reason:'Fixture',revision:17,other:second});
+ assert.match(panel.children[0].textContent,/Other listing/);
  const actions=panel.children.find(node=>node.children.length===3);
  await actions.children.find(node=>node.textContent==='Same job, keep this').listeners.click();
  assert.deepEqual(requests,[{path:'/api/duplicates/decide',body:{keep_or_first:'first',other:'second',same:true,revision:17}}]);
- const kept={job_a:'first',job_b:'second',status:'same',preferred_job:'second'};
+ const kept={job_a:'first',job_b:'second',status:'same',preferred_job:'second',other:second};
  const jump=row(first,kept).children.find(node=>node.textContent==='Open kept listing');
  assert.equal(jump.type,'button');
  jump.listeners.click();
  assert.deepEqual(opened,['second']);
- assert.ok(row(second,kept).children.every(node=>node.tag!=='button'));
+ assert.ok(row(second,{...kept,other:first}).children.every(node=>node.tag!=='button'));
  assert.ok(row(first,{...kept,preferred_job:'absent'}).children.every(node=>node.tag!=='button'));
+ assert.ok(row(first,{...kept,other:first}).children.every(node=>node.tag!=='button'));
+ const scoped=[];
+ row(first,kept,{openKept:id=>scoped.push(id)}).children[1].listeners.click();
+ assert.deepEqual(scoped,['second']);
  console.log('Duplicate review context checks passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

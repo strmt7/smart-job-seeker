@@ -1180,9 +1180,23 @@ impl Store {
         first: &str,
         second: &str,
     ) -> rusqlite::Result<Option<PossibleDuplicate>> {
+        Ok(self
+            .select_duplicate_pair_with_listing(first, second)?
+            .map(|(pair, _)| pair))
+    }
+
+    /// Resolve the counterpart's display data in the same transaction as the decision revision.
+    pub fn select_duplicate_pair_with_listing(
+        &self,
+        first: &str,
+        second: &str,
+    ) -> rusqlite::Result<Option<(PossibleDuplicate, StoredJob)>> {
         if first == second {
             return Ok(None);
         }
+        let Ok(other_id) = waypoint_domain::JobIdentityId::new(second) else {
+            return Ok(None);
+        };
         let transaction = self.conn.unchecked_transaction()?;
         insert_duplicate_candidate(
             &transaction,
@@ -1198,6 +1212,10 @@ impl Store {
                 params![a, b],
             )?
             .pop();
+        let pair = match pair {
+            Some(pair) => self.get_job(&other_id)?.map(|other| (pair, other)),
+            None => None,
+        };
         transaction.commit()?;
         Ok(pair)
     }
@@ -1566,8 +1584,13 @@ mod tests {
         assert_eq!(pair.status, "pending");
         assert!(store.has_duplicate_hold("a").unwrap());
         assert!(store.has_duplicate_hold("b").unwrap());
-        let repeated = store.select_duplicate_pair("a", "b").unwrap().unwrap();
+        let (repeated, other) = store
+            .select_duplicate_pair_with_listing("a", "b")
+            .unwrap()
+            .unwrap();
         assert_eq!(repeated.revision, pair.revision);
+        assert_eq!(other.id.as_str(), "b");
+        assert_eq!(other.title, "Support Associate");
         assert!(store
             .decide_duplicate_at_revision("a", "b", false, pair.revision)
             .unwrap());

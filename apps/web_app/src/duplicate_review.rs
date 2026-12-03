@@ -1,7 +1,9 @@
 //! Duplicate-review commands and their bindings to current saved listings.
 use crate::{answer_task, duplicate_compare, duplicate_search, model_preferences, random_id};
+use serde::Serialize;
 use serde_json::{json, Value};
 use waypoint_domain::{JobIdentityId, Sha256Digest};
+use waypoint_store::{duplicates::PossibleDuplicate, StoredJob};
 use waypoint_workspace::Workspace;
 
 pub(super) enum Route {
@@ -62,11 +64,11 @@ impl Route {
                 if first == second {
                     return Err("Choose a different saved job".into());
                 }
-                let pair = ws
-                    .select_duplicate_pair(&first, &second)
+                let (pair, other) = ws
+                    .select_duplicate_pair_with_listing(&first, &second)
                     .map_err(|error| error.to_string())?
                     .ok_or("One of the selected jobs is no longer saved")?;
-                Ok(json!({ "pair": pair }))
+                Ok(json!({ "pair": PresentedPair { pair, other: Some(other.into()) } }))
             }
             Self::Decide => decide(ws, body),
             Self::Coverage => {
@@ -82,6 +84,53 @@ impl Route {
                 }))
             }
         }
+    }
+}
+
+#[derive(Serialize)]
+struct Counterpart {
+    id: JobIdentityId,
+    title: String,
+    employer: String,
+    location: String,
+    requisition_id: Option<String>,
+    canonical_url: Option<String>,
+}
+
+impl From<StoredJob> for Counterpart {
+    fn from(job: StoredJob) -> Self {
+        Self {
+            id: job.id,
+            title: job.title,
+            employer: job.employer,
+            location: job.location,
+            requisition_id: job.requisition_id,
+            canonical_url: job.canonical_url,
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub(crate) struct PresentedPair {
+    #[serde(flatten)]
+    pair: PossibleDuplicate,
+    other: Option<Counterpart>,
+}
+
+impl PresentedPair {
+    pub(crate) fn from_saved(
+        ws: &Workspace,
+        current: &JobIdentityId,
+        pair: PossibleDuplicate,
+    ) -> Result<Self, crate::request_error::RequestError> {
+        let counterpart = if pair.job_a == current.as_str() {
+            &pair.job_b
+        } else {
+            &pair.job_a
+        };
+        let other_id = JobIdentityId::new(counterpart).map_err(|error| error.to_string())?;
+        let other = ws.job(&other_id)?.map(Counterpart::from);
+        Ok(Self { pair, other })
     }
 }
 

@@ -127,10 +127,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 .duplicate-pair-picker { margin-top: 12px; }
 .duplicate-pair-picker label { display: grid; gap: 4px; margin-top: 8px; }
 .duplicate-pair-picker input { min-width: 0; }
-.duplicate-pair-results { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
-.duplicate-pair-results li { min-width: 0; overflow-wrap: anywhere; }
-.duplicate-pair-results button { text-align: left; }
-.duplicate-pair-results .footnote { display: block; }
+.duplicate-pair-picker > button { margin-top: 8px; }
 .score { background: #e1eee6; color: #215a45; font-weight: 600; }
 .job-state { border-radius: 6px; background: #f0f2ee; }
 aside>section,.settings-content>section,.settings-content .local-tools { border-color: var(--line); border-radius: 11px; }

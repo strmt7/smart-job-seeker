@@ -248,9 +248,13 @@ impl Read {
                     if workspace.job(&job)?.is_none() {
                         return Err(RequestError::from("This listing is no longer saved"));
                     }
-                    Ok(workspace.duplicate_review_page(&job, &after)?)
+                    let page = workspace.duplicate_review_page(&job, &after)?;
+                    let pairs = page.pairs.into_iter().map(|pair| {
+                        crate::duplicate_review::PresentedPair::from_saved(workspace, &job, pair)
+                    }).collect::<Result<Vec<_>, _>>()?;
+                    Ok(json!({"pairs": pairs, "total": page.total, "next_cursor": page.next_cursor}))
                 })?;
-                crate::json_reply(stream, "200 OK", json!(page));
+                crate::json_reply(stream, "200 OK", page);
             }
             Self::EmailComposer { job } => {
                 crate::json_reply(
