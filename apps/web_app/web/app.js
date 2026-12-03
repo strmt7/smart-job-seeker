@@ -6282,7 +6282,42 @@ let webBatchRunning=false,webBatchTask=null;
 let webBatchPage=0;
 function repeatedCandidateDetails(data){const items=Array.isArray(data?.repeated_references)?data.repeated_references.slice(0,10):[];if(!items.length)return null;const total=Number.isSafeInteger(data.previously_seen)?data.previously_seen:items.length,box=element('details','','repeated-search-results');box.append(element('summary',`Repeated results: showing ${items.length} of ${total}`),element('p','These are exact URLs already found in an earlier search page. Search-engine labels are provider-reported; the listings remain unverified.','footnote'));for(const item of items){const engines=Array.isArray(item.engines)?item.engines.filter(x=>typeof x==='string').join(', '):'';box.append(element('p',`${item.title || 'Untitled'} · ${item.url || 'URL unavailable'}${engines?` · ${engines}`:''}${item.engines_limited?' · engine list limited':''}${item.published_date?` · ${item.published_date}`:''}${Array.isArray(item.alternative_published_dates)&&item.alternative_published_dates.length?` · other dates: ${item.alternative_published_dates.join(', ')}`:''}${item.dates_limited?' · date list limited':''}`,'footnote'));}return box;}
 function renderWebBatch(batch){lastRenderedWebBatch=batch;const displayGroups=[...(Array.isArray(batch.priorGroups)?batch.priorGroups:[]),...batch.groups];if(Array.isArray(batch.priorGroups)&&batch.priorGroups.length){const seen=new Set();for(let i=0;i<displayGroups.length;i++){const group=displayGroups[i],data=group?.data;if(!data||!Array.isArray(data.results))continue;const unique=[],duplicates=[];for(const item of data.results){if(typeof item?.url==='string'&&seen.has(item.url))duplicates.push(item);else{unique.push(item);if(typeof item?.url==='string')seen.add(item.url);}}if(duplicates.length){const references=[...(Array.isArray(data.repeated_references)?data.repeated_references:[]),...duplicates],omitted=Math.max(0,references.length-100);displayGroups[i]={...group,data:{...data,results:unique,previously_seen:(Number.isSafeInteger(data.previously_seen)?data.previously_seen:0)+duplicates.length,repeated_references:references.slice(0,100),repeated_references_omitted:(Number.isSafeInteger(data.repeated_references_omitted)?data.repeated_references_omitted:0)+omitted}};}}}
- function withReports(item){const merged={...item,engines:Array.isArray(item.engines)?item.engines.slice(0,8):[],alternative_published_dates:Array.isArray(item.alternative_published_dates)?item.alternative_published_dates.slice(0,4):[],alternative_indexed_dates:Array.isArray(item.alternative_indexed_dates)?item.alternative_indexed_dates.slice(0,4):[],engines_limited:item.engines_limited===true,dates_limited:item.dates_limited===true,coverage_limited:item.coverage_limited===true||batch.inProgress===true||batch.recovery?.recovered_partial===true||batch.recovery?.cancelled===true||batch.recovery?.status==='failed'||batch.recovery?.limit_reached===true||batch.recovery?.coverage?.unattempted_pages>0};for(const group of displayGroups){const data=group.data;if(group.error||data?.limited===true||data?.repeated_references_omitted>0||!Number.isSafeInteger(data?.unresponsive_engines)||data.unresponsive_engines!==0)merged.coverage_limited=true;for(const report of Array.isArray(data?.repeated_references)?data.repeated_references:[]){if(report.url!==item.url)continue;if(report.provider_sponsored_marker===true)merged.provider_sponsored_marker=true;for(const date of [report.indexed_date,...(Array.isArray(report.alternative_indexed_dates)?report.alternative_indexed_dates:[])]){if(!date||date===merged.indexed_date||merged.alternative_indexed_dates.includes(date))continue;if(!merged.indexed_date)merged.indexed_date=date;else if(merged.alternative_indexed_dates.length<4)merged.alternative_indexed_dates.push(date);else merged.dates_limited=true;}if(merged.title_missing===true && report.title_missing===false && typeof report.title==='string' && report.title.trim()){merged.title=report.title;merged.title_missing=false;}if((typeof merged.snippet!=='string'||!merged.snippet.trim()) && typeof report.snippet==='string' && report.snippet.trim())merged.snippet=report.snippet;for(const engine of Array.isArray(report.engines)?report.engines:[]){if(!merged.engines.includes(engine)){if(merged.engines.length<8)merged.engines.push(engine);else merged.engines_limited=true;}}for(const date of [report.published_date,...(Array.isArray(report.alternative_published_dates)?report.alternative_published_dates:[])]){if(!date||date===merged.published_date||merged.alternative_published_dates.includes(date))continue;if(!merged.published_date)merged.published_date=date;else if(merged.alternative_published_dates.length<4)merged.alternative_published_dates.push(date);else merged.dates_limited=true;}merged.engines_limited ||= report.engines_limited===true;merged.dates_limited ||= report.dates_limited===true;}}return merged;}
+ const {reportsByUrl,coverageLimited}=indexWebBatchReports(displayGroups,batch);
+
+ /**
+  * Adds bounded provider reports for this result's exact URL in search order.
+  * @param {object} item Current web candidate returned by the provider.
+  * @returns {object} Display candidate with its advisory search context.
+  */
+ function withReports(item){
+  const merged={
+   ...item,
+   engines:Array.isArray(item.engines)?item.engines.slice(0,8):[],
+   alternative_published_dates:Array.isArray(item.alternative_published_dates)?item.alternative_published_dates.slice(0,4):[],
+   alternative_indexed_dates:Array.isArray(item.alternative_indexed_dates)?item.alternative_indexed_dates.slice(0,4):[],
+   engines_limited:item.engines_limited===true,
+   dates_limited:item.dates_limited===true,
+   coverage_limited:item.coverage_limited===true || coverageLimited,
+  };
+  for(const report of reportsByUrl.get(item.url) || []){
+   if(report.provider_sponsored_marker===true)merged.provider_sponsored_marker=true;
+   mergeCandidateDates(merged,report,'indexed_date','alternative_indexed_dates');
+   if(merged.title_missing===true && report.title_missing===false && typeof report.title==='string' && report.title.trim()){
+    merged.title=report.title;
+    merged.title_missing=false;
+   }
+   if((typeof merged.snippet!=='string' || !merged.snippet.trim()) && typeof report.snippet==='string' && report.snippet.trim())merged.snippet=report.snippet;
+   for(const engine of Array.isArray(report.engines)?report.engines:[]){
+    if(merged.engines.includes(engine))continue;
+    if(merged.engines.length<8)merged.engines.push(engine);
+    else merged.engines_limited=true;
+   }
+   mergeCandidateDates(merged,report,'published_date','alternative_published_dates');
+   merged.engines_limited ||= report.engines_limited===true;
+   merged.dates_limited ||= report.dates_limited===true;
+  }
+  return merged;
+ }
 
  const panel=document.querySelector('#web-search-batch-results'),pageSize=40,total=displayGroups.reduce((n,group)=>n+(Array.isArray(group.data?.results)?group.data.results.length:0),0),pages=Math.max(1,Math.ceil(total/pageSize));
  webBatchPage=Math.min(webBatchPage,pages-1);const start=webBatchPage*pageSize,end=start+pageSize;panel.replaceChildren();
@@ -6338,6 +6373,51 @@ function offerInterruptedSearchRetry(result, priorGroups = [], sourceTask = null
   button
  );
 }
+
+/**
+ * Indexes repeated reports once for the current batch's visible page.
+ * @param {object[]} groups Current and retained search pages in display order.
+ * @param {object} batch Current search and its optional recovery result.
+ * @returns {{reportsByUrl: Map<string, object[]>, coverageLimited: boolean}} Provider reports and shared coverage.
+ */
+function indexWebBatchReports(groups,batch){
+ const reportsByUrl=new Map();
+ const recovery=batch.recovery;
+ let coverageLimited=batch.inProgress===true || recovery?.recovered_partial===true
+  || recovery?.cancelled===true || recovery?.status==='failed'
+  || recovery?.limit_reached===true || recovery?.coverage?.unattempted_pages>0;
+ for(const {data,error} of groups){
+  coverageLimited ||= Boolean(error || data?.limited===true || data?.repeated_references_omitted>0
+   || !Number.isSafeInteger(data?.unresponsive_engines) || data.unresponsive_engines!==0);
+  for(const report of Array.isArray(data?.repeated_references)?data.repeated_references:[]){
+   const url=report?.url;
+   if(typeof url!=='string')continue;
+   const previous=reportsByUrl.get(url);
+   if(previous)previous.push(report);
+   else reportsByUrl.set(url,[report]);
+  }
+ }
+ return {reportsByUrl,coverageLimited};
+}
+
+/**
+ * Adds distinct dates in report order within the candidate's visible limit.
+ * @param {object} candidate Candidate whose date evidence is being assembled.
+ * @param {object} report Provider's repeated report for that candidate.
+ * @param {string} primary Field holding the primary date.
+ * @param {string} alternatives Field holding up to four other dates.
+ * @returns {void} Updates the candidate fields and date-limit indicator.
+ */
+function mergeCandidateDates(candidate,report,primary,alternatives){
+ const dates=Array.isArray(report[alternatives])?report[alternatives]:[];
+ for(const date of [report[primary],...dates]){
+  if(!date || date===candidate[primary] || candidate[alternatives].includes(date))continue;
+  if(!candidate[primary])candidate[primary]=date;
+  else if(candidate[alternatives].length<4)candidate[alternatives].push(date);
+  else candidate.dates_limited=true;
+ }
+}
+
 function webBatchSummary(result,prefix=''){if(result.recovered_partial)return `${prefix}Search was interrupted: ${result.processed} of ${result.total} requested pages were saved. Another request may have been in progress. Links remain unverified.`;const c=result.coverage;const outcome=result.status==='failed'?'stopped unexpectedly':result.cancelled?'stopped':c?.unattempted_pages>0?'stopped early':'finished';const pages=n=>n===1?'page':'pages';let text=`${prefix}Search ${outcome}: ${Number.isSafeInteger(c?.attempted_pages)?c.attempted_pages:result.processed} of ${result.total} pages attempted.`;if(c){text+=` ${c.succeeded_pages} succeeded, ${c.failed_pages} failed, ${c.unattempted_pages} not attempted.`;if(c.fetched_unreported_pages)text+=` ${c.fetched_unreported_pages} fetched ${pages(c.fetched_unreported_pages)} could not be delivered.`;if(c.limited_pages)text+=` ${c.limited_pages} ${pages(c.limited_pages)} had limited results.`;if(c.pages_with_unresponsive_engines)text+=` ${c.pages_with_unresponsive_engines} ${pages(c.pages_with_unresponsive_engines)} reported unavailable engines.`;if(c.pages_with_unknown_engine_availability)text+=` ${c.pages_with_unknown_engine_availability} ${pages(c.pages_with_unknown_engine_availability)} did not report engine availability.`;}if(result.limit_reached)text+=' Reached the search history limit.';if(result.history_saved===false)text+=' Search history could not be saved for restart recovery.';if(result.error)text+=` ${result.error}.`;if(result.provider_stop?.pause)text+=' '+formatWebProviderPause(result.provider_stop.pause);return text+' Links remain unverified.';}
 let webBatchStorageWarning=false;
 function rememberWebBatch(task){try{sessionStorage.setItem('waypoint-web-search-batch',JSON.stringify({task,groups:[]}));}catch(error){if(!webBatchStorageWarning){webBatchStorageWarning=true;notify('Browser session recovery is unavailable; search can continue and backend recovery may still be available.');}}}
