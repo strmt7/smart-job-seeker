@@ -743,20 +743,18 @@ impl BrowserProcess {
             return err(NO_BROWSER);
         }
         let deadline = Instant::now() + timeout;
-        let mut last_error = None;
         let candidates = &binaries[..binaries.len().min(12)];
-        let mut attempted = 0;
+        let mut failures = Vec::with_capacity(candidates.len());
         for (index, exe) in candidates.iter().enumerate() {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
                 break;
             }
             let budget = candidate_budget(remaining, index, candidates.len());
-            attempted += 1;
             match Self::launch_one(exe, budget, visible) {
                 Ok(browser) => return Ok(browser),
                 Err(BrowserLaunchError::Startup(error)) => {
-                    last_error = Some(CdpError(format!("{}: {error}", exe.display())));
+                    failures.push(format!("{}: {error}", exe.display()));
                 }
                 Err(BrowserLaunchError::Cleanup { startup, cleanup }) => {
                     return err(format!(
@@ -766,10 +764,14 @@ impl BrowserProcess {
                 }
             }
         }
-        let error = last_error.unwrap_or_else(|| CdpError("browser startup timed out".into()));
+        let detail = if failures.is_empty() {
+            "browser startup timed out".into()
+        } else {
+            failures.join(" | ")
+        };
         Err(CdpError(format!(
-            "{} (tried {attempted} of {} browser candidates)",
-            error.0,
+            "{detail} (tried {} of {} browser candidates)",
+            failures.len(),
             binaries.len()
         )))
     }
@@ -882,6 +884,15 @@ impl BrowserProcess {
                             "browser debugging endpoint not ready: {:?}",
                             other.map(|r| r.status).map_err(|e| e.to_string())
                         ));
+                    }
+                    match self.child.exited() {
+                        Ok(true) => {
+                            return err("browser exited after reporting its debugging port")
+                        }
+                        Ok(false) => {}
+                        Err(error) => {
+                            return err(format!("could not inspect browser startup: {error}"))
+                        }
                     }
                     std::thread::sleep(Duration::from_millis(50));
                 }
@@ -1913,6 +1924,67 @@ mod tests {
             BrowserProcess::launch_candidates(&paths, Duration::from_secs(20), false).unwrap();
         assert_ne!(browser.port, 0);
         assert!(browser.user_data_dir.is_dir());
+    }
+
+    #[test]
+    fn reports_each_failed_browser_candidate() {
+        let directory = tempfile::tempdir().unwrap();
+        let first = directory.path().join("fictional-chromium.exe");
+        let second = directory.path().join("fictional-fallback.exe");
+        let error =
+            BrowserProcess::launch_candidates(&[first, second], Duration::from_secs(5), false)
+                .err()
+                .expect("neither browser exists");
+        assert!(error.0.contains("fictional-chromium.exe:"));
+        assert!(error.0.contains("fictional-fallback.exe:"));
+        assert!(error.0.contains("tried 2 of 2 browser candidates"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_browser_that_exits_after_reporting_its_port_stops_waiting_for_startup() {
+        use std::{net::TcpListener, os::unix::fs::PermissionsExt};
+
+        let directory = tempfile::tempdir().unwrap();
+        let executable = directory.path().join("fictional-browser");
+        let gate = directory.path().join("fictional-browser.release");
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let script = r#"#!/bin/sh
+for argument do
+    case "$argument" in --user-data-dir=*) profile=${argument#*=} ;; esac
+done
+printf '%s\n' FIXTURE_PORT > "$profile/DevToolsActivePort"
+while [ ! -f "$0.release" ]; do sleep 0.05; done
+"#;
+        std::fs::write(
+            &executable,
+            script.replace("FIXTURE_PORT", &port.to_string()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let fixture = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < deadline {
+                if listener.accept().is_ok() {
+                    std::fs::write(&gate, b"exit").unwrap();
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            false
+        });
+        let error = BrowserProcess::launch_with_binary(&executable, Duration::from_secs(5), false)
+            .err()
+            .expect("the fictional browser never serves a version response");
+        assert!(fixture.join().unwrap());
+        assert!(
+            error
+                .0
+                .contains("browser exited after reporting its debugging port"),
+            "{error}"
+        );
     }
 
     #[test]
