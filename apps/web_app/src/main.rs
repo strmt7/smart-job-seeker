@@ -54,6 +54,7 @@ mod fit_control_tests;
 mod fit_routes;
 mod fit_task;
 mod form_capture_task;
+mod form_inspection_routes;
 mod form_links;
 mod form_preview;
 #[cfg(windows)]
@@ -2694,6 +2695,17 @@ fn serve_request(
     ) {
         return result;
     }
+    if let Some(result) = form_inspection_routes::reply(
+        stream,
+        ws,
+        session,
+        &path,
+        &body,
+        #[cfg(test)]
+        readiness_fixture,
+    ) {
+        return result;
+    }
     match path.as_str() {
         "/api/office-path" => {
             let value = body["path"].as_str().ok_or("Missing LibreOffice path")?;
@@ -4724,265 +4736,6 @@ fn serve_request(
                 .clear_manual_review_reason(&id, reason, revision)
                 .map_err(|e| e.to_string())?;
             json_reply(stream, "200 OK", json!({"removed": removed}));
-        }
-        "/api/form/inspect-start" => {
-            if application_check::busy()
-                || form_task::busy()
-                || candidate_task::busy()
-                || form_links::busy()
-                || custom_choice_action::busy()
-                || form_capture_task::busy()
-                || job_capture::busy()
-            {
-                return Err("Wait for the current browser inspection to finish".into());
-            }
-            let queued = body["queued_review"].as_bool() == Some(true);
-            if (queued || body["require_no_session"].as_bool() == Some(true))
-                && session
-                    .as_ref()
-                    .is_some_and(|current| current.created.elapsed() <= current.ttl)
-            {
-                return Err(
-                    "Close the active review session before opening the next queued job".into(),
-                );
-            }
-            let id = JobIdentityId::new(body["id"].as_str().ok_or("missing id")?)
-                .map_err(|e| e.to_string())?;
-            let job = if queued {
-                ws.read_snapshot(|ws| -> Result<_, request_error::RequestError> {
-                    let job = ws.job(&id)?.ok_or("This queued job is no longer saved")?;
-                    if let Some(reason) = workspace_read::review_queue_status(ws, &job)?.blocker() {
-                        return Err(reason.into());
-                    }
-                    Ok(job)
-                })?
-            } else {
-                ws.job(&id)?.ok_or("Job not found")?
-            };
-            if !queued
-                && !matches!(
-                    job.state,
-                    ApplicationState::Shortlisted | ApplicationState::Prepared
-                )
-            {
-                return Err("Shortlist the job before inspecting its application".into());
-            }
-            waypoint_workspace::default_registry()
-                .check_public_route(&job.source, waypoint_policy::Operation::Read)
-                .map_err(|e| e.to_string())?;
-            let description = ws.job_description(&id)?;
-            let source_route = body["source_application"].as_bool() == Some(true);
-            let listing_binding = saved_listing_binding::SavedListingBinding::capture(
-                &job,
-                description.as_deref(),
-                source_route,
-            )
-            .map_err(|_| "Job has no application URL")?;
-            let url = if source_route {
-                ws.job_application_route(&id)?
-                    .ok_or("Source application link is unavailable; refresh the listing")?
-            } else {
-                listing_binding.listing_url.clone()
-            };
-            if !url.starts_with("https://") || !waypoint_connectors::is_public_host_url(&url) {
-                return Err("Application URL is not a public HTTPS URL".into());
-            }
-            let visible = body["visible"].as_bool().unwrap_or(false);
-            let experiences = navigation_experiences(ws, &id)?;
-            let profile: Value = match ws.candidate_profile().map_err(|e| e.to_string())? {
-                Some(text) => {
-                    serde_json::from_str(&text).map_err(|_| "stored profile is invalid")?
-                }
-                None => json!({}),
-            };
-            let model = form_task::ModelSource::Native(model_preferences::for_native(ws)?);
-            #[cfg(test)]
-            let model = readiness_fixture.map_or(model, form_task::ModelSource::ReadinessFixture);
-            interrupt_session(ws, session, "Another application was opened")?;
-            let task_id = random_id()?;
-            let pending_revision = form_task::begin_pending(ws, &id, &task_id, now())?;
-            if let Err(error) = form_task::start_with_source(
-                task_id.clone(),
-                id.clone(),
-                url,
-                profile,
-                model,
-                visible,
-                form_task::InspectionContext {
-                    pending_revision,
-                    experiences,
-                    listing_binding: Some(listing_binding),
-                    queued_review: queued,
-                },
-            ) {
-                if let Err(cleanup) = form_task::finish_pending(ws, &id, &task_id, pending_revision)
-                {
-                    return Err(format!("{error}; {cleanup}").into());
-                }
-                return Err(error.into());
-            }
-            json_reply(stream, "200 OK", json!({"task_id":task_id}));
-        }
-        "/api/form/inspect-cancel" => {
-            let task_id = body["task_id"]
-                .as_str()
-                .ok_or("Missing form inspection task")?;
-            json_reply(stream, "200 OK", form_task::cancel(task_id)?);
-        }
-        "/api/form/inspect-status" => {
-            let task_id = body["task_id"].as_str().ok_or("missing task id")?;
-            if let Some(error) = form_task::completed_failure(task_id)? {
-                json_reply(stream, "200 OK", json!({"status":"failed","error":error}));
-                return Ok(());
-            }
-            let Some(finished) = form_task::poll_for_review(task_id, |inspection| {
-                let Some(job) = ws
-                    .job(&inspection.job_id)
-                    .map_err(|error| error.to_string())?
-                else {
-                    return Ok(Some("Job no longer exists".into()));
-                };
-                let current = matches!(
-                    job.state,
-                    ApplicationState::Shortlisted | ApplicationState::Prepared
-                ) && form_destination_current(
-                    ws,
-                    &job,
-                    &inspection.url,
-                    inspection.listing_binding.as_ref(),
-                )?;
-                Ok((!current)
-                    .then(|| "Job or destination changed. Inspect the application again.".into()))
-            })?
-            else {
-                json_reply(stream, "200 OK", form_task::progress(task_id)?);
-                return Ok(());
-            };
-            let form_task::Finished {
-                job_id,
-                pending_revision,
-                url,
-                listing_binding,
-                profile_digest,
-                visible,
-                experience_revisions,
-                inference,
-                result,
-            } = finished;
-            let (mut driver, mut preview) = match result {
-                Ok(value) => value,
-                Err(error) => {
-                    let error =
-                        record_inspection_failure(ws, task_id, &job_id, pending_revision, error)?;
-                    json_reply(stream, "200 OK", json!({"status":"failed","error":error}));
-                    return Ok(());
-                }
-            };
-            if !experience_revisions.is_empty() {
-                let current = ws.form_experiences().map_err(|e| e.to_string())?;
-                if !experience_selection_current(&experience_revisions, &preview.schema, &current) {
-                    preview.suggestions.clear();
-                    preview.manual_review.push("The selected lessons changed or expired during inspection. Suggestions were discarded. Inspect again.".into());
-                }
-            }
-            if !preview.manual_review.is_empty() {
-                ws.mark_manual_review(&job_id, "Application needs manual review", now())
-                    .map_err(|e| e.to_string())?;
-            }
-            let ttl = if visible {
-                VISIBLE_SESSION_TTL
-            } else {
-                SESSION_TTL
-            };
-            let session_id = random_id()?;
-            let screenshot = driver.screenshot_base64().ok();
-            if screenshot.is_none() {
-                preview
-                    .manual_review
-                    .push("Inspection screenshot is unavailable".into());
-            }
-            let (links, other_links, other_links_available) =
-                form_links::links_for_review(&mut driver, &mut preview.manual_review);
-            let mut record = match random_id()
-                .and_then(|id| attempt_record::AttemptRecord::start(ws, &job_id, &id, now()))
-            {
-                Ok(Some(record)) => Some(record),
-                Ok(None) => {
-                    preview.manual_review.push(
-                        "Attempt record unavailable: a disk-backed workspace is required".into(),
-                    );
-                    None
-                }
-                Err(error) => {
-                    preview
-                        .manual_review
-                        .push(format!("Attempt record unavailable: {error}"));
-                    None
-                }
-            };
-            if let Some(record) = &mut record {
-                if let Some(binding) = listing_binding
-                    .as_ref()
-                    .filter(|binding| binding.source_route)
-                {
-                    if let Err(error) =
-                        record.source_application_route(&binding.source, &url, now())
-                    {
-                        preview
-                            .manual_review
-                            .push(format!("Source route record incomplete: {error}"));
-                    }
-                }
-                if let Err(error) = attempt_record::capture_inspection(
-                    &mut driver,
-                    record,
-                    &preview.schema.origin,
-                    &preview.manual_review,
-                    &preview.fields_for_review(),
-                    screenshot.as_deref(),
-                    now(),
-                ) {
-                    preview
-                        .manual_review
-                        .push(format!("Inspection evidence incomplete: {error}"));
-                }
-            }
-            if !preview.manual_review.is_empty() {
-                ws.mark_manual_review(&job_id, "Application needs manual review", now())
-                    .map_err(|e| e.to_string())?;
-            }
-            json_reply(
-                stream,
-                "200 OK",
-                json!({"status":"complete","fields":preview.fields_for_review(),"model_review_selectors":preview.model_review_selectors,"repeated_label_selectors":preview.repeated_label_selectors(),"suggestions":preview.suggestions,"manual_review":preview.manual_review,"session_id":session_id,"origin":preview.schema.origin,"expires_in_seconds":ttl.as_secs(),"visible":visible,"source_route":listing_binding.as_ref().is_some_and(|binding| binding.source_route),"fill_attempted":false,"screenshot":screenshot,"links":links,"other_links":other_links,"other_links_available":other_links_available,"inference":inference}),
-            );
-            *session = Some(ReviewSession {
-                id: session_id,
-                job_id,
-                inspection_task_id: task_id.to_owned(),
-                inspection_pending_revision: pending_revision,
-                experience_revisions: experience_revisions.clone(),
-                url,
-                listing_binding,
-                profile_digest,
-                preview,
-                driver,
-                created: Instant::now(),
-                ttl,
-                filled: false,
-                fill_attempted: false,
-                completed_selectors: vec![],
-                prior_sections: vec![],
-                prior_sections_omitted: false,
-                answer_drafts: Default::default(),
-                visible,
-                staged_files: vec![],
-                attachments: vec![],
-                pending_choice_visual: None,
-                selected_choices: vec![],
-                last_visual_freshness_key: None,
-                record,
-            });
         }
         "/api/form/custom-choices" => {
             let id = body["session_id"].as_str().ok_or("missing session")?;
@@ -8332,55 +8085,6 @@ fn serve_request(
         "/api/form/recapture-status" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;
             json_reply(stream, "200 OK", settle_form_recapture(ws, session, id)?);
-        }
-        "/api/form/review-context" => {
-            json_reply(
-                stream,
-                "200 OK",
-                form_review_context::read(ws, session.as_ref(), &body)?,
-            );
-        }
-        "/api/form/session-status" => {
-            let current = session
-                .as_ref()
-                .filter(|current| current.created.elapsed() <= current.ttl);
-            let pending_inspection = form_task::pending()?;
-            let pending_navigation = form_links::pending()?;
-            json_reply(
-                stream,
-                "200 OK",
-                match current {
-                    Some(current) => {
-                        let completed = (body["session_id"].as_str() == Some(current.id.as_str()))
-                            .then_some(&current.completed_selectors);
-                        json!({"active":true,"session_id":current.id,"job_id":current.job_id.as_str(),"visible":current.visible,"source_route":current.listing_binding.as_ref().is_some_and(|binding| binding.source_route),"fill_attempted":current.fill_attempted,"completed_selectors":completed})
-                    }
-                    None => {
-                        json!({"active":false,"inspection":pending_inspection,"navigation":pending_navigation.map(|(task,job)| json!({"task":task,"job":job})),"recapture":form_capture_task::pending()?})
-                    }
-                },
-            );
-        }
-        "/api/form/close" => {
-            let requested = body["session_id"].as_str().ok_or("missing session")?;
-            if session.as_ref().is_none_or(|s| s.id != requested) {
-                return Err("Form session expired or does not match".into());
-            }
-            if let Some(current) = session.as_mut() {
-                if let Some(record) = &mut current.record {
-                    record.event(json!({"type":"review_session_closed","time":now(),"submitted_by_waypoint":false}))?;
-                    record.status("review_session_closed", now())?;
-                }
-                form_task::finish_pending(
-                    ws,
-                    &current.job_id,
-                    &current.inspection_task_id,
-                    current.inspection_pending_revision,
-                )?;
-            }
-            history_advice::TASK.invalidate_session(requested, "Review session closed")?;
-            *session = None;
-            json_reply(stream, "200 OK", json!({"ok":true}));
         }
         "/api/letter/export-start" => {
             if body["reviewed"].as_bool() != Some(true) {
