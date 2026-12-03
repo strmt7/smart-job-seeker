@@ -441,6 +441,19 @@
       "linux_schema_upgrade": [68,69], "jobs_exported": 2, "pdfs_reopened": 5,
       "original_draft_bytes": 14346385, "tracker_bytes_equal": true, "closed_listeners": 2,
       "windows_encrypted_migration_run": 47156983148, "windows_standard_account_upgrade_run": 47172253783,
+      "windows_standard_account_upgrade": {
+        "source": "e7dc41d582a2da176fd173b61d34f936ca8ea4ff", "build_job": 144488494140, "successful_jobs": 5,
+        "candidate_bundle_sha256": "d7b21431428feca947d402d694ab6c1093ed9b09a50aae38ea5549f129ebfe7a",
+        "predecessor_bundle_sha256": "caeb22e5feb2dc5ddc0c1e634c468eb0f66ae0c642963545601641a76e8dfa0f",
+        "candidate_executable_sha256": "b2047ccae925ac186299a4da5c86d97174195a569f4c579dcdf701dccdde04e6",
+        "predecessor_executable_sha256": "cd9b662ab0a34f057c8631362f87169fbe20fc7a58ce88f0d5cfb4f66c75ba5e",
+        "administrator": false, "default_install_and_shortcut": true, "database": "SQLCipher and DPAPI",
+        "restored_files": 14, "restored_bytes": 36037256, "pdfs_reopened": 5, "draft_bytes": 14346385,
+        "verified_packet_files": 9, "profile_reopened": true, "closed_listeners": 3,
+        "tracker_decoded_sha256": "0c0949c752eeb9a0c8efb115f6ab07c9dab7d8f34b786cda1de6e95af60b65ed",
+        "tracker_bytes_equal": true, "missing_key_retry_verified": true, "uninstalled": true,
+        "disposable_account_and_profile_removed": true, "bundle_scope": "minimal with system PATH tools"
+      },
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-a-previous-version-workspace"
     },
     "email_composer_context_race": {

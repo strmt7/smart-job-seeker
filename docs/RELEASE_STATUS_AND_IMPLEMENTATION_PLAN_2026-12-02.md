@@ -417,13 +417,14 @@ workspace tests passed. The Windows cross-version migration reopened the
 original encrypted workspace artifacts and tracker. The package check failed
 before installation because the archived packager lacked its staging
 directory. The workflow and current packager now create that directory.
-Repeat the standard-account upgrade and qualify blocked downloads and retry
-behavior during an offline installation and runtime setup.
-[Cross-version data evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-a-previous-version-workspace) · [Initial Windows failure](https://github.com/strmt7/smart-job-seeker/actions/runs/47151219621/job/144412907481) · [Windows workspace migration](https://github.com/strmt7/smart-job-seeker/actions/runs/47156983148) · [Package upgrade follow-up](https://github.com/strmt7/smart-job-seeker/actions/runs/47168824552)
-The first follow-up used a checkpoint with an unformatted test assertion.
-The next checkpoint fixed it and passed the workspace format check. The
-qualification now follows the replacement run.
-[Format result](https://github.com/strmt7/smart-job-seeker/actions/runs/47168775196/job/144476096943) · [Replacement run](https://github.com/strmt7/smart-job-seeker/actions/runs/47172253783)
+On December 3 the replacement passed all five jobs at `e7dc41d5`. The minimal
+package upgraded under a standard account and reopened 14 SQLCipher and DPAPI
+workspace files totaling 36,037,256 bytes. It verified all five PDFs, nine
+packet members, the original 14,346,385-byte unsent draft, identical tracker
+bytes and missing-key recovery. The default shortcut, three listener
+closures, uninstall and account and profile cleanup passed. The remaining
+installation scenario covers blocked downloads and retry on a fresh account.
+[Cross-version data evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-a-previous-version-workspace) · [Windows workspace migration](https://github.com/strmt7/smart-job-seeker/actions/runs/47156983148) · [Completed standard-account upgrade](https://github.com/strmt7/smart-job-seeker/actions/runs/47172253783/job/144488494140)
 
 Automatic PDF setup now verifies the bundled tools before downloading a
 private copy. The compiled Linux comparison checked exact interpreter reuse,

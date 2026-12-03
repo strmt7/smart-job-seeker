@@ -1932,6 +1932,21 @@ clean-source packing fixture verifies both the exact original build bytes and
 the retained receipt across a concurrent rebuild.
 [Native migration receipt](https://github.com/strmt7/smart-job-seeker/actions/runs/47156983148/job/144433629078) · [Clean-source package fixture](../../apps/web_app/scripts/test-package-windows.py)
 
+The December 3 standard-account upgrade at `e7dc41d5` passed all five CI
+jobs. Its minimal package used system PATH tools. The retained predecessor
+and candidate bundle SHA-256 values were
+`caeb22e5feb2dc5ddc0c1e634c468eb0f66ae0c642963545601641a76e8dfa0f` and
+`d7b21431428feca947d402d694ab6c1093ed9b09a50aae38ea5549f129ebfe7a`.
+The upgraded package verified the default install and shortcut under a
+standard account. It reopened 14 SQLCipher and DPAPI workspace files
+totaling 36,037,256 bytes, five PDFs, nine packet members, and the original
+14,346,385-byte unsent draft. The decoded tracker SHA-256 remained
+`0c0949c752eeb9a0c8efb115f6ab07c9dab7d8f34b786cda1de6e95af60b65ed`.
+Missing-key recovery verified blocked access before restoring the key and
+reopening the draft. All three listeners closed, the application uninstalled,
+and the disposable account and profile were removed.
+[Completed standard-account upgrade](https://github.com/strmt7/smart-job-seeker/actions/runs/47172253783/job/144488494140)
+
 #### Keeping a selected listing current across tabs
 
 Two Chromium tabs opened the same fictional 120,000-job workspace. The
