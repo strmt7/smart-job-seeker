@@ -721,9 +721,14 @@ child's exit before completing shutdown.
    3. Both fallback sort modes now share the existing saved-assessment rules
       and the 2,000-job limit. The compiled browser compared both complete
       orderings over 106 matching jobs at two widths and discarded a held
-      sort after a concurrent archive change. Verify shared assessment input
-      changes during longer sorts. Exercise automatic fit independently on
-      the supported model setup. [Ranked fit sort qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#sorting-ranked-pages-with-saved-assessment-reviews--3-december-2026)
+      sort after a concurrent archive change. Paired compiled tests with
+      111 and 2,000 jobs now cover an instructions edit during the last
+      rank read. The current viewer refuses the expired assessment revision
+      and restores the first ordinary page with the selected role intact. Repeat the
+      longer test on the installed encrypted workspace with a concurrent
+      edit to a qualification and a saved review. Exercise automatic fit
+      independently on the supported model setup.
+      [Ranked fit sort qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#sorting-ranked-pages-with-saved-assessment-reviews--3-december-2026) · [Concurrent profile edit qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-ranked-fit-sorts-current-during-a-profile-edit)
    4. Run on the installed encrypted Windows app with the normal read,
       rank and preparation workers. The opt-in `large_ranked_workspace`
       CI input exercises the compiled ranked worker on a 120,000-job

@@ -160,6 +160,14 @@
       "installed_windows_controller_qualification": "pending",
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#running-automatic-estimates-from-ranked-pages"
     },
+    "ranked_fit_sort_final_revision": {
+      "source": "2e2fae06a0b6df9a403add3f655af6eed43e4181", "fixture_roles": [111,2000],
+      "widths": [1280,412], "assessment_batches_per_size": [6,100], "final_revision_checks_per_sort": 1,
+      "previous_revision_status": 200, "retired_revision_status": 409, "ordinary_page_restored": true,
+      "selection_retained": true, "closed_application_listeners": 11, "real_model_starts": 0,
+      "test_cases": {"javascript": 214, "compiled_layout_and_zoom": 358},
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-ranked-fit-sorts-current-during-a-profile-edit"
+    },
     "fit_completion_snapshot": {
       "source": "704c3913fb50c12df3baee0b31a2f42e7308717f", "matched_http_responses": 20,
       "focused_rust_passed": 96, "real_model_starts": 0,

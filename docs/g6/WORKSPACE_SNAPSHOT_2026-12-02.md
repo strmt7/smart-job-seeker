@@ -2201,3 +2201,31 @@ JavaScript tests and 358 compiled Chromium layout and zoom cases passed.
 The optimized executable SHA-256 was
 `cd9a9557e8649774656eeeb176275c817c2aa7d32b4b742c05fb621d45a298fd`.
 [Controller commit](https://github.com/strmt7/smart-job-seeker/commit/fed65d21e76fe8e8d021d50e9b11646dc01842c3) · [Controller regression](../../apps/web_app/tests/ranked-automatic-fit-ui.test.js)
+
+#### Keeping ranked fit sorts current during a profile edit
+
+The ranked view reads the candidate pages and saved assessment summaries
+separately. An instructions-only edit can change the assessment revision
+while the ordinary ranked publication stays current. The earlier build
+checked the assessment revision before the final rank request. A change in
+that interval left the completed sort visible with its earlier inputs.
+
+At `2e2fae06`, the final rank read precedes the assessment revision check.
+If the inputs changed, the app restores the ordinary ranked page and asks
+the user to sort again. Sorted-page navigation also rechecks the local
+generation after the saved revision response. The existing full dashboard
+continues to verify its assessment revision before applying a sort.
+
+Compiled Chromium compared both versions at 1,280 and 412 pixels. The
+loopback app saved new instructions after the last nonempty assessment
+batch and before the final rank read. The tests covered 111 and 2,000
+roles, with six and 100 assessment batches respectively. Both versions
+made one final assessment revision check per sort. The earlier build
+received HTTP 200 before the profile edit and displayed a completed sort.
+The updated build received HTTP 409 after the edit, restored the confirmed
+ranked order and retained the selected role. All 11 app listeners closed.
+There were zero model starts and zero external requests. All 214 JavaScript
+tests and 358 compiled Chromium layout and zoom cases passed. The optimized
+executable SHA-256 was
+`bfdffa596b0975f8a5b8957fd4db43af1097b305f53fb2a80931fef04136d11e`.
+[Sort fix](https://github.com/strmt7/smart-job-seeker/commit/2e2fae06a0b6df9a403add3f655af6eed43e4181) · [Browser regression](../../apps/web_app/tests/ranked-page-retry-ui.test.js) · [SQLite isolation](https://sqlite.org/isolation.html) · [Playwright responses](https://playwright.dev/docs/api/class-route#route-fetch)
