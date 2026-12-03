@@ -22,7 +22,7 @@ values.set('waypoint-selected-jobs','["a",null]');
 assert.equal(context.loadJobSelection(storage).size,0);
 assert.equal(context.saveJobSelection({setItem(){throw Error('quota');}},selection),false);
 assert.match(line('function updateSelection()'),/!selectionReconciled/);
-assert.match(line("document.querySelector('#shortlist-selected').addEventListener"),/!selectionReconciled/);
+assert.match(source,/document\.querySelector\('#shortlist-selected'\)\.addEventListener\('click', async \(\) => \{\n\s*if \(!selectionReconciled/);
 const nodes=new Map();
 const ui={selectedJobs:new Set(['job-a']),selectionReconciled:false,shortlisting:false,fitBatchRunning:false,autoFitRunning:false,fitBatch:null,FIT_BATCH_LIMIT:100,sessionStorage:storage,saveJobSelection:context.saveJobSelection,document:{querySelector(key){if(!nodes.has(key))nodes.set(key,{});return nodes.get(key);}}};
 vm.runInNewContext(line('function updateSelection()'),ui);

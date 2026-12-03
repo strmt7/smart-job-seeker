@@ -852,6 +852,22 @@ All six listeners closed, 195 JavaScript tests and 90 compiled Chromium
 layout cases passed. The candidate SHA-256 was
 `5f25a1837f417fa1fa2dfe2e5f3e653c0de40385ddef554fefb51d7f7f205bb1`.
 
+### Shortlisting a saved selection · 3 December 2026
+
+In a 5,000-job workload, the previous browser issued 51 writes and changed
+the stage of a job that had just been archived in another session. The
+candidate checked each ID in the same transaction as the stage changes.
+At 1,280 and 412 pixels it confirmed 47 new shortlist entries in the first
+batch, reported the archived job, an already-shortlisted job and a job at
+a different stage, and kept the final selection after an interrupted
+second request. One retry saved the final job. Repeating that request
+returned its saved stage. The archived job remained discovered and the
+prepared job remained prepared after restart. Each candidate used three
+browser requests including the interruption and retry. All seven listeners
+closed. The 195 JavaScript tests and 90 compiled Chromium layout cases
+passed. The candidate SHA-256 was
+`7b04847e774ae8b1f1d52cfe496d76efb9f3860eb69e1de60f12cef80194c46d`.
+
 ### Prototyping stable ranked pages · 3 December 2026
 
 A disposable SQLite prototype stored 120,000 fictional ranked IDs under a

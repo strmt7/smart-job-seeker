@@ -22,8 +22,10 @@ pub mod jobicy_status;
 mod listing_identity;
 mod public_discovery;
 mod ranking;
+mod shortlisting;
 
 pub use ranking::{ExcludedJob, RankedEntry, RankedJob, RankedResults};
+pub use shortlisting::{ListingActivity, ShortlistStatus};
 
 use listing_identity::ImportIdentity;
 use waypoint_connectors::{

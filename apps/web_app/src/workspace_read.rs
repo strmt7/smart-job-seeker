@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::io::{self, BufWriter, Write};
-use waypoint_domain::{ApplicationState, JobIdentityId, ObservationStatus};
+use waypoint_domain::{ApplicationState, JobIdentityId};
 use waypoint_search::{freshness, Freshness};
 use waypoint_store::document_roles::DocumentRoleCursor;
 use waypoint_store::documents::DocumentInfo;
@@ -15,7 +15,7 @@ use waypoint_store::work::StoredClaim;
 use waypoint_store::{
     job_visibility::JobVisibility, jobicy_observations::JobicyObservation, StoredJob,
 };
-use waypoint_workspace::{DiscoveryTarget, RankedEntry, Workspace};
+use waypoint_workspace::{DiscoveryTarget, ListingActivity, RankedEntry, Workspace};
 
 pub(crate) enum Route {
     State { gzip: bool },
@@ -685,19 +685,10 @@ pub(crate) fn review_queue_status(
     ws: &Workspace,
     job: &StoredJob,
 ) -> Result<ReviewQueueStatus, RequestError> {
-    if ws
-        .job_visibility(&job.id)?
-        .is_some_and(|visibility| visibility.archived)
-    {
-        return Ok(ReviewQueueStatus::Archived);
-    }
-    if ws.jobicy_observation(&job.id)?.is_some_and(|observation| {
-        matches!(
-            observation.status,
-            ObservationStatus::Closed | ObservationStatus::Unknown
-        )
-    }) {
-        return Ok(ReviewQueueStatus::Unavailable);
+    match ws.listing_activity(&job.id)? {
+        ListingActivity::Archived => return Ok(ReviewQueueStatus::Archived),
+        ListingActivity::Unavailable => return Ok(ReviewQueueStatus::Unavailable),
+        ListingActivity::Active => {}
     }
     if matches!(
         job.state,
@@ -750,6 +741,75 @@ fn match_basis(skills: &[String], description_available: bool) -> &'static str {
 mod tests {
     use super::*;
     use std::io::Read as _;
+    use waypoint_domain::ObservationStatus;
+
+    #[test]
+    fn bulk_shortlist_rechecks_visibility_and_returns_each_saved_stage() {
+        let mut ws = Workspace::in_memory().unwrap();
+        let mut fixture = |title: &str| {
+            let result = crate::manual_job::add(
+                &mut ws,
+                &json!({"url":format!("https://example.invalid/{title}"),"title":title,"employer":"Fixture"}),
+                100,
+            ).unwrap();
+            JobIdentityId::new(result["id"].as_str().unwrap()).unwrap()
+        };
+        let active = fixture("Active");
+        let archived = fixture("Archived");
+        let prepared = fixture("Prepared");
+        ws.set_job_visibility(&archived, true, 0).unwrap();
+        ws.set_state(&prepared, ApplicationState::Shortlisted)
+            .unwrap();
+        ws.set_state(&prepared, ApplicationState::Prepared).unwrap();
+        let request = |ids| Request {
+            method: "POST".into(),
+            path: "/api/jobs/shortlist-selection".into(),
+            filename: String::new(),
+            body: serde_json::to_vec(&json!({"ids":ids})).unwrap(),
+        };
+        for invalid in [json!([active, active]), json!([active, " "]), json!([])] {
+            assert!(crate::serve_request(
+                &mut Vec::new(),
+                request(invalid),
+                &mut ws,
+                &mut None,
+                None
+            )
+            .is_err());
+            assert_eq!(
+                ws.job(&active).unwrap().unwrap().state,
+                ApplicationState::Discovered
+            );
+        }
+        let send = |ws: &mut Workspace| -> Value {
+            let mut response = Vec::new();
+            let ids = json!([archived, active, "missing", prepared]);
+            crate::serve_request(&mut response, request(ids), ws, &mut None, None).unwrap();
+            let response = String::from_utf8(response).unwrap();
+            assert!(response.starts_with("HTTP/1.1 200 OK"));
+            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap()
+        };
+        assert_eq!(
+            send(&mut ws)["jobs"],
+            json!([
+                {"id":archived,"status":"archived"}, {"id":active,"status":"shortlisted"},
+                {"id":"missing","status":"missing"}, {"id":prepared,"status":"other_stage"},
+            ])
+        );
+        assert_eq!(send(&mut ws)["jobs"][1]["status"], "already_shortlisted");
+        assert_eq!(
+            ws.job(&archived).unwrap().unwrap().state,
+            ApplicationState::Discovered
+        );
+        assert_eq!(
+            ws.job(&active).unwrap().unwrap().state,
+            ApplicationState::Shortlisted
+        );
+        assert_eq!(
+            ws.job(&prepared).unwrap().unwrap().state,
+            ApplicationState::Prepared
+        );
+    }
 
     #[test]
     fn review_queue_keeps_order_and_reports_eligibility_without_listing_contents() {

@@ -2933,7 +2933,56 @@ async function runFitBatch(){if(!fitBatch || fitBatchRunning)return;fitBatchRunn
 document.querySelector('#assess-selected').addEventListener('click',()=>{if(fitBatch){void runFitBatch();return;}if(!selectionReconciled || !selectedJobs.size || selectedJobs.size>FIT_BATCH_LIMIT)return;fitBatch={ids:[...selectedJobs],index:0,failed:0,task:null,stop:false};saveFitBatch();void runFitBatch();});
 document.querySelector('#stop-fit-batch').addEventListener('click',async()=>{if(!fitBatch)return;fitBatch.stop=true;saveFitBatch();renderFitBatch();if(!fitBatchRunning && fitBatch.task){try{await api('/api/fit/discard',{task_id:fitBatch.task});fitBatch.task=null;saveFitBatch();}catch(error){document.querySelector('#fit-batch-status').textContent=`Cannot discard the current assessment: ${error.message}. Resume to collect it.`;return;}}if(!fitBatchRunning)void runFitBatch();});
 try{const pending=JSON.parse(sessionStorage.getItem('waypoint-fit-batch') || 'null');if(pending && Array.isArray(pending.ids) && pending.ids.length>0 && pending.ids.length<=FIT_BATCH_LIMIT && Number.isInteger(pending.index) && pending.index>=0 && pending.index<=pending.ids.length && Number.isInteger(pending.failed)){fitBatch=pending;void runFitBatch();}else sessionStorage.removeItem('waypoint-fit-batch');}catch(_){sessionStorage.removeItem('waypoint-fit-batch');}
-document.querySelector('#shortlist-selected').addEventListener('click',async()=>{if(!selectionReconciled || shortlisting || !selectedJobs.size)return;shortlisting=true;renderJobs();const ids=[...selectedJobs];let succeeded=0;const failed=[];for(const id of ids){if(inactiveSavedJob(id))continue;try{await api('/api/shortlist',{id});selectedJobs.delete(id);succeeded++;}catch(error){failed.push(error.message);}}shortlisting=false;try{await refresh();}catch(error){notify(`Shortlisted ${succeeded}; could not refresh: ${error.message}`);return;}notify(failed.length ? `Shortlisted ${succeeded}; ${failed.length} could not be shortlisted. ${failed[0]}` : `Shortlisted ${succeeded} jobs.`);});
+const shortlistSkippedLabels = new Map([
+  ['archived', 'archived'], ['unavailable', 'closed or unverified'],
+  ['missing', 'no longer saved'], ['other_stage', 'at another application stage'],
+]);
+
+document.querySelector('#shortlist-selected').addEventListener('click', async () => {
+  if (!selectionReconciled || shortlisting || !selectedJobs.size || rankedRecovery) return;
+  shortlisting = true;
+  renderJobs();
+  const ids = [...selectedJobs];
+  const counts = new Map(['shortlisted', 'already_shortlisted', ...shortlistSkippedLabels.keys()]
+    .map(status => [status, 0]));
+  let failure = '';
+  try {
+    for (let offset = 0; offset < ids.length; offset += 50) {
+      const batch = ids.slice(offset, offset + 50);
+      const {jobs} = await api('/api/jobs/shortlist-selection', {ids: batch});
+      if (!Array.isArray(jobs) || jobs.length !== batch.length
+          || jobs.some((job, index) => job?.id !== batch[index] || !counts.has(job.status))) {
+        throw new Error('The saved shortlist results did not match the selection.');
+      }
+      for (const {id, status} of jobs) {
+        counts.set(status, counts.get(status) + 1);
+        selectedJobs.delete(id);
+      }
+      updateSelection();
+    }
+  } catch (error) {
+    failure = error.message;
+  } finally {
+    shortlisting = false;
+  }
+  const added = counts.get('shortlisted');
+  const prior = counts.get('already_shortlisted');
+  const details = [
+    `Shortlisted ${added} ${added === 1 ? 'job' : 'jobs'}.`,
+    prior ? `${prior} already shortlisted.` : '',
+    ...[...shortlistSkippedLabels].map(([status, label]) => {
+      const count = counts.get(status);
+      return count ? `${count} ${label}.` : '';
+    }),
+  ];
+  try { await refresh(); }
+  catch (error) {
+    renderJobs();
+    if (!rankedRecovery) details.push(`Ranked jobs could not refresh. ${error.message}`);
+  }
+  if (failure) details.push(`${selectedJobs.size} still selected. ${failure}`);
+  notify(details.filter(Boolean).join(' '));
+});
 document.querySelector('#filter').addEventListener('input',()=>{resetReviewedOrder();jobPage=0;renderJobs({ reuseVisiblePage: true });});
 document.querySelector('#review-only').addEventListener('change',()=>{resetReviewedOrder();jobPage=0;renderJobs();});
 document.querySelector('#observation-filter').addEventListener('change',()=>{resetReviewedOrder();jobPage=0;renderJobs();});

@@ -4543,6 +4543,31 @@ fn serve_request(
                 .map_err(|e| e.to_string())?;
             json_reply(stream, "200 OK", json!({"ok":true}));
         }
+        "/api/jobs/shortlist-selection" => {
+            let requested = body["ids"].as_array().ok_or("Missing selected job IDs")?;
+            if !(1..=50).contains(&requested.len()) {
+                return Err("Choose between 1 and 50 saved jobs per shortlist request".into());
+            }
+            let mut ids = Vec::with_capacity(requested.len());
+            let mut seen = std::collections::HashSet::with_capacity(requested.len());
+            for value in requested {
+                let id = value
+                    .as_str()
+                    .filter(|id| id.encode_utf16().count() <= 200)
+                    .ok_or("Invalid selected job ID")?;
+                if !seen.insert(id) {
+                    return Err("Selected job IDs must be distinct".into());
+                }
+                ids.push(JobIdentityId::new(id).map_err(|error| error.to_string())?);
+            }
+            let statuses = ws.shortlist_selection(&ids)?;
+            let jobs: Vec<_> = ids
+                .into_iter()
+                .zip(statuses)
+                .map(|(id, status)| json!({"id":id,"status":status}))
+                .collect();
+            json_reply(stream, "200 OK", json!({"jobs":jobs}));
+        }
         #[cfg(any(test, not(windows)))]
         "/api/attempts/source-page-details" => {
             let job = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
