@@ -1,13 +1,13 @@
 Rust dependency license inventory
 Scope: cargo metadata --locked --all-features; all resolved target platforms.
-Cargo.lock SHA-256 (LF-normalized): 867951e1fcf420b2e4cebc0075ec0e55e8874b285374cd84a13137afa73ee9f4
-Packages: 392 total; 16 workspace; 376 external.
+Cargo.lock SHA-256 (LF-normalized): 36eea38ea56e675233f7bb29a08f9967e23c98ea07fcd09ca5a36a4262d00903
+Packages: 393 total; 16 workspace; 377 external.
 License expressions are preserved verbatim, including OR alternatives and AND obligations.
 This inventory is not the full license text or a declaration that every alternative is permitted.
 Distribution bundles collect dependency license files separately; cargo-deny enforces policy.
 
 (Apache-2.0 OR MIT) AND BSD-3-Clause (1): encoding_rs@0.8.44
-(MIT OR Apache-2.0) AND Unicode-3.0 (1): unicode-ident@1.0.27
+(MIT OR Apache-2.0) AND Unicode-3.0 (2): unicode-ident@1.0.27, unicode-normalization@0.1.26
 0BSD OR MIT OR Apache-2.0 (1): adler2@2.0.1
 Apache-2.0 (6): calendrical_calculations@0.2.4, openssl@0.10.82, robotstxt@0.3.0, sync_wrapper@1.0.2, winit@0.30.13, zopfli@0.8.4
 Apache-2.0 AND ISC (1): ring@0.17.14

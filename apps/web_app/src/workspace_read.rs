@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::io::{self, BufWriter, Write};
 use waypoint_domain::JobIdentityId;
 use waypoint_search::{freshness, Freshness};
+use waypoint_store::document_roles::DocumentRoleCursor;
 use waypoint_store::{jobicy_observations::JobicyObservation, StoredJob};
 use waypoint_workspace::{DiscoveryTarget, Workspace};
 
@@ -17,6 +18,7 @@ pub(crate) enum Route {
     SharedState,
     Profile,
     DocumentLibrary,
+    DocumentRoles,
     ListingDescription,
     Document,
     Duplicates,
@@ -32,6 +34,7 @@ impl Route {
             ("GET", "/api/state?encoding=gzip&evidence=shared") => Some(Self::SharedState),
             ("GET", "/api/profile") => Some(Self::Profile),
             ("GET", "/api/documents/library") => Some(Self::DocumentLibrary),
+            ("POST", "/api/documents/roles") => Some(Self::DocumentRoles),
             ("POST", "/api/listing-description") => Some(Self::ListingDescription),
             ("POST", "/api/documents/download") => Some(Self::Document),
             ("POST", "/api/duplicates/review-page") => Some(Self::Duplicates),
@@ -52,6 +55,17 @@ impl Route {
             },
             Self::Profile => Read::Profile,
             Self::DocumentLibrary => Read::DocumentLibrary,
+            Self::DocumentRoles => {
+                if request.body.len() > 8192 {
+                    return Err("Saved role search request is too large".into());
+                }
+                let search: DocumentRoleSearch = serde_json::from_slice(&request.body)
+                    .map_err(|_| "Invalid saved role search")?;
+                if search.query.chars().count() > 512 {
+                    return Err("Saved role search exceeds 512 characters".into());
+                }
+                Read::DocumentRoles(search)
+            }
             Self::ListingDescription => {
                 let body: Value =
                     serde_json::from_slice(&request.body).map_err(|_| "invalid JSON")?;
@@ -120,6 +134,7 @@ pub(crate) enum Read {
     },
     Profile,
     DocumentLibrary,
+    DocumentRoles(DocumentRoleSearch),
     ListingDescription {
         job: JobIdentityId,
         content_hash: Option<String>,
@@ -138,6 +153,13 @@ pub(crate) enum Read {
         job: JobIdentityId,
         attempt: String,
     },
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct DocumentRoleSearch {
+    query: String,
+    cursor: Option<DocumentRoleCursor>,
+    selected: Option<JobIdentityId>,
 }
 
 impl Read {
@@ -168,6 +190,14 @@ impl Read {
                     }))
                 })?;
                 write_snapshot(stream, &library, true)?;
+            }
+            Self::DocumentRoles(search) => {
+                let page = ws.document_roles(
+                    &search.query,
+                    search.cursor.as_ref(),
+                    search.selected.as_ref(),
+                )?;
+                write_snapshot(stream, &page, false)?;
             }
             Self::ListingDescription { job, content_hash } => {
                 let value = ws.read_snapshot(|workspace| {

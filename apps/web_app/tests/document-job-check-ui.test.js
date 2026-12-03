@@ -1,10 +1,14 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync('apps/web_app/web/app.js','utf8');
 const summary=source.split('\n').find(line=>line.startsWith('function documentJobCheckLines('));
-function element(tag,text=''){return {tag,textContent:text,children:[],value:'',append(...nodes){this.children.push(...nodes);},replaceChildren(...nodes){this.children=nodes;},setAttribute(){},addEventListener(name,fn){this[name]=fn;},scrollIntoView(){}};}
+function element(tag,text=''){return {tag,textContent:text,children:[],value:'',append(...nodes){this.children.push(...nodes);},replaceChildren(...nodes){this.children=nodes;},setAttribute(){},removeAttribute(){},addEventListener(name,fn){this[name]=fn;},scrollIntoView(){}};}
 const panel=element('div'),requests=[];
 const notifications=[];
-const ctx=vm.createContext({documentJobCheckGeneration:0,activeJobId:'job-a',state:{jobs:[{job:{id:'job-a',title:'Fictional role',employer:'Example'}}]},element,Option:function(text,value){this.textContent=text;this.value=value;},setWorkspaceView(){},notify(){},document:{querySelector:()=>panel,createElement:element},api:(_path,body)=>new Promise(resolve=>requests.push({body,resolve}))});
+const role={id:'job-a',title:'Fictional role',employer:'Example'};
+const ctx=vm.createContext({documentJobCheckGeneration:0,activeJobId:'job-a',element,Option:function(text,value){this.textContent=text;this.value=value;},setWorkspaceView(){},notify(){},document:{querySelector:()=>panel,createElement:element},api:(path,body)=>{
+ if(path==='/api/documents/roles') return Promise.resolve({status:'current',roles:[role],selected:role,next:null});
+ return new Promise(resolve=>requests.push({body,resolve}));
+}});
  vm.runInContext(source.slice(source.indexOf('function documentJobPicker('), source.indexOf('function showDocumentVisual(')), ctx);
 vm.runInContext(summary,ctx);
 for(const name of ['renderSavedDocumentReview','appendSavedDocumentReviews'])vm.runInContext(source.split('\n').find(line=>line.startsWith(`function ${name}(`)),ctx);
@@ -18,9 +22,11 @@ const lines=ctx.documentJobCheckLines({...report('x'),provenance:{status:'found'
 assert.match(lines,/context has changed/);assert.match(lines,/lookup was incomplete/);assert.match(lines,/may still contain findings/);
 (async()=>{
  ctx.showDocumentJobCheck({id:'first',name:'First.pdf'});
+ await new Promise(setImmediate);
  const firstButton=panel.children.find(n=>n.tag==='button');const first=firstButton.click();
  assert.equal(requests[0].body.job_id,'job-a');
  ctx.showDocumentJobCheck({id:'second',name:'Second.pdf'});
+ await new Promise(setImmediate);
  const second=panel.children.find(n=>n.tag==='button').click();
  requests[1].resolve(report('second'));await second;
  const output=panel.children.find(n=>n.tag==='div');const before=output.children.map(n=>n.textContent).join(' ');

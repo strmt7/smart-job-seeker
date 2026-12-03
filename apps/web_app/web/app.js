@@ -2220,94 +2220,118 @@ function showTextGeometryWarning(output,geometry){if(geometry?.status==='checked
 function showPageVisionFindings(output,page){if(page.vision_status==='failed')output.append(element('p','The model did not review this page; inspect it manually.','review-label'));else if(!page.issues.length)output.append(element('p','No issues reported by the model; this is not a pass.'));for(const issue of page.issues)output.append(element('p',`${issue.category}: ${issue.description}`,'review-label'));if(Array.isArray(page.suggestions)&&page.suggestions.length){output.append(element('h5','Optional suggestions'));for(const suggestion of page.suggestions)output.append(element('p',suggestion,'footnote'));}const check=page.content_check;if(check&&Number.isSafeInteger(check.examined)&&Number.isSafeInteger(check.total)){const details=element('details'),summary=element('summary',`Content check: ${check.examined} of ${check.total} observations reviewed`);details.append(summary,element('p','A second local-model judgment is advisory. Unknown or unchecked observations remain for review.','footnote'));for(const item of check.items||[])details.append(element('p',`Original observation: ${item.original?.description||'Unavailable'}`,'footnote'),element('p',`${({confirmed:'Retained for review',not_issue:'Removed after review',suggestion:'Optional suggestion',unknown:'Unresolved',unsupported_change:'Unsupported factual change rejected'})[item.verdict]||'Unresolved'}: ${item.reason}`,['confirmed','unknown'].includes(item.verdict)?'review-label':'footnote'));if(!check.items?.length)details.append(element('p',`Check unavailable: ${check.status}. Original observations were retained.`,'review-label'));output.append(details);}}
 function visualReviewStopControl(doc){const stop=element('button','Stop visual review'),notice=element('p','','footnote');stop.type='button';stop.disabled=pendingDocumentVisual()?.doc!==doc.id;stop.addEventListener('click',async()=>{const pending=pendingDocumentVisual();if(!pending || pending.doc!==doc.id){stop.disabled=true;return;}stop.disabled=true;try{const result=await api('/api/documents/visual-review-cancel',{task_id:pending.task});notice.textContent=result.requested?'Stopping visual review…':'The review has already finished.';}catch(e){notice.textContent=`Could not stop review: ${e.message}`;stop.disabled=false;}});return {stop,notice};}
 function documentJobPicker(label, preferredId) {
+  const pageSize = 50;
   const field = element('fieldset', '', 'document-job-picker');
   field.setAttribute('aria-label', label);
   const select = document.createElement('select');
   select.setAttribute('aria-label', label);
-  const pageSize = 50;
-  let selected = preferredId ? state.jobs.find(row => row.job.id === preferredId) : null;
-  function setOptions(pageRows) {
-    const options = [new Option('Choose a saved job', '')];
-    const displayed = selected && !pageRows.includes(selected) ? [selected, ...pageRows] : pageRows;
-    for (const {job, archived} of displayed) {
-      const name = [job.title, job.employer, job.location, job.requisition_id, archived && 'Archived'].filter(Boolean).join(' · ');
-      options.push(new Option(name, job.id));
-    }
-    select.replaceChildren(...options);
-    select.value = selected?.job.id || '';
-  }
-  if (state.jobs.length <= pageSize) {
-    setOptions(state.jobs);
-    field.append(select);
-    return {field, select};
-  }
-  let words = [];
-  let nextStart = null;
-  let source = new WeakRef(state.jobs);
-  const starts = [0];
+  select.append(new Option('Choose a saved job', ''));
+  select.disabled = true;
+
+  const searchLabel = element('label', 'Find a saved job');
+  const search = document.createElement('input');
+  search.type = 'search';
+  search.maxLength = 512;
+  searchLabel.append(search);
+
   const status = element('p', '', 'footnote');
   status.setAttribute('role', 'status');
   const previous = element('button', 'Previous jobs');
   const next = element('button', 'Next jobs');
-  previous.type = next.type = 'button';
-
-  function render(direction = 0, trigger) {
-    const rows = state.jobs;
-    if (source.deref() !== rows) {
-      source = new WeakRef(rows);
-      starts.length = 1;
-      if (selected) selected = rows.find(row => row.job.id === selected.job.id);
-    } else if (direction > 0 && nextStart !== null) {
-      starts.push(nextStart);
-    } else if (direction < 0 && starts.length > 1) {
-      starts.pop();
-    }
-    const offset = starts[starts.length - 1];
-    const visible = [];
-    nextStart = null;
-    for (let i = offset; i < rows.length; i++) {
-      const row = rows[i];
-      const job = row.job;
-      if (words.length) {
-        const text = [job.title, job.employer, job.location, job.requisition_id, job.canonical_url, job.id]
-          .filter(Boolean).join(' ').normalize('NFC').toLowerCase();
-        if (!words.every(word => text.includes(word))) continue;
-      }
-      if (visible.length === pageSize) { nextStart = i; break; }
-      visible.push(row);
-    }
-    setOptions(visible);
-    const hadFocus = trigger && document.activeElement === trigger;
-    previous.disabled = starts.length === 1;
-    next.disabled = nextStart === null;
-    if (!visible.length) {
-      status.textContent = selected ? 'No matching jobs. Current selection retained.' : 'No matching jobs.';
-    } else {
-      const first = (starts.length - 1) * pageSize + 1;
-      const last = first + visible.length - 1;
-      const kind = words.length ? 'matching' : 'saved';
-      status.textContent = last === first ? `Showing ${kind} job ${first}.` : `Showing ${kind} jobs ${first}–${last}.`;
-    }
-    if (hadFocus && trigger.disabled) [previous, next, select].find(control => !control.disabled).focus();
-  }
-  select.addEventListener('change', () => {
-    selected = select.value ? state.jobs.find(row => row.job.id === select.value) : null;
-  });
-  const searchLabel = element('label', 'Find a saved job');
-  const search = document.createElement('input');
-  search.type = 'search';
-  searchLabel.append(search);
-  search.addEventListener('input', () => {
-    words = search.value.trim().normalize('NFC').toLowerCase().split(/\s+/).filter(Boolean);
-    starts.length = 1;
-    render();
-  });
-  previous.addEventListener('click', () => render(-1, previous));
-  next.addEventListener('click', () => render(1, next));
+  const retry = element('button', 'Retry saved job search');
+  previous.type = next.type = retry.type = 'button';
+  previous.disabled = next.disabled = retry.hidden = true;
   const paging = element('div', '', 'multi-paging');
-  paging.append(previous, next);
+  paging.append(previous, next, retry);
   field.append(searchLabel, select, paging, status);
-  render();
+
+  let trail = [null], nextCursor = null, failedPage = null;
+  let request = 0, typingTimer, loading = false;
+  let selectedId = preferredId || '', selected = null, visible = [];
+
+  function showRoles(roles, query, refreshed) {
+    visible = roles;
+    const displayed = selected && !roles.some(role => role.id === selected.id) ? [selected, ...roles] : roles;
+    const options = displayed.map(role => new Option(
+      [role.title, role.employer, role.location, role.requisition_id, role.archived && 'Archived'].filter(Boolean).join(' · '),
+      role.id,
+    ));
+    select.replaceChildren(new Option('Choose a saved job', ''), ...options);
+    select.value = selectedId;
+    select.disabled = options.length === 0;
+    previous.disabled = trail.length === 1;
+    next.disabled = nextCursor === null;
+    const first = (trail.length - 1) * pageSize + 1;
+    const last = first + roles.length - 1;
+    const range = first === last ? String(first) : first + '–' + last;
+    const kind = query.trim() ? 'matching' : 'saved';
+    const summary = roles.length
+      ? 'Showing ' + kind + (first === last ? ' job ' : ' jobs ') + range + '.'
+      : selected ? 'No matching jobs. Current selection retained.' : 'No matching jobs.';
+    status.textContent = (refreshed ? 'Saved jobs changed. ' : '') + summary;
+  }
+
+  async function load(page, trigger) {
+    const current = ++request;
+    const query = search.value;
+    const selection = selectedId;
+    loading = true;
+    retry.setAttribute('aria-disabled', 'true');
+    status.textContent = 'Finding saved jobs…';
+    try {
+      const match = cursor => api('/api/documents/roles', {query, cursor, selected: selection || null});
+      let result = await match(page[page.length - 1]);
+      if (current !== request) return;
+      const refreshed = result.status === 'changed';
+      if (refreshed) {
+        page = [null];
+        result = await match(null);
+      }
+      if (current !== request) return;
+      if (result.status !== 'current' || !Array.isArray(result.roles)) throw new Error('Invalid saved role page');
+      if (selection === selectedId) {
+        selected = result.selected;
+        selectedId = selected?.id || '';
+      }
+      trail = page;
+      nextCursor = result.next || null;
+      failedPage = null;
+      const hadFocus = trigger && document.activeElement === trigger;
+      retry.hidden = true;
+      showRoles(result.roles, query, refreshed);
+      if (hadFocus && (trigger.disabled || trigger.hidden)) {
+        [previous, next, select, search].find(control => !control.disabled).focus();
+      }
+    } catch (error) {
+      if (current !== request) return;
+      failedPage = page;
+      retry.hidden = false;
+      status.textContent = 'Could not load saved jobs. ' + error.message;
+    } finally {
+      if (current === request) {
+        loading = false;
+        retry.removeAttribute('aria-disabled');
+      }
+    }
+  }
+
+  select.addEventListener('change', () => {
+    selected = visible.find(role => role.id === select.value) || (selected?.id === select.value ? selected : null);
+    selectedId = selected?.id || '';
+  });
+  search.addEventListener('input', () => {
+    request++;
+    loading = true;
+    trail = [null];
+    nextCursor = null;
+    previous.disabled = next.disabled = true;
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(() => load(trail), 160);
+  });
+  previous.addEventListener('click', () => { if (!loading && trail.length > 1) return load(trail.slice(0, -1), previous); });
+  next.addEventListener('click', () => { if (!loading && nextCursor) return load([...trail, nextCursor], next); });
+  retry.addEventListener('click', () => { if (!loading && failedPage) return load(failedPage, retry); });
+  void load(trail);
   return {field, select};
 }
 

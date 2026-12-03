@@ -544,10 +544,42 @@ const MIGRATIONS: &[&str] = &[
        CHECK(pay IS NULL OR (listing_url IS NOT NULL AND title IS NOT NULL AND employer IS NOT NULL AND checked_at IS NOT NULL AND checked_at > 0))
      ) STRICT, WITHOUT ROWID;
      UPDATE meta SET value='64' WHERE key='schema_version';",
+    // v65 — indexed role options and a cursor revision scoped to their display data.
+    "INSERT INTO meta(key,value) VALUES('document_role_revision','1');
+     CREATE INDEX document_role_order ON jobs(title,employer,id);
+     CREATE TRIGGER document_role_added AFTER INSERT ON jobs BEGIN
+       UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='document_role_revision';
+     END;
+     CREATE TRIGGER document_role_removed AFTER DELETE ON jobs BEGIN
+       UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='document_role_revision';
+     END;
+     CREATE TRIGGER document_role_changed
+       AFTER UPDATE OF id,title,employer,location,requisition_id,canonical_url ON jobs
+       WHEN NEW.id IS NOT OLD.id OR NEW.title IS NOT OLD.title OR NEW.employer IS NOT OLD.employer
+       OR NEW.location IS NOT OLD.location OR NEW.requisition_id IS NOT OLD.requisition_id
+       OR NEW.canonical_url IS NOT OLD.canonical_url
+     BEGIN
+       UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='document_role_revision';
+     END;
+     CREATE TRIGGER document_role_archived AFTER INSERT ON job_visibility WHEN NEW.archived<>0
+     BEGIN
+       UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='document_role_revision';
+     END;
+     CREATE TRIGGER document_role_archive_changed AFTER UPDATE OF archived ON job_visibility
+       WHEN NEW.archived IS NOT OLD.archived
+     BEGIN
+       UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='document_role_revision';
+     END;
+     CREATE TRIGGER document_role_archive_removed AFTER DELETE ON job_visibility WHEN OLD.archived<>0
+     BEGIN
+       UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='document_role_revision';
+     END;
+     UPDATE meta SET value='65' WHERE key='schema_version';",
 ];
 
 pub mod archive_history;
 mod board_discovery;
+pub mod document_roles;
 pub mod documents;
 pub mod duplicates;
 pub mod email_handoff;

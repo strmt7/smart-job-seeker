@@ -583,3 +583,24 @@ scan on desktop and narrow views. Use a trigram candidate index only if
 the measured search latency warrants it. Retain the exact substring
 predicate for short words, non-indexable input and candidate validation.
 [SQLite FTS5 trigram behavior](https://www.sqlite.org/fts5.html#the_trigram_tokenizer)
+
+The compiled selector now reads pages of up to 50 jobs, in title, employer
+and saved ID order. It retains an exact current selection outside the page
+and normalizes search text. A listing or archive edit invalidates the cursor.
+An application-stage update alone does not change the selector order.
+
+The optimized Linux app upgraded a schema-64 workspace with 120,000
+fictional jobs. The previous build loaded its document library and could
+only show an empty role selector. The new build at 1,280 and 412 pixels
+loaded the first page, retained an archived role outside that page, and
+found that role with a decomposed-accent query. A second local session
+archived another role. The old cursor refreshed to the first page while
+retaining the archived selection. Both widths opened the saved check for
+the exact role and verified its PDF digest. The ranked snapshot continued
+to return its size diagnostic, and no document action reread it.
+
+Single measured browser searches took 843.8 ms and 812.7 ms at the two
+widths, including the 160 ms input debounce. Four app listeners closed.
+The optimized executable SHA-256 was
+`c76ddddebc5b83abc6cc36794dab06eb07a7b6cbe5f12d0d187b815bfc6789c2`.
+[Role paging](../../crates/waypoint_store/src/document_roles.rs) · [Keyboard and stale-page checks](../../apps/web_app/tests/document-job-picker-ui.test.js)

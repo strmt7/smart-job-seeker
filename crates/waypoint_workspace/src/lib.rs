@@ -740,6 +740,15 @@ impl Workspace {
         Ok(self.store.documents()?)
     }
 
+    pub fn document_roles(
+        &self,
+        query: &str,
+        cursor: Option<&waypoint_store::document_roles::DocumentRoleCursor>,
+        selected: Option<&JobIdentityId>,
+    ) -> Result<waypoint_store::document_roles::DocumentRolePage, WorkspaceError> {
+        Ok(self.store.document_roles(query, cursor, selected)?)
+    }
+
     pub fn document_content(&self, id: &str) -> Result<Option<Vec<u8>>, WorkspaceError> {
         Ok(self.store.document_content(id)?)
     }
