@@ -578,6 +578,21 @@ mod tests {
     fn completed_plans_can_be_replayed_after_a_lost_response() {
         use std::io::{Read, Write};
         use std::net::{TcpListener, TcpStream};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut workspace = waypoint_workspace::Workspace::in_memory().unwrap();
+        let request = |workspace: &mut waypoint_workspace::Workspace, path: &str, body: Value| {
+            let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            let body = body.to_string();
+            write!(client, "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+            let (mut server, _) = listener.accept().unwrap();
+            crate::serve(&mut server, workspace, &mut None, "fixture-token", port).unwrap();
+            drop(server);
+            let mut response = String::new();
+            client.read_to_string(&mut response).unwrap();
+            assert!(response.starts_with("HTTP/1.1 200 OK"));
+            serde_json::from_str::<Value>(response.split_once("\r\n\r\n").unwrap().1).unwrap()
+        };
         *TASK.lock().unwrap() = Some(Task {
             id: "fictional-plan".into(),
             input_digest: "fictional-digest".into(),
@@ -592,25 +607,7 @@ mod tests {
         assert_eq!(pending().unwrap().as_deref(), Some("fictional-plan"));
         assert!(cancel("other-plan").is_err());
         assert_eq!(cancel("fictional-plan").unwrap()["status"], "finished");
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        write!(client, "POST /api/search-plan/pending HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: 2\r\n\r\n{{}}").unwrap();
-        let (mut server, _) = listener.accept().unwrap();
-        let mut workspace = waypoint_workspace::Workspace::in_memory().unwrap();
-        crate::serve(
-            &mut server,
-            &mut workspace,
-            &mut None,
-            "fixture-token",
-            port,
-        )
-        .unwrap();
-        drop(server);
-        let mut response = String::new();
-        client.read_to_string(&mut response).unwrap();
-        let response: Value =
-            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+        let response = request(&mut workspace, "/api/search-plan/pending", json!({}));
         assert_eq!(response["task_id"], "fictional-plan");
         let first = poll("fictional-plan").unwrap();
         assert_eq!(first["queries"], json!(["Rust engineer"]));
@@ -632,7 +629,9 @@ mod tests {
                 waypoint_workspace::FactOrigin::UserAttested,
             )
             .unwrap();
-        let digest = crate::search_plan_context(&workspace).unwrap().2;
+        let digest = crate::search_plan_routes::read_context(&workspace, false)
+            .unwrap()
+            .digest;
         *TASK.lock().unwrap() = Some(Task {
             id: "stale-plan".into(),
             input_digest: digest,
@@ -647,26 +646,36 @@ mod tests {
         workspace
             .correct_fact(&fact, "Fictional analyst", 1)
             .unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        let body = json!({"task_id":"stale-plan"}).to_string();
-        write!(client, "POST /api/search-plan/status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
-        let (mut server, _) = listener.accept().unwrap();
-        crate::serve(
-            &mut server,
+        let response = request(
             &mut workspace,
-            &mut None,
-            "fixture-token",
-            port,
-        )
-        .unwrap();
-        drop(server);
-        let mut response = String::new();
-        client.read_to_string(&mut response).unwrap();
-        let response: Value =
-            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+            "/api/search-plan/status",
+            json!({"task_id":"stale-plan"}),
+        );
         assert_eq!(response["status"], "stale");
         assert!(response.get("queries").is_none());
+
+        let context = crate::search_plan_routes::read_context(&workspace, true).unwrap();
+        let digest = context.digest.clone();
+        *TASK.lock().unwrap() = Some(Task {
+            id: "current-plan".into(),
+            input_digest: context.digest,
+            result: Some(Ok(Some(GeneratedPlan {
+                queries: vec!["Analyst".into()],
+                omitted_private: 0,
+                omitted_invalid: 0,
+                inference: None,
+            }))),
+            cancelled: Arc::new(AtomicBool::new(false)),
+        });
+        let body = json!({"task_id":"current-plan"});
+        let result = request(&mut workspace, "/api/search-plan/status", body.clone());
+        assert_eq!(result["status"], "complete");
+        assert_eq!(result["input_digest"], digest);
+        assert_eq!(result["source_coverage"], context.coverage.unwrap());
+        assert_eq!(result["source_coverage"]["reviewed_total"], 1);
+        assert_eq!(
+            request(&mut workspace, "/api/search-plan/status", body),
+            result
+        );
     }
 }

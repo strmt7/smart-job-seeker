@@ -128,6 +128,7 @@ mod runtime_setup;
 mod runtime_start;
 mod saved_listing_binding;
 mod saved_listing_evidence;
+mod search_plan_routes;
 mod search_planner;
 #[cfg(windows)]
 mod section_planning;
@@ -643,63 +644,6 @@ fn profile_fit_instructions(profile: &Value) -> Result<String, String> {
         parts.push(text.to_owned());
     }
     Ok(parts.join("\n"))
-}
-
-fn search_plan_context(
-    ws: &Workspace,
-) -> Result<(Vec<String>, String, String, Vec<String>), request_error::RequestError> {
-    let facts: Vec<String> = ws
-        .reviewed_facts_bounded(20, 1000)?
-        .into_iter()
-        .map(|fact| fact.text)
-        .collect();
-    let profile: Value = match ws.candidate_profile()? {
-        Some(text) => serde_json::from_str(&text).map_err(|_| "stored profile is invalid")?,
-        None => json!({}),
-    };
-    let full_instructions = profile_fit_instructions(&profile)?;
-    let instructions: String = full_instructions.chars().take(2000).collect();
-    let protected = search_planner::protected_identifiers(&profile);
-    // All active facts affect freshness, including facts omitted from the prompt.
-    let facts_digest = ws.active_facts_digest()?;
-    let digest = Sha256Digest::of(
-        &json!({"facts":facts,"active_facts_digest":facts_digest,"instructions":instructions,"full_instructions":full_instructions,"protected":protected}).to_string(),
-    );
-    Ok((facts, instructions, digest.as_str().to_owned(), protected))
-}
-
-fn search_plan_coverage(
-    ws: &Workspace,
-    facts: &[String],
-    instructions: &str,
-) -> Result<Value, String> {
-    let profile: Value = match ws.candidate_profile().map_err(|e| e.to_string())? {
-        Some(content) => serde_json::from_str(&content).map_err(|_| "stored profile is invalid")?,
-        None => json!({}),
-    };
-    let full = profile_fit_instructions(&profile)?;
-    let (total, oversized) = ws.reviewed_fact_coverage(1000).map_err(|e| e.to_string())?;
-    let prompt_facts = search_planner::prompt_qualifications(facts).len();
-    Ok(
-        json!({"reviewed_total":total,"included":facts.len(),"oversized":oversized,
-        "prompt_facts":prompt_facts,"repeated":facts.len() - prompt_facts,
-        "over_limit":total.saturating_sub(oversized).saturating_sub(facts.len()),
-        "instructions_used_chars":instructions.chars().count(),"instructions_total_chars":full.chars().count()}),
-    )
-}
-
-fn check_search_plan_binding(
-    ws: &Workspace,
-    body: &Value,
-) -> Result<(), request_error::RequestError> {
-    let Some(value) = body.get("plan_digest").filter(|value| !value.is_null()) else {
-        return Ok(());
-    };
-    let digest = value.as_str().ok_or("Invalid search plan binding")?;
-    if digest != search_plan_context(ws)?.2 {
-        return Err("Profile, qualifications or search instructions changed; generate new phrases or edit the search manually.".into());
-    }
-    Ok(())
 }
 
 fn selected_search_pages(
@@ -2711,6 +2655,9 @@ fn serve_request(
     if let Some(result) = tool_setup_routes::reply(stream, &path, &body) {
         return result;
     }
+    if let Some(result) = search_plan_routes::reply(stream, ws, &path, &body) {
+        return result;
+    }
     match path.as_str() {
         "/api/form-experiences/list" => {
             let entries = ws.form_experiences().map_err(|e| e.to_string())?;
@@ -3282,7 +3229,7 @@ fn serve_request(
             json_reply(stream, "200 OK", json!({"current":current}));
         }
         "/api/discover/start" => {
-            check_search_plan_binding(ws, &body)?;
+            search_plan_routes::check_binding(ws, &body)?;
             let mut targets = body["targets"]
                 .as_array()
                 .ok_or("missing boards")?
@@ -3324,7 +3271,7 @@ fn serve_request(
             json_reply(stream, "200 OK", json!({"task_id":id}));
         }
         "/api/web-search/batch-start" => {
-            check_search_plan_binding(ws, &body)?;
+            search_plan_routes::check_binding(ws, &body)?;
             let provider = body["provider"].as_str().ok_or("missing provider")?;
             let prefer_fresh = match body.get("prefer_fresh") {
                 None => false,
@@ -3414,7 +3361,7 @@ fn serve_request(
             json_reply(stream, "200 OK", json!({"ok":true}));
         }
         "/api/web-search/start" => {
-            check_search_plan_binding(ws, &body)?;
+            search_plan_routes::check_binding(ws, &body)?;
             let provider = body["provider"].as_str().ok_or("missing provider")?;
             let prefer_fresh = match body.get("prefer_fresh") {
                 None => false,
@@ -3810,54 +3757,6 @@ fn serve_request(
                     json_reply(stream, "200 OK", response);
                 }
             }
-        }
-        "/api/search-plan/start" => {
-            let (facts, instructions, digest, protected) = search_plan_context(ws)?;
-            if facts.is_empty() && instructions.trim().is_empty() {
-                return Err("Add qualifications or search instructions first".into());
-            }
-            let model = model_preferences::ModelSelection::configured(ws)?;
-            let id = random_id()?;
-            search_planner::start(id.clone(), model, facts, instructions, digest, protected)?;
-            json_reply(stream, "200 OK", json!({"task_id":id}));
-        }
-        "/api/search-plan/pending" => {
-            json_reply(
-                stream,
-                "200 OK",
-                json!({"task_id":search_planner::pending()?}),
-            );
-        }
-        "/api/search-plan/status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            let mut result = search_planner::poll(id)?;
-            if result["status"] == "complete" {
-                let (facts, instructions, digest, _) = search_plan_context(ws)?;
-                if result["input_digest"].as_str() != Some(digest.as_str()) {
-                    json_reply(
-                        stream,
-                        "200 OK",
-                        json!({"status":"stale","error":"Profile, qualifications or search instructions changed; generate new phrases."}),
-                    );
-                    return Ok(());
-                }
-                result["source_coverage"] = search_plan_coverage(ws, &facts, &instructions)?;
-            }
-            json_reply(stream, "200 OK", result);
-        }
-        "/api/search-plan/cancel" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", search_planner::cancel(id)?);
-        }
-        "/api/search-plan/current" => {
-            let digest = body["input_digest"]
-                .as_str()
-                .ok_or("missing input digest")?;
-            json_reply(
-                stream,
-                "200 OK",
-                json!({"current":digest == search_plan_context(ws)?.2}),
-            );
         }
         "/api/discover/pending" => {
             json_reply(stream, "200 OK", discovery_task::pending(ws)?);
@@ -9198,16 +9097,18 @@ mod tests {
         let long_id = ws
             .add_fact(&format!("{}A", "x".repeat(1000)), FactOrigin::UserAttested)
             .unwrap();
-        let (facts, instructions, digest, _) = search_plan_context(&ws).unwrap();
-        let coverage = search_plan_coverage(&ws, &facts, &instructions).unwrap();
+        let before = search_plan_routes::read_context(&ws, true).unwrap();
+        let coverage = before.coverage.unwrap();
         assert_eq!(coverage["oversized"], 1);
         ws.correct_fact(&long_id, &format!("{}B", "x".repeat(1000)), 1)
             .unwrap();
-        let (new_facts, new_instructions, new_digest, _) = search_plan_context(&ws).unwrap();
-        assert_eq!(facts, new_facts);
-        assert_eq!(instructions, new_instructions);
-        assert_ne!(digest, new_digest);
-        assert!(check_search_plan_binding(&ws, &json!({"plan_digest":digest})).is_err());
+        let after = search_plan_routes::read_context(&ws, false).unwrap();
+        assert_eq!(before.facts, after.facts);
+        assert_eq!(before.instructions, after.instructions);
+        assert_ne!(before.digest, after.digest);
+        assert!(
+            search_plan_routes::check_binding(&ws, &json!({"plan_digest":before.digest})).is_err()
+        );
     }
 
     #[test]
@@ -9216,20 +9117,22 @@ mod tests {
         let initial = format!("{}A", "x".repeat(2100));
         let changed = format!("{}B", "x".repeat(2100));
         ws.save_candidate_profile(&json!({"instructions":initial,"search_remote_only":"on","search_locations":"Berlin\nParis"}).to_string()).unwrap();
-        let (_, prompt, digest, _) = search_plan_context(&ws).unwrap();
-        assert!(prompt.contains("Remote work is required"));
-        assert!(prompt.contains("Berlin; Paris"));
-        assert_eq!(prompt.chars().count(), 2000);
-        let coverage = search_plan_coverage(&ws, &[], &prompt).unwrap();
+        let before = search_plan_routes::read_context(&ws, true).unwrap();
+        assert!(before.instructions.contains("Remote work is required"));
+        assert!(before.instructions.contains("Berlin; Paris"));
+        assert_eq!(before.instructions.chars().count(), 2000);
+        let coverage = before.coverage.unwrap();
         assert!(
             coverage["instructions_total_chars"].as_u64().unwrap()
                 > coverage["instructions_used_chars"].as_u64().unwrap()
         );
         ws.save_candidate_profile(&json!({"instructions":changed,"search_remote_only":"on","search_locations":"Berlin\nParis"}).to_string()).unwrap();
-        let (_, next_prompt, next_digest, _) = search_plan_context(&ws).unwrap();
-        assert_eq!(prompt, next_prompt);
-        assert_ne!(digest, next_digest);
-        assert!(check_search_plan_binding(&ws, &json!({"plan_digest":digest})).is_err());
+        let after = search_plan_routes::read_context(&ws, false).unwrap();
+        assert_eq!(before.instructions, after.instructions);
+        assert_ne!(before.digest, after.digest);
+        assert!(
+            search_plan_routes::check_binding(&ws, &json!({"plan_digest":before.digest})).is_err()
+        );
     }
 
     #[test]
@@ -9240,25 +9143,37 @@ mod tests {
             .unwrap();
         ws.save_candidate_profile(&json!({"instructions":"Remote"}).to_string())
             .unwrap();
-        let digest = search_plan_context(&ws).unwrap().2;
-        assert!(check_search_plan_binding(&ws, &json!({"plan_digest":digest})).is_ok());
+        let digest = search_plan_routes::read_context(&ws, false).unwrap().digest;
+        assert!(search_plan_routes::check_binding(&ws, &json!({"plan_digest":digest})).is_ok());
         ws.save_candidate_profile(&json!({"instructions":"Hybrid"}).to_string())
             .unwrap();
-        assert_ne!(search_plan_context(&ws).unwrap().2, digest);
+        assert_ne!(
+            search_plan_routes::read_context(&ws, false).unwrap().digest,
+            digest
+        );
         ws.save_candidate_profile(&json!({"instructions":"Remote"}).to_string())
             .unwrap();
-        assert_eq!(search_plan_context(&ws).unwrap().2, digest);
+        assert_eq!(
+            search_plan_routes::read_context(&ws, false).unwrap().digest,
+            digest
+        );
         ws.save_candidate_profile(
             &json!({"instructions":"Remote","first_name":"Ada","last_name":"Example"}).to_string(),
         )
         .unwrap();
-        assert_ne!(search_plan_context(&ws).unwrap().2, digest);
+        assert_ne!(
+            search_plan_routes::read_context(&ws, false).unwrap().digest,
+            digest
+        );
         ws.save_candidate_profile(&json!({"instructions":"Remote"}).to_string())
             .unwrap();
         ws.correct_fact(&id, "Fictional analyst", 1).unwrap();
-        assert_ne!(search_plan_context(&ws).unwrap().2, digest);
-        assert!(check_search_plan_binding(&ws, &json!({"plan_digest":digest})).is_err());
-        assert!(check_search_plan_binding(&ws, &json!({})).is_ok());
+        assert_ne!(
+            search_plan_routes::read_context(&ws, false).unwrap().digest,
+            digest
+        );
+        assert!(search_plan_routes::check_binding(&ws, &json!({"plan_digest":digest})).is_err());
+        assert!(search_plan_routes::check_binding(&ws, &json!({})).is_ok());
         use std::io::Write;
         use std::net::{TcpListener, TcpStream};
         for (path, body) in [
@@ -9511,14 +9426,17 @@ mod tests {
         assert_eq!(pool.available, 3);
         assert_eq!(pool.duplicate_texts, 1);
         assert_eq!(workspace.active_facts_digest().unwrap(), original);
-        let (search_facts, instructions, digest, _) = search_plan_context(&workspace).unwrap();
-        let coverage = search_plan_coverage(&workspace, &search_facts, &instructions).unwrap();
+        let plan = search_plan_routes::read_context(&workspace, true).unwrap();
+        let coverage = plan.coverage.unwrap();
         assert_eq!(coverage["reviewed_total"], 3);
         assert_eq!(coverage["included"], 3);
         assert_eq!(coverage["prompt_facts"], 2);
         assert_eq!(coverage["repeated"], 1);
         assert_eq!(coverage["over_limit"], 0);
-        assert!(check_search_plan_binding(&workspace, &json!({"plan_digest":digest})).is_ok());
+        assert!(
+            search_plan_routes::check_binding(&workspace, &json!({"plan_digest":plan.digest}))
+                .is_ok()
+        );
 
         let mut crowded = vec![repeated.to_owned(); 20];
         let distinct = "Fictional candidate managed a weekday shift.";
