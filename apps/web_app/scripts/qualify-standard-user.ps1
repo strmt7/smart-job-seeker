@@ -7,12 +7,15 @@ the PDF tools present in every package.
 .PARAMETER PreviousPackagePath
 Path to the earlier development ZIP. If supplied, tests replacement of that
 install and opens its encrypted workspace with the candidate.
+.PARAMETER OfflinePdfSetup
+Blocks HTTPS for an isolated copy of the installed program and qualifies PDF
+setup failure, restart and recovery from the packaged tools.
 .OUTPUTS
 A JSON receipt for installation or upgrade, application recovery, and cleanup
 of the disposable account and profile. Requires an administrator on the test VM.
 #>
 [CmdletBinding()]
-param([switch]$WithCpuTools, [string]$PreviousPackagePath)
+param([switch]$WithCpuTools, [string]$PreviousPackagePath, [switch]$OfflinePdfSetup)
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'This installer qualification requires Windows.' }
 $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -25,6 +28,7 @@ $build = Join-Path $repo "target/standard-user-$id"
 $stage = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) "SmartJobseekerTest-$id"
 $account = $null
 $result = $null
+$offlineRule = $null
 $ownedDirectories = [Collections.Generic.List[string]]::new()
 
 function Grant-DirectoryAccess($Path, $Sid, $Rights) {
@@ -99,6 +103,20 @@ try {
     Grant-DirectoryAccess $stage $account.SID 'ReadAndExecute'
     Grant-DirectoryAccess $target $account.SID 'Modify'
 
+    if ($OfflinePdfSetup) {
+        if (@(Get-NetFirewallProfile -PolicyStore ActiveStore | Where-Object Enabled -ne 'True').Count) {
+            throw 'The offline PDF setup fixture requires active Windows Firewall profiles.'
+        }
+        $fixtureProgram = Join-Path $target 'offline-pdf/SmartJobseeker.exe'
+        $offlineRule = "SmartJobseeker-qualification-$id"
+        New-NetFirewallRule -Name $offlineRule -DisplayName $offlineRule -Program $fixtureProgram `
+            -Direction Outbound -Action Block -Protocol TCP -RemotePort 443 -Profile Any | Out-Null
+        $active = Get-NetFirewallRule -PolicyStore ActiveStore -Name $offlineRule
+        if ($active.Enabled -ne 'True' -or $active.Action -ne 'Block') {
+            throw 'The isolated PDF setup HTTPS block is unavailable.'
+        }
+    }
+
     $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $PSHOME 'pwsh.exe'))
     $start.WorkingDirectory = $stage
     $start.UseShellExecute = $false
@@ -120,6 +138,7 @@ try {
     if ($stagedPrevious) {
         foreach ($argument in @('-PreviousPackagePath', $stagedPrevious)) { $start.ArgumentList.Add($argument) }
     }
+    if ($OfflinePdfSetup) { $start.ArgumentList.Add('-OfflinePdfSetup') }
     $process = [Diagnostics.Process]::Start($start)
     try {
         $stdout = $process.StandardOutput.ReadToEndAsync()
@@ -150,6 +169,11 @@ try {
             -not $result.restored.installed_cpu_tools.bundled_pdf_setup_verified -or $result.viewport.flow -ne 'viewport')) {
             throw 'The standard-user receipt is missing the installed browser or document result.'
         }
+        if ($OfflinePdfSetup -and (-not $result.offline_pdf_setup.retryable_failure -or
+            -not $result.offline_pdf_setup.clean_failed_setup -or -not $result.offline_pdf_setup.reused_packaged_python -or
+            $result.offline_pdf_setup.executable_sha256 -ne $result.restored.binary_sha256)) {
+            throw 'The standard-user receipt is missing the isolated offline PDF setup result.'
+        }
     } finally { $process.Dispose() }
 } finally {
     try {
@@ -168,13 +192,24 @@ try {
             } finally { Remove-LocalUser -SID $account.SID }
         }
     } finally {
-        foreach ($directory in $ownedDirectories) {
-            if (Test-Path -LiteralPath $directory) { Remove-Item -LiteralPath $directory -Recurse -Force }
+        try {
+            if ($offlineRule) {
+                $rule = Get-NetFirewallRule -Name $offlineRule -ErrorAction SilentlyContinue
+                if ($rule) { $rule | Remove-NetFirewallRule }
+                if (Get-NetFirewallRule -PolicyStore ActiveStore -Name $offlineRule -ErrorAction SilentlyContinue) {
+                    throw 'The isolated PDF setup HTTPS block remained after cleanup.'
+                }
+            }
+        } finally {
+            foreach ($directory in $ownedDirectories) {
+                if (Test-Path -LiteralPath $directory) { Remove-Item -LiteralPath $directory -Recurse -Force }
+            }
+            if ($password) { $password.Dispose() }
         }
-        if ($password) { $password.Dispose() }
     }
 }
 if (Get-LocalUser -SID $account.SID -ErrorAction SilentlyContinue) { throw 'The disposable account remained after cleanup.' }
 $result | Add-Member -NotePropertyName disposable_profile_removed -NotePropertyValue $true
 $result | Add-Member -NotePropertyName disposable_account_removed -NotePropertyValue $true
+if ($OfflinePdfSetup) { $result.offline_pdf_setup | Add-Member -NotePropertyName https_rule_removed -NotePropertyValue $true }
 $result | ConvertTo-Json -Depth 10 -Compress

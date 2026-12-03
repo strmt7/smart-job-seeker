@@ -16,12 +16,15 @@ Node executable available before the test restricts the child process PATH.
 .PARAMETER PreviousPackagePath
 An earlier development ZIP. Installs it first, verifies the upgrade, and seeds
 the backup with the retained earlier executable.
+.PARAMETER OfflinePdfSetup
+Runs the isolated PDF setup fixture after installation. Its program path must
+already have the outbound HTTPS block established by the standard-user driver.
 .OUTPUTS
 A JSON receipt identifying the package, program, restored workspace, viewport
 coverage and uninstall. The script removes its scratch directory on exit.
 #>
 param([switch]$WithCpuTools, [string]$PackagePath, [string]$ExpectedStandardUserSid,
-      [string]$QualificationNode, [string]$PreviousPackagePath)
+      [string]$QualificationNode, [string]$PreviousPackagePath, [switch]$OfflinePdfSetup)
 
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Installed workspace qualification requires Windows.' }
@@ -35,6 +38,7 @@ if ($ExpectedStandardUserSid -and ($identity.User.Value -ne $ExpectedStandardUse
     $administrator -or $identity.Groups.Value -contains 'S-1-5-32-544')) {
     throw 'The installer must run as the designated standard user.'
 }
+if ($OfflinePdfSetup -and -not $ExpectedStandardUserSid) { throw 'Offline PDF setup requires the isolated standard-user driver.' }
 $nodePath = if ($WithCpuTools -and $QualificationNode) {
     (Resolve-Path -LiteralPath $QualificationNode).Path
 } elseif ($WithCpuTools) {
@@ -152,6 +156,14 @@ with pypdfium2.PdfDocument(sys.argv[1]) as document:
         $restored.original_binary_sha256 -ne $priorProgramHash -or $restored.database -ne 'SQLCipher and DPAPI') {
         throw 'The recovery result does not identify the packaged encrypted executable.'
     }
+    $offline = $null
+    if ($OfflinePdfSetup) {
+        $offlineQualifier = Join-Path $repo 'tools/qualify_offline_pdf_setup.py'
+        $offlineRoot = Join-Path $target 'offline-pdf'
+        $offlineOutput = & $python -B -E -s $offlineQualifier --installed-program $program --fixture-root $offlineRoot
+        if ($LASTEXITCODE -ne 0) { throw "Isolated PDF setup qualification failed ($LASTEXITCODE)." }
+        $offline = $offlineOutput | ConvertFrom-Json
+    }
     $viewport = $null
     if ($WithCpuTools) {
         if (-not $restored.installed_cpu_tools.document.rendered -or -not $restored.installed_cpu_tools.browser_path_verified -or
@@ -190,6 +202,7 @@ with pypdfium2.PdfDocument(sys.argv[1]) as document:
         uninstalled = $true
         restored = $restored
         viewport = $viewport
+        offline_pdf_setup = $offline
     } | ConvertTo-Json -Depth 10 -Compress
 } finally {
     $env:PATH = $previousPath
