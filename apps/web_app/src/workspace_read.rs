@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::{self, BufWriter, Write};
 use waypoint_domain::{ApplicationState, JobIdentityId};
 use waypoint_search::{freshness, Freshness};
-use waypoint_store::document_roles::DocumentRoleCursor;
+use waypoint_store::document_roles::{DocumentRoleArchive, DocumentRoleCursor};
 use waypoint_store::documents::DocumentInfo;
 use waypoint_store::work::StoredClaim;
 use waypoint_store::{
@@ -207,6 +207,8 @@ pub(crate) struct DocumentRoleSearch {
     query: String,
     cursor: Option<DocumentRoleCursor>,
     selected: Option<JobIdentityId>,
+    #[serde(default)]
+    archive: DocumentRoleArchive,
 }
 
 #[derive(Deserialize)]
@@ -248,10 +250,11 @@ impl Read {
                 write_snapshot(stream, &library, true)?;
             }
             Self::DocumentRoles(search) => {
-                let page = ws.document_roles(
+                let page = ws.filtered_document_roles(
                     &search.query,
                     search.cursor.as_ref(),
                     search.selected.as_ref(),
+                    search.archive,
                 )?;
                 write_snapshot(stream, &page, false)?;
             }

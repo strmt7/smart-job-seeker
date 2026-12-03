@@ -893,6 +893,18 @@ shortlist stage, and all seven listeners closed. The 195 JavaScript tests
 and 90 compiled Chromium layout cases passed. The candidate SHA-256 was
 `b2c515f26e31cb6274df0279e2acdc624ee67ca5366e39558d957acfc96e3d00`.
 
+### Browsing by archive status after ranked recovery · 3 December 2026
+
+At 120,000 fictional jobs, the saved-job picker now offers archived and
+unarchived views. At 1,280 and 412 pixels, a second session restored a job
+while the archived picker was on page two. Continuing detected the changed
+revision and restarted at page one. The restored listing opened through the
+unarchived filter. Switching filters kept that exact selection and labelled
+it outside the current view. Keyboard focus and page bounds held. Only
+startup requested the ranking. All four listeners closed, 195 JavaScript
+tests and 90 compiled Chromium layout cases passed. The candidate SHA-256
+was `4b5126279ebe664807740545f091cf6cf217c9d2acd085b63878d2e6ed3949e4`.
+
 ### Prototyping stable ranked pages · 3 December 2026
 
 A disposable SQLite prototype stored 120,000 fictional ranked IDs under a

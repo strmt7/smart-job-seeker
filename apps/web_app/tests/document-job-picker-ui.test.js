@@ -34,16 +34,16 @@ const picker = vm.runInNewContext(`(${source.slice(start, end)})`, {
     requests.push(body);
     if (failOnce) { failOnce = false; throw new Error('Try again'); }
     if (delayed && body.query === 'delayed') return delayed;
-    const {query, cursor, selected} = body;
-    if (cursor && cursor.revision !== revision) return {status:'changed'};
+    const {query, cursor, selected, archive = 'all'} = body;
+    if (cursor && (cursor.revision !== revision || cursor.archive !== archive)) return {status:'changed'};
     const words = query.normalize('NFC').toLowerCase().split(/\s+/).filter(Boolean);
-    const matching = roles.filter(role => words.every(word =>
+    const matching = roles.filter(role => (archive === 'all' || role.archived === (archive === 'archived')) && words.every(word =>
       [role.requisition_id, role.location, role.id].join(' ').toLowerCase().includes(word)));
     const from = cursor?.offset || 0;
     return {
       status:'current', selected:roles.find(role => role.id === selected) || null,
       roles:matching.slice(from,from + 50),
-      next: matching.length > from + 50 ? {offset:from + 50,revision} : null,
+      next: matching.length > from + 50 ? {offset:from + 50,revision,archive} : null,
     };
   },
 });
@@ -115,6 +115,18 @@ async function check() {
   assert.equal(linkedPicker.selectionReady,true);
   assert.equal(linkedPicker.select.value,'role-129');
   assert.equal(picker('Optional job').selectionReady,true);
+
+  const archivedPicker = picker('Saved job to open', 'role-128', {filterArchive:true});
+  const [archive] = archivedPicker.field.children[1].children;
+  archive.value = 'archived';
+  archive.focus();
+  await archive.events.change();
+  assert.equal(document.activeElement, archive);
+  assert.equal(archivedPicker.select.value, 'role-128');
+  assert.deepEqual(archivedPicker.select.children.map(option => option.value), ['', 'role-128', 'role-129']);
+  assert.match(archivedPicker.select.children[1].textContent, /Outside archive filter/);
+  assert.equal(requests.at(-1).archive, 'archived');
+  assert.equal(requests.at(-1).cursor, null);
 }
 check().then(() => console.log('Saved role pages preserve selection, search, archive state and focus.'))
   .catch(error => { console.error(error); process.exitCode = 1; });

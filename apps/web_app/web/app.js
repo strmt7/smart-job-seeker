@@ -861,7 +861,7 @@ function duplicatePairPicker(job, showPair) {
  function setup() {
   if (!picker.open) return;
   picker.removeEventListener('toggle', setup);
-  const {field, select} = documentJobPicker('Saved job to compare', null, job.id);
+  const {field, select} = documentJobPicker('Saved job to compare', null, {disabledId: job.id});
   const open = element('button', 'Open pair review');
   open.type = 'button';
   picker.append(field, open);
@@ -1808,7 +1808,7 @@ function showRankedRecovery() {
   setRankedRecovery(true);
   document.querySelector('#job-count').textContent = 'Ranked jobs could not be loaded.';
   document.querySelector('#job-pagination').hidden = true;
-  const {field, select, reload: reloadRoles, choose} = documentJobPicker('Saved job to open', activeJobId);
+  const {field, select, reload: reloadRoles, choose} = documentJobPicker('Saved job to open', activeJobId, {filterArchive: true});
   const open = element('button', 'Open job details');
   const retry = element('button', 'Retry ranked jobs', 'button-secondary');
   const message = element('p', '', 'footnote');
@@ -2488,7 +2488,7 @@ function pendingDocumentVisual(){try{const p=JSON.parse(sessionStorage.getItem('
 function showTextGeometryWarning(output,geometry){if(geometry?.status==='checked'){if(geometry.overlapping_pairs>0)output.append(element('p','Selectable text may overlap. Inspect this page; font effects and duplicate text can cause false warnings.','review-label'));if(geometry.clipped_chars>0)output.append(element('p','Selectable text extends beyond the visible page bounds and may be clipped. Inspect this page.','review-label'));else if(!Number.isInteger(geometry.clipped_chars) || geometry.clipped_chars<0)output.append(element('p','Page-boundary text could not be checked; inspect this page manually.','review-label'));}else if(geometry?.status==='no_selectable_text')output.append(element('p','No selectable text was available for the text geometry check.','review-label'));else output.append(element('p','Text geometry could not be checked; inspect this page manually.','review-label'));}
 function showPageVisionFindings(output,page){if(page.vision_status==='failed')output.append(element('p','The model did not review this page; inspect it manually.','review-label'));else if(!page.issues.length)output.append(element('p','No issues reported by the model; this is not a pass.'));for(const issue of page.issues)output.append(element('p',`${issue.category}: ${issue.description}`,'review-label'));if(Array.isArray(page.suggestions)&&page.suggestions.length){output.append(element('h5','Optional suggestions'));for(const suggestion of page.suggestions)output.append(element('p',suggestion,'footnote'));}const check=page.content_check;if(check&&Number.isSafeInteger(check.examined)&&Number.isSafeInteger(check.total)){const details=element('details'),summary=element('summary',`Content check: ${check.examined} of ${check.total} observations reviewed`);details.append(summary,element('p','A second local-model judgment is advisory. Unknown or unchecked observations remain for review.','footnote'));for(const item of check.items||[])details.append(element('p',`Original observation: ${item.original?.description||'Unavailable'}`,'footnote'),element('p',`${({confirmed:'Retained for review',not_issue:'Removed after review',suggestion:'Optional suggestion',unknown:'Unresolved',unsupported_change:'Unsupported factual change rejected'})[item.verdict]||'Unresolved'}: ${item.reason}`,['confirmed','unknown'].includes(item.verdict)?'review-label':'footnote'));if(!check.items?.length)details.append(element('p',`Check unavailable: ${check.status}. Original observations were retained.`,'review-label'));output.append(details);}}
 function visualReviewStopControl(doc){const stop=element('button','Stop visual review'),notice=element('p','','footnote');stop.type='button';stop.disabled=pendingDocumentVisual()?.doc!==doc.id;stop.addEventListener('click',async()=>{const pending=pendingDocumentVisual();if(!pending || pending.doc!==doc.id){stop.disabled=true;return;}stop.disabled=true;try{const result=await api('/api/documents/visual-review-cancel',{task_id:pending.task});notice.textContent=result.requested?'Stopping visual review…':'The review has already finished.';}catch(e){notice.textContent=`Could not stop review: ${e.message}`;stop.disabled=false;}});return {stop,notice};}
-function documentJobPicker(label, preferredId, disabledId) {
+function documentJobPicker(label, preferredId, {disabledId, filterArchive = false} = {}) {
   const pageSize = 50;
   const field = element('fieldset', '', 'document-job-picker');
   field.setAttribute('aria-label', label);
@@ -2503,6 +2503,16 @@ function documentJobPicker(label, preferredId, disabledId) {
   search.maxLength = 512;
   searchLabel.append(search);
 
+  field.append(searchLabel);
+  const archive = filterArchive ? document.createElement('select') : null;
+  if (archive) {
+    const filterLabel = element('label', 'Archive status');
+    archive.append(new Option('All saved jobs', 'all'), new Option('Unarchived', 'unarchived'), new Option('Archived', 'archived'));
+    archive.value = 'all';
+    filterLabel.append(archive);
+    field.append(filterLabel);
+  }
+
   const status = element('p', '', 'footnote');
   status.setAttribute('role', 'status');
   const previous = element('button', 'Previous jobs');
@@ -2512,20 +2522,22 @@ function documentJobPicker(label, preferredId, disabledId) {
   previous.disabled = next.disabled = retry.hidden = true;
   const paging = element('div', '', 'multi-paging');
   paging.append(previous, next, retry);
-  field.append(searchLabel, select, paging, status);
+  field.append(select, paging, status);
 
   let trail = [null], nextCursor = null, failedPage = null;
   let request = 0, typingTimer, loading = false, verifiedSelection = !preferredId;
   let selectedId = preferredId || '', selected = null, visible = [];
 
-  function showRoles(roles, query, refreshed) {
+  function showRoles(roles, query, refreshed, archiveFilter) {
     visible = roles;
     const displayed = selected && !roles.some(role => role.id === selected.id) ? [selected, ...roles] : roles;
     const options = displayed.map(role => {
       const disabled = role.id === disabledId;
+      const outsideArchive = archiveFilter && archiveFilter !== 'all'
+        && (archiveFilter === 'archived') !== role.archived;
       const option = new Option(
         [role.title, role.employer, role.location, role.requisition_id, disabledId && role.canonical_url, role.archived && 'Archived',
-          disabled && 'Current job'].filter(Boolean).join(' · '), role.id,
+          disabled && 'Current job', outsideArchive && 'Outside archive filter'].filter(Boolean).join(' · '), role.id,
       );
       option.disabled = disabled;
       return option;
@@ -2548,12 +2560,15 @@ function documentJobPicker(label, preferredId, disabledId) {
   async function load(page, trigger) {
     const current = ++request;
     const query = search.value;
+    const archiveFilter = archive?.value;
     const selection = selectedId;
     loading = true;
     retry.setAttribute('aria-disabled', 'true');
     status.textContent = 'Finding saved jobs…';
     try {
-      const match = cursor => readWorkspace('/api/documents/roles', {query, cursor, selected: selection || null});
+      const match = cursor => readWorkspace('/api/documents/roles', {
+        query, cursor, selected: selection || null, ...(archiveFilter ? {archive: archiveFilter} : {}),
+      });
       let result = await match(page[page.length - 1]);
       if (current !== request) return;
       const refreshed = result.status === 'changed';
@@ -2573,7 +2588,7 @@ function documentJobPicker(label, preferredId, disabledId) {
       failedPage = null;
       const hadFocus = trigger && document.activeElement === trigger;
       retry.hidden = true;
-      showRoles(result.roles, query, refreshed);
+      showRoles(result.roles, query, refreshed, archiveFilter);
       if (hadFocus && (trigger.disabled || trigger.hidden)) {
         [previous, next, select, search].find(control => !control.disabled).focus();
       }
@@ -2602,6 +2617,10 @@ function documentJobPicker(label, preferredId, disabledId) {
     previous.disabled = next.disabled = true;
     clearTimeout(typingTimer);
     typingTimer = setTimeout(() => load(trail), 160);
+  });
+  archive?.addEventListener('change', () => {
+    clearTimeout(typingTimer);
+    return load([null]);
   });
   previous.addEventListener('click', () => { if (!loading && trail.length > 1) return load(trail.slice(0, -1), previous); });
   next.addEventListener('click', () => { if (!loading && nextCursor) return load([...trail, nextCursor], next); });

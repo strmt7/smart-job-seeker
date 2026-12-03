@@ -10,13 +10,34 @@ const ROLE_FIELDS: &str =
     "j.id,j.title,j.employer,j.location,j.requisition_id,j.canonical_url,COALESCE(v.archived,0)";
 const ROLE_JOIN: &str = " FROM jobs j LEFT JOIN job_visibility v ON v.job_id=j.id ";
 const ROLE_ORDER: &str = " ORDER BY j.title,j.employer,j.id";
-const AFTER_ROLE: &str = "WHERE (j.title,j.employer,j.id) > (?1,?2,?3)";
+const AFTER_ROLE: &str = "(j.title,j.employer,j.id) > (?1,?2,?3)";
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DocumentRoleArchive {
+    #[default]
+    All,
+    Unarchived,
+    Archived,
+}
+
+impl DocumentRoleArchive {
+    fn condition(self) -> &'static str {
+        match self {
+            Self::All => "1",
+            Self::Unarchived => "COALESCE(v.archived,0)=0",
+            Self::Archived => "v.archived=1",
+        }
+    }
+}
 
 #[derive(Deserialize, Serialize)]
 pub struct DocumentRoleCursor {
     revision: String,
     search: Sha256Digest,
     after: JobIdentityId,
+    #[serde(default)]
+    archive: DocumentRoleArchive,
 }
 
 #[derive(Serialize)]
@@ -92,6 +113,16 @@ impl Store {
         cursor: Option<&DocumentRoleCursor>,
         selected: Option<&JobIdentityId>,
     ) -> Result<DocumentRolePage, StoreError> {
+        self.filtered_document_roles(query, cursor, selected, DocumentRoleArchive::All)
+    }
+
+    pub fn filtered_document_roles(
+        &self,
+        query: &str,
+        cursor: Option<&DocumentRoleCursor>,
+        selected: Option<&JobIdentityId>,
+        archive: DocumentRoleArchive,
+    ) -> Result<DocumentRolePage, StoreError> {
         self.read_snapshot(|| {
             let revision: String = self.conn.query_row(
                 "SELECT value FROM meta WHERE key='document_role_revision'",
@@ -111,7 +142,10 @@ impl Store {
                     .optional()
             };
             let roles = if let Some(cursor) = cursor {
-                if cursor.revision != revision || cursor.search != search {
+                if cursor.revision != revision
+                    || cursor.search != search
+                    || cursor.archive != archive
+                {
                     return Ok(DocumentRolePage::Changed);
                 }
                 let Some(after) = selection(&cursor.after)? else {
@@ -121,9 +155,10 @@ impl Store {
                     AFTER_ROLE,
                     params![after.title, after.employer, after.id.as_str()],
                     &words,
+                    archive,
                 )?
             } else {
-                self.read_document_role_page("", [], &words)?
+                self.read_document_role_page("1", [], &words, archive)?
             };
             let (roles, next) = roles;
             Ok(DocumentRolePage::Current {
@@ -132,6 +167,7 @@ impl Store {
                     revision,
                     search,
                     after,
+                    archive,
                 }),
                 selected: selected.map(selection).transpose()?.flatten().map(Box::new),
             })
@@ -143,9 +179,11 @@ impl Store {
         bound: &str,
         parameters: impl Params,
         words: &[&str],
+        archive: DocumentRoleArchive,
     ) -> Result<(Vec<DocumentRole>, Option<JobIdentityId>), StoreError> {
         let mut statement = self.conn.prepare_cached(&format!(
-            "SELECT {ROLE_FIELDS}{ROLE_JOIN}{bound}{ROLE_ORDER}",
+            "SELECT {ROLE_FIELDS}{ROLE_JOIN}WHERE {bound} AND {}{ROLE_ORDER}",
+            archive.condition(),
         ))?;
         let mut cursor = statement.query(parameters)?;
         let mut roles = Vec::with_capacity(PAGE_SIZE);
@@ -227,6 +265,28 @@ mod tests {
             store.document_roles("role", Some(&cursor), None).unwrap(),
             DocumentRolePage::Changed
         ));
+        assert!(matches!(
+            store
+                .filtered_document_roles("", Some(&cursor), None, DocumentRoleArchive::Archived)
+                .unwrap(),
+            DocumentRolePage::Changed
+        ));
+        let (page, selection, _) = current(
+            store
+                .filtered_document_roles("", None, Some(&selected), DocumentRoleArchive::Unarchived)
+                .unwrap(),
+        );
+        assert_eq!(page.len(), PAGE_SIZE);
+        assert!(page.iter().all(|role| !role.archived));
+        assert_eq!(selection.unwrap().id, selected);
+        let (page, _, next) = current(
+            store
+                .filtered_document_roles("", None, None, DocumentRoleArchive::Archived)
+                .unwrap(),
+        );
+        assert_eq!(page.len(), 1);
+        assert_eq!(page[0].id, selected);
+        assert!(next.is_none());
         let (page, selection, _) = current(
             store
                 .document_roles("Montre\u{301}al role-102", None, Some(&selected))
