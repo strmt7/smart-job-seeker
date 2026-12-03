@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-03",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "28c1a4988f9e18d30dc2191c3bd83fbf8e1acab7",
+    "code_checkpoint": "4dd74d73c35f91267779aab0a7a9adb12e33ee27",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,9 +21,9 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "28c1a4988f9e18d30dc2191c3bd83fbf8e1acab7",
-    "rust_checkpoint": "28c1a4988f9e18d30dc2191c3bd83fbf8e1acab7",
-    "linux_workspace": {"passed": 1539, "failed": 0, "ignored": 332, "sections": 43},
+    "code_checkpoint": "4dd74d73c35f91267779aab0a7a9adb12e33ee27",
+    "rust_checkpoint": "4dd74d73c35f91267779aab0a7a9adb12e33ee27",
+    "linux_workspace": {"passed": 1541, "failed": 0, "ignored": 332, "sections": 43},
     "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 198},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
@@ -241,6 +241,13 @@
       "baseline_cases": 104, "unchanged_proposals": 86, "shared_decisions_reopened": 7,
       "canonical_pair_gained": true, "different_spelling_excluded": true,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#comparing-canonically-equivalent-role-names--3-december-2026"
+    },
+    "greenhouse_opening_reference": {
+      "source": "4dd74d73c35f91267779aab0a7a9adb12e33ee27", "public_boards": 7, "public_postings": 3314,
+      "placeholder_postings": 757, "placeholder_distinct_internal_jobs": 727, "distinct_jobs_in_replay": 36,
+      "proposed_before": 630, "proposed_after": 4, "genuine_shared_requisition_preserved": true,
+      "unchanged_fictional_case_reports": 104, "closed_listeners": 6,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-greenhouse-requisition-references-out-of-duplicate-suggestions--3-december-2026"
     },
     "email_composer_context_race": {
       "source": "2b7e3501356fc8d8637a710826e2647c0d37ea80", "jobs_in_fixture": 120000, "widths": [1280,412],

@@ -11,10 +11,10 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU code checkpoint is `28c1a498`. Each verification row
+`acc24cee`. The CPU code checkpoint is `4dd74d73`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/28c1a4988f9e18d30dc2191c3bd83fbf8e1acab7) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/4dd74d73c35f91267779aab0a7a9adb12e33ee27) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
 The December source map for `81019f10` covers 272,806 physical lines across
 all 903 first-party source, test and configuration files. It maps
@@ -62,6 +62,7 @@ extraction. Each refactor has an entry point and a workflow test below.
 | What does useful data portability cover? | Huntr describes multiple CSV exports by record type. Teal describes job-tracker reports and an active-job download. OpenResume describes local résumé import. Compare a future tracker export on saved job IDs, revision, archive status and supported source fields, and test exact application packets separately through the existing restore. | [Huntr board export](https://help.huntr.co/en/articles/11757717-download-export-your-board) · [Teal dashboard](https://help.tealhq.com/en/articles/9524944-exploring-the-dashboard) · [OpenResume import](https://www.open-resume.com/resume-import) |
 | What does a browser autofill product ask applicants to verify? | Simplify describes filling from a profile, applicant review and automatic tracking. Test the Smart Jobseeker workflow through a distinct final review, exact attachment verification, interruption and cold reopen. Score the observed result before recording a successful preparation. | [Simplify Copilot](https://simplify.jobs/copilot) |
 | Can the same listing address identify a different vacancy? | Bind downstream use to the observed listing revision, source and role. Recheck a prepared contact at the moment of use. Keep the historical observation if a new response changes the evidence. | [HTTP validators](https://www.rfc-editor.org/rfc/rfc9110.html#section-8.8) · [W3C provenance](https://www.w3.org/TR/prov-dm/#concept-entity) |
+| Can an opening reference identify a vacancy? | Stripe published one opening-ID reference across 757 postings for 727 distinct internal jobs. Other sampled Greenhouse boards also exposed distinct post IDs for one internal job. Keep the public posting ID, treat the reference label as guidance and qualify same-board internal IDs before using them as additional review evidence. | [Greenhouse public API](https://docs.greenhouse.io/job-board.html#list-jobs) · [Matched board sample](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-greenhouse-requisition-references-out-of-duplicate-suggestions--3-december-2026) |
 | Is a remote listing closed after it leaves the feed? | Use Jobicy's point-in-time status for saved IDs. Aged-out jobs can still be active. A confirmation of closure and an inability to confirm public availability have separate labels. | [Jobicy batch status](https://jobicy.com/jobs-rss-feed#japi-status-check) |
 | Does a remote flag include hybrid work? | Ashby's summary flag includes hybrid. Use the explicit workplace type when available and reopen ambiguous legacy observations for review. Keep geographic eligibility separate from workplace mode. | [Workplace-mode evidence](g1/WORKPLACE_MODE_2026-12-02.md) |
 | Would another remote feed add coverage? | Across `data engineer`, `product designer` and `accountant`, no exact company-title key was shared by both feeds within a query. Some Himalayas keys repeated within a response and a Jobicy page returned 15 of 20 requested rows. The design needs source-specific expiry, publisher identity and the required application link. | [Remote-source comparison](g1/REMOTE_SOURCE_COMPARISON_2026-12-02.md) |
@@ -81,8 +82,9 @@ packet and the number of incorrect ready states are meaningful comparisons.
 
 | Check | Result and scope |
 | --- | --- |
-| Current CPU checkpoint | Linux passed 1,539 Rust tests, zero failed and 332 ignored in 43 sections at `28c1a498`. All 198 JavaScript cases and 90 compiled Chromium layout cases passed. The two saved-fit sorts walked exact IDs and rejected concurrent archive or instruction changes. [Saved-assessment sort qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-saved-assessment-sort-on-one-revision--3-december-2026) |
+| Current CPU checkpoint | Linux passed 1,541 Rust tests, zero failed and 332 ignored in 43 sections at `4dd74d73`. All 198 JavaScript cases and 90 compiled Chromium layout cases passed. The two saved-fit sorts walked exact IDs and rejected concurrent archive or instruction changes. [Saved-assessment sort qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-saved-assessment-sort-on-one-revision--3-december-2026) |
 | Duplicate review across Unicode encodings | A composed and decomposed French title now reach the same proposal from either saved listing. The original 104-case cohort retained the same 86 proposals, exact reasons and archived draft bytes. [Unicode duplicate qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#comparing-canonically-equivalent-role-names--3-december-2026) |
+| Requisition evidence from public boards | The compiled before/after comparison of 36 distinct internal jobs from one Greenhouse board reduced pending comparisons from 630 to four. A genuine shared requisition and the original 104-case outcomes survived. [Greenhouse qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-greenhouse-requisition-references-out-of-duplicate-suggestions--3-december-2026) |
 | Browser zoom and workspace reflow | One Windows run observed a desktop column extending beyond the 320 CSS pixel viewport at 400% zoom. CSS now applies the one-column width before the resize handler runs. The older Linux build failed a deterministic reproduction. The updated build passed 358 actual zoom and 90 geometry cases. [Reflow qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reflowing-the-workspace-during-browser-zoom--3-december-2026) |
 | Ranked reload at 120,000 jobs | After an oversized read, the opened ranked view reopens directly in the same tab. Both widths made zero repeat full requests and kept the exact selected role. An explicit successful full retry restored the full view in a separate small-workspace case. [Ranked reload qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-ranked-pages-without-another-oversized-read--3-december-2026) |
 | Keyboard pane sizing | The main, library and PDF/text dividers passed keyboard minimum, maximum, focus and saved preference checks. The compiled Linux geometry and actual browser-zoom suites passed all 90 and 358 cases. [Keyboard divider qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resizing-workspace-panes-with-the-keyboard--3-december-2026) |
@@ -256,10 +258,12 @@ packet and the number of incorrect ready states are meaningful comparisons.
    on the same job and selected runtime. The independently expected score
    changes from 55% (40–70% range) to 70% (70–70% range). The other three
    criterion judgments and their supporting facts must survive the change.
-5. Extend the 104-pair fictional comparison with independently labeled public
-   examples of recycled requisitions and cross-provider syndicated copies.
-   Run the checked-in CPU qualification on the candidate and retain its binary
-   and corpus digests, proposal membership and decision reopen results.
+5. The public Greenhouse comparison separated internal job IDs from the
+   opening-reference label and replayed 36 distinct jobs for review.
+   Extend the 104-pair fictional set with independently labeled public
+   examples of genuine reused requisitions and cross-provider syndicated
+   copies. Run the checked-in CPU qualification and retain its binary and
+   corpus digests, proposal membership and decision reopen results.
    Include jobs already in application history. Record missed pairs, review
    workload and incorrect merges. Use the manual comparison when a known pair
    falls outside the queue. Reopen after overlapping import and verify the

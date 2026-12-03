@@ -1491,3 +1491,51 @@ through manual comparison. Linux passed 51 duplicate-store tests and
 SHA-256 was
 `3d416fee4ae9670b04af34aa99db337e6b576d43257d13bb55f3492f118fd978`.
 [Unicode Standard Annex 15, revision 58](https://www.unicode.org/reports/tr15/tr15-58.html)
+
+### Keeping Greenhouse requisition references out of duplicate suggestions · 3 December 2026
+
+A public board sample covered 3,314 postings from Anthropic, Canonical,
+Cloudflare, Databricks, Discord, Figma and Stripe. Every returned count
+agreed with its board's reported total. The providers exposed 231
+groups where distinct posting IDs shared one internal job ID. Greenhouse
+documents the internal ID as the job identity and the external ID as
+the posting identity. Stripe's board displayed “See Opening ID” on
+757 of 758 posts, across 727 distinct internal jobs. Two separately read
+postings with different roles and internal IDs used that same label.
+[Greenhouse Job Board API](https://docs.greenhouse.io/job-board.html#list-jobs) · [Stripe public board](https://boards-api.greenhouse.io/v1/boards/stripe/jobs)
+
+To reproduce the sample, sort Stripe's public posts by external ID, keep
+the first post for each internal ID with that exact label and choose
+36 evenly spaced records. Use the record at index
+`floor(i * count / 36)` for each `i` from zero through 35. Replay their
+titles and locations under one fictional employer with inert Greenhouse
+listing addresses. The captured board response SHA-256 was
+`e6b12bfc1c8859ff8679a96eacf4db1a1ac20e18c72d4e1de1435812c7493222`.
+
+The earlier compiled app proposed all 630 pairs of distinct internal jobs
+in that sample for manual review. The updated app proposed four through
+its existing title and employer evidence. A separate fictional pair
+with a genuine shared requisition still appeared. A manually saved
+separate-posting decision reopened from the other listing. The original
+104-case corpus retained all its proposal memberships and exact reasons.
+The updated connector keeps each external posting ID and omits the
+reference label as a requisition. Existing records keep their saved
+state and use the clarified review explanation.
+
+The Canonical board returned one post with a missing internal job
+identifier and a role-shaped detail page. The importer continues to
+keep the public posting and its original source evidence. The release
+plan treats the internal ID as potential corroboration within one
+publisher board.
+
+Linux passed 1,541 workspace tests in 43 sections. All six listeners
+closed across the two compiled comparisons. The compiled evidence
+asset SHA-256 was
+`e3b234970435138364f23a8f9f7765e2cab9f3e7872bf7f68d32cbed2390d9e6`.
+
+A separate Unicode check verified an explicitly separated location suffix
+with a decomposed accent against the composed spelling. The earlier
+compiled app omitted the matching pair. The updated app proposed it in
+both directions with 100 percent title overlap and named the location
+suffix in its evidence. It kept the original 104-case outcomes and
+passed 51 duplicate-store tests.
