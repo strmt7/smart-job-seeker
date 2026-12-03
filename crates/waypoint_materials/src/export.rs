@@ -46,7 +46,7 @@ pub fn to_typst(doc: &SemanticDocument) -> String {
 }
 
 /// Minimal but valid OOXML (docx) writer. A .docx is a zip containing
-/// [Content_Types].xml, _rels/.rels, word/document.xml. We store entries
+/// `[Content_Types].xml`, `_rels/.rels`, `word/document.xml`. We store entries
 /// uncompressed (stored method) with correct CRC32 so Word can open them.
 pub fn to_docx_bytes(doc: &SemanticDocument) -> Vec<u8> {
     let mut body = String::new();

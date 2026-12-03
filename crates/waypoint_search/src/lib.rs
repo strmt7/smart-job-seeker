@@ -486,8 +486,9 @@ pub fn evidence_overlap(profile_skills: &[String], text: &str) -> (f32, Vec<Stri
 
 /* ------------------------------ lexical matching ----------------------------- */
 
-/// Interpretable overlap score in [0,1]: fraction of required skills the
-/// profile evidence covers. No ML here; this is the honest baseline (§6).
+/// Returns the fraction of `required` skills matched by case-insensitive
+/// substring in `profile_skills`, followed by the missing entries in input
+/// order. An empty requirement list returns a score of `1.0` and no missing skills.
 pub fn lexical_overlap(required: &[String], profile_skills: &[String]) -> (f32, Vec<String>) {
     if required.is_empty() {
         return (1.0, vec![]);
