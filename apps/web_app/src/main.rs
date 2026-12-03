@@ -11,6 +11,7 @@ mod attempt_history;
 mod attempt_record;
 mod attempt_review;
 mod candidate_history;
+mod candidate_profile_routes;
 mod candidate_selection;
 mod candidate_task;
 mod choice_advice;
@@ -179,7 +180,9 @@ use waypoint_domain::{
 use waypoint_search::CampaignConstraints;
 #[cfg(test)]
 use waypoint_workspace::DiscoveryTarget;
-use waypoint_workspace::{FactOrigin, Workspace};
+#[cfg(test)]
+use waypoint_workspace::FactOrigin;
+use waypoint_workspace::Workspace;
 
 const MAX_REQUEST: usize = 64 * 1024;
 const MAX_FORM_FILL_REQUEST: usize = 1024 * 1024;
@@ -2702,6 +2705,9 @@ fn serve_request(
     {
         return result;
     }
+    if let Some(result) = candidate_profile_routes::reply(stream, ws, session, &path, &body) {
+        return result;
+    }
     match path.as_str() {
         "/api/form-experiences/list" => {
             let entries = ws.form_experiences().map_err(|e| e.to_string())?;
@@ -3155,137 +3161,6 @@ fn serve_request(
         "/api/jobicy-status/poll" => {
             let id = body["task_id"].as_str().ok_or("Missing task ID")?;
             json_reply(stream, "200 OK", jobicy_status_task::poll(ws, id)?);
-        }
-        "/api/facts" => {
-            let text = body["text"].as_str().ok_or("missing fact")?;
-            if text.len() > 4000 {
-                return Err("fact too long".into());
-            }
-            let id = ws
-                .add_fact(text, FactOrigin::UserAttested)
-                .map_err(|e| e.to_string())?;
-            job_capture::invalidate_candidate_inputs(ws, job_capture::CandidateChange::Facts)?;
-            json_reply(stream, "200 OK", json!({"id": id}));
-        }
-        "/api/facts/correct" => {
-            let id = body["id"]
-                .as_str()
-                .filter(|id| !id.is_empty() && id.len() <= 128)
-                .ok_or("Invalid qualification identity")?;
-            let text = body["text"]
-                .as_str()
-                .filter(|text| !text.trim().is_empty() && text.len() <= 4000)
-                .ok_or("Use a nonempty qualification up to 4,000 bytes")?;
-            let expected = body["expected_text"]
-                .as_str()
-                .filter(|text| text.len() <= 4000)
-                .ok_or("Original qualification text is required")?;
-            let report = ws
-                .correct_fact_if_unchanged(id, expected, text, now())
-                .map_err(|e| e.to_string())?;
-            job_capture::invalidate_candidate_inputs(ws, job_capture::CandidateChange::Facts)?;
-            interrupt_session(ws, session, "Qualification changed")?;
-            json_reply(
-                stream,
-                "200 OK",
-                json!({"id":report.new_claim_id,"profile_revision":report.new_profile_revision,"invalidated_packets":report.invalidated_packets,"expired_grants":report.expired_grants,"reopened_to_prepared":report.reopened_to_prepared,"submitted_untouched":report.submitted_untouched}),
-            );
-        }
-        "/api/profile" => {
-            let input = body.as_object().ok_or("profile must be an object")?;
-            if input.keys().any(|key| {
-                key != "_expected_profile_revision" && !PROFILE_FIELDS.contains(&key.as_str())
-            }) {
-                return Err("unknown profile field".into());
-            }
-            let mut profile = serde_json::Map::new();
-            // An older open editor has no history control. Preserve this newer
-            // field unless explicitly supplied; the revision check below still
-            // rejects a concurrent save. An explicit empty string clears it.
-            let previous: Value = ws
-                .candidate_profile()?
-                .map(|raw| {
-                    serde_json::from_str(&raw).map_err(|_| "Saved profile could not be read")
-                })
-                .transpose()?
-                .unwrap_or(json!({}));
-            for &field in PROFILE_FIELDS {
-                let supplied = input.get(field).or_else(|| {
-                    (field == "career_history")
-                        .then(|| previous.get(field))
-                        .flatten()
-                });
-                let value = match supplied {
-                    Some(value) => value.as_str().ok_or("profile fields must be text")?,
-                    None => "",
-                };
-                if field == "career_history" {
-                    profile.insert(field.into(), json!(candidate_history::canonicalize(value)?));
-                    continue;
-                }
-                let limit = if matches!(field, "instructions" | "document_instructions") {
-                    16000
-                } else {
-                    2000
-                };
-                if value.len() > limit {
-                    return Err(format!("{field} exceeds the size limit").into());
-                }
-                profile.insert(field.into(), json!(value));
-            }
-            for key in ["cv_template_id", "cover_template_id"] {
-                let id = profile[key].as_str().unwrap_or("");
-                if !id.is_empty() {
-                    let valid = ws
-                        .documents()
-                        .map_err(|e| e.to_string())?
-                        .iter()
-                        .any(|doc| {
-                            doc.id == id
-                                && (doc.name.to_lowercase().ends_with(".pdf")
-                                    || doc.name.to_lowercase().ends_with(".docx"))
-                        });
-                    if !valid {
-                        let label = if key == "cv_template_id" {
-                            "CV"
-                        } else {
-                            "cover letter"
-                        };
-                        return Err(format!("The selected {label} template is unavailable. Choose a saved PDF or DOCX, or clear the selection.").into());
-                    }
-                }
-            }
-            campaign_constraints(&Value::Object(profile.clone()))?;
-            if !["", "on", "off"].contains(&profile["auto_assess_ai"].as_str().unwrap_or("")) {
-                return Err("Invalid automatic assessment setting".into());
-            }
-            let content = Value::Object(profile).to_string();
-            let expected = input
-                .get("_expected_profile_revision")
-                .and_then(Value::as_str)
-                .filter(|digest| {
-                    digest.len() == 64
-                        && digest
-                            .bytes()
-                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-                })
-                .ok_or("Profile revision is missing or invalid; reload the page before saving")?;
-            if !ws.save_candidate_profile_if_current(expected, &content)? {
-                return Err(request_error::RequestError::ProfileChanged);
-            }
-            let revision = waypoint_domain::sha256_hex(content.as_bytes());
-            if revision != expected {
-                job_capture::invalidate_candidate_inputs(
-                    ws,
-                    job_capture::CandidateChange::Profile,
-                )?;
-            }
-            interrupt_session(ws, session, "Profile changed")?;
-            json_reply(
-                stream,
-                "200 OK",
-                json!({"ok":true,"profile_revision":revision}),
-            );
         }
         #[cfg(any(test, not(windows)))]
         "/api/email-draft" | "/api/gmail/prepare-application" => {
