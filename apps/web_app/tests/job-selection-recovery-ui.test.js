@@ -46,4 +46,41 @@ assert.deepEqual([...bulk.selectedJobs],['job-a','job-off-page','job-b']);
 assert.ok(visible.every(box=>box.checked));
 assert.equal(changes,1);
 visible.length=0;bulk.selectVisibleJobs();assert.equal(changes,1);
-console.log('Job selection restoration and reconciliation checks passed.');
+
+const shortlistStart = source.indexOf('const shortlistSkippedLabels');
+const shortlistEnd = source.indexOf("document.querySelector('#shortlist-selected').addEventListener", shortlistStart);
+assert.ok(shortlistStart >= 0 && shortlistEnd > shortlistStart);
+
+(async () => {
+  const ids = Array.from({length:52}, (_, index) => `job-${index}`);
+  const writes = [], reads = [], notices = [];
+  const shortlist = {
+    selectedJobs:new Set(ids), sessionStorage:storage, saveJobSelection:context.saveJobSelection,
+    selectionReconciled:false, rankedRecovery:true, shortlisting:false,
+    renderJobs(){}, notify(message){notices.push(message);}, refresh:async()=>{},
+    api:async (path, body) => {
+      assert.equal(path, '/api/jobs/shortlist-selection');
+      writes.push([...body.ids]);
+      if (writes.length === 1) return {jobs:body.ids.map(id=>({id,status:'shortlisted'}))};
+      throw Error('Lost shortlist response');
+    },
+    readWorkspace:async (path, body) => {
+      assert.equal(path, '/api/jobs/shortlist-context');
+      reads.push([...body.ids]);
+      return {jobs:body.ids.map((id,index)=>({id,status:index === 0 ? 'already_shortlisted' : 'archived',title:id,employer:'Fixture'}))};
+    },
+  };
+  vm.runInNewContext(source.slice(shortlistStart, shortlistEnd), shortlist);
+  await shortlist.shortlistSavedJobs(ids);
+  assert.deepEqual(writes, [ids.slice(0,50),ids.slice(50)]);
+  assert.deepEqual(reads, [ids.slice(50)]);
+  assert.deepEqual([...context.loadJobSelection(storage)], [ids[51]]);
+  assert.match(notices[0], /50 jobs.*1 confirmed shortlisted.*1 still selected/);
+  shortlist.selectedJobs.add(ids[50]);
+  shortlist.readWorkspace = async (_path, body) => ({jobs:body.ids.slice().reverse().map(id=>({id,status:'already_shortlisted',title:id,employer:'Fixture'}))});
+  await shortlist.shortlistSavedJobs(ids.slice(50));
+  assert.deepEqual([...shortlist.selectedJobs], [ids[51],ids[50]]);
+  assert.match(notices[1], /2 still selected.*Could not check the saved jobs/);
+  assert.equal(shortlist.shortlisting, false);
+  console.log('Job selection restoration and reconciliation checks passed.');
+})().catch(error=>{console.error(error);process.exitCode=1;});

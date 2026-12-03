@@ -135,7 +135,7 @@ async function recoverPendingApplicationCheck(){
  }finally{applicationCheckRecovering=false;}
 }
 function element(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;}
-function updateSelection(){const saved=!selectionReconciled||saveJobSelection(sessionStorage,selectedJobs),browseOnly=['archived','availability'].includes(document.querySelector('#job-visibility-filter')?.value);document.querySelector('#selected-count').textContent=`${selectedJobs.size} selected${!saved?' · selection may not survive reload':''}`;document.querySelector('#shortlist-selected').disabled=!selectionReconciled || browseOnly || shortlisting || selectedJobs.size===0;document.querySelector('#assess-selected').disabled=(!selectionReconciled && (!fitBatch || !rankedRecovery)) || shortlisting || fitBatchRunning || autoFitRunning || (!fitBatch && (browseOnly || selectedJobs.size===0 || selectedJobs.size>FIT_BATCH_LIMIT));document.querySelector('#select-visible').disabled=!selectionReconciled || browseOnly || shortlisting;document.querySelector('#clear-selection').disabled=shortlisting || selectedJobs.size===0;}
+function updateSelection(){const saved=!selectionReconciled||saveJobSelection(sessionStorage,selectedJobs),browseOnly=['archived','availability'].includes(document.querySelector('#job-visibility-filter')?.value);document.querySelector('#selected-count').textContent=`${selectedJobs.size} selected${!saved?' · selection may not survive reload':''}`;document.querySelector('#shortlist-selected').disabled=!selectionReconciled || browseOnly || shortlisting || selectedJobs.size===0;document.querySelector('#assess-selected').disabled=(!selectionReconciled && (!fitBatch || !rankedRecovery)) || shortlisting || fitBatchRunning || autoFitRunning || (!fitBatch && (browseOnly || selectedJobs.size===0 || selectedJobs.size>FIT_BATCH_LIMIT));document.querySelector('#select-visible').disabled=!selectionReconciled || browseOnly || shortlisting;document.querySelector('#clear-selection').disabled=shortlisting || selectedJobs.size===0;return saved;}
 function constraintReviewLabel(row){return Array.isArray(row?.unknown_constraints)&&row.unknown_constraints.some(reason=>typeof reason==='string'&&reason.trim())?'Search criteria need review':null;}
 function showPreferenceEvidence(output,item){if(item.source!=='preference')return;if(item.status==='unknown'&&typeof item.review_evidence==='string'&&item.review_evidence){output.append(element('p',`Unscored job excerpt for review: ${item.review_evidence}`,'footnote'));if(typeof item.review_evidence_context==='string'&&item.review_evidence_context!==item.review_evidence)output.append(element('p',`Surrounding job text: ${item.review_evidence_context}`,'footnote'));return;}if(!item.qualification)return;output.append(element('p',`Job evidence: ${item.qualification}`,'footnote'));if(typeof item.evidence_context==='string' && item.evidence_context!==item.qualification)output.append(element('p',`Surrounding job text: ${item.evidence_context}`,'footnote'));}
 function repeatabilityRangeMessage(change){if(!change || !['previous_lower','previous_upper','lower_change','upper_change'].every(key=>Number.isInteger(change[key])))return 'Previous range unavailable. ';const {previous_lower:lower,previous_upper:upper,lower_change:dl,upper_change:du}=change;if(lower<0||upper>100||lower>upper||lower+dl<0||upper+du>100||lower+dl>upper+du)return 'Previous range unavailable. ';const signed=n=>n>0?`+${n}`:String(n);return `Previous range ${lower}–${upper}%; lower bound change ${signed(dl)}, upper bound change ${signed(du)} percentage points. `;}
@@ -3771,7 +3771,32 @@ const shortlistSkippedLabels = new Map([
   ['archived', 'archived'], ['unavailable', 'closed or unverified'],
   ['missing', 'no longer saved'], ['other_stage', 'at another application stage'],
 ]);
+const shortlistContextLabels = new Map([
+  ['ready', 'Ready to shortlist'], ['already_shortlisted', 'Already shortlisted'], ...shortlistSkippedLabels,
+]);
 
+/**
+ * Reads shortlist eligibility for one page of exact saved job IDs.
+ * @param {string[]} ids Requested job IDs, in the order they appear in the selection.
+ * @returns {Promise<object[]>} Verified job rows in the same order.
+ * @throws {Error} The read failed or returned mismatched jobs or statuses.
+ */
+async function readShortlistContext(ids) {
+  const {jobs} = await readWorkspace('/api/jobs/shortlist-context', {ids});
+  if (!Array.isArray(jobs) || jobs.length !== ids.length
+      || jobs.some((job, index) => job?.id !== ids[index] || !shortlistContextLabels.has(job.status)
+        || (job.status !== 'missing' && (typeof job.title !== 'string' || typeof job.employer !== 'string')))) {
+    throw new Error('The saved jobs did not match the shortlist selection.');
+  }
+  return jobs;
+}
+
+/**
+ * Shortlists the selected IDs and clears confirmed outcomes from the tab's selection.
+ * @param {string[]} ids Selected jobs in their saved selection order.
+ * @param {Function} [refreshAfter=refresh] Refreshes the current job view after the writes.
+ * @returns {Promise<void>} Resolves after saving progress and reporting the outcome.
+ */
 async function shortlistSavedJobs(ids, refreshAfter = refresh) {
   if (shortlisting || !ids.length) return;
   shortlisting = true;
@@ -3780,9 +3805,16 @@ async function shortlistSavedJobs(ids, refreshAfter = refresh) {
     .map(status => [status, 0]));
   let failure = '';
   let selectionSaved = true;
+  let attempted = null;
+  let recovered = 0;
+  function saveRemainingSelection() {
+    selectionSaved = selectionReconciled && !rankedRecovery
+      ? updateSelection() : saveJobSelection(sessionStorage, selectedJobs);
+  }
   try {
     for (let offset = 0; offset < ids.length; offset += 50) {
       const batch = ids.slice(offset, offset + 50);
+      attempted = batch;
       const {jobs} = await api('/api/jobs/shortlist-selection', {ids: batch});
       if (!Array.isArray(jobs) || jobs.length !== batch.length
           || jobs.some((job, index) => job?.id !== batch[index] || !counts.has(job.status))) {
@@ -3792,11 +3824,22 @@ async function shortlistSavedJobs(ids, refreshAfter = refresh) {
         counts.set(status, counts.get(status) + 1);
         selectedJobs.delete(id);
       }
-      if (selectionReconciled && !rankedRecovery) updateSelection();
-      else selectionSaved = saveJobSelection(sessionStorage, selectedJobs);
+      attempted = null;
+      saveRemainingSelection();
     }
   } catch (error) {
     failure = error.message;
+    if (attempted) {
+      try {
+        const jobs = await readShortlistContext(attempted);
+        for (const {id, status} of jobs) {
+          if (status === 'already_shortlisted' && selectedJobs.delete(id)) recovered++;
+        }
+        if (recovered) saveRemainingSelection();
+      } catch (checkError) {
+        failure += ` Could not check the saved jobs. ${checkError.message}`;
+      }
+    }
   } finally {
     shortlisting = false;
   }
@@ -3805,6 +3848,7 @@ async function shortlistSavedJobs(ids, refreshAfter = refresh) {
   const details = [
     `Shortlisted ${added} ${added === 1 ? 'job' : 'jobs'}.`,
     prior ? `${prior} already shortlisted.` : '',
+    recovered ? `${recovered} confirmed shortlisted after checking saved jobs.` : '',
     ...[...shortlistSkippedLabels].map(([status, label]) => {
       const count = counts.get(status);
       return count ? `${count} ${label}.` : '';
@@ -3840,7 +3884,6 @@ function recoveredShortlistSelection(refreshSelected, selectionChanged) {
   controls.append(previous, next, submit, retry);
   panel.append(summary, status, list, controls);
 
-  const labels = new Map([['ready', 'Ready to shortlist'], ['already_shortlisted', 'Already shortlisted'], ...shortlistSkippedLabels]);
   const size = 50;
   let page = 0, request = 0, busy = false, writing = false, ready = [];
 
@@ -3869,13 +3912,8 @@ function recoveredShortlistSelection(refreshSelected, selectionChanged) {
     }
     status.textContent = 'Checking the selected jobs…';
     try {
-      const {jobs} = await readWorkspace('/api/jobs/shortlist-context', {ids});
+      const jobs = await readShortlistContext(ids);
       if (request !== current || !panel.isConnected) return;
-      if (!Array.isArray(jobs) || jobs.length !== ids.length
-          || jobs.some((job, i) => job?.id !== ids[i] || !labels.has(job.status)
-            || (job.status !== 'missing' && (typeof job.title !== 'string' || typeof job.employer !== 'string')))) {
-        throw new Error('The saved jobs did not match the shortlist selection.');
-      }
       ready = jobs.filter(job => job.status === 'ready').map(job => job.id);
       for (const job of jobs) {
         const row = element('li', job.status === 'missing' ? 'Saved job unavailable' : `${job.title} · ${job.employer}`);
@@ -3891,7 +3929,7 @@ function recoveredShortlistSelection(refreshSelected, selectionChanged) {
           void load();
           if (!saved) notify('The remaining selection may not survive reload.');
         });
-        row.append(element('p', labels.get(job.status), 'footnote'), remove);
+        row.append(element('p', shortlistContextLabels.get(job.status), 'footnote'), remove);
         list.append(row);
       }
       const start = page * size + 1;
