@@ -1425,6 +1425,10 @@ mod tests {
         )
         .unwrap();
         let source = source.replace("<label for=\"email\">", "<p>Do not use AI tools.</p><button type=\"button\" id=\"back\" onclick=\"document.getElementById('step-two').hidden=true;document.getElementById('step-one').hidden=false\">Back</button><label for=\"email\">").replace("<button type=\"button\" id=\"next\"", "<label for=\"resume\">Resume</label><input type=\"file\" id=\"resume\" accept=\".pdf\"><button type=\"button\" id=\"clear-file\" onclick=\"document.getElementById('resume').value=''\">Clear file</button><button type=\"button\" id=\"mutate\" onclick=\"document.getElementById('given').value='Changed'\">Change saved answer</button><button type=\"button\" id=\"next\"");
+        let source = source.replace(
+            "<label for=\"permit\">",
+            "<label for=\"experience\">Describe relevant engineering experience</label><textarea id=\"experience\"></textarea><label for=\"permit\">",
+        );
         use std::io::{Read, Write};
         use std::sync::{
             atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -1525,6 +1529,12 @@ mod tests {
         )
         .unwrap();
         ws.save_candidate_profile(&profile.to_string()).unwrap();
+        let qualification = ws
+            .add_fact(
+                "Built a fictional engineering tool.",
+                waypoint_workspace::FactOrigin::UserAttested,
+            )
+            .unwrap();
         let revision = super::begin_pending(&ws, &job_id, "wizard-task", 1).unwrap();
         let session = crate::ReviewSession {
             id: "wizard-session".into(),
@@ -1621,6 +1631,15 @@ mod tests {
         assert_eq!(returned.as_ref().unwrap().id, next_session);
         ws.set_job_visibility(&job_id, false, 1).unwrap();
         let mut returned = returned.unwrap();
+        let original = crate::answer_inputs(&ws, &returned, "#experience").unwrap();
+        assert!(original.listing.contains("Fictional wizard role"));
+        assert_eq!(original.facts, ["Built a fictional engineering tool."]);
+        ws.correct_fact(&qualification, "Reviewed a fictional engineering tool.", 4)
+            .unwrap();
+        let corrected = crate::answer_inputs(&ws, &returned, "#experience").unwrap();
+        assert_eq!(corrected.question, original.question);
+        assert_ne!(corrected.digest, original.digest);
+        assert_eq!(corrected.facts, ["Reviewed a fictional engineering tool."]);
         assert_ne!(returned.id, "wizard-session");
         assert_eq!(returned.navigation_task_id.as_deref(), Some("wizard-task"));
         assert!(returned

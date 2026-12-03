@@ -60,6 +60,9 @@ pub fn inputs(
     inputs_from_report(ws, job, attempt, number, &record)
 }
 
+/// Builds advisory inputs for question `number` in `record` from the saved
+/// `job` and `attempt`. The role and candidate inputs in `ws` come from one
+/// snapshot. Returns an error if the saved question or current scope changed.
 pub(crate) fn inputs_from_report(
     ws: &Workspace,
     job: &JobIdentityId,
@@ -67,14 +70,12 @@ pub(crate) fn inputs_from_report(
     number: usize,
     record: &Value,
 ) -> Result<crate::answer_task::Inputs, String> {
-    let selected = shortlisted_job(ws, job)?;
     let stale = "Save a new copy of the current job page before preparing answers";
-    let digest = record["source_url_sha256"].as_str().ok_or(stale)?;
+    let source_digest = record["source_url_sha256"].as_str().ok_or(stale)?;
     if record["status"] != "complete"
         || record["job_id"] != job.as_str()
         || record["attempt_id"] != attempt
         || record["result"]["archive_written"] != true
-        || crate::job_capture::capture_url(ws, &selected, Some(digest))?.is_none()
     {
         return Err(stale.into());
     }
@@ -118,24 +119,34 @@ pub(crate) fn inputs_from_report(
     {
         return Err("This question needs your own answer or manual review".into());
     }
-    let (all_facts, search_instructions) = crate::fit_candidate_context(ws)?;
-    if all_facts.is_empty() {
-        return Err("Add reviewed qualifications before drafting an answer".into());
-    }
+    let (selected, description, remote, all_facts, profile, search_instructions) = ws
+        .read_snapshot(|ws| {
+            let selected = shortlisted_job(ws, job)?;
+            if crate::job_capture::capture_url(ws, &selected, Some(source_digest))?.is_none() {
+                return Err(stale.into());
+            }
+            let all_facts = crate::fit_reviewed_facts(ws)?;
+            let profile = crate::load_fit_profile(ws)?;
+            let search_instructions = crate::profile_fit_instructions(&profile)?;
+            if all_facts.is_empty() {
+                return Err("Add reviewed qualifications before drafting an answer".into());
+            }
+            let description = ws.job_description(job)?.unwrap_or_default();
+            let remote = ws.job_remote_status(job)?;
+            Ok::<_, crate::request_error::RequestError>((
+                selected,
+                description,
+                remote,
+                all_facts,
+                profile,
+                search_instructions,
+            ))
+        })?;
+    let search_instructions: String = search_instructions.chars().take(2000).collect();
+    let full_listing = crate::fit_listing_text(&selected, &description, remote);
     let (_, listing, listing_digest) =
-        crate::fit_listing_digest(ws, job, &all_facts, &search_instructions)?;
-    let full_description = ws
-        .job_description(job)
-        .map_err(|e| e.to_string())?
-        .unwrap_or_default();
-    let description_digest = Sha256Digest::of(&full_description);
-    let profile: Value = ws
-        .candidate_profile()
-        .map_err(|e| e.to_string())?
-        .map(|text| serde_json::from_str(&text))
-        .transpose()
-        .map_err(|_| "Stored profile is invalid")?
-        .unwrap_or(json!({}));
+        crate::fit_listing_projection(&full_listing, &all_facts, &search_instructions);
+    let description_digest = Sha256Digest::of(&description);
     let instructions = profile["document_instructions"].as_str().unwrap_or("");
     if crate::answer_task::json_prefix(instructions, 1000) != instructions {
         return Err(
@@ -228,13 +239,24 @@ pub(crate) fn project_context(input: &crate::answer_task::Inputs, history: Draft
     json!({"question":input.question,"digest":input.digest,"drafts":drafts,"drafts_partial":history.partial,"notice":"This is a saved-page observation. Review the full question and current form before using any draft. Field limits and later steps were not assessed."})
 }
 
+/// Starts an advisory draft for `job` with `input` after checking the saved
+/// role and its `reviewed_digest` in `ws`. Returns the owned model task ID.
+/// An archived role remains available for reading saved questions and drafts.
 pub(crate) fn start(
     ws: &Workspace,
+    job: &JobIdentityId,
     input: crate::answer_task::Inputs,
     reviewed_digest: Option<&str>,
 ) -> Result<Value, String> {
     if reviewed_digest != Some(input.digest.as_str()) {
         return Err("Question or supporting information changed; review the question again".into());
+    }
+    if ws
+        .job_visibility(job)
+        .map_err(|error| error.to_string())?
+        .is_some_and(|visibility| visibility.archived)
+    {
+        return Err("Restore the archived job before preparing its answer.".into());
     }
     let model = crate::model_preferences::for_native(ws)?;
     let task = crate::random_id()?;
@@ -528,6 +550,15 @@ pub(crate) mod tests {
         assert!(post(&mut ws, "/api/job-source/answer-start", &stale)
             .unwrap_err()
             .contains("changed"));
+        ws.set_job_visibility(&job, true, 0).unwrap();
+        let archived = post(&mut ws, "/api/job-source/question", &body).unwrap();
+        assert_eq!(archived, preview);
+        let mut start = body.clone();
+        start["digest"] = archived["digest"].clone();
+        assert_eq!(
+            post(&mut ws, "/api/job-source/answer-start", &start).unwrap_err(),
+            "Restore the archived job before preparing its answer."
+        );
         let mut wrong = body;
         wrong["number"] = json!(257);
         assert!(post(&mut ws, "/api/job-source/question", &wrong).is_err());

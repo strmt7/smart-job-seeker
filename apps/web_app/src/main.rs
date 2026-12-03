@@ -1023,14 +1023,24 @@ fn fit_listing_digest(
     instructions: &str,
 ) -> Result<(Vec<String>, String, String), String> {
     let full_listing = full_job_listing(ws, job_id)?;
-    let (listing, _) = fit_listing_excerpt(&full_listing);
+    Ok(fit_listing_projection(&full_listing, facts, instructions))
+}
+
+/// Builds the bounded excerpt of `full_listing`, selects supporting `facts`,
+/// and returns their existing assessment binding with `instructions`.
+fn fit_listing_projection(
+    full_listing: &str,
+    facts: &[String],
+    instructions: &str,
+) -> (Vec<String>, String, String) {
+    let (listing, _) = fit_listing_excerpt(full_listing);
     let selected = select_fit_facts(facts, &listing);
     let digest = Sha256Digest::of(
         &json!({"scoring_version":"criteria-v1","facts":selected,"instructions":instructions,"listing":listing}).to_string(),
     )
     .as_str()
     .to_owned();
-    Ok((selected, listing, digest))
+    (selected, listing, digest)
 }
 
 fn select_fit_facts(facts: &[String], listing: &str) -> Vec<String> {
@@ -1727,6 +1737,12 @@ fn history_advice_status(
     Ok(result)
 }
 
+/// Reads the admissible field at `selector` in `session` and returns its
+/// bounded advisory prompt inputs. Reads the destination, listing and
+/// candidate profile and facts from one `ws` snapshot.
+///
+/// # Errors
+/// Returns an error when the form, field, role or supporting inputs changed.
 fn answer_inputs(
     ws: &Workspace,
     session: &ReviewSession,
@@ -1749,30 +1765,30 @@ fn answer_inputs(
     ) {
         return Err("This question requires manual handling".into());
     }
-    let job = ws
-        .job(&session.job_id)
-        .map_err(|e| e.to_string())?
-        .ok_or("Job not found")?;
-    if !matches!(
-        job.state,
-        ApplicationState::Shortlisted | ApplicationState::Prepared
-    ) || !form_destination_current(ws, &job, &session.url, session.listing_binding.as_ref())?
-    {
-        return Err("Job changed; inspect the form again".into());
-    }
-    let (all_facts, search_instructions) = fit_candidate_context(ws)?;
-    if all_facts.is_empty() {
-        return Err("Add reviewed qualifications before drafting an answer".into());
-    }
-    let (_, listing, _) =
-        fit_listing_digest(ws, &session.job_id, &all_facts, &search_instructions)?;
-    let profile: Value = match ws.candidate_profile().map_err(|e| e.to_string())? {
-        Some(text) => serde_json::from_str(&text).map_err(|_| "stored profile is invalid")?,
-        None => json!({}),
-    };
+    let (job, description, remote, all_facts, profile) = ws.read_snapshot(|ws| {
+        let job = ws.job(&session.job_id)?.ok_or("Job not found")?;
+        if !matches!(
+            job.state,
+            ApplicationState::Shortlisted | ApplicationState::Prepared
+        ) || !form_destination_current(ws, &job, &session.url, session.listing_binding.as_ref())?
+        {
+            return Err("Job changed; inspect the form again".into());
+        }
+        let all_facts = fit_reviewed_facts(ws)?;
+        let profile = load_fit_profile(ws)?;
+        campaign_constraints(&profile)?;
+        if all_facts.is_empty() {
+            return Err("Add reviewed qualifications before drafting an answer".into());
+        }
+        let description = ws.job_description(&session.job_id)?.unwrap_or_default();
+        let remote = ws.job_remote_status(&session.job_id)?;
+        Ok::<_, request_error::RequestError>((job, description, remote, all_facts, profile))
+    })?;
     if Sha256Digest::of(&profile.to_string()) != session.profile_digest {
         return Err("Profile changed; inspect the form again".into());
     }
+    let full_listing = fit_listing_text(&job, &description, remote);
+    let (listing, _) = fit_listing_excerpt(&full_listing);
     let instructions: String = profile["document_instructions"]
         .as_str()
         .unwrap_or("")
@@ -3043,7 +3059,7 @@ fn serve_request(
                 if path == "/api/job-source/question" {
                     source_answer::context(ws, &job, attempt, number, &input)?
                 } else {
-                    source_answer::start(ws, input, body["digest"].as_str())?
+                    source_answer::start(ws, &job, input, body["digest"].as_str())?
                 }
             };
             json_reply(stream, "200 OK", value);
