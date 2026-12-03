@@ -1650,3 +1650,35 @@ application SHA-256 was
 `7950efebc4eb54fa66df3983b555a4db6efa6df33f35e1068453cc9b05ebbad7`.
 Linux passed 1,547 workspace-wide tests in 43 sections and focused Clippy.
 [Greenhouse public posting and job fields](https://docs.greenhouse.io/job-board.html#list-jobs)
+
+#### Finding other postings for the same board job
+
+Duplicate review now offers unreviewed same-board postings for explicit
+comparison. The saved workspace reads one page at a time through the
+schema 68 board and job index. The app binds the requested counterpart
+to the current board evidence before opening the pair. Existing pending
+or reviewed pairs stay in their ordinary review flow.
+
+At 1,280 and 412 pixels, a compiled browser rehearsal walked the same
+17 related postings over two pages, refused a posting whose evidence
+was removed before selection, and opened the exact other address on the
+next attempt. The saved decision, archive revision and shortlist stage
+survived cold reopen. All six listeners closed. The build SHA-256 was
+`1caa973c51eb3f620ac476e659fbb7b5b78bb9a5982dc2bcc2f1e898c33129ed`.
+
+The compiled five-board replay found both previously missed pairs under
+other postings. The 23 earlier related proposals and 21 distinct
+same-title proposals kept their membership. The 21 distinct comparisons
+produced zero extra suggestions. All 92 posting identities survived
+restart. The original 104-case headless comparison also matched all
+prior decisions and reasons. The holdout probe SHA-256 was
+`a1cd92d664324d5949908f125448744e4d970d95c4ff2706851eddb3b54f1fc5`.
+
+A separate 120,000-job fixture with board evidence on every post returned
+all 53 mates of the selected job in four bounded pages. The SQLite
+explanation used the composite board and underlying-job index. Twenty
+loopback reads had a 1.16 ms median, 7.24 ms maximum and a largest JSON
+response of 2,902 bytes. A job without a related record returned zero.
+Both listeners closed. These timings describe one synthetic Linux
+workspace. The `c5f6d6ea` source passed 1,548 workspace tests in 43
+sections, 198 JavaScript cases and 358 Chromium zoom checks.

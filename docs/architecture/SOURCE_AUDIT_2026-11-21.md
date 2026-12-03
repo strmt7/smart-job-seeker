@@ -1019,6 +1019,32 @@ identity through its comparison and keyboard focus. Other dispatcher
 branches and embedded browser expressions remain open.
 [Portable export evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#measuring-the-shape-of-a-portable-job-tracker--3-december-2026) · [Form rescan evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reviewing-changed-fields-after-a-rescan--3-december-2026)
 
+### Greenhouse identity and related-posting source pass
+
+The `c5f6d6ea` Git-object pass classified 273,740 physical lines in 904
+first-party files, including 12,568 function and callback spans. The
+structural ledger SHA-256 was
+`78e4a4442e495deb79e302ca5b732bc75c2d269070405585440c9b25f0bbd8c3`.
+The method pass found 303 explicit calls. All 302 literal calls matched
+server handlers. The remaining explicit call selects one of three form
+snapshot handlers. The 29 other indirect sites still need contextual
+review. The method ledger SHA-256 was
+`1f9bb029c05e8c0891b258ec8aa6b40aec687989ac638dabdb33444cfcf7d547`.
+
+| Complete source file | Physical lines | SHA-256 prefix |
+| --- | ---: | --- |
+| `crates/waypoint_workspace/src/listing_identity.rs` | 172 | `b350fa49f822` |
+| `crates/waypoint_domain/src/posting_identity.rs` | 162 | `6db11619996a` |
+| `crates/waypoint_store/src/greenhouse_posting_ids.sql` | 27 | `279cc7e32ef3` |
+
+The semantic pass traced the board identity through import, the scoped
+indexed query and the exact-pair command. It verified that the stable
+public post, the stored application and the underlying job all have
+separate lifetimes. It traced the browser's page and focus behavior and
+the refresh that removed a recommendation. Unrelated dispatcher
+branches and embedded browser expressions remain open.
+[Related posting evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#finding-other-postings-for-the-same-board-job)
+
 ### Application history and document evidence reads
 
 | Complete source file | Physical lines | SHA-256 prefix |
