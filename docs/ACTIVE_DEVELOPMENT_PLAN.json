@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-03",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "cf0234a902d1fe96c9c0392eef2f0e32a9b69d7c",
+    "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,20 +21,20 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "cf0234a902d1fe96c9c0392eef2f0e32a9b69d7c",
-    "rust_checkpoint": "cf0234a902d1fe96c9c0392eef2f0e32a9b69d7c",
-    "linux_workspace": {"passed": 1561, "failed": 0, "ignored": 331, "sections": 43},
+    "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
+    "rust_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
+    "linux_workspace": {"passed": 1561, "failed": 0, "ignored": 332, "sections": 43},
     "linux_ui_scripts": {"passed": 177, "failed": 0, "all_js_files": 178, "all_js_cases": 208, "source": "cf0234a902d1fe96c9c0392eef2f0e32a9b69d7c"},
     "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "source": "cf0234a902d1fe96c9c0392eef2f0e32a9b69d7c"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
-      "source": "cf0234a902d1fe96c9c0392eef2f0e32a9b69d7c", "passed": 358, "failed": 0,
+      "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "passed": 358, "failed": 0,
       "keyboard_dividers": 3, "app_exited": true,
-      "executable_sha256": "4d6589bdd4bca269601255e6cf9fd4e0ac42b3d61acc17f89a8628022ffb760a"
+      "executable_sha256": "f7bb18f7cfaed58b4f10beaa541f19c063ede7ed0df9bd520385321797c0622c"
     },
     "latest_linux_browser_fixtures": {
-      "source": "025dbd73a7ea71f068154d429db341d7e19b0c27", "passed": 142, "failed": 0,
-      "separate_native_app_form_fixtures": 2
+      "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "passed": 143, "failed": 0, "filtered": 4,
+      "separate_native_app_form_fixtures": 4
     },
     "browser_profile_cleanup": {
       "source": "025dbd73a7ea71f068154d429db341d7e19b0c27", "windows_failure_run": 47177056345,
@@ -64,12 +64,18 @@
       "projections_per_trial": 14, "mixed_labels_median_microseconds": [343280,2870],
       "all_repeated_labels_median_microseconds": [226828,2679], "display_labels_and_selectors_identical": true
     },
+    "form_section_reference_order": {
+      "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "windows_candidate_run": 47200754423,
+      "reference_budget": 160, "fixture_references": 192, "fixture_groups": 12,
+      "groups_with_verified_context": 10, "matching_rescans": 3,
+      "baseline_order_failed": true, "candidate_chromium_fixture_passed": true
+    },
     "tracked_markdown_rendered": 408,
     "project_markdown_link_review": {"documents": 405, "broken_internal_paths_or_anchors": 0},
     "strict_rustdoc_crates": 16,
     "source_and_route_inventory": {
-      "source": "cf0234a902d1fe96c9c0392eef2f0e32a9b69d7c", "files": 916, "physical_lines": 278914,
-      "function_and_callback_spans": 12801, "server_addresses": 244, "explicit_browser_calls": 304,
+      "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "files": 916, "physical_lines": 278964,
+      "function_and_callback_spans": 12802, "server_addresses": 244, "explicit_browser_calls": 304,
       "reviewed_indirect_calls": 29, "choices_of_one_computed_route": 3,
       "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#expanded-december-3-route-ledger"
     },
@@ -79,7 +85,8 @@
       "native_model_required": false, "held_out_cases_scored": 0,
       "answer_snapshot_followup": {
         "source": "48cd41994d1f5f4fdf4e090a7290b2f179a0aa93", "run": 47194800998, "build_job": 144569828484,
-        "browser_job": 144569828431, "browser_cases_passed": 144
+        "browser_job": 144569828431, "browser_cases_passed": 144, "native_fixture_cases_passed": 1,
+        "successful_jobs": 5, "windows_layout_cases_passed": 358, "windows_restored_pdfs": 5
       }
     },
     "desktop_tool_settings": {

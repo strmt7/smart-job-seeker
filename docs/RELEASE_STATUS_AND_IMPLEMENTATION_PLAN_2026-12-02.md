@@ -11,35 +11,36 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint includes `cf0234a9`. The Windows
+`acc24cee`. The CPU application checkpoint includes `8f9b7210`. The Windows
 package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/cf0234a9) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8f9b7210) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `cf0234a9` covers 278,914 physical lines across
+The December source map for `8f9b7210` covers 278,964 physical lines across
 all 916 first-party source, test and configuration files. It maps
-12,801 function and callback spans. The route inventory includes 244 server
+12,802 function and callback spans. The route inventory includes 244 server
 addresses and 304 explicit browser call sites. The follow-up traced 29
 wrapper or conditional call sites and resolved the three possible paths of
 the computed form-snapshot request.
 The recorded manual reviews cover 45
 whole files at an earlier revision and eight archive, installation and
 document files at a later revision, with overlap. The latest targeted pass
-traced dispatcher entry, deferred responses, live answer collection and
-the production form preview through fill and readback. Continue with the
-remaining dispatcher arms and browser form extraction. Each refactor has
-an entry point and a workflow test below.
+traced dispatcher entry, deferred responses, live answer collection, the
+production form preview through fill and readback, and the browser's
+bounded section label collection. Continue with the remaining dispatcher
+arms and browser extraction paths. Each refactor has an entry point and
+a workflow test below.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#expanded-december-3-route-ledger)
 
-The latest CPU checkpoint passed 1,561 Rust workspace tests, 208 JavaScript
-tests, 175 Python tool tests, and all 358 compiled layout and zoom checks.
-The app exited cleanly and all three keyboard dividers passed. An earlier
-browser checkpoint completed 142 local Chromium cases. The Rust workspace
-contained 331 ignored cases and the Python runner skipped 19. Separate local
-app fixtures passed the wizard rescan and phone-country recovery. All 408
-tracked Markdown files
-rendered, and Rustdoc generated all 16 crate references with broken
+The latest CPU checkpoint passed 1,561 Rust workspace tests and all 358
+compiled layout and zoom checks. The app exited cleanly and all three
+keyboard dividers passed. The JavaScript suite passed 208 cases and the
+Python tools passed 175. The current local Chromium suite passed 143 cases
+with four filtered out. The Rust workspace contained 332 ignored cases and
+the Python runner skipped 19. Separate local app fixtures passed the wizard
+rescan and phone-country recovery. All 408 tracked Markdown files rendered,
+and Rustdoc generated all 16 crate references with broken
 intra-doc links treated as errors. The Markdown link review covered 405
 project documents. The historical review now points to the verified heading
 in the instruction revision it describes.
@@ -243,6 +244,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | Saved-form archive review | Reopening a fictional form review with six PDFs totaling 59,768,832 bytes lowered peak Linux process memory from about 33 MiB to 13 MiB. The response bytes matched, and changed file bytes, length and format still made the evidence unavailable. [Archive measurement](g1/EMAIL_ARCHIVE_CPU_2026-12-02.md#saved-form-review-with-six-pdfs) |
 | Final review image | On restart at desktop and narrow widths, the verified status now requires the original final screenshot bytes. A missing or modified image retained the historical answers with a review notice. Exact restoration recovered the verified status. [Image reopen evidence](g1/EMAIL_ARCHIVE_CPU_2026-12-02.md#reopening-the-exact-final-review-image) |
 | Repeated field labels | Grouped selectors by normalized label through review projection and warning refresh. The 200-field paired CPU probe retained the exact displayed questions and selector order. Two live Chromium label cases, the wizard rescan and the phone-country recovery passed. [Form preview contracts and measurements](architecture/SOURCE_AUDIT_2026-11-21.md#form-preview-fill-and-readback) |
+| Section labels near the inspection limit | A 12-section Chromium fixture offered 192 references against a 160-reference budget. The earlier code omitted groups in hash order. The candidate verified the first ten, retained review notices for the last two and returned the same schema on three rescans. [Browser extraction evidence](architecture/SOURCE_AUDIT_2026-11-21.md#section-label-reference-order) |
 | Reviewed lesson inventory | The controlled 500-lesson SQLite check reduced the read from 501 queries to one. A concurrent replacement produced a mixed inventory on the old path and left the new reader's snapshot coherent. Both stable reads returned the same ordered active records. [Lesson inventory evidence](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-lesson-inventory-and-mapping) |
 | Isolated held-out fixtures | Chromium rendered all 160 saved pages for the 84 cases, located 135 initial controls, opened four dialogs and checked four conditional control replacements. A script using the frozen expected values reached 60 final review pages and matched all 107 rows and ten local PDFs. This confirms those fixtures can display their expected outcomes. Native application and model scoring remain separate. |
 | Separate development journeys | All 18 scripted fictional development journeys completed in Chromium 156. The scorer checked the scripted results without starting a local model. The ordered development corpus SHA-256 was `f0a0b9513eb2b2a38fcfec10c6213387866fc3412d4c1911137d986ee116d3bf`. [Development qualification](../tools/qualify_form_development_panel.cjs) |
@@ -787,9 +789,10 @@ child's exit before completing shutdown.
    and a local Chromium form. The Linux attempt stopped at the sealed draft
    boundary. This native fixture belongs to the CPU regression suite. The
    84-case model evaluation still requires independent native scoring. The
-   follow-up at `48cd4199` passed 144 real-browser checks. Its build job
-   checks the updated answer snapshots through the same native sealed-draft
-   fixture.
+   follow-up at `48cd4199` passed all five jobs, including 144 real-browser
+   checks and the sealed-draft fixture with the updated answer snapshots.
+   The same Windows executable passed 358 actual-zoom layout checks and
+   restored the workspace and its five PDFs.
    [Form route evidence](architecture/SOURCE_AUDIT_2026-11-21.md#form-inspection-and-field-projection) · [Archived inspection qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-new-form-inspections-on-active-roles) · [Windows reviewed-form qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47176948580) · [Answer snapshot follow-up](https://github.com/strmt7/smart-job-seeker/actions/runs/47194800998)
 8. Opening a reviewed link, rescanning and collecting navigation share one
    HTTP owner. The 12-request compiled comparison preserved method and error

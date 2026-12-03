@@ -1668,6 +1668,14 @@ The route totals and verified methods remain the same. The method receipt is
 and the indirect review receipt is
 `026c63f1a038bef5b364ba2e04b317e2e68ebe046243f5d2655ec043ea018213`.
 
+At `8f9b7210`, the inventory maps 278,964 physical lines and 12,802 function
+or callback spans across 916 files. The structural receipt is
+`bc12d146d04d107c1f36d1cf4f1f85fbab35f8df8550d4a078cadcf5931f696c`.
+The 244 server addresses, 304 explicit browser calls, 29 indirect calls
+and three computed targets still agree. The method and indirect receipt SHA-256 values
+are `651f96cf89031cfeda357eef0089ab342688aa506f1dfd00392b64aeae76203f`
+and `d8123ca167940412521c9dd60879980951ec57b8f0395476f9554951d0aa90fc`.
+
 ### Dispatcher admission and reply contracts
 
 The December 3 manual pass traced the entry and exit of `serve_request`, the
@@ -1721,6 +1729,26 @@ isolation. Thirty-two focused tests and four real Chromium fixtures passed,
 including duplicate labels, case variants, wizard rescan and phone-country
 recovery. The live tests prepared forms locally and performed no submission.
 [Form preview and fill](../../apps/web_app/src/form_preview.rs) · [Application navigation](../../apps/web_app/src/form_links.rs) · [Review response](../../apps/web_app/src/form_review_context.rs)
+
+### Section label reference order
+
+The browser reads the root document and keeps a separate, bounded pass for
+embedded documents. A rendered control needs a stable selector before
+projection. The review followed direct accessible names, the checked control
+list and the group label references used to project section paths. Error
+message references have a separate budget and a different output.
+
+The group label budget previously depended on map iteration order. With
+192 label references, the baseline fixture omitted two groups in the middle
+of the form. At `8f9b7210`, the 160-reference budget still prioritizes direct
+field labels. Remaining group references follow the visible control order.
+Each `aria-labelledby` string preserves the sequence of its own references.
+The same loopback Chromium fixture verified the first ten groups, retained a
+review wall for the last two, and held the same schema hash through three
+rescans. It performed no submission. A later extraction refactor should
+preserve frame identity and label provenance as well as the ordered fields
+and explicit limits returned by this boundary.
+[Document inspection](../../crates/waypoint_browser/src/lib.rs) · [Native Chromium fixture](../../crates/waypoint_browser/tests/cdp_live.rs) · [W3C accessible name computation](https://www.w3.org/TR/accname-1.2/#computation-steps) · [Windows candidate CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47200754423)
 
 ### Shared candidate and document evidence
 
