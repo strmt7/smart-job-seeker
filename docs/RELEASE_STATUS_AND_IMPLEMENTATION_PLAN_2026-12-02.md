@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `dafb6669`. The
+`acc24cee`. The CPU application checkpoint extends through `ef16ff3a`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/dafb6669ecfbd9335f63ce55cd2f5866ecfec4d8) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/ef16ff3a60c45ba6aa207a2c3476b152a2ad55f1) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `dafb6669` covers 280,139 physical lines across
-920 first-party source, test and configuration files. It maps 12,909
+The December source map for `ef16ff3a` covers 280,195 physical lines across
+921 first-party source, test and configuration files. It maps 12,913
 function and callback spans. The route inventory includes 244 server
 addresses and 304 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -30,7 +30,7 @@ production form preview through fill and readback, and the browser's
 bounded section label collection. Continue with the remaining dispatcher
 arms and browser extraction paths. Each refactor has an entry point and
 a workflow test below.
-[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#application-destination-check-http-owner)
+[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#candidate-profile-and-qualification-write-owner)
 
 The latest CPU checkpoint passed 1,562 Rust workspace tests and all 358
 compiled layout and zoom checks. The app exited cleanly and all three
@@ -662,10 +662,13 @@ child's exit before completing shutdown.
    stop and resume with 121 candidate rows at both widths.
    [Ranked controller evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#running-automatic-estimates-from-ranked-pages) · [Exact admission](../apps/web_app/src/fit_routes.rs)
 
-   Hosted Windows run `47211498979` was queued against the candidate-view
-   checkpoint. It requests both the 120,000-job encrypted rank fixture and
-   the earlier encrypted workspace upgrade. The ranked controller was
-   added in the subsequent CPU checkpoint.
+   Hosted Windows run `47211498979` targets the candidate-view checkpoint.
+   The release build and large encrypted workspace restore passed. The
+   previous-schema upgrade is running, followed by the 120,000-job encrypted
+   rank fixture. The ranked controller was added in the subsequent CPU
+   checkpoint. The current Linux build repeated the full schema 69 to 70
+   restore and 120,000-job rank fixture, with an independent control
+   completing during the cold read.
    [Combined native qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47211498979)
 
    For installed Windows qualification, use the disposable encrypted

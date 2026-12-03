@@ -1782,6 +1782,44 @@ SHA-256 values are
 `9a2d1a1458d39c716817864aabe673fcf97fd975610248df317e9ef6cc502fba`.
 [Application check owner](../../apps/web_app/src/application_check_routes.rs) · [Task and replay](../../apps/web_app/src/application_check.rs) · [Saved listing binding](../../apps/web_app/src/saved_listing_binding.rs)
 
+### Candidate profile and qualification write owner
+
+At `ef16ff3a`, one owner handles profile and qualification edits. The
+workspace reader owns scoped profile and qualification reads.
+
+| Request | Inputs | Result and state |
+| --- | --- | --- |
+| Add qualification | Attested text | Returns the claim ID and invalidates candidate-dependent page captures. |
+| Correct qualification | Claim ID, original text and corrected text | Checks the original value and supersedes the active claim. Returns the new claim and the affected preparation records, then invalidates related capture and session state. |
+| Save profile | Profile fields and the expected revision | Validates the campaign, automatic assessment setting and exact template IDs. Checks the revision before saving. A legacy editor can omit career history to retain it. An explicit empty value clears it. |
+
+The optimized executables matched all 24 HTTP responses, including response
+types, status codes and bytes. The fixture exercised stale profile edits,
+legacy history preservation, an explicit clear and replacement of an attested
+qualification by exact ID. Both listeners closed. The response receipt
+SHA-256 is `a5aa187796b080fc832b73b3687640def172f0739c8e1e49c9fc54c6d4569f2d`.
+
+At this revision the structural ledger maps 280,195 first-party physical
+lines, 921 code, configuration and test files, and 12,913 function or
+callback spans. The method inventory covers 244 registered server addresses
+and 304 explicit browser calls. The structural and method ledger SHA-256
+values are `c1080c6a2bcb232178c25849742a458da6e80f38a7405148fc93a9cfb81cecaa`
+and `0611d293828e9cf911f59fbdfd78f181e3c3ae9697c1abf4ef2792ebc576cee7`.
+
+The optimized executable reopened a schema 69 SQLite backup at schema 70.
+The workspace retained 13 files totaling 35,836,284 bytes, the profile,
+five PDFs, nine verified application-packet members and the original
+14,346,385-byte unsent draft. The tracker export had identical decoded
+bytes before and after restore. Both app listeners closed.
+
+The same executable passed ranked qualification with 120,000 jobs and
+48,000 automatic assessment candidates. It reopened the published order,
+refused expired cursors and exported the complete tracker with 24,001
+archived roles. An independent control completed during the cold ranked read
+in that run. The Linux workspace passed 1,562 Rust tests, all 218 JavaScript
+tests, 175 Python tests and 358 compiled layout and zoom cases.
+[Write owner](../../apps/web_app/src/candidate_profile_routes.rs) · [Scoped reads](../../apps/web_app/src/workspace_read.rs) · [Upgrade qualifier](../../tools/qualify_workspace_backup.py)
+
 ### Form preview, fill and readback
 
 The manual pass read the production form preview from its inputs through
