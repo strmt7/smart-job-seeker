@@ -100,8 +100,10 @@ pub(crate) struct Pending {
 impl Pending {
     pub(crate) fn for_ranking() -> Self {
         Self {
+            reading: None,
+            waiting: VecDeque::new(),
+            exit_unconfirmed: false,
             ranking_only: true,
-            ..Self::default()
         }
     }
 
