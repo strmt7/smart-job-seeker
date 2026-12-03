@@ -1,8 +1,8 @@
 //! HTTP routes for starting, collecting and reviewing saved-job assessments.
 
 use crate::{
-    fit_assessment_inputs, fit_batch_summary, fit_review_revision, fit_sort_batch,
-    fit_source_coverage, fit_task, json_reply, model_preferences, now, random_id, read_fit,
+    fit_assessment_inputs, fit_batch_summary, fit_review_revision, fit_sort_batch, fit_task,
+    json_reply, model_preferences, now, random_id, read_fit, read_fit_assessment_inputs,
     request_error::RequestError, FitAssessmentInputs,
 };
 use serde_json::{json, Value};
@@ -115,17 +115,12 @@ fn status(ws: &mut Workspace, body: &Value) -> Result<Value, RequestError> {
     if result["status"] == "complete" {
         let job_id = JobIdentityId::new(result["job_id"].as_str().ok_or("missing job")?)
             .map_err(|e| e.to_string())?;
-        let FitAssessmentInputs {
-            instructions,
-            listing,
-            digest,
-            ..
-        } = fit_assessment_inputs(ws, &job_id)?;
-        if result["input_digest"].as_str() != Some(digest.as_str()) {
+        let (inputs, source_coverage) =
+            read_fit_assessment_inputs(ws, &job_id, result["saved"].is_null())?;
+        if result["input_digest"].as_str() != Some(inputs.digest.as_str()) {
             result = json!({"status":"failed","error":"Job or candidate inputs changed during assessment; assess again"});
-        } else if result["saved"].is_null() {
-            result["assessment"]["source_coverage"] =
-                fit_source_coverage(ws, &job_id, &listing.excerpt, &instructions)?;
+        } else if let Some(coverage) = source_coverage {
+            result["assessment"]["source_coverage"] = coverage;
             result["assessment"]["qualification_coverage"] =
                 json!(fit_task::qualification_coverage(&result["assessment"]));
             result["assessment"]["preference_coverage"] =

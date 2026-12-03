@@ -6984,11 +6984,18 @@ mod tests {
         let mut ws = waypoint_workspace::Workspace::open_encrypted(dir.path()).unwrap();
         let added = crate::manual_job::add(
             &mut ws,
-            &json!({"url":"https://example.org/role","title":"Engineer","employer":"Fixture"}),
+            &json!({"url":"https://example.org/role","title":"Engineer","employer":"Fixture","description":"Rust calibration"}),
             1,
         )
         .unwrap();
         let id = waypoint_domain::JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
+        ws.add_fact(
+            "Fictional reviewed calibration records",
+            waypoint_workspace::FactOrigin::UserAttested,
+        )
+        .unwrap();
+        let (_, expected_source_coverage) =
+            crate::read_fit_assessment_inputs(&ws, &id, true).unwrap();
         let digest = crate::fit_assessment_inputs(&ws, &id).unwrap().digest;
         let rubric = json!([{"source":"listing","excerpt":"Rust","status":"unknown","importance":"required"}]);
         let review = reviewed_rubric(
@@ -7026,6 +7033,14 @@ mod tests {
         };
         let first = request(&mut ws);
         assert_eq!(first["saved"], true);
+        assert_eq!(
+            first["assessment"]["source_coverage"],
+            expected_source_coverage.unwrap()
+        );
+        assert_eq!(
+            first["assessment"]["source_coverage"]["reviewed_facts_total"],
+            1
+        );
         assert_eq!(first["review_history"][0]["review"]["score"], 100);
         assert!(first["user_review"].is_null());
         assert_eq!(

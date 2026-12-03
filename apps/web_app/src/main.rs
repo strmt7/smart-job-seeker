@@ -755,7 +755,21 @@ fn fit_assessment_inputs(
     ws: &Workspace,
     job_id: &JobIdentityId,
 ) -> Result<FitAssessmentInputs, request_error::RequestError> {
-    let (facts, full_instructions, facts_digest, saved_listing) =
+    Ok(read_fit_assessment_inputs(ws, job_id, false)?.0)
+}
+
+/// Captures all inputs for `job_id` and optional source coverage in one
+/// workspace snapshot. Set `include_coverage` when collecting a new assessment.
+/// Returns the model inputs and, when requested, the coverage for those inputs.
+///
+/// # Errors
+/// Returns an error when the listing, profile or reviewed facts cannot be read.
+fn read_fit_assessment_inputs(
+    ws: &Workspace,
+    job_id: &JobIdentityId,
+    include_coverage: bool,
+) -> Result<(FitAssessmentInputs, Option<Value>), request_error::RequestError> {
+    let (facts, full_instructions, facts_digest, saved_listing, fact_coverage) =
         ws.read_snapshot(|ws| -> Result<_, request_error::RequestError> {
             let facts = fit_reviewed_facts(ws).map_err(|error| error.to_string())?;
             let full_instructions = load_fit_instructions(ws)?;
@@ -763,10 +777,15 @@ fn fit_assessment_inputs(
                 .active_facts_digest()
                 .map_err(|error| error.to_string())?;
             let listing = FitListingRead::saved_fields(ws, job_id)?;
-            Ok((facts, full_instructions, facts_digest, listing))
+            let coverage = include_coverage
+                .then(|| ws.reviewed_fact_coverage(1000))
+                .transpose()?;
+            Ok((facts, full_instructions, facts_digest, listing, coverage))
         })?;
     let instructions = full_instructions.chars().take(2000).collect::<String>();
     let listing = FitListingRead::from_saved(saved_listing);
+    let coverage =
+        fact_coverage.map(|counts| listing.coverage(&instructions, &full_instructions, counts));
     let (pool, digest) = listing.digest(&facts, &instructions, &full_instructions, &facts_digest);
     let distinct = facts.iter().collect::<std::collections::HashSet<_>>().len();
     let pool = fit_task::FactPool {
@@ -774,12 +793,15 @@ fn fit_assessment_inputs(
         available: facts.len(),
         duplicate_texts: facts.len() - distinct,
     };
-    Ok(FitAssessmentInputs {
-        pool,
-        instructions,
-        listing,
-        digest,
-    })
+    Ok((
+        FitAssessmentInputs {
+            pool,
+            instructions,
+            listing,
+            digest,
+        },
+        coverage,
+    ))
 }
 
 struct FitListingFields {
@@ -879,24 +901,25 @@ impl FitListingRead {
         )
     }
 
+    /// Describes this captured listing and how much of the candidate input was used.
+    /// `instructions` is the model excerpt and `full_instructions` is its source.
+    /// The two counts are the number of reviewed facts and how many exceeded the
+    /// per-fact limit. Returns the coverage stored with an assessment.
     fn coverage(
         &self,
-        listing: &str,
         instructions: &str,
         full_instructions: &str,
         (reviewed_total, oversized): (usize, usize),
     ) -> Value {
         let eligible = reviewed_total.saturating_sub(oversized);
         let bounded = eligible.min(500);
-        let (sampling, used_chars) = if listing != self.excerpt {
-            ("unavailable", 0)
-        } else if self.used_chars < self.total_chars {
-            ("evenly_spaced", self.used_chars)
+        let sampling = if self.used_chars < self.total_chars {
+            "evenly_spaced"
         } else {
-            ("complete", self.used_chars)
+            "complete"
         };
         json!({
-            "listing_used_chars":used_chars,"listing_total_chars":self.total_chars,"listing_sampling":sampling,
+            "listing_used_chars":self.used_chars,"listing_total_chars":self.total_chars,"listing_sampling":sampling,
             "description_present":!self.description.trim().is_empty(),
             "instructions_used_chars":instructions.chars().count(),"instructions_total_chars":full_instructions.chars().count(),
             "reviewed_facts_total":reviewed_total,"reviewed_facts_bounded":bounded,"reviewed_facts_oversized":oversized,
@@ -925,20 +948,6 @@ fn fit_remote_status_text(status: Option<bool>) -> &'static str {
         Some(false) => "Structured remote flag is false; some remote work may still be possible in a hybrid arrangement, which this flag does not confirm or exclude",
         None => "Remote status is not established by structured source data",
     }
-}
-
-fn fit_source_coverage(
-    ws: &Workspace,
-    job_id: &JobIdentityId,
-    listing: &str,
-    instructions: &str,
-) -> Result<Value, String> {
-    let source = FitListingRead::load(ws, job_id)?;
-    let full_instructions = load_fit_instructions(ws)?;
-    let coverage = ws
-        .reviewed_fact_coverage(1000)
-        .map_err(|error| error.to_string())?;
-    Ok(source.coverage(listing, instructions, &full_instructions, coverage))
 }
 
 /// Keep strong lexical candidates, then sample across the bounded inventory
@@ -1358,7 +1367,6 @@ fn read_fit_with_context(
                 }
                 let coverage = candidate.coverage(ws)?;
                 assessment["source_coverage"] = listing.coverage(
-                    &listing.excerpt,
                     &candidate.instructions,
                     &candidate.full_instructions,
                     coverage,
@@ -9786,9 +9794,8 @@ mod tests {
         let prefix = "x".repeat(2000);
         ws.save_candidate_profile(&json!({"instructions":format!("{prefix} first")}).to_string())
             .unwrap();
-        let before = fit_assessment_inputs(&ws, &id).unwrap();
-        let coverage =
-            fit_source_coverage(&ws, &id, &before.listing.excerpt, &before.instructions).unwrap();
+        let (before, coverage) = read_fit_assessment_inputs(&ws, &id, true).unwrap();
+        let coverage = coverage.unwrap();
         assert_eq!(coverage["description_present"], true);
         assert!(coverage["listing_used_chars"].as_u64().unwrap() < 8000);
         assert!(before.listing.excerpt.contains("final requirement"));
@@ -9797,10 +9804,29 @@ mod tests {
         assert!(coverage["instructions_total_chars"].as_u64().unwrap() > 2000);
         ws.save_candidate_profile(&json!({"instructions":format!("{prefix} changed")}).to_string())
             .unwrap();
-        let after = fit_assessment_inputs(&ws, &id).unwrap();
+        let changed_instructions = fit_assessment_inputs(&ws, &id).unwrap();
+        assert_eq!(before.instructions, changed_instructions.instructions);
+        assert_ne!(before.digest, changed_instructions.digest);
+        ws.add_fact(
+            "Reviewed evidence added during assessment",
+            FactOrigin::UserAttested,
+        )
+        .unwrap();
+        let (after, after_coverage) = read_fit_assessment_inputs(&ws, &id, true).unwrap();
+        let after_coverage = after_coverage.unwrap();
         assert_eq!(before.instructions, after.instructions);
         assert_eq!(before.listing.excerpt, after.listing.excerpt);
-        assert_ne!(before.digest, after.digest);
+        assert_ne!(changed_instructions.digest, after.digest);
+        assert_eq!(coverage["reviewed_facts_total"], 0);
+        assert_eq!(after_coverage["reviewed_facts_total"], 1);
+        assert_ne!(
+            coverage["instructions_total_chars"],
+            after_coverage["instructions_total_chars"]
+        );
+        assert_eq!(
+            fit_assessment_inputs(&ws, &id).unwrap().digest,
+            after.digest
+        );
     }
 
     #[test]
@@ -11082,9 +11108,8 @@ mod tests {
             .unwrap();
         ws.add_fact("Unreviewed fictional claim", FactOrigin::ModelInferred)
             .unwrap();
-        let inputs = fit_assessment_inputs(&ws, &id).unwrap();
-        let coverage =
-            fit_source_coverage(&ws, &id, &inputs.listing.excerpt, &inputs.instructions).unwrap();
+        let (_, coverage) = read_fit_assessment_inputs(&ws, &id, true).unwrap();
+        let coverage = coverage.unwrap();
         assert_eq!(coverage["reviewed_facts_total"], 503);
         assert_eq!(coverage["reviewed_facts_bounded"], 500);
         assert_eq!(coverage["reviewed_facts_oversized"], 1);
@@ -11096,9 +11121,8 @@ mod tests {
         let mut ws = Workspace::in_memory().unwrap();
         let added = manual_job::add(&mut ws, &json!({"url":"https://example.org/no-description","title":"Engineer","employer":"Example"}), 1).unwrap();
         let id = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
-        let inputs = fit_assessment_inputs(&ws, &id).unwrap();
-        let coverage =
-            fit_source_coverage(&ws, &id, &inputs.listing.excerpt, &inputs.instructions).unwrap();
+        let (_, coverage) = read_fit_assessment_inputs(&ws, &id, true).unwrap();
+        let coverage = coverage.unwrap();
         assert_eq!(coverage["description_present"], false);
         let assessment = json!({"source_coverage":coverage,"requirement_audit":{"status":"completed","listing_truncated":false,"criterion_limit_reached":false,"audit_limit_reached":false},"rubric":[{"source":"listing","importance":"required","status":"supported"}]});
         assert_eq!(fit_task::requirement_coverage(&assessment), "incomplete");
@@ -11143,7 +11167,6 @@ mod tests {
         assert_eq!(listing.excerpt, expected_excerpt);
         assert_eq!(listing.used_chars, expected_used);
         let coverage = listing.coverage(
-            &expected_excerpt,
             &candidate.instructions,
             &candidate.full_instructions,
             (503, 1),
@@ -11166,13 +11189,13 @@ mod tests {
         );
         let added = manual_job::add(&mut ws, &json!({"url":"https://example.org/long-fit","title":"Engineer","employer":"Example","description":description}), 1).unwrap();
         let id = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
-        let inputs = fit_assessment_inputs(&ws, &id).unwrap();
+        let (inputs, coverage) = read_fit_assessment_inputs(&ws, &id, true).unwrap();
         let listing = &inputs.listing.excerpt;
         assert_eq!(listing.chars().count(), 8000);
         assert!(listing.starts_with("Title: Engineer"));
         assert!(listing.contains("Final requirement: fluent Japanese."));
         assert!(listing.contains("Listing text omitted"));
-        let coverage = fit_source_coverage(&ws, &id, listing, &inputs.instructions).unwrap();
+        let coverage = coverage.unwrap();
         assert!(coverage["listing_used_chars"].as_u64().unwrap() < 8000);
         assert_eq!(coverage["listing_sampling"], "evenly_spaced");
         assert!(
