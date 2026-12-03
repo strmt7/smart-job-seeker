@@ -2102,6 +2102,29 @@ optimized binary SHA-256 was
 `4bcec8e9cf06ca69be6bff99b08fda4f0acb0827c9d13e53b51204596f5d2a88`.
 [Form lifecycle owner](../../apps/web_app/src/form_inspection_routes.rs) · [Recovery checks](../../apps/web_app/tests/form-navigation-recovery-ui.test.js)
 
+#### Advancing the queue after the saved review opens
+
+The previous compiled app advanced the queue on a matching active-session
+response while the review was still closed in the browser. The tab now
+checks which session or task the app owns before polling pending work.
+The scoped review context returns both task IDs. The browser mounts the
+page for the exact task and clears its saved pointer only after the preview
+opens. Closing an unopened review clears that session's pointers and keeps
+the queued role. A response superseded by a newer review cannot mount an
+earlier page or advance its queue entry.
+
+At `7b80604a`, the compiled browser fixture delayed the real ranked response
+for a 120,000-job workspace and supplied controlled inspection and navigation
+receipts. At 1,280 and 412 pixels, a failed scoped context read and switching
+workspace sections left both queued roles in order. The retry opened the
+same review and advanced the queue once. A manual field remained editable
+and retained its test value when the ranked response arrived. Each width
+made one ranked request and two scoped context reads. Four owned workspace
+listeners closed. The fixture started no model and made no external requests.
+Two separate native Chromium cases qualified the scoped task bindings,
+phone-field recovery and reinspection of a wizard step.
+[Scoped review context](../../apps/web_app/src/form_review_context.rs) · [Asynchronous request and status pattern](https://learn.microsoft.com/en-us/azure/architecture/patterns/asynchronous-request-reply)
+
 #### Keeping a confirmed ranked page through a transient read failure
 
 A failed next-page request previously removed the confirmed ranked rows

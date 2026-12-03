@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `ed4c5b91`. The
+`acc24cee`. The CPU application checkpoint extends through `7b80604a`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/ed4c5b91b603a70e661c269ccbd87ed62a743949) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/7b80604a877932059cd0f42d12ec477305f87e17) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `325decc4` covers 280,346 physical lines across
-922 first-party source, test and configuration files. It maps 12,923
+The December source map for `7b80604a` covers 280,640 physical lines across
+922 first-party source, test and configuration files. It maps 12,936
 function and callback spans. The route inventory includes 244 server
 addresses and 304 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -30,11 +30,11 @@ production form preview through fill and readback, and the browser's
 bounded section label collection. Continue with the remaining dispatcher
 arms and browser extraction paths. Each refactor has an entry point and
 a workflow test below.
-[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-http-owner)
+[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#mounted-review-source-checkpoint)
 
 The latest CPU checkpoint passed 1,563 Rust workspace tests and all 358
 compiled layout and zoom checks. The app exited cleanly and all three
-keyboard dividers passed. The JavaScript suite passed 218 cases and the
+keyboard dividers passed. The JavaScript suite passed 220 cases and the
 Python tools passed 175. The current local Chromium suite passed 143 cases
 with four filtered out. The Rust workspace contained 332 ignored cases and
 the Python runner skipped 19. Separate local app fixtures passed the wizard
@@ -572,11 +572,14 @@ child's exit before completing shutdown.
    [Selection boundary evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-full-shortlist-selection-after-reload)
 5. Continue form-session qualification from the independent review-context
    read. Existing checks cover inspection recovery, mismatched session and
-   role, edited profile and printable file names. Combine the actual native
-   completion with slow rank loading and a navigation remount in a compiled
-   browser check. Keep its saved inspection pointer until review opens or
-   a definitive failure is returned. Verify exact local review controls,
-   retained manual fields and no repeated ranking request.
+   role, edited profile and printable file names. Recovery now distinguishes
+   an active session from a mounted preview. The queue advances when the
+   saved job and originating task match the opened review. Closing an
+   unopened review keeps the queued role. A compiled 120,000-job browser
+   fixture delayed the real ranking response, held the queue through an
+   interrupted context read and verified the field value after mounting.
+   Repeat this combined check with native completion in the installed app.
+   [Mounted review evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#advancing-the-queue-after-the-saved-review-opens)
 6. Adopt the ranked generation as the regular view after the remaining
    whole-list consumers have an exact-ID or scoped query. Inventory visible selection,
    batch operations, reviewed fit order, availability, archived jobs and

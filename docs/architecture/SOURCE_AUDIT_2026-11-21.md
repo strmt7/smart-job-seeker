@@ -1456,6 +1456,22 @@ Both application listeners closed. The real Office and PDF fixture passed
 again, the Rust workspace passed 1,563 cases, and scoped Clippy passed.
 [Admission route](../../apps/web_app/src/letter_export_routes.rs) · [Draft context reader](../../apps/web_app/src/draft_review.rs) · [SQLite read transactions](https://www.sqlite.org/lang_transaction.html#read_transactions_versus_write_transactions)
 
+### Mounted review source checkpoint
+
+At `7b80604a`, the structural pass mapped 280,640 physical lines in 922
+first-party files and identified 12,936 function or callback nodes. The
+route inventory has 244 server addresses, 219 distinct browser method and
+path pairs, and 304 explicit browser calls. The computed form snapshot
+path still uses the independently resolved variants. The source and method
+fingerprints are recorded in the active queue.
+
+The targeted review traced startup status, stored task recovery, the scoped
+review context, the preview mount, queue advancement and explicit close.
+The browser now validates the task context and checks for a newer render
+request immediately before mounting. The compiled browser fixture opens
+an exact recovered review while the full workspace response is held.
+[Review context owner](../../apps/web_app/src/form_review_context.rs) · [Mounted review evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#advancing-the-queue-after-the-saved-review-opens) · [Active queue](../ACTIVE_DEVELOPMENT_PLAN.json)
+
 ### Form inspection and field projection
 
 At `7d3da01c`, the DevTools inspector delegates schema projection once it
