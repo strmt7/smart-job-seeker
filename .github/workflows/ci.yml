@@ -39,6 +39,10 @@ on:
         description: Upgrade the previous compiled package from a fresh standard account and verify workspace recovery
         type: boolean
         default: false
+      reviewed_form_journey:
+        description: Qualify the fictional form review, saved drafts and attachment with real Windows storage and Chromium
+        type: boolean
+        default: false
       standard_user_install:
         description: Install in a fresh standard account (enable installed_workspace for bundled Chromium and Office)
         type: boolean
@@ -172,6 +176,24 @@ jobs:
           } finally {
             $env:APPDATA = $previousAppData
             $env:WAYPOINT_FIT_TEST_ISOLATED = $previousIsolation
+          }
+      - name: Check reviewed form entry and application records on Windows
+        if: inputs.reviewed_form_journey
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          $appData = Join-Path $env:RUNNER_TEMP 'reviewed-form-roaming'
+          $log = Join-Path $env:RUNNER_TEMP 'reviewed-form-journey.log'
+          New-Item -ItemType Directory -Path $appData | Out-Null
+          $previousAppData = $env:APPDATA
+          try {
+            $env:APPDATA = $appData
+            cargo test --locked -p waypoint_web --bin waypoint_web tests::reviewed_prefill_endpoint_fills_fixture_and_returns_screenshot -- --exact --ignored --test-threads=1 2>&1 | Tee-Object -FilePath $log
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python -B -c "import sys; from pathlib import Path; sys.path.insert(0, 'tools'); from qualify_rehearsal import test_denominator; print(test_denominator(Path(sys.argv[1]).read_text(encoding='utf-8-sig'), 'rust', 1))" $log
+          } finally {
+            $env:APPDATA = $previousAppData
+            Remove-Item -LiteralPath $appData -Recurse -Force
           }
       - name: Release build
         run: ./apps/web_app/scripts/build-windows.ps1 -Release

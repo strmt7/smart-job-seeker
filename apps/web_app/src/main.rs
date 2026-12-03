@@ -14763,8 +14763,9 @@ mod tests {
         worker.join().unwrap();
     }
 
+    #[cfg(all(windows, feature = "sqlcipher"))]
     #[test]
-    #[ignore = "starts one headless browser against a local fixture"]
+    #[ignore = "requires Windows sealed drafts and starts one headless browser on a fictional local form"]
     fn reviewed_prefill_endpoint_fills_fixture_and_returns_screenshot() {
         use waypoint_applications::driver::BrowserDriver;
         use waypoint_applications::form_mapping::{PacketValue, ProposedMapping};
