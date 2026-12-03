@@ -31,6 +31,10 @@ on:
         description: Qualify ranked pages in an encrypted workspace with 120,000 fictional jobs
         type: boolean
         default: false
+      previous_workspace:
+        description: Restore a fictional encrypted workspace created by the previous schema's executable
+        type: boolean
+        default: false
       standard_user_install:
         description: Install in a fresh standard account (enable installed_workspace for bundled Chromium and Office)
         type: boolean
@@ -173,6 +177,33 @@ jobs:
       - name: Restore a large encrypted workspace and reopen its unsent packet
         timeout-minutes: 3
         run: python -B tools/qualify_workspace_backup.py --executable target/release/waypoint_web.exe --large-packet
+      - name: Restore an encrypted workspace from the previous schema
+        if: inputs.previous_workspace
+        timeout-minutes: 25
+        shell: pwsh
+        run: |
+          $revision = 'c5f6d6ea419de28d3b5b8ab36565c5e4568d167d'
+          $candidate = (Resolve-Path 'target/release/waypoint_web.exe').Path
+          $root = Join-Path $env:RUNNER_TEMP 'smart-jobseeker-previous-workspace'
+          $source = Join-Path $root 'source'
+          $archive = Join-Path $root 'source.zip'
+          $previousTarget = $env:CARGO_TARGET_DIR
+          New-Item -ItemType Directory -Path $root | Out-Null
+          try {
+            git fetch --no-tags --depth=1 origin $revision
+            if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the baseline source.' }
+            git archive --format=zip --output=$archive $revision
+            if ($LASTEXITCODE -ne 0) { throw 'Could not archive the baseline source.' }
+            Expand-Archive -LiteralPath $archive -DestinationPath $source
+            $env:CARGO_TARGET_DIR = Join-Path $root 'target'
+            & (Join-Path $source 'apps/web_app/scripts/build-windows.ps1') -Release
+            $previous = (Resolve-Path (Join-Path $env:CARGO_TARGET_DIR 'release/waypoint_web.exe')).Path
+            python -B tools/qualify_workspace_backup.py --executable $candidate --previous-executable $previous --large-packet
+            if ($LASTEXITCODE -ne 0) { throw 'The previous workspace could not be restored.' }
+          } finally {
+            $env:CARGO_TARGET_DIR = $previousTarget
+            Remove-Item -LiteralPath $root -Recurse -Force
+          }
       - name: Verify large saved application histories
         if: inputs.archive_history
         timeout-minutes: 3

@@ -1,6 +1,7 @@
 """Reopen a cold workspace copy with the compiled app and verify its original unsent packet."""
 
 import argparse
+from contextlib import closing
 from dataclasses import dataclass
 import gzip
 import hashlib
@@ -247,15 +248,45 @@ def verify_installed_cpu_tools(request, installation, folder):
     return {"document": document_proof, "browser_path_verified": True}
 
 
-def exercise(executable, folder, large_packet=False, with_installed_cpu_tools=False):
-    """Qualify cold backup, relocation and startup recovery in one workspace."""
+def plaintext_schema(workspace):
+    """Returns the schema version of a closed plaintext SQLite workspace."""
+    import sqlite3
+
+    database = (workspace / "jobs.sqlite3").as_uri()
+    with closing(sqlite3.connect(f"{database}?mode=ro", uri=True)) as connection:
+        value, = connection.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
+    return int(value)
+
+
+def exercise(executable, folder, large_packet=False, with_installed_cpu_tools=False,
+             previous_executable=None):
+    """Qualify cold backup, relocation and startup recovery in one workspace.
+
+    Args:
+        executable: Compiled app opening the restored workspace.
+        folder: Private disposable directory for the fixture and its backup.
+        large_packet: Uses five PDFs close to the attachment limit.
+        with_installed_cpu_tools: Checks bundled conversion and browser choices.
+        previous_executable: Optional compiled app that creates the original workspace.
+
+    Returns:
+        Receipt with both executable fingerprints and verified restored artifacts.
+
+    Raises:
+        RuntimeError: Backup, reopen, exact result comparison or recovery fails.
+    """
     teardown = {}
     source = folder / "Fictional Δ workspace"
     budget = (64 if large_packet else 32) * 2**20
     env = private_environment(folder, source)
-    routes = ROUTES | INSTALLED_TOOL_ROUTES if with_installed_cpu_tools else ROUTES
+    original_executable = previous_executable or executable
+    check_tools_before = with_installed_cpu_tools and previous_executable is None
+    check_tools_after = with_installed_cpu_tools and previous_executable is not None
+    original_routes = ROUTES | INSTALLED_TOOL_ROUTES if check_tools_before else ROUTES
+    restored_routes = ROUTES | INSTALLED_TOOL_ROUTES if check_tools_after else ROUTES
     installed_tools = None
-    with headless_workspace(executable, folder, env, "original", teardown, routes) as request:
+    with headless_workspace(original_executable, folder, env, "original", teardown,
+                            original_routes) as request:
         try:
             workspace_backup.create(source, folder, budget)
         except ValueError as error:
@@ -263,7 +294,7 @@ def exercise(executable, folder, large_packet=False, with_installed_cpu_tools=Fa
                 raise
         else:
             raise RuntimeError("The backup admitted an active application workspace")
-        if with_installed_cpu_tools:
+        if check_tools_before:
             installed_tools = verify_installed_cpu_tools(request, executable.parent, folder)
         packet = seed_packet(request, large_packet)
         expected_tracker = tracker_fixture(request, packet)
@@ -271,17 +302,20 @@ def exercise(executable, folder, large_packet=False, with_installed_cpu_tools=Fa
     capture = workspace_backup.create(source, folder, budget)
     backup = Path(capture["backup"])
     fingerprint = capture["manifest_sha256"]
-    source.rename(folder / "original-offline")
+    offline_source = folder / "original-offline"
+    source.rename(offline_source)
     copy = workspace_backup.verify_or_restore(backup, budget, fingerprint, folder)
     recovered = Path(copy["workspace"])
     encrypted = (recovered / "jobs.encrypted.sqlite3").is_file()
     if os.name == "nt" and not (encrypted and (recovered / "workspace-key.dpapi").is_file()):
         raise RuntimeError("The Windows fixture needs the encrypted build and DPAPI key")
     with headless_workspace(executable, folder, private_environment(folder, recovered),
-                            "relocated", teardown, ROUTES) as request:
+                            "relocated", teardown, restored_routes) as request:
         restored_pdfs, packet_files = verify_restored_packet(request, source, recovered, packet)
         restored_tracker = verify_tracker_export(request, expected_tracker)
         require(restored_tracker == original_tracker, "The restored tracker bytes differ from the original")
+        if check_tools_after:
+            installed_tools = verify_installed_cpu_tools(request, executable.parent, folder)
     key_recovery = None
     if encrypted:
         key_recovery = exercise_encrypted_key_recovery(
@@ -289,9 +323,14 @@ def exercise(executable, folder, large_packet=False, with_installed_cpu_tools=Fa
         )
     final = workspace_backup.verify_or_restore(backup, budget, fingerprint)
     require(final["manifest_sha256"] == fingerprint, "The verified backup fingerprint changed")
+    schemas = None
+    if previous_executable and not encrypted:
+        schemas = {"original": plaintext_schema(offline_source), "restored": plaintext_schema(recovered)}
     return {
-        "binary_sha256": digest(executable), "workspace_files": capture["files"],
+        "binary_sha256": digest(executable), "original_binary_sha256": digest(original_executable),
+        "workspace_files": capture["files"],
         "bytes": capture["bytes"], "database": "SQLCipher and DPAPI" if encrypted else "SQLite",
+        "plaintext_schema": schemas,
         "restored_pdfs": restored_pdfs, "attempt_status": packet.history["status"],
         "pdf_bytes": sum(map(len, packet.pdfs)), "draft_bytes": len(packet.draft),
         "verified_packet_files": packet_files, "manifest_sha256": fingerprint,
@@ -308,6 +347,8 @@ def main():
     """Run qualification and contain the entire worker tree on Windows."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--executable", type=Path, required=True)
+    parser.add_argument("--previous-executable", type=Path,
+                        help="Create the original workspace with an earlier compiled app")
     parser.add_argument("--large-packet", action="store_true", help="Use five PDFs near the total attachment limit")
     parser.add_argument("--with-installed-cpu-tools", action="store_true",
                         help="Also exercise the installed Windows browser and LibreOffice")
@@ -316,13 +357,17 @@ def main():
     if args.with_installed_cpu_tools and os.name != "nt":
         parser.error("The installed CPU tools qualification requires Windows")
     executable = args.executable.resolve(strict=True)
+    previous = args.previous_executable.resolve(strict=True) if args.previous_executable else None
     target = (REPO / "target").resolve(strict=True)
     if args.worker:
         folder = args.worker.resolve(strict=True)
         if (folder.parent != target or not folder.name.startswith("workspace-recovery-")
                 or os.environ.get("SJS_RECOVERY_QUALIFICATION") != "1"):
             parser.error("Use the qualification's process supervisor")
-        print(json.dumps(exercise(executable, folder, args.large_packet, args.with_installed_cpu_tools)))
+        receipt = exercise(executable, folder, large_packet=args.large_packet,
+                           with_installed_cpu_tools=args.with_installed_cpu_tools,
+                           previous_executable=previous)
+        print(json.dumps(receipt))
         return
     with tempfile.TemporaryDirectory(prefix="workspace-recovery-", dir=target) as scratch:
         folder = Path(scratch)
@@ -334,13 +379,15 @@ def main():
                 command.append("--large-packet")
             if args.with_installed_cpu_tools:
                 command.append("--with-installed-cpu-tools")
+            if previous:
+                command.extend(("--previous-executable", str(previous)))
             result = run(command, {**os.environ, "SJS_RECOVERY_QUALIFICATION": "1"},
                          log, 120, 1024**3)
             if result["exit_code"] != 0:
                 raise RuntimeError(log.read_text(encoding="utf-8", errors="replace")[-3500:])
             print(log.read_text(encoding="utf-8").strip())
         else:
-            print(json.dumps(exercise(executable, folder, args.large_packet)))
+            print(json.dumps(exercise(executable, folder, args.large_packet, previous_executable=previous)))
 
 
 if __name__ == "__main__":
