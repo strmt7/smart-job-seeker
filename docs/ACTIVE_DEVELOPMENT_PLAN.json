@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-03",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "6abc665ad6f967b4f1eda445a4a4d01958fed2aa",
+    "code_checkpoint": "9b97c1f7d651e75685f7b48b2c1335378173e8f7",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,9 +21,9 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "6abc665ad6f967b4f1eda445a4a4d01958fed2aa",
-    "rust_checkpoint": "6abc665ad6f967b4f1eda445a4a4d01958fed2aa",
-    "linux_workspace": {"passed": 1531, "failed": 0, "ignored": 330, "sections": 43},
+    "code_checkpoint": "9b97c1f7d651e75685f7b48b2c1335378173e8f7",
+    "rust_checkpoint": "9b97c1f7d651e75685f7b48b2c1335378173e8f7",
+    "linux_workspace": {"passed": 1532, "failed": 0, "ignored": 330, "sections": 43},
     "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 195},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
@@ -134,6 +134,11 @@
       "peak_kib_before_after": [164494,110962], "exact_plain_rows": 5000,
       "peak_kib_before_after_at_response_limit": [207868,128576], "response_limit_jobs": 120000, "closed_listeners": 32,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#projecting-ranked-rows-while-scanning-listings--3-december-2026"
+    },
+    "unicode_qualification_overlap": {
+      "source": "9b97c1f7d651e75685f7b48b2c1335378173e8f7", "widths": [1280,412],
+      "fixture_qualifications": 7, "baseline_matches": 1, "candidate_matches": 4, "negative_matches": 0, "closed_listeners": 4,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#matching-multilingual-qualification-phrases--3-december-2026"
     },
     "schema_65_installed_standard_account": {
       "source": "58b1f2fcaa4c79fca37350407b44d92e5a1dad07", "ci_run": 47071398380, "build_job": 144131467963,
