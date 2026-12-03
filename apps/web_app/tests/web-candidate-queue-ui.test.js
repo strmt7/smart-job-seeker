@@ -10,17 +10,24 @@ const refreshStart = source.indexOf('async function refreshBatchWorkspace()');
 const refreshEnd = source.indexOf('\n}', refreshStart) + 2;
 const deadlineStart = source.indexOf('function listingDeadlinePast(');
 const deadlineEnd = source.indexOf('function showListingDateEvidence(', deadlineStart);
+const openStart = source.indexOf('async function openConfirmedSavedJob(');
+const openEnd = source.indexOf('\n}', openStart) + 2;
 assert.ok(start >= 0 && end > start && refreshStart >= 0 && refreshEnd > refreshStart);
 assert.ok(deadlineStart >= 0 && deadlineEnd > deadlineStart);
+assert.ok(openStart >= 0 && openEnd > openStart);
 
 function exercise({count, fallBackDuringFirstRefresh = false}) {
   const nodes = new Map();
   const node = (_tag, textContent = '') => ({
-    textContent, children: [],
-    replaceChildren() { this.children = []; },
-    append(item) { this.children.push(item); },
+    textContent, children: [], actions: {}, attributes: {}, isConnected: true,
+    replaceChildren(...children) { this.children = children; },
+    append(...children) { this.children.push(...children); },
+    setAttribute(name, value) { this.attributes[name] = value; },
+    addEventListener(name, action) { this.actions[name] = action; },
   });
-  const starts = [], checks = [], checkpoints = [];
+  const starts = [], checks = [], checkpoints = [], opened = [];
+  let releaseFirstOpen;
+  const firstOpen = new Promise(resolve => { releaseFirstOpen = resolve; });
   let active = 0, maxActive = 0, finished = 0, fullReads = 0;
   const context = {
     rankedRecovery: false,
@@ -30,6 +37,9 @@ function exercise({count, fallBackDuringFirstRefresh = false}) {
       stop: false, verify: fallBackDuringFirstRefresh,
     },
     candidateBatchRunning: false, applicationChecks: new Map(),
+    state: {jobs: []},
+    openScopedSavedJob: null,
+    openJobDetails(id) { opened.push(id); },
     applicationCheckState: result => result,
     renderCandidateBatch() {},
     saveCandidateBatch() {
@@ -41,6 +51,10 @@ function exercise({count, fallBackDuringFirstRefresh = false}) {
       fullReads++;
       if (fallBackDuringFirstRefresh) {
         context.rankedRecovery = true;
+        context.openScopedSavedJob = async (id, isCurrent) => {
+          if (id === 'job-1') await firstOpen;
+          if (isCurrent()) opened.push(id);
+        };
         throw new Error('Full workspace snapshot exceeds its size limit.');
       }
     },
@@ -71,6 +85,7 @@ function exercise({count, fallBackDuringFirstRefresh = false}) {
       if (fallBackDuringFirstRefresh && finished === 2) {
         return {status: 'complete', review_only: true, review_reason: 'uncertain'};
       }
+      context.state.jobs.push({job: {id: 'job-' + finished}});
       return {
         status: 'complete',
         saved: {id: 'job-' + finished, existing: finished === 2 || finished === 3, observation_refreshed: finished === 2},
@@ -81,13 +96,15 @@ function exercise({count, fallBackDuringFirstRefresh = false}) {
   };
   const titleNotice = source.split('\n').find(line => line.startsWith('function searchTitleNotice('));
   const execute = vm.runInNewContext([
-    source.slice(deadlineStart, deadlineEnd), titleNotice, source.slice(refreshStart, refreshEnd),
+    source.slice(deadlineStart, deadlineEnd), titleNotice, source.slice(refreshStart, refreshEnd), source.slice(openStart, openEnd),
     source.slice(start, end), 'runCandidateBatch',
   ].join('\n'), context);
   return execute().then(() => ({
     starts, checks, checkpoints, finished, fullReads, active, maxActive,
+    opened, releaseFirstOpen,
     status: nodes.get('#candidate-batch-status').textContent,
     messages: nodes.get('#candidate-batch-log').children.map(item => item.textContent),
+    buttons: nodes.get('#candidate-batch-log').children.flatMap(item => item.children.filter(child => child.type === 'button')),
   }));
 }
 
@@ -102,6 +119,8 @@ test('candidate inspection processes 100 listings one at a time in the full dash
   assert.match(result.messages[0], /deadline that may have passed/);
   assert.match(result.messages[1], /observation refreshed/);
   assert.match(result.messages[2], /observation not refreshed/);
+  await result.buttons[0].actions.click();
+  assert.deepEqual(result.opened, ['job-1']);
 });
 
 test('candidate inspection continues from its saved phase when the full dashboard reaches its limit', async () => {
@@ -114,4 +133,10 @@ test('candidate inspection continues from its saved phase when the full dashboar
   assert.equal(result.maxActive, 1);
   assert.match(result.status, /Finished: 3 of 3/);
   assert.match(result.messages[2], /could not confirm this is a vacancy/);
+  assert.deepEqual(result.buttons.map(button => button.attributes['aria-label']), ['Open saved job for Role 0', 'Open saved job for Role 2']);
+  const first = result.buttons[0].actions.click();
+  await result.buttons[1].actions.click();
+  result.releaseFirstOpen();
+  await first;
+  assert.deepEqual(result.opened, ['job-3']);
 });

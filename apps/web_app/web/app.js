@@ -1414,6 +1414,22 @@ function openJobDetails(jobId) {
   document.querySelector('#job-details-heading').focus({ preventScroll: true });
 }
 
+/**
+ * Opens the job named by an accepted save receipt.
+ * @param {string} id Exact ID returned by the save.
+ * @param {() => boolean} [isCurrent] Whether the user still wants this job opened.
+ * @returns {Promise<void>} Resolves after opening the current job or yielding to a newer selection.
+ * @throws {Error} The saved job could not be read or no longer exists.
+ */
+async function openConfirmedSavedJob(id, isCurrent = () => true) {
+  const hasJob = () => state.jobs.some(row => row.job.id === id);
+  if (!openScopedSavedJob && !hasJob()) await refreshBatchWorkspace();
+  if (!isCurrent()) return;
+  if (openScopedSavedJob) return openScopedSavedJob(id, isCurrent);
+  if (!hasJob()) throw new Error('The saved job is no longer available.');
+  openJobDetails(id);
+}
+
 function returnToSavedJobs() {
   focusWorkspaceRegion('jobs-pane');
   const selected = document.querySelector('#jobs .job-title[aria-pressed="true"]');
@@ -4488,11 +4504,7 @@ document.querySelector('#manual-job-form').addEventListener('submit', async even
       open.disabled = true;
       try {
         await refreshed;
-        if (!rankedRecovery && !state.jobs.some(row => row.job.id === result.id)) {
-          await refresh().catch(error => { if (!rankedRecovery) throw error; });
-        }
-        if (openScopedSavedJob) await openScopedSavedJob(result.id);
-        else openJobDetails(result.id);
+        await openConfirmedSavedJob(result.id);
       } catch (error) {
         status.textContent = `${saved} Job details could not open. ${error.message}`;
       } finally { open.disabled = false; }
@@ -6767,7 +6779,20 @@ async function recoverWebBatch(retry=true){try{let pending=null;try{pending=JSON
 void recoverWebBatch();
 
 function saveCandidateBatch(){if(candidateBatch)sessionStorage.setItem('waypoint-candidate-batch',JSON.stringify(candidateBatch));else sessionStorage.removeItem('waypoint-candidate-batch');}
-function renderCandidateBatch(){const stop=document.querySelector('#candidate-batch-stop'),status=document.querySelector('#candidate-batch-status'),log=document.querySelector('#candidate-batch-log');stop.hidden=!candidateBatch;stop.disabled=Boolean(candidateBatch?.stop);if(candidateBatch){log.replaceChildren();status.textContent=`${candidateBatch.index} of ${candidateBatch.items.length} listings processed${candidateBatch.stop?' · stopping after the current page':''}.`;for(const event of candidateBatch.events)log.append(element('p',`${event.title}: ${event.message}`,'footnote'));}updateCandidateSelection();}
+function renderCandidateBatch() {
+  const stop = document.querySelector('#candidate-batch-stop');
+  const status = document.querySelector('#candidate-batch-status');
+  stop.hidden = !candidateBatch;
+  stop.disabled = Boolean(candidateBatch?.stop);
+  if (candidateBatch) {
+    const {index, items, stop: stopping, events} = candidateBatch;
+    status.textContent = index + ' of ' + items.length + ' listings processed'
+      + (stopping ? ' · stopping after the current page' : '') + '.';
+    renderCandidateBatchEvents(events, !candidateBatchRunning);
+  }
+  updateCandidateSelection();
+}
+
 /**
  * Recovers a task after an inspection start response was lost.
  * @param {string} phase Whether the queue is inspecting the listing or checking its application page.
@@ -6886,7 +6911,7 @@ async function runCandidateBatch() {
         if (result.search_context_saved === false) message += ' Search attribution was not retained.';
         message += inspectedListingDeadlineNotice(result) + searchTitleNotice(item.title, result);
         if (result.job?.possible_non_job === true) message += ' Local AI suspects this is not a vacancy; verify the original page.';
-        batch.events.push({title: item.title, message});
+        batch.events.push({title: item.title, message, job: batch.job});
 
         if (batch.verify && !batch.stop) {
           batch.task = null;
@@ -6905,9 +6930,7 @@ async function runCandidateBatch() {
     const disposition = batch.stop ? 'Stopped' : 'Finished';
     document.querySelector('#candidate-batch-status').textContent =
       disposition + ': ' + batch.index + ' of ' + batch.items.length + ' listings processed. Review the inspection results and any saved listings.';
-    const log = document.querySelector('#candidate-batch-log');
-    log.replaceChildren();
-    for (const event of batch.events) log.append(element('p', event.title + ': ' + event.message, 'footnote'));
+    renderCandidateBatchEvents(batch.events, true);
   } catch (error) {
     if (batch.task && /not found/i.test(error.message)) {
       batch.task = null;
@@ -6921,6 +6944,34 @@ async function runCandidateBatch() {
     document.querySelector('#candidate-batch-start').textContent = candidateBatch ? 'Resume inspections' : 'Inspect selected listings';
     updateCandidateSelection();
   }
+}
+
+/**
+ * Renders inspection outcomes and provides an exact open action for accepted saves.
+ * @param {object[]} events Ordered inspection and application-check outcomes.
+ * @param {boolean} allowOpen Whether the queue has finished or reached a pause.
+ * @returns {void}
+ */
+function renderCandidateBatchEvents(events, allowOpen) {
+  const log = document.querySelector('#candidate-batch-log');
+  let latestOpen = 0;
+  const entries = events.map(({title, message, job}) => {
+    const entry = element('p', title + ': ' + message, 'footnote');
+    if (allowOpen && typeof job === 'string' && job) {
+      const open = element('button', 'Open saved job', 'button-secondary');
+      open.type = 'button';
+      open.setAttribute('aria-label', 'Open saved job for ' + title);
+      open.addEventListener('click', async () => {
+        const selection = ++latestOpen;
+        const isCurrent = () => open.isConnected && selection === latestOpen;
+        try { await openConfirmedSavedJob(job, isCurrent); }
+        catch (error) { if (isCurrent()) notify(error.message); }
+      });
+      entry.append(' ', open);
+    }
+    return entry;
+  });
+  log.replaceChildren(...entries);
 }
 document.querySelector('#candidate-batch-start').addEventListener('click',()=>{if(!candidateSelectionReady)return;if(candidateBatch){void runCandidateBatch();return;}if(!selectedCandidates.size || selectedCandidates.size>100)return;candidateBatch={items:[...selectedCandidates.values()],index:0,phase:'listing',task:null,job:null,events:[],stop:false,verify:document.querySelector('#candidate-check-application').checked,allow_external:document.querySelector('#candidate-check-external').checked};saveCandidateBatch();void runCandidateBatch();});
 document.querySelector('#candidate-batch-stop').addEventListener('click',()=>{if(!candidateBatch)return;candidateBatch.stop=true;saveCandidateBatch();renderCandidateBatch();if(!candidateBatchRunning)void runCandidateBatch();});

@@ -4,7 +4,7 @@ const vm=require('node:vm');
 const source=fs.readFileSync('apps/web_app/web/app.js','utf8');
 const start=source.indexOf('async function recoverCandidateStart('),end=source.indexOf('\ndocument.querySelector(\'#candidate-batch-start\')',start);
 assert.ok(start>=0&&end>start);
-const node=()=>({textContent:'',replaceChildren(){},append(){}});
+const node=()=>({textContent:'',replaceChildren(){},append(){},setAttribute(){},addEventListener(){}});
 async function run(phase,pending,serverError=false){
  const nodes=new Map(),checks=new Map();let starts=0,statuses=0;
  const context={URL,Number,candidateBatch:{items:[{url:'https://example.test/job',title:'Fictional'}],index:0,phase,task:null,job:phase==='check'?'job-1':null,events:[],stop:false,verify:false,allow_external:true},candidateBatchRunning:false,applicationChecks:checks,selectedCandidates:new Map(),renderCandidateBatch(){},saveCandidateBatch(){},updateCandidateSelection(){},refreshBatchWorkspace:async()=>{},setTimeout:fn=>fn(),element:node,document:{querySelector:key=>{if(!nodes.has(key))nodes.set(key,node());return nodes.get(key);}},api:async(path,payload)=>{if(path.endsWith('/start')){if(phase==='check')assert.equal(payload.allow_external,true);starts++;const e=new Error(serverError?'Source not permitted':'Connection lost');if(serverError)e.httpStatus=400;throw e;}if(path.endsWith('/pending'))return pending;statuses++;return phase==='check'?{status:'complete',checked_url:'https://example.test/job',result:'Review route',current:true}:{status:'complete',saved:{id:'job-1',existing:false},capture:{saved:true,complete:true,structured_source:'captured'}};},applicationCheckState:r=>({url:r.checked_url,text:r.result,current:r.current})};
