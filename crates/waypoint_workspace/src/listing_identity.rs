@@ -13,6 +13,7 @@ use waypoint_store::{Store, StoredJob};
 
 pub(super) enum ImportIdentity {
     Existing(Box<StoredJob>),
+    AdoptGreenhouseManual { job: Box<StoredJob>, posting: u64 },
     New(JobIdentityId),
     UnresolvedJobicy,
     Invalid,
@@ -96,6 +97,12 @@ pub(super) fn resolve(
         return Ok(ImportIdentity::Existing(Box::new(job)));
     }
 
+    if posting.source == "greenhouse" {
+        if let Some(identity) = resolve_manually_saved_greenhouse(store, posting)? {
+            return Ok(identity);
+        }
+    }
+
     // Keep the ID of a European listing already stored before the feeds
     // had separate namespaces.
     if let Some(board) = lever_eu_board {
@@ -115,6 +122,48 @@ pub(super) fn resolve(
         }
     }
     Ok(ImportIdentity::New(new_id))
+}
+
+fn resolve_manually_saved_greenhouse(
+    store: &Store,
+    posting: &RawPosting,
+) -> Result<Option<ImportIdentity>, WorkspaceError> {
+    let Some(posting_id) = posting
+        .identity_requisition_id
+        .as_deref()
+        .and_then(|id| id.parse().ok())
+    else {
+        return Ok(None);
+    };
+    let exact_posting = posting.confirmed_greenhouse_posting() == Some(posting_id);
+    if let Some(id) = store.greenhouse_manual_posting(&posting.employer_namespace, posting_id)? {
+        return Ok(Some(match store.get_job(&id)? {
+            Some(job) if job.source == "greenhouse" && exact_posting => {
+                ImportIdentity::Existing(Box::new(job))
+            }
+            _ => ImportIdentity::Invalid,
+        }));
+    }
+    if !exact_posting {
+        return Ok(None);
+    }
+    let id = JobIdentityId::new(format!(
+        "manual-{}",
+        sha256_hex(posting.source_url.as_bytes())
+    ))?;
+    let Some(job) = store.get_job(&id)?.filter(|job| {
+        job.source == "greenhouse"
+            && job.canonical_url.as_deref() == Some(&posting.source_url)
+            && same_identity_text(&job.title, &posting.title)
+            && (!posting.employer_from_source
+                || same_identity_text(&job.employer, &posting.employer))
+    }) else {
+        return Ok(None);
+    };
+    Ok(Some(ImportIdentity::AdoptGreenhouseManual {
+        job: Box::new(job),
+        posting: posting_id,
+    }))
 }
 
 fn resolve_jobicy(

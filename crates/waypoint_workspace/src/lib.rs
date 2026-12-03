@@ -1560,9 +1560,12 @@ impl Workspace {
             outcome.rejected_urls += 1;
             return Ok(false);
         }
-        let (id, existing) = match listing_identity::resolve(store, posting)? {
-            ImportIdentity::Existing(job) => (job.id.clone(), Some(*job)),
-            ImportIdentity::New(id) => (id, None),
+        let (id, existing, adopt_post) = match listing_identity::resolve(store, posting)? {
+            ImportIdentity::Existing(job) => (job.id.clone(), Some(*job), None),
+            ImportIdentity::AdoptGreenhouseManual { job, posting } => {
+                (job.id.clone(), Some(*job), Some(posting))
+            }
+            ImportIdentity::New(id) => (id, None, None),
             ImportIdentity::UnresolvedJobicy => {
                 outcome.unresolved_postings += 1;
                 return Ok(false);
@@ -1638,6 +1641,13 @@ impl Workspace {
                     outcome.superseded += 1;
                     return Ok(true);
                 }
+                if let Some(post) = adopt_post {
+                    store.bind_greenhouse_manual_posting(
+                        &posting.employer_namespace,
+                        post,
+                        &existing.id,
+                    )?;
+                }
                 let previous_url = existing.canonical_url.as_deref();
                 let url_changed = previous_url != Some(posting.source_url.as_str());
                 let moved = url_changed
@@ -1700,6 +1710,7 @@ impl Workspace {
                             existing.content_hash.as_deref(),
                             saved_description.as_deref(),
                         ) {
+                            (_, Some(_)) if adopt_post.is_some() => true,
                             (Some(previous), Some(saved))
                                 if existing.source == posting.source
                                     && posting.description.as_deref() != Some(saved) =>

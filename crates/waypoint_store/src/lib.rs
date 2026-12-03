@@ -579,6 +579,12 @@ const MIGRATIONS: &[&str] = &[
     include_str!("greenhouse_posting_ids.sql"),
     "CREATE INDEX greenhouse_job_postings ON greenhouse_posting_ids(board,internal_job_id,job_id);
      UPDATE meta SET value='68' WHERE key='schema_version';",
+    "CREATE TABLE greenhouse_manual_postings(
+        board TEXT NOT NULL, posting_id TEXT NOT NULL,
+        job_id TEXT NOT NULL UNIQUE REFERENCES jobs(id) ON DELETE CASCADE,
+        PRIMARY KEY(board,posting_id)
+     );
+     UPDATE meta SET value='69' WHERE key='schema_version';",
 ];
 
 pub mod archive_history;
@@ -1449,6 +1455,33 @@ impl Store {
             params![url],
             |row| row.get(0),
         ).optional()
+    }
+
+    pub fn greenhouse_manual_posting(
+        &self,
+        board: &str,
+        posting: u64,
+    ) -> rusqlite::Result<Option<JobIdentityId>> {
+        self.conn
+            .query_row(
+                "SELECT job_id FROM greenhouse_manual_postings WHERE board=?1 AND posting_id=?2",
+                params![board, posting.to_string()],
+                |row| Self::read_job_id(row, 0),
+            )
+            .optional()
+    }
+
+    pub fn bind_greenhouse_manual_posting(
+        &self,
+        board: &str,
+        posting: u64,
+        id: &JobIdentityId,
+    ) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "INSERT INTO greenhouse_manual_postings(board,posting_id,job_id) VALUES(?1,?2,?3)",
+            params![board, posting.to_string(), id.as_str()],
+        )?;
+        Ok(())
     }
 
     fn read_job_id(

@@ -57,6 +57,15 @@ pub struct RawPosting {
 }
 
 impl RawPosting {
+    /// Corroborate the board's post ID with an official hosted listing address.
+    pub fn confirmed_greenhouse_posting(&self) -> Option<u64> {
+        let reported = self.identity_requisition_id.as_deref()?.parse().ok()?;
+        let listing = greenhouse_pay::Listing::from_saved(&self.source, &self.source_url)?;
+        listing
+            .matches_posting(&self.employer_namespace, reported)
+            .then_some(reported)
+    }
+
     /// Greenhouse attribution variants retain the existing listing address.
     /// All other parameters, including custom career-page posting IDs, identify the address.
     pub fn is_greenhouse_tracking_variant(&self, saved_url: &str) -> bool {

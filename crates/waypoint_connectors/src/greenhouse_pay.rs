@@ -35,6 +35,10 @@ pub(super) fn same_listing(saved: &str, observed: &str) -> bool {
 }
 
 impl Listing {
+    pub(super) fn matches_posting(&self, board: &str, posting: u64) -> bool {
+        self.board == board && self.posting == posting
+    }
+
     pub fn from_saved(source: &str, address: &str) -> Option<Self> {
         if source != "greenhouse" {
             return None;

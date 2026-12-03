@@ -395,6 +395,97 @@ fn related_greenhouse_postings_page_only_unreviewed_current_matches() {
 }
 
 #[test]
+fn board_refresh_continues_the_exact_manually_saved_greenhouse_application() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::open(directory.path()).unwrap();
+    let address = "https://boards.greenhouse.io/vercel/jobs/401";
+    let id = JobIdentityId::new(format!(
+        "manual-{}",
+        waypoint_domain::sha256_hex(address.as_bytes())
+    ))
+    .unwrap();
+    ws.import_manual_job(
+        StoredJob {
+            id: id.clone(),
+            title: "Inge\u{301}nieur".into(),
+            employer: "Société fictive".into(),
+            location: "Paris".into(),
+            state: ApplicationState::Discovered,
+            canonical_url: Some(address.into()),
+            content_hash: None,
+            first_seen: Some("90".into()),
+            last_seen: None,
+            remote: false,
+            source: "greenhouse".into(),
+            requisition_id: Some("REQ-42".into()),
+            posted_at: None,
+        },
+        Some("My saved listing notes"),
+    )
+    .unwrap();
+    ws.set_state(&id, ApplicationState::Shortlisted).unwrap();
+    ws.set_job_visibility(&id, true, 0).unwrap();
+    let target = [DiscoveryTarget::new("greenhouse", "vercel")];
+    let mut payload = serde_json::json!({"jobs":[{"id":401,"title":"Ingénieur","company_name":"Société fictive",
+        "content":"Published description ","absolute_url":address,"internal_job_id":987}]});
+    let observe = |ws: &mut Workspace, payload: &serde_json::Value, time| {
+        ws.discover(
+            &target,
+            &StaticFetcher::default().route(GH_URL, &payload.to_string()),
+            time,
+        )
+    };
+    let rejected =
+        ws.import_fetched_board(&target[0], GH_URL, Ok(payload.to_string()), 99, |outcome| {
+            assert_eq!((outcome.inserted, outcome.updated), (0, 1));
+            Ok(((), Some(String::new())))
+        });
+    assert!(rejected.is_err());
+    assert_eq!(ws.job(&id).unwrap().unwrap().last_seen, None);
+
+    let first = observe(&mut ws, &payload, 100);
+    assert_eq!(
+        (first.inserted, first.updated, first.kept_saved_descriptions),
+        (0, 1, 1)
+    );
+    assert_eq!(ws.job_count().unwrap(), 1);
+    assert_eq!(
+        ws.job(&id).unwrap().unwrap().last_seen.as_deref(),
+        Some("100")
+    );
+    drop(ws);
+
+    let mut ws = Workspace::open(directory.path()).unwrap();
+    let moved = "https://job-boards.eu.greenhouse.io/vercel/jobs/401";
+    payload["jobs"][0]["absolute_url"] = serde_json::json!(moved);
+    assert_eq!(observe(&mut ws, &payload, 101).inserted, 0);
+    let job = ws.job(&id).unwrap().unwrap();
+    assert_eq!(job.canonical_url.as_deref(), Some(moved));
+    assert_eq!(job.requisition_id.as_deref(), Some("REQ-42"));
+    assert_eq!(job.state, ApplicationState::Shortlisted);
+    assert!(ws.job_visibility(&id).unwrap().unwrap().archived);
+    assert_eq!(
+        ws.job_description(&id).unwrap().as_deref(),
+        Some("My saved listing notes")
+    );
+    assert_eq!(
+        ws.resolve_alias(address).unwrap().as_deref(),
+        Some(id.as_str())
+    );
+    assert_eq!(ws.job_count().unwrap(), 1);
+
+    payload["jobs"][0]["absolute_url"] =
+        serde_json::json!("https://boards.greenhouse.io/vercel/jobs/405");
+    let conflicting = observe(&mut ws, &payload, 102);
+    assert_eq!(conflicting.rejected_urls, 1);
+    assert_eq!(ws.job_count().unwrap(), 1);
+    assert_eq!(
+        ws.job(&id).unwrap().unwrap().canonical_url.as_deref(),
+        Some(moved)
+    );
+}
+
+#[test]
 fn greenhouse_display_name_refresh_keeps_the_saved_role() {
     let directory = tempfile::tempdir().unwrap();
     let target = [DiscoveryTarget::new("greenhouse", "vercel")];
