@@ -376,7 +376,7 @@ fn literal_text(text: &str) -> Cow<'_, str> {
     Cow::Borrowed(text)
 }
 
-fn literal_terms(text: &str) -> impl Iterator<Item = &str> {
+fn literal_terms(text: &str) -> impl Iterator<Item = &str> + Clone {
     text.split(|c: char| {
         !(c.is_alphanumeric()
             || matches!(c, '+' | '#' | '.' | '-')
@@ -428,8 +428,8 @@ impl<'a> EvidenceMatcher<'a> {
         let mut count = 0;
         'fields: for text in fields {
             let hay = literal_text(text);
-            let tokens: Vec<&str> = literal_terms(&hay).collect();
-            for (offset, &token) in tokens.iter().enumerate() {
+            let mut tokens = literal_terms(&hay);
+            while let Some(token) = tokens.next() {
                 let spellings = [
                     Some(token),
                     token.ends_with('.').then(|| token.trim_end_matches('.')),
@@ -437,21 +437,23 @@ impl<'a> EvidenceMatcher<'a> {
                         .starts_with('.')
                         .then(|| token.trim_start_matches('.')),
                 ];
-                let remaining = &tokens[offset + 1..];
                 for first in spellings.into_iter().flatten() {
                     let Some(indices) = self.by_first_token.get(first) else {
                         continue;
                     };
                     for &index in indices {
+                        if found[index] {
+                            continue;
+                        }
+                        let mut remaining = tokens.clone();
                         let (_, suffix) = &self.skills[index];
-                        if !found[index]
-                            && suffix.len() <= remaining.len()
-                            && suffix.iter().zip(remaining).all(|(word, token)| {
-                                *token == word
-                                    || token.trim_end_matches('.') == word
-                                    || token.trim_start_matches('.') == word
+                        if suffix.iter().all(|word| {
+                            remaining.next().is_some_and(|term| {
+                                term == word
+                                    || term.trim_end_matches('.') == word
+                                    || term.trim_start_matches('.') == word
                             })
-                        {
+                        }) {
                             found[index] = true;
                             count += 1;
                         }

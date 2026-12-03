@@ -1019,3 +1019,44 @@ Only startup and reload requested the ranking. All four listeners closed,
 195 JavaScript tests and 90 compiled Chromium layout cases passed. The
 candidate SHA-256 was
 `0cfed3f93eb3791c12c1dc77d3b6ebbe5ad4e510b51784f380d65c15c0a85988`.
+
+### Scanning qualification text on demand · 3 December 2026
+
+The matcher now stops tokenizing a field once it has found every reviewed
+phrase. It checks the remaining words in each candidate phrase from the
+same field. Six paired passes per binary returned identical match results
+across four synthetic text shapes.
+
+| Text shape | Previous median | Candidate median |
+| --- | ---: | ---: |
+| All phrases appear early in a long description | 279.18 ms | 41.02 ms |
+| No phrase starts in the text | 185.97 ms | 180.61 ms |
+| Many possible starts lead to no match | 178.71 ms | 182.46 ms |
+| Canonical Unicode equivalents appear early | 246.69 ms | 223.07 ms |
+
+The compiled app returned identical decoded ranking results at 5,000 and
+90,000 jobs, with median 90,000-job response times of 1,941 and 1,886 ms
+over two processes per build. Both 120,000-job requests reached the
+response limit. All 15 app listeners closed and 90 compiled Chromium
+layout cases passed. The candidate SHA-256 was
+`704d0364d698492893b539391d8a97bd08d706272979df0d049d35dadbb6cc6e`.
+
+### Checking when a ranking must be rebuilt · 3 December 2026
+
+In a disposable copy of the workspace schema, editing a title, description,
+remote observation or source binding advanced the order revision. Archive
+changes, entering or leaving the availability filter and changes to queue
+membership advanced the filter revision. An application stage change, an
+availability timestamp change or a new reason on an already flagged job can
+be hydrated from the current row. An edit to the candidate's name kept
+the tested campaign fingerprint, and an eligible location edit changed it.
+
+An archive change committed while a previous SQLite reader built its
+view. The publishing transaction rejected the stale revisions and retained
+the preceding generation. A fresh build could publish. The writer's own
+commit left its `data_version` value unchanged, while a different connection
+observed the commit. This supports storing explicit workspace revisions
+for publication across workers. Six paired runs of 5,000 title edits took
+median 310 and 295 ms on this fixture, with overlapping timings. Prioritize
+the write and read lifecycle checks on the encrypted Windows workspace.
+[SQLite data version](https://www.sqlite.org/pragma.html#pragma_data_version) · [SQLite isolation](https://sqlite.org/isolation.html)
