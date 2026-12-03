@@ -3342,10 +3342,16 @@ impl CdpDriver {
                 current = current.parentElement;
             }
             const path = parts.join(' > ');
-            // A radio's form attribute can override its nearest ancestor, including
-            // when the control is outside every form. Read the browser's association.
-            const radioForm = this instanceof HTMLInputElement && this.type === 'radio' ? this.form : null;
-            const radioOwner = radioForm ? Array.prototype.indexOf.call(this.ownerDocument.forms, radioForm) : -1;
+            // Named radios in the document share a native group by form owner,
+            // including when all members have no owner. Keep other trees separate.
+            let radioScope = -1;
+            if (this instanceof HTMLInputElement && this.type === 'radio' && this.getRootNode() === this.ownerDocument) {
+                if (this.form === null) radioScope = 0;
+                else {
+                    const index = Array.prototype.indexOf.call(this.ownerDocument.forms, this.form);
+                    if (index >= 0) radioScope = index + 1;
+                }
+            }
             const nativeDisabled = this.matches(':disabled');
             const nativeReadOnly = (this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement) &&
                 this.hasAttribute('readonly') && this.willValidate === false;
@@ -3366,7 +3372,7 @@ impl CdpDriver {
                         Array.prototype.every.call(references, control => inactiveContainer.contains(control));
                 }
             }
-            return path.length <= 4096 ? {visible, path, available, nativeDisabled, nativeReadOnly, radioOwner, needsReview, dialogObscured, inactiveForm} : null;
+            return path.length <= 4096 ? {visible, path, available, nativeDisabled, nativeReadOnly, radioScope, needsReview, dialogObscured, inactiveForm} : null;
         }"#.replace("/*RECORDED_TAB_SCOPE*/", RECORDED_TAB_SCOPE),
         "arguments":[{"value":inspect_inactive_container},{"value":FORM_CONTROL_INSPECTION_LIMIT}],"returnByValue":true}));
         let released = self
@@ -3412,7 +3418,16 @@ impl CdpDriver {
             visible,
             path: path.to_owned(),
             available,
-            radio_owner: value.get("radioOwner").and_then(Value::as_u64),
+            radio_scope: value
+                .get("radioScope")
+                .and_then(Value::as_u64)
+                .map(|scope| {
+                    if scope == 0 {
+                        NativeRadioScope::Document
+                    } else {
+                        NativeRadioScope::Form(scope - 1)
+                    }
+                }),
             native_disabled: value
                 .get("nativeDisabled")
                 .and_then(Value::as_bool)
@@ -4255,7 +4270,7 @@ impl CdpDriver {
         let mut label_nodes: HashMap<String, u64> = HashMap::new();
         let mut wrapping_label_nodes: HashMap<u64, u64> = HashMap::new();
         let mut radio_containers: HashMap<u64, (u64, String, Option<String>)> = HashMap::new();
-        let mut radio_form_owners: HashMap<u64, u64> = HashMap::new();
+        let mut radio_scopes: HashMap<u64, NativeRadioScope> = HashMap::new();
         let mut radio_group_required: HashMap<u64, bool> = HashMap::new();
         type GroupContext = (u64, String, Option<String>, Option<u64>, bool, bool);
         let mut field_containers: HashMap<u64, Vec<GroupContext>> = HashMap::new();
@@ -5010,7 +5025,7 @@ impl CdpDriver {
                     visible: rendered,
                     path,
                     available,
-                    radio_owner,
+                    radio_scope,
                     native_disabled,
                     native_read_only,
                     needs_review,
@@ -5093,8 +5108,8 @@ impl CdpDriver {
                     }
                 }
                 if rendered && available {
-                    if let Some(owner) = radio_owner {
-                        radio_form_owners.insert(control.node_id, owner);
+                    if let Some(scope) = radio_scope {
+                        radio_scopes.insert(control.node_id, scope);
                     }
                     css_paths.insert(control.node_id, path);
                     visible.push(control);
@@ -5325,22 +5340,23 @@ impl CdpDriver {
         // radio questions. Its legend alone does not identify those questions.
         // Use the final (nearest) container mapping so nested groups keep their
         // own accessible names; nearby text remains advisory, never authority.
-        let mut radio_container_names: HashMap<u64, HashSet<(Option<u64>, String)>> =
+        let mut radio_container_names: HashMap<u64, HashSet<(Option<NativeRadioScope>, String)>> =
             HashMap::new();
         let mut native_radio_containers: HashMap<RadioGroup, HashSet<Option<u64>>> = HashMap::new();
         let radio_group = |control: &Control, name: &str| {
-            let owner = radio_form_owners.get(&control.node_id).copied();
+            let scope = radio_scopes.get(&control.node_id).copied();
             RadioGroup {
-                container: if owner.is_none() {
+                container: if scope.is_none() {
                     radio_containers.get(&control.node_id).map(|(id, _, _)| *id)
                 } else {
                     None
                 },
-                owner,
+                scope,
                 name: name.to_owned(),
             }
         };
-        let mut radio_selector_owners: HashMap<String, HashSet<Option<u64>>> = HashMap::new();
+        let mut radio_selector_scopes: HashMap<String, HashSet<Option<NativeRadioScope>>> =
+            HashMap::new();
         for control in &controls {
             *selector_counts.entry(selector_for(control)).or_default() += 1;
             if control
@@ -5348,20 +5364,20 @@ impl CdpDriver {
                 .get("type")
                 .is_some_and(|kind| kind.eq_ignore_ascii_case("radio"))
             {
-                let owner = radio_form_owners.get(&control.node_id).copied();
-                radio_selector_owners
+                let scope = radio_scopes.get(&control.node_id).copied();
+                radio_selector_scopes
                     .entry(selector_for(control))
                     .or_default()
-                    .insert(owner);
+                    .insert(scope);
                 if let Some(name) = control.attrs.get("name").filter(|name| !name.is_empty()) {
                     let container = radio_containers.get(&control.node_id).map(|(id, _, _)| *id);
                     if let Some(container) = container {
                         radio_container_names
                             .entry(container)
                             .or_default()
-                            .insert((owner, name.clone()));
+                            .insert((scope, name.clone()));
                     }
-                    if owner.is_some() {
+                    if scope.is_some() {
                         native_radio_containers
                             .entry(radio_group(control, name))
                             .or_default()
@@ -5372,7 +5388,7 @@ impl CdpDriver {
         }
         for control in controls {
             let selector = selector_for(&control);
-            let shared_radio_selector = radio_selector_owners
+            let shared_radio_selector = radio_selector_scopes
                 .get(&selector)
                 .is_some_and(|owners| owners.len() > 1);
             if shared_radio_selector && !radio_containers.contains_key(&control.node_id) {
@@ -5975,7 +5991,7 @@ impl CdpDriver {
                     continue;
                 }
                 if let (Some(key), Some(name)) = (
-                    key.filter(|key| key.owner.is_some()),
+                    key.filter(|key| key.scope.is_some()),
                     name.filter(|name| crosses_containers || name.len() <= 512),
                 ) {
                     if let Some(index) = radio_groups.get(&key).copied() {
@@ -8005,10 +8021,16 @@ impl Drop for CdpDriver {
 
 const FORM_CONTROL_INSPECTION_LIMIT: usize = 160;
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum NativeRadioScope {
+    Document,
+    Form(u64),
+}
+
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct RadioGroup {
     container: Option<u64>,
-    owner: Option<u64>,
+    scope: Option<NativeRadioScope>,
     name: String,
 }
 
@@ -8016,7 +8038,7 @@ struct ControlVisibility {
     visible: bool,
     path: String,
     available: bool,
-    radio_owner: Option<u64>,
+    radio_scope: Option<NativeRadioScope>,
     native_disabled: bool,
     native_read_only: bool,
     needs_review: bool,

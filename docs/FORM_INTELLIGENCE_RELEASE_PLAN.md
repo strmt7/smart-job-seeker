@@ -122,6 +122,13 @@ browser's single-choice grouping. All 12 radio cases passed in pinned
 Chromium. The fixture generated zero submissions.
 [HTML radio button groups](https://html.spec.whatwg.org/multipage/input.html#radio-button-state-(type=radio))
 
+A third fictional fixture put two same-name choices without a form owner
+in separate fieldsets and reused the name inside a form. The previous
+reader reported three questions. The native document group now appears
+as one required question marked for manual review. The form keeps its own
+two-option question and the checked “Video” answer. The fixture generated
+zero submissions. All 13 radio cases passed in pinned Chromium.
+
 ## 3. Improve planning and completion on unfamiliar forms
 
 **Owners in code** · `recorded_preview.rs`, `form_mapping.rs`, the section

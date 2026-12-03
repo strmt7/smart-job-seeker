@@ -2223,6 +2223,51 @@ fn unlabelled_radio_groups_are_deduplicated_but_require_manual_review() {
 
 #[test]
 #[ignore = "headless inspection of native radio groups on a fictional local page"]
+fn ownerless_radios_share_the_document_group_but_not_the_form_group() {
+    let fixture = loopback::HttpFixture::start(
+        r#"<!doctype html><title>Fictional interviews</title>
+        <fieldset><legend>Morning</legend><label><input id="am" type="radio" name="window" required>Before noon</label></fieldset>
+        <fieldset><legend>Afternoon</legend><label><input id="pm" type="radio" name="window" checked>After noon</label></fieldset>
+        <form><fieldset><legend>Meeting channel</legend>
+          <label><input id="phone" type="radio" name="window">Telephone</label>
+          <label><input id="video" type="radio" name="window" checked>Video</label>
+        </fieldset></form>"#,
+    );
+    let mut driver = CdpDriver::launch(vec![]).unwrap();
+    let page = driver.open(&fixture.origin).unwrap();
+    let groups: Vec<_> = page
+        .schema
+        .fields
+        .iter()
+        .filter(|field| matches!(field.field_type, FormFieldType::Radio { .. }))
+        .collect();
+    assert_eq!(groups.len(), 2, "{groups:?}");
+    assert!(groups[0].required && groups[0].sensitive);
+    assert_eq!(
+        groups[0].field_type,
+        FormFieldType::Radio {
+            options: vec!["Before noon".into(), "After noon".into()]
+        }
+    );
+    assert!(driver
+        .choice_snapshot(&groups[0].selector, "radio")
+        .is_err());
+    assert_eq!(groups[1].label, "Meeting channel");
+    assert_eq!(
+        driver
+            .choice_snapshot(&groups[1].selector, "radio")
+            .unwrap()
+            .selections[0]
+            .label,
+        "Video"
+    );
+    assert_eq!(fixture.posts(), 0);
+    drop(driver);
+    fixture.finish();
+}
+
+#[test]
+#[ignore = "headless inspection of native radio groups on a fictional local page"]
 fn radio_split_across_visual_groups_requires_one_manual_choice() {
     let fixture =
         loopback::HttpFixture::start(include_str!("fixtures/form_radio_split_native_group.html"));
