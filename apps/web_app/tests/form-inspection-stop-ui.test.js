@@ -7,10 +7,10 @@ function fixture(cancel, readContext = () => ({session_id:'session',job:{id:'job
  const element=(tag,text)=>{const node={textContent:text,listeners:{},addEventListener(event,fn){this.listeners[event]=fn;}};if(tag==='button')buttons.push(node);return node;};
  const panel={children:[],replaceChildren(...children){this.children=children;}};
  let statuses=[];
- const context={performance,stateRefreshApplied:0,formInspectionFollowing:false,document:{querySelector:()=>panel},element,sessionStorage:{getItem:k=>storage.get(k)??null,removeItem:k=>storage.delete(k)},reviewQueue:[],saveReviewQueue(){},notify:m=>messages.push(m),refresh:async()=>{calls.push(['ranking']);throw Error('Oversized jobs response');},showFormPreview(...args){rendered.push(args);},setTimeout:fn=>timers.push(fn),api:async(path,body)=>{
+ const context={performance,stateRefreshApplied:0,formInspectionFollowing:false,document:{querySelector:()=>panel},element,sessionStorage:{getItem:k=>storage.get(k)??null,removeItem:k=>storage.delete(k)},reviewQueue:[],saveReviewQueue(){},renderReviewQueue(){},notify:m=>messages.push(m),refresh:async()=>{calls.push(['ranking']);throw Error('Oversized jobs response');},showFormPreview(...args){rendered.push(args);},setTimeout:fn=>timers.push(fn),api:async(path,body)=>{
   calls.push([path,body]);
   if(path==='/api/form/inspect-cancel')return cancel();
-  if(path==='/api/form/inspect-status'){assert.ok(statuses.length);return {session_id:'session',...statuses.shift()};}
+  if(path==='/api/form/inspect-status'){assert.ok(statuses.length);const status=statuses.shift();if(status instanceof Error)throw status;return {session_id:'session',...status};}
   if(path==='/api/form/review-context')return readContext();
   throw Error(path);
  }};
@@ -19,6 +19,52 @@ function fixture(cancel, readContext = () => ({session_id:'session',job:{id:'job
  vm.runInNewContext(source.slice(start,end),context);
  return {context,panel,buttons,calls,messages,storage,timers,rendered,setStatuses:s=>statuses=s,get previews(){return rendered.length;},follow:(id='task')=>context.followFormInspection(id,'job')};
 }
+
+const queueBusyAtStartup = source.match(/^let reviewQueueBusy = [^\n]+$/m)[0];
+const startupInspection = 'waypoint-form-inspection';
+test('malformed startup inspection pointers leave the saved queue usable', async () => {
+ for (const bad of ['null', '', '{broken', '{}', '{"task":" ","job":"job"}', '{"task":"task","job":""}', '{"task":"task","job":"job","queued":"false"}']) {
+  const f = fixture(() => {});
+  f.storage.set(startupInspection, bad);
+  const result = await vm.runInNewContext(`${queueBusyAtStartup}\n(async () => {
+    const wasBusy = reviewQueueBusy;
+    await restorePendingFormInspection();
+    return [wasBusy, reviewQueueBusy].join(',');
+  })()`, f.context);
+  assert.equal(result, 'false,false', bad);
+  assert.equal(f.storage.has(startupInspection), false, bad);
+  assert.deepEqual(f.calls, []);
+ }
+});
+
+test('a saved queued inspection stays busy until its exact review opens', async () => {
+ const f = fixture(() => {});
+ f.context.reviewQueue = ['job','another-job'];
+ f.storage.set(startupInspection, JSON.stringify({task:'task',job:'job',queued:true}));
+ const operation = vm.runInNewContext(`${queueBusyAtStartup}\nrestorePendingFormInspection()`, f.context);
+ assert.equal(vm.runInNewContext('reviewQueueBusy', f.context), true);
+ f.setStatuses([{status:'complete'}]);
+ f.timers.shift()();
+ await operation;
+ assert.equal(vm.runInNewContext('reviewQueueBusy', f.context), false);
+ assert.equal(f.rendered[0][0].id, 'job');
+ assert.deepEqual(f.context.reviewQueue, ['another-job']);
+ assert.equal(f.storage.has(startupInspection), false);
+ assert.equal(f.calls[0][1].task_id, 'task');
+});
+
+test('a missing startup task cannot discard a newer saved inspection', async () => {
+ const f = fixture(() => {});
+ f.storage.set(startupInspection, JSON.stringify({task:'task',job:'job'}));
+ const operation = vm.runInNewContext(`${queueBusyAtStartup}\nrestorePendingFormInspection()`, f.context);
+ const replacement = JSON.stringify({task:'new-task',job:'new-job'});
+ f.storage.set(startupInspection, replacement);
+ f.setStatuses([Error('Form inspection not found')]);
+ f.timers.shift()();
+ await operation;
+ assert.equal(f.storage.get(startupInspection), replacement);
+ assert.equal(vm.runInNewContext('reviewQueueBusy', f.context), false);
+});
 test('inspection Stop targets its task, preserves unknown progress and never opens a cancelled preview',async()=>{
  const f=fixture(async()=>({status:'stopping'}));f.storage.set('waypoint-form-inspection',JSON.stringify({task:'task',job:'job'}));
  const operation=f.follow();operation.catch(()=>{});await flush();

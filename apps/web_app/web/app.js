@@ -60,7 +60,7 @@ let reviewQueue = (() => {
 })();
 let reviewQueueRead = null;
 let reviewQueueSaved = true;
-let reviewQueueBusy = Boolean(sessionStorage.getItem('waypoint-form-inspection'));
+let reviewQueueBusy = Boolean(pendingFormInspection());
 let activeReviewSession = null, reviewSessionChecked = false;
 const applicationChecks = new Map();
 let checkingJobicy = false;
@@ -3635,7 +3635,34 @@ document.querySelector('#select-visible-review').addEventListener('click',()=>{l
 document.querySelector('#clear-review-selection').addEventListener('click',()=>{reviewSelectedJobs.clear();renderJobs();});
 document.querySelector('#queue-reviews').addEventListener('click',()=>{if(reviewQueue.length||reviewQueueBusy||!reviewSelectedJobs.size||reviewSelectedJobs.size>20)return;reviewQueue=state.jobs.filter(row=>activeWorkspaceJob(row)&&reviewSelectedJobs.has(row.job.id)&&['shortlisted','prepared'].includes(row.job.state)).map(row=>row.job.id);reviewSelectedJobs.clear();saveReviewQueue();renderJobs();renderReviewQueue();setWorkspaceView('applications');document.querySelector('#review-queue').scrollIntoView({behavior:'smooth',block:'start'});});
 let formInspectionFollowing=false;
-function pendingFormInspection(){try{const p=JSON.parse(sessionStorage.getItem('waypoint-form-inspection')||'null');return p && typeof p.task==='string' && typeof p.job==='string'?p:null;}catch(_){return null;}}
+function pendingFormInspection() {
+  try {
+    const pending = JSON.parse(sessionStorage.getItem('waypoint-form-inspection') || 'null');
+    return typeof pending?.task === 'string' && pending.task.trim()
+      && typeof pending.job === 'string' && pending.job.trim()
+      && (pending.queued === undefined || typeof pending.queued === 'boolean') ? pending : null;
+  } catch (_) {
+    return null;
+  }
+}
+async function restorePendingFormInspection() {
+  const pending = pendingFormInspection();
+  if (!pending) {
+    sessionStorage.removeItem('waypoint-form-inspection');
+    return;
+  }
+  try {
+    await followFormInspection(pending.task, pending.job);
+  } catch (error) {
+    if (error.message === 'Form inspection not found' && pendingFormInspection()?.task === pending.task) {
+      sessionStorage.removeItem('waypoint-form-inspection');
+    }
+    notify(error.message);
+  } finally {
+    reviewQueueBusy = false;
+    renderReviewQueue();
+  }
+}
 async function renderCompletedFormReview(jobId, result, previous = null) {
   const context = await readWorkspace('/api/form/review-context', {session_id: result.session_id, job_id: jobId});
   if (context.session_id !== result.session_id || context.job?.id !== jobId
@@ -4465,7 +4492,7 @@ storageStatus().catch(e=>{document.querySelector('#storage-info').textContent=e.
 
 updateConversionControl();void recoverPendingConversion().catch(conversionError);
 
-try{const pending=JSON.parse(sessionStorage.getItem('waypoint-form-inspection') || 'null');if(pending)followFormInspection(pending.task,pending.job).catch(e=>{if(e.message==='Form inspection not found')sessionStorage.removeItem('waypoint-form-inspection');notify(e.message);}).finally(()=>{reviewQueueBusy=false;renderReviewQueue();});}catch(_){sessionStorage.removeItem('waypoint-form-inspection');reviewQueueBusy=false;}
+void restorePendingFormInspection();
 
 function updateCandidateSelection(){
  document.querySelector('#candidate-selected-count').textContent=`${selectedCandidates.size} ${selectedCandidates.size===1?'listing':'listings'} selected`;

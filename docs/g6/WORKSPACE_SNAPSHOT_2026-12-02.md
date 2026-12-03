@@ -1060,3 +1060,18 @@ for publication across workers. Six paired runs of 5,000 title edits took
 median 310 and 295 ms on this fixture, with overlapping timings. Prioritize
 the write and read lifecycle checks on the encrypted Windows workspace.
 [SQLite data version](https://www.sqlite.org/pragma.html#pragma_data_version) · [SQLite isolation](https://sqlite.org/isolation.html)
+
+### Repairing a saved form-inspection pointer · 3 December 2026
+
+A session containing the literal JSON value `null` kept the form review
+queue disabled in the previous compiled app. On reopening 120,000 fictional
+jobs, the updated app cleared that value and restored the two saved queue
+entries at 1,280 and 412 pixels. Skipping the first job and reloading kept the
+exact second job and left the queue controls usable. The browser contacted
+only the local app and sent zero inspection start or status requests.
+
+Three JavaScript cases cover malformed values, resuming a valid queued
+inspection for its exact role and preserving a newer pointer after an older
+task lookup fails. All 198 JavaScript cases passed. The compiled browser
+receipt used asset SHA-256
+`73392d87e92385e46e6a5059ffbbac76411475198ab651666fbc757309ad2fce`.
