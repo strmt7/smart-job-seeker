@@ -326,30 +326,59 @@ impl BrowserProfile {
         self.directory.path()
     }
 
-    fn close(mut self) -> Result<(), String> {
-        self.directory.disable_cleanup(true);
+    /// Removes this profile after confirming that its original directory is
+    /// still at the owned path. A missing directory is already clean.
+    fn remove(&self) -> std::io::Result<()> {
         let metadata = match self.path().symlink_metadata() {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => {
-                return Err(format!(
-                    "Cannot inspect the private browser profile: {error}"
-                ))
-            }
+            Err(error) => return Err(error),
         };
         #[cfg(windows)]
         {
             use std::os::windows::fs::MetadataExt;
             if metadata.file_attributes() & 0x400 != 0 {
-                return Err("The private browser profile became a reparse point".into());
+                return Err(std::io::Error::other(
+                    "The private browser profile became a reparse point",
+                ));
             }
         }
-        if !metadata.is_dir() || self.path().canonicalize().ok().as_ref() != Some(&self.canonical) {
-            return Err("The private browser profile changed before cleanup".into());
+        if !metadata.is_dir() || self.path().canonicalize()? != self.canonical {
+            return Err(std::io::Error::other(
+                "The private browser profile changed before cleanup",
+            ));
         }
-        self.directory
-            .close()
-            .map_err(|error| format!("Could not remove the private browser profile: {error}"))
+        std::fs::remove_dir_all(self.path())
+    }
+
+    /// Closes this profile after its browser has exited. Brief Windows file
+    /// locks are retried within the owner deadline. Returns a cleanup error
+    /// if the directory has changed or remains unavailable.
+    fn close(mut self) -> Result<(), String> {
+        self.directory.disable_cleanup(true);
+        let result = self.remove();
+        #[cfg(windows)]
+        let result = {
+            let deadline = Instant::now() + Duration::from_millis(750);
+            let mut result = result;
+            // ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION are temporary
+            // while the operating system releases the drained profile files.
+            while let Some(32 | 33) = result.as_ref().err().and_then(std::io::Error::raw_os_error) {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    break;
+                }
+                std::thread::sleep(remaining.min(Duration::from_millis(25)));
+                result = self.remove();
+            }
+            result
+        };
+        result.map_err(|error| {
+            format!(
+                "Could not remove the private browser profile at {}: {error}",
+                self.path().display()
+            )
+        })
     }
 }
 
@@ -1498,6 +1527,34 @@ pub fn ensure_dir(path: &Path) -> Result<(), CdpError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn browser_profile_cleanup_retries_a_brief_windows_file_lock() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let parent = tempfile::tempdir().unwrap();
+        let profile = BrowserProfile::create(parent.path()).unwrap();
+        let path = profile.path().to_path_buf();
+        let locked = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .share_mode(0)
+            .open(path.join("brief-lock"))
+            .unwrap();
+        assert!(matches!(
+            profile.remove().unwrap_err().raw_os_error(),
+            Some(32 | 33)
+        ));
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            drop(locked);
+        });
+        let removed = profile.close();
+        release.join().unwrap();
+        removed.unwrap();
+        assert!(!path.exists());
+    }
 
     #[cfg(windows)]
     #[test]
