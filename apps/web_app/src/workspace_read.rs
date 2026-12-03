@@ -760,12 +760,15 @@ pub(crate) enum ReviewQueueStatus {
 }
 
 impl ReviewQueueStatus {
-    pub(crate) fn blocker(self) -> Option<&'static str> {
-        match self {
-            Self::Ready => None,
-            Self::Archived => Some("This queued job is archived. Restore it before inspecting its application."),
-            Self::Unavailable => Some("This queued job has a closed or unverified posting. Check the listing before inspecting its application."),
-            Self::NotShortlisted => Some("Shortlist the job before inspecting its application"),
+    /// Returns the reason this job cannot start inspection, with queue-specific wording when `queued`.
+    pub(crate) fn blocker(self, queued: bool) -> Option<&'static str> {
+        match (self, queued) {
+            (Self::Ready, _) => None,
+            (Self::Archived, true) => Some("This queued job is archived. Restore it before inspecting its application."),
+            (Self::Archived, false) => Some("Restore the archived job before inspecting its application."),
+            (Self::Unavailable, true) => Some("This queued job has a closed or unverified posting. Check the listing before inspecting its application."),
+            (Self::Unavailable, false) => Some("Check this listing's availability before inspecting its application."),
+            (Self::NotShortlisted, _) => Some("Shortlist the job before inspecting its application"),
         }
     }
 }

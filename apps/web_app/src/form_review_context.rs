@@ -1,9 +1,16 @@
 //! Reopen the current form review with the saved job, profile and file names it uses.
-use crate::{request_error::RequestError, workspace_read::document_entries, ReviewSession};
+use crate::{
+    request_error::RequestError,
+    workspace_read::{document_entries, review_queue_status, ReviewQueueStatus},
+    ReviewSession,
+};
 use serde_json::{json, Value};
-use waypoint_domain::{ApplicationState, Sha256Digest};
+use waypoint_domain::Sha256Digest;
 use waypoint_workspace::Workspace;
 
+/// Reads the exact active `session` in `request` against one `workspace` snapshot.
+/// Returns the saved role, candidate profile and PDFs available for preparation.
+/// A changed or inactive role keeps its review context with preparation withheld.
 pub(super) fn read(
     workspace: &Workspace,
     session: Option<&ReviewSession>,
@@ -27,7 +34,7 @@ pub(super) fn read(
             .transpose()
             .map_err(|_| "Stored profile is invalid")?
             .unwrap_or_else(|| json!({}));
-        let current = matches!(job.state, ApplicationState::Shortlisted | ApplicationState::Prepared)
+        let current = review_queue_status(ws, &job)? == ReviewQueueStatus::Ready
             && crate::form_destination_current(ws,&job,&session.url,session.listing_binding.as_ref())?
             && Sha256Digest::of(&profile.to_string()) == session.profile_digest;
         let documents = if current {

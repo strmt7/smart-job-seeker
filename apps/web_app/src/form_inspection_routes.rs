@@ -10,7 +10,7 @@ use crate::{
 };
 use serde_json::{json, Value};
 use std::{io::Write, time::Instant};
-use waypoint_domain::{ApplicationState, JobIdentityId};
+use waypoint_domain::JobIdentityId;
 use waypoint_workspace::{form_experience::ExperienceMatch, Workspace};
 
 /// Saved evidence available when admitting a new form inspection.
@@ -120,8 +120,8 @@ fn start(
 }
 
 /// Reads the role `id`, destination, profile and usable hints from one `ws` snapshot.
-/// `queued` also requires a current active listing. `source_route` chooses the
-/// publisher-reported application address. Returns the exact inputs for the worker.
+/// `queued` supplies queue-specific admission messages. `source_route` chooses
+/// the publisher-reported application address. Returns the exact inputs for the worker.
 ///
 /// # Errors
 /// Refuses a missing or ineligible role, unavailable destination or invalid profile.
@@ -137,15 +137,8 @@ fn read_inputs(
         } else {
             "Job not found"
         })?;
-        if queued {
-            if let Some(reason) = workspace_read::review_queue_status(ws, &job)?.blocker() {
-                return Err(reason.into());
-            }
-        } else if !matches!(
-            job.state,
-            ApplicationState::Shortlisted | ApplicationState::Prepared
-        ) {
-            return Err("Shortlist the job before inspecting its application".into());
+        if let Some(reason) = workspace_read::review_queue_status(ws, &job)?.blocker(queued) {
+            return Err(reason.into());
         }
         waypoint_workspace::default_registry()
             .check_public_route(&job.source, waypoint_policy::Operation::Read)
@@ -359,15 +352,14 @@ fn rejection_reason(
         else {
             return Ok(Some("Job no longer exists".into()));
         };
-        let current = matches!(
-            job.state,
-            ApplicationState::Shortlisted | ApplicationState::Prepared
-        ) && form_destination_current(
-            ws,
-            &job,
-            &inspection.url,
-            inspection.listing_binding.as_ref(),
-        )?;
+        let current = workspace_read::review_queue_status(ws, &job)?
+            == workspace_read::ReviewQueueStatus::Ready
+            && form_destination_current(
+                ws,
+                &job,
+                &inspection.url,
+                inspection.listing_binding.as_ref(),
+            )?;
         Ok((!current).then(|| "Job or destination changed. Inspect the application again.".into()))
     })
 }
@@ -433,7 +425,7 @@ fn close(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use waypoint_domain::Sha256Digest;
+    use waypoint_domain::{ApplicationState, Sha256Digest};
     use waypoint_workspace::{DiscoveryTarget, StaticFetcher};
 
     #[test]
@@ -478,6 +470,17 @@ mod tests {
             inference: None,
             result: Err("No browser needed for a saved destination comparison".into()),
         };
+        assert!(rejection_reason(&ws, &inspection).unwrap().is_none());
+        ws.set_job_visibility(&job.id, true, 0).unwrap();
+        for source in [false, true] {
+            let result = read_inputs(&ws, &job.id, false, source);
+            assert_eq!(
+                result.err().unwrap().to_string(),
+                "Restore the archived job before inspecting its application."
+            );
+        }
+        assert!(rejection_reason(&ws, &inspection).unwrap().is_some());
+        ws.set_job_visibility(&job.id, false, 1).unwrap();
         assert!(rejection_reason(&ws, &inspection).unwrap().is_none());
         let description = ws.job_description(&job.id).unwrap();
         assert_eq!(

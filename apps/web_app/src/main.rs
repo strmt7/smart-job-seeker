@@ -14001,6 +14001,22 @@ mod tests {
         assert_eq!(stale["profile"], json!({}));
         assert_eq!(stale["documents"], json!([]));
         ws.save_candidate_profile(&profile.to_string()).unwrap();
+        let job_id = session.as_ref().unwrap().job_id.clone();
+        ws.set_job_visibility(&job_id, true, 0).unwrap();
+        let archived =
+            context_request(&mut ws, &mut session, "phone-session", "phone-hold-fixture").unwrap();
+        assert_eq!(archived["job"]["id"], context["job"]["id"]);
+        assert_eq!(archived["profile"], json!({}));
+        assert_eq!(archived["documents"], json!([]));
+        assert_eq!(
+            archived["review_only_reason"],
+            form_preview::CHANGED_INFORMATIONAL_PREVIEW
+        );
+        ws.set_job_visibility(&job_id, false, 1).unwrap();
+        assert_eq!(
+            context_request(&mut ws, &mut session, "phone-session", "phone-hold-fixture").unwrap(),
+            context,
+        );
 
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();

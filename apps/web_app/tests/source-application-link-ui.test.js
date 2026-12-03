@@ -3,16 +3,24 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const script = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
 const source = script.slice(script.indexOf('function sourceApplicationLink('), script.indexOf('function applicationCheckMessage('));
+const visibility = script.slice(script.indexOf('function jobNeedsAvailabilityReview('), script.indexOf('function reconcileJobSelection('));
 const calls = [];
 const node = (tag, text) => ({tag, text, children: [], listeners: {}, append(...items) { this.children.push(...items); }, addEventListener(event, handler) { this.listeners[event] = handler; }});
-const context = {URL, element: node, pendingApplicationCheck: () => null, api: async (path, body) => { calls.push({path, body}); return {task_id: 'task'}; }, sessionStorage: {setItem() {}}, followApplicationCheck: async () => {}, followFormInspection: async () => {}, notify() {}, document: {querySelector: () => ({checked: false})}};
-vm.runInNewContext(source, context);
+const context = {URL, element: node, pendingApplicationCheck: () => null, api: async (path, body) => { calls.push({path, body}); return {task_id: 'task'}; }, sessionStorage: {setItem() {}}, followApplicationCheck: async () => {}, followFormInspection: async () => {}, notify() {}, manualBrowser: {checked: false}};
+vm.runInNewContext(visibility + source, context);
 vm.runInNewContext(script.slice(script.indexOf('function applicationCheckMessage('), script.indexOf('function routeContactActions(')), context);
 const identity = {id: 'fictional', canonical_url: 'https://jobs.example/role', title: 'Engineer', requisition_id: '200', content_hash: 'old'};
 const job = {...identity, state: 'shortlisted'};
 const link = context.sourceApplicationLink({source_application_url: 'https://jobs.example/role/application'}, job);
 assert.equal(link.children[0].href, 'https://jobs.example/role/application');
 assert.match(link.children[3].text, /Check its current status/);
+for (const state of [{archived: true}, {jobicy_status: {status: 'closed'}}, {jobicy_status: {status: 'unknown'}}]) {
+  const archived = context.sourceApplicationLink({source_application_url: link.children[0].href, ...state}, job);
+  assert.deepEqual(archived.children.map(child => child.text), [
+    'View source-reported application', 'Check source application page',
+    'The source supplied this application link. Check its current status before using it.',
+  ]);
+}
 for (const url of ['https://other.example/apply', 'https://jobs.example/apply?token=secret', 'javascript:alert(1)', 'https://person@jobs.example/apply']) {
   assert.equal(context.sourceApplicationLink({source_application_url: url}, job), null);
 }

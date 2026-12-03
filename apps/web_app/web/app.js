@@ -721,7 +721,75 @@ function reviewReasonManager(job, refreshJob = refresh, expanded = false) {
   if (expanded) queueMicrotask(load);
   return box;
 }
-function sourceApplicationLink(row,job){if(!row.source_application_url||!job.canonical_url)return null;try{const source=new URL(job.canonical_url),route=new URL(row.source_application_url);if(source.protocol!=='https:'||route.protocol!=='https:'||route.origin!==source.origin||source.username||source.password||route.username||route.password||route.search||route.hash)return null;const box=element('div'),link=element('a','View source-reported application');link.href=route.href;link.target='_blank';link.rel='noopener noreferrer';const check=element('button','Check source application page');check.type='button';check.addEventListener('click',async()=>{let pending=pendingApplicationCheck();try{if(pending&&pending.job!==job.id)throw new Error('Resume the pending application check first');if(!pending){const started=await api('/api/application-check/start',{id:job.id,source_application:true});pending={task:started.task_id,job:job.id};sessionStorage.setItem('waypoint-application-check',JSON.stringify(pending));}await followApplicationCheck(pending.task,pending.job);}catch(e){if(e.message==='Application check not found')sessionStorage.removeItem('waypoint-application-check');notify(`${e.message}${pendingApplicationCheck()?' · Use Resume application check to retry.':''}`);renderJobs();try{await recoverPendingApplicationCheck();}catch(error){notify(`Could not recover application check: ${error.message}`);}}});box.append(link,check);if(['shortlisted','prepared'].includes(job.state)){const inspect=element('button','Inspect source application form');inspect.type='button';inspect.addEventListener('click',async()=>{inspect.disabled=true;notify('Inspecting source application; this may take a while');try{const started=await api('/api/form/inspect-start',{id:job.id,source_application:true,visible:document.querySelector('#manual-browser').checked,require_no_session:true});sessionStorage.setItem('waypoint-form-inspection',JSON.stringify({task:started.task_id,job:job.id}));await followFormInspection(started.task_id,job.id);}catch(e){notify(e.message);await refresh().catch(()=>{});await recoverReviewSession();}finally{inspect.disabled=false;}});box.append(inspect);}box.append(element('p','The source supplied this application link. Check its current status before using it.','footnote'));return box;}catch(_){return null;}}
+/**
+ * Creates controls for a saved publisher-reported application address.
+ * @param {object} row Ranked row with application route and listing availability.
+ * @param {object} job Saved job whose origin and stage control the available actions.
+ * @returns {HTMLDivElement|null} Source link and actions when the address is usable.
+ */
+function sourceApplicationLink(row, job) {
+  if (!row.source_application_url || !job.canonical_url) return null;
+  let source, route;
+  try {
+    source = new URL(job.canonical_url);
+    route = new URL(row.source_application_url);
+  } catch (_) {
+    return null;
+  }
+  if (source.protocol !== 'https:' || route.protocol !== 'https:' || route.origin !== source.origin
+      || source.username || source.password || route.username || route.password || route.search || route.hash) return null;
+
+  const box = element('div');
+  const link = element('a', 'View source-reported application');
+  link.href = route.href;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  const check = element('button', 'Check source application page');
+  check.type = 'button';
+  check.addEventListener('click', async () => {
+    let pending = pendingApplicationCheck();
+    try {
+      if (pending && pending.job !== job.id) throw new Error('Resume the pending application check first');
+      if (!pending) {
+        const started = await api('/api/application-check/start', {id: job.id, source_application: true});
+        pending = {task: started.task_id, job: job.id};
+        sessionStorage.setItem('waypoint-application-check', JSON.stringify(pending));
+      }
+      await followApplicationCheck(pending.task, pending.job);
+    } catch (error) {
+      if (error.message === 'Application check not found') sessionStorage.removeItem('waypoint-application-check');
+      notify(`${error.message}${pendingApplicationCheck() ? ' · Use Resume application check to retry.' : ''}`);
+      renderJobs();
+      try { await recoverPendingApplicationCheck(); }
+      catch (recovery) { notify(`Could not recover application check: ${recovery.message}`); }
+    }
+  });
+  box.append(link, check);
+
+  if (activeWorkspaceJob(row) && ['shortlisted', 'prepared'].includes(job.state)) {
+    const inspect = element('button', 'Inspect source application form');
+    inspect.type = 'button';
+    inspect.addEventListener('click', async () => {
+      inspect.disabled = true;
+      notify('Inspecting source application. This may take a while.');
+      try {
+        const started = await api('/api/form/inspect-start', {id: job.id, source_application: true,
+          visible: manualBrowser.checked, require_no_session: true});
+        sessionStorage.setItem('waypoint-form-inspection', JSON.stringify({task: started.task_id, job: job.id}));
+        await followFormInspection(started.task_id, job.id);
+      } catch (error) {
+        notify(error.message);
+        await refresh().catch(() => {});
+        await recoverReviewSession();
+      } finally {
+        inspect.disabled = false;
+      }
+    });
+    box.append(inspect);
+  }
+  box.append(element('p', 'The source supplied this application link. Check its current status before using it.', 'footnote'));
+  return box;
+}
 function applicationCheckMatches(check,job,row){
  if(!check.current||!check.listing||!check.revision)return false;
  const destinationMatches=check.sourceRoute
