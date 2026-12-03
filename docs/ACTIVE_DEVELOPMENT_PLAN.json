@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-03",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "4dc0775eeffa8ee03ea52781f20bde155fed2269",
+    "code_checkpoint": "6bf0c8dd7f60ba81bfab1446e539392f7d6a0a1e",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,16 +21,24 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "4dc0775eeffa8ee03ea52781f20bde155fed2269",
-    "rust_checkpoint": "4dc0775eeffa8ee03ea52781f20bde155fed2269",
-    "linux_workspace": {"passed": 1526, "failed": 0, "ignored": 328, "sections": 43},
+    "code_checkpoint": "6bf0c8dd7f60ba81bfab1446e539392f7d6a0a1e",
+    "rust_checkpoint": "6bf0c8dd7f60ba81bfab1446e539392f7d6a0a1e",
+    "linux_workspace": {"passed": 1528, "failed": 0, "ignored": 329, "sections": 43},
     "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 191},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "native_form_ownership": {
       "source": "c62d940f8494068ec76b65d7ce06612b84fb886b", "hosted_run": 46949780454,
       "linux_form_cases": 53, "radio_cases_in_cohort": 11, "fixture_form_submissions": 0,
+      "cross_container_source": "6529755b651ba09978c4638691c3e005d9b3b949",
+      "cross_container_hosted_run": 47066222632, "linux_radio_cases": 12,
       "evidence": "docs/FORM_INTELLIGENCE_RELEASE_PLAN.md#native-form-ownership--2-december-2026"
+    },
+    "document_library_and_role_paging": {
+      "jobs_in_fixture": 120000, "widths": [1280,412], "ranked_snapshot_http_status": 400,
+      "library_wire_bytes": [235,301], "roles_per_page": 50, "schema_upgrade": [64,65],
+      "archived_selection_retained": true, "stale_cursor_recovered": true, "verified_pdf_in_both_widths": true,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#seeking-document-role-pages--3-december-2026"
     },
     "ranked_workspace_shared_evidence": {
       "source": "cb4af5c3", "verified_rows": 90000, "widths": [1280,412],
@@ -40,7 +48,9 @@
     "greenhouse_detail_pay": {
       "captured_responses_checked": 12, "with_published_ranges": 7, "empty": 5, "on_target_earnings": 2,
       "schema_upgrade": [63,64], "linux_native_connection_failures": 3, "roles_reopened": 3,
-      "windows_live_run": 47065058081,
+      "windows_live_run": 47065058081, "windows_live_job": 144109834776, "windows_all_jobs_passed": true,
+      "windows_board_rows": 173, "windows_detail_checks": 9, "windows_paid": 5, "windows_empty": 4,
+      "windows_rust": {"passed": 1650, "failed": 0, "ignored": 463, "sections": 43},
       "evidence": "docs/g1/BOARD_SALARY_2026-12-02.md#selected-posting-check--3-december-2026"
     },
     "compiled_workspace": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md",

@@ -210,5 +210,16 @@ Reopening those roles still showed no saved observation. All three local
 listeners closed. The supported Windows native transport has a separate
 opt-in qualification that checks Ashby and selected Greenhouse postings,
 then compares the saved observations after closing and reopening each
-workspace. The hosted Greenhouse result is pending.
+workspace.
 [Native qualification tool](../../tools/qualify_board_pay.py) · [Connector](../../crates/waypoint_connectors/src/greenhouse_pay.rs)
+
+The optimized Windows executable completed that live check on 3 December.
+The three Greenhouse boards listed 173 jobs. The app checked three postings
+per board. All nine reopened with the same pay evidence, including five
+with published ranges and four with an explicit empty list. The titles
+included annual base salary, base salary and internship pay. All 115 jobs
+from the three Ashby boards also reopened, including 85 with published
+compensation. All four listeners closed and all five CI jobs passed.
+The executable SHA-256 was
+`ab5444add693dd8f908cd7fb8d6a16784631903dd51bdd2cc2f8e36df13d6e2a`.
+[Hosted Windows receipt](https://github.com/strmt7/smart-job-seeker/actions/runs/47065058081/job/144109834776)
