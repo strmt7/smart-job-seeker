@@ -12727,6 +12727,8 @@ mod tests {
         let context =
             context_request(&mut ws, &mut session, "phone-session", "phone-hold-fixture").unwrap();
         assert_eq!(context["job"]["id"], "phone-hold-fixture");
+        assert_eq!(context["inspection_task_id"], "inspection");
+        assert_eq!(context["navigation_task_id"], "accepted-navigation");
         assert_eq!(context["documents"][0]["id"], "fixture-pdf");
         assert_eq!(context["documents"].as_array().unwrap().len(), 1);
         assert_eq!(context["profile"], profile);

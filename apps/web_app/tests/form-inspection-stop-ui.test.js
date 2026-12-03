@@ -2,16 +2,19 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const source=fs.readFileSync('apps/web_app/web/app.js','utf8').replace(/\r\n/g,'\n'),start=source.indexOf('function pendingFormInspection('),end=source.indexOf('\n}\n',source.indexOf('async function followFormInspection('))+2;
 assert.ok(start>=0&&end>start);
 const flush=()=>new Promise(setImmediate);
-function fixture(cancel, readContext = () => ({session_id:'session',job:{id:'job'},profile:{},documents:[]})){
+function fixture(cancel, readContext){
  const timers=[],calls=[],messages=[],storage=new Map(),buttons=[],rendered=[];
  const element=(tag,text)=>{const node={textContent:text,listeners:{},addEventListener(event,fn){this.listeners[event]=fn;}};if(tag==='button')buttons.push(node);return node;};
  const panel={children:[],replaceChildren(...children){this.children=children;}};
- let statuses=[];
+ let statuses=[],polledTask;
  const context={performance,stateRefreshApplied:0,formInspectionFollowing:false,document:{querySelector:()=>panel},element,sessionStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},pendingFormNavigation:()=>null,reviewQueue:[],saveReviewQueue(){},renderReviewQueue(){},notify:m=>messages.push(m),refresh:async()=>{calls.push(['ranking']);throw Error('Oversized jobs response');},showFormPreview(...args){rendered.push(args);},setTimeout:fn=>timers.push(fn),api:async(path,body)=>{
   calls.push([path,body]);
   if(path==='/api/form/inspect-cancel')return cancel();
-  if(path==='/api/form/inspect-status'){assert.ok(statuses.length);const status=statuses.shift();if(status instanceof Error)throw status;return {session_id:'session',...status};}
-  if(path==='/api/form/review-context')return readContext();
+  if(path==='/api/form/inspect-status'){polledTask=body.task_id;assert.ok(statuses.length);const status=statuses.shift();if(status instanceof Error)throw status;return {session_id:'session',...status};}
+  if(path==='/api/form/review-context')return readContext ? readContext() : {
+   session_id:'session',job:{id:'job'},profile:{},documents:[],
+   inspection_task_id:polledTask,
+  };
   throw Error(path);
  }};
  const reader=source.indexOf('async function readWorkspace(');
@@ -111,7 +114,7 @@ test('failed inspection Stop remains retryable',async()=>{
  f.setStatuses([{status:'complete'}]);f.timers.shift()();await work;assert.equal(f.previews,1);
 });
 test('completed inspection opens the exact job without reading ranking',async()=>{
- const workspace={session_id:'session',job:{id:'job',title:'Fictional engineer'},profile:{first_name:'Avery'},documents:[{id:'pdf',name:'CV.pdf'}]};
+ const workspace={session_id:'session',job:{id:'job',title:'Fictional engineer'},profile:{first_name:'Avery'},documents:[{id:'pdf',name:'CV.pdf'}],inspection_task_id:'task'};
  const f=fixture(()=>{},()=>workspace);
  const operation=f.follow();await flush();
  f.storage.set('waypoint-form-inspection',JSON.stringify({task:'task',job:'job'}));
@@ -120,6 +123,30 @@ test('completed inspection opens the exact job without reading ranking',async()=
  assert.equal(f.rendered[0][3],workspace);
  assert.equal(f.storage.size,0);
  assert.equal(f.calls.some(([path])=>path==='ranking'),false);
+});
+test('a context from another task cannot render or advance the selected inspection', async () => {
+ const pending = JSON.stringify({task:'task',job:'job',queued:true});
+ const f = fixture(() => {}, () => ({session_id:'session',job:{id:'job'},profile:{},documents:[],inspection_task_id:'different-task'}));
+ f.context.reviewQueue = ['job', 'next'];
+ f.storage.set(startupInspection, pending);
+ const operation = f.follow();
+ f.setStatuses([{status:'complete'}]);f.timers.shift()();await assert.rejects(operation,/changed while opening/);
+ assert.equal(f.previews,0);
+ assert.equal(f.storage.get(startupInspection),pending);
+ assert.deepEqual(f.context.reviewQueue,['job','next']);
+});
+test('a late context cannot replace the review mounted by a newer task', async () => {
+ const replies=[];
+ const f=fixture(() => {}, () => new Promise(resolve=>replies.push(resolve)));
+ const opening=f.context.renderCompletedFormReview('job',{session_id:'session'},{task:'first'});
+ const navigating=f.context.renderCompletedFormReview('job',{session_id:'session'},{task:'newer',navigation:true});
+ const context={session_id:'session',job:{id:'job'},profile:{},documents:[],inspection_task_id:'first'};
+ replies[1]({...context,navigation_task_id:'newer'});
+ await navigating;
+ replies[0](context);
+ await assert.rejects(opening,/changed while opening/);
+ assert.equal(f.previews,1);
+ assert.equal(f.rendered[0][3].navigation_task_id,'newer');
 });
 test('a different session keeps the inspection pointer and a revised form is review only',async()=>{
  const pointer=JSON.stringify({task:'task',job:'job'});
@@ -130,7 +157,7 @@ test('a different session keeps the inspection pointer and a revised form is rev
  assert.equal(f.previews,0);
  assert.equal(f.storage.get('waypoint-form-inspection'),pointer);
  const reason='The application changed during inspection';
- const current=fixture(()=>{},()=>({session_id:'session',job:{id:'job'},profile:{},documents:[],review_only_reason:reason}));
+ const current=fixture(()=>{},()=>({session_id:'session',job:{id:'job'},profile:{},documents:[],inspection_task_id:'task',review_only_reason:reason}));
  const opened=current.follow();await flush();
  current.setStatuses([{status:'complete',suggestions:[{selector:'#name'}],manual_review:[]}]);current.timers.shift()();await opened;
  assert.equal(current.rendered[0][1].suggestions.length,0);
@@ -140,7 +167,7 @@ test('a busy workspace can finish reopening the same review',async()=>{
  let attempt=0;
  const f=fixture(()=>{},()=>{
   if (++attempt===1) throw Object.assign(Error('Database is busy'),{code:'workspace_busy'});
-  return {session_id:'session',job:{id:'job'},profile:{},documents:[]};
+  return {session_id:'session',job:{id:'job'},profile:{},documents:[],inspection_task_id:'task'};
  });
  const operation=f.follow();await flush();
  f.setStatuses([{status:'complete'}]);f.timers.shift()();await flush();

@@ -45,7 +45,7 @@ impl CompletedReviewPage {
 }
 
 /// Reads the exact active `session` in `request` against one `workspace` snapshot.
-/// Returns the saved role, candidate profile and PDFs available for preparation.
+/// Returns the originating task IDs, saved role, candidate profile and PDFs.
 /// A changed or inactive role keeps its review context with preparation withheld.
 pub(super) fn read(
     workspace: &Workspace,
@@ -82,6 +82,8 @@ pub(super) fn read(
         };
         Ok(json!({
             "session_id": session.id,
+            "inspection_task_id": session.inspection_task_id,
+            "navigation_task_id": session.navigation_task_id,
             "job": {"id": job.id, "title": job.title, "employer": job.employer},
             "profile": if current { profile } else {json!({})},
             "documents": documents,

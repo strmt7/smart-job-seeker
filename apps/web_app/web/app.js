@@ -5182,7 +5182,8 @@ async function restorePendingFormInspection() {
   try {
     await followFormInspection(pending.task, pending.job);
   } catch (error) {
-    if (error.message === 'Form inspection not found' && pendingFormInspection()?.task === pending.task) {
+    const saved = pendingFormInspection();
+    if (error.message === 'Form inspection not found' && saved?.task === pending.task && saved.job === pending.job) {
       sessionStorage.removeItem('waypoint-form-inspection');
     }
     notify(error.message);
@@ -5191,16 +5192,55 @@ async function restorePendingFormInspection() {
     renderReviewQueue();
   }
 }
-async function renderCompletedFormReview(jobId, result, previous = null) {
+
+/**
+ * Clears pending work bound to a review that opened or was explicitly closed.
+ * @param {string} jobId Saved role reviewed by the current session.
+ * @param {object} binding Inspection and navigation task IDs owned by that session.
+ * @param {boolean} opened Whether the exact review rendered. Only rendering advances its queue entry.
+ */
+function settleFormReviewPointers(jobId, binding, opened) {
+  const inspection = pendingFormInspection();
+  if (inspection && inspection.job === jobId && inspection.task === binding.inspection_task_id) {
+    sessionStorage.removeItem('waypoint-form-inspection');
+    if (opened && inspection.queued && reviewQueue[0] === jobId) {
+      reviewQueue.shift();
+      saveReviewQueue();
+    }
+  }
+  const navigation = pendingFormNavigation();
+  if (navigation && navigation.job === jobId && navigation.task === binding.navigation_task_id) {
+    sessionStorage.removeItem('waypoint-form-navigation');
+  }
+}
+
+let formReviewRenderRequest = 0;
+
+/**
+ * Opens a completed preview against the exact task and current workspace context.
+ * @param {string} jobId Saved role expected in the returned review.
+ * @param {object} result Completed preview with its session ID and page observations.
+ * @param {{task: string, navigation?: boolean, previous?: object}} options Originating task and optional earlier preview.
+ * @returns {Promise<void>} Resolves after mounting the exact review and settling its pending pointers.
+ */
+async function renderCompletedFormReview(jobId, result, {task, navigation = false, previous = null}) {
+  const request = ++formReviewRenderRequest;
   const context = await readWorkspace('/api/form/review-context', {session_id: result.session_id, job_id: jobId});
   if (context.session_id !== result.session_id || context.job?.id !== jobId
       || !context.profile || !Array.isArray(context.documents)) {
     throw new Error('The saved form review did not match this session and job.');
   }
+  const currentTask = navigation ? context.navigation_task_id
+    : (context.navigation_task_id == null ? context.inspection_task_id : null);
+  if (currentTask !== task || request !== formReviewRenderRequest) {
+    throw new Error('The form review changed while opening. Resume the current review.');
+  }
   const preview = context.review_only_reason
     ? {...result, suggestions: [], manual_review: [...new Set([...(result.manual_review || []), context.review_only_reason])]}
     : result;
   showFormPreview(context.job, preview, previous, context);
+  settleFormReviewPointers(jobId, context, true);
+  renderReviewQueue();
   if (stateRefreshApplied > 0 && result.manual_review?.length) void refresh().catch(() => {});
 }
 async function followFormInspection(task,jobId){
@@ -5230,20 +5270,12 @@ async function followFormInspection(task,jobId){
   }while(result.status==='running');
   active=false;
   if (result.status !== 'complete') {
-   if (pendingFormInspection()?.task === task) sessionStorage.removeItem('waypoint-form-inspection');
+   const pending = pendingFormInspection();
+   if (pending?.task === task && pending.job === jobId) sessionStorage.removeItem('waypoint-form-inspection');
    await refresh().catch(()=>{});
    throw new Error(result.error || 'Form inspection failed');
   }
-  await renderCompletedFormReview(jobId,result);
-  const pending = pendingFormInspection();
-  if (pending?.task === task) {
-   if (pending.queued && reviewQueue[0] === jobId) {
-    reviewQueue.shift();
-    saveReviewQueue();
-    renderReviewQueue();
-   }
-   sessionStorage.removeItem('waypoint-form-inspection');
-  }
+  await renderCompletedFormReview(jobId, result, {task});
  }finally{active=false;formInspectionFollowing=false;panel.replaceChildren();}
 }
 let formNavigationFollowing=false;
@@ -5288,9 +5320,13 @@ async function followFormNavigation(task, jobId, previous = null) {
       await new Promise(resolve => setTimeout(resolve, 1000));
       result = await api('/api/form/open-link-status', {task_id: task});
     } while (result.status === 'running');
-    if (result.status === 'complete') await renderCompletedFormReview(jobId, result, previous);
-    if (pendingFormNavigation()?.task === task) sessionStorage.removeItem('waypoint-form-navigation');
-    if (result.status !== 'complete') throw new Error(result.error || 'Navigation failed');
+    if (result.status === 'complete') {
+      await renderCompletedFormReview(jobId, result, {task, navigation: true, previous});
+    } else {
+      const pending = pendingFormNavigation();
+      if (pending?.task === task && pending.job === jobId) sessionStorage.removeItem('waypoint-form-navigation');
+      throw new Error(result.error || 'Navigation failed');
+    }
   } finally { formNavigationFollowing = false; }
 }
 function attachmentNameNotice(doc){if(!doc || typeof doc.attachment_name!=='string' || !doc.attachment_name)return 'Attachment filename unavailable; refresh before attaching.';return doc.name===doc.attachment_name?`Website filename: ${doc.attachment_name}`:`Website filename: ${doc.attachment_name} (adjusted for Windows; the saved document name is unchanged).`;}
@@ -5533,7 +5569,7 @@ function savedCoverLetterControl(job,input){
 }
 function showFormPreview(job,result,previous,context){setWorkspaceView('applications');
  const root=document.querySelector('#form-preview'),panel=element('fieldset','','form-session-content');root.replaceChildren(panel);
- activeReviewSession=result.session_id;reviewSessionChecked=true;document.querySelector('#session-recovery').replaceChildren();renderReviewQueue();
+ activeReviewSession=result.session_id;reviewSessionChecked=true;document.querySelector('#session-recovery').replaceChildren();
  const heading = element('h3', `Form review: ${job.title} · ${job.employer}`);
  heading.tabIndex = -1;
  panel.append(heading);
@@ -5894,6 +5930,7 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
  panel.insertBefore(navigationHelp, sessionAlert.nextSibling);
  panel.insertBefore(rescan, navigationHelp.nextSibling);
  const close=element('button','Close review session');close.type='button';close.addEventListener('click',async()=>{if(fillInProgress || visualButton.disabled){notify('Finish the current action before closing the browser.');return;}if(!window.confirm('Closing this review may discard unsaved site changes and unsent answers in this panel. Continue?'))return;close.disabled=true;try{await api('/api/form/close',{session_id:result.session_id});if(activeReviewSession===result.session_id)activeReviewSession=null;renderReviewQueue();if(panel.isConnected){panel.disabled=true;clearInterval(sessionTimer);const status=element('p','Review session closed. The displayed answers are retained for reference; start a new inspection to continue.','review-label');status.setAttribute('role','status');root.append(status);}}catch(e){close.disabled=false;notify(e.message);}});panel.append(close);
+ panel.dataset.sessionId = result.session_id;
 }
 let officePathRevision=0;
 document.querySelector('#office-path-form').elements.path.addEventListener('input',()=>{officePathRevision++;});
@@ -6311,8 +6348,6 @@ document.querySelector('#storage-form').addEventListener('submit',async event=>{
 storageStatus().catch(e=>{document.querySelector('#storage-info').textContent=e.message;});
 
 updateConversionControl();void recoverPendingConversion().catch(conversionError);
-
-void restorePendingFormInspection();
 
 function updateCandidateSelection(){
  document.querySelector('#candidate-selected-count').textContent=`${selectedCandidates.size} ${selectedCandidates.size===1?'listing':'listings'} selected`;
@@ -7112,16 +7147,6 @@ async function offerListingRecovery(message=''){
  const panel=document.querySelector('#listing-inspection-recovery');try{const pending=await api('/api/listing-inspect/pending',{});panel.replaceChildren();if(!pending.task_id){if(message)panel.append(element('p',message,'review-label'));return;}const id=pending.task_id;panel.append(element('p',message || 'A listing inspection is still pending. Resume it or discard the finished result.','review-label'));if(candidateBatch?.task===id){panel.append(element('p','This inspection belongs to the selected-listings queue. Use Resume inspections in that queue.','footnote'));return;}const retry=element('button','Resume listing inspection'),discard=element('button','Discard finished inspection');retry.type=discard.type='button';retry.addEventListener('click',async()=>{retry.disabled=discard.disabled=true;try{sessionStorage.setItem('waypoint-listing-inspection',id);await followListingInspection(id);panel.replaceChildren();}catch(error){await offerListingRecovery(error.message);}finally{retry.disabled=discard.disabled=false;}});discard.addEventListener('click',async()=>{retry.disabled=discard.disabled=true;try{await api('/api/listing-inspect/discard',{task_id:id});clearListingInspectionReference(id);panel.replaceChildren();notify('Finished listing inspection discarded.');}catch(error){await offerListingRecovery(error.message);}finally{retry.disabled=discard.disabled=false;}});panel.append(retry,discard);}catch(error){panel.replaceChildren(element('p',`Could not check pending listing inspection: ${error.message}`,'review-label'));}}
 const pendingListing=sessionStorage.getItem('waypoint-listing-inspection');if(pendingListing)followListingInspection(pendingListing).catch(e=>{if(e.message==='Listing inspection not found')clearListingInspectionReference(pendingListing);void offerListingRecovery(e.message);});else void offerListingRecovery();
 
-const pendingNavigationOnLoad = pendingFormNavigation();
-if (pendingNavigationOnLoad) {
-  followFormNavigation(pendingNavigationOnLoad.task, pendingNavigationOnLoad.job).catch(error => {
-    if (error.message === 'Navigation task not found' && pendingFormNavigation()?.task === pendingNavigationOnLoad.task) {
-      sessionStorage.removeItem('waypoint-form-navigation');
-    }
-    notify(error.message);
-  });
-}
-
 let templateEditRecovering=false;
 async function recoverPendingTemplateEdit(){
  if(templateEditRecovering)return false;
@@ -7161,23 +7186,13 @@ async function recoverReviewSession() {
     const recoveredNavigation = recoverNavigationPointer(result);
     recoverInspectionPointer(result);
     const alreadyVisible = result.active && activeReviewSession === result.session_id
-      && document.querySelector('#form-preview').childElementCount > 0;
+      && document.querySelector('#form-preview .form-session-content')?.dataset.sessionId === result.session_id;
     activeReviewSession = result.active ? result.session_id : result.recapture?.active ? result.recapture.session_id : null;
     panel.replaceChildren();
     if (result.active) {
-      const nav = pendingFormNavigation();
-      if (nav && nav.job === result.job_id && nav.task === result.navigation_task_id) {
-        sessionStorage.removeItem('waypoint-form-navigation');
-      }
-      const pending = pendingFormInspection();
-      if (pending && pending.job === result.job_id && pending.task === result.inspection_task_id) {
-        if (pending.queued && reviewQueue[0] === result.job_id) {
-          reviewQueue.shift();
-          saveReviewQueue();
-        }
-        sessionStorage.removeItem('waypoint-form-inspection');
-      }
-      if (!alreadyVisible) {
+      if (alreadyVisible) {
+        settleFormReviewPointers(result.job_id, result, true);
+      } else {
         setWorkspaceView('applications');
         panel.append(element('p', 'An application review is still open. Resume or close it before opening the next queued job.', 'review-label'));
         const resume = element('button', 'Resume current review');
@@ -7201,6 +7216,7 @@ async function recoverReviewSession() {
           try {
             await api('/api/form/close', {session_id: result.session_id});
             if (activeReviewSession !== result.session_id) return;
+            settleFormReviewPointers(result.job_id, result, false);
             activeReviewSession = null;
             if (latest()) panel.replaceChildren();
             renderReviewQueue();
@@ -7262,7 +7278,31 @@ async function recoverReviewSession() {
     renderReviewQueue();
   }
 }
-recoverReviewSession();
+/** Restores this tab's saved work after checking which task or review the app owns. */
+async function restorePendingReviewWork() {
+  const startedWithPendingInspection = Boolean(pendingFormInspection());
+  await recoverReviewSession();
+  if (reviewSessionChecked && !activeReviewSession) {
+    const navigation = pendingFormNavigation();
+    if (!navigation) return restorePendingFormInspection();
+    if (!formNavigationFollowing) {
+      try {
+        await followFormNavigation(navigation.task, navigation.job);
+      } catch (error) {
+        const saved = pendingFormNavigation();
+        if (error.message === 'Navigation task not found' && saved?.task === navigation.task && saved.job === navigation.job) {
+          sessionStorage.removeItem('waypoint-form-navigation');
+        }
+        notify(error.message);
+      }
+    }
+  }
+  if (startedWithPendingInspection) {
+    reviewQueueBusy = false;
+    renderReviewQueue();
+  }
+}
+void restorePendingReviewWork();
 
 async function recoverFormAnswer(){let pending;try{pending=JSON.parse(sessionStorage.getItem('waypoint-form-answer')||'null');}catch(_){sessionStorage.removeItem('waypoint-form-answer');return;}if(!pending || typeof pending.task!=='string')return;setWorkspaceView('applications');const panel=document.createElement('div');panel.setAttribute('aria-live','polite');panel.append(element('p','Recovering the pending answer draft…'));document.querySelector('#session-recovery').before(panel);try{let outcome;do{await new Promise(resolve=>setTimeout(resolve,1000));outcome=await api('/api/form/answer-status',{task_id:pending.task});}while(outcome.status==='running');sessionStorage.removeItem('waypoint-form-answer');if(outcome.status!=='complete')throw new Error(outcome.error || 'Draft failed');panel.replaceChildren(element('h3',`Recovered answer: ${pending.label || 'Application question'}`),element('p',outcome.answer.text),element('p','Review this draft and its sources. Inspect the current page again before using it; it has not been filled.','footnote'));for(const source of outcome.answer.sources)panel.append(element('p',`Source: ${source}`,'footnote'));showAnswerEvidence(panel,outcome.answer);}catch(error){if(error.message==='Answer draft not found')sessionStorage.removeItem('waypoint-form-answer');panel.replaceChildren(element('p',`Could not recover answer: ${error.message}`,'review-label'));}}
 void recoverFormAnswer();
