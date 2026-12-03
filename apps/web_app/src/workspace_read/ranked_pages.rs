@@ -20,6 +20,8 @@ pub(crate) struct Search {
     review_only: bool,
     #[serde(default)]
     observation_only: bool,
+    #[serde(default)]
+    automatic_fit_only: bool,
     cursor: Option<Cursor>,
 }
 
@@ -54,6 +56,11 @@ enum FirstRead {
 }
 
 impl Search {
+    /// Decodes a bounded ranked request. Automatic-fit paging uses one fixed
+    /// view of active candidates, independent of the job browser's filters.
+    ///
+    /// # Errors
+    /// Rejects malformed cursors and automatic-fit requests with browse filters.
     pub(super) fn bind(body: &[u8]) -> Result<Self, RequestError> {
         if body.len() > 4096 {
             return Err("Ranked jobs search is too large".into());
@@ -66,6 +73,14 @@ impl Search {
             })
         {
             return Err("Invalid ranked jobs query or page cursor".into());
+        }
+        if search.automatic_fit_only
+            && (search.visibility != RankVisibility::Active
+                || !search.query.is_empty()
+                || search.review_only
+                || search.observation_only)
+        {
+            return Err("Automatic assessment candidates use the active rank order".into());
         }
         Ok(search)
     }
@@ -88,6 +103,7 @@ impl Search {
             query: &query,
             visibility: self.visibility,
             review_only: self.review_only,
+            automatic_fit_only: self.automatic_fit_only,
             recent_observation: observed_at.map(|time| {
                 time.saturating_sub(waypoint_workspace::STALE_AFTER_SECONDS)
                     .max(1)..=time
@@ -175,9 +191,10 @@ impl Search {
             self.visibility,
             self.review_only,
         );
-        let view = match observed_at {
-            Some(time) => digest(&(filters, time))?,
-            None => digest(&filters)?,
+        let view = match (self.automatic_fit_only, observed_at) {
+            (true, _) => digest(&("automatic-fit", filters, revision.fit_membership))?,
+            (false, Some(time)) => digest(&(filters, time))?,
+            (false, None) => digest(&filters)?,
         };
         if self
             .cursor
@@ -508,6 +525,129 @@ mod tests {
         );
         let rescored = page(&ws, json!({"visibility":"all"}));
         assert_ne!(rescored["next"]["publication"], cursor["publication"]);
+    }
+
+    #[test]
+    fn automatic_fit_pages_follow_rank_order_and_bind_eligibility() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::open(directory.path()).unwrap();
+        ws.save_candidate_profile(r#"{"search_remote_only":"on"}"#)
+            .unwrap();
+        let mut ids = Vec::new();
+        for index in 0..65 {
+            let saved = crate::manual_job::add(
+                &mut ws,
+                &json!({
+                    "url": format!("https://example.test/role/{index}"),
+                    "title": format!("Fictional role {index:02}"), "employer": "Fictional employer"
+                }),
+                10,
+            )
+            .unwrap();
+            ids.push(JobIdentityId::new(saved["id"].as_str().unwrap()).unwrap());
+        }
+        ws.set_job_visibility(&ids[0], true, 0).unwrap();
+        let writer = rusqlite::Connection::open(ws.db_path.as_ref().unwrap()).unwrap();
+        writer
+            .execute(
+                "UPDATE jobs SET source='jobicy' WHERE id=?1",
+                [ids[1].as_str()],
+            )
+            .unwrap();
+        writer
+            .execute(
+                "INSERT INTO jobicy_observations(job_id,listing_url,checked_at,status)
+                 SELECT id,canonical_url,100,'unknown' FROM jobs WHERE id=?1",
+                [ids[1].as_str()],
+            )
+            .unwrap();
+        writer
+            .execute(
+                "UPDATE jobs SET content_hash='fictional-remote-evidence' WHERE id=?1",
+                [ids[2].as_str()],
+            )
+            .unwrap();
+        writer
+            .execute(
+                "INSERT INTO job_remote_evidence(job_id,content_hash,remote)
+                 SELECT id,content_hash,0 FROM jobs WHERE id=?1",
+                [ids[2].as_str()],
+            )
+            .unwrap();
+        ws.set_state(&ids[3], ApplicationState::ExternalAttested)
+            .unwrap();
+        ws.set_state(&ids[4], ApplicationState::Shortlisted)
+            .unwrap();
+        ws.set_state(&ids[5], ApplicationState::Shortlisted)
+            .unwrap();
+        ws.set_state(&ids[5], ApplicationState::Prepared).unwrap();
+
+        let ordinary = page(&ws, json!({}));
+        let ordinary_second = page(&ws, json!({"cursor":ordinary["next"]}));
+        let expected = ordinary["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .chain(ordinary_second["jobs"].as_array().unwrap())
+            .filter(|row| {
+                row["excluded"] == false
+                    && (row["can_shortlist"] == true || row["can_queue_review"] == true)
+            })
+            .map(|row| row["id"].clone())
+            .collect::<Vec<_>>();
+        let fit = page(&ws, json!({"automatic_fit_only":true}));
+        let second_request = json!({"automatic_fit_only":true,"cursor":fit["next"]});
+        let second = page(&ws, second_request.clone());
+        let actual = fit["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .chain(second["jobs"].as_array().unwrap())
+            .map(|row| row["id"].clone())
+            .collect::<Vec<_>>();
+        assert_eq!(fit["total"], 61);
+        assert_eq!(actual, expected);
+        assert_eq!(second["next"], Value::Null);
+        assert_eq!(
+            fit["first"]["publication"],
+            ordinary["first"]["publication"]
+        );
+        assert_eq!(
+            page(&ws, json!({"cursor":fit["next"]}))["status"],
+            "changed"
+        );
+        assert_eq!(
+            page(
+                &ws,
+                json!({"automatic_fit_only":true,"cursor":ordinary["next"]})
+            )["status"],
+            "changed"
+        );
+        assert!(Search::bind(br#"{"automatic_fit_only":true,"visibility":"archived"}"#).is_err());
+
+        ws.set_state(&ids[4], ApplicationState::Prepared).unwrap();
+        assert_eq!(page(&ws, second_request.clone())["status"], "current");
+        ws.set_state(&ids[5], ApplicationState::Approved).unwrap();
+        assert_eq!(page(&ws, second_request)["status"], "changed");
+        assert_eq!(
+            page(&ws, json!({"cursor":ordinary["next"]}))["status"],
+            "current"
+        );
+        let refreshed = page(&ws, json!({"automatic_fit_only":true}));
+        assert_eq!(refreshed["total"], 60);
+        assert_eq!(
+            refreshed["first"]["publication"],
+            fit["first"]["publication"]
+        );
+        ws.set_state(&ids[5], ApplicationState::Prepared).unwrap();
+        assert_eq!(
+            page(
+                &ws,
+                json!({"automatic_fit_only":true,"cursor":refreshed["next"]})
+            )["status"],
+            "changed"
+        );
+        assert_eq!(page(&ws, json!({"automatic_fit_only":true}))["total"], 61);
     }
 
     #[cfg(all(windows, feature = "sqlcipher"))]

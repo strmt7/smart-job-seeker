@@ -585,6 +585,7 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY(board,posting_id)
      );
      UPDATE meta SET value='69' WHERE key='schema_version';",
+    include_str!("ranked_fit_candidates.sql"),
 ];
 
 pub mod archive_history;

@@ -11,6 +11,8 @@ pub struct RankRevision {
     pub order: u64,
     /// Revision of saved state that affects membership in filtered views.
     pub membership: u64,
+    /// Revision of stage changes that enter or leave automatic assessment eligibility.
+    pub fit_membership: u64,
     /// Digest of the exact inputs used for the last published order.
     pub published: Option<String>,
     /// Identity of that publication, carried by its page cursors.
@@ -31,6 +33,8 @@ pub struct RankFilter<'a> {
     pub visibility: RankVisibility,
     /// Includes only jobs with a saved manual-review entry.
     pub review_only: bool,
+    /// Includes only active, in-scope jobs in an automatic assessment stage.
+    pub automatic_fit_only: bool,
     /// Normalized substring to find in the published job search text.
     pub query: &'a str,
     /// When present, includes closed or unverified listings and jobs with
@@ -72,9 +76,9 @@ impl Store {
     /// Returns an error if the generation row cannot be read.
     pub fn rank_revision(&self) -> Result<RankRevision, StoreError> {
         self.conn.query_row(
-            "SELECT order_revision,membership_revision,published_key,publication_id FROM ranked_generation WHERE id=1",
+            "SELECT order_revision,membership_revision,published_key,publication_id,fit_membership_revision FROM ranked_generation WHERE id=1",
             [],
-            |row| Ok(RankRevision { order: row.get(0)?, membership: row.get(1)?, published: row.get(2)?, publication_id: row.get(3)? }),
+            |row| Ok(RankRevision { order: row.get(0)?, membership: row.get(1)?, published: row.get(2)?, publication_id: row.get(3)?, fit_membership: row.get(4)? }),
         )
     }
 
@@ -150,7 +154,12 @@ impl Store {
             WHEN j.last_seen NOT GLOB '*[^0-9]*'
                 OR (j.last_seen GLOB '+*' AND substr(j.last_seen,2) NOT GLOB '*[^0-9]*')
             THEN CAST(j.last_seen AS INTEGER) ELSE 0 END";
-        let visibility = match filter.visibility {
+        let visibility = if filter.automatic_fit_only {
+            RankVisibility::Active
+        } else {
+            filter.visibility
+        };
+        let visibility = match visibility {
             RankVisibility::Active => format!("{ARCHIVED}=0 AND {AVAILABILITY_REVIEW}=0"),
             RankVisibility::Archived => format!("{ARCHIVED}=1"),
             RankVisibility::Availability => format!("{AVAILABILITY_REVIEW}=1"),
@@ -158,6 +167,11 @@ impl Store {
         };
         let review = if filter.review_only {
             "AND EXISTS(SELECT 1 FROM manual_reviews m WHERE m.job_id=p.job_id)"
+        } else {
+            ""
+        };
+        let fit = if filter.automatic_fit_only {
+            r#"AND p.excluded=0 AND j.state IN ('"discovered"','"shortlisted"','"prepared"')"#
         } else {
             ""
         };
@@ -179,7 +193,7 @@ impl Store {
              JOIN jobs j ON j.id=p.job_id
              LEFT JOIN job_visibility v ON v.job_id=p.job_id
              LEFT JOIN jobicy_observations o ON o.job_id=p.job_id AND j.source='jobicy' AND j.canonical_url=o.listing_url
-             WHERE ({visibility}) AND ({search}) AND ({observation}) {review}"
+             WHERE ({visibility}) AND ({search}) AND ({observation}) {review} {fit}"
         );
         let total = if after.is_none() {
             Some(self.conn.query_row(
@@ -301,6 +315,7 @@ mod tests {
                 &RankFilter {
                     visibility: RankVisibility::All,
                     review_only: false,
+                    automatic_fit_only: false,
                     query: "",
                     recent_observation: None,
                 },

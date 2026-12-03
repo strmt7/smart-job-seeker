@@ -138,6 +138,16 @@ def qualify(executable, folder, receipt):
         active = page(request, measurements, "active", visibility="active")
         if active["total"] != 96_000:
             raise RuntimeError("The active count did not exclude archived jobs")
+        fit = page(request, measurements, "automatic_fit_candidates", automatic_fit_only=True)
+        # Remote eligibility for Berlin is unknown for these remote rows, so
+        # they stay in scope. Even IDs are explicitly on site and are excluded.
+        expected_candidates = sum(n % 2 == 1 and n % 5 != 0 for n in range(ROWS))
+        if (fit["total"] != expected_candidates or fit["jobs"] != active["jobs"]
+                or fit["first"]["publication"] != active["first"]["publication"]):
+            raise RuntimeError("Automatic assessment candidates changed the active strict order")
+        if page(request, measurements, "fit_cursor_in_active_view", cursor=fit["next"])["status"] != "changed":
+            raise RuntimeError("An automatic assessment cursor was accepted by the ordinary active view")
+        receipt["automatic_fit_candidate_count"] = fit["total"]
         archive = page(request, measurements, "archive", visibility="archived")
         if archive["total"] != 24_000 or not all(job["archived"] for job in archive["jobs"]):
             raise RuntimeError("The archived count or matching roles changed")
@@ -147,6 +157,9 @@ def qualify(executable, folder, receipt):
             raise RuntimeError("The test role could not be archived")
         if page(request, measurements, "stale_filtered_cursor", **next_request)["status"] != "changed":
             raise RuntimeError("Archiving a job did not expire an old view")
+        if page(request, measurements, "stale_fit_cursor", automatic_fit_only=True,
+                cursor=fit["next"])["status"] != "changed":
+            raise RuntimeError("Archiving a job did not expire an automatic assessment cursor")
         if read_current(request, SELECTED, {"id": job})["row"]["job"]["id"] != job:
             raise RuntimeError("The selected job did not remain available by ID")
         current = page(request, measurements, "refreshed_view", visibility="all")
