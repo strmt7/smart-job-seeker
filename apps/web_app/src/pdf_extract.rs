@@ -268,6 +268,9 @@ fn run(
     input_kind: InputKind,
     modules: &str,
 ) -> Result<Vec<u8>, String> {
+    if input_kind == InputKind::Probe {
+        crate::runtime_start::check_shutting_down()?;
+    }
     let lease = acquire()?;
     if bytes.is_empty()
         || bytes.len() > 10 * 1024 * 1024
@@ -288,8 +291,12 @@ fn run(
     let (command, _staged_script) = python_script_command(&python, script, argument)?;
     #[cfg(windows)]
     {
-        let result =
-            crate::pdf_job::run(&command, Some(input), 512 * 1024 * 1024, 30, limit as usize)?;
+        let memory_limit = 512 * 1024 * 1024;
+        let result = if input_kind == InputKind::Probe {
+            crate::pdf_job::run_setup(&command, memory_limit, 30, limit as usize)?
+        } else {
+            crate::pdf_job::run(&command, Some(input), memory_limit, 30, limit as usize)?
+        };
         if !result.success {
             let message = String::from_utf8_lossy(&result.stdout);
             return Err(if message.trim().is_empty() {
@@ -315,27 +322,27 @@ fn run(
         let input = input.to_vec();
         let writer = std::thread::spawn(move || stdin.write_all(&input));
         let deadline = Instant::now() + Duration::from_secs(30);
-        let status = loop {
+        let outcome = loop {
+            if input_kind == InputKind::Probe {
+                if let Err(error) = crate::runtime_start::check_shutting_down() {
+                    break Err(error);
+                }
+            }
             match child.try_wait() {
-                Ok(Some(status)) => break status,
+                Ok(Some(status)) => break Ok(status),
                 Ok(None) if Instant::now() < deadline => {
                     std::thread::sleep(Duration::from_millis(50))
                 }
-                Ok(None) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    let _ = writer.join();
-                    return Err("PDF operation timed out".into());
-                }
-                Err(error) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    let _ = writer.join();
-                    return Err(error.to_string());
-                }
+                Ok(None) => break Err("PDF operation timed out".into()),
+                Err(error) => break Err(error.to_string()),
             }
         };
+        if outcome.is_err() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
         let _ = writer.join();
+        let status = outcome?;
         output.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
         let mut data = Vec::new();
         output
@@ -607,6 +614,12 @@ pub fn image_to_pdf(bytes: &[u8]) -> Result<Vec<u8>, String> {
     )
 }
 
+/// Checks the resolved local interpreter and returns its Python, pypdf,
+/// PDFium and Pillow versions. The check never provisions a dependency.
+///
+/// # Errors
+/// Returns an error if the runtime is unavailable, the imports fail, or
+/// shutdown interrupts the worker.
 pub fn probe_packages() -> Result<serde_json::Value, String> {
     let script = r#"import json, importlib.metadata, sys
 try:

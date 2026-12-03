@@ -7923,6 +7923,7 @@ fn main() {
         model_install::shutdown,
         runtime_setup::shutdown,
         pdf_setup::shutdown,
+        pdf_probe_task::shutdown,
         runtime_start::shutdown,
     ] {
         if let Err(error) = shutdown(deadline) {
