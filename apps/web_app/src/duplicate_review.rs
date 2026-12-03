@@ -64,10 +64,19 @@ impl Route {
                 if first == second {
                     return Err("Choose a different saved job".into());
                 }
-                let (pair, other) = ws
-                    .select_duplicate_pair_with_listing(&first, &second)
-                    .map_err(|error| error.to_string())?
-                    .ok_or("One of the selected jobs is no longer saved")?;
+                let board_match = body["board_match"] == true;
+                let result = if board_match {
+                    ws.select_related_greenhouse_pair(&first, &second)
+                } else {
+                    ws.select_duplicate_pair_with_listing(&first, &second)
+                };
+                let (pair, other) = result.map_err(|error| error.to_string())?.ok_or(
+                    if board_match {
+                        "The board no longer links these two listings. Refresh duplicate review."
+                    } else {
+                        "One of the selected jobs is no longer saved"
+                    },
+                )?;
                 Ok(json!({ "pair": PresentedPair { pair, other: Some(other.into()) } }))
             }
             Self::Decide => decide(ws, body),
@@ -88,7 +97,7 @@ impl Route {
 }
 
 #[derive(Serialize)]
-struct Counterpart {
+pub(crate) struct Counterpart {
     id: JobIdentityId,
     title: String,
     employer: String,

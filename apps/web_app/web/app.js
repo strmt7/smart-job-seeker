@@ -852,6 +852,16 @@ function jobObservationNeedsReview(value,elapsed=0){return currentListingObserva
 function refreshSourceBoard(job,target){if(!target)return null;const button=element('button','Refresh source board');button.type='button';button.addEventListener('click',()=>{document.querySelector('details.job-tools').open=true;document.querySelector('details.discovery-panel').open=true;notify(`Refreshing ${target.source} board ${target.board}. A missing listing is not automatically classified as closed.`);void startDiscovery([target],null,job.id);});return button;}
 function listingObservationText(value,elapsed=0){value=currentListingObservation(value,elapsed);if(value.status==='unknown')return 'Last recorded time unknown · availability unverified';const hours=Math.floor(value.age_seconds/3600),age=hours<1?'less than an hour ago':hours<48?`${hours} ${hours===1?'hour':'hours'} ago`:`${Math.floor(hours/24)} days ago`;return `Last recorded ${age}${value.status==='old'?' · refresh recommended':''} · availability unverified`;}
 function priorDuplicateDecisionText(pair,jobId){const prior=pair?.previous_decision;if(pair?.status!=='pending'||!prior)return null;const previous=prior.status==='different'?'Previously marked as different positions.':prior.status==='same'?(prior.preferred_job===jobId?'Previously marked as the same position; this listing was kept.':'Previously marked as the same position; the other listing was kept.'):null;if(!previous)return null;const changed=prior.changed_job===jobId?'This listing changed.':'The other listing changed.';return `${previous} ${changed} Review the pair again.`;}
+async function openDuplicatePair(id, other, boardMatch = false) {
+ const {pair} = await api('/api/duplicates/select-pair', {id, other, ...(boardMatch ? {board_match: true} : {})});
+ if (!pair || !['pending', 'same', 'different'].includes(pair.status)
+     || ![pair.job_a, pair.job_b].includes(id) || ![pair.job_a, pair.job_b].includes(other)
+     || pair.other?.id !== other) {
+  throw new Error('The review did not return the selected listings.');
+ }
+ return pair;
+}
+
 function duplicatePairPicker(job, showPair) {
  const picker = element('details', '', 'duplicate-pair-picker');
  const feedback = element('p', '', 'footnote');
@@ -872,12 +882,7 @@ function duplicatePairPicker(job, showPair) {
    open.disabled = field.disabled = true;
    feedback.textContent = 'Opening duplicate review…';
    try {
-    const {pair} = await api('/api/duplicates/select-pair', {id: job.id, other});
-    if (!pair || !['pending', 'same', 'different'].includes(pair.status)
-        || ![pair.job_a, pair.job_b].includes(job.id) || ![pair.job_a, pair.job_b].includes(other)
-        || pair.other?.id !== other) {
-     throw new Error('The review did not return the selected listings.');
-    }
+    const pair = await openDuplicatePair(job.id, other);
     if (!picker.isConnected) return;
     picker.open = false;
     feedback.textContent = '';
@@ -888,6 +893,91 @@ function duplicatePairPicker(job, showPair) {
   });
  }
  return picker;
+}
+
+function relatedGreenhouseReview(job, showPair) {
+ const section = element('section', '', 'duplicate-board-postings');
+ section.hidden = true;
+ const heading = element('h4', 'Other postings for this job');
+ heading.tabIndex = -1;
+ const status = element('p', '', 'footnote');
+ status.setAttribute('role', 'status');
+ const list = element('ul');
+ const controls = element('div', '', 'multi-paging');
+ const previous = element('button', 'Previous related postings');
+ const next = element('button', 'Next related postings');
+ for (const button of [previous, next]) button.type = 'button';
+ controls.append(previous, next);
+ section.append(heading, status, list, controls);
+
+ let request = 0, page = 0, nextCursor = null, opening = false;
+ const anchors = [null];
+
+ async function load(index, moveFocus = false) {
+  const current = ++request;
+  previous.disabled = next.disabled = true;
+  status.textContent = 'Loading related postings…';
+  try {
+   const data = await api('/api/duplicates/related', {id: job.id, after: anchors[index]});
+   if (!section.isConnected || current !== request) return;
+   if (data.job_id !== job.id || !Array.isArray(data.jobs) || data.jobs.some(other =>
+    typeof other.id !== 'string' || !other.id || other.id === job.id || typeof other.title !== 'string')
+    || (data.next_cursor !== null && (typeof data.next_cursor !== 'string' || data.next_cursor !== data.jobs.at(-1)?.id))) {
+    throw new Error('The board returned an invalid related-posting page.');
+   }
+   page = index;
+   nextCursor = data.next_cursor;
+   section.hidden = page === 0 && data.jobs.length === 0;
+   status.textContent = data.jobs.length ? `${data.jobs.length} ${data.jobs.length === 1 ? 'posting' : 'postings'} on page ${page + 1}`
+    : 'No more related postings.';
+   list.replaceChildren(...data.jobs.map(other => {
+    const row = element('li');
+    const label = [other.title, other.location].filter(Boolean).join(' · ');
+    const button = element('button', `Review ${label}`);
+    button.type = 'button';
+    button.addEventListener('click', async () => {
+     if (opening || current !== request) return;
+     opening = true;
+     button.disabled = true;
+     try {
+      const pair = await openDuplicatePair(job.id, other.id, true);
+      if (section.isConnected && current === request) showPair(pair);
+     } catch (error) {
+      if (section.isConnected && current === request) {
+       status.textContent = error.message;
+       button.disabled = false;
+       button.focus();
+      }
+     } finally {
+      opening = false;
+      button.disabled = false;
+     }
+    });
+    row.append(button);
+    if (other.canonical_url) row.append(element('p', other.canonical_url, 'footnote'));
+    return row;
+   }));
+  } catch (error) {
+   if (section.isConnected && current === request) {
+    section.hidden = false;
+    status.textContent = `Could not load related postings. ${error.message}`;
+   }
+  } finally {
+   if (section.isConnected && current === request) {
+    previous.disabled = page === 0;
+    next.disabled = nextCursor === null;
+    controls.hidden = previous.disabled && next.disabled;
+    if (moveFocus && !section.hidden) heading.focus();
+   }
+  }
+ }
+
+ previous.addEventListener('click', () => load(page - 1, true));
+ next.addEventListener('click', () => {
+  anchors[page + 1] = nextCursor;
+  return load(page + 1, true);
+ });
+ return {section, load: () => load(0), hide() { request++; section.hidden = true; }};
 }
 
 function duplicateComparison(job, other) {
@@ -1013,6 +1103,8 @@ function duplicateReview(job, expanded, allowSelection = false, actions) {
  controls.append(previous, next, reload);
  panel.append(element('summary', 'Duplicate review'));
  if (allowSelection) panel.append(duplicatePairPicker(job, showSelectedPair));
+ const related = allowSelection && job.source === 'greenhouse' ? relatedGreenhouseReview(job, showSelectedPair) : null;
+ if (related) panel.append(related.section);
  panel.append(status, controls, list);
 
  const anchors = [null];
@@ -1022,6 +1114,7 @@ function duplicateReview(job, expanded, allowSelection = false, actions) {
  let loaded = false;
  let requestedPage = 0;
  function showSelectedPair(pair) {
+  related?.hide();
   requestedPage++;
   loading = false;
   loaded = true;
@@ -1042,7 +1135,7 @@ function duplicateReview(job, expanded, allowSelection = false, actions) {
   const request = ++requestedPage;
   loading = true;
   previous.disabled = next.disabled = reload.disabled = true;
-  status.textContent = 'Loading linked listings…';
+  status.textContent = 'Loading duplicate comparisons…';
   try {
    const data = await api('/api/duplicates/review-page', { id: job.id, after });
    if (!panel.isConnected || request !== requestedPage) return;
@@ -1058,8 +1151,8 @@ function duplicateReview(job, expanded, allowSelection = false, actions) {
    nextCursor = data.next_cursor;
    loaded = true;
    reload.textContent = 'Refresh pairs';
-   status.textContent = data.total === 0 ? 'No linked listings to review.'
-    : `Page ${index + 1} · ${data.pairs.length} shown · ${data.total} ${data.total === 1 ? 'linked listing' : 'linked listings'}`;
+   status.textContent = data.total === 0 ? 'No saved duplicate comparisons.'
+    : `Page ${index + 1} · ${data.pairs.length} shown · ${data.total} ${data.total === 1 ? 'comparison' : 'comparisons'}`;
   } catch (error) {
    if (panel.isConnected && request === requestedPage) status.textContent = `Could not load duplicate review. ${error.message}`;
   } finally {
@@ -1073,8 +1166,12 @@ function duplicateReview(job, expanded, allowSelection = false, actions) {
  }
  previous.addEventListener('click', () => load(index - 1, anchors[index - 1]));
  next.addEventListener('click', () => load(index + 1, nextCursor));
- reload.addEventListener('click', () => load(0, null));
- const revealed = () => { if (panel.open && !loaded) void load(0, null); };
+ function loadFirst() {
+  void load(0, null);
+  void related?.load();
+ }
+ reload.addEventListener('click', loadFirst);
+ const revealed = () => { if (panel.open && !loaded && !loading) loadFirst(); };
  panel.addEventListener('toggle', revealed);
  if (expanded) queueMicrotask(revealed);
  return panel;

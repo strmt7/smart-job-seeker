@@ -34,6 +34,7 @@ pub(crate) enum Route {
     ListingDescription,
     Document,
     Duplicates,
+    RelatedGreenhousePostings,
     EmailDraft,
     EmailComposer,
 }
@@ -56,6 +57,7 @@ impl Route {
             ("POST", "/api/listing-description") => Some(Self::ListingDescription),
             ("POST", "/api/documents/download") => Some(Self::Document),
             ("POST", "/api/duplicates/review-page") => Some(Self::Duplicates),
+            ("POST", "/api/duplicates/related") => Some(Self::RelatedGreenhousePostings),
             ("POST", "/api/email-draft/context") => Some(Self::EmailComposer),
             ("POST", "/api/attempts/email-draft") => Some(Self::EmailDraft),
             _ => None,
@@ -118,7 +120,7 @@ impl Route {
                 let id = body["id"].as_str().ok_or("missing document id")?;
                 Read::Document { id: id.into() }
             }
-            Self::Duplicates => {
+            Self::Duplicates | Self::RelatedGreenhousePostings => {
                 let body: Value =
                     serde_json::from_slice(&request.body).map_err(|_| "invalid JSON")?;
                 let job = JobIdentityId::new(body["id"].as_str().ok_or("Missing job ID")?)
@@ -130,7 +132,11 @@ impl Route {
                     }
                     _ => return Err("Invalid duplicate review cursor".into()),
                 };
-                Read::Duplicates { job, after }
+                Read::Duplicates {
+                    job,
+                    after,
+                    related: matches!(self, Self::RelatedGreenhousePostings),
+                }
             }
             Self::EmailComposer => {
                 let body: Value =
@@ -191,6 +197,7 @@ pub(crate) enum Read {
     Duplicates {
         job: JobIdentityId,
         after: String,
+        related: bool,
     },
     EmailComposer {
         job: JobIdentityId,
@@ -312,10 +319,19 @@ impl Read {
                 let bytes = ws.document_content(&id)?.ok_or("document not found")?;
                 crate::document_reply(stream, &bytes);
             }
-            Self::Duplicates { job, after } => {
+            Self::Duplicates {
+                job,
+                after,
+                related,
+            } => {
                 let page = ws.read_snapshot(|workspace| {
                     if workspace.job(&job)?.is_none() {
                         return Err(RequestError::from("This listing is no longer saved"));
+                    }
+                    if related {
+                        let page = workspace.greenhouse_related_postings(&job, &after)?;
+                        let jobs: Vec<_> = page.jobs.into_iter().map(crate::duplicate_review::Counterpart::from).collect();
+                        return Ok(json!({"job_id": job, "jobs": jobs, "next_cursor": page.next_cursor}));
                     }
                     let page = workspace.duplicate_review_page(&job, &after)?;
                     let pairs = page.pairs.into_iter().map(|pair| {

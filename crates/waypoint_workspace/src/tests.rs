@@ -325,6 +325,76 @@ fn greenhouse_duplicate_review_compares_the_board_job_without_merging_postings()
 }
 
 #[test]
+fn related_greenhouse_postings_page_only_unreviewed_current_matches() {
+    let mut ws = Workspace::in_memory().unwrap();
+    let target = [DiscoveryTarget::new("greenhouse", "vercel")];
+    let postings: Vec<_> = (500..520)
+        .map(|id| {
+            serde_json::json!({"id":id,"internal_job_id":if id == 519 {91} else {90},
+            "title":format!("FixtureRole{id}"),"company_name":format!("FixtureEmployer{id}"),
+            "absolute_url":format!("https://boards.greenhouse.io/vercel/jobs/{id}")})
+        })
+        .collect();
+    let mut payload = serde_json::json!({"jobs":postings});
+    let refresh = |ws: &mut Workspace, payload: &serde_json::Value, time| {
+        ws.discover(
+            &target,
+            &StaticFetcher::default().route(GH_URL, &payload.to_string()),
+            time,
+        )
+    };
+    assert_eq!(refresh(&mut ws, &payload, 100).inserted, 20);
+    let lookup = |id| {
+        JobIdentityId::new(
+            ws.job_id_by_canonical_url(&format!("https://boards.greenhouse.io/vercel/jobs/{id}"))
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap()
+    };
+    let selected = lookup(500);
+    let stale = lookup(501);
+    let compare = lookup(516);
+    let distinct = lookup(519);
+    assert!(ws.possible_duplicates().unwrap().is_empty());
+    let first = ws.greenhouse_related_postings(&selected, "").unwrap();
+    assert_eq!(first.jobs.len(), 15);
+    let last = ws
+        .greenhouse_related_postings(&selected, first.next_cursor.unwrap().as_str())
+        .unwrap();
+    assert_eq!(last.jobs[0].id, compare);
+    assert_eq!(last.jobs.len(), 3);
+    assert!(last.next_cursor.is_none());
+    assert!(!ws.has_duplicate_hold(&selected).unwrap());
+    assert!(ws
+        .select_related_greenhouse_pair(&selected, &distinct)
+        .unwrap()
+        .is_none());
+
+    payload["jobs"][1]["internal_job_id"] = serde_json::Value::Null;
+    assert_eq!(refresh(&mut ws, &payload, 101).unchanged, 20);
+    assert!(ws
+        .select_related_greenhouse_pair(&selected, &stale)
+        .unwrap()
+        .is_none());
+    let (review, other) = ws
+        .select_related_greenhouse_pair(&selected, &compare)
+        .unwrap()
+        .unwrap();
+    assert_eq!(other.id, compare);
+    assert_eq!(review.status, "pending");
+    assert!(ws
+        .decide_duplicate_at_revision(&selected, &compare, false, review.revision)
+        .unwrap());
+    let refreshed = ws.greenhouse_related_postings(&selected, "").unwrap();
+    assert!(refreshed
+        .jobs
+        .iter()
+        .all(|job| job.id != stale && job.id != compare && job.id != distinct));
+    assert!(!ws.has_duplicate_hold(&selected).unwrap());
+}
+
+#[test]
 fn greenhouse_display_name_refresh_keeps_the_saved_role() {
     let directory = tempfile::tempdir().unwrap();
     let target = [DiscoveryTarget::new("greenhouse", "vercel")];

@@ -577,6 +577,8 @@ const MIGRATIONS: &[&str] = &[
      UPDATE meta SET value='65' WHERE key='schema_version';",
     include_str!("ranked_pages.sql"),
     include_str!("greenhouse_posting_ids.sql"),
+    "CREATE INDEX greenhouse_job_postings ON greenhouse_posting_ids(board,internal_job_id,job_id);
+     UPDATE meta SET value='68' WHERE key='schema_version';",
 ];
 
 pub mod archive_history;

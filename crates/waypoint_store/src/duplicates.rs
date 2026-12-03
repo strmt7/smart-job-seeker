@@ -11,6 +11,13 @@ use waypoint_domain::{
 
 const DUPLICATE_REVIEW_PAGE_SIZE: usize = 15;
 
+const GREENHOUSE_RELATED_POSTINGS: &str = "FROM greenhouse_posting_ids focus
+    JOIN jobs f ON f.id=focus.job_id AND f.source='greenhouse' AND f.canonical_url=focus.listing_url
+    JOIN greenhouse_posting_ids related ON related.board=focus.board AND related.internal_job_id=focus.internal_job_id
+         AND related.posting_id<>focus.posting_id
+    JOIN jobs j ON j.id=related.job_id AND j.source='greenhouse' AND j.canonical_url=related.listing_url
+    WHERE focus.job_id=?1";
+
 #[derive(Debug, Clone, Serialize)]
 pub struct PossibleDuplicate {
     pub job_a: String,
@@ -37,6 +44,11 @@ pub struct DuplicateReviewPage {
     pub pairs: Vec<PossibleDuplicate>,
     pub total: u64,
     pub next_cursor: Option<String>,
+}
+
+pub struct RelatedGreenhousePostings {
+    pub jobs: Vec<StoredJob>,
+    pub next_cursor: Option<JobIdentityId>,
 }
 
 impl PossibleDuplicate {
@@ -1250,6 +1262,23 @@ impl Store {
         first: &str,
         second: &str,
     ) -> rusqlite::Result<Option<(PossibleDuplicate, StoredJob)>> {
+        self.open_duplicate_pair(first, second, false)
+    }
+
+    pub fn select_related_greenhouse_pair(
+        &self,
+        first: &str,
+        second: &str,
+    ) -> rusqlite::Result<Option<(PossibleDuplicate, StoredJob)>> {
+        self.open_duplicate_pair(first, second, true)
+    }
+
+    fn open_duplicate_pair(
+        &self,
+        first: &str,
+        second: &str,
+        require_shared_board_job: bool,
+    ) -> rusqlite::Result<Option<(PossibleDuplicate, StoredJob)>> {
         if first == second {
             return Ok(None);
         }
@@ -1257,6 +1286,17 @@ impl Store {
             return Ok(None);
         };
         let transaction = self.conn.unchecked_transaction()?;
+        if require_shared_board_job
+            && !transaction.query_row(
+                &format!(
+                    "SELECT EXISTS(SELECT 1 {GREENHOUSE_RELATED_POSTINGS} AND related.job_id=?2)"
+                ),
+                params![first, second],
+                |row| row.get::<_, bool>(0),
+            )?
+        {
+            return Ok(None);
+        }
         insert_duplicate_candidate(
             &transaction,
             first,
@@ -1277,6 +1317,34 @@ impl Store {
         };
         transaction.commit()?;
         Ok(pair)
+    }
+
+    pub fn greenhouse_related_postings(
+        &self,
+        job: &JobIdentityId,
+        after: &str,
+    ) -> rusqlite::Result<RelatedGreenhousePostings> {
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT j.id,j.title,j.employer,j.location,j.state,j.canonical_url,j.content_hash,
+                    j.first_seen,j.last_seen,j.remote,j.source,j.requisition_id,j.posted_at
+             {GREENHOUSE_RELATED_POSTINGS} AND related.job_id>?2
+             AND NOT EXISTS(SELECT 1 FROM possible_duplicates
+                 WHERE job_a=min(?1,related.job_id) AND job_b=max(?1,related.job_id))
+             ORDER BY related.job_id LIMIT ?3"
+        ))?;
+        let mut jobs = statement
+            .query_map(
+                params![job.as_str(), after, DUPLICATE_REVIEW_PAGE_SIZE + 1],
+                Self::row_to_job,
+            )?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let next_cursor = if jobs.len() > DUPLICATE_REVIEW_PAGE_SIZE {
+            jobs.pop();
+            jobs.last().map(|listing| listing.id.clone())
+        } else {
+            None
+        };
+        Ok(RelatedGreenhousePostings { jobs, next_cursor })
     }
 
     fn latest_duplicate_reopen(

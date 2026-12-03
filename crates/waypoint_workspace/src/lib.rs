@@ -1302,6 +1302,25 @@ impl Workspace {
             .select_duplicate_pair_with_listing(first.as_str(), second.as_str())?)
     }
 
+    pub fn select_related_greenhouse_pair(
+        &self,
+        first: &JobIdentityId,
+        second: &JobIdentityId,
+    ) -> Result<Option<(waypoint_store::duplicates::PossibleDuplicate, StoredJob)>, WorkspaceError>
+    {
+        Ok(self
+            .store
+            .select_related_greenhouse_pair(first.as_str(), second.as_str())?)
+    }
+
+    pub fn greenhouse_related_postings(
+        &self,
+        job: &JobIdentityId,
+        after: &str,
+    ) -> Result<waypoint_store::duplicates::RelatedGreenhousePostings, WorkspaceError> {
+        Ok(self.store.greenhouse_related_postings(job, after)?)
+    }
+
     pub fn has_duplicate_hold(&self, id: &JobIdentityId) -> Result<bool, WorkspaceError> {
         Ok(self.store.has_duplicate_hold(id.as_str())?)
     }
