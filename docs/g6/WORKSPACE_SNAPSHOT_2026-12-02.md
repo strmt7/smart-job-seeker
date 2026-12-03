@@ -1919,6 +1919,19 @@ checks the standard account's shortcut and program inventory, and uses the
 retained predecessor to create the fictional workspace before restore.
 [Restore qualifier](../../tools/qualify_workspace_backup.py) · [Windows migration and compiled upgrade](https://github.com/strmt7/smart-job-seeker/actions/runs/47156983148)
 
+The compiled Windows migration passed at `376728e6`. It restored 14 encrypted
+files totaling 36,037,256 bytes, reopened all five PDFs and the exact
+14,346,385-byte unsent draft, and verified nine packet members. The tracker
+retained the same decoded SHA-256 as the Linux migration. It also reopened the
+draft after replacing the missing key. All three listeners closed. The separate
+upgrade check stopped during packaging because the archived source tree had
+no `target` directory for the private C++ runtime staging. The workflow at
+`b9d290e7` creates that directory for the retained revision. The current
+packager starts its own staging when given an external build directory. The
+clean-source packing fixture verifies both the exact original build bytes and
+the retained receipt across a concurrent rebuild.
+[Native migration receipt](https://github.com/strmt7/smart-job-seeker/actions/runs/47156983148/job/144433629078) · [Clean-source package fixture](../../apps/web_app/scripts/test-package-windows.py)
+
 #### Keeping a selected listing current across tabs
 
 Two Chromium tabs opened the same fictional 120,000-job workspace. The
@@ -1956,6 +1969,105 @@ interpreter, reused the package when the managed probe failed, and preserved
 the managed pointer when explicit repair reached the platform limit. Both
 listeners closed. The optimized binary SHA-256 was
 `116638af482c92d304196c9675ecb34413810252daa121701fa887aa73f144e4`.
-The updated native qualifier verifies the packaged Windows interpreter
-through the same task and then converts and renders the fictional document.
-[Setup guide](../RUNTIME_SETUP.md#pdf-setup-and-repair) · [Installed qualifier](../../tools/qualify_workspace_backup.py) · [Python embeddable distribution](https://docs.python.org/3.13/using/windows.html#the-embeddable-package)
+The native qualifier at `744891fc` verified the exact packaged interpreter
+through the setup task as a fresh standard user. It converted a DOCX to a
+one-page PDF, found the expected text and rendered the page with the installed
+tools. The tool setup receipt confirmed the bundled path. The default shortcut,
+90 installed viewport cases, repair, SQLCipher and DPAPI restore, exact tracker
+export, missing-key recovery, uninstall and account and profile cleanup passed.
+The restored workspace had 14 files and 36,074,120 bytes, five PDFs and the
+original 14,346,385-byte unsent draft. All three listeners closed. The separate
+compiled layout check passed 358 cases with real browser zoom. All five CI jobs
+passed. The CPU bundle SHA-256 was
+`1d5d3cd24347a05d54d75e3f85f1103fcb1a61ab119347faec5029585b64f222`.
+[Setup guide](../RUNTIME_SETUP.md#pdf-setup-and-repair) · [Installed qualifier](../../tools/qualify_workspace_backup.py) · [Native Windows receipt](https://github.com/strmt7/smart-job-seeker/actions/runs/47163524020/job/144457233532) · [Python embeddable distribution](https://docs.python.org/3.13/using/windows.html#the-embeddable-package)
+
+The compiled settings check at `f3075c34` lost the first setup-status
+response. At both 1,280 and 412 pixels, a keyboard retry collected the same
+native setup ID. The worker verified the exact package-local interpreter.
+A second interrupted response affected the optional tool diagnostic, while
+the confirmed setup path remained visible. The previous build replaced its
+confirmation with that diagnostic failure. Each width started one setup.
+There were no external browser requests, all three listeners closed, and
+all 207 JavaScript and 358 real-zoom cases passed. The optimized candidate
+SHA-256 was
+`f82dfbbbf023d5800ceaba045631e297debc87ce1b6186f7af4c4bc0e2ef5b79`.
+[Settings recovery checks](../../apps/web_app/tests/pdf-setup-recovery-ui.test.js) · [Long-running operation guidance](https://google.aip.dev/151)
+
+#### Keeping new form inspections on active roles
+
+The compiled baseline offered a new inspection for a publisher-reported
+application address on an archived role. At `09584e8b`, the archived card
+retains its source link, status check and application records. At 1,280 and
+412 pixels the browser withheld the new inspection control and the compiled
+endpoint refused all three starts for that role. The cases covered a manual
+inspection, the publisher-specific route and the review queue. Restoring the
+role returned the inspection control. The fixture started zero browsers for
+application inspection and all four workspace listeners closed. The optimized
+binary SHA-256 was
+`b244d821c1d41cbf897ba7dcbd3e29f9b37de588493fa0abf3fb892fe30d9635`.
+
+The separate native form fixture reopened the same review after an archive
+change. The role and session stayed available, and prepared profile data and
+PDF choices were withheld. Restoring visibility reopened the exact previous
+context.
+[Form review owner](../../apps/web_app/src/form_review_context.rs) · [Archive and availability checks](../../crates/waypoint_workspace/src/shortlisting.rs)
+
+#### Keeping a recovered review with its inspection and navigation
+
+An active review for a saved job could previously consume a pending
+inspection for the same job from a different task. That also advanced the
+queue. The active-session response now includes the inspection that opened
+it and the navigation that last replaced its page. The browser matches the
+exact task and role before clearing either saved pointer. A superseded
+session-status response cannot replace a newer review in the browser.
+
+At 1,280 and 412 pixels, a compiled comparison held both task pointers when
+the fictional active session reported different task IDs for the same job.
+A matching response after reload advanced once and cleared the matching
+pointers. A further reload kept the second role first. The prior build
+cleared both pointers and advanced on the mismatched response. The scripted
+fixtures started zero models and all four owned listeners closed. The
+optimized binary SHA-256 was
+`4bcec8e9cf06ca69be6bff99b08fda4f0acb0827c9d13e53b51204596f5d2a88`.
+[Form lifecycle owner](../../apps/web_app/src/form_inspection_routes.rs) · [Recovery checks](../../apps/web_app/tests/form-navigation-recovery-ui.test.js)
+
+#### Keeping a confirmed ranked page through a transient read failure
+
+A failed next-page request previously removed the confirmed ranked rows
+and disabled the action that could retry the same cursor. The browser now
+keeps the previous page only for the same filter while no cursor or local
+write has invalidated it. A known stale cursor restarts at the first page.
+If that read also fails, the browser withholds the previous rows and leaves
+the refresh action available.
+
+At 120,000 jobs, the previous executable removed all 50 rows after an injected
+503. At 1,280 and 412 pixels, the new executable kept the same ordered 50
+rows, status and focused Next action through a 503 and an incomplete reply.
+Retry sent the same cursor and showed the expected 10 rows. After a separate
+session archived one matching listing, an invalidated cursor and an injected
+first-page failure withheld the old rows. Refresh returned the confirmed
+59-job view. All four listeners closed. All 204 JavaScript tests and 358
+compiled real-zoom cases passed. The optimized binary SHA-256 was
+`c9f13bc9a5f2d87ed800043de55df50ff99483aec42c0926cbc905dc8c2f21e4`.
+[Retry regression](../../apps/web_app/tests/ranked-page-retry-ui.test.js) · [HTTP retry semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2) · [Status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html)
+
+#### Starting an assessment from selected ranked jobs
+
+The ranked view now exposes **Assess selected with local AI** for the same
+saved job selection it uses for shortlisting. The explicit action starts or
+continues a sequential batch of up to 100 jobs. Before each new assessment the
+runner rereads the exact saved job and skips archived, closed, unverified or
+missing roles. The normal full view and ranked view share the task owner,
+status and stop action. An interrupted assignment can be resumed from either.
+
+At 120,000 jobs, the previous executable hid the action. At 1,280 and 412
+pixels the revised app selected three roles in reverse display order and made
+no calls to start an assessment before the action. A separate request archived
+the second selection. After keyboard activation, each width checked all
+three exact IDs in selection order, skipped the archived job, and followed two
+fictional worker responses one at a time. The selection remained available,
+the completed task pointer cleared, and no additional full rank read occurred.
+All four listeners closed. The optimized binary SHA-256 was
+`c8b8f4487dbd603991cb0d0ad303d8a015043392955881531da7ecc79f91bae5`.
+[Selection, limits and recovery checks](../../apps/web_app/tests/fit-selected-limit-ui.test.js)

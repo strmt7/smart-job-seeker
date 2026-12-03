@@ -1402,3 +1402,75 @@ lines and 12,661 spans across the same 908 first-party files. Its SHA-256 was
 The method pass retained the same route and call counts. Its SHA-256 was
 `cc405dc4a9579570647492373e642ed425e7f836fc084cdb303fe697ec1c8cc4`.
 [Packaged PDF setup evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-the-packaged-pdf-tools-during-setup)
+
+At `744891fc`, form inspection captures the saved role, typed destination,
+profile and reviewed hints in one SQLite read. Completion rechecks the saved
+destination in a separate current snapshot. The matched HTTP comparison
+retained all 19 responses and both owner-control tests passed. A fictional
+publisher posting kept its application URL while a description edit invalidated
+the captured revision. The Linux suite passed 1,557 workspace tests.
+[Inspection owner](../../apps/web_app/src/form_inspection_routes.rs) · [SQLite snapshot rules](https://www.sqlite.org/lang_transaction.html#read_transactions_versus_write_transactions)
+
+At `09584e8b`, manual inspection uses the same archived and unavailable
+listing checks as queued inspection. An open review of a role that is later
+archived retains its job reference with the prepared profile and PDF selection
+withheld. Restoring the role returns the previous context. The native phone
+fixture exercised that transition on the same live browser session.
+[Archived inspection qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-new-form-inspections-on-active-roles)
+
+At `a1a482e8`, active form status identifies its exact inspection and the most
+recent completed navigation. The browser advances its queue only for the
+matching task and role. A newer session also survives an older reply. Both
+browser widths reproduced the mismatch and then consumed the matching task
+once. The native phone fixture checked the two operation IDs in the active
+HTTP response. Linux passed 1,557 workspace tests and all 203 JavaScript
+cases.
+[Task recovery qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-recovered-review-with-its-inspection-and-navigation)
+
+The structural map at `a1a482e8` covers 276,481 physical lines and 12,673
+function and callback spans across 908 first-party files. Its SHA-256 was
+`e5cfcb3536de3284594b08bfc4931fd30ad263b7df5b1d4c7cfc80e19a9c8fbd`.
+The method pass matched 303 literal browser calls and recorded one computed
+form-snapshot call and 29 indirect sites. Its SHA-256 was
+`9b3f6f3cc4f03901f7de6c033a5b5cd3befbb29939cf424b1e4aa2d839ca7a28`.
+
+### Form navigation owner
+
+At `13dbdfb6`, opening a reviewed destination and rescanning the current
+page share admission, workspace inputs and pending-record management. A
+separate status function takes the completed browser from the worker and
+returns the next review. Two compiled builds returned identical responses
+to 12 loopback calls covering missing task, incorrect method, absent review,
+and malformed destination. Both listeners closed. The receipt SHA-256 was
+`b54fe0a2394f43012be91ccde3832d9d74d800bba9fbd03d77d50e70ed280e54`.
+The native fictional wizard also collected the working navigation task
+using the HTTP handler and checked the exact task ID on the next session.
+[HTTP owner](../../apps/web_app/src/form_navigation_routes.rs) · [Wizard fixture](../../apps/web_app/src/form_links.rs)
+
+The structural map includes 276,561 physical lines, 12,677 spans and 909
+first-party files. Its SHA-256 was
+`6ab094965a591ac2762168ba5538523125666fad2bf0632d33bf6bbf3f95aa31`.
+The method pass retained 241 server addresses and 218 browser method/path
+pairs. Its SHA-256 was
+`cfb3e15701e8cd9edb00f31ee64754d2360433782a91436c24f84620fb674d8b`.
+
+### PDF runtime setup and qualification
+
+The current setup flow chooses a verified managed or bundled interpreter
+first. With no valid local copy, or with an explicit repair, the provisioner
+verifies a newly staged runtime before creating the active-runtime pointer.
+The pointer is a separate publication step. Its failure previously left an
+incomplete candidate directory with no active pointer to identify it. The
+provisioner now removes its own candidate on that failure and reports a
+cleanup failure with the path. The regression checks an unavailable artifact,
+an occupied pointer and retry of the same identity. The working packaged
+interpreter was independently checked with the native standard-account driver.
+Both PowerShell drivers now document every parameter and their JSON receipts.
+[Runtime provisioner](../../apps/web_app/src/pdf_runtime.rs) · [Task owner](../../apps/web_app/src/pdf_setup.rs) · [Native PDF setup receipt](https://github.com/strmt7/smart-job-seeker/actions/runs/47163524020/job/144457233532)
+
+The structural map at `e7dc41d5` includes 276,938 physical lines and
+12,711 function and callback spans across 910 first-party files. Its SHA-256
+was `eaeb47812c84e8fe66fbe4f57bf3b3d6c6a2d7f27db8011f0cbc605a4acdc906`.
+PowerShell parsed the two changed scripts and matched their help entries
+against all seven arguments. The source ledger still distinguishes
+complete file review from syntax and transport checks.

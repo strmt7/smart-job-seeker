@@ -11,15 +11,15 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint includes `49c81698`, with the
-current upgrade qualification run starting from `376728e6`. Each verification row
+`acc24cee`. The CPU application checkpoint includes `e7dc41d5`. The Windows
+workspace migration ran at `376728e6`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/49c81698) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/e7dc41d5) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `49c81698` covers 276,008 physical lines across
-all 908 first-party source, test and configuration files. It maps
-12,661 function and callback spans. The method pass matched 303 literal
+The December source map for `e7dc41d5` covers 276,938 physical lines across
+all 910 first-party source, test and configuration files. It maps
+12,711 function and callback spans. The method pass at the navigation refactor matched 303 literal
 browser call sites, including related saved postings. One explicit call
 uses the computed form-snapshot route. Twenty-nine other calls use
 wrappers or conditional arguments.
@@ -71,6 +71,7 @@ extraction. Each refactor has an entry point and a workflow test below.
 | How can a history page remain stable during concurrent edits? | Publish the ordered IDs in one transaction and seek by ordinal within that revision. Recheck the archived evidence on read. | [SQLite transactions](https://www.sqlite.org/lang_transaction.html) · [SQLite scrolling queries](https://www.sqlite.org/rowvalue.html#scrolling_window_queries) |
 | Which form inputs actually support native text-length constraints? | Keep `minlength`, `maxlength` and `pattern` bound to the supported control kinds during projection. Preserve the observed numeric limits, select prompt and choice order independently. Check exact browser observations on multilingual and repeated sections. | [HTML input attributes](https://html.spec.whatwg.org/multipage/input.html#attr-input-maxlength) |
 | Which Python can support an offline installation? | Python's embeddable distribution keeps third-party packages with the enclosing application. The setup worker can verify and reuse the exact packaged interpreter and its PDF dependencies. The installed qualification now replays the setup result and checks that it identifies that executable. | [Python embeddable package](https://docs.python.org/3.13/using/windows.html#the-embeddable-package) |
+| What must a failed local setup preserve? | Keep verification, runtime publication and activation distinct. A failed pointer replacement now removes only the candidate directory and allows the same ID to retry. Check use of packaged tools and failure with a missing artifact as separate outcomes. | [Atomic temporary-file publication](https://docs.rs/tempfile/latest/tempfile/struct.NamedTempFile.html#method.persist) · [Microsoft offline installation guidance](https://learn.microsoft.com/en-us/visualstudio/install/install-visual-studio-in-offline-environment) |
 | What should an independent evaluator inspect? | Keep truth outside the model input. Score the actual native output, exact field and artifact evidence. Explicitly count interruptions and missing receipts. A synthetic fit case with a numerically correct score and an opposing reviewer verdict reproduced a false pass in the previous grader. | [Inspect scorers](https://inspect.aisi.org.uk/scorers.html) · [Evaluation logs](https://inspect.aisi.org.uk/eval-logs.html) |
 | How do current skills taxonomies cover multilingual and technical terms? | ESCO v1.2.1 describes 13,939 skills in 28 languages. O*NET 31.0 lists occupation-linked technology skills. Evaluate any future reviewed alias mapping against independent positive pairs, ambiguous pairs and locale variants. Keep the saved phrase and original evidence visible for every match. | [European Commission ESCO](https://esco.ec.europa.eu/en/about-esco/what-esco) · [O*NET 31.0](https://www.onetcenter.org/database.html) |
 | When is a copied database sufficient for recovery? | Refuse a live workspace and residual journal files. Verify a fresh, complete file copy, retain the key and securely reopen the relocated workspace using the same account. | [SQLite WAL files](https://www.sqlite.org/wal.html#the_wal_file) · [SQLite snapshot behavior](https://www.sqlite.org/lang_vacuum.html#vacuuminto) · [Windows DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) |
@@ -125,6 +126,8 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | Cold ranking failure recovery | A fictional 5,000-job browser fixture injected HTTP 503 into the first read. Both widths opened the exact job through scoped recovery, then retained it when the whole ranking returned. The narrow check also handled incomplete HTTP 200 data. [Cold startup qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-saved-jobs-after-a-cold-ranking-failure--3-december-2026) |
 | Windows ranking worker | The first Windows build caught a constructor error in the ranking worker. Commit `e3c308c7` initializes each field directly. All five hosted jobs passed, including the encrypted reader and writer test, 1,660 workspace tests and 358 compiled browser layout cases. The separate opt-in Windows run passed all five jobs with 120,000 rows. The cold loopback read took 1,671 ms, the next page 115 ms and the first page after restart 213 ms. [Native large workspace](https://github.com/strmt7/smart-job-seeker/actions/runs/47107377507/job/144256670992) [Initial Windows build](https://github.com/strmt7/smart-job-seeker/actions/runs/47100331078/job/144232089002) · [Follow-up build](https://github.com/strmt7/smart-job-seeker/actions/runs/47102269536) |
 | Archive status in ranked recovery | At 120,000 jobs, a restoration in another session changed the archived list while page two was open. Both widths resumed at the first page and kept the exact selected role after switching filters. [Archive filter qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-by-archive-status-after-ranked-recovery--3-december-2026) |
+| Transient ranked read | At 120,000 jobs, desktop and narrow Chromium kept the confirmed page through a 503 and an incomplete reply. Both widths retried the same cursor and withheld data when a separate saved change had invalidated it. [Ranked cursor retry qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-confirmed-ranked-page-through-a-transient-read-failure) |
+| Explicit ranked assessment batch | At 120,000 jobs, desktop and narrow Chromium started a user-selected batch with three exact checks, skipped the concurrently archived role and collected the two fictional worker responses in order. The action made no additional full rank read. [Ranked assessment qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#starting-an-assessment-from-selected-ranked-jobs) |
 | Draft and stage transaction | A forced stage-write failure rolled back the draft on both widths. Retry saved both in one transaction. The exact draft reopened from an older incomplete stage, after archive and after process restart. [Draft transaction qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preparing-a-first-draft-in-one-transaction--3-december-2026) |
 | Peak memory for ranked reads | Both versions returned the same decoded rows and order at 90,000 jobs, with median peak memory of 164,494 KiB before and 110,962 KiB after. The 120,000-job workload reached the decoded response limit. [Ranked projection comparison](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#projecting-ranked-rows-while-scanning-listings--3-december-2026) |
 | Multilingual literal qualification evidence | Both widths showed the same four original qualification statements for the punctuation and Unicode fixture. A distinct Hindi word and a phrase split between title and description produced zero matches. [Qualification matching check](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#matching-multilingual-qualification-phrases--3-december-2026) |
@@ -181,6 +184,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | Token use | On the published Qwen tokenizer, the contributor guide fell from 5,724 to 2,587 tokens on the current source, a scoped source lookup from 136 to 56, and a repeated qualification fragment from 34 to 22. All source receipts and freshness identities were retained. No native speed or accuracy gain is inferred. |
 | Automatic fit admission | A matched CPU fixture went from four new automatic assessment starts to two. A known mismatch and a newly excluded role left the queue. The earlier pending result, valid role, unknown requirement and manual assessment were exercised. [Automatic admission evidence](g1/TOKEN_EFFICIENCY_2026-12-01.md#automatic-assessment-admission-on-2-december) |
 | Frozen form intake | Verified all 616 input files and staged every case through the production qualification loader after moving the archive. There are 18 development cases and 84 held-out cases. The native held-out receipt count is zero. |
+| Held-out browser entry observations | An independent Chromium pass opened all 84 frozen entry pages with the exact archived responses. It verified 160 response bodies and observed the 120 controls assigned to the first sections. Of those, 114 were visible and enabled, five were hidden, and one was visible and disabled. All entry URLs and page locales matched. The browser performed no answer entry and no model started. This records input and initial-page coverage. |
 | Original candidate evidence | The release grader identifies cases without a verified original candidate and explicit frozen profile. All 102 source archives reverified, with 84 held-out cases and zero scored. A controlled historical score remained readable and left the new evidence requirement unmet. [Form evidence rules](FORM_EVALUATION.md) |
 | Sequential panel runner | Reverified the transferred inputs on CPU and exercised scheduling and receipt collection across all 84 held-out case IDs. An injected deadline interrupted the first case. A separate segment dispatched the remaining 83 in order. With those model calls simulated, the independent summary reported one interruption, 83 missing receipts and zero native scores. |
 | Compiled panel fixtures | The compiled seeder staged and rebound all 102 cases, plus a separate single-case run. The optimized app then reopened each seeded source record and exact candidate profile. It downloaded and verified all 14 original PDFs and closed all 102 listeners. These checks made zero native inference attempts. [Seeder evidence](architecture/SOURCE_AUDIT_2026-11-21.md#compiled-fixture-seeding-for-panel-runs) |
@@ -189,6 +193,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | Final review image | On restart at desktop and narrow widths, the verified status now requires the original final screenshot bytes. A missing or modified image retained the historical answers with a review notice. Exact restoration recovered the verified status. [Image reopen evidence](g1/EMAIL_ARCHIVE_CPU_2026-12-02.md#reopening-the-exact-final-review-image) |
 | Reviewed lesson inventory | The controlled 500-lesson SQLite check reduced the read from 501 queries to one. A concurrent replacement produced a mixed inventory on the old path and left the new reader's snapshot coherent. Both stable reads returned the same ordered active records. [Lesson inventory evidence](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-lesson-inventory-and-mapping) |
 | Isolated held-out fixtures | Chromium rendered all 160 saved pages for the 84 cases, located 135 initial controls, opened four dialogs and checked four conditional control replacements. A script using the frozen expected values reached 60 final review pages and matched all 107 rows and ten local PDFs. This confirms those fixtures can display their expected outcomes. Native application and model scoring remain separate. |
+| Separate development journeys | All 18 scripted fictional development journeys completed in Chromium 156. The scorer checked the scripted results without starting a local model. The ordered development corpus SHA-256 was `f0a0b9513eb2b2a38fcfec10c6213387866fc3412d4c1911137d986ee116d3bf`. [Development qualification](../tools/qualify_form_development_panel.cjs) |
 | Missing Windows workspace key | The optimized Windows executable blocked reads and writes while the original key was absent from a fictional restored copy. The database digest stayed unchanged. After the original key was restored, Retry reopened the exact draft and the app closed its listener. [Hosted Windows recovery](https://github.com/strmt7/smart-job-seeker/actions/runs/46826820153/job/143273833453) |
 | Fit controls and model staging | The fit controller staged the five frozen inputs and kept the scoring oracle out of the model directory. With the model unavailable, the compiled fit workflow stopped, preserved a missing assessment across restart and closed both listeners. A transfer across two real filesystems copied and verified 589,824 bytes of fictional model data. Full-size model loading and native fit scores still need the target PC. |
 | Hosted checks | All five CI jobs, coverage and CodeQL passed at `85e27328`. Windows passed zero-warning Clippy, the optimized build and the headless layout check. The SQLCipher/DPAPI cold restore recovered 11 files (429,182 bytes) and verified the six-file packet with both PDFs. The real-browser job passed all 140 selected tests with four filtered out. GitHub returned HTTP 403 for the code-scanning, secret-scanning and Dependabot alert inventories. Their counts are unknown. |
@@ -397,19 +402,44 @@ Windows run exercises encrypted migration and a package upgrade on the same
 candidate build. It checks the standard account's default path and shortcut,
 verifies the retained predecessor, and opens data created by that executable
 on the new package. The draft batch change initially left an old call in a
-Windows-only test. The combined run includes its correction. Record both
-native outcomes when the job finishes. Continue with blocked downloads and
-retry behavior during an offline installation and runtime setup.
-[Cross-version data evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-a-previous-version-workspace) · [Initial Windows failure](https://github.com/strmt7/smart-job-seeker/actions/runs/47151219621/job/144412907481) · [Combined Windows qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47156983148)
+Windows-only test. After its correction, warnings-denied Clippy and the native
+workspace tests passed. The Windows cross-version migration reopened the
+original encrypted workspace artifacts and tracker. The package check failed
+before installation because the archived packager lacked its staging
+directory. The workflow and current packager now create that directory.
+Repeat the standard-account upgrade and qualify blocked downloads and retry
+behavior during an offline installation and runtime setup.
+[Cross-version data evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-a-previous-version-workspace) · [Initial Windows failure](https://github.com/strmt7/smart-job-seeker/actions/runs/47151219621/job/144412907481) · [Windows workspace migration](https://github.com/strmt7/smart-job-seeker/actions/runs/47156983148) · [Package upgrade follow-up](https://github.com/strmt7/smart-job-seeker/actions/runs/47168824552)
+The first follow-up used a checkpoint with an unformatted test assertion.
+The next checkpoint fixed it and passed the workspace format check. The
+qualification now follows the replacement run.
+[Format result](https://github.com/strmt7/smart-job-seeker/actions/runs/47168775196/job/144476096943) · [Replacement run](https://github.com/strmt7/smart-job-seeker/actions/runs/47172253783)
 
 Automatic PDF setup now verifies the bundled tools before downloading a
 private copy. The compiled Linux comparison checked exact interpreter reuse,
 terminal replay, fallback after a failed managed interpreter, and the explicit
-repair path. The installed Windows qualifier now exercises the same setup
-before DOCX conversion. Check a truly fresh account with unavailable downloads
-and no bundled copy separately. The existing offline repair receipt covers an
-installation restored from its original package.
-[Bundled PDF setup evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-the-packaged-pdf-tools-during-setup) · [Installer repair evidence](g1/WINDOWS_INSTALL_REPAIR_RECOVERY_2026-11-23.md)
+repair path. The native Windows standard-account qualifier passed exact
+bundled path verification and terminal replay before DOCX conversion. It
+rendered the PDF, passed repair and verified the encrypted workspace, tracker
+and missing-key recovery. Next, check a fresh account with unavailable
+downloads and no bundled copy. The existing offline repair receipt covers
+an installation restored from its original package.
+[Bundled PDF setup evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-the-packaged-pdf-tools-during-setup) · [Native installed PDF check](https://github.com/strmt7/smart-job-seeker/actions/runs/47163524020) · [Installer repair evidence](g1/WINDOWS_INSTALL_REPAIR_RECOVERY_2026-11-23.md)
+
+The managed PDF provisioner now discards its unactivated copy if writing the
+runtime pointer fails. A focused fixture shows that an unavailable download
+cleans up the staging directory, an occupied pointer retains its contents
+and the same ID can complete after the blockage is removed. All 1,558 Linux
+workspace tests passed with 332 ignored. The native disconnected-host check
+is a separate step.
+[PDF installation component](../apps/web_app/src/pdf_runtime.rs) · [Setup and recovery procedure](RUNTIME_SETUP.md#pdf-setup-and-repair)
+
+The settings view now serializes startup recovery and explicit setup
+requests. A failed detailed status read keeps the exact task for retry.
+After confirmation, the installed path stays visible if the separate tool
+diagnostic fails. Both Chromium widths followed one actual bundled Python
+setup through those two faults.
+[Settings recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-the-packaged-pdf-tools-during-setup)
 
 1. On a clean standard-user Windows account record OS, architecture, scaling,
    free disk, RAM, GPU, drivers and package digest. Cover fresh install,
@@ -477,6 +507,16 @@ installation restored from its original package.
    scoped operations when the ranked page view becomes the default.
    [SQLite write transactions](https://www.sqlite.org/lang_transaction.html) · [Batch outcome design](https://google.aip.dev/234) · [HTTP retry semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2)
 
+   An explicit assessment batch can now start in the ranked view. It takes
+   the same selected IDs, caps the batch at 100 and checks each saved job
+   before starting it. The 120,000-job browser fixture verified exact order,
+   a concurrent archive change and two simulated completions without another
+   full ranking read. Qualify new starts and a lost task response with a
+   reviewed local model on the installed workspace. Automatic assessments
+   still wait for the full view before starting new work. Measure and scope
+   that separate queue before making ranked pages the default.
+   [Ranked assessment qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#starting-an-assessment-from-selected-ranked-jobs)
+
    A saved document batch can now be resumed on ranked pages. It collects the
    matching document kind, verifies the next saved role by ID, and skips an
    archived or missing role. Qualify multi-document drafts and a lost start
@@ -500,6 +540,10 @@ installation restored from its original package.
       left a later selection intact. Exercise the same fixture on the
       installed encrypted workspace as part of the default-view comparison.
       [Cutoff qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-one-observation-cutoff-across-pages--3-december-2026) · [Two-tab qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-selected-listing-current-across-tabs)
+      A failed page read now keeps the last confirmed rows and retry control
+      for the same view until a known change invalidates them. Compare those
+      failure transitions on the installed encrypted workspace as well.
+      [Read failure and retry qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-confirmed-ranked-page-through-a-transient-read-failure)
    2. The ranked shortlist can select individual jobs and visible jobs by ID.
       Both widths crossed two pages with 53 selections and rechecked a
       concurrent archive and Prepared-stage change during the write. The
@@ -623,14 +667,29 @@ installation restored from its original package.
    still opens. Measure the remaining role and document paths separately,
    including a stale edit to the selected template while a draft is pending.
    [Draft startup review](architecture/SOURCE_AUDIT_2026-11-21.md#draft-startup-and-template-snapshot)
-7. Six form inspection and review-session endpoints now share one HTTP
-   owner. The paired compiled check preserved all 19 scoped responses and
-   the isolated owner checks verified start, recovery, cancellation and
-   shutdown. Capture role, route, candidate profile and reviewed hints under
-   one workspace read. Check the same listing revision again on completion.
-   Keep the browser session active while running the owned role, profile and
-   review-context comparisons.
-   [Form route evidence](architecture/SOURCE_AUDIT_2026-11-21.md#form-inspection-and-field-projection)
+7. Six form inspection and review-session endpoints share one HTTP owner.
+   A single workspace read captures the role, destination, profile and hints.
+   Completion checks the exact saved revision in a new snapshot. The paired
+   compiled check preserved all 19 scoped responses and the isolated owner
+   checks verified start, recovery, cancellation and shutdown. An archive
+   change now withholds new manual or queued inspection while the saved
+   record stays accessible. The Chromium fixture verified both widths and the
+   native owner fixture held the same review while archiving and restoring its
+   job. Next, complete the full local form journey with real retained answers
+   and attachments and verify the resulting application record.
+   [Form route evidence](architecture/SOURCE_AUDIT_2026-11-21.md#form-inspection-and-field-projection) · [Archived inspection qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-new-form-inspections-on-active-roles)
+8. Opening a reviewed link, rescanning and collecting navigation share one
+   HTTP owner. The 12-request compiled comparison preserved method and error
+   behavior. The native fictional wizard now collects a successful result
+   through the actual endpoint. It checks the new session and retains the
+   first step's field and PDF while returning to the earlier section. A shared
+   response carries the same field labels, review markers and page evidence
+   from both inspection and navigation. The navigation owner checks the
+   saved role before taking ownership of the live session. Archiving leaves
+   that session available for review and close. The wizard fixture exercises
+   the refusal and confirms the same session survives. Test interruptions at
+   the native package boundary using these same receipts.
+   [Navigation route evidence](architecture/SOURCE_AUDIT_2026-11-21.md#form-navigation-owner)
 [Source and parser scope](architecture/SOURCE_AUDIT_2026-11-21.md#structural-coverage-of-the-december-2-tree)
 
 ### Hosted checks during planning updates
