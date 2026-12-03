@@ -1153,3 +1153,21 @@ sections, 198 JavaScript cases and 90 compiled viewport cases. The final
 browser asset SHA-256 was
 `7af56211c860b676e3ca0540e0738e8a5e117b8fb70ff1dfd662e517126617f2`.
 [Batch results](https://google.aip.dev/234) · [SQLite transaction behavior](https://www.sqlite.org/lang_transaction.html)
+
+### Keeping a newer email composer open · 3 December 2026
+
+In a 120,000-job fixture, the earlier compiled app reopened a pending email
+for job A after the candidate opened the composer for job B. Its manual
+composer also used the saved library names from startup after an attachment
+was renamed and another was removed.
+
+At 1,280 and 412 pixels, the updated app opened job B with the current PDF
+name and excluded the removed document. A deliberately delayed, successful
+response for job A left the newer composer and the saved task intact. An
+explicit return to job A resumed that exact task and copied the fictional
+suggestion into the message only when the user chose it. The browser made
+one ranked request at startup and zero mail preparation or delivery
+requests. All four listeners closed. Linux passed 1,535 Rust tests in 43
+sections, 198 JavaScript cases and 90 compiled viewport cases. The evidence
+asset SHA-256 was
+`f6bb7947dd67d155f95406982346e76b62f8652f73aa0ddcdef9a71550822243`.

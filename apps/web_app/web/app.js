@@ -2223,21 +2223,38 @@ function clearEmailAnswer(task, job) {
   if (saved?.task === task && saved.job === job) sessionStorage.removeItem('waypoint-email-answer');
 }
 
+let emailComposerRequest = 0;
+async function readEmailComposer(id) {
+  const request = ++emailComposerRequest;
+  const selected = activeJobId;
+  const panel = document.querySelector('#packet');
+  const displayed = panel.firstChild;
+  const isCurrent = () => request === emailComposerRequest && selected === activeJobId && displayed === panel.firstChild;
+  try {
+    const context = await readWorkspace('/api/email-draft/context', {id});
+    if (!isCurrent()) return null;
+    if ((context.job !== null && context.job?.id !== id) || !Array.isArray(context.documents)) {
+      throw new Error('The saved email context is incomplete.');
+    }
+    return context;
+  } catch (error) {
+    if (isCurrent()) throw error;
+    return null;
+  }
+}
+
 async function recoverEmailAnswer() {
   const saved = pendingEmailAnswer();
   if (!saved) return;
-  const context = await api('/api/email-draft/context', {id: saved.job});
+  const context = await readEmailComposer(saved.job);
   const pending = pendingEmailAnswer();
-  if (pending?.task !== saved.task || pending.job !== saved.job) return;
+  if (!context || pending?.task !== saved.task || pending.job !== saved.job) return;
   if (context.job === null) {
     clearEmailAnswer(saved.task, saved.job);
     notify('The job for the pending email draft is unavailable.');
     return;
   }
-  if (context.job?.id !== saved.job || !Array.isArray(context.documents)) {
-    throw new Error('The saved email context is incomplete.');
-  }
-  showEmailDraft(context.job, saved.task, '', context.documents);
+  await showEmailDraft(context.job, saved.task, '', context.documents);
 }
 
 function emailAttachment(form, job, doc) {
@@ -2298,7 +2315,23 @@ function emailAttachment(form, job, doc) {
   return {box, reviews, ack};
 }
 
-function showEmailDraft(job, recoveredTask = null, suggestedRecipient = '', documents = state.documents) {
+async function showEmailDraft(job, recoveredTask = null, suggestedRecipient = '', documents) {
+  if (!documents) {
+    try {
+      const current = await readEmailComposer(job.id);
+      if (!current) return;
+      if (!current.job) throw new Error('The job for this email is no longer saved.');
+      if (suggestedRecipient && ['title', 'employer', 'canonical_url', 'content_hash']
+        .some(field => (current.job[field] ?? null) !== (job[field] ?? null))) {
+        throw new Error('The saved listing changed. Review the current contact before preparing the email.');
+      }
+      job = current.job;
+      documents = current.documents;
+    } catch (error) {
+      notify(error.message);
+      return;
+    }
+  }
   setWorkspaceView('applications');
   const panel = document.querySelector('#packet');
   const saved = pendingEmailAnswer();

@@ -118,6 +118,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | Reopened board search | Direct connections from this cloud host to the Indeed Flex Greenhouse and Sport Alliance Lever EU feeds were refused. Both source failures survived restart with the diagnostic connection addresses removed. At 1,280 and 412 pixels the compiled UI showed that both boards could not be verified. Neither result establishes whether the employer had vacancies. |
 | Native Windows compensation and draft recovery | The optimized Windows executable read all three live Ashby boards, reopened all 114 jobs after restart and returned identical saved compensation. All five CI jobs passed. The Windows workspace ran 1,644 Rust tests with zero failures and 462 ignored tests in 43 sections. Separate Windows checks passed the sealed draft recovery and pagination tests. [Public compensation run](https://github.com/strmt7/smart-job-seeker/actions/runs/46937908505/job/143664292558) · [Saved draft pagination run](https://github.com/strmt7/smart-job-seeker/actions/runs/46934958904/job/143653960923) |
 | Email composer at 90,000 jobs | Desktop and narrow Chromium each recovered the selected job and both available PDFs. Independent MIME parsing verified the unsent message and chosen attachment. The model completion was fictional. Linux passed 1,521 workspace tests, all 175 UI scripts and 90 compiled layout cases. [Email recovery workload](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-an-email-suggestion-and-its-attachments) |
+| Email composer at 120,000 jobs | A delayed response for an older job left the newer composer open with current attachment names at both widths. An explicit return recovered the exact previous task and required a separate action to copy its fictional suggestion. No email was prepared or sent. [Email composer race qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-newer-email-composer-open--3-december-2026) |
 | Official board response replay | Independent, robots-permitted, anonymous HTTPS reads of those exact registered API URLs returned 15 and 8 postings respectively. The compiled workspace importer stored all 23. Replaying the same bytes inserted zero jobs and counted all 23 as unchanged. All 23 saved identities reopened and the compiled dashboard returned all 23 exact publisher URLs. This measures import, deduplication and persistence for those two responses. [Indeed Flex feed](https://boards-api.greenhouse.io/v1/boards/indeedflex/jobs?content=true) · [Sport Alliance feed](https://api.eu.lever.co/v0/postings/sportalliance?mode=json) |
 | Moved employer listing | A fictional Ashby refresh replaced the listing URL and application route with the source's new addresses. The previous address, user-edited description and shortlist stage survived restart. A late older response left the new route in place. [Posting move evidence](g1/BOARD_LISTING_MOVES_2026-12-02.md) |
 | Imported listing text | The corrected HTML extraction retained eligibility wording after literal comparison signs and preserved previously reviewed text when new source evidence arrived. All 28 recorded provider rows kept identical descriptions, listing URLs and remote evidence. [Listing extraction evidence](g1/BOARD_DESCRIPTION_TEXT_2026-12-02.md) |
@@ -471,10 +472,12 @@ all five CI jobs at `3edb6bbe`.
 1. The dispatcher now delegates document status, listing and reads to
    `draft_review`. That owner checks job membership, reads the current
    context and title together, and preserves older generated documents.
-   Pending email recovery already reads the exact job and document manifest
-   from its own endpoint. Qualify the current recovery with a held response,
-   a second job choice, and a missing or renamed attachment. Compare the
-   saved evidence and retry after interruption.
+   Email recovery and manual preparation now share the exact job and PDF
+   manifest read. The compiled browser held the first response while a
+   second job opened, renamed one attachment, removed another, then resumed
+   the original task explicitly. Next, interrupt the attachment evidence
+   read itself and verify that switching PDFs keeps the evidence and
+   acknowledgement bound to the currently checked attachment.
 2. Follow the form preview from initial display through field selection,
    corrections, refresh and return of keyboard focus. Extract a single
    rendering or event-handling responsibility and compare the ordinary

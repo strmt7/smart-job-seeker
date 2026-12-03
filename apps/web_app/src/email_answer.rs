@@ -18,7 +18,8 @@ pub(crate) fn composer_context(ws: &Workspace, job: &JobIdentityId) -> Result<Va
             .filter(|doc| doc.name.rsplit_once('.').is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("pdf")))
             .map(|doc| json!({"id":doc.id,"name":doc.name}))
             .collect::<Vec<_>>();
-        Ok(json!({"job":{"id":row.id,"title":row.title,"employer":row.employer},"documents":documents}))
+        Ok(json!({"job":{"id":row.id,"title":row.title,"employer":row.employer,
+            "canonical_url":row.canonical_url,"content_hash":row.content_hash},"documents":documents}))
     })
 }
 
@@ -163,6 +164,7 @@ mod tests {
         let mut ws = Workspace::in_memory().unwrap();
         let added = crate::manual_job::add(&mut ws, &json!({"url":"https://example.invalid/role","title":"Fictional role","employer":"Example"}), 1).unwrap();
         let job = job_id(&added["id"]).unwrap();
+        let listing = ws.job(&job).unwrap().unwrap();
         ws.add_document("new", "Résumé.PDF", b"%PDF-1.6", 3)
             .unwrap();
         ws.add_document("text", "notes.pdf.txt", b"private notes", 2)
@@ -186,7 +188,8 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<Value>(body).unwrap(),
             json!({
-                "job":{"id":job, "title":"Fictional role","employer":"Example"},
+                "job":{"id":job, "title":"Fictional role","employer":"Example",
+                    "canonical_url":listing.canonical_url,"content_hash":listing.content_hash},
                 "documents":[{"id":"new","name":"Résumé.PDF"},{"id":"old","name":"Previous.pdf"}],
             })
         );
