@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-03",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "1122a637e8ddb8d8f41b6706537b8493f8921111",
+    "code_checkpoint": "26be7cf4352b8b429fae6ec588607da3d9867ae9",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,9 +21,9 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "1122a637e8ddb8d8f41b6706537b8493f8921111",
-    "rust_checkpoint": "1122a637e8ddb8d8f41b6706537b8493f8921111",
-    "linux_workspace": {"passed": 1534, "failed": 0, "ignored": 330, "sections": 43},
+    "code_checkpoint": "26be7cf4352b8b429fae6ec588607da3d9867ae9",
+    "rust_checkpoint": "26be7cf4352b8b429fae6ec588607da3d9867ae9",
+    "linux_workspace": {"passed": 1535, "failed": 0, "ignored": 330, "sections": 43},
     "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 198},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
@@ -153,7 +153,20 @@
       "maximum_decoded_bytes_at_120000": 12528, "cold_ms_at_120000": 2620.491,
       "stored_rank_bytes_at_120000": 27459584, "transient_busy_retries": 6, "closed_listeners": 11,
       "regular_dashboard_uses_full_snapshot": true, "encrypted_windows_workspace_qualification_pending": true,
+      "initial_windows_ci_run": 47100331078, "initial_windows_error": "E0509",
+      "windows_constructor_fix": "e3c308c7fdcd450a78b256a3620ec1a91df7f262", "windows_followup_ci_run": 47102269536,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-durable-ranked-pages--3-december-2026"
+    },
+    "ranked_observation_cutoff": {
+      "source": "da271a8f8e67517cc8a98fb5a735462266dabc7f", "jobs_in_fixture": 120000, "widths": [1280,412],
+      "count_while_paging": 59, "count_after_refresh": 60, "same_order_generation": true, "closed_listeners": 3,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-one-observation-cutoff-across-pages--3-december-2026"
+    },
+    "ranked_page_shortlist_selection": {
+      "source": "26be7cf4352b8b429fae6ec588607da3d9867ae9", "jobs_in_fixture": 120000, "widths": [1280,412],
+      "selection_size": 53, "actual_stage_changes": 1, "selection_size_after_reopen": 50,
+      "concurrent_archive_and_prepared_preserved": true, "closed_listeners": 3,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#selecting-jobs-across-ranked-pages--3-december-2026"
     },
     "form_inspection_pointer_recovery": {
       "source": "2b281cf147e7f2cd476cda81917173fec8286ab1", "jobs_in_fixture": 120000, "widths": [1280,412],
