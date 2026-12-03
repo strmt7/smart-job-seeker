@@ -269,6 +269,12 @@ aside { container-type: inline-size; container-name: workspace; }
 .resizable-split>.split-second { grid-column: 3; min-width: 0; }
 .resize-divider { position: relative; display: flex; grid-column: 2; align-self: stretch; align-items: center; justify-content: center; min-width: 10px; cursor: col-resize; touch-action: none; user-select: none; }
 .resize-divider[hidden] { display: none; }
+/* Reflow even if a resize or zoom arrives before the script clears the desktop split. */
+@media(max-width:850px) {
+  main.resizable-split { grid-template-columns: minmax(0,1fr)!important; }
+  main.resizable-split>.split-first,main.resizable-split>.split-second { grid-column: 1; }
+  main>.resize-divider { display: none; }
+}
 .resize-divider::before { content: ''; position: absolute; inset: 0 4px; background: var(--line); transition: background-color var(--motion-fast) ease; }
 .resize-divider>span { position: relative; z-index: 1; padding: 6px 0; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--muted); font: 19px/1 system-ui,sans-serif; }
 .resize-divider:hover::before,.resize-divider.dragging::before { background: var(--focus); }

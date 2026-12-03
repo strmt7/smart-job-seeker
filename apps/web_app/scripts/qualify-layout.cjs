@@ -588,6 +588,22 @@ async function checkSavedEmailDownload(address) {
       await page.setViewportSize({ width, height });
       await zoom(factor);
       await audit('paired-review-' + width + '@' + factor);
+      const staleSplitOverflows = await page.evaluate(() => {
+        if (innerWidth > 850) return false;
+        const main = document.querySelector('main'), split = main.classList.contains('resizable-split');
+        const prior = main.style.getPropertyValue('--split-columns');
+        main.classList.add('resizable-split');
+        main.style.setProperty('--split-columns', '1000px 10px minmax(0, 1fr)');
+        try {
+          return document.documentElement.scrollWidth > innerWidth + 1 ||
+            getComputedStyle(main.querySelector('.resize-divider')).display !== 'none';
+        } finally {
+          main.classList.toggle('resizable-split', split);
+          if (prior) main.style.setProperty('--split-columns', prior);
+          else main.style.removeProperty('--split-columns');
+        }
+      });
+      if (staleSplitOverflows) throw Error('A previous desktop split overflows the narrow viewport before resize processing');
     }
     await page.setViewportSize({ width: 1440, height: 900 });
     await zoom(1);
