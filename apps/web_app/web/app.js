@@ -59,6 +59,7 @@ let reviewQueue = (() => {
   } catch (_) { return []; }
 })();
 let reviewQueueRead = null;
+let reviewQueueSaved = true;
 let reviewQueueBusy = Boolean(sessionStorage.getItem('waypoint-form-inspection'));
 let activeReviewSession = null, reviewSessionChecked = false;
 const applicationChecks = new Map();
@@ -1580,7 +1581,7 @@ function preparationActions(job, refreshJob) {
   const email = element('button', 'Prepare email');
   email.type = 'button';
   email.addEventListener('click', () => showEmailDraft(job));
-  actions.append(draft, inspect, email);
+  actions.append(draft, inspect, email, reviewQueueJobAction(job));
 
   const ai = element('details', '', 'workspace-disclosure ai-draft-actions');
   ai.append(element('summary', 'Draft with local AI'));
@@ -3321,7 +3322,38 @@ document.querySelector('#batch-draft').addEventListener('click',()=>{if(draftBat
 document.querySelector('#batch-draft-skip').addEventListener('click',async()=>{if(!draftBatch?.starting||draftBatchRunning)return;draftBatchRunning=true;let failure='';renderDraftBatch();try{const batch=draftBatch,both=batch.kind==='both',id=batch.ids[both?Math.floor(batch.index/2):batch.index],kind=both?(batch.index%2===0?'cv':'cover_letter'):batch.kind,pending=await api('/api/draft/pending',{});if(pending.task_id)throw new Error('A draft is pending. Resume or finish it before skipping.');if(!batch.task)throw new Error('This older batch has no request identifier to check. Stop the batch and inspect saved drafts.');try{await api('/api/draft/read',{id,draft_id:batch.task});throw new Error('A matching saved draft exists. Resume the batch to collect it.');}catch(error){if(error.message!=='Saved draft not found')throw error;}const job=state.jobs.find(row=>row.job.id===id)?.job,label=job?`${job.title} · ${job.employer}`:'Selected job';batch.events.push(`${label} · ${kind==='cv'?'CV':'Cover letter'}: Skipped after the start could not be confirmed.`);batch.index++;batch.task=null;batch.starting=false;saveDraftBatch();}catch(error){failure=error.message;}finally{draftBatchRunning=false;renderDraftBatch();}if(failure){document.querySelector('#batch-draft-status').textContent=`Cannot skip: ${failure}`;return;}void runDraftBatch();});
 document.querySelector('#batch-draft-stop').addEventListener('click',()=>{if(!draftBatch)return;if(draftBatch.starting&&!draftBatchRunning){draftBatch=null;saveDraftBatch();renderDraftBatch();document.querySelector('#batch-draft-status').textContent='Batch stopped. Check pending and saved drafts before starting another.';return;}draftBatch.stop=true;saveDraftBatch();renderDraftBatch();if(!draftBatchRunning)void runDraftBatch();});
 try{const saved=JSON.parse(sessionStorage.getItem('waypoint-draft-batch')||'null');if(saved&&Array.isArray(saved.ids)&&saved.ids.length>0&&saved.ids.length<=10&&saved.ids.every(id=>typeof id==='string')&&['cv','cover_letter','both'].includes(saved.kind)&&Number.isInteger(saved.index)&&saved.index>=0&&saved.index<=draftBatchTotal(saved)&&Array.isArray(saved.events)){draftBatch=saved;renderDraftBatch();document.querySelector('#batch-draft-status').textContent='Draft batch paused. Resume when ready.';}else sessionStorage.removeItem('waypoint-draft-batch');}catch(_){sessionStorage.removeItem('waypoint-draft-batch');}
-function saveReviewQueue(){sessionStorage.setItem('waypoint-review-queue',JSON.stringify(reviewQueue));}
+function saveReviewQueue() {
+  try {
+    sessionStorage.setItem('waypoint-review-queue', JSON.stringify(reviewQueue));
+    reviewQueueSaved = true;
+  } catch (_) { reviewQueueSaved = false; }
+}
+function syncReviewQueueJobAction(button) {
+  const queued = reviewQueue.includes(button.dataset.queueJob);
+  button.textContent = queued ? 'Remove from form review queue' : 'Add to form review queue';
+  const full = !queued && reviewQueue.length >= 20;
+  button.disabled = reviewQueueBusy || full;
+  button.title = full ? 'The form review queue holds up to 20 jobs.' : '';
+  return queued;
+}
+
+function reviewQueueJobAction(job) {
+  const button = element('button', '', 'button-secondary');
+  button.type = 'button';
+  button.dataset.queueJob = job.id;
+  button.dataset.jobFocus = 'queue';
+  syncReviewQueueJobAction(button);
+  button.addEventListener('click', () => {
+    const queued = syncReviewQueueJobAction(button);
+    if (button.disabled) return;
+    reviewQueue = queued ? reviewQueue.filter(id => id !== job.id) : [...reviewQueue, job.id];
+    saveReviewQueue();
+    renderReviewQueue();
+    notify(queued ? 'Job removed from the form review queue.' : 'Job added to the form review queue.');
+  });
+  return button;
+}
+
 function updateReviewSelection(){const browseOnly=['archived','availability'].includes(document.querySelector('#job-visibility-filter')?.value);document.querySelector('#review-selected-count').textContent=`${reviewSelectedJobs.size} selected for review`;document.querySelector('#queue-reviews').disabled=browseOnly||reviewQueueBusy||reviewSelectedJobs.size===0||reviewSelectedJobs.size>20||reviewQueue.length>0;document.querySelector('#batch-draft').disabled=draftBatchRunning||(!draftBatch&&(browseOnly||reviewSelectedJobs.size===0||reviewSelectedJobs.size>10));document.querySelector('#clear-review-selection').disabled=reviewSelectedJobs.size===0;document.querySelector('#select-visible-review').disabled=!document.querySelector('#jobs .job-review-select input');}
 const reviewQueueLabels = new Map([
   ['ready', ''],
@@ -3352,6 +3384,8 @@ function renderReviewQueue(recheck = false) {
   const focused = panel.contains(document.activeElement) ? document.activeElement.dataset.queueAction : null;
   panel.replaceChildren();
   updateReviewSelection();
+  const selectedAction = document.querySelector('#application-job [data-queue-job]');
+  if (selectedAction) syncReviewQueueJobAction(selectedAction);
   if (!reviewQueue.length) {
     if (reviewQueueRead) status.textContent = 'Review queue is empty.';
     reviewQueueRead = null;
@@ -3369,7 +3403,9 @@ function renderReviewQueue(recheck = false) {
   const nextStatus = read.jobs ? [title, reviewQueueLabels.get(read.jobs[0].status)].filter(Boolean).join('. ') : progress;
   if (status.textContent !== nextStatus) status.textContent = nextStatus;
   panel.append(element('h3', title),
-    element('p', 'Close the current review before opening the next one. This queue is saved for this browser tab.', 'footnote'));
+    element('p', reviewQueueSaved
+      ? 'Close the current review before opening the next one. This queue is saved for this browser tab.'
+      : 'Close the current review before opening the next one. Reloading may lose this queue.', 'footnote'));
   if (read.jobs) {
     const list = document.createElement('ol');
     for (const job of read.jobs) {

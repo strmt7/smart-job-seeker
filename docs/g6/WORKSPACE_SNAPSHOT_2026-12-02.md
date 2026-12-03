@@ -868,6 +868,18 @@ closed. The 195 JavaScript tests and 90 compiled Chromium layout cases
 passed. The candidate SHA-256 was
 `7b04847e774ae8b1f1d52cfe496d76efb9f3860eb69e1de60f12cef80194c46d`.
 
+### Adding selected jobs to the form review queue · 3 December 2026
+
+At 120,000 fictional jobs, the previous recovery view could read a stored
+queue but had no way to add a selected job. At 1,280 and 412 pixels, the
+candidate queued two exact shortlisted roles from Application preparation.
+Reloading recovered both roles in the same order, and removing the second
+role retained the first. Focus stayed on the queue action throughout the
+keyboard changes. The test recorded zero inspection starts. Only startup
+and reload requested the ranking. All four listeners closed, 195 JavaScript
+tests and 90 compiled Chromium layout cases passed. The candidate SHA-256
+was `39c9d9145d2e509341ae1a1b110d0a88e4c211c950410154e3649a2e25171060`.
+
 ### Prototyping stable ranked pages · 3 December 2026
 
 A disposable SQLite prototype stored 120,000 fictional ranked IDs under a
