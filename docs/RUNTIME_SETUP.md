@@ -1,9 +1,11 @@
 # Windows runtime setup
 
-Updated 2026-12-02. Hosted Windows verified the installed CPU bundle,
-including the browser, PDF tools, LibreOffice and workspace recovery. The
-runner used an administrator account. Clean standard-user acceptance
-remains open. [Installed-package evidence](https://github.com/strmt7/smart-job-seeker/actions/runs/46897331169/job/143517209142)
+Hosted Windows verified the CPU bundle on a fresh standard account. The
+exercise covered the default installation, Start Menu shortcut, bundled
+browser and PDF tools, LibreOffice conversion, repair, encrypted workspace
+restore, and uninstall. Offline setup, cross-version upgrade and the final
+package on the intended PC remain release checks.
+[Standard-account evidence](https://github.com/strmt7/smart-job-seeker/actions/runs/47071398380/job/144131467963) · [Current release plan](RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
 
 ## Back up and restore a closed workspace
 
@@ -36,6 +38,13 @@ source. Keep those files with the original database throughout recovery.
 The default input limit is 8 GiB per verification pass. Use `--max-bytes` for
 a larger workspace. Allow space at the destination for the complete tree and
 its manifest.
+
+For a portable list of roles, use **Settings → Storage → Download saved jobs
+(JSON)**. It exports the saved job ID, title, employer, location, listing address,
+source, application stage, archive flag and requisition ID in versioned JSON.
+Use the closed-workspace procedure above to preserve application documents,
+candidate facts, original drafts and review records.
+[Tracker evidence and limits](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#measuring-the-shape-of-a-portable-job-tracker--3-december-2026)
 
 The backup includes private evidence and any legacy plaintext database inside
 the workspace. Store it in a location with appropriate Windows access controls.

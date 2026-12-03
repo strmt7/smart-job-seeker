@@ -68,6 +68,8 @@ guide](docs/CLOUD_DEVELOPMENT.md) covers a fresh cloud checkout.
   and scoped validation. Developer tools and their receipts establish development observations.
   Qualify application runtime behavior through application entry points. Check [development
   pitfalls](docs/agent-pitfalls.md) for an affected known workflow.
+- Document changed interfaces using the [function contract and documentation
+  conventions](docs/agent-tools.md#function-contracts-and-documentation-ownership).
 
 ## Product boundaries
 

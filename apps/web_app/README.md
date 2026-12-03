@@ -1,68 +1,126 @@
-# Smart Jobseeker local web prototype
+# Windows workspace development and packaging
 
-Document-page and captured-form images open in a shared full-size viewer. Use
-mouse-wheel zoom, drag to pan, or the corner grip to resize it. The original
-image and application-review state remain unchanged.
+Run commands from the repository root. This guide covers the Rust web
+workspace, its Windows tray, and creation of a local development package.
+[Cloud validation commands](../../docs/CLOUD_DEVELOPMENT.md) · [Current release gates](../../docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
 
-In a job's **Details and records**, **Save page copy** preserves the original
-public page and available resources in a separate application record. It runs
-in the background, sets up missing private tools automatically and supports
-stopping and reload recovery. Missing resources and unopened sections remain
-review gaps. See [scope and qualification](../../docs/SOURCE_COPY_WORKFLOW.md).
-
-On Windows, build the prototype from the repository root with:
+## Build and launch
 
 ```powershell
 ./apps/web_app/scripts/build-windows.ps1
+./target/debug/waypoint_web.exe
 ```
 
-The helper requires Rust and the MSVC build tools. Unless `-OpenSslRoot` or `OPENSSL_DIR` explicitly selects an SDK, it downloads the pinned, signed OpenSSL 4.1.0 x64 MSI (installer revision 2), verifies it and extracts the development files into `target/waypoint-openssl-4.1.0-2`. It does not install OpenSSL system-wide or silently choose a host installation. Provisioning needs network access and at least 1 GiB of free disk space; the download is about 58 MiB. For offline setup, pass `-OpenSslInstaller <path>` with that exact MSI. A verified cache is reused; incomplete or changed caches are rejected. The helper builds one job at a time by default and places its owned runtime beside the executable. Add `-Release` for a release build. Rust and MSVC are not installed by this helper. The repository pins Rust 1.99.1 without changing the global default toolchain.
+Install the MSVC build tools and Rust first. The selected Rust version is in
+`rust-toolchain.toml`. The helper prints the executable path, which may be
+under a custom Cargo target directory. Add `-Release` for an optimized
+build. Use the tray icon to reopen the workspace or exit.
 
-Release builds request Rust's static C runtime by default; debug builds retain Cargo's caller-supplied CRT settings. Use `-StaticCrt` to request static CRT explicitly, or `-StaticCrt:$false` to retain the caller's settings for a release build. The build receipt and package manifest record whether the helper requested static CRT; they do not verify the resulting imports. Bundled components may still have their own runtime requirements, and clean-host installation remains unverified. See `docs/g1/WINDOWS_STATIC_RELEASE_2026-11-01.md` in the source repository for the release-build evaluation.
+The helper honors `-OpenSslRoot` and `OPENSSL_DIR`. With neither specified,
+it verifies the pinned OpenSSL installer and extracts the SDK under `target/`.
+The current download takes about 58 MiB and provisioning requires at least
+1 GiB free. For an offline build, pass `-OpenSslInstaller <path>` with the
+pinned installer. A validated cache is reusable.
 
-The helper places the OpenSSL runtime and receipt next to the executable reported by Cargo, including with a custom target directory. When a later build uses a different OpenSSL DLL with the same name, the helper replaces it only if the previous Smart Jobseeker build receipt identifies the existing file. It keeps the old DLL in `waypoint-openssl-backups` beside the executable. An unrecognized DLL is left untouched.
+The resulting executable, OpenSSL DLL, and build receipt appear together.
+The helper replaces an older runtime DLL only when the previous build receipt
+identifies it and retains the old file in `waypoint-openssl-backups`. A release
+build requests static CRT by default. `-StaticCrt` and `-StaticCrt:$false`
+select the helper's behavior explicitly. The build receipt records the
+requested setting. [Windows CRT evidence](../../docs/g1/WINDOWS_STATIC_RELEASE_2026-11-01.md)
 
-Use `./apps/web_app/scripts/build-windows.ps1 -Test` to run the web-app tests or `./apps/web_app/scripts/build-windows.ps1 -Clippy` to lint its targets with warnings treated as errors. Both commands configure the same detected OpenSSL paths as the build. Add `-Workspace` to either command to check the entire Cargo workspace through that same automatic SDK resolution; a package-specific check remains the default.
+## Run development checks
 
-To run a specific ignored integration test, use `-Test -Ignored -TestFilter <test-name>`. Inspect its prerequisites first: ignored tests can start local browsers, access the network or require installed tools.
+```powershell
+./apps/web_app/scripts/build-windows.ps1 -Test
+./apps/web_app/scripts/build-windows.ps1 -Clippy
+node --test apps/web_app/tests/*.test.js
+```
 
-Settings > Local tools and setup > **Set up tools** automatically installs missing PDF tools, the browser, LibreOffice and llama.cpp in private folders. Its selector can repair an individual runtime. Missing default tools can also be installed when first needed, and explicit custom paths are preserved. Downloads, extraction and hidden checks are bounded, and failed setup leaves previous runtimes active. Select model weights separately in Settings. The dedicated PDF setup can create a separate environment from a custom Python interpreter. The automatic path includes Python and its libraries. [Runtime setup and measured limits](../../docs/RUNTIME_SETUP.md)
+Add `-Workspace` to the build helper's test or Clippy command to check all
+Rust crates. Use `-TestFilter <name>` to scope a test run. Add `-Ignored`
+only for a named qualification whose prerequisites you have checked. Some
+ignored cases need a local browser, a fixture service, or explicit network
+access. [Build and qualification recipes](../../docs/agent-tools.md#build-test-and-qualification-commands)
 
-For development tests, use `./apps/web_app/scripts/build-windows.ps1 -Test`; add `-TestFilter <name>` to run one test. The helper configures the same OpenSSL environment for tests as for builds.
+## Workspace data and local tools
 
-Start the resulting executable to open the local browser workspace. On Windows, use the notification-area menu to reopen the workspace or exit; double-click the icon to reopen it. The Windows default build uses SQLCipher for the workspace database with a key protected by the current Windows account's DPAPI. When an existing plaintext workspace is migrated, the original database is deliberately retained and the interface reports that it remains on disk; protect it as private data. Application-record folders remain readable as requested. Smart Jobseeker has no application-submit feature, but a website can transmit or submit data in response to form interactions. This prototype cannot yet prevent all such behavior; do not interact with real application forms when an application must not be sent.
+The Windows default uses a SQLCipher database with its key protected by the
+current account's DPAPI. A migrated plaintext database remains at its original
+path and the app reports its presence. Application-record folders retain
+readable files for review. In **Settings → Storage**, the JSON tracker exports
+saved job fields. To recover documents, application records and the database
+together, use the closed-workspace backup and restore procedure on the
+original Windows account. [Backup and restore](../../docs/RUNTIME_SETUP.md#back-up-and-restore-a-closed-workspace) · [Known limitations](../../KNOWN_LIMITATIONS.md)
 
-For application inspection, an explicit `WAYPOINT_BROWSER` executable takes priority, followed by bundled headless Chromium and optional installed browsers. The default package automatically provisions a pinned browser with its original notices. It does not replace the default browser used to view the local workspace.
+In **Settings → Local tools and setup**, choose **Set up tools** to provision
+missing PDF tools, Chromium, LibreOffice, and llama.cpp in private folders. The
+selector can repair an individual tool. Explicit custom paths stay selected.
+The PDF setup can use a separate environment from a custom Python interpreter.
+Select model weights separately in Settings. Wider web search uses a
+user-configured SearXNG-compatible provider.
+[Tools and model setup](../../docs/RUNTIME_SETUP.md)
 
-Use an up-to-date supported browser override for public-site inspection. Pinned testing browsers do not update themselves; the bundled engine is currently qualified for fictional local fixtures. Browser serviceability, hostile-content isolation and clean-host compatibility remain open acceptance gates. See [runtime setup](../../docs/RUNTIME_SETUP.md).
+For application inspection, the engine selection checks `WAYPOINT_BROWSER`,
+bundled headless Chromium and supported installed browsers in that order. The
+local workspace opens in your regular browser. The pinned Chromium is
+qualified with fictional local fixtures. Use a supported, maintained browser
+for public-site inspection. A site can send data in response to ordinary form
+interactions, so keep real application forms read-only whenever no data should
+be transmitted. [Browser runtime and scope](../../docs/RUNTIME_SETUP.md#browser-and-model-runtime)
 
-Public-board and batch web searches continue while the local app is running even if the web page is closed. Board results are saved incrementally. The latest web-search batch is sealed to the Windows user for recovery after restart; an active batch is normally checkpointed every five seconds and saved once more at normal shutdown. An interrupted batch is shown as incomplete and is not automatically resumed. A crash can lose pages since the last checkpoint, and the interface reports checkpoint or completed-history saving failures.
+## Review activity and resume work
 
-After upgrading an existing workspace, duplicate checking revisits older requisitions in the background. It checks at most one eligible job or skips a page of 64 jobs per scheduled step, and resumes after interruption. Existing duplicate decisions are retained. The interface reports the recheck while it is running; duplicate search waits for indexing to finish. The comparison remains bounded and can miss matches.
+Under **Details and records**, **Save page copy** keeps the public page and
+available resources in a separate application record. It runs in the
+background, supports stopping and can resume review after reload. Missing
+resources and unopened sections remain review gaps. Document and form images
+open in a shared viewer with wheel zoom, drag to pan and a resize grip.
+[Source-copy workflow](../../docs/SOURCE_COPY_WORKFLOW.md)
 
-Up to 100 selected search links are sealed and restored from the workspace. Selecting a link does not inspect or apply for it. If another window changes the selection, reload before saving further changes.
+Board results save as they arrive. A web search batch normally checkpoints
+every five seconds and at normal shutdown. If interrupted, the batch opens
+with its saved results and an incomplete status. An unplanned stop can lose
+work since the last checkpoint. The app reports failures to save a checkpoint
+or completed history. Up to 100 selected search links persist. Reload if
+another window changed the saved selection.
 
-The executable and its OpenSSL DLL must be distributed together. Installation, portable dependency provisioning, backup and key recovery are not yet complete. See `docs/WEB_PROTOTYPE_CHECKPOINT.md` for current capabilities and limitations.
+During some upgrades, the app rechecks legacy requisitions in the background.
+It checks one eligible job or skips a page of 64 at a time. Progress survives
+interruption and retains existing duplicate decisions. New duplicate search
+waits until the recheck completes. [Saved-job comparison](../../docs/g1/CPU_DUPLICATE_REVIEW_2026-12-02.md)
 
-The project uses free local tools and must not require paid APIs. Wider-web search uses a user-configured SearXNG-compatible provider. Model-assisted features run on the PC through the app-owned llama.cpp runtime. In Settings, select reviewed Qwen or check a compatible local GGUF pair. [Runtime setup and installation](../../docs/RUNTIME_SETUP.md)
+## Assemble and maintain a local package
 
-To create a local prototype ZIP after a build, use Python 3.11 or newer:
+Use Python 3.11 or newer. Choose a new output file inside the repository.
 
 ```powershell
 ./apps/web_app/scripts/build-windows.ps1 -Release
 python ./apps/web_app/scripts/package-windows.py --release --output ./prototype-local/waypoint-release.zip
 ```
 
-The output path must be new and inside the repository. Packaging verifies the build receipt and locked normal/build dependency licenses. The default bundle provisions the pinned llama.cpp server, Python and PDF libraries, headless Chromium and LibreOffice. Model weights are installed separately. Required Microsoft C++ DLLs are extracted from the publisher-signed redistributable into the app package. LibreOffice is provisioned from the pinned MSI unless an explicit directory is supplied. Offline inputs include `--python-package`, `--wheel-dir`, `--chromium-archive`, `--llama-cpp-archive`, `--vcrt-installer` and `--libreoffice-msi`.
+Packaging verifies the build receipt, dependency inventory, and bundled
+bytes. The default development ZIP includes the OpenSSL DLL, pinned llama.cpp,
+Python and PDF libraries, Chromium, LibreOffice, and the required Microsoft
+runtime DLLs. Install model weights separately. The ZIP is unsigned. If you
+built with a custom target directory, pass `--build-dir <directory>` to the
+packager using the profile directory reported by the build helper.
 
-Packaging verifies the executable and library bytes as it writes them. The finished ZIP and its original build receipt appear together at the requested destination. A stopped process can leave a sibling `.waypoint-package-*` staging directory. Retry with the same destination when it is still free.
+The packager accepts verified offline inputs through `--python-package`,
+`--wheel-dir`, `--chromium-archive`, `--llama-cpp-archive`, `--vcrt-installer`
+and `--libreoffice-msi`. An existing complete LibreOffice distribution can
+be passed with `--libreoffice-dir`. Allow at least 4 GiB free for default
+LibreOffice provisioning. An interrupted package run can leave a sibling
+`.waypoint-package-*` staging directory. Retry after checking that the final
+output path is free. [Default installer steps](../../docs/RUNTIME_SETUP.md#default-installation)
 
-Exact size and hash checks apply to all pinned inputs. The ZIP is an unsigned development prototype. Its manifest verifies file integrity.
-
-The installer checks the destination for space to hold the extracted application plus a 512 MiB reserve. It copies the package to a staging folder beside the final location, including hidden files. It verifies the staged layout, manifest, executable, OpenSSL and inventoried dependencies before publishing the application directory. A failed copy retains its working folder for inspection.
-
-For offline repair, exit Smart Jobseeker from the tray and run the installer from the original extracted package with `-Repair` and `-InstallDirectory`. The installer checks the existing manifest and inventory before replacing the program files. The previous copy stays in the adjacent repair folder. If repair is interrupted after moving the previous copy, run the original installer with `-InstallDirectory` and `-RestoreFrom`, passing the adjacent `.smart-jobseeker-install-*` folder while the original installation path is free. Repair requires a separate workspace path when candidate files live inside the program directory.
-
-If Cargo used a custom target directory or target triple, pass `--build-dir <directory>` pointing to the profile directory printed by the build helper. Use `--release` when packaging a release build; the receipt must match the selected profile and files.
-
-By default, packaging downloads the pinned official LibreOffice 26.8.2 x64 MSI on Windows, verifies its SHA-256 and extracts it into a private build directory. The download is approximately 359 MiB and provisioning requires at least 4 GiB of free disk space. For offline builds, pass `--libreoffice-msi <path>` with the matching pinned MSI, or `--libreoffice-dir <directory>` with a complete existing distribution. Use `--no-libreoffice` only to deliberately create an incomplete package. A failed extraction retains its staging directory for inspection. Bundling substantially increases package size and time. The installer checks the bundled files against the manifest.
+The installer checks the manifest and staged files before publishing the
+program directory and requires a 512 MiB reserve beyond the extracted program.
+Exit from the tray before repair. Run the original package's `install.ps1`
+with `-Repair` and the selected `-InstallDirectory`. Repair retains the
+previous program copy in an adjacent `.smart-jobseeker-install-*` folder.
+If interrupted after the old program directory moved, use `-RestoreFrom` with
+that recovery folder while the original install path is free. Move workspace
+data out of the program directory before repair. Keep the executable and its
+OpenSSL DLL together.
+[Existing installs and repair](../../docs/RUNTIME_SETUP.md#existing-installations) · [Verified package and recovery scope](../../docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)

@@ -1769,6 +1769,43 @@ The saved batch cleared at completion. The native model made zero starts.
 All four listeners closed. The build SHA-256 was
 `29dc7b9d6cea08411584d439a61cd0a6ce44eca4afed2db5d74ed6dbfa6fdc80`.
 All 198 JavaScript cases, 358 Chromium zoom checks and three keyboard
-dividers passed. The combined Windows standard-account and large encrypted
-workspace run is queued.
-[Combined Windows qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47137876476)
+dividers passed. The standard hosted Windows run passed all five jobs.
+The combined standard-account and large encrypted workspace run is in progress.
+[Standard Windows qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47137845963) · [Combined Windows qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47137876476)
+
+#### Keeping a recovered assessment with its saved job
+
+At `5ff2537c`, manual, automatic and batch assessment controls send both the
+task ID and the saved job ID. The owner checks the job before handing out a
+result or accepting a stop or discard request. Completed replay retains the
+job ID even when the response is a failure. A stale browser reference clears
+its own saved task pointer and leaves the assessment with its original job.
+A stopped batch holds its controls while a discard request is outstanding.
+
+The compiled owner-loop test held a fictional runtime in preflight, refused
+status, cancellation and discard for the wrong job, and then verified the
+correct result path and normal shutdown. The completed-task regression
+verified binding before collection and during replay. At 1,280 and 412 pixels,
+the 120,000-job browser checks sent the exact job ID on each recovered status
+request. They repeated the automatic and batch journeys, including reload and
+the archived job skip. These browser runs intercepted fictional responses.
+Each group closed all four owned listeners. Linux passed 1,552 Rust tests in
+43 sections, 198 JavaScript cases and 90 compiled Chromium geometry cases.
+The optimized asset SHA-256 was
+`bcc4aa8813c2ba04980943cd8a03c2949be67a9318b221ad9e2a397937bc606f`.
+[Operation identity guidance](https://google.aip.dev/151)
+
+#### Portable tracker after a closed workspace restore
+
+The expanded backup qualifier checks both a shortlisted archived role with
+a saved application packet and an active role with a French and Japanese
+title, a requisition and an exact listing link. It checks every field, the
+version and the ID order, then reads the export again after the original
+workspace is moved offline. The compiled Linux SQLite run verified that both
+exports decoded to the same bytes. It also reopened 13 workspace files,
+five PDFs and the exact 14,346,385-byte unsent draft and verified all nine
+packet members. Both listeners closed. The decoded tracker SHA-256 was
+`0c0949c752eeb9a0c8efb115f6ab07c9dab7d8f34b786cda1de6e95af60b65ed`.
+The normal Windows backup step and installed qualification use this same
+runner. The installed Windows tracker check requires a fresh run.
+[Compiled backup qualifier](../../tools/qualify_workspace_backup.py) · [UTF-8 JSON interchange](https://www.rfc-editor.org/rfc/rfc8259.html#section-8.1)

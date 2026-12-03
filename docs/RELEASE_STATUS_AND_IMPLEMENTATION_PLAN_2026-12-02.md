@@ -11,14 +11,15 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU code checkpoint is `9e3d947a`. Each verification row
+`acc24cee`. The CPU application checkpoint is `5ff2537c`, with the expanded
+backup qualifier at `91e6c750`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/9e3d947a2ecfbb3962fd6a5a509cd07a8c2eec4e) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/5ff2537c7b6da5727fea05ea7be8518eb3308da1) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `9e3d947a` covers 274,248 physical lines across
+The December source map for `5ff2537c` covers 274,517 physical lines across
 all 904 first-party source, test and configuration files. It maps
-12,588 function and callback spans. The method pass matched 303 literal
+12,601 function and callback spans. The method pass matched 303 literal
 browser call sites, including related saved postings. One explicit call
 uses the computed form-snapshot route. Twenty-nine other calls use
 wrappers or conditional arguments.
@@ -27,7 +28,7 @@ whole files at an earlier revision and eight archive, installation and
 document files at a later revision, with overlap. The remaining semantic
 review starts at the route dispatcher, the form preview and browser form
 extraction. Each refactor has an entry point and a workflow test below.
-[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and review coverage](architecture/SOURCE_AUDIT_2026-11-21.md#ranked-fit-recovery-source-pass)
+[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and review coverage](architecture/SOURCE_AUDIT_2026-11-21.md#assessment-ownership-and-documentation-pass)
 
 ## What changed for a job seeker
 
@@ -510,6 +511,16 @@ all five CI jobs at `3edb6bbe`.
    together. State exactly which workflows met their gates, which require
    manual review and which were untested. The maintainer decides supported
    scope, signing, distribution and release after reviewing that record.
+5. Apply the same contract format across source languages. Start with the
+   HTTP dispatcher, task owners, and durable storage. For each family,
+   enumerate routes and callers, explain arguments and return values,
+   capture errors and side effects, and move related logic behind one owner.
+   Verify method, route, response, persisted data and restart behavior on
+   the original entry point. Keep dated evidence at the tested revision.
+   Review the candidate README, Windows packaging guide, runtime setup,
+   contributor guidance and architecture against that evidence. Check
+   relative paths and heading anchors after each documentation pass.
+   [Function contract conventions](agent-tools.md#function-contracts-and-documentation-ownership)
 
 ### Architecture work that can proceed on CPU
 
@@ -546,6 +557,14 @@ all five CI jobs at `3edb6bbe`.
    full semantic reads and exercised workflows. Revisit changed files at
    the next checkpoint. Use the actual host language to resolve parser
    recovery markers in PowerShell, CSS or embedded expressions.
+5. Assessment recovery now checks the exact job before status, cancellation
+   or discard. Preserve the same bindings when moving the eight fit endpoints
+   from the dispatcher into their own route module. Compare the routing
+   inventory before and after the move. Verify preflight, cancel, replay,
+   empty and archived applications, stale review revisions, and the same
+   compiled ranked recovery journeys. Follow with the largest form and
+   document route families after their existing callers are mapped.
+   [Assessment recovery qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-recovered-assessment-with-its-saved-job)
 [Source and parser scope](architecture/SOURCE_AUDIT_2026-11-21.md#structural-coverage-of-the-december-2-tree)
 
 ### Hosted checks during planning updates
@@ -574,9 +593,13 @@ documents so later records can cite the exact code that ran.
    encrypted workspace and later failed its keyboard check. The standard
    Windows run on that source passed. The updated keyboard qualifier also
    passed 358 zoom cases and all three dividers on Windows. Repeat the
-   download from the installed standard-account workspace and parse the
-   retained bytes.
-   [Export evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#measuring-the-shape-of-a-portable-job-tracker--3-december-2026) · [Hosted verification](https://github.com/strmt7/smart-job-seeker/actions/runs/47118224320)
+   download from the installed standard-account workspace. The updated
+   restore runner checks both archived and active roles, verifies every
+   field, and compares decoded bytes before and after relocating the
+   workspace. It passed with the compiled Linux SQLite app. Run it on the
+   installed standard-account Windows package and record both the export
+   receipt and the final installation result.
+   [Export evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#measuring-the-shape-of-a-portable-job-tracker--3-december-2026) · [Closed-restore export](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#portable-tracker-after-a-closed-workspace-restore) · [Hosted verification](https://github.com/strmt7/smart-job-seeker/actions/runs/47118224320)
 
 ## PC-return runbook
 

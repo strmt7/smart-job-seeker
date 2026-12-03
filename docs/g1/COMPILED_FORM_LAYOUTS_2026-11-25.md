@@ -7,7 +7,7 @@ the active UI and opens the saved result after app restart. Each case uses
 its original archived pages and expected outcomes. The controller binds the
 same checked career facts to the job in its own encrypted workspace and
 preserves the original and rebound input identities. These are fictional,
-isolated replay cases. [Evaluation procedure](../FORM_EVALUATION.md#checked-history-cases-in-the-compiled-app)
+isolated replay cases. [Evaluation procedure](../FORM_EVALUATION.md#saved-candidate-cases-in-the-compiled-app)
 
 ## Work-history list and scripted editor
 

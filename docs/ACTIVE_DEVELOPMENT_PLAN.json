@@ -21,9 +21,9 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "9e3d947a2ecfbb3962fd6a5a509cd07a8c2eec4e",
-    "rust_checkpoint": "a196bce8dadf32b4e392e1dc184f43fe11ef58c2",
-    "linux_workspace": {"passed": 1550, "failed": 0, "ignored": 332, "sections": 43},
+    "code_checkpoint": "5ff2537c7b6da5727fea05ea7be8518eb3308da1",
+    "rust_checkpoint": "5ff2537c7b6da5727fea05ea7be8518eb3308da1",
+    "linux_workspace": {"passed": 1552, "failed": 0, "ignored": 332, "sections": 43},
     "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 198},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
@@ -297,7 +297,7 @@
       "same_id_after_import_and_move": true, "previous_route_alias_preserved": true,
       "archive_and_shortlist_preserved": true, "exact_unsent_draft_bytes": 397,
       "contradictory_route_refused": true, "binding_rolled_back_with_failed_board_receipt": true,
-      "pending_windows_run": 47132728779,
+      "windows_run": 47132728779, "windows_jobs_passed": 5,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#refreshing-a-manually-saved-greenhouse-listing-in-place"
     },
     "greenhouse_manual_tracking": {
@@ -305,22 +305,42 @@
       "exact_tracked_link_preserved": true, "ambiguous_post_skipped": true,
       "meaningful_query_difference_preserved": true, "exact_unsent_draft_bytes": 397,
       "synthetic_address_rows": 120005, "indexed_lookup_median_us": 27.82,
-      "default_planner_median_us": 23293.53, "pending_windows_run": 47134871153,
+      "default_planner_median_us": 23293.53, "windows_run": 47134871153, "windows_jobs_passed": 5,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-attribution-on-a-tracked-application-link"
     },
     "automatic_fit_ranked_recovery": {
       "source": "c73c0892bd9ad3b3f2ad93919998ce315c6ecb22", "jobs_in_fixture": 120000,
       "widths": [1280,412], "tasks_recovered_per_width": 2, "full_ranked_requests_per_width": 1,
       "status_reads_per_width": 4, "native_model_starts": 0, "closed_listeners": 4,
-      "pending_windows_run": 47135607809,
+      "windows_run": 47135607809, "windows_jobs_passed": 5,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-pending-automatic-estimate-from-ranked-pages"
     },
     "saved_fit_batch_ranked_recovery": {
       "source": "9e3d947a2ecfbb3962fd6a5a509cd07a8c2eec4e", "jobs_in_fixture": 120000,
       "widths": [1280,412], "full_ranked_requests_per_width": 1, "exact_scoped_reads_per_width": 2,
       "paused_progress_reopened": true, "archived_jobs_skipped_per_width": 1, "native_model_starts": 0,
-      "native_closed_listeners": 4, "pending_combined_windows_run": 47137876476,
+      "native_closed_listeners": 4, "windows_run": 47137845963, "windows_jobs_passed": 5,
+      "pending_combined_windows_run": 47137876476,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-a-previously-saved-fit-batch-from-ranked-pages"
+    },
+    "exact_assessment_ownership": {
+      "source": "5ff2537c7b6da5727fea05ea7be8518eb3308da1", "jobs_in_fixture": 120000,
+      "widths": [1280,412], "wrong_job_actions_refused": ["status","cancel","discard"],
+      "terminal_replay_checked": true, "automatic_and_batch_requests_bound_to_job": true,
+      "native_model_starts": 0, "closed_listeners_per_browser_group": 4,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-recovered-assessment-with-its-saved-job"
+    },
+    "browser_startup_diagnostics": {
+      "source": "3cf1aecb24361708ef080d9dffe0e3548527d474", "linux_cdp_cases_passed": 142,
+      "additional_candidate_errors_retained": true, "exited_browser_detected_during_http_startup": true,
+      "windows_run": 47140226325
+    },
+    "closed_restore_tracker_export": {
+      "qualifier_source": "91e6c75054fc86fb79cc75fe3fa7861039f66d99", "linux_database": "SQLite",
+      "jobs_exported": 2, "archived": 1, "unchanged_after_restore": true, "closed_listeners": 2,
+      "decoded_sha256": "0c0949c752eeb9a0c8efb115f6ab07c9dab7d8f34b786cda1de6e95af60b65ed",
+      "installed_windows_tracker_qualification_pending": true,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#portable-tracker-after-a-closed-workspace-restore"
     },
     "email_composer_context_race": {
       "source": "2b7e3501356fc8d8637a710826e2647c0d37ea80", "jobs_in_fixture": 120000, "widths": [1280,412],

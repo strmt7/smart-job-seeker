@@ -163,6 +163,41 @@ Windows/MSVC is the primary toolchain. The web interface uses JavaScript; docume
 operations may use the configured local Python worker. Python and Node are also
 used by development tools and tests. Do not add WSL or Docker as product requirements.
 
+## Function contracts and documentation ownership
+
+Begin a boundary function's description with the action it performs. Name the
+meaning of inputs that a type alone cannot express. Include units, optional
+values, expected identifiers, ordering, and ownership when they affect the
+caller. Explain the returned result, including empty and partial outcomes,
+and record observable side effects such as a persistent write or worker
+startup. Describe conditions under which a caller must retry, refresh, or
+retain the original selection.
+
+Use each language's native documentation format:
+
+| Source | Format |
+| --- | --- |
+| Rust | Use `///` and name arguments with backticks. Use `# Errors`, `# Panics`, or `# Safety` when the contract calls for them. Link to the owning type or function. |
+| JavaScript | Use JSDoc with `@param`, `@returns`, and applicable `@throws`. Document resolved promise values and events or storage changes the caller can observe. Use named function parameters or object properties consistently. |
+| Python | Use a summary docstring followed by `Args`, `Returns` and applicable `Raises` sections when those details need explanation. Prefer a typed signature for simple helpers. |
+| PowerShell | Use comment-based help with `.SYNOPSIS`, `.PARAMETER` and `.OUTPUTS`. Describe path prerequisites, files created, and relevant failure or recovery behavior. |
+
+Apply the format first to HTTP routes, public Rust APIs, background task
+lifecycle functions, storage transactions, and scripts people run. Use the
+same structure for important private functions when a caller could otherwise
+miss an invariant. Keep stable policy at its owner and link to it from callers.
+Check prose against normal entry points and saved-data compatibility.
+[Rustdoc conventions](https://doc.rust-lang.org/rustdoc/how-to-write-documentation.html) · [JSDoc parameter syntax](https://jsdoc.app/tags-param) · [Python docstrings](https://peps.python.org/pep-0257/) · [PowerShell comment-based help](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_comment_based_help)
+
+The root README explains what a candidate can do. The app README owns build
+and package steps. Runtime setup owns installation and recovery procedures.
+Current architecture explains ownership and data flow. The release plan owns
+active criteria, and dated evidence records exact tested source and workloads.
+When a workflow moves or changes, update its owning guide and check inbound
+links and references to its labels, endpoints, or commands. Record semantic
+review by file or workflow and report structural coverage separately.
+[Product README](../README.md) · [Windows guide](../apps/web_app/README.md) · [Runtime setup](RUNTIME_SETUP.md) · [Current architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md) · [Release plan](RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
+
 ## Headless and live browser rules
 
 Use the headless boundaries in the repository instructions for every development

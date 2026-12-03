@@ -5,8 +5,8 @@ Read [AGENTS.md](../AGENTS.md) and the
 [active development queue](ACTIVE_DEVELOPMENT_PLAN.json). Its `next_task`
 and `start_requirements` identify the next work. The
 [architecture plan](architecture/IMPLEMENTATION_2026-11-21.md) covers
-implementation order, and the [readiness review](RELEASE_READINESS_REVIEW_2026-11-20.md)
-links the latest measured results and open gates.
+implementation order. The [release status and implementation plan](RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
+links current results, reproducible checks and open gates.
 
 The November 30 R02 development panel adds three reproducible fictional
 archives across an attachment workflow, a manual handoff and a delayed
@@ -30,7 +30,7 @@ python3.13 -B -m unittest discover -s tools/tests
 python3.13 -B crates/waypoint_browser/tests/test_rehearsal_worker.py
 python3.13 -B crates/waypoint_browser/tests/test_rehearsal_replay.py
 node --check apps/web_app/web/app.js
-for test in apps/web_app/tests/*-ui.test.js; do node "$test" || exit 1; done
+node --test apps/web_app/tests/*.test.js
 ```
 
 Rust checks use the toolchain in [rust-toolchain.toml](../rust-toolchain.toml).

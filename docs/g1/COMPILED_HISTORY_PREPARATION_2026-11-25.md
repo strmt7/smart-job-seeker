@@ -18,7 +18,7 @@ the job identifier differs from the original. It updates the candidate hash
 in a private copy of the truth bundle. The manifest, checked history and
 expected form outcomes stay bound to their original values. The retained
 candidate bytes, captured images, native values and final review are graded
-against the same schema 6 contract. [Evaluation procedure](../FORM_EVALUATION.md#checked-history-cases-in-the-compiled-app)
+against the same schema 6 contract. [Evaluation procedure](../FORM_EVALUATION.md#saved-candidate-cases-in-the-compiled-app)
 
 The first seed attempt exposed a missing materials directory in the fixture.
 The revised fixture uses the attempt's usual sibling folders. A later seed

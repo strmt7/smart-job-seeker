@@ -2,7 +2,7 @@
 
 Reviewed 2026-11-10. Development must leave no owned workers, model loads,
 temporary servers, services, scheduled tasks or startup entries behind. The
-[agent ownership rules](../AGENTS.md#development-process-and-host-ownership)
+[agent ownership rules](../AGENTS.md#host-ownership-and-cleanup)
 require bounded resources, verified teardown and preservation of unrelated
 workloads. This is a lifecycle requirement, not a claim that all memory leaks
 have been disproved.

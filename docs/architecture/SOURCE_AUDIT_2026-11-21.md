@@ -1228,3 +1228,34 @@ an unspecified provider version and no native result. Oversized evidence
 still yields a compact failure receipt. A separate capture from the pinned
 environment successfully retained the official Python documentation, HTTP
 status and content digest. [Python package metadata](https://docs.python.org/3/library/importlib.metadata.html#importlib.metadata.PackageNotFoundError) · [Capture code](../../tools/crawl4ai_research.py)
+
+### Assessment ownership and documentation pass
+
+At `5ff2537c`, the structural inventory covers all 274,517 physical lines
+in 904 first-party source, test and configuration files, including 12,601
+function and callback spans. The structure receipt SHA-256 was
+`39413b2e727486fd496a2080c4c51c3f763f84741212f49db3e0964a4117c4ac`.
+The method inventory matched 303 literal calls. It separately records the
+one computed form snapshot route and 29 wrapper or conditional call sites.
+The method receipt SHA-256 was
+`c00b683046c4aeed6b8d84c258a411e83c53a1cc465`.
+
+The manual review followed assessment ownership across the app dispatcher,
+owner state, browser recovery, stopped-batch controls, and terminal replay.
+It also followed browser startup from the binary selection through the
+loopback handshake and process cleanup. All 142 Linux Chromium fixture cases
+passed, including the complete first-party local cohort. New startup tests
+keep all failed browser candidates visible and stop waiting after a child
+exits. Earlier hosted navigation and startup timeouts retain their own
+observed failure stages.
+
+The first documentation pass followed the candidate README, Windows guide,
+cloud checks, runtime setup and release plan. It established a common contract
+format for Rust, JavaScript, Python and PowerShell and checked tracked Markdown
+links with a GitHub-flavored lexer and heading slug generator. The pass read
+405 Markdown files, repaired four stale in-scope headings and preserved the
+workspace layout permalink. One stale heading remains in a historical
+detector report. The semantic review ledger remains narrower than the
+structural inventory. It will expand with each route family and workflow
+review.
+[Assessment ownership qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-recovered-assessment-with-its-saved-job) · [Contributor contract](../agent-tools.md#function-contracts-and-documentation-ownership)
