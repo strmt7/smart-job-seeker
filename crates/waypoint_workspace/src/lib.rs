@@ -1751,6 +1751,13 @@ impl Workspace {
                 store.set_job_remote_evidence(&id, &hash, posting.remote_evidence)?;
             }
         }
+        if posting.source == "greenhouse" {
+            store.set_greenhouse_posting_ids(
+                &id,
+                &posting.employer_namespace,
+                posting.greenhouse_posting_ids,
+            )?;
+        }
         if matches!(posting.source.as_str(), "jobicy" | "lever") {
             store.set_published_salary(
                 &id,

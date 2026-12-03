@@ -1,6 +1,14 @@
 //! Identify publisher posting IDs from their exact public listing addresses.
+use std::num::NonZeroU64;
 use unicode_normalization::UnicodeNormalization;
 use url::Url;
+
+/// A board's public posting and the underlying job it advertises.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct GreenhousePostingIds {
+    pub post: NonZeroU64,
+    pub job: NonZeroU64,
+}
 
 /// A board can supply an instruction to look up an identifier in another field.
 pub fn is_requisition_reference_label(source: &str, value: &str) -> bool {

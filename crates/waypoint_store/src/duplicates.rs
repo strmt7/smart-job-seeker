@@ -4,7 +4,10 @@ use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use unicode_normalization::UnicodeNormalization;
-use waypoint_domain::posting_identity::is_requisition_reference_label;
+use waypoint_domain::{
+    posting_identity::{is_requisition_reference_label, GreenhousePostingIds},
+    JobIdentityId,
+};
 
 const DUPLICATE_REVIEW_PAGE_SIZE: usize = 15;
 
@@ -456,6 +459,36 @@ fn employer_acronym(s: &str) -> Option<String> {
 }
 
 impl Store {
+    /// Record the current identity from a fetched Greenhouse board in the listing transaction.
+    pub fn set_greenhouse_posting_ids(
+        &self,
+        job: &JobIdentityId,
+        board: &str,
+        ids: Option<GreenhousePostingIds>,
+    ) -> rusqlite::Result<()> {
+        match ids {
+            Some(ids) => {
+                self.conn.execute(
+                    "INSERT INTO greenhouse_posting_ids(job_id,listing_url,board,posting_id,internal_job_id)
+                     SELECT id,canonical_url,?2,?3,?4 FROM jobs
+                     WHERE id=?1 AND source='greenhouse' AND canonical_url IS NOT NULL
+                     ON CONFLICT(job_id) DO UPDATE SET listing_url=excluded.listing_url,board=excluded.board,
+                       posting_id=excluded.posting_id,internal_job_id=excluded.internal_job_id
+                     WHERE listing_url<>excluded.listing_url OR board<>excluded.board
+                       OR posting_id<>excluded.posting_id OR internal_job_id<>excluded.internal_job_id",
+                    params![job.as_str(), board, ids.post.to_string(), ids.job.to_string()],
+                )?;
+            }
+            None => {
+                self.conn.execute(
+                    "DELETE FROM greenhouse_posting_ids WHERE job_id=?1",
+                    [job.as_str()],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
     /// Add a usable identifier and refresh its review candidates atomically.
     pub fn add_requisition_and_refresh(&self, job: &StoredJob) -> rusqlite::Result<bool> {
         let transaction = self.conn.unchecked_transaction()?;
@@ -1307,8 +1340,13 @@ impl Store {
     ) -> rusqlite::Result<Vec<PossibleDuplicate>> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT d.job_a,d.job_b,d.score,d.reason,d.status,d.preferred_job,d.revision,
-                    a.requisition_id,a.source,a.canonical_url,b.requisition_id,b.source,b.canonical_url
-             FROM {table} LEFT JOIN jobs a ON a.id=d.job_a LEFT JOIN jobs b ON b.id=d.job_b {suffix}"
+                    a.requisition_id,a.source,a.canonical_url,b.requisition_id,b.source,b.canonical_url,
+                    CASE WHEN ga.board=gb.board AND ga.posting_id<>gb.posting_id
+                         THEN ga.internal_job_id=gb.internal_job_id END
+             FROM {table} LEFT JOIN jobs a ON a.id=d.job_a LEFT JOIN jobs b ON b.id=d.job_b
+             LEFT JOIN greenhouse_posting_ids ga ON ga.job_id=d.job_a AND a.source='greenhouse' AND ga.listing_url=a.canonical_url
+             LEFT JOIN greenhouse_posting_ids gb ON gb.job_id=d.job_b AND b.source='greenhouse' AND gb.listing_url=b.canonical_url
+             {suffix}"
         ))?;
         let rows = stmt.query_map(params, |row| {
             let a_id: Option<String> = row.get(7)?;
@@ -1337,11 +1375,22 @@ impl Store {
                         url: b_url.as_deref(),
                     },
                 ),
+                row.get::<_, Option<bool>>(13)?,
             ))
         })?;
         let mut result = Vec::new();
         for row in rows {
-            let (job_a, job_b, score, reason, status, preferred_job, revision, requisitions) = row?;
+            let (
+                job_a,
+                job_b,
+                score,
+                reason,
+                status,
+                preferred_job,
+                revision,
+                requisitions,
+                shared_job,
+            ) = row?;
             let previous_decision = if status == "pending"
                 && reason.starts_with("Listing changed after duplicate review;")
             {
@@ -1361,6 +1410,13 @@ impl Store {
             };
             expose_recoverable_decision(&mut pair);
             note_requisition_evidence(&mut pair, requisitions);
+            if let Some(shared) = shared_job {
+                pair.reason.push_str(if shared {
+                    " The Greenhouse board links these separate postings to the same job."
+                } else {
+                    " The Greenhouse board links these postings to different jobs."
+                });
+            }
             result.push(pair);
         }
         Ok(result)

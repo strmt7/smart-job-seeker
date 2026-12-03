@@ -7,6 +7,7 @@
 
 use waypoint_domain::posting_identity::{
     ashby_board_posting, is_board_name, is_requisition_reference_label, public_listing_url,
+    GreenhousePostingIds,
 };
 use waypoint_policy::{Operation, PermissionRegistry};
 use waypoint_search::identity_key;
@@ -32,6 +33,8 @@ pub struct RawPosting {
     /// the employer's requisition number.
     #[serde(default)]
     pub identity_requisition_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub greenhouse_posting_ids: Option<GreenhousePostingIds>,
     pub requisition_id: Option<String>,
     pub employer_namespace: String,
     pub title: String,
@@ -85,6 +88,8 @@ impl std::error::Error for ConnectorError {}
 struct GreenhouseJob {
     #[serde(default)]
     id: Option<serde_json::Value>,
+    #[serde(default)]
+    internal_job_id: Option<serde_json::Value>,
     #[serde(default)]
     requisition_id: Option<serde_json::Value>,
     #[serde(default)]
@@ -297,6 +302,15 @@ pub fn parse_greenhouse(board: &str, payload: &str) -> Result<Vec<RawPosting>, C
                 Some(serde_json::Value::String(s)) => Some(s.clone()),
                 _ => None,
             };
+            let greenhouse_posting_ids = req
+                .as_deref()
+                .and_then(|value| value.parse().ok())
+                .zip(
+                    j.internal_job_id
+                        .as_ref()
+                        .and_then(|value| value.as_u64().and_then(std::num::NonZeroU64::new)),
+                )
+                .map(|(post, job)| GreenhousePostingIds { post, job });
             let requisition = match &j.requisition_id {
                 Some(serde_json::Value::Number(n)) => Some(n.to_string()),
                 Some(serde_json::Value::String(s))
@@ -320,6 +334,7 @@ pub fn parse_greenhouse(board: &str, payload: &str) -> Result<Vec<RawPosting>, C
                 source_url: j.absolute_url.clone(),
                 application_url: None,
                 identity_requisition_id: req.clone(),
+                greenhouse_posting_ids,
                 requisition_id: requisition,
                 employer_namespace: board.to_string(),
                 title: j.title,
@@ -541,6 +556,7 @@ pub fn parse_lever(company: &str, payload: &str) -> Result<Vec<RawPosting>, Conn
                     .and_then(|application| safe_application_url(&j.hosted_url, application)),
                 source_url: j.hosted_url,
                 identity_requisition_id: None,
+                greenhouse_posting_ids: None,
                 requisition_id: Some(j.id.clone()),
                 employer_namespace: company.to_string(),
                 title: j.text,
@@ -682,6 +698,7 @@ pub fn parse_ashby(org: &str, payload: &str) -> Result<Vec<RawPosting>, Connecto
                     .and_then(|application| safe_application_url(&source_url, application)),
                 source_url,
                 identity_requisition_id: None,
+                greenhouse_posting_ids: None,
                 requisition_id,
                 employer_namespace: org.to_string(),
                 title: j.title,
@@ -779,6 +796,7 @@ pub fn parse_jobicy(payload: &str) -> Result<Vec<RawPosting>, ConnectorError> {
             source_url: url.into(),
             application_url: None,
             identity_requisition_id: None,
+            greenhouse_posting_ids: None,
             requisition_id: Some(id.clone()),
             employer_namespace: employer.into(),
             title: title.into(),
@@ -1115,9 +1133,9 @@ mod tests {
     #[test]
     fn greenhouse_retains_posting_ids_without_a_requisition_reference_label() {
         let payload = r#"{"jobs":[
-            {"id":401,"title":"Investigator","requisition_id":"See Opening ID"},
-            {"id":402,"title":"Account Executive","requisition_id":" see opening id "},
-            {"id":403,"title":"Engineer","requisition_id":"OPEN-42"}
+            {"id":401,"internal_job_id":987,"title":"Investigator","requisition_id":"See Opening ID"},
+            {"id":"402","internal_job_id":987,"title":"Account Executive","requisition_id":" see opening id "},
+            {"id":403,"internal_job_id":null,"title":"Engineer","requisition_id":"OPEN-42"}
         ],"meta":{"total":3}}"#;
         let rows = parse_greenhouse("fixture", payload).unwrap();
         assert_eq!(rows.len(), 3);
@@ -1126,6 +1144,11 @@ mod tests {
         assert_eq!(rows[0].requisition_id, None);
         assert_eq!(rows[1].requisition_id, None);
         assert_eq!(rows[2].requisition_id.as_deref(), Some("OPEN-42"));
+        assert_eq!(rows[0].greenhouse_posting_ids.unwrap().post.get(), 401);
+        assert_eq!(rows[1].greenhouse_posting_ids.unwrap().post.get(), 402);
+        assert_eq!(rows[0].greenhouse_posting_ids.unwrap().job.get(), 987);
+        assert_eq!(rows[1].greenhouse_posting_ids.unwrap().job.get(), 987);
+        assert_eq!(rows[2].greenhouse_posting_ids, None);
     }
 
     #[test]

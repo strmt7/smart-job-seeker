@@ -226,6 +226,105 @@ fn greenhouse_refresh_retains_a_saved_requisition_when_the_same_post_omits_it() 
 }
 
 #[test]
+fn greenhouse_duplicate_review_compares_the_board_job_without_merging_postings() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::open(directory.path()).unwrap();
+    let target = [DiscoveryTarget::new("greenhouse", "vercel")];
+    let mut payload = serde_json::json!({"jobs":[
+        {"id":401, "title":"Calibration Engineer", "absolute_url":"https://boards.greenhouse.io/vercel/jobs/401"},
+        {"id":402, "title":"Production Scientist", "absolute_url":"https://boards.greenhouse.io/vercel/jobs/402"}
+    ]});
+    let refresh = |ws: &mut Workspace, payload: &serde_json::Value, time| {
+        ws.discover(
+            &target,
+            &StaticFetcher::default().route(GH_URL, &payload.to_string()),
+            time,
+        )
+    };
+    assert_eq!(refresh(&mut ws, &payload, 100).inserted, 2);
+    let mut posts = ws.jobs().unwrap();
+    posts.sort_by(|first, second| first.title.cmp(&second.title));
+    let first = &posts[0].id;
+    let second = &posts[1].id;
+    assert_ne!(first, second);
+    ws.set_state(first, ApplicationState::Shortlisted).unwrap();
+    ws.set_job_visibility(first, true, 0).unwrap();
+    let pair = |ws: &Workspace| ws.select_duplicate_pair(second, first).unwrap().unwrap();
+    let before = pair(&ws);
+    assert!(!before.reason.contains("Greenhouse board"));
+
+    payload["jobs"][0]["internal_job_id"] = serde_json::json!(9001);
+    payload["jobs"][1]["internal_job_id"] = serde_json::json!(9001);
+    assert_eq!(refresh(&mut ws, &payload, 101).unchanged, 2);
+    let matching = pair(&ws);
+    assert_eq!(matching.status, "pending");
+    assert!(matching
+        .reason
+        .contains("separate postings to the same job"));
+    assert!(!ws
+        .decide_duplicate_at_revision(first, second, true, before.revision)
+        .unwrap());
+    assert_eq!(refresh(&mut ws, &payload, 102).unchanged, 2);
+    assert_eq!(pair(&ws).revision, matching.revision);
+    assert!(ws
+        .decide_duplicate_at_revision(first, second, false, matching.revision)
+        .unwrap());
+
+    payload["jobs"][1]["internal_job_id"] = serde_json::json!(9002);
+    assert_eq!(refresh(&mut ws, &payload, 103).unchanged, 2);
+    let distinct = pair(&ws);
+    assert_eq!(distinct.status, "different");
+    assert!(distinct
+        .reason
+        .contains("links these postings to different jobs"));
+    assert!(distinct.revision > matching.revision);
+    drop(ws);
+
+    let mut ws = Workspace::open(directory.path()).unwrap();
+    assert_eq!(pair(&ws).revision, distinct.revision);
+    assert_eq!(pair(&ws).reason, distinct.reason);
+    payload["jobs"][1]["internal_job_id"] = serde_json::Value::Null;
+    assert_eq!(refresh(&mut ws, &payload, 104).unchanged, 2);
+    let missing = pair(&ws);
+    assert_eq!(missing.status, "different");
+    assert!(!missing.reason.contains("Greenhouse board"));
+    assert!(missing.revision > distinct.revision);
+    assert_eq!(ws.job_count().unwrap(), 2);
+    for saved in &posts {
+        assert_eq!(
+            ws.job(&saved.id).unwrap().unwrap().canonical_url,
+            saved.canonical_url
+        );
+    }
+    assert_eq!(
+        ws.job(first).unwrap().unwrap().state,
+        ApplicationState::Shortlisted
+    );
+    assert!(ws.job_visibility(first).unwrap().unwrap().archived);
+
+    let other_board = [DiscoveryTarget::new("greenhouse", "fictional")];
+    let other_url = "https://boards-api.greenhouse.io/v1/boards/fictional/jobs?content=true";
+    let other = r#"{"jobs":[{"id":403,"internal_job_id":9001,"title":"Product Designer","absolute_url":"https://boards.greenhouse.io/fictional/jobs/403"}]}"#;
+    assert_eq!(
+        ws.discover(
+            &other_board,
+            &StaticFetcher::default().route(other_url, other),
+            105
+        )
+        .inserted,
+        1
+    );
+    let third = ws
+        .jobs()
+        .unwrap()
+        .into_iter()
+        .find(|job| job.title == "Product Designer")
+        .unwrap();
+    let cross_board = ws.select_duplicate_pair(first, &third.id).unwrap().unwrap();
+    assert!(!cross_board.reason.contains("Greenhouse board"));
+}
+
+#[test]
 fn greenhouse_display_name_refresh_keeps_the_saved_role() {
     let directory = tempfile::tempdir().unwrap();
     let target = [DiscoveryTarget::new("greenhouse", "vercel")];

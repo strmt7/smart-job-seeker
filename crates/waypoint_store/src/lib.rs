@@ -576,6 +576,7 @@ const MIGRATIONS: &[&str] = &[
      END;
      UPDATE meta SET value='65' WHERE key='schema_version';",
     include_str!("ranked_pages.sql"),
+    include_str!("greenhouse_posting_ids.sql"),
 ];
 
 pub mod archive_history;
@@ -2521,6 +2522,38 @@ mod tests {
                     || step.contains("SEARCH j USING COVERING INDEX jobs_requisition_lookup")
             }),
             "requisition lookup must use the indexed key: {steps:?}"
+        );
+    }
+
+    #[test]
+    fn greenhouse_posting_evidence_migration_preserves_existing_decisions_and_revisions() {
+        let conn = Connection::open_in_memory().unwrap();
+        #[cfg(feature = "sqlcipher")]
+        conn.execute_batch("PRAGMA key = 'fictional-test-key';")
+            .unwrap();
+        for migration in &MIGRATIONS[..66] {
+            conn.execute_batch(migration).unwrap();
+        }
+        conn.execute_batch(
+            r#"INSERT INTO jobs(id,title,employer,location,state,source,canonical_url) VALUES
+                ('legacy-a','Calibration Engineer','Example','','"shortlisted"','greenhouse','https://boards.greenhouse.io/example/jobs/1'),
+                ('legacy-b','Production Scientist','Example','','"discovered"','greenhouse','https://boards.greenhouse.io/example/jobs/2');
+               INSERT INTO possible_duplicates(job_a,job_b,score,reason,status,revision)
+               VALUES('legacy-a','legacy-b',90,'Prior comparison.','different',9);"#,
+        ).unwrap();
+
+        let store = Store::migrate(conn).unwrap();
+        let pair = store
+            .select_duplicate_pair("legacy-b", "legacy-a")
+            .unwrap()
+            .unwrap();
+        assert_eq!(pair.reason, "Prior comparison.");
+        assert_eq!(pair.status, "different");
+        assert_eq!(pair.revision, 9);
+        let first = JobIdentityId::new("legacy-a").unwrap();
+        assert_eq!(
+            store.get_job(&first).unwrap().unwrap().state,
+            ApplicationState::Shortlisted
         );
     }
 
