@@ -9,6 +9,7 @@ const ctx=vm.createContext({documentJobCheckGeneration:0,activeJobId:'job-a',ele
  if(path==='/api/documents/roles') return Promise.resolve({status:'current',roles:[role],selected:role,next:null});
  return new Promise(resolve=>requests.push({body,resolve}));
 }});
+ctx.readWorkspace=ctx.api;
  vm.runInContext(source.slice(source.indexOf('function documentJobPicker('), source.indexOf('function showDocumentVisual(')), ctx);
 vm.runInContext(summary,ctx);
 for(const name of ['renderSavedDocumentReview','appendSavedDocumentReviews'])vm.runInContext(source.split('\n').find(line=>line.startsWith(`function ${name}(`)),ctx);

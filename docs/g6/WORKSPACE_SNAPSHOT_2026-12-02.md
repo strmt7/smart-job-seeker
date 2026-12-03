@@ -628,3 +628,29 @@ real server endpoint. It verified the job and PDF identity, refused a
 mismatched session and job, and returned an informational response after
 the profile changed. It returned file metadata with no file bytes.
 [Review context](../../apps/web_app/src/form_review_context.rs) · [Inspection recovery tests](../../apps/web_app/tests/form-inspection-stop-ui.test.js)
+
+### Reducing work for role searches · 3 December 2026
+
+The selector borrows SQLite values during a search and reuses the text
+buffer. It constructs response rows only for matches. It also retries a
+transient busy response within the shared workspace read budget.
+
+On the same 120,000 fictional jobs, two previous and two candidate
+optimized app processes alternated. Each build returned identical
+first pages, continuations and archived selections for all six searches.
+Ten measured loopback reads per build and query gave these medians.
+
+| Search | Previous | Candidate |
+| --- | ---: | ---: |
+| Empty query | 0.85 ms | 0.76 ms |
+| Common title word | 0.80 ms | 0.64 ms |
+| Decomposed accent and posting number | 235.51 ms | 213.90 ms |
+| Two characters with no match | 235.79 ms | 207.26 ms |
+| Three words with no match | 240.30 ms | 190.00 ms |
+| Exact URL substring | 236.76 ms | 221.82 ms |
+
+These are local HTTP timings. They exclude the input debounce and browser
+rendering. The matched run needed zero retry requests and closed five
+listeners. The candidate executable SHA-256 was
+`a262ec588a1cd2741caca4653269fcbcbfdd44880d9bd7ccf96f903a33a989c6`.
+[Role filtering](../../crates/waypoint_store/src/document_roles.rs) · [Browser retry and selection](../../apps/web_app/tests/document-job-picker-ui.test.js)

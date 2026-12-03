@@ -40,24 +40,28 @@ impl DocumentRole {
             archived: row.get(6)?,
         })
     }
+}
 
-    fn matches(&self, canonical_url: &str, words: &[&str]) -> bool {
-        let fields = [
-            self.title.as_str(),
-            self.employer.as_str(),
-            self.location.as_str(),
-            self.requisition_id.as_deref().unwrap_or_default(),
-            canonical_url,
-            self.id.as_str(),
-        ];
-        let mut text = String::new();
-        for field in fields.into_iter().filter(|field| !field.is_empty()) {
+fn matches_role(row: &Row<'_>, text: &mut String, words: &[&str]) -> Result<bool, StoreError> {
+    // Search title, employer, location, requisition, URL and ID in visible order.
+    // Borrow the SQLite values and reuse the buffer for rows that do not match.
+    text.clear();
+    for column in [1, 2, 3, 4, 5, 0] {
+        let value = row.get_ref(column)?;
+        let field = value.as_str_or_null().map_err(|error| {
+            StoreError::FromSqlConversionFailure(column, value.data_type(), Box::new(error))
+        })?;
+        if let Some(field) = field.filter(|field| !field.is_empty()) {
             text.push_str(field);
             text.push(' ');
         }
-        let text = normalized(&text);
-        words.iter().all(|word| text.contains(word))
     }
+    if text.is_ascii() {
+        text.make_ascii_lowercase();
+        return Ok(words.iter().all(|word| text.contains(word)));
+    }
+    let text = normalized(text);
+    Ok(words.iter().all(|word| text.contains(word)))
 }
 
 fn normalized(value: &str) -> String {
@@ -143,23 +147,16 @@ impl Store {
         ))?;
         let mut cursor = statement.query(parameters)?;
         let mut roles = Vec::with_capacity(PAGE_SIZE);
+        let mut search_text = String::new();
         while let Some(row) = cursor.next()? {
-            let role = DocumentRole::read(row)?;
-            if !words.is_empty()
-                && !role.matches(
-                    row.get::<_, Option<String>>(5)?
-                        .as_deref()
-                        .unwrap_or_default(),
-                    words,
-                )
-            {
+            if !words.is_empty() && !matches_role(row, &mut search_text, words)? {
                 continue;
             }
             if roles.len() == PAGE_SIZE {
                 let after = roles.last().map(|role: &DocumentRole| role.id.clone());
                 return Ok((roles, after));
             }
-            roles.push(role);
+            roles.push(DocumentRole::read(row)?);
         }
         Ok((roles, None))
     }

@@ -29,7 +29,7 @@ const picker = vm.runInNewContext(`(${source.slice(start, end)})`, {
   Option: function(textContent, value) { this.textContent = textContent; this.value = value; },
   setTimeout(callback) { timer = callback; },
   clearTimeout() { timer = null; },
-  api: async (route, body) => {
+  readWorkspace: async (route, body) => {
     assert.equal(route, '/api/documents/roles');
     requests.push(body);
     if (failOnce) { failOnce = false; throw new Error('Try again'); }

@@ -2279,7 +2279,7 @@ function documentJobPicker(label, preferredId) {
     retry.setAttribute('aria-disabled', 'true');
     status.textContent = 'Finding saved jobs…';
     try {
-      const match = cursor => api('/api/documents/roles', {query, cursor, selected: selection || null});
+      const match = cursor => readWorkspace('/api/documents/roles', {query, cursor, selected: selection || null});
       let result = await match(page[page.length - 1]);
       if (current !== request) return;
       const refreshed = result.status === 'changed';

@@ -15,7 +15,7 @@ function node(tag,text=''){return {tag,textContent:text,children:[],value:'',app
   if(path.endsWith('ats-check-status')){statuses++;if(loseStatus){loseStatus=false;throw Error('Disconnected');}active=null;return {status:'complete',report:{extracted_words:1,extracted_characters:4,limitations:'Fixture',structure_notes:[],reading_order_preview:[],preview_line_truncated:true,terms:[{term:'python',present:false,posting_occurrences:1,matching_qualifications:['Fictional Python experience'],qualifications_truncated:true}],terms_truncated:false}};}
   throw Error(path);
  };
- const ctx=vm.createContext({sessionStorage,api,openDocumentEvidencePanel(doc){assert.equal(doc.id,'doc-a');return panel;},notify(){},element:node,document:{createElement:node},Option:function(text,value){this.textContent=text;this.value=value;},setTimeout:fn=>fn()});
+ const ctx=vm.createContext({sessionStorage,api,readWorkspace:api,openDocumentEvidencePanel(doc){assert.equal(doc.id,'doc-a');return panel;},notify(){},element:node,document:{createElement:node},Option:function(text,value){this.textContent=text;this.value=value;},setTimeout:fn=>fn()});
  vm.runInContext(get('function pendingAtsCheck()'),ctx);
  const fullSource=source.join('\n');
  vm.runInContext(fullSource.slice(fullSource.indexOf('function documentJobPicker('), fullSource.indexOf('function showDocumentVisual(')), ctx);
