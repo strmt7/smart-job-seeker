@@ -32,6 +32,12 @@
       "keyboard_dividers": 3, "app_exited": true,
       "executable_sha256": "f7bb18f7cfaed58b4f10beaa541f19c063ede7ed0df9bd520385321797c0622c"
     },
+    "latest_linux_large_workspace_restore": {
+      "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "database": "SQLite", "verified_files": 13,
+      "workspace_bytes": 35836284, "restored_pdfs": 5, "draft_bytes": 14346385, "verified_packet_members": 9,
+      "decoded_tracker_sha256": "0c0949c752eeb9a0c8efb115f6ab07c9dab7d8f34b786cda1de6e95af60b65ed",
+      "profile_reopened": true, "closed_listeners": 2
+    },
     "latest_linux_browser_fixtures": {
       "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "passed": 143, "failed": 0, "filtered": 4,
       "separate_native_app_form_fixtures": 4
@@ -49,14 +55,17 @@
       "unconfirmed_root_exit_run": 47182136313, "unconfirmed_root_exit_job": 144524007537,
       "navigation_timeout_run": 47184539174, "navigation_timeout_job": 144532729825,
       "navigation_cases_failed": 2, "navigation_cases_passed": 142,
-      "same_source_passing_run": 47184565554, "same_source_passing_job": 144532836751
+      "same_source_passing_run": 47184565554, "same_source_passing_job": 144532836751,
+      "radio_navigation_timeout_run": 47197498257, "radio_navigation_timeout_job": 144579583850,
+      "radio_navigation_cases_failed": 1, "radio_navigation_cases_passed": 143
     },
     "encrypted_export_admission": {
       "source": "3c1f597043272941d9b6fbf9e8aa3b735cb6490a", "windows_failure_run": 47190804700,
       "windows_failure_job": 144555458816, "windows_candidate_run": 47197498257,
       "linux_sqlcipher_store_cases_passed": 135, "linux_sqlcipher_store_cases_ignored": 4,
       "linux_competing_export_repetitions_passed": {"baseline": 30, "candidate": 30},
-      "committed_wal_row_copied": true
+      "committed_wal_row_copied": true, "windows_build_job": 144579583748,
+      "windows_workspace_tests_passed": true
     },
     "form_review_label_index": {
       "source": "05901ee1eaa3ae551fd78821691b4f2ab59e52de", "focused_cases_passed": 32,

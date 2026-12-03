@@ -60,12 +60,14 @@ Separate Windows jobs still exposed intermittent timing failures. At
 `d6b3fc26`, 143 cases passed and one could not confirm root-process exit
 after the job emptied. At `2155cacc`, 142 cases passed and two loopback
 navigations timed out, also leaving root exit unconfirmed. The separate
-dispatch at the same `2155cacc` source passed all 144 browser cases. Keep
-the sharing-lock result separate from these timing observations. For a
-recurrence, record the navigation deadline, borrowed process wait, original
-process identity observations and last job membership before changing the
-timeout or cleanup policy.
-[Root exit failure](https://github.com/strmt7/smart-job-seeker/actions/runs/47182136313/job/144524007537) · [Navigation failures](https://github.com/strmt7/smart-job-seeker/actions/runs/47184539174/job/144532729825) · [Same-source passing job](https://github.com/strmt7/smart-job-seeker/actions/runs/47184565554/job/144532836751) · [Windows job objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)
+dispatch at the same `2155cacc` source passed all 144 browser cases. The
+first browser job at `3c1f5970` passed 143 cases and timed out navigating
+the fictional radio-group page before its assertions. Keep the sharing-lock
+result separate from these timing observations. For a recurrence, record the
+navigation deadline, borrowed process wait, original process identity
+observations and last job membership before changing the timeout or cleanup
+policy.
+[Root exit failure](https://github.com/strmt7/smart-job-seeker/actions/runs/47182136313/job/144524007537) · [Navigation failures](https://github.com/strmt7/smart-job-seeker/actions/runs/47184539174/job/144532729825) · [Same-source passing job](https://github.com/strmt7/smart-job-seeker/actions/runs/47184565554/job/144532836751) · [Radio-group navigation timeout](https://github.com/strmt7/smart-job-seeker/actions/runs/47197498257/job/144579583850) · [Windows job objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)
 
 At `c8e88d02` the Windows encrypted-export race fixture returned SQLite
 `database is locked` for a competing export. The candidate at `3c1f5970`
@@ -76,8 +78,9 @@ atomically without overwriting an existing destination. Linux passed 135
 SQLCipher store cases, including a committed WAL row while the writer stayed
 open. The competing-export case passed 30 Linux repeats on each build.
 Those repetitions did not reproduce the original Windows failure. The
-candidate's Windows run checks the same fixture on the affected platform.
-[Windows failure](https://github.com/strmt7/smart-job-seeker/actions/runs/47190804700/job/144555458816) · [Candidate CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47197498257) · [SQLite busy-handler contract](https://www.sqlite.org/c3ref/busy_handler.html) · [Export implementation](../crates/waypoint_store/src/sqlcipher.rs)
+candidate passed its Windows workspace test step, which includes both the
+competing export and the committed WAL row fixture.
+[Windows failure](https://github.com/strmt7/smart-job-seeker/actions/runs/47190804700/job/144555458816) · [Candidate Windows tests](https://github.com/strmt7/smart-job-seeker/actions/runs/47197498257/job/144579583748) · [SQLite busy-handler contract](https://www.sqlite.org/c3ref/busy_handler.html) · [Export implementation](../crates/waypoint_store/src/sqlcipher.rs)
 
 ## What changed for a job seeker
 
@@ -209,6 +212,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | JavaScript and Python | At `fbf3ab52` all 173 Linux UI scripts passed. Of 193 Python tool tests, 174 passed with 19 platform skips. An earlier hosted Windows run passed 180 Python tests with two skips, plus all 17 browser-worker and 89 recorded-replay checks. |
 | Windows default install as a standard user | The schema-65 CPU bundle installed under a fresh non-administrator account, verified its Start Menu shortcut, repaired and restored 14 encrypted workspace files totaling 36,029,064 bytes. It reopened the saved profile, five PDFs and the exact 14,346,385-byte unsent draft after missing-key recovery. Bundled PDF rendering, 90 installed viewport cases, uninstall, account and profile cleanup and three closed listeners passed. The same run passed 358 separate compiled layout and real-zoom cases and 1,652 Rust tests with zero failures. [Windows standard-user run](https://github.com/strmt7/smart-job-seeker/actions/runs/47071398380/job/144131467963) |
 | Optimized application recovery | The real Linux executable restored 10 files totaling 424,818 bytes. The app verified six packet files and downloaded both PDFs. Two application processes exited normally and both loopback listeners closed. Linux used SQLite. |
+| Latest large Linux restore | The optimized `8f9b7210` executable restored 13 SQLite workspace files totaling 35,836,284 bytes. It reopened the candidate profile, verified nine packet members and recovered five PDFs and the exact 14,346,385-byte unsent draft. The decoded tracker was identical before and after the move. Both app instances exited and their listeners closed. |
 | Large packet after relocation | The current optimized Linux app restored 13 files and 35,754,364 workspace bytes. With the original offline, it reopened the exact saved profile, verified all nine packet files and downloaded the original five PDFs and 14,346,385-byte unsent draft. Both app processes and listeners closed. |
 | Saved email archive review | A matched Linux test reduced summary peak memory from about 41 MiB to 13 MiB. The same complete inventory and exact draft still reopened. The near-limit cold restore is now an option of the checked-in runner. [Email archive evidence](g1/EMAIL_ARCHIVE_CPU_2026-12-02.md) |
 | Finding a saved attempt | The compiled Linux and hosted Windows apps checked all 4,051 records over 82 pages, including one job with 2,451 attempts. Each preserved the original page order through a later insertion and restart, refused a superseded order and verified the older PDF review. Windows median page time was 217.59 ms including the isolated worker. [Archive evidence](g1/EMAIL_ARCHIVE_CPU_2026-12-02.md#reading-beyond-40-pages-for-one-job) · [Windows run](https://github.com/strmt7/smart-job-seeker/actions/runs/46924556553/job/143615505288) |
