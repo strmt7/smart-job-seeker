@@ -11,15 +11,15 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint is `5ff2537c`, with the expanded
+`acc24cee`. The CPU application checkpoint is `00a40c85`, with the expanded
 backup qualifier at `91e6c750`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/5ff2537c7b6da5727fea05ea7be8518eb3308da1) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/00a40c85d88897fe2c50a6c29a5ce74073662a8a) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `5ff2537c` covers 274,517 physical lines across
-all 904 first-party source, test and configuration files. It maps
-12,601 function and callback spans. The method pass matched 303 literal
+The December source map for `00a40c85` covers 274,749 physical lines across
+all 905 first-party source, test and configuration files. It maps
+12,617 function and callback spans. The method pass matched 303 literal
 browser call sites, including related saved postings. One explicit call
 uses the computed form-snapshot route. Twenty-nine other calls use
 wrappers or conditional arguments.
@@ -381,6 +381,13 @@ withdrawn crate version. The corrected graph and embedded inventory passed
 all five CI jobs at `3edb6bbe`.
 [Extended standard-account run](https://github.com/strmt7/smart-job-seeker/actions/runs/46931214732/job/143640034440) · [Corrected dependency checkpoint](https://github.com/strmt7/smart-job-seeker/actions/runs/46933142311)
 
+A later combined run at `9e3d947a` passed all five jobs with a 120,000-job
+encrypted workspace and a separate standard-account installation using the
+same executable. It verified 90 installed viewport cases and 358 real-zoom
+cases. The installed restore reopened the original draft and five PDFs.
+The newer installed export comparison is queued at `fb05f0c5`.
+[Combined Windows evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#combined-windows-ranked-workspace-and-standard-account-installation) · [Installed export qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47144698275)
+
 1. On a clean standard-user Windows account record OS, architecture, scaling,
    free disk, RAM, GPU, drivers and package digest. Cover fresh install,
    interrupted setup, offline restart, custom paths and repair. Exercise a
@@ -465,9 +472,11 @@ all five CI jobs at `3edb6bbe`.
       concurrent archive and Prepared-stage change during the write. The
       remaining 50 selections reopened. Ranked rows can also add and remove
       exact roles from the form review queue. Both widths verified queue
-      order, reopen and refusal after a concurrent archive change. Qualify
-      interrupted replies for both workflows before switching the default.
-      [Ranked shortlist selection](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#selecting-jobs-across-ranked-pages--3-december-2026) · [Ranked form queue actions](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#queueing-form-reviews-from-ranked-pages--3-december-2026)
+      order, reopen and refusal after a concurrent archive change. A second
+      fixture lost the start response, recovered the exact inspection and
+      advanced the intended queue once. Qualify a shortlist response lost
+      after the database commits and compare the selected IDs after reload.
+      [Ranked shortlist selection](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#selecting-jobs-across-ranked-pages--3-december-2026) · [Ranked form queue actions](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#queueing-form-reviews-from-ranked-pages--3-december-2026) · [Recovered inspection](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#advancing-a-recovered-form-review-queue-once)
    3. Both fallback sort modes now share the existing saved-assessment rules
       and the 2,000-job limit. The compiled browser compared both complete
       orderings over 106 matching jobs at two widths and discarded a held
@@ -477,15 +486,15 @@ all five CI jobs at `3edb6bbe`.
    4. Run on the installed encrypted Windows app with the normal read,
       rank and preparation workers. The opt-in `large_ranked_workspace`
       CI input exercises the compiled ranked worker on a 120,000-job
-      fictional workspace. The Linux dry run passed and the first native
-      run is in progress. Keep the installed standard-account check for
-      the packaging and desktop workflow. Check edits to claims, campaign and
+      fictional workspace. The Linux and native Windows runs passed, including
+      an independent control during a cold read. The separate installed
+      standard-account check passed in the same combined run. Check edits to claims, campaign and
       remote evidence during publication, cancellation during a write,
       reopening, first-page counts and late-page latency. Measure CPU, peak
       memory, idle footprint, and write-journal growth in the configured
       SQLite journal mode. Compare the exact selected job and application
       state before switching the regular dashboard.
-      [Native ranking run](https://github.com/strmt7/smart-job-seeker/actions/runs/47107377507)
+      [Native ranking and installed bundle](https://github.com/strmt7/smart-job-seeker/actions/runs/47137876476/job/144364891869)
    [Kubernetes consistent collection chunks](https://kubernetes.io/docs/reference/using-api/api-concepts/#retrieving-large-results-sets-in-chunks) · [Google pagination guidance](https://google.aip.dev/158) · [W3C status messages](https://www.w3.org/WAI/WCAG22/Techniques/aria/ARIA22.html)
 
 [Setup, resource admission and restore](RUNTIME_SETUP.md) · [Interface contract](design/2026-11-smart-jobseeker/README.md) · [Layout qualification](../tools/qualify_layout.py)
@@ -557,14 +566,16 @@ all five CI jobs at `3edb6bbe`.
    full semantic reads and exercised workflows. Revisit changed files at
    the next checkpoint. Use the actual host language to resolve parser
    recovery markers in PowerShell, CSS or embedded expressions.
-5. Assessment recovery now checks the exact job before status, cancellation
-   or discard. Preserve the same bindings when moving the eight fit endpoints
-   from the dispatcher into their own route module. Compare the routing
-   inventory before and after the move. Verify preflight, cancel, replay,
-   empty and archived applications, stale review revisions, and the same
-   compiled ranked recovery journeys. Follow with the largest form and
-   document route families after their existing callers are mapped.
-   [Assessment recovery qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-recovered-assessment-with-its-saved-job)
+5. The eight assessment endpoints now share one route module. The paired
+   compiled check matched 20 responses, including an expired sort revision
+   and a request with the wrong HTTP method. The method inventory preserved
+   all 241 known server addresses. The next assessment slice should read
+   the job, candidate facts and profile once, then derive the prompt digest
+   and citation inputs from those same bytes. Compare the full input digest,
+   bounded prompt text, citation source and stored assessment freshness before
+   extending the approach. Follow with the largest form and document route
+   families after their existing callers are mapped.
+   [Assessment route module](../apps/web_app/src/fit_routes.rs) · [Route qualification](architecture/SOURCE_AUDIT_2026-11-21.md#assessment-route-module)
 [Source and parser scope](architecture/SOURCE_AUDIT_2026-11-21.md#structural-coverage-of-the-december-2-tree)
 
 ### Hosted checks during planning updates

@@ -1259,3 +1259,31 @@ detector report. The semantic review ledger remains narrower than the
 structural inventory. It will expand with each route family and workflow
 review.
 [Assessment ownership qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-recovered-assessment-with-its-saved-job) · [Contributor contract](../agent-tools.md#function-contracts-and-documentation-ownership)
+
+### Assessment route module
+
+At `fb05f0c5`, the app's POST dispatcher hands eight assessment operations to
+`fit_routes.rs`. The module names inputs, outputs, errors and write points.
+The server still binds tasks to the saved job, keeps legacy optional fields,
+checks freshness before saving, and returns a conflict for a stale sort order.
+
+A paired compiled Linux run returned identical responses for 20 requests
+across the eight routes and one wrong-method request. This covered empty and
+invalid inputs, an absent task, pending state, saved job reads, and stale
+sort order. Both listeners closed. The separate isolated owner-loop checks
+passed for assessment and form preflight, cancellation and shutdown. Linux
+passed all 1,552 workspace tests, including 96 focused tests that matched `fit`.
+The method inventory retained 241 server addresses, 218 browser method/path
+pairs, 303 matched literal calls, one computed form snapshot call and 29 indirect
+call sites. The paired response digest was
+`f200fcff13ae12d8fa65e98eb245d80421efdb9b797d4101a1d5d77df4797d47`.
+[Assessment HTTP source](../../apps/web_app/src/fit_routes.rs)
+
+At `00a40c85`, the revised source map covered 274,749 lines in 905 first-party
+files with 12,617 function and callback spans. Its SHA-256 was
+`d87201a1890e50c561a42ba2d19bcf51d7d713ea0c9ed62cab9f96dcd5bf0781`.
+The route inventory still contained the same addresses and call counts. Its
+SHA-256 was `c4a69c8d538c5ec54993ae3faec50c15a6b5549787648b148aafbfb41472e77b`.
+The manual follow-through reviewed the form worker's task registration and
+recovery response, the browser pointer and the exact queue advancement.
+[Form queue evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#advancing-a-recovered-form-review-queue-once)

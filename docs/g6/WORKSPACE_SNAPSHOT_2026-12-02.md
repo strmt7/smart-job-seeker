@@ -1769,9 +1769,27 @@ The saved batch cleared at completion. The native model made zero starts.
 All four listeners closed. The build SHA-256 was
 `29dc7b9d6cea08411584d439a61cd0a6ce44eca4afed2db5d74ed6dbfa6fdc80`.
 All 198 JavaScript cases, 358 Chromium zoom checks and three keyboard
-dividers passed. The standard hosted Windows run passed all five jobs.
-The combined standard-account and large encrypted workspace run is in progress.
+dividers passed. Both hosted Windows runs passed all five jobs.
 [Standard Windows qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47137845963) · [Combined Windows qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47137876476)
+
+#### Combined Windows ranked workspace and standard-account installation
+
+At `9e3d947a`, one hosted run verified both the 120,000-job encrypted
+workspace and the default CPU bundle under a fresh standard account. The
+ranked worker rejected stale views and order, reopened the archived role,
+and served an independent control during a cold page read. The tracker
+included 24,001 archived roles and took 739.49 ms. It returned 2,995,359
+compressed bytes and 53,786,938 decoded bytes. Both ranking listeners closed.
+
+The installed app verified the shortcut, repair, LibreOffice conversion,
+90 bundled-browser viewport cases, and uninstall. It restored 14 encrypted
+workspace files totaling 36,074,120 bytes and recovered five PDFs and the
+exact 14,346,385-byte unsent draft, including after missing-key recovery.
+All three installed-workspace listeners closed and the disposable account
+and profile were removed. The same executable passed the separate 358-case
+real-zoom run. Its SHA-256 was
+`46de166585e3d2f0e29f0b1fb2f1f4bfee5271af38cfc683f9c6848ff36810b8`.
+[Combined hosted build job](https://github.com/strmt7/smart-job-seeker/actions/runs/47137876476/job/144364891869)
 
 #### Keeping a recovered assessment with its saved job
 
@@ -1807,5 +1825,26 @@ five PDFs and the exact 14,346,385-byte unsent draft and verified all nine
 packet members. Both listeners closed. The decoded tracker SHA-256 was
 `0c0949c752eeb9a0c8efb115f6ab07c9dab7d8f34b786cda1de6e95af60b65ed`.
 The normal Windows backup step and installed qualification use this same
-runner. The installed Windows tracker check requires a fresh run.
+runner. The installed Windows tracker check was dispatched separately.
 [Compiled backup qualifier](../../tools/qualify_workspace_backup.py) · [UTF-8 JSON interchange](https://www.rfc-editor.org/rfc/rfc8259.html#section-8.1)
+
+#### Advancing a recovered form review queue once
+
+When a queued inspection accepted a start and the response was lost, the
+earlier owner reported the task and job without its queue origin. The old
+browser reopened the exact review and still showed both queued jobs. The
+owner at `00a40c85` returns whether the inspection came from the queue.
+The browser retains that value in the recovered task pointer and advances
+the queue when the exact job's review opens and still matches the first job.
+A manual inspection or a changed queue head leaves the order intact.
+
+At 1,280 and 412 pixels, a compiled 120,000-job fixture advanced to the
+second role after one intercepted start response was lost. Each width
+sent one start, one status read, one exact review-context read and one
+full-ranked request. The browser used fictional responses and started zero
+native models. All four listeners in the paired comparison closed. The
+compiled owner test separately verified the `queued` flag for queued and
+manual preflight. Linux passed 1,552 Rust tests, 199 JavaScript cases and
+90 compiled Chromium geometry cases. The optimized binary SHA-256 was
+`fcbd2f070c1fc5bb75843132bb7a793ae8c130bad7ea78f9603d99ebb674cedd`.
+[Background operation response guidance](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/202)

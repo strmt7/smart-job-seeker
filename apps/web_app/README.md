@@ -123,4 +123,4 @@ If interrupted after the old program directory moved, use `-RestoreFrom` with
 that recovery folder while the original install path is free. Move workspace
 data out of the program directory before repair. Keep the executable and its
 OpenSSL DLL together.
-[Existing installs and repair](../../docs/RUNTIME_SETUP.md#existing-installations) · [Verified package and recovery scope](../../docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
+[Installation, upgrade and repair](../../docs/RUNTIME_SETUP.md#default-installation) · [Verified package and recovery scope](../../docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
