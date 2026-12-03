@@ -2092,6 +2092,7 @@ function rankedRecoveryPages(openJob, selectionChanged) {
           row.append(label);
           choices.push({id: job.id, box});
         }
+        if (job.can_queue_review) row.append(reviewQueueJobAction(job));
         return row;
       }));
       const label = total === 1 ? 'job' : 'jobs';
@@ -3765,8 +3766,9 @@ function renderReviewQueue(recheck = false) {
   const focused = panel.contains(document.activeElement) ? document.activeElement.dataset.queueAction : null;
   panel.replaceChildren();
   updateReviewSelection();
-  const selectedAction = document.querySelector('#application-job [data-queue-job]');
-  if (selectedAction) syncReviewQueueJobAction(selectedAction);
+  for (const action of document.querySelectorAll('#application-job [data-queue-job], .ranked-pages [data-queue-job]')) {
+    syncReviewQueueJobAction(action);
+  }
   if (!reviewQueue.length) {
     if (reviewQueueRead) status.textContent = 'Review queue is empty.';
     reviewQueueRead = null;

@@ -391,6 +391,7 @@ mod tests {
         assert!(!expected.excluded.is_empty());
         let first = page(&ws, json!({"visibility":"all"}));
         assert_eq!(first["jobs"][0]["can_shortlist"], true);
+        assert_eq!(first["jobs"][0]["can_queue_review"], false);
         let cursor = first["next"].clone();
         let second_body = json!({"visibility":"all", "cursor":cursor});
         let second = page(&ws, second_body.clone());
@@ -434,16 +435,16 @@ mod tests {
         let changed = &expected.strict[0].job.id;
         ws.set_state(changed, ApplicationState::Shortlisted)
             .unwrap();
-        assert_eq!(
-            page(&ws, json!({"visibility":"all"}))["jobs"][0]["can_shortlist"],
-            false
-        );
+        let shortlisted = page(&ws, json!({"visibility":"all"}));
+        assert_eq!(shortlisted["jobs"][0]["can_shortlist"], false);
+        assert_eq!(shortlisted["jobs"][0]["can_queue_review"], true);
         assert_eq!(page(&ws, second_body.clone()), second);
         ws.set_job_visibility(changed, true, 0).unwrap();
         assert_eq!(page(&ws, second_body.clone())["status"], "changed");
         let archived = page(&ws, json!({"visibility":"archived"}));
         assert_eq!(archived["jobs"][0]["id"], changed.as_str());
         assert_eq!(archived["jobs"][0]["can_shortlist"], false);
+        assert_eq!(archived["jobs"][0]["can_queue_review"], false);
         let new_first = page(&ws, json!({"visibility":"all"}));
         assert_eq!(new_first["next"]["publication"], cursor["publication"]);
         ws.mark_manual_review(changed, "Review the role", 2)

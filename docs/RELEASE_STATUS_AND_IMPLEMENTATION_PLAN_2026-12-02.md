@@ -426,9 +426,11 @@ all five CI jobs at `3edb6bbe`.
    2. The ranked shortlist can select individual jobs and visible jobs by ID.
       Both widths crossed two pages with 53 selections and rechecked a
       concurrent archive and Prepared-stage change during the write. The
-      remaining 50 selections reopened. Apply the same page ownership to form
-      review selection and qualify lost replies on both workflows before
-      switching the default. [Ranked shortlist selection](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#selecting-jobs-across-ranked-pages--3-december-2026)
+      remaining 50 selections reopened. Ranked rows can also add and remove
+      exact roles from the form review queue. Both widths verified queue
+      order, reopen and refusal after a concurrent archive change. Qualify
+      interrupted replies for both workflows before switching the default.
+      [Ranked shortlist selection](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#selecting-jobs-across-ranked-pages--3-december-2026) · [Ranked form queue actions](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#queueing-form-reviews-from-ranked-pages--3-december-2026)
    3. Read the bounded reviewed-fit set for the active filters. Keep strict
       and excluded partitions, preserve the current order within ties, and
       expire reviewed sort when a contributing review changes. Compare the

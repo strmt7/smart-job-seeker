@@ -46,6 +46,7 @@ pub struct RankSummary {
     pub archived: bool,
     pub availability_review: bool,
     pub can_shortlist: bool,
+    pub can_queue_review: bool,
 }
 
 pub struct RankPage {
@@ -186,8 +187,10 @@ impl Store {
                 });
             }
             position = row.get(0)?;
-            let archived = row.get(6)?;
-            let availability_review = row.get(7)?;
+            let archived: bool = row.get(6)?;
+            let availability_review: bool = row.get(7)?;
+            let active = !archived && !availability_review;
+            let stage = Self::read_application_state(row, 8)?;
             jobs.push(RankSummary {
                 id: Self::read_job_id(row, 1)?,
                 title: row.get(2)?,
@@ -196,9 +199,12 @@ impl Store {
                 excluded: row.get(5)?,
                 archived,
                 availability_review,
-                can_shortlist: !archived
-                    && !availability_review
-                    && Self::read_application_state(row, 8)? == ApplicationState::Discovered,
+                can_shortlist: active && stage == ApplicationState::Discovered,
+                can_queue_review: active
+                    && matches!(
+                        stage,
+                        ApplicationState::Shortlisted | ApplicationState::Prepared
+                    ),
             });
         }
         Ok(RankPage {

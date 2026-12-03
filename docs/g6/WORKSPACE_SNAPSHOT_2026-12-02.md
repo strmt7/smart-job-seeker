@@ -1171,3 +1171,22 @@ requests. All four listeners closed. Linux passed 1,535 Rust tests in 43
 sections, 198 JavaScript cases and 90 compiled viewport cases. The evidence
 asset SHA-256 was
 `f6bb7947dd67d155f95406982346e76b62f8652f73aa0ddcdef9a71550822243`.
+
+### Queueing form reviews from ranked pages · 3 December 2026
+
+The ranked fallback uses the same saved form review queue as the selected
+application. Each ranked row checks its current stage, archive flag and
+availability before offering the queue action. The existing queue checks
+the exact saved IDs again before allowing inspection.
+
+At 1,280 and 412 pixels, a 120,000-job fixture queued two roles from
+different ranked pages. The selected application's button reflected the
+same queue, and both widths retained the exact queue after reload. When
+another workspace connection archived the first job, inspection stayed
+disabled. Removing the second job from its ranked row kept keyboard focus
+and left only the archived job queued. Each browser made five scoped queue
+reads and zero inspection starts. All three owned listeners closed.
+
+Linux passed 1,535 Rust tests in 43 sections, 198 JavaScript cases and 90
+compiled viewport cases. The evidence asset SHA-256 was
+`95d70dcc251ed1eb1952433b8378d03b5ea4519fed4f429ce2cf46d7db0f0560`.
