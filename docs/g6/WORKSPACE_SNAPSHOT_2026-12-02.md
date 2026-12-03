@@ -885,8 +885,8 @@ was `39c9d9145d2e509341ae1a1b110d0a88e4c211c950410154e3649a2e25171060`.
 A second session archived the job while Shortlist was visible. The previous
 app changed its stage. The candidate returned HTTP 409, refreshed the saved
 job and moved focus to Restore job. Restoring allowed a successful shortlist.
-Archiving the shortlisted job kept its saved materials accessible and hid
-active application and queue actions. The desktop used 5,000 fictional jobs
+Archiving the shortlisted job redirected its preparation view to Job details.
+The desktop used 5,000 fictional jobs
 and the narrow browser used 120,000. The narrow browser reached the ranking
 limit only at startup. Both reopened the expected archive revision and
 shortlist stage, and all seven listeners closed. The 195 JavaScript tests
@@ -913,3 +913,28 @@ short-lived and verify that an expired cursor can reopen the selected job.
 Before a rollout, measure generation construction with the actual scorer,
 source handling, search, encryption and write cadence.
 [SQLite snapshot isolation](https://www.sqlite.org/isolation.html) · [Covering indexes](https://www.sqlite.org/queryplanner.html#covidx) · [WAL checkpoints](https://www.sqlite.org/wal.html#ckpt)
+
+### Paginating the actual scorer output · 3 December 2026
+
+The optimized library at `77d5238f` ranked 120,000 fictional jobs with four
+literal match scores and both eligibility buckets. Three isolated reads
+returned the same 89,925 eligible and 30,075 excluded IDs in exactly the
+same order. The scorer median was 1,869 ms. The combined scorer and metadata
+read took 1,898 ms, and peak resident memory reached 293,300 KiB on Linux.
+
+The disposable indexed generation reproduced every ID in each full walk.
+It stored 120,000 total, 95,657 active, 24,000 archived, 427 availability,
+384 active manual-review and 452 Unicode search results. The median seek
+for a page of 50 IDs was 0.018–0.019 ms for the five indexed views. The
+first Unicode substring page took 13.688 ms with a plain `instr` predicate.
+These are ordinal and ID reads within SQLite. The page timings exclude job
+hydration and HTTP serialization.
+
+Publishing the first generation took 768 ms and occupied 57,004,032 bytes.
+A rolled-back build left the first generation visible. A committed
+replacement accrued 57,960,192 WAL bytes while an old reader remained
+open, and a checkpoint returned the WAL to zero after that reader closed.
+The production design needs short reads and a bounded indexed search path.
+Qualify those with the supported encrypted Windows workspace, serialized
+pages and concurrent job updates before switching the dashboard.
+[SQLite snapshot isolation](https://www.sqlite.org/isolation.html) · [SQLite trigram indexing](https://www.sqlite.org/fts5.html#the_trigram_tokenizer)

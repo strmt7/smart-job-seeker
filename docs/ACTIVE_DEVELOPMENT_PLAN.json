@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-03",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "4d90afc339af0687b0e4be700348d399dafc2b6f",
+    "code_checkpoint": "77d5238fa3876cccc9d3ea4cbdb9842a925986a3",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,8 +21,8 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "4d90afc339af0687b0e4be700348d399dafc2b6f",
-    "rust_checkpoint": "4d90afc339af0687b0e4be700348d399dafc2b6f",
+    "code_checkpoint": "77d5238fa3876cccc9d3ea4cbdb9842a925986a3",
+    "rust_checkpoint": "77d5238fa3876cccc9d3ea4cbdb9842a925986a3",
     "linux_workspace": {"passed": 1531, "failed": 0, "ignored": 330, "sections": 43},
     "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 195},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
@@ -86,6 +86,11 @@
       "archived_inspection_refused": true, "late_read_discarded": true, "closed_listeners": 4,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-the-application-review-queue--3-december-2026"
     },
+    "queue_from_selected_application": {
+      "source": "a972a5ed3ae649d8fac6a246cea3c8d32ad2be23", "jobs_in_fixture": 120000, "widths": [1280,412],
+      "exact_add_remove_and_reopen": true, "ranked_requests_per_width_including_reload": 2, "inspection_starts": 0, "closed_listeners": 4,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#adding-selected-jobs-to-the-form-review-queue--3-december-2026"
+    },
     "manual_job_save_during_ranked_overflow": {
       "source": "ef25bf2875ccbfbe6c519965151f11ee48ebb769", "jobs_before": 90000, "jobs_after": 120001,
       "widths": [1280,412], "ranked_responses": [200,400], "requisition_reopened_after_restart": true, "closed_listeners": 6,
@@ -101,6 +106,17 @@
       "widths": [1280,412], "baseline_write_requests": 51, "candidate_write_requests_including_retry": 3,
       "concurrent_archive_preserved": true, "interrupted_selection_retried": true, "closed_listeners": 7,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#shortlisting-a-saved-selection--3-december-2026"
+    },
+    "single_shortlist_recheck": {
+      "source": "77d5238fa3876cccc9d3ea4cbdb9842a925986a3", "workloads": [5000,120000], "widths": [1280,412],
+      "single_shortlist_responses": [409,200], "stage_and_archive_preserved_after_restart": true, "closed_listeners": 7,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#rechecking-a-single-shortlist-action--3-december-2026"
+    },
+    "actual_ranked_order_pagination_prototype": {
+      "source": "77d5238fa3876cccc9d3ea4cbdb9842a925986a3", "computed_rows": 120000, "eligible": 89925, "excluded": 30075,
+      "identical_rank_runs": 3, "matching_views": 6, "median_scorer_ms": 1868.79, "peak_process_kib": 293300,
+      "prototype_publication_ms": 767.57, "candidate_db_bytes": 57004032, "wal_while_reader_bytes": 57960192,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#paginating-the-actual-scorer-output--3-december-2026"
     },
     "schema_65_installed_standard_account": {
       "source": "58b1f2fcaa4c79fca37350407b44d92e5a1dad07", "ci_run": 47071398380, "build_job": 144131467963,
