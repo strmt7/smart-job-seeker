@@ -148,6 +148,7 @@ mod template_suggest;
 #[cfg(test)]
 #[path = "../../../crates/waypoint_browser/tests/support/loopback.rs"]
 pub mod test_http;
+mod tool_setup_routes;
 #[cfg(windows)]
 mod tray;
 mod visual_review;
@@ -2634,16 +2635,7 @@ fn serve_request(
         return Ok(());
     }
     if method == "GET" && path == "/api/tool-status" {
-        let office = document_convert::office_path();
-        let office_setting = storage_settings::control_dir()
-            .map(|control| document_convert::office_setting_status(&control))
-            .unwrap_or_else(|error| json!({"path":null,"available":false,"error":error}));
-        let browser = runtime_setup::browser_path();
-        json_reply(
-            stream,
-            "200 OK",
-            json!({"libreoffice":office.map(|p| p.display().to_string()),"office_setting":office_setting,"browser":browser.map(|p| p.display().to_string()),"pdf_python":pdf_extract::python_path().map(|p|p.display().to_string())}),
-        );
+        json_reply(stream, "200 OK", tool_setup_routes::status());
         return Ok(());
     }
     if method != "POST" {
@@ -2708,13 +2700,10 @@ fn serve_request(
     if let Some(result) = form_navigation_routes::reply(stream, ws, session, &path, &body) {
         return result;
     }
+    if let Some(result) = tool_setup_routes::reply(stream, &path, &body) {
+        return result;
+    }
     match path.as_str() {
-        "/api/office-path" => {
-            let value = body["path"].as_str().ok_or("Missing LibreOffice path")?;
-            document_convert::set_office_path(&storage_settings::control_dir()?, value)?;
-            let active = document_convert::office_path().map(|path| path.display().to_string());
-            json_reply(stream, "200 OK", json!({"active":active}));
-        }
         "/api/form-experiences/list" => {
             let entries = ws.form_experiences().map_err(|e| e.to_string())?;
             json_reply(
@@ -2889,22 +2878,6 @@ fn serve_request(
             let id = random_id()?;
             runtime_start::start(id.clone(), ws, action)?;
             json_reply(stream, "200 OK", json!({"task_id":id}));
-        }
-        "/api/tools-setup/start" => {
-            let id = random_id()?;
-            runtime_setup::start(id.clone(), body["component"].as_str().unwrap_or("missing"))?;
-            json_reply(stream, "200 OK", json!({"task_id":id}));
-        }
-        "/api/tools-setup/status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", runtime_setup::poll(id)?);
-        }
-        "/api/tools-setup/pending" => {
-            json_reply(
-                stream,
-                "200 OK",
-                json!({"task_id":runtime_setup::active()?}),
-            );
         }
         "/api/runtime-start/status" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;
@@ -4329,29 +4302,6 @@ fn serve_request(
         "/api/documents/edit-template-status" => {
             let task_id = body["task_id"].as_str().ok_or("missing task id")?;
             json_reply(stream, "200 OK", docx_edit_task::poll(task_id, ws)?);
-        }
-        "/api/pdf-probe/start" => {
-            let id = random_id()?;
-            pdf_probe_task::start(id.clone())?;
-            json_reply(stream, "200 OK", json!({"task_id":id}));
-        }
-        "/api/pdf-probe/status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", pdf_probe_task::poll(id)?);
-        }
-        "/api/pdf-setup/start" => {
-            let python = body["python"].as_str().unwrap_or("").to_owned();
-            let id = random_id()?;
-            let repair = body["repair"].as_bool().unwrap_or(false);
-            pdf_setup::start(id.clone(), python, repair)?;
-            json_reply(stream, "200 OK", json!({"task_id":id}));
-        }
-        "/api/pdf-setup/status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", pdf_setup::poll(id)?);
-        }
-        "/api/pdf-setup/pending" => {
-            json_reply(stream, "200 OK", json!({"task_id":pdf_setup::pending()?}));
         }
         "/api/documents/transcribe-start" => {
             let id = body["id"].as_str().ok_or("missing document id")?;
