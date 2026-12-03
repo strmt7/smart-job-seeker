@@ -2229,3 +2229,30 @@ tests and 358 compiled Chromium layout and zoom cases passed. The optimized
 executable SHA-256 was
 `bfdffa596b0975f8a5b8957fd4db43af1097b305f53fb2a80931fef04136d11e`.
 [Sort fix](https://github.com/strmt7/smart-job-seeker/commit/2e2fae06a0b6df9a403add3f655af6eed43e4181) · [Browser regression](../../apps/web_app/tests/ranked-page-retry-ui.test.js) · [SQLite isolation](https://sqlite.org/isolation.html) · [Playwright responses](https://playwright.dev/docs/api/class-route#route-fetch)
+
+#### Completing selected listing inspections from ranked pages
+
+At `5f2b52bc`, the browser queue uses its ordered tab checkpoint to continue
+when the full workspace view reaches its size limit. After accepting a saved
+listing, it records the job ID before starting the optional application
+check. An incomplete terminal receipt leaves the task ID available for
+another status read. Retrying the receipt does not start a new task.
+
+The paired Chromium tests resumed the same three fictional items at 1,280
+and 412 pixels. The previous build saved the first listing, made a second
+full view request and paused with that exact application check pending.
+The updated build completed all three inspections and the two application
+checks after one initial full view request. Both saved roles reopened by
+their exact IDs with the original listing URLs. The uncertain result
+produced a manual review message without a saved role or application check.
+All eight app listeners closed. There were zero real browser inspection
+starts and zero external requests.
+
+The Linux workspace passed 1,562 Rust tests, all 215 JavaScript tests and
+all 358 compiled Chromium layout and zoom cases. The focused tests exercised
+100 sequential inspections in the normal dashboard, transitioning to
+ranked recovery during the first accepted save, a lost start response and
+collecting the same application check after an incomplete receipt. The
+optimized executable SHA-256 was
+`fc871fb16e5caddbc518cd0ad3fb4cb8679ecf8d74b2b100d48c98e91aed1f7b`.
+[Queue change](https://github.com/strmt7/smart-job-seeker/commit/5f2b52bc34e29ef7e86efc492e69f49e6154d3b4) · [Queue regression](../../apps/web_app/tests/web-candidate-queue-ui.test.js) · [Browser tab storage](https://html.spec.whatwg.org/multipage/webstorage.html#the-sessionstorage-getter)

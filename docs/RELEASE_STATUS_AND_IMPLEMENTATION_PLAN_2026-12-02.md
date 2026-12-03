@@ -11,11 +11,11 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint includes `8f9b7210`. The Windows
-package upgrade ran at `e7dc41d5`. Each verification row
+`acc24cee`. The CPU application checkpoint extends through `5f2b52bc`. The
+Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/8f9b7210) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/5f2b52bc34e29ef7e86efc492e69f49e6154d3b4) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
 The December source map for `8f9b7210` covers 278,964 physical lines across
 all 916 first-party source, test and configuration files. It maps
@@ -35,7 +35,7 @@ a workflow test below.
 
 The latest CPU checkpoint passed 1,562 Rust workspace tests and all 358
 compiled layout and zoom checks. The app exited cleanly and all three
-keyboard dividers passed. The JavaScript suite passed 214 cases and the
+keyboard dividers passed. The JavaScript suite passed 215 cases and the
 Python tools passed 175. The current local Chromium suite passed 143 cases
 with four filtered out. The Rust workspace contained 332 ignored cases and
 the Python runner skipped 19. Separate local app fixtures passed the wizard
@@ -684,6 +684,17 @@ child's exit before completing shutdown.
    response together on the installed Windows workspace with a reviewed local
    model. Keep the CPU transport and control receipts for comparison.
    [Ranked document batch evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-an-exact-document-batch-from-ranked-pages)
+
+   The selected-listing inspection queue uses its saved-listing checkpoint
+   to continue to the application check when the full dashboard reaches
+   its size limit. A malformed terminal
+   receipt keeps its exact task ID available for collection. The ranked
+   fallback no longer requests the full dashboard after each outcome.
+   Next, verify an interrupted application-check receipt on the installed
+   workspace and reopen each saved listing directly from the inspection
+   results by its saved ID. Include a review-only result so that the
+   queue confirms the absence of a saved role for that item.
+   [Selected listing inspection evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#completing-selected-listing-inspections-from-ranked-pages)
 
    The compiled fallback now publishes one derived order and validates each
    cursor against the generation and filter. Linux walked every ID through

@@ -168,6 +168,17 @@
       "test_cases": {"javascript": 214, "compiled_layout_and_zoom": 358},
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-ranked-fit-sorts-current-during-a-profile-edit"
     },
+    "ranked_listing_inspection_queue": {
+      "source": "5f2b52bc34e29ef7e86efc492e69f49e6154d3b4", "widths": [1280,412], "fixture_items": 3,
+      "before_per_width": {"full_view_reads": 2, "verified_saved_roles": 1, "application_checks": 0},
+      "after_per_width": {"full_view_reads": 1, "verified_saved_roles": 2, "application_checks": 2},
+      "review_only_result_saved": false, "incomplete_receipt_retried_by_exact_task": true,
+      "closed_application_listeners": 8, "linux_rust_tests_passed": 1562,
+      "javascript_tests_passed": 215, "compiled_layout_and_zoom": 358,
+      "external_requests": 0,
+      "real_inspection_starts": 0,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#completing-selected-listing-inspections-from-ranked-pages"
+    },
     "fit_completion_snapshot": {
       "source": "704c3913fb50c12df3baee0b31a2f42e7308717f", "matched_http_responses": 20,
       "focused_rust_passed": 96, "real_model_starts": 0,
