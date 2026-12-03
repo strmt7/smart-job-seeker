@@ -1354,3 +1354,30 @@ disabled when the earlier request finished. All four listeners closed.
 All 198 JavaScript cases and 90 compiled viewport cases passed. The
 browser evidence asset SHA-256 was
 `b2aa419223b0e0dd86dcf90adf0e30d5077ae13b06ae5e35df2b0963ba74652c`.
+
+### Reusing saved assessment context · 3 December 2026
+
+A saved-assessment batch reads the reviewed candidate facts and full
+instructions once. It computes the common fact-coverage counts when the
+first current assessment needs them. Each job still supplies its own
+description, role identity, remote observation and sampled text. The
+saved digest and coverage use that same listing read. Both individual
+and batch reads use a consistent SQLite snapshot.
+
+The compatibility case recomputed the existing digest with a multilingual
+listing, a requisition ID, a remote flag and instructions longer than the
+bounded excerpt. It matched the saved fingerprint, original coverage
+counts and complete instructions. The real revision route and the two
+fictional 106-job fit orders still passed on the 120,000-job fixture at
+1,280 and 412 pixels. Both widths discarded an order after a concurrent
+archive change or review instruction edit. Linux passed 95 focused tests
+and 1,537 workspace tests in 43 sections. The compiled evidence asset
+SHA-256 was
+`ceb68e3955572bcebfbf45c3cfa6dd592532c01f1b37df875f81373449954e16`.
+
+A separate compiled form check held a Resume review response through a
+local rescan that exposed only the Cover letter field. At both widths the
+retired response left the new review empty. Selecting the PDF on the new
+field read the matching review and left acknowledgement unchecked. All
+three listeners closed. The form start and navigation replies were
+fictional loopback data.

@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-03",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "e9d221e53780c2501b2b2bda9887f2bbbcd6046e",
+    "code_checkpoint": "c7977d5217f3cae8d5e5fa19b9977474d7ae11cb",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,9 +21,9 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "e9d221e53780c2501b2b2bda9887f2bbbcd6046e",
-    "rust_checkpoint": "9dab8385d9afd77860b39ca3ff7b4b01da676155",
-    "linux_workspace": {"passed": 1536, "failed": 0, "ignored": 331, "sections": 43},
+    "code_checkpoint": "c7977d5217f3cae8d5e5fa19b9977474d7ae11cb",
+    "rust_checkpoint": "c7977d5217f3cae8d5e5fa19b9977474d7ae11cb",
+    "linux_workspace": {"passed": 1537, "failed": 0, "ignored": 331, "sections": 43},
     "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 198},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
@@ -199,6 +199,12 @@
       "linked_review_reads_per_width": 4, "intercepted_attachment_requests_per_width": 1,
       "exact_pdf_filename_field_and_review": true, "retry_restored_focus": true, "closed_listeners": 4,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-a-linked-pdf-review-in-a-form--3-december-2026"
+    },
+    "saved_fit_context_reuse": {
+      "source": "c7977d5217f3cae8d5e5fa19b9977474d7ae11cb", "focus_tests_passed": 95,
+      "legacy_digest_and_coverage_preserved": true, "ranked_fixture_size": 120000, "widths": [1280,412],
+      "orders_and_conflict_recovery_matched": true, "form_rescan_retired_reply_hidden": true,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-saved-assessment-context--3-december-2026"
     },
     "email_composer_context_race": {
       "source": "2b7e3501356fc8d8637a710826e2647c0d37ea80", "jobs_in_fixture": 120000, "widths": [1280,412],

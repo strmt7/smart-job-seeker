@@ -972,6 +972,32 @@ review followed task ownership, current attachment names and late responses
 between jobs. The dispatcher, form preview and browser extraction still
 have semantic review work open. [Ranked page evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-durable-ranked-pages--3-december-2026) · [Email evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-newer-email-composer-open--3-december-2026)
 
+### Saved assessment and form control source review
+
+The Git-object pass at `c7977d52` classified all 272,393 physical lines
+across 902 first-party source, test and configuration files. It mapped
+12,516 function and callback spans within 1,570 tracked files. The line
+ledger SHA-256 was
+`45bb8c75c830b1972db010fd244e874355ab704ea09c43b80db43a04e8e67b31`.
+
+The address pass matched all 229 literal browser API addresses. The
+method pass found 301 explicit call sites and 29 indirect sites. Of the
+explicit calls, 300 matched literal server addresses and one builds a
+form snapshot route. Its three values select the existing POST handlers
+for a native select, a choice group or text. The other computed address
+remains the five-operation lessons control. The address and method ledger
+SHA-256 values were
+`f04991335ba3af67db08e6930990e906400b0086ee31a1988d360333ca780ee5` and
+`746c2ebe8a0020641466770fcb67ce98b83f9ab24d39540debd111ace6d3e6e5`.
+
+The semantic pass traced the saved-assessment inputs, exact legacy digest,
+compatible summary envelope and the transaction that advances the saved
+revision. It followed replacement approvals and PDF review from field
+selection through async reply, acknowledgement, keyboard focus and
+final request. The still-open semantic work includes the other dispatcher
+branches, remaining form-preview controls and embedded browser extraction.
+[Saved assessment evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-saved-assessment-context--3-december-2026) · [Form correction evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-replacement-approvals-current--3-december-2026)
+
 ### Application history and document evidence reads
 
 | Complete source file | Physical lines | SHA-256 prefix |

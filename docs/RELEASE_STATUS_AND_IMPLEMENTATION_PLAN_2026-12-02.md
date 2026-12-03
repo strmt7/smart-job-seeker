@@ -11,23 +11,24 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU code checkpoint is `e9d221e5`. Each verification row
+`acc24cee`. The CPU code checkpoint is `c7977d52`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/e9d221e53780c2501b2b2bda9887f2bbbcd6046e) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/c7977d5217f3cae8d5e5fa19b9977474d7ae11cb) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `2b7e3501` covers 271,080 physical lines across
-all 901 first-party source, test and configuration files. It maps
-12,439 function and callback spans. A separate pass matched 232 literal
-browser API addresses and resolved five operations behind one computed path.
-HTTP method and address agreed at all 301 statically classifiable browser
-call sites. The remaining 32 sites use wrappers or conditional arguments.
+The December source map for `c7977d52` covers 272,393 physical lines across
+all 902 first-party source, test and configuration files. It maps
+12,516 function and callback spans. A separate pass matched all 229 literal
+browser API addresses and resolved the form-snapshot and lessons routes.
+HTTP method and address agreed at 300 literal browser call sites. One
+explicit call uses the computed form-snapshot route, and 29 other calls
+use wrappers or conditional arguments.
 The recorded manual reviews cover 45
 whole files at an earlier revision and eight archive, installation and
 document files at a later revision, with overlap. The remaining semantic
 review starts at the route dispatcher, the form preview and browser form
 extraction. Each refactor has an entry point and a workflow test below.
-[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and review coverage](architecture/SOURCE_AUDIT_2026-11-21.md#ranked-pages-and-email-source-review)
+[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and review coverage](architecture/SOURCE_AUDIT_2026-11-21.md#saved-assessment-and-form-control-source-review)
 
 ## What changed for a job seeker
 
@@ -81,7 +82,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 
 | Check | Result and scope |
 | --- | --- |
-| Current CPU checkpoint | Linux passed 1,536 Rust tests, zero failed and 331 ignored in 43 sections at `9dab8385`. All 198 JavaScript cases and 90 compiled Chromium layout cases passed. The two saved-fit sorts walked exact IDs and rejected concurrent archive or instruction changes. [Saved-assessment sort qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-saved-assessment-sort-on-one-revision--3-december-2026) |
+| Current CPU checkpoint | Linux passed 1,537 Rust tests, zero failed and 331 ignored in 43 sections at `c7977d52`. All 198 JavaScript cases and 90 compiled Chromium layout cases passed. The two saved-fit sorts walked exact IDs and rejected concurrent archive or instruction changes. [Saved-assessment sort qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-saved-assessment-sort-on-one-revision--3-december-2026) |
 | Browser zoom and workspace reflow | One Windows run observed a desktop column extending beyond the 320 CSS pixel viewport at 400% zoom. CSS now applies the one-column width before the resize handler runs. The older Linux build failed a deterministic reproduction. The updated build passed 358 actual zoom and 90 geometry cases. [Reflow qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reflowing-the-workspace-during-browser-zoom--3-december-2026) |
 | Saved review for a form attachment | The form and email share linked PDF review state. Both widths retried the current lookup, kept the correct finding after a delayed response, sent the exact acknowledgement and saved filename to an intercepted request and left Attach disabled after clearing selection. [Form attachment qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-a-linked-pdf-review-in-a-form--3-december-2026) |
 | Native HTML form ownership | The reader separates same-name choices owned by different forms and groups same-name choices with no form owner in the same document. A native group spanning visual containers appears as one required question for manual review. The 53-case Linux form cohort passed at the earlier checkpoint and all 13 radio cases passed after the ownerless-group fix. The fictional fixtures recorded zero submissions. [Form ownership evidence](FORM_INTELLIGENCE_RELEASE_PLAN.md#native-form-ownership--2-december-2026) · [Hosted cross-container check](https://github.com/strmt7/smart-job-seeker/actions/runs/47066222632) |
@@ -498,10 +499,11 @@ all five CI jobs at `3edb6bbe`.
    answer removed the approval and kept the editor focused. The PDF
    attachment control now shares retry and review ownership with the email
    composer. At both widths the compiled form retained the exact PDF,
-   attachment name and linked review under interruptions. Next, qualify
-   a form that navigates to another section while an evidence read is
-   active. Check that the new preview displays only current fields and
-   only its own pending evidence.
+   attachment name and linked review under interruptions. A fictional
+   rescan replaced the résumé field with a cover-letter field without
+   applying the retired request. Next, use a real native CPU form capture
+   for the same rescan. Check current field labels, selected documents and
+   attempt history across the change.
    [Replacement review qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-replacement-approvals-current--3-december-2026) · [Form PDF qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-a-linked-pdf-review-in-a-form--3-december-2026)
 3. For browser form extraction, map the Rust wrapper, embedded browser
    expression, result fields and consumers. Preserve field identity, order,
