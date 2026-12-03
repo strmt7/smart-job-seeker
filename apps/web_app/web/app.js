@@ -2044,11 +2044,15 @@ function showRankedRecovery({sizeLimit = false, resume = false} = {}) {
   const panel = document.querySelector('#selected-job');
   const selectedStatus = document.querySelector('#selected-job-status');
   let selectionRequest = 0;
+  let selectedRevision = 0;
+  let recheckRequest = 0;
+  let selectedDetails;
+  let recheckError;
   const isCurrentRecovery = () => openScopedSavedJob === selectSavedJob;
 
   async function readSelected(id) {
     const result = await readWorkspace('/api/jobs/selected', {id});
-    if (result.row?.job.id !== id) throw new Error('The saved job is no longer available.');
+    if (result.row?.job?.id !== id) throw new Error('The saved job is no longer available.');
     return result;
   }
 
@@ -2062,17 +2066,15 @@ function showRankedRecovery({sizeLimit = false, resume = false} = {}) {
   }
 
   function drawSelected(selected) {
+    selectedRevision++;
+    selectedDetails = selected;
     const {row, review} = selected;
     const {job} = row;
     const id = job.id;
     const stillShowing = () => isCurrentRecovery() && activeJobId === id && panel.dataset.jobId === id;
     const updateDetails = updated => {
       if (!stillShowing()) return;
-      const focused = document.activeElement;
-      const focusKey = focused?.dataset.jobFocus;
-      const owner = focused?.closest('#selected-job, #application-job');
-      drawSelected(updated);
-      if (owner && focusKey) restoreJobControl(owner, focusKey);
+      updateSelectedDetails(updated);
     };
     const refreshJob = async () => {
       updateDetails(await readSelected(id));
@@ -2123,6 +2125,45 @@ function showRankedRecovery({sizeLimit = false, resume = false} = {}) {
     loadFitBadges([entry], ++fitRenderGeneration);
   }
 
+  /**
+   * Renders current selected-job details and restores the equivalent focused control when present.
+   * @param {object} selected Scoped workspace response containing the job row and review evidence.
+   * @returns {void}
+   */
+  function updateSelectedDetails(selected) {
+    const focused = document.activeElement;
+    const focusKey = focused?.dataset.jobFocus;
+    const owner = focused?.closest('#selected-job, #application-job');
+    drawSelected(selected);
+    if (owner && focusKey) restoreJobControl(owner, focusKey);
+  }
+
+  /**
+   * Rechecks the displayed job after a ranked update. A later selection or
+   * redraw keeps its own details. The refresh retains the active view and focus.
+   * @returns {Promise<void>} Resolves after updating the details or showing a read failure.
+   */
+  async function recheckSelectedJob() {
+    const id = activeJobId;
+    if (!id || panel.dataset.jobId !== id) return;
+    const selection = selectionRequest;
+    const revision = selectedRevision;
+    const request = ++recheckRequest;
+    const current = () => isCurrentRecovery() && selection === selectionRequest && revision === selectedRevision
+      && request === recheckRequest && activeJobId === id && panel.dataset.jobId === id;
+    try {
+      const selected = await readSelected(id);
+      if (!current()) return;
+      if (JSON.stringify(selected) !== JSON.stringify(selectedDetails)) updateSelectedDetails(selected);
+      else if (recheckError && selectedStatus.textContent === recheckError) selectedStatus.textContent = '';
+      recheckError = undefined;
+    } catch (error) {
+      if (!current()) return;
+      recheckError = `Could not refresh the selected job. ${error.message}`;
+      selectedStatus.textContent = recheckError;
+    }
+  }
+
   async function selectSavedJob(id, stillChosen = () => true) {
     const request = ++selectionRequest;
     const isLatest = () => isCurrentRecovery() && request === selectionRequest && stillChosen();
@@ -2160,7 +2201,7 @@ function showRankedRecovery({sizeLimit = false, resume = false} = {}) {
     if (isCurrentRecovery() && request === selectionRequest && activeJobId === current) drawSelected(selected);
   }, () => ranked.syncSelection());
   const remember = sizeLimit || resume ? rememberRankedPagesOnReload : null;
-  const ranked = rankedRecoveryPages(selectSavedJob, shortlist.sync, remember);
+  const ranked = rankedRecoveryPages(selectSavedJob, shortlist.sync, remember, recheckSelectedJob);
   jobs.replaceChildren(field, open, retry, message, ranked.panel, shortlist.panel);
   const batchPanels = [];
   if (fitBatch) batchPanels.push(rankedBatchPanel('#fit-batch-status', ['#assess-selected', '#stop-fit-batch'], null, renderFitBatch));
@@ -2182,7 +2223,15 @@ function showRankedRecovery({sizeLimit = false, resume = false} = {}) {
   scheduleAutomaticFit();
 }
 
-function rankedRecoveryPages(openJob, selectionChanged, saveOpen) {
+/**
+ * Creates the cursor-based ranked browser and its scoped selection controls.
+ * @param {Function} openJob Opens a saved job by its exact ID.
+ * @param {Function} selectionChanged Redraws shared actions after a selection change.
+ * @param {Function|null} saveOpen Remembers whether the browser is open across reloads when supplied.
+ * @param {() => Promise<void>} recheckSelectedJob Refreshes the open detail after a ranked-view update.
+ * @returns {{panel: HTMLDetailsElement, syncSelection: Function}} Ranked panel and selection synchronizer.
+ */
+function rankedRecoveryPages(openJob, selectionChanged, saveOpen, recheckSelectedJob) {
   const panel = element('details', '', 'ranked-pages');
   const filters = element('form', '', 'ranked-page-filters');
   const search = document.createElement('input');
@@ -2307,7 +2356,7 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen) {
     }));
   }
 
-  async function load(page, wanted, knownChange = false) {
+  async function load(page, wanted, {knownChange = false, checkSelection = false} = {}) {
     const sequence = ++request;
     const current = () => panel.isConnected && sequence === request;
     pending = true;
@@ -2337,6 +2386,7 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen) {
       const label = total === 1 ? 'job' : 'jobs';
       status.textContent = (changed || knownChange ? 'Saved jobs changed. ' : '')
         + (total ? `Page ${trail.length} · ${data.jobs.length} shown · ${total} ${label}` : 'No ranked jobs match these filters.');
+      if (changed || knownChange || checkSelection) void recheckSelectedJob();
     } catch (error) {
       if (!current()) return;
       trail = [null];
@@ -2397,7 +2447,7 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen) {
       if (!result || !isCurrent()) return;
       const latest = await readPage(wanted, verificationCursor);
       if (!isCurrent()) return;
-      if (latest.status === 'changed') return await load([null], wanted, true);
+      if (latest.status === 'changed') return await load([null], wanted, {knownChange:true});
       if (latest.status !== 'current') throw new Error('The saved rank order is unavailable. Refresh to retry.');
       sorted = orderByReviewedFit(entries, result.scores);
       sortedFitRevision = fitRevision;
@@ -2438,7 +2488,7 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen) {
     try {
       const latest = await readPage(wanted, sortedCursor);
       if (!current()) return;
-      if (latest.status === 'changed') return await load([null], wanted, true);
+      if (latest.status === 'changed') return await load([null], wanted, {knownChange:true});
       if (latest.status !== 'current') throw new Error('The saved rank order is unavailable.');
       if (sortedFitRevision !== reviewedOrderGeneration) {
         return await restoreAfterAssessmentChange(wanted);
@@ -2460,10 +2510,10 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen) {
     }
   }
 
-  const searchFirstPage = () => load([null], {query: search.value, visibility: visibility.value,
-    review_only: review.checked, observation_only: observation.checked});
+  const searchFirstPage = (checkSelection = false) => load([null], {query: search.value, visibility: visibility.value,
+    review_only: review.checked, observation_only: observation.checked}, {checkSelection});
   filters.addEventListener('submit', event => { event.preventDefault(); void searchFirstPage(); });
-  refreshPage.addEventListener('click', () => { if (!pending) void searchFirstPage(); });
+  refreshPage.addEventListener('click', () => { if (!pending) void searchFirstPage(true); });
   previous.addEventListener('click', () => {
     if (pending) return;
     if (sorted && sortedPage > 0) void loadSortedPage(sortedPage - 1);
