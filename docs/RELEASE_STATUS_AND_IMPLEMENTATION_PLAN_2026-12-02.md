@@ -11,10 +11,10 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU code checkpoint is `662d10f9`. Each verification row
+`acc24cee`. The CPU code checkpoint is `3ad9d926`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/662d10f97affc6bdbd16126874fe5b9f0cf86e8e) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/3ad9d926cd7fc0111605826367c9a46cf33e3c86) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
 The December syntax map for `0f8332d7` covers 268,224 physical lines across
 all 897 first-party source, test and configuration files. It maps
@@ -56,6 +56,7 @@ extraction. Each refactor has an entry point and a workflow test below.
 | What compensation did the publisher actually specify? | Three Ashby feeds supplied 235 tiers, 510 tier-specific components and 180 summary components. Twelve individual Greenhouse responses exposed seven published ranges and five empty arrays. Two Discord ranges explicitly described on-target earnings. | [Matched public board evidence](g1/BOARD_SALARY_2026-12-02.md) · [Greenhouse Job Board API](https://docs.greenhouse.io/job-board.html) |
 | How do other products help users focus on current applications? | Implemented reversible archiving with a separate visibility revision. A stale tab cannot discard a more recent choice. Check retained stage, history, packet and keyboard focus together. | [Teal application tracking](https://help.tealhq.com/en/articles/14435727-how-to-track-your-job-applications) |
 | What does it mean to collect materials for one application? | Treat the vacancy, chosen documents, recipient and attempt as one retrievable packet. After restart or restore, download and independently parse the returned bytes. | [Huntr application packets](https://help.huntr.co/en/articles/14367332-application-hub-and-packets) |
+| Which local workflows already overlap with Smart Jobseeker? | JobOps documents self-hosted search, tailoring, tracking and applicant-owned submission. Career Ops documents local tracking and tailored PDFs citing the base CV. Compare the time to verify a changed listing, explain a score with an exact source excerpt, recover a reviewed packet, and resume after interruption. Keep equivalent input and independently checked artifacts for every scored workflow. | [JobOps workflow](https://jobops.app/open-source-job-search) · [Career Ops documentation](https://github.com/career-ops-hq/career-ops-docs/blob/main/content/docs/introduction/what-is-career-ops.mdx) |
 | How should users carry work between installations? | Reactive Resume documents PDF, Word and reimportable JSON alongside its job tracker. Smart Jobseeker now measures exact PDF and application history recovery on the original Windows account. A future study should measure portable resume text separately from exact application packet recovery across accounts. | [Reactive Resume](https://rxresu.me/) |
 | What does useful data portability cover? | Huntr describes multiple CSV exports by record type. Teal describes job-tracker reports and an active-job download. OpenResume describes local résumé import. Compare a future tracker export on saved job IDs, revision, archive status and supported source fields, and test exact application packets separately through the existing restore. | [Huntr board export](https://help.huntr.co/en/articles/11757717-download-export-your-board) · [Teal dashboard](https://help.tealhq.com/en/articles/9524944-exploring-the-dashboard) · [OpenResume import](https://www.open-resume.com/resume-import) |
 | What does a browser autofill product ask applicants to verify? | Simplify describes filling from a profile, applicant review and automatic tracking. Test the Smart Jobseeker workflow through a distinct final review, exact attachment verification, interruption and cold reopen. Score the observed result before recording a successful preparation. | [Simplify Copilot](https://simplify.jobs/copilot) |
@@ -79,7 +80,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 
 | Check | Result and scope |
 | --- | --- |
-| Current CPU checkpoint | Linux passed 1,529 Rust tests, zero failed and 330 ignored in 43 sections at `199bd9d9`. All 195 JavaScript cases and 90 compiled Chromium layout cases passed at `662d10f9`. The separate Windows pay run passed all five jobs with 1,650 Rust tests, zero failed and 463 ignored in 43 sections. [Native pay run](https://github.com/strmt7/smart-job-seeker/actions/runs/47065058081) |
+| Current CPU checkpoint | Linux passed 1,530 Rust tests, zero failed and 330 ignored in 43 sections at `3ad9d926`. All 195 JavaScript cases and 90 compiled Chromium layout cases passed. The separate Windows pay run passed all five jobs with 1,650 Rust tests, zero failed and 463 ignored in 43 sections. [Native pay run](https://github.com/strmt7/smart-job-seeker/actions/runs/47065058081) |
 | Native HTML form ownership | The reader separates same-name choices owned by different forms and groups same-name choices with no form owner in the same document. A native group spanning visual containers appears as one required question for manual review. The 53-case Linux form cohort passed at the earlier checkpoint and all 13 radio cases passed after the ownerless-group fix. The fictional fixtures recorded zero submissions. [Form ownership evidence](FORM_INTELLIGENCE_RELEASE_PLAN.md#native-form-ownership--2-december-2026) · [Hosted cross-container check](https://github.com/strmt7/smart-job-seeker/actions/runs/47066222632) |
 | Ranked workspace at 90,000 jobs | Chromium at 1,280 and 412 pixels reopened exact active and archived jobs. Every row and sort agreed with the two baseline partitions. The shared response removed 7,978,674 decoded bytes on the 50,000-job workload. The 120,000-job case still reaches the 64 MiB decoded limit. [Ranked evidence comparison](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#sharing-repeated-evidence-across-ranked-rows) |
 | Documents at 120,000 jobs | The library reopened at both widths and downloaded the exact saved PDF. An upload refreshed metadata in 301 bytes. The independent 50-role pages retained an archived selection after another session edited the archive. Both widths opened the same saved document check from the exact selected role. [Library workload](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-the-document-library-independently--3-december-2026) · [Role pages](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#seeking-document-role-pages--3-december-2026) |
@@ -89,6 +90,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | Qualifications and preparation at 120,000 jobs | Both widths added and corrected qualifications, prepared a draft for the selected role, and reopened the same draft after reload. A delayed job-restoration response preserved the newer selection. [Qualification edits](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#maintaining-qualifications-at-the-response-limit--3-december-2026) · [Application reload](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-the-selected-application-after-reload--3-december-2026) |
 | Template editing at 120,000 jobs | The editor retained a linked job while searching, saved a real PDF edit to the newly selected job, and refreshed the document library independently. Both widths verified the edited text and original PDF bytes. [Template editor qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#editing-a-template-for-a-saved-job--3-december-2026) |
 | Duplicate review at 120,000 jobs | Both widths showed the exact archived counterpart and its source address, confirmed the pair and opened the kept listing. The same decision reopened in a fresh process. Only startup requested the ranked list. [Duplicate review qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#comparing-saved-jobs--3-december-2026) |
+| Application review queue at 120,000 jobs | Both widths retained order, ignored an older response after a skip, and refused to start inspection for a job archived in another session. Queue replies were 220 to 543 bytes. Clearing the queue returned keyboard focus to the application heading. [Queue qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-the-application-review-queue--3-december-2026) |
 | Completed form review at 120,000 jobs | Both widths opened the selected role, profile and saved PDF name using one scoped review context. A separate native Chromium case exercised the real endpoint and checked mismatched session and job, a profile edit and exclusion of DOCX metadata. [Form review recovery](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-a-completed-form-review--3-december-2026) |
 | Selected Greenhouse pay | The compiled parser reproduced all 12 captured responses, including two on-target earnings ranges and five empty lists. Schema 63 upgraded to 64 and reopened the same three roles. Native Linux requests returned reachability failures. The supported Windows build checked three live boards and reopened nine selected observations, including five with pay and four empty. [Implementation and replay evidence](g1/BOARD_SALARY_2026-12-02.md#selected-posting-check--3-december-2026) |
 | Rust workspace | Linux passed 1,517 tests, zero failed and 327 ignored in 43 sections with full saved-draft paging at `08ae09f9`. The 174 UI scripts and 90 compiled Linux layout cases passed. Hosted Windows at `d60813eb` passed 1,635, zero failed and 462 ignored in 43 sections. That Windows build also passed warnings-denied Clippy and 358 compiled layout cases including real browser zoom. Earlier LCOV measured 99,991 of 163,866 lines across 231 Rust files (61.02%). [Hosted Windows build](https://github.com/strmt7/smart-job-seeker/actions/runs/46924556553/job/143615505288) |
@@ -351,8 +353,8 @@ all five CI jobs at `3edb6bbe`.
    bounded role pages, saved job details use the exact ID and the profile
    can recover and save independently. Archive and restore preserve the
    selected job and its stage. Both widths have qualified shortlist, draft
-   preparation, profile qualifications, reload, manual PDF editing and duplicate review
-   through scoped reads. Next, move the saved review queue and remaining
+   preparation, profile qualifications, reload, manual PDF editing, duplicate
+   review and the saved review queue through scoped reads. Next, move remaining
    bulk-selection reconciliation off the full list. Compare filters, stable counts, pending
    tasks, selected archived jobs and stale cursors. Reopen after changing
    settings. Compare
@@ -426,10 +428,10 @@ all five CI jobs at `3edb6bbe`.
 1. The dispatcher now delegates document status, listing and reads to
    `draft_review`. That owner checks job membership, reads the current
    context and title together, and preserves older generated documents.
-   Next trace pending email restoration. It currently refreshes the entire
-   dashboard and also needs the attachment manifest. Establish the exact
-   job, draft and document metadata before replacing that read. Compare
-   attachment availability, saved evidence and retry after interruption.
+   Pending email recovery already reads the exact job and document manifest
+   from its own endpoint. Qualify the current recovery with a held response,
+   a second job choice, and a missing or renamed attachment. Compare the
+   saved evidence and retry after interruption.
 2. Follow the form preview from initial display through field selection,
    corrections, refresh and return of keyboard focus. Extract a single
    rendering or event-handling responsibility and compare the ordinary
