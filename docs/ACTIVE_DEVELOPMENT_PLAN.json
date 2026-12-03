@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-03",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "77d5238fa3876cccc9d3ea4cbdb9842a925986a3",
+    "code_checkpoint": "a767bcefe40b38f993c9a0f5506f2413143ea904",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,8 +21,8 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "77d5238fa3876cccc9d3ea4cbdb9842a925986a3",
-    "rust_checkpoint": "77d5238fa3876cccc9d3ea4cbdb9842a925986a3",
+    "code_checkpoint": "a767bcefe40b38f993c9a0f5506f2413143ea904",
+    "rust_checkpoint": "a767bcefe40b38f993c9a0f5506f2413143ea904",
     "linux_workspace": {"passed": 1531, "failed": 0, "ignored": 330, "sections": 43},
     "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 195},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
@@ -117,6 +117,17 @@
       "identical_rank_runs": 3, "matching_views": 6, "median_scorer_ms": 1868.79, "peak_process_kib": 293300,
       "prototype_publication_ms": 767.57, "candidate_db_bytes": 57004032, "wal_while_reader_bytes": 57960192,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#paginating-the-actual-scorer-output--3-december-2026"
+    },
+    "archive_status_in_ranked_recovery": {
+      "source": "4e17e3dc6a9c2a802f7e841e951c3fad081f0ee5", "jobs_in_fixture": 120000, "widths": [1280,412],
+      "changed_cursor_restarted": true, "exact_role_retained_while_filtered": true, "closed_listeners": 4,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-by-archive-status-after-ranked-recovery--3-december-2026"
+    },
+    "first_draft_and_stage_transaction": {
+      "source": "a767bcefe40b38f993c9a0f5506f2413143ea904", "jobs_in_fixture": 120000, "widths": [1280,412],
+      "prepare_response_sequence": [409,400,200,400], "rollback_and_retry": true,
+      "existing_and_archived_draft_reopened": true, "closed_listeners": 7,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preparing-a-first-draft-in-one-transaction--3-december-2026"
     },
     "schema_65_installed_standard_account": {
       "source": "58b1f2fcaa4c79fca37350407b44d92e5a1dad07", "ci_run": 47071398380, "build_job": 144131467963,
