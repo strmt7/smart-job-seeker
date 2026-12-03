@@ -1224,3 +1224,21 @@ occupied 1,137 compressed bytes and 17,442 decoded bytes in that fixture.
 Changing archive membership reused the order, changing the campaign rebuilt
 it, and an older cursor was refused in both cases. The native run is tracked
 separately. [Compiled qualifier](../../tools/qualify_ranked_workspace.py)
+
+### Opening saved jobs after a cold ranking failure · 3 December 2026
+
+The compiled app opens scoped recovery when the initial ranked read fails or
+returns incomplete data. A late failure cannot replace a newer snapshot.
+During a later refresh, a temporary read failure leaves the existing ranked
+view available. The response-size limit still opens the paged recovery view.
+
+An A/B test over 5,000 fictional jobs injected HTTP 503 into the first
+ranked read. The earlier compiled app reopened the document library, while
+the job picker stayed unavailable. The updated app opened the exact saved
+job at 1,280 and 412 pixels. A single retry returned the complete ranking
+and retained that selection. The narrow browser also recovered from an
+HTTP 200 response with incomplete ranking data. All five listeners closed.
+The 198 JavaScript cases, 1,535 Rust tests in 43 sections and 90 compiled
+viewport cases passed. The evidence asset SHA-256 was
+`4f4240f3963163ca3299f20c0ed7674cc0de5648a6ff016a08d8b717e518fddd`.
+[HTTP service-unavailable semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.6.4)

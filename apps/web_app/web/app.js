@@ -2968,11 +2968,16 @@ function decodeWorkspaceSnapshot(snapshot) {
 async function refresh() {
   const sequence = ++stateRefreshIssued;
   rankedRefreshPending.add(sequence);
-  let response;
+  let next;
   try {
-    response = await readRankedWorkspace();
+    const response = await readRankedWorkspace();
+    if (sequence <= stateRefreshApplied) return;
+    if (!response || !['jobs', 'facts', 'reviews', 'documents'].every(key => Array.isArray(response[key]))) {
+      throw new Error('The saved-job response is incomplete. Refresh the workspace.');
+    }
+    next = decodeWorkspaceSnapshot(response);
   } catch (error) {
-    if (error.code === 'workspace_snapshot_limit' && sequence === stateRefreshIssued
+    if ((stateRefreshApplied === 0 || error.code === 'workspace_snapshot_limit') && sequence === stateRefreshIssued
         && sequence > stateRefreshApplied && !rankedRecovery) {
       showRankedRecovery();
     }
@@ -2980,8 +2985,6 @@ async function refresh() {
   } finally {
     rankedRefreshPending.delete(sequence);
   }
-  if (sequence <= stateRefreshApplied) return;
-  const next = decodeWorkspaceSnapshot(response);
   stateRefreshApplied = sequence;
   if (rankedRecovery) setRankedRecovery(false);
   if (sequence > documentLibrarySequence) {

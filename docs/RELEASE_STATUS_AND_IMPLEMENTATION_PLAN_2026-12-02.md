@@ -100,6 +100,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | Concurrent archive in a single shortlist | The shortlist write returned 409, reloaded the job and focused Restore job. Restoring then allowed shortlisting. The test exercised 5,000 jobs on desktop and 120,000 on the narrow browser. [Single shortlist qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#rechecking-a-single-shortlist-action--3-december-2026) |
 | Ranked pagination prototype with scorer output | Three reads of 120,000 fictional jobs returned the same strict and excluded buckets. The SQLite prototype reproduced every ranked ID across six views. The scorer took a median 1,869 ms and generation publication took 768 ms. [Actual scorer pagination evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#paginating-the-actual-scorer-output--3-december-2026) |
 | Compiled ranked pages at 120,000 jobs | The fallback walked every ranked ID across all six views at 50,000, 90,000 and 120,000 jobs. Both browser widths expired a cursor safely and kept the selected job and keyboard focus. Cached page medians at 120,000 jobs were 1.12–1.72 ms. [Durable ranked pages](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-durable-ranked-pages--3-december-2026) |
+| Cold ranking failure recovery | A fictional 5,000-job browser fixture injected HTTP 503 into the first read. Both widths opened the exact job through scoped recovery, then retained it when the whole ranking returned. The narrow check also handled incomplete HTTP 200 data. [Cold startup qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-saved-jobs-after-a-cold-ranking-failure--3-december-2026) |
 | Windows ranking worker | The first Windows build caught a constructor error in the ranking worker. Commit `e3c308c7` initializes each field directly. All five hosted jobs passed, including the encrypted reader and writer test, 1,660 workspace tests and 358 compiled browser layout cases. The native 120,000-job workflow remains to be measured. [Initial Windows build](https://github.com/strmt7/smart-job-seeker/actions/runs/47100331078/job/144232089002) · [Follow-up build](https://github.com/strmt7/smart-job-seeker/actions/runs/47102269536) |
 | Archive status in ranked recovery | At 120,000 jobs, a restoration in another session changed the archived list while page two was open. Both widths resumed at the first page and kept the exact selected role after switching filters. [Archive filter qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-by-archive-status-after-ranked-recovery--3-december-2026) |
 | Draft and stage transaction | A forced stage-write failure rolled back the draft on both widths. Retry saved both in one transaction. The exact draft reopened from an older incomplete stage, after archive and after process restart. [Draft transaction qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preparing-a-first-draft-in-one-transaction--3-december-2026) |
@@ -438,14 +439,16 @@ all five CI jobs at `3edb6bbe`.
       automatic fit queue independently.
    4. Run on the installed encrypted Windows app with the normal read,
       rank and preparation workers. The opt-in `large_ranked_workspace`
-      CI input now exercises the compiled ranked worker on a 120,000-job
-      fictional workspace. Keep the installed standard-account check for
+      CI input exercises the compiled ranked worker on a 120,000-job
+      fictional workspace. The Linux dry run passed and the first native
+      run is in progress. Keep the installed standard-account check for
       the packaging and desktop workflow. Check edits to claims, campaign and
       remote evidence during publication, cancellation during a write,
       reopening, first-page counts and late-page latency. Measure CPU, peak
       memory, idle footprint, and write-journal growth in the configured
       SQLite journal mode. Compare the exact selected job and application
       state before switching the regular dashboard.
+      [Native ranking run](https://github.com/strmt7/smart-job-seeker/actions/runs/47107377507)
    [Kubernetes consistent collection chunks](https://kubernetes.io/docs/reference/using-api/api-concepts/#retrieving-large-results-sets-in-chunks) · [Google pagination guidance](https://google.aip.dev/158) · [W3C status messages](https://www.w3.org/WAI/WCAG22/Techniques/aria/ARIA22.html)
 
 [Setup, resource admission and restore](RUNTIME_SETUP.md) · [Interface contract](design/2026-11-smart-jobseeker/README.md) · [Layout qualification](../tools/qualify_layout.py)
