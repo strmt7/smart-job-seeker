@@ -2,6 +2,7 @@
 //! Smart Jobseeker local web interface and Windows tray entrypoint.
 mod answer_task;
 mod application_check;
+mod application_check_routes;
 pub mod application_email;
 mod ats_check;
 #[cfg(any(windows, test))]
@@ -2696,6 +2697,11 @@ fn serve_request(
     {
         return result;
     }
+    if let Some(result) =
+        application_check_routes::reply(stream, ws, &path, &body, session.is_some())
+    {
+        return result;
+    }
     match path.as_str() {
         "/api/form-experiences/list" => {
             let entries = ws.form_experiences().map_err(|e| e.to_string())?;
@@ -3114,157 +3120,6 @@ fn serve_request(
                 .as_str()
                 .ok_or("Missing page-copy identity")?;
             json_reply(stream, "200 OK", job_capture::cancel(ws, id)?);
-        }
-        "/api/application-check/start" => {
-            if session.is_some()
-                || form_task::busy()
-                || candidate_task::busy()
-                || form_links::busy()
-                || custom_choice_action::busy()
-                || form_capture_task::busy()
-                || job_capture::busy()
-            {
-                return Err(
-                    "Close or finish the active form inspection before checking another page"
-                        .into(),
-                );
-            }
-            let job_id = JobIdentityId::new(body["id"].as_str().ok_or("missing id")?)
-                .map_err(|e| e.to_string())?;
-            let source_route = body["source_application"].as_bool().unwrap_or(false);
-            let (url, binding) =
-                ws.read_snapshot(|ws| -> Result<_, request_error::RequestError> {
-                    let job = ws.job(&job_id)?.ok_or("Job not found")?;
-                    if job.source == "jobicy" {
-                        return Err(
-                        "Jobicy supplies a listing; open it to find the employer application URL"
-                            .into(),
-                    );
-                    }
-                    waypoint_workspace::default_registry()
-                        .check_public_route(&job.source, waypoint_policy::Operation::Read)
-                        .map_err(|e| e.to_string())?;
-                    let description = ws.job_description(&job_id)?;
-                    let binding = saved_listing_binding::SavedListingBinding::capture(
-                        &job,
-                        description.as_deref(),
-                        source_route,
-                    )?;
-                    let url = if source_route {
-                        ws.job_application_route(&job_id)?
-                            .ok_or("Source application link is unavailable; refresh the listing")?
-                    } else {
-                        binding.listing_url.clone()
-                    };
-                    Ok((url, binding))
-                })?;
-            if !url.starts_with("https://") || !waypoint_connectors::is_public_host_url(&url) {
-                return Err("Application URL is not a public HTTPS URL".into());
-            }
-            let id = random_id()?;
-            let allow_external = body["allow_external"].as_bool().unwrap_or(false);
-            application_check::start_bound(
-                id.clone(),
-                job_id.as_str().to_owned(),
-                url,
-                allow_external,
-                Some(binding),
-                model_preferences::for_native(ws)?,
-            )?;
-            json_reply(stream, "200 OK", json!({"task_id":id}));
-        }
-        "/api/application-check/pending" => {
-            let pending = application_check::pending()?;
-            json_reply(
-                stream,
-                "200 OK",
-                match pending {
-                    Some((task_id, job_id)) => json!({"task_id":task_id,"job_id":job_id}),
-                    None => json!({"task_id":null}),
-                },
-            );
-        }
-        "/api/application-check/status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            match application_check::poll(id)? {
-                Some((job_id, checked_url, result, review)) => {
-                    let job_id = JobIdentityId::new(&job_id).map_err(|e| e.to_string())?;
-                    let binding = application_check::listing_binding(id)?;
-                    let (job_exists, listing_identity) =
-                        ws.read_snapshot(|ws| -> Result<_, request_error::RequestError> {
-                            let job = ws.job(&job_id)?;
-                            let Some((job, binding)) = job.as_ref().zip(binding.as_ref()) else {
-                                return Ok((job.is_some(), None));
-                            };
-                            let identity = binding
-                                .matches_destination(ws, job, &checked_url)?
-                                .then(|| saved_listing_binding::display_identity(job));
-                            Ok((true, identity))
-                        })?;
-                    let current =
-                        result != application_check::STALE_CHECK && listing_identity.is_some();
-                    let message = if current {
-                        result
-                    } else {
-                        application_check::invalidate(id)?;
-                        application_check::STALE_CHECK.into()
-                    };
-                    if review && job_exists {
-                        ws.mark_manual_review(&job_id, &message, now())
-                            .map_err(|e| e.to_string())?;
-                    }
-                    let (contacts, inference) = if current {
-                        application_check::evidence(id)?
-                    } else {
-                        (Vec::new(), None)
-                    };
-                    application_check::acknowledge(id)?;
-                    let source_route = binding.as_ref().filter(|binding| binding.source_route);
-                    let revision = binding
-                        .as_ref()
-                        .filter(|_| current)
-                        .map(|binding| binding.revision().as_str());
-                    json_reply(
-                        stream,
-                        "200 OK",
-                        json!({"status":"complete","result":message,"checked_url":checked_url,
-                            "current":current,"listing_identity":listing_identity.filter(|_| current),
-                            "listing_revision":revision,"contacts":contacts,"source_route":source_route.is_some(),
-                            "listing_url":source_route.map(|binding| &binding.listing_url),"inference":inference}),
-                    );
-                }
-                None => json_reply(stream, "200 OK", json!({"status":"running"})),
-            }
-        }
-        "/api/application-check/contact-current" => {
-            let id = JobIdentityId::new(body["id"].as_str().ok_or("Missing listing id")?)
-                .map_err(|_| "Invalid listing id")?;
-            let checked_url = body["checked_url"]
-                .as_str()
-                .filter(|url| !url.is_empty() && url.len() <= 2048)
-                .ok_or("Invalid checked URL")?;
-            let source_route = body["source_application"]
-                .as_bool()
-                .ok_or("Missing checked route kind")?;
-            let revision = Sha256Digest::new(
-                body["listing_revision"]
-                    .as_str()
-                    .ok_or("Missing listing revision")?,
-            )
-            .map_err(|_| "Invalid listing revision")?;
-            let current = ws.read_snapshot(|ws| -> Result<_, request_error::RequestError> {
-                let Some(job) = ws.job(&id)? else {
-                    return Ok(false);
-                };
-                Ok(saved_listing_binding::matches_checked_destination(
-                    ws,
-                    &job,
-                    checked_url,
-                    source_route,
-                    &revision,
-                )?)
-            })?;
-            json_reply(stream, "200 OK", json!({"current":current}));
         }
         "/api/listing-salary-evidence" => {
             json_reply(stream, "200 OK", saved_listing_evidence::read(ws, &body)?);
