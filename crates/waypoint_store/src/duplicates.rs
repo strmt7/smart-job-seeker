@@ -3,6 +3,7 @@ use crate::{Store, StoredJob};
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
+use unicode_normalization::UnicodeNormalization;
 
 const DUPLICATE_REVIEW_PAGE_SIZE: usize = 15;
 
@@ -175,6 +176,10 @@ fn words(s: &str) -> BTreeSet<String> {
         .collect()
 }
 
+fn normalized_description_words(description: &str) -> BTreeSet<String> {
+    words(&description.chars().take(30_000).nfc().collect::<String>())
+}
+
 fn overlap(a: &BTreeSet<String>, b: &BTreeSet<String>) -> u32 {
     if a.is_empty() || b.is_empty() {
         return 0;
@@ -239,7 +244,7 @@ fn job_title_score(a: &StoredJob, b: &StoredJob) -> u32 {
 fn title_terms(title: &str) -> BTreeSet<String> {
     // Normalize the common R&D abbreviation only when it stands alone;
     // this is a candidate signal, not evidence that two roles are identical.
-    let chars: Vec<char> = title.chars().collect();
+    let chars: Vec<char> = title.nfc().collect();
     let mut normalized = String::with_capacity(title.len());
     let mut index = 0;
     while index < chars.len() {
@@ -687,14 +692,12 @@ impl Store {
             let description_score = if score < 65 || dissimilar_employers {
                 if description_words.is_none() {
                     let description = self.job_description(&job.id)?.unwrap_or_default();
-                    description_words =
-                        Some(words(&description.chars().take(30000).collect::<String>()));
+                    description_words = Some(normalized_description_words(&description));
                 }
                 let source_words = description_words.as_ref().expect("description was loaded");
                 if source_words.len() >= 20 {
                     let other_description = self.job_description(&other.id)?.unwrap_or_default();
-                    let other_words =
-                        words(&other_description.chars().take(30000).collect::<String>());
+                    let other_words = normalized_description_words(&other_description);
                     (other_words.len() >= 20).then(|| overlap(source_words, &other_words))
                 } else {
                     None
@@ -3001,6 +3004,45 @@ mod tests {
         assert_eq!(pairs[0].status, "pending");
         assert!(store.has_duplicate_hold("roman").unwrap());
         assert!(store.has_duplicate_hold("digit").unwrap());
+    }
+
+    #[test]
+    fn canonically_equal_titles_find_an_older_saved_duplicate_candidate() {
+        let mut store = Store::in_memory().unwrap();
+        let first = job(
+            "first",
+            "Inge\u{301}nieur e\u{301}lectronique",
+            "Fictional employer",
+            None,
+        );
+        let second = job(
+            "second",
+            "Ingénieur électronique",
+            "Fictional employer",
+            None,
+        );
+        store.upsert_job(&first).unwrap();
+        assert!(store.find_possible_duplicates(&first).unwrap().is_empty());
+        store.upsert_job(&second).unwrap();
+        let pairs = store.find_possible_duplicates(&second).unwrap();
+        let [pair] = pairs.as_slice() else {
+            panic!("expected one duplicate proposal")
+        };
+        assert_eq!(
+            (pair.job_a.as_str(), pair.job_b.as_str()),
+            ("first", "second")
+        );
+        assert_eq!(pair.score, 100);
+        assert_eq!(pair.status, "pending");
+        assert!(pair.preferred_job.is_none());
+        assert_ne!(
+            title_words("Ingénieur électronique"),
+            title_words("Ingenieur electronique")
+        );
+        assert_eq!(
+            normalized_description_words("Résumé en électronique"),
+            normalized_description_words("Re\u{301}sume\u{301} en e\u{301}lectronique")
+        );
     }
 
     #[test]

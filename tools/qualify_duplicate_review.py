@@ -23,6 +23,15 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
+def shared_pair(pair, counterpart):
+    if "other" in pair:
+        other = pair["other"]
+        require(isinstance(other, dict) and other.get("id") == counterpart,
+                "The review response showed the wrong counterpart")
+    # The same saved decision carries different listing metadata on each side.
+    return {key: value for key, value in pair.items() if key != "other"}
+
+
 def executable_digest(path):
     with path.open("rb") as binary:
         return hashlib.file_digest(binary, "sha256").hexdigest()
@@ -127,7 +136,7 @@ def find_pair(send, first, second):
             checked += 1
             if {pair["job_a"], pair["job_b"]} == {first, second}:
                 require(match is None, "A pair was returned twice")
-                match = pair
+                match = shared_pair(pair, second)
         after = page["next_cursor"]
         if after is None:
             require(checked == page["total"], "The review page lost or repeated a pair")
@@ -139,7 +148,7 @@ def find_pair(send, first, second):
 def select_pair(send, first, second):
     pair = send("/api/duplicates/select-pair", {"id": first, "other": second})["pair"]
     require({pair["job_a"], pair["job_b"]} == {first, second}, "The selected pair changed jobs")
-    return pair
+    return shared_pair(pair, second)
 
 
 def save_fictional_draft(send, job):
