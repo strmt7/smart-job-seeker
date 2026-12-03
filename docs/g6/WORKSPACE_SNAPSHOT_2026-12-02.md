@@ -1913,8 +1913,49 @@ both listeners closed. The predecessor binary SHA-256 was
 The current binary SHA-256 was
 `13b96c7d3a50bfbdb0bd32ce3885586f4d8266c1dae2c6a58f3c58d7fe98430c`.
 
-The native migration workflow uses the same predecessor commit for SQLCipher
-and DPAPI. The installed upgrade workflow builds both package versions,
+The combined native workflow uses the same predecessor commit for SQLCipher
+and DPAPI. The installed upgrade step builds both package versions,
 checks the standard account's shortcut and program inventory, and uses the
 retained predecessor to create the fictional workspace before restore.
-[Restore qualifier](../../tools/qualify_workspace_backup.py) · [Encrypted Windows migration](https://github.com/strmt7/smart-job-seeker/actions/runs/47154193418) · [Compiled Windows upgrade](https://github.com/strmt7/smart-job-seeker/actions/runs/47154878949)
+[Restore qualifier](../../tools/qualify_workspace_backup.py) · [Windows migration and compiled upgrade](https://github.com/strmt7/smart-job-seeker/actions/runs/47156983148)
+
+#### Keeping a selected listing current across tabs
+
+Two Chromium tabs opened the same fictional 120,000-job workspace. The
+first tab's observation view kept 59 jobs while paging in both directions
+across the 72-hour boundary. The fixture then saved a closed observation in
+SQLite. The second tab opened the changed listing. When the first tab asked
+for the next page, the stale cursor restarted at the first page with 60 jobs
+and the same rank publication. The older build still showed the selected
+listing as open and displayed application preparation.
+
+At `ebaaf7b6`, both 1,280- and 412-pixel browsers reread the exact selected
+job after the stale cursor. The selected detail showed the closure, removed
+preparation, and kept focus on Next. The qualification held a separate
+selected-job response while the user chose another role. Delivering it left
+the new role selected. All four listeners closed and all 203 JavaScript
+cases passed. The optimized binary SHA-256 was
+`6f788ff8593e7c13ffbd4e20c488ec5548ad9f190fe9476094cbf399a7233b1c`.
+[Stable ranked views](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/paginate-search-results) · [W3C status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html)
+
+#### Reusing the packaged PDF tools during setup
+
+At `49c81698`, automatic PDF setup verifies the app's managed and packaged
+interpreters before considering a download. It returns the exact verified
+path and retains the terminal response for retry. The repair checkbox
+requests a fresh copy. A custom interpreter still creates a separate
+environment. Runtime setup uses the same verification, and the Windows PDF
+worker can check the package when the managed interpreter lacks its modules.
+
+The compiled Linux comparison placed a wrapper for a local Python 3.13
+environment containing the pinned PDF packages beside each executable.
+The earlier build reported that its automatic installer required Windows
+even with the local interpreter present. The new build verified and returned
+the package path twice through task replay. It preferred a working managed
+interpreter, reused the package when the managed probe failed, and preserved
+the managed pointer when explicit repair reached the platform limit. Both
+listeners closed. The optimized binary SHA-256 was
+`116638af482c92d304196c9675ecb34413810252daa121701fa887aa73f144e4`.
+The updated native qualifier verifies the packaged Windows interpreter
+through the same task and then converts and renders the fictional document.
+[Setup guide](../RUNTIME_SETUP.md#pdf-setup-and-repair) · [Installed qualifier](../../tools/qualify_workspace_backup.py) · [Python embeddable distribution](https://docs.python.org/3.13/using/windows.html#the-embeddable-package)

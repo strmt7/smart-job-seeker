@@ -11,15 +11,15 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint is `4cd25592`, with the current
-upgrade qualification at `e094a320`. Each verification row
+`acc24cee`. The CPU application checkpoint includes `49c81698`, with the
+current upgrade qualification run starting from `376728e6`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/4cd255922e3c286df4283c0d23320c01e26d2287) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/49c81698) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `e094a320` covers 275,711 physical lines across
-all 906 first-party source, test and configuration files. It maps
-12,645 function and callback spans. The method pass matched 303 literal
+The December source map for `49c81698` covers 276,008 physical lines across
+all 908 first-party source, test and configuration files. It maps
+12,661 function and callback spans. The method pass matched 303 literal
 browser call sites, including related saved postings. One explicit call
 uses the computed form-snapshot route. Twenty-nine other calls use
 wrappers or conditional arguments.
@@ -28,7 +28,7 @@ whole files at an earlier revision and eight archive, installation and
 document files at a later revision, with overlap. The remaining semantic
 review starts at the route dispatcher, the form preview and browser form
 extraction. Each refactor has an entry point and a workflow test below.
-[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and review coverage](architecture/SOURCE_AUDIT_2026-11-21.md#draft-startup-and-template-snapshot)
+[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and review coverage](architecture/SOURCE_AUDIT_2026-11-21.md#form-inspection-and-field-projection)
 
 ## What changed for a job seeker
 
@@ -37,7 +37,7 @@ extraction. Each refactor has an entry point and a workflow test below.
 | Find and return to a role | Archiving is reversible and preserves shortlist stage, application history and exact saved files. A stale tab must refresh before it can reverse a newer choice. The focused role and keyboard action survive list changes. | Public retrieval can still miss a vacancy. A listed application URL needs a current role-specific check. |
 | Compare overlapping vacancies | A job seeker can compare any two saved jobs, then open the kept listing and its application records directly from a confirmed match. The chosen keeper reopened correctly for all five missed pairs in the fictional cohort. | Automatic comparison still proposed 47 of 52 known same-vacancy pairs and 39 of 52 separate postings in that cohort. |
 | Import an employer board | Jobs, listing revisions, source observations, routes and run progress commit in one transaction. A content or employer-name change preserves the saved job when its publisher identity still agrees. The completion report reopens after restart. | Earlier reports can lack the parsed and rejected counts needed to verify that a board returned no listed jobs. Ambiguous publisher IDs need review. |
-| Check a saved Jobicy listing | A user-initiated batch keeps the selected role and other saved listings current with Jobicy's public status endpoint. The app shows confirmed closure and unverifiable listings outside Active, and retains the original application stage and history. | The provider's observation has its own check time. Verify the employer application route separately. |
+| Check a saved Jobicy listing | A user-initiated batch keeps the selected role and other saved listings current with Jobicy's public status endpoint. The app shows confirmed closure and unverifiable listings outside Active, retains the original application stage and history, and refreshes the open detail when ranked paging detects a change. | The provider's observation has its own check time. Verify the employer application route separately. |
 | Check where a remote job can be done | Jobicy's published eligibility can resolve an exact requested location. The selected job names the publisher as the evidence source. | Ambiguous or unconfirmed locations stay visible for review. Work authorization remains a separate requirement. |
 | Inspect advertised pay | Jobicy and Lever ranges retain their amount, period and currency. Ashby compensation retains the publisher’s tier, component and currency, including bonus and equity. The optimized Windows executable reopened all 114 jobs from three live Ashby boards. | Ambiguous period, pay category, gross/net basis and geographic eligibility still require review. |
 | Resume an email suggestion | The composer opens the selected role and its PDF list even when the dashboard exceeds its size limit. The user must choose to copy the suggestion into the message. Two compiled browser journeys downloaded the expected unsent email and exact PDF. | Unused suggestions have a ten-minute in-process replay window. Saved unsent email files persist in the application record. |
@@ -69,6 +69,8 @@ extraction. Each refactor has an entry point and a workflow test below.
 | Would another remote feed add coverage? | Across `data engineer`, `product designer` and `accountant`, no exact company-title key was shared by both feeds within a query. Some Himalayas keys repeated within a response and a Jobicy page returned 15 of 20 requested rows. The design needs source-specific expiry, publisher identity and the required application link. | [Remote-source comparison](g1/REMOTE_SOURCE_COMPARISON_2026-12-02.md) |
 | How do dense controls affect document work? | The three document actions now create at most 52 native options. A retained current selection and keyboard focus were checked at two widths over the same 20,000 saved roles. | [Browser DOM and interactions](https://web.dev/articles/dom-size-and-interactivity) · [Native fieldset](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/fieldset) |
 | How can a history page remain stable during concurrent edits? | Publish the ordered IDs in one transaction and seek by ordinal within that revision. Recheck the archived evidence on read. | [SQLite transactions](https://www.sqlite.org/lang_transaction.html) · [SQLite scrolling queries](https://www.sqlite.org/rowvalue.html#scrolling_window_queries) |
+| Which form inputs actually support native text-length constraints? | Keep `minlength`, `maxlength` and `pattern` bound to the supported control kinds during projection. Preserve the observed numeric limits, select prompt and choice order independently. Check exact browser observations on multilingual and repeated sections. | [HTML input attributes](https://html.spec.whatwg.org/multipage/input.html#attr-input-maxlength) |
+| Which Python can support an offline installation? | Python's embeddable distribution keeps third-party packages with the enclosing application. The setup worker can verify and reuse the exact packaged interpreter and its PDF dependencies. The installed qualification now replays the setup result and checks that it identifies that executable. | [Python embeddable package](https://docs.python.org/3.13/using/windows.html#the-embeddable-package) |
 | What should an independent evaluator inspect? | Keep truth outside the model input. Score the actual native output, exact field and artifact evidence. Explicitly count interruptions and missing receipts. A synthetic fit case with a numerically correct score and an opposing reviewer verdict reproduced a false pass in the previous grader. | [Inspect scorers](https://inspect.aisi.org.uk/scorers.html) · [Evaluation logs](https://inspect.aisi.org.uk/eval-logs.html) |
 | How do current skills taxonomies cover multilingual and technical terms? | ESCO v1.2.1 describes 13,939 skills in 28 languages. O*NET 31.0 lists occupation-linked technology skills. Evaluate any future reviewed alias mapping against independent positive pairs, ambiguous pairs and locale variants. Keep the saved phrase and original evidence visible for every match. | [European Commission ESCO](https://esco.ec.europa.eu/en/about-esco/what-esco) · [O*NET 31.0](https://www.onetcenter.org/database.html) |
 | When is a copied database sufficient for recovery? | Refuse a live workspace and residual journal files. Verify a fresh, complete file copy, retain the key and securely reopen the relocated workspace using the same account. | [SQLite WAL files](https://www.sqlite.org/wal.html#the_wal_file) · [SQLite snapshot behavior](https://www.sqlite.org/lang_vacuum.html#vacuuminto) · [Windows DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) |
@@ -390,14 +392,24 @@ matched the tracker bytes before and after the standard-account restore.
 [Combined Windows evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#combined-windows-ranked-workspace-and-standard-account-installation) · [Installed export qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47144698275/job/144389410962)
 
 The compiled Linux restore from schema 68 to 69 preserved the original
-profile, application stage, verified packet and tracker bytes. The encrypted
-Windows migration and compiled Windows package upgrade both have separate
-hosted runs. The upgrade exercises the default path and shortcut as a
-standard account, verifies the retained predecessor, and opens data created
-by that executable on the new package. Record both native outcomes when the
-jobs finish. Continue with blocked downloads and retry behavior during an
-offline installation and runtime setup.
-[Cross-version data evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-a-previous-version-workspace) · [Encrypted Windows migration](https://github.com/strmt7/smart-job-seeker/actions/runs/47154193418) · [Windows standard-account upgrade](https://github.com/strmt7/smart-job-seeker/actions/runs/47154878949)
+profile, application stage, verified packet and tracker bytes. The combined
+Windows run exercises encrypted migration and a package upgrade on the same
+candidate build. It checks the standard account's default path and shortcut,
+verifies the retained predecessor, and opens data created by that executable
+on the new package. The draft batch change initially left an old call in a
+Windows-only test. The combined run includes its correction. Record both
+native outcomes when the job finishes. Continue with blocked downloads and
+retry behavior during an offline installation and runtime setup.
+[Cross-version data evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-a-previous-version-workspace) · [Initial Windows failure](https://github.com/strmt7/smart-job-seeker/actions/runs/47151219621/job/144412907481) · [Combined Windows qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47156983148)
+
+Automatic PDF setup now verifies the bundled tools before downloading a
+private copy. The compiled Linux comparison checked exact interpreter reuse,
+terminal replay, fallback after a failed managed interpreter, and the explicit
+repair path. The installed Windows qualifier now exercises the same setup
+before DOCX conversion. Check a truly fresh account with unavailable downloads
+and no bundled copy separately. The existing offline repair receipt covers an
+installation restored from its original package.
+[Bundled PDF setup evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-the-packaged-pdf-tools-during-setup) · [Installer repair evidence](g1/WINDOWS_INSTALL_REPAIR_RECOVERY_2026-11-23.md)
 
 1. On a clean standard-user Windows account record OS, architecture, scaling,
    free disk, RAM, GPU, drivers and package digest. Cover fresh install,
@@ -481,10 +493,13 @@ offline installation and runtime setup.
    slices to the same level of evidence before changing the default view.
 
    1. The observation filter fixes one cutoff for forward and backward
-      navigation. The browser crossed the age boundary at both widths and
-      changed the result count only after explicit refresh. Complete the
-      joint two-session race and compare the selected detail's current
-      observation with the page's captured view. [Cutoff qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-one-observation-cutoff-across-pages--3-december-2026)
+      navigation. At both widths the browser retained 59 matches across the
+      age boundary until a refresh or a changed source observation opened a
+      current view. At 120,000 jobs, a two-tab check verified that the stale
+      cursor and the selected job recovered independently. A held response
+      left a later selection intact. Exercise the same fixture on the
+      installed encrypted workspace as part of the default-view comparison.
+      [Cutoff qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-one-observation-cutoff-across-pages--3-december-2026) · [Two-tab qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-selected-listing-current-across-tabs)
    2. The ranked shortlist can select individual jobs and visible jobs by ID.
       Both widths crossed two pages with 53 selections and rechecked a
       concurrent archive and Prepared-stage change during the write. The
@@ -578,11 +593,14 @@ offline installation and runtime setup.
    the full native form workflow through populated fields and application
    history with a fictional local form and staged documents.
    [Replacement review qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-replacement-approvals-current--3-december-2026) · [Form PDF qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-a-linked-pdf-review-in-a-form--3-december-2026)
-3. For browser form extraction, map the Rust wrapper, embedded browser
-   expression, result fields and consumers. Preserve field identity, order,
-   accessible name, repeated groups, missing values and truncation metadata
-   across the existing fictional forms. Add an unfamiliar example for a
-   demonstrated mismatch and run the compiled capture again.
+3. Keep DOM observation and schema projection separate. The extracted field
+   projection matched 71 fields and 10 review messages across 12 fictional
+   Chromium forms. All 142 native cases passed before and after the extraction.
+   Next, map the remaining Rust collection phases, embedded browser
+   expressions and consumers. Preserve field identity, order, accessible name,
+   repeated groups, missing values and truncation metadata. Add a fixture for
+   each demonstrated mismatch and rerun the compiled capture.
+   [DOM projection evidence](architecture/SOURCE_AUDIT_2026-11-21.md#form-inspection-and-field-projection)
 4. Record each reviewed file and digest. Distinguish structural coverage,
    full semantic reads and exercised workflows. Revisit changed files at
    the next checkpoint. Use the actual host language to resolve parser
@@ -605,6 +623,14 @@ offline installation and runtime setup.
    still opens. Measure the remaining role and document paths separately,
    including a stale edit to the selected template while a draft is pending.
    [Draft startup review](architecture/SOURCE_AUDIT_2026-11-21.md#draft-startup-and-template-snapshot)
+7. Six form inspection and review-session endpoints now share one HTTP
+   owner. The paired compiled check preserved all 19 scoped responses and
+   the isolated owner checks verified start, recovery, cancellation and
+   shutdown. Capture role, route, candidate profile and reviewed hints under
+   one workspace read. Check the same listing revision again on completion.
+   Keep the browser session active while running the owned role, profile and
+   review-context comparisons.
+   [Form route evidence](architecture/SOURCE_AUDIT_2026-11-21.md#form-inspection-and-field-projection)
 [Source and parser scope](architecture/SOURCE_AUDIT_2026-11-21.md#structural-coverage-of-the-december-2-tree)
 
 ### Hosted checks during planning updates

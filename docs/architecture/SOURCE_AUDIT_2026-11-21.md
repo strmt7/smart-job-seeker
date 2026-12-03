@@ -1358,3 +1358,47 @@ pairs, and 303 matched literal calls. Its SHA-256 was
 The Windows workflow and both modified installer drivers passed a syntax pass.
 The compiled Windows qualification is tracked separately.
 [Cross-version workspace evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-a-previous-version-workspace)
+
+### Form inspection and field projection
+
+At `7d3da01c`, the DevTools inspector delegates schema projection once it
+has resolved each field's identity, section, label and choices. The projection
+owns native constraints and editing modes, and appends the same review notices
+for oversized values. A paired Chromium comparison used 11 existing fictional
+pages plus a multilingual form with both kinds of editing host. It matched all
+71 fields and 10 review messages. One fixture had different browser-generated
+group IDs between launches. The comparison normalized those IDs per page,
+preserving group membership, section order and every selector. The normalized
+receipt SHA-256 was
+`9cd71c006ff7ea56b273e25c4cfe4272968cb6c934605f72f5bc2ef9167dff5c`.
+All 142 native Chromium cases passed in each build. The comparison excluded
+the four opt-in cases outside the standard fixture selection.
+[Field projection](../../crates/waypoint_browser/src/document_field.rs) · [Native input attributes](https://html.spec.whatwg.org/multipage/input.html#attr-input-maxlength)
+
+At `c0476b38`, six HTTP routes moved behind one form lifecycle owner. The
+compiled comparison matched 19 responses for ordinary and queued admission,
+missing source route, archived queue entry, cancellation with a missing task,
+session recovery, review context, close and a wrong HTTP method. Both owned
+listeners closed and no model started. The isolated owner fixtures exercised
+manual and queued preflight, exact pending recovery, cancellation and shutdown.
+Linux passed 1,556 workspace tests. The paired HTTP receipt SHA-256 was
+`74bc17636bdb2bdc67a2cc2c3348d8bf47e4c7bb379dce9af21568dd19a30029`.
+[Form lifecycle HTTP owner](../../apps/web_app/src/form_inspection_routes.rs) · [Isolated owner tests](../../apps/web_app/src/fit_control_tests.rs)
+
+The structural map for `c0476b38` covers 275,880 physical lines in 908
+first-party files and 12,655 function and callback spans. It attributes
+5,668 lines to the remaining dispatcher and 1,847 to `read_form_document`.
+The scope includes comments and embedded host-language expressions. The
+structural SHA-256 was
+`b9cae27dbbea16f445720dbe96cbb2a2f29ac066bec72ca7e94e292c03cde438`.
+The method pass retained 241 server addresses and 218 browser method/path
+pairs. It matched 303 literal calls, with one computed form-snapshot call
+and 29 indirect sites. Its SHA-256 was
+`8a61fb56a4a8cc30a314fd138ee910d4ccc922b24df256b72c63110898e8e4f2`.
+
+The structural map for bundled PDF reuse at `49c81698` covers 276,008
+lines and 12,661 spans across the same 908 first-party files. Its SHA-256 was
+`aa936f978919e7c02ae01bcef08483ebc898f42a31e3ad38355b72df77747260`.
+The method pass retained the same route and call counts. Its SHA-256 was
+`cc405dc4a9579570647492373e642ed425e7f836fc084cdb303fe697ec1c8cc4`.
+[Packaged PDF setup evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-the-packaged-pdf-tools-during-setup)
