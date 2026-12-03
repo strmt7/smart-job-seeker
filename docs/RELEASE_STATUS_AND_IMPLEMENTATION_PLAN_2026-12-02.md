@@ -45,6 +45,18 @@ intra-doc links treated as errors. The Markdown link review covered 405
 project documents. The historical review now points to the verified heading
 in the instruction revision it describes.
 
+All five Windows jobs passed on `8f9b7210`. The workspace test step passed
+1,686 Rust cases and recorded 468 opt-in cases as ignored. Chromium passed
+145 live cases and the optimized app passed 358 actual zoom checks. The
+same executable recovered a relocated SQLCipher and DPAPI workspace with
+14 files, five PDFs and the exact 14,346,385-byte unsent draft. It verified
+nine packet members and returned the same decoded tracker. A missing key
+blocked reads and writes without changing the database, and restoring the
+key reopened the draft. All three app instances exited and their listeners
+closed. This is CPU qualification for the current source. The held-out
+model scoring remains open.
+[Exact Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47200754423) · [Build and recovery](https://github.com/strmt7/smart-job-seeker/actions/runs/47200754423/job/144591396009) · [Browser cases](https://github.com/strmt7/smart-job-seeker/actions/runs/47200754423/job/144591395784)
+
 One Windows browser run stopped on a private-profile sharing violation
 after 143 cases passed. At `025dbd73`, shutdown retries only Windows
 sharing and lock violations within a 750 ms window, rechecking the owned
@@ -64,12 +76,12 @@ dispatch at the same `2155cacc` source passed all 144 browser cases. The
 first browser job at `3c1f5970` passed 143 cases and timed out navigating
 the fictional radio-group page before its assertions. The browser job at
 `cf0234a9` used the unchanged driver and passed that case and all 144 checks.
-The original `3c1f5970` browser job was retried at the same source. Keep the
-sharing-lock result separate from these timing observations. For a recurrence,
-record the navigation deadline, borrowed process wait, original process
-identity observations and last job membership before changing the timeout or
-cleanup policy.
-[Root exit failure](https://github.com/strmt7/smart-job-seeker/actions/runs/47182136313/job/144524007537) · [Navigation failures](https://github.com/strmt7/smart-job-seeker/actions/runs/47184539174/job/144532729825) · [Same-source passing job](https://github.com/strmt7/smart-job-seeker/actions/runs/47184565554/job/144532836751) · [Radio-group navigation timeout](https://github.com/strmt7/smart-job-seeker/actions/runs/47197498257/job/144579583850) · [Passing driver comparison](https://github.com/strmt7/smart-job-seeker/actions/runs/47199376623/job/144586401108) · [Windows job objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)
+The retry at the original `3c1f5970` source also passed all 144 browser cases,
+including the radio fixture. Keep the sharing-lock result separate from these
+timing observations. For a recurrence, record the navigation deadline,
+borrowed process wait, original process identity observations and last job
+membership before changing the timeout or cleanup policy.
+[Root exit failure](https://github.com/strmt7/smart-job-seeker/actions/runs/47182136313/job/144524007537) · [Navigation failures](https://github.com/strmt7/smart-job-seeker/actions/runs/47184539174/job/144532729825) · [Same-source passing job](https://github.com/strmt7/smart-job-seeker/actions/runs/47184565554/job/144532836751) · [Radio-group navigation timeout](https://github.com/strmt7/smart-job-seeker/actions/runs/47197498257/job/144579583850) · [Radio-group retry](https://github.com/strmt7/smart-job-seeker/actions/runs/47197498257/job/144604969277) · [Passing driver comparison](https://github.com/strmt7/smart-job-seeker/actions/runs/47199376623/job/144586401108) · [Windows job objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)
 
 At `c8e88d02` the Windows encrypted-export race fixture returned SQLite
 `database is locked` for a competing export. The candidate at `3c1f5970`
@@ -250,7 +262,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | Form packet at collection | The compiled qualifier and independent scorer now verify the same retained files. A fictional ready screen paired with a changed PDF kept its screen findings and counted as a scored, unqualified journey. Regrading retained the collection failure after the PDF was restored. [Preparation collection checks](FORM_EVALUATION.md#sequential-native-panel-runs) |
 | Saved-form archive review | Reopening a fictional form review with six PDFs totaling 59,768,832 bytes lowered peak Linux process memory from about 33 MiB to 13 MiB. The response bytes matched, and changed file bytes, length and format still made the evidence unavailable. [Archive measurement](g1/EMAIL_ARCHIVE_CPU_2026-12-02.md#saved-form-review-with-six-pdfs) |
 | Final review image | On restart at desktop and narrow widths, the verified status now requires the original final screenshot bytes. A missing or modified image retained the historical answers with a review notice. Exact restoration recovered the verified status. [Image reopen evidence](g1/EMAIL_ARCHIVE_CPU_2026-12-02.md#reopening-the-exact-final-review-image) |
-| Repeated field labels | Grouped selectors by normalized label through review projection and warning refresh. The 200-field paired CPU probe retained the exact displayed questions and selector order. Two live Chromium label cases, the wizard rescan and the phone-country recovery passed. [Form preview contracts and measurements](architecture/SOURCE_AUDIT_2026-11-21.md#form-preview-fill-and-readback) |
+| Repeated field labels | Grouped selectors by normalized label through review projection and warning refresh. The 200-field paired CPU probe retained the exact displayed questions and selector order. Two live Chromium label cases, the wizard rescan and the phone-country recovery passed. Windows CI passed all five jobs at `cf0234a9`. [Form preview contracts and measurements](architecture/SOURCE_AUDIT_2026-11-21.md#form-preview-fill-and-readback) · [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47199376623) |
 | Section labels near the inspection limit | A 12-section Chromium fixture offered 192 references against a 160-reference budget. The earlier code omitted groups in hash order. The candidate verified the first ten, retained review notices for the last two and returned the same schema on three rescans. The Windows browser job passed the same fixture and all 145 selected cases. [Browser extraction evidence](architecture/SOURCE_AUDIT_2026-11-21.md#section-label-reference-order) · [Windows browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47200754423/job/144591395784) |
 | Reviewed lesson inventory | The controlled 500-lesson SQLite check reduced the read from 501 queries to one. A concurrent replacement produced a mixed inventory on the old path and left the new reader's snapshot coherent. Both stable reads returned the same ordered active records. [Lesson inventory evidence](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-lesson-inventory-and-mapping) |
 | Isolated held-out fixtures | Chromium rendered all 160 saved pages for the 84 cases, located 135 initial controls, opened four dialogs and checked four conditional control replacements. A script using the frozen expected values reached 60 final review pages and matched all 107 rows and ten local PDFs. This confirms those fixtures can display their expected outcomes. Native application and model scoring remain separate. |

@@ -66,7 +66,8 @@
       "radio_navigation_timeout_run": 47197498257, "radio_navigation_timeout_job": 144579583850,
       "radio_navigation_cases_failed": 1, "radio_navigation_cases_passed": 143,
       "unchanged_driver_passing_run": 47199376623, "unchanged_driver_passing_job": 144586401108,
-      "same_source_browser_retry_job": 144604969277
+      "same_source_browser_retry_job": 144604969277, "same_source_retry_attempt": 2,
+      "same_source_retry_browser_cases_passed": 144, "same_source_retry_passed": true
     },
     "encrypted_export_admission": {
       "source": "3c1f597043272941d9b6fbf9e8aa3b735cb6490a", "windows_failure_run": 47190804700,
@@ -74,13 +75,15 @@
       "linux_sqlcipher_store_cases_passed": 135, "linux_sqlcipher_store_cases_ignored": 4,
       "linux_competing_export_repetitions_passed": {"baseline": 30, "candidate": 30},
       "committed_wal_row_copied": true, "windows_build_job": 144579583748,
-      "windows_workspace_tests_passed": true
+      "windows_workspace_tests_passed": true, "windows_final_run_conclusion": "success"
     },
     "form_review_label_index": {
       "source": "05901ee1eaa3ae551fd78821691b4f2ab59e52de", "focused_cases_passed": 32,
       "chromium_cases_passed": 4, "fields_in_largest_probe": 200, "paired_trials": 7,
       "projections_per_trial": 14, "mixed_labels_median_microseconds": [343280,2870],
-      "all_repeated_labels_median_microseconds": [226828,2679], "display_labels_and_selectors_identical": true
+      "all_repeated_labels_median_microseconds": [226828,2679], "display_labels_and_selectors_identical": true,
+      "windows_candidate_source": "cf0234a902d1fe96c9c0392eef2f0e32a9b69d7c",
+      "windows_candidate_run": 47199376623, "windows_browser_cases_passed": 144, "successful_jobs": 5
     },
     "form_section_reference_order": {
       "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "windows_candidate_run": 47200754423,
@@ -89,6 +92,16 @@
       "baseline_order_failed": true, "candidate_chromium_fixture_passed": true, "windows_target_library_check": true,
       "windows_browser_job": 144591395784, "windows_browser_cases_passed": 145,
       "windows_section_fixture_passed": true, "windows_normal_profile_shutdown_passed": true
+    },
+    "latest_windows_cpu_verification": {
+      "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "run": 47200754423, "build_job": 144591396009,
+      "successful_jobs": 5, "rust_workspace": {"passed": 1686, "failed": 0, "ignored": 468, "sections": 43},
+      "browser_cases_passed": 145, "layout_cases_passed": 358,
+      "executable_sha256": "e85473a8fb9ef3ea782af8ad1a01acff093865c551aca1cc44ec85618efe480a",
+      "restored_workspace": {"database": "SQLCipher and DPAPI", "files": 14, "bytes": 36049544,
+        "pdfs": 5, "draft_bytes": 14346385, "verified_packet_members": 9, "decoded_tracker_unchanged": true,
+        "missing_key_blocked_reads_and_writes": true, "database_unchanged_while_blocked": true,
+        "draft_reopened_after_key_retry": true, "closed_listeners": 3}
     },
     "tracked_markdown_rendered": 408,
     "project_markdown_link_review": {"documents": 405, "broken_internal_paths_or_anchors": 0},
