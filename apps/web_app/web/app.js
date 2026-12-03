@@ -4213,6 +4213,161 @@ async function followFormNavigation(task, jobId, previous = null) {
   } finally { formNavigationFollowing = false; }
 }
 function attachmentNameNotice(doc){if(!doc || typeof doc.attachment_name!=='string' || !doc.attachment_name)return 'Attachment filename unavailable; refresh before attaching.';return doc.name===doc.attachment_name?`Website filename: ${doc.attachment_name}`:`Website filename: ${doc.attachment_name} (adjusted for Windows; the saved document name is unchanged).`;}
+function replacementReviewKind(field) {
+  if (field.sensitive) return null;
+  if (Array.isArray(field.field_type?.select?.options)) return 'select';
+  if (Array.isArray(field.field_type?.multi_select?.options)) return 'multi';
+  if (Array.isArray(field.field_type?.radio?.options)) return 'radio';
+  if (field.field_type === 'checkbox') return 'checkbox';
+  if (isNumberField(field) || ['text', 'email', 'text_area', 'date', 'month', 'time', 'date_time_local'].includes(field.field_type)) return 'text';
+  return null;
+}
+
+function readReplacementSnapshot(found, kind, desired) {
+  if (typeof found?.digest !== 'string' || !/^[0-9a-f]{64}$/.test(found.digest)) throw new Error('Invalid answer snapshot');
+  const labelValue = item => `${item.label} (value: ${item.value || '(empty)'})`;
+  const hasLabelAndValue = item => typeof item?.label === 'string' && typeof item.value === 'string';
+  if (kind === 'select') {
+    if (!hasLabelAndValue(found.selection)) throw new Error('Invalid selection snapshot');
+    return [labelValue(found.selection), desired];
+  }
+  if (kind === 'text') {
+    if (typeof found.text?.value !== 'string') throw new Error('Invalid text snapshot');
+    return [found.text.value || '(empty)', desired];
+  }
+  const choice = found.choice;
+  if (choice?.kind !== kind || !Array.isArray(choice.selections) ||
+      choice.selections.length > 100 || !choice.selections.every(hasLabelAndValue)) throw new Error('Invalid choice snapshot');
+  if (kind === 'checkbox') {
+    if (typeof choice.checked !== 'boolean') throw new Error('Invalid choice snapshot');
+    const label = checked => checked ? 'Checked' : 'Unchecked';
+    return [label(choice.checked), label(desired === 'true')];
+  }
+  return [choice.selections.map(labelValue).join('\n') || '(no selection)',
+    kind === 'multi' ? JSON.parse(desired).join('\n') : desired];
+}
+
+function appendReplacementReview(panel, result, desiredSelection, approvals) {
+  const fields = new Map();
+  for (const field of result.fields) {
+    const kind = replacementReviewKind(field);
+    if (kind) fields.set(field.selector, {label: field.label, kind});
+  }
+  if (!fields.size) return;
+
+  const details = document.createElement('details'), pick = document.createElement('select');
+  const inspect = element('button', 'Inspect current answer');
+  const message = element('p', 'Choose a field and inspect its current answer before approving a replacement.', 'footnote');
+  const values = element('pre', '', 'review-label');
+  const ack = document.createElement('input'), ackLabel = element('label', '', 'replacement-ack');
+  const clear = element('button', 'Clear replacement approvals');
+  const approvalStatus = element('p', 'No replacements approved.', 'footnote');
+  message.setAttribute('role', 'status');
+  approvalStatus.setAttribute('role', 'status');
+  values.style.whiteSpace = 'pre-wrap';
+  pick.setAttribute('aria-label', 'Field to review');
+  pick.append(new Option('Choose a field', ''));
+  for (const [selector, field] of fields) pick.append(new Option(field.label, selector));
+  inspect.type = clear.type = 'button';
+  ack.type = 'checkbox';
+  ack.disabled = true;
+  ackLabel.append(ack, document.createTextNode(' I reviewed the current value and approve replacing it with my reviewed answer.'));
+  let generation = 0, snapshot = null, reading = null;
+
+  function updateApprovalStatus() {
+    const labels = Array.from(approvals.keys(), selector => fields.get(selector)?.label || selector);
+    approvalStatus.textContent = labels.length ? `Approved replacements: ${labels.join(', ')}.` : 'No replacements approved.';
+  }
+
+  function resetReview() {
+    generation++;
+    snapshot = reading = null;
+    inspect.disabled = false;
+    ack.checked = false;
+    ack.disabled = true;
+    values.textContent = '';
+  }
+
+  function answerChanged() {
+    const active = reading || snapshot;
+    if (active && desiredSelection(active.selector) !== active.expected) {
+      resetReview();
+      message.textContent = 'The replacement answer changed. Inspect it again.';
+    }
+    const previousCount = approvals.size;
+    for (const [selector, approval] of approvals) {
+      if (desiredSelection(selector) !== approval.expected) approvals.delete(selector);
+    }
+    if (approvals.size !== previousCount) updateApprovalStatus();
+  }
+  panel.addEventListener('input', answerChanged);
+  panel.addEventListener('change', answerChanged);
+
+  pick.addEventListener('change', () => {
+    resetReview();
+    message.textContent = 'Inspect the current answer for this field.';
+  });
+  inspect.addEventListener('click', async () => {
+    const selector = pick.value, expected = desiredSelection(selector), field = fields.get(selector);
+    if (!field || !expected) {
+      message.textContent = 'Select a field and choose the replacement answer above first.';
+      return;
+    }
+    resetReview();
+    const request = generation;
+    reading = {selector, expected};
+    approvals.delete(selector);
+    updateApprovalStatus();
+    inspect.disabled = true;
+    message.textContent = 'Inspecting the current answer…';
+    const endpoint = field.kind === 'select' ? 'selection' : field.kind === 'text' ? 'text' : 'choice';
+    try {
+      const found = await api(`/api/form/${endpoint}-snapshot`, {session_id: result.session_id, selector});
+      if (request !== generation || !details.isConnected) return;
+      if (pick.value !== selector || desiredSelection(selector) !== expected) throw new Error('The field or answer changed. Inspect it again.');
+      const [current, replacement] = readReplacementSnapshot(found, field.kind, expected);
+      snapshot = {selector, digest: found.digest, expected};
+      message.textContent = `${field.label}: review the current value and replacement.`;
+      values.textContent = `Current value:\n${current}\n\nReviewed replacement:\n${replacement}`;
+      ack.disabled = false;
+    } catch (error) {
+      if (request === generation && details.isConnected) message.textContent = `Could not inspect the answer. ${error.message}`;
+    } finally {
+      if (request === generation) {
+        reading = null;
+        inspect.disabled = false;
+      }
+    }
+  });
+  ack.addEventListener('change', () => {
+    if (!snapshot) return;
+    const {selector, expected} = snapshot;
+    if (pick.value !== selector || desiredSelection(selector) !== expected) {
+      approvals.delete(selector);
+      resetReview();
+      updateApprovalStatus();
+      message.textContent = 'The field or answer changed. Inspect it again.';
+      return;
+    }
+    if (ack.checked && approvals.size >= 20 && !approvals.has(selector)) {
+      ack.checked = false;
+      notify('Review at most 20 replacements per fill');
+      return;
+    }
+    if (ack.checked) approvals.set(selector, snapshot);
+    else approvals.delete(selector);
+    updateApprovalStatus();
+  });
+  clear.addEventListener('click', () => {
+    approvals.clear();
+    resetReview();
+    updateApprovalStatus();
+    message.textContent = 'Replacement approvals cleared.';
+  });
+  details.append(element('summary', 'Review an existing answer'), pick, inspect, message, values, ackLabel, approvalStatus, clear);
+  panel.append(details);
+}
+
 function savedCoverLetterControl(job,input){
  const details=element('details','','answer-draft saved-letter-control'),select=document.createElement('select'),preview=document.createElement('textarea'),status=element('p','','footnote'),load=element('button','Load saved draft'),use=element('button','Use reviewed text'),unlink=element('button','Remove draft link');
  details.append(element('summary','Use a saved cover-letter draft'),element('p','Choose a draft for this job, then review and edit it before using it. This is the original generated text, not edits made when exporting a PDF. The application record links the answer to this draft and marks edits; its evidence applies to the original text.','footnote'),select,load,preview,status,use,unlink);
@@ -4545,15 +4700,7 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
 
  if(result.fields.some(field=>field.field_type==='file' && !field.sensitive))panel.append(element('p','Attach reviewed PDFs only. Convert DOCX, PNG or JPEG files in Documents first. Attaching may send a file to the site immediately, before any application is submitted.'));
  for(const field of result.fields.filter(field=>field.field_type==='file' && !field.sensitive)){const row=element('div','','document-row'),select=document.createElement('select'),button=element('button','Attach selected document'),nameNotice=element('p','Select a PDF to see the website filename.','footnote attachment-name');button.disabled=true;select.setAttribute('aria-label',`Document for ${field.label}`);select.append(new Option('Choose a saved PDF',''));for(const doc of context.documents.filter(doc=>/\.pdf$/i.test(doc.name)))select.append(new Option(doc.name,doc.id));const reviews=document.createElement('select'),reviewDetails=element('div','','answer-draft'),reviewAck=element('input'),reviewLabel=element('label','I reviewed these visual findings');reviews.setAttribute('aria-label',`Visual review for ${field.label}`);reviews.append(new Option('No linked visual review',''));reviewAck.type='checkbox';reviewLabel.prepend(reviewAck);reviewLabel.hidden=true;let reviewRows=[];reviews.addEventListener('change',()=>{reviewAck.checked=false;reviewDetails.replaceChildren();const found=reviewRows.find(item=>item.attempt_id===reviews.value);reviewLabel.hidden=!found;if(found){reviewDetails.append(element('p','Model findings are advisory. Review the PDF and every finding before attaching.','footnote'));for(const page of found.report.findings || [])for(const issue of page.issues || [])reviewDetails.append(element('p',`Page ${page.page}: ${issue.category}: ${issue.description}`,'review-label'));if(!(found.report.findings || []).some(page=>page.issues.length))reviewDetails.append(element('p','No issues reported; this is not proof of correctness.','review-label'));}});select.addEventListener('change',async()=>{const docId=select.value,doc=context.documents.find(item=>item.id===docId);nameNotice.textContent=docId?attachmentNameNotice(doc):'Select a PDF to see the website filename.';button.disabled=!doc || typeof doc.attachment_name!=='string' || !doc.attachment_name;reviews.replaceChildren(new Option('No linked visual review',''));reviewRows=[];reviewLabel.hidden=true;reviewAck.checked=false;reviewDetails.replaceChildren();if(!docId){reviews.disabled=false;return;}reviews.disabled=true;try{const data=await api('/api/documents/visual-review-candidates',{job_id:job.id,document_id:docId});if(select.value!==docId)return;reviewRows=(data.reviews || []).filter(item=>item.status==='complete' && item.context_current && item.report?.complete);for(const item of reviewRows)reviews.append(new Option(`Review ${new Date(item.started_at*1000).toLocaleString()}`,item.attempt_id));if(!reviewRows.length)reviewDetails.append(element('p','No current visual review found for this PDF and job.','review-label'));if(data.truncated || data.unreadable)reviewDetails.append(element('p','The review search was limited or some records could not be read.','review-label'));}catch(e){if(select.value===docId)reviewDetails.append(element('p',`Could not load visual reviews: ${e.message}`,'review-label'));}finally{if(select.value===docId)reviews.disabled=false;}});const preview=element('button','Preview selected PDF');preview.type='button';preview.addEventListener('click',()=>{const doc=context.documents.find(item=>item.id===select.value);if(!doc){notify('Choose a PDF first');return;}previewPdf(doc);document.querySelector('#pdf-preview').scrollIntoView({behavior:'smooth',block:'start'});});button.type='button';button.addEventListener('click',async()=>{if(!select.value){notify('Choose a document first');return;}const selectedDoc=context.documents.find(item=>item.id===select.value);if(!selectedDoc || typeof selectedDoc.attachment_name!=='string' || !selectedDoc.attachment_name){notify('Refresh to review the attachment filename');return;}if(reviews.value && !reviewAck.checked){notify('Review and acknowledge the visual findings first');return;}button.disabled=true;try{const outcome=await api('/api/form/attach',{session_id:result.session_id,selector:field.selector,document_id:select.value,reviewed:true,expected_attachment_name:selectedDoc.attachment_name,visual_review_attempt:reviews.value || null,reviewed_visual_findings:reviewAck.checked});panel.append(element('p',`Attached ${outcome.attachment_name || outcome.name} to ${field.label}${outcome.attachment_name && outcome.attachment_name!==outcome.name?' (the saved document name is unchanged)':''}${outcome.attachment_count>1?` · ${outcome.attachment_count} files in this field`:''}. Review the application before continuing.`,'attachment-name'));const evidenceMessage=attachmentDraftEvidenceMessage(outcome.draft_provenance,outcome.provenance_lookup_incomplete);if(evidenceMessage)panel.append(element('p',evidenceMessage,'review-label'));for(const reason of outcome.manual_review || [])panel.append(element('p',reason,'review-label'));}catch(e){notify(e.message);}finally{button.disabled=false;}});row.append(element('span',field.label),select,nameNotice,preview,reviews,reviewDetails,reviewLabel,button);panel.append(row);}
- const reviewableFields=result.fields.filter(field=>!field.sensitive && (Array.isArray(field.field_type?.select?.options) || Array.isArray(field.field_type?.radio?.options) || Array.isArray(field.field_type?.multi_select?.options) || (isNumberField(field)||['text','email','text_area','date','month','time','date_time_local','checkbox'].includes(field.field_type))));
- if(reviewableFields.length){
-  const details=document.createElement('details'),pick=document.createElement('select'),inspect=element('button','Inspect current answer'),message=element('p','Choose a field and inspect its current answer before approving a replacement.','footnote'),values=element('pre','','review-label'),ack=document.createElement('input'),ackLabel=element('label','','replacement-ack'),clear=element('button','Clear replacement approvals'),approvalStatus=element('p','No replacements approved.','footnote');
-  values.style.whiteSpace='pre-wrap';pick.setAttribute('aria-label','Field to review');pick.append(new Option('Choose a field',''));for(const field of reviewableFields)pick.append(new Option(field.label,field.selector));inspect.type=clear.type='button';ack.type='checkbox';ack.disabled=true;ackLabel.append(ack,document.createTextNode(' I reviewed the current value and approve replacing it with my reviewed answer.'));let snapshot=null;const updateReplacementStatus=()=>{approvalStatus.textContent=replacementApprovals.size?`Approved replacements: ${Array.from(replacementApprovals.keys()).map(selector=>reviewableFields.find(field=>field.selector===selector)?.label || selector).join(', ')}.`:'No replacements approved.';};
-  pick.addEventListener('change',()=>{snapshot=null;ack.checked=false;ack.disabled=true;values.textContent='';message.textContent='Inspect the current answer for this field.';});
-  inspect.addEventListener('click',async()=>{const selector=pick.value,desired=desiredSelection(selector),field=reviewableFields.find(item=>item.selector===selector);if(!field || !desired){message.textContent='Select a field and choose the replacement answer above first.';return;}replacementApprovals.delete(selector);updateReplacementStatus();inspect.disabled=true;ack.disabled=true;ack.checked=false;snapshot=null;values.textContent='';try{const isSelect=Array.isArray(field.field_type?.select?.options),choiceKind=Array.isArray(field.field_type?.multi_select?.options)?'multi':Array.isArray(field.field_type?.radio?.options)?'radio':field.field_type==='checkbox'?'checkbox':null,found=await api(isSelect?'/api/form/selection-snapshot':choiceKind?'/api/form/choice-snapshot':'/api/form/text-snapshot',{session_id:result.session_id,selector});if(!/^[0-9a-f]{64}$/.test(found.digest))throw new Error('Invalid answer snapshot');let current;if(isSelect){if(!found.selection || typeof found.selection.label!=='string' || typeof found.selection.value!=='string')throw new Error('Invalid selection snapshot');current=`${found.selection.label} (value: ${found.selection.value || '(empty)'})`;}else if(choiceKind){if(!found.choice || found.choice.kind!==choiceKind || !Array.isArray(found.choice.selections) || found.choice.selections.length>100 || found.choice.selections.some(item=>!item || typeof item.label!=='string' || typeof item.value!=='string') || (choiceKind==='checkbox' && typeof found.choice.checked!=='boolean'))throw new Error('Invalid choice snapshot');current=choiceKind==='checkbox'?(found.choice.checked?'Checked':'Unchecked'):(found.choice.selections.map(item=>`${item.label} (value: ${item.value || '(empty)'})`).join('\n') || '(no selection)');}else{if(!found.text || typeof found.text.value!=='string')throw new Error('Invalid text snapshot');current=found.text.value || '(empty)';}if(pick.value!==selector || desiredSelection(selector)!==desired)throw new Error('The field or answer changed; inspect again');snapshot={selector,digest:found.digest,expected:desired};message.textContent=`${field.label}: review the current value and replacement.`;const displayDesired=choiceKind==='checkbox'?(desired==='true'?'Checked':'Unchecked'):choiceKind==='multi'?JSON.parse(desired).join('\n'):desired;values.textContent=`Current value:\n${current}\n\nReviewed replacement:\n${displayDesired}`;ack.disabled=false;}catch(e){message.textContent=`Could not inspect the answer: ${e.message}`;}finally{inspect.disabled=false;}});
-  ack.addEventListener('change',()=>{if(!snapshot)return;if(ack.checked){if(replacementApprovals.size>=20 && !replacementApprovals.has(snapshot.selector)){ack.checked=false;notify('Review at most 20 replacements per fill');return;}replacementApprovals.set(snapshot.selector,snapshot);}else replacementApprovals.delete(snapshot.selector);updateReplacementStatus();});
-  clear.addEventListener('click',()=>{replacementApprovals.clear();ack.checked=false;approvalStatus.textContent='No replacements approved.';message.textContent='Replacement approvals cleared.';values.textContent='';});details.append(element('summary','Review an existing answer'),pick,inspect,message,values,ackLabel,approvalStatus,clear);panel.append(details);
- }
+ appendReplacementReview(panel, result, desiredSelection, replacementApprovals);
 
  appendFormReviewReasons(panel,visibleFormReviewReasons(result));
  if(formAllowsFill(result)){const history=globalThis.HistoryMapping?.control(result,manualAnswers,context.profile,{onExpiry:updateSessionEstimate});if(history)panel.append(history);}
