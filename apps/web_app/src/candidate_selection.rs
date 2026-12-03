@@ -3,7 +3,12 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 use waypoint_workspace::Workspace;
 
-/// Provider-reported search metadata is advisory and never listing evidence.
+/// Normalizes bounded provider search metadata in `value` for a selected link.
+/// Returns `None` when the value is null or has no reportable metadata. The
+/// resulting context remains provider-reported and advisory.
+///
+/// # Errors
+/// Returns an error if the metadata has an invalid shape, field or length.
 pub(crate) fn search_context(value: &Value) -> Result<Option<Value>, String> {
     if value.is_null() {
         return Ok(None);
@@ -77,6 +82,8 @@ pub(crate) fn search_context(value: &Value) -> Result<Option<Value>, String> {
     Ok(Some(context))
 }
 
+/// Validates and returns the normalized search links in `value` in their
+/// existing order. Rejects oversized, duplicate or invalid selections.
 fn validate(value: &Value) -> Result<Vec<Value>, String> {
     let items = value
         .as_array()
@@ -115,6 +122,12 @@ fn validate(value: &Value) -> Result<Vec<Value>, String> {
     Ok(result)
 }
 
+/// Saves the validated selection in `value` to `ws` at `expected` revision.
+/// Returns the resulting revision for use by the next save.
+///
+/// # Errors
+/// Returns an error when the selection is invalid, the revision has changed,
+/// or the workspace cannot persist the sealed selection.
 pub fn save(ws: &Workspace, expected: u64, value: &Value) -> Result<u64, String> {
     let items = validate(value)?;
     let bytes = serde_json::to_vec(&items).map_err(|_| "Could not serialize selected listings")?;
@@ -122,6 +135,11 @@ pub fn save(ws: &Workspace, expected: u64, value: &Value) -> Result<u64, String>
         .map_err(|error| error.to_string())
 }
 
+/// Returns the saved revision and validated selection from `ws`. A new
+/// selection starts at revision zero with no items.
+///
+/// # Errors
+/// Returns an error if the workspace cannot read or validate its saved data.
 pub fn load(ws: &Workspace) -> Result<(u64, Vec<Value>), String> {
     match ws
         .selected_web_candidates()

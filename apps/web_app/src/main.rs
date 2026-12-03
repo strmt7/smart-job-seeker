@@ -156,6 +156,7 @@ mod tray;
 mod visual_review;
 mod web_search;
 mod web_search_batch;
+mod web_search_routes;
 mod workspace_read;
 mod workspace_start;
 mod workspace_upload;
@@ -647,32 +648,6 @@ fn profile_fit_instructions(profile: &Value) -> Result<String, String> {
         parts.push(text.to_owned());
     }
     Ok(parts.join("\n"))
-}
-
-fn selected_search_pages(
-    plan: &Value,
-    queries: &[String],
-    pages: u64,
-) -> Result<Vec<(String, u8)>, String> {
-    let plan = plan
-        .as_array()
-        .filter(|items| !items.is_empty() && items.len() <= 50)
-        .ok_or("Invalid selected-page plan")?;
-    plan.iter()
-        .map(|item| {
-            let query = item["query"]
-                .as_str()
-                .ok_or("Invalid selected-page query")?;
-            if !queries.iter().any(|entered| entered.trim() == query) {
-                return Err("Selected-page queries must match the reviewed search phrases".into());
-            }
-            let page = item["page"]
-                .as_u64()
-                .filter(|page| *page >= 1 && *page <= pages && *page <= 5)
-                .ok_or("Invalid selected-page number")?;
-            Ok((query.to_owned(), page as u8))
-        })
-        .collect()
 }
 
 fn fit_inputs(
@@ -2664,6 +2639,9 @@ fn serve_request(
     if let Some(result) = discovery_routes::reply(stream, ws, &path, &body) {
         return result;
     }
+    if let Some(result) = web_search_routes::reply(stream, ws, &path, &body) {
+        return result;
+    }
     match path.as_str() {
         "/api/form-experiences/list" => {
             let entries = ws.form_experiences().map_err(|e| e.to_string())?;
@@ -3233,121 +3211,6 @@ fn serve_request(
                 )?)
             })?;
             json_reply(stream, "200 OK", json!({"current":current}));
-        }
-        "/api/web-search/batch-start" => {
-            search_plan_routes::check_binding(ws, &body)?;
-            let provider = body["provider"].as_str().ok_or("missing provider")?;
-            let prefer_fresh = match body.get("prefer_fresh") {
-                None => false,
-                Some(value) => value.as_bool().ok_or("Invalid freshness preference")?,
-            };
-            let queries = body["queries"]
-                .as_array()
-                .ok_or("missing search phrases")?
-                .iter()
-                .map(|q| {
-                    q.as_str()
-                        .map(str::to_owned)
-                        .ok_or("Search phrases must be text".to_owned())
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            if queries.is_empty() || queries.len() > 10 {
-                return Err("Enter 1 to 10 search phrases".into());
-            }
-            let id = random_id()?;
-            let pages = body
-                .get("pages")
-                .map_or(Some(1), Value::as_u64)
-                .ok_or("Invalid page count")?;
-            if !(1..=5).contains(&pages) {
-                return Err("Choose 1 to 5 pages per search phrase".into());
-            }
-            let admission = if let Some(plan) = body.get("page_plan") {
-                let pairs = selected_search_pages(plan, &queries, pages)?;
-                let retry_source_task = body
-                    .get("retry_source_task")
-                    .filter(|value| !value.is_null())
-                    .map(|value| value.as_str().ok_or("Invalid previous search identity"))
-                    .transpose()?;
-                let prior = retry_source_task
-                    .map(|source| web_search_batch::previous_successful_history(ws, source))
-                    .transpose()?
-                    .unwrap_or_default();
-                web_search_batch::start_selected_with_freshness(
-                    Some(ws),
-                    id.clone(),
-                    provider.to_owned(),
-                    pairs,
-                    prior,
-                    prefer_fresh,
-                    retry_source_task,
-                )?
-            } else {
-                web_search_batch::start_with_freshness(
-                    Some(ws),
-                    id.clone(),
-                    provider.to_owned(),
-                    queries,
-                    pages as u8,
-                    prefer_fresh,
-                )?
-            };
-            json_reply(stream, "200 OK", admission.response(id));
-        }
-        "/api/web-search/batch-status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            let acknowledged = body["acknowledged"].as_u64().unwrap_or(0);
-            let acknowledged =
-                usize::try_from(acknowledged).map_err(|_| "Invalid batch acknowledgement")?;
-            let result = web_search_batch::status(ws, id, acknowledged)?;
-            json_reply(stream, "200 OK", result);
-        }
-        "/api/web-search/batch-pending" => {
-            json_reply(stream, "200 OK", web_search_batch::pending_with_saved(ws)?);
-        }
-        "/api/web-search/selection" => match body["action"].as_str() {
-            Some("load") => {
-                let (revision, items) = candidate_selection::load(ws)?;
-                json_reply(stream, "200 OK", json!({"revision":revision,"items":items}));
-            }
-            Some("save") => {
-                let revision = body["revision"]
-                    .as_u64()
-                    .ok_or("Missing selection revision")?;
-                let revision = candidate_selection::save(ws, revision, &body["items"])?;
-                json_reply(stream, "200 OK", json!({"revision":revision}));
-            }
-            _ => return Err("Invalid selection action".into()),
-        },
-        "/api/web-search/batch-cancel" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            web_search_batch::cancel(id)?;
-            json_reply(stream, "200 OK", json!({"ok":true}));
-        }
-        "/api/web-search/start" => {
-            search_plan_routes::check_binding(ws, &body)?;
-            let provider = body["provider"].as_str().ok_or("missing provider")?;
-            let prefer_fresh = match body.get("prefer_fresh") {
-                None => false,
-                Some(value) => value.as_bool().ok_or("Invalid freshness preference")?,
-            };
-            let query = body["query"].as_str().ok_or("missing query")?;
-            let id = random_id()?;
-            let admission = web_search::start_with_freshness(
-                Some(ws),
-                id.clone(),
-                provider.to_owned(),
-                query.to_owned(),
-                prefer_fresh,
-            )?;
-            json_reply(stream, "200 OK", admission.response(id));
-        }
-        "/api/web-search/pending" => {
-            json_reply(stream, "200 OK", json!({"task_id":web_search::pending()?}));
-        }
-        "/api/web-search/status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", web_search::poll(id)?);
         }
         "/api/listing-inspect/start" => {
             if session.is_some()
@@ -9008,25 +8871,6 @@ mod tests {
             assert!(std::time::Instant::now() < deadline);
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
-    }
-
-    #[test]
-    fn selected_search_pages_must_match_reviewed_queries_and_bounds() {
-        let queries = vec!["first role".to_owned(), "second role".to_owned()];
-        assert_eq!(
-            selected_search_pages(&json!([{"query":"first role","page":2}]), &queries, 2).unwrap(),
-            vec![("first role".to_owned(), 2)]
-        );
-        assert!(
-            selected_search_pages(&json!([{"query":"other role","page":1}]), &queries, 2).is_err()
-        );
-        assert!(
-            selected_search_pages(&json!([{"query":"first role","page":3}]), &queries, 2).is_err()
-        );
-        assert!(
-            selected_search_pages(&json!([{"query":"first role","page":0}]), &queries, 2).is_err()
-        );
-        assert!(selected_search_pages(&json!([]), &queries, 2).is_err());
     }
 
     #[test]
