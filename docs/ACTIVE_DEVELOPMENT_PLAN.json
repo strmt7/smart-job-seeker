@@ -38,6 +38,13 @@
       "decoded_tracker_sha256": "0c0949c752eeb9a0c8efb115f6ab07c9dab7d8f34b786cda1de6e95af60b65ed",
       "profile_reopened": true, "closed_listeners": 2
     },
+    "latest_linux_ranked_workspace": {
+      "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "jobs": 120000, "archived_jobs": 24001,
+      "cold_page_ms": 1173.38, "next_page_ms": 1.31, "reopened_page_ms": 78.23,
+      "tracker_wire_bytes": 2995359, "tracker_decoded_bytes": 53786938,
+      "independent_control_responsive": true, "stale_cursors_refused": true,
+      "stored_rank_reopened": true, "closed_listeners": 2
+    },
     "latest_linux_browser_fixtures": {
       "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "passed": 143, "failed": 0, "filtered": 4,
       "separate_native_app_form_fixtures": 4
@@ -57,7 +64,9 @@
       "navigation_cases_failed": 2, "navigation_cases_passed": 142,
       "same_source_passing_run": 47184565554, "same_source_passing_job": 144532836751,
       "radio_navigation_timeout_run": 47197498257, "radio_navigation_timeout_job": 144579583850,
-      "radio_navigation_cases_failed": 1, "radio_navigation_cases_passed": 143
+      "radio_navigation_cases_failed": 1, "radio_navigation_cases_passed": 143,
+      "unchanged_driver_passing_run": 47199376623, "unchanged_driver_passing_job": 144586401108,
+      "same_source_browser_retry_job": 144604969277
     },
     "encrypted_export_admission": {
       "source": "3c1f597043272941d9b6fbf9e8aa3b735cb6490a", "windows_failure_run": 47190804700,
@@ -77,7 +86,9 @@
       "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "windows_candidate_run": 47200754423,
       "reference_budget": 160, "fixture_references": 192, "fixture_groups": 12,
       "groups_with_verified_context": 10, "matching_rescans": 3,
-      "baseline_order_failed": true, "candidate_chromium_fixture_passed": true
+      "baseline_order_failed": true, "candidate_chromium_fixture_passed": true, "windows_target_library_check": true,
+      "windows_browser_job": 144591395784, "windows_browser_cases_passed": 145,
+      "windows_section_fixture_passed": true, "windows_normal_profile_shutdown_passed": true
     },
     "tracked_markdown_rendered": 408,
     "project_markdown_link_review": {"documents": 405, "broken_internal_paths_or_anchors": 0},

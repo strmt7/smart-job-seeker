@@ -1745,10 +1745,12 @@ field labels. Remaining group references follow the visible control order.
 Each `aria-labelledby` string preserves the sequence of its own references.
 The same loopback Chromium fixture verified the first ten groups, retained a
 review wall for the last two, and held the same schema hash through three
-rescans. It performed no submission. A later extraction refactor should
+rescans. It performed no submission. The Windows browser job passed all
+145 cases, including the exact section fixture, the radio fixture and
+normal removal of the owned profile. A later extraction refactor should
 preserve frame identity and label provenance as well as the ordered fields
 and explicit limits returned by this boundary.
-[Document inspection](../../crates/waypoint_browser/src/lib.rs) · [Native Chromium fixture](../../crates/waypoint_browser/tests/cdp_live.rs) · [W3C accessible name computation](https://www.w3.org/TR/accname-1.2/#computation-steps) · [Windows candidate CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47200754423)
+[Document inspection](../../crates/waypoint_browser/src/lib.rs) · [Native Chromium fixture](../../crates/waypoint_browser/tests/cdp_live.rs) · [W3C accessible name computation](https://www.w3.org/TR/accname-1.2/#computation-steps) · [Windows browser job](https://github.com/strmt7/smart-job-seeker/actions/runs/47200754423/job/144591395784)
 
 ### Shared candidate and document evidence
 
