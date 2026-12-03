@@ -11,15 +11,15 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint is `00a40c85`, with the expanded
+`acc24cee`. The CPU application checkpoint is `6011e63f`, with the expanded
 backup qualifier at `91e6c750`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/00a40c85d88897fe2c50a6c29a5ce74073662a8a) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/6011e63fd207d809958326460ba0e909e6e2d518) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `00a40c85` covers 274,749 physical lines across
+The December source map for `6011e63f` covers 275,343 physical lines across
 all 905 first-party source, test and configuration files. It maps
-12,617 function and callback spans. The method pass matched 303 literal
+12,637 function and callback spans. The method pass matched 303 literal
 browser call sites, including related saved postings. One explicit call
 uses the computed form-snapshot route. Twenty-nine other calls use
 wrappers or conditional arguments.
@@ -28,7 +28,7 @@ whole files at an earlier revision and eight archive, installation and
 document files at a later revision, with overlap. The remaining semantic
 review starts at the route dispatcher, the form preview and browser form
 extraction. Each refactor has an entry point and a workflow test below.
-[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and review coverage](architecture/SOURCE_AUDIT_2026-11-21.md#assessment-ownership-and-documentation-pass)
+[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and review coverage](architecture/SOURCE_AUDIT_2026-11-21.md#draft-batch-source-review)
 
 ## What changed for a job seeker
 
@@ -385,8 +385,9 @@ A later combined run at `9e3d947a` passed all five jobs with a 120,000-job
 encrypted workspace and a separate standard-account installation using the
 same executable. It verified 90 installed viewport cases and 358 real-zoom
 cases. The installed restore reopened the original draft and five PDFs.
-The newer installed export comparison is queued at `fb05f0c5`.
-[Combined Windows evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#combined-windows-ranked-workspace-and-standard-account-installation) · [Installed export qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47144698275)
+The installed export comparison at `fb05f0c5` then passed all five jobs and
+matched the tracker bytes before and after the standard-account restore.
+[Combined Windows evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#combined-windows-ranked-workspace-and-standard-account-installation) · [Installed export qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47144698275/job/144389410962)
 
 1. On a clean standard-user Windows account record OS, architecture, scaling,
    free disk, RAM, GPU, drivers and package digest. Cover fresh install,
@@ -454,6 +455,13 @@ The newer installed export comparison is queued at `fb05f0c5`.
    scoped operations when the ranked page view becomes the default.
    [SQLite write transactions](https://www.sqlite.org/lang_transaction.html) · [Batch outcome design](https://google.aip.dev/234) · [HTTP retry semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2)
 
+   A saved document batch can now be resumed on ranked pages. It collects the
+   matching document kind, verifies the next saved role by ID, and skips an
+   archived or missing role. Qualify multi-document drafts and a lost start
+   response together on the installed Windows workspace with a reviewed local
+   model. Keep the CPU transport and control receipts for comparison.
+   [Ranked document batch evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-an-exact-document-batch-from-ranked-pages)
+
    The compiled fallback now publishes one derived order and validates each
    cursor against the generation and filter. Linux walked every ID through
    all six views at 50,000, 90,000 and 120,000 jobs. The browser restarted a
@@ -474,9 +482,12 @@ The newer installed export comparison is queued at `fb05f0c5`.
       exact roles from the form review queue. Both widths verified queue
       order, reopen and refusal after a concurrent archive change. A second
       fixture lost the start response, recovered the exact inspection and
-      advanced the intended queue once. Qualify a shortlist response lost
-      after the database commits and compare the selected IDs after reload.
-      [Ranked shortlist selection](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#selecting-jobs-across-ranked-pages--3-december-2026) · [Ranked form queue actions](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#queueing-form-reviews-from-ranked-pages--3-december-2026) · [Recovered inspection](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#advancing-a-recovered-form-review-queue-once)
+      advanced the intended queue once. The shortlist fixture lost the
+      response after commit, confirmed the saved result with a bounded read,
+      and reopened the remaining archived selection at both widths. Verify
+      an interrupted response before any writes and a failure during scoped
+      read-back in the installed app.
+      [Ranked shortlist selection](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#selecting-jobs-across-ranked-pages--3-december-2026) · [Ranked form queue actions](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#queueing-form-reviews-from-ranked-pages--3-december-2026) · [Recovered inspection](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#advancing-a-recovered-form-review-queue-once) · [Interrupted shortlist response](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-confirmed-shortlist-after-losing-its-response)
    3. Both fallback sort modes now share the existing saved-assessment rules
       and the 2,000-job limit. The compiled browser compared both complete
       orderings over 106 matching jobs at two widths and discarded a held
@@ -569,13 +580,15 @@ The newer installed export comparison is queued at `fb05f0c5`.
 5. The eight assessment endpoints now share one route module. The paired
    compiled check matched 20 responses, including an expired sort revision
    and a request with the wrong HTTP method. The method inventory preserved
-   all 241 known server addresses. The next assessment slice should read
-   the job, candidate facts and profile once, then derive the prompt digest
-   and citation inputs from those same bytes. Compare the full input digest,
-   bounded prompt text, citation source and stored assessment freshness before
-   extending the approach. Follow with the largest form and document route
-   families after their existing callers are mapped.
-   [Assessment route module](../apps/web_app/src/fit_routes.rs) · [Route qualification](architecture/SOURCE_AUDIT_2026-11-21.md#assessment-route-module)
+   all 241 known server addresses. Assessment preparation now reads the job,
+   candidate facts and profile in a single snapshot. The saved input digest,
+   bounded prompt excerpt and citation source use those same bytes. The paired
+   HTTP responses remained identical and a regression checked the citation
+   byte boundary. Next, measure the lifetime of the read transaction and
+   assessment freshness during concurrent saved-profile and listing updates.
+   Follow with the largest form and document route families after their callers
+   are mapped.
+   [Assessment route module](../apps/web_app/src/fit_routes.rs) · [Route qualification](architecture/SOURCE_AUDIT_2026-11-21.md#assessment-route-module) · [Assessment input snapshot](architecture/SOURCE_AUDIT_2026-11-21.md#assessment-input-snapshot)
 [Source and parser scope](architecture/SOURCE_AUDIT_2026-11-21.md#structural-coverage-of-the-december-2-tree)
 
 ### Hosted checks during planning updates
@@ -607,9 +620,10 @@ documents so later records can cite the exact code that ran.
    download from the installed standard-account workspace. The updated
    restore runner checks both archived and active roles, verifies every
    field, and compares decoded bytes before and after relocating the
-   workspace. It passed with the compiled Linux SQLite app. Run it on the
-   installed standard-account Windows package and record both the export
-   receipt and the final installation result.
+   workspace. The compiled Linux SQLite app and installed standard-account
+   Windows package both matched the tracker bytes before and after the
+   restore. The next installation gates cover an offline setup and an upgrade
+   from a retained prior package.
    [Export evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#measuring-the-shape-of-a-portable-job-tracker--3-december-2026) · [Closed-restore export](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#portable-tracker-after-a-closed-workspace-restore) · [Hosted verification](https://github.com/strmt7/smart-job-seeker/actions/runs/47118224320)
 
 ## PC-return runbook

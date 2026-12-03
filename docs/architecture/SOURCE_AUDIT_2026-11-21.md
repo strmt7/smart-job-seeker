@@ -1287,3 +1287,44 @@ SHA-256 was `c4a69c8d538c5ec54993ae3faec50c15a6b5549787648b148aafbfb41472e77b`.
 The manual follow-through reviewed the form worker's task registration and
 recovery response, the browser pointer and the exact queue advancement.
 [Form queue evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#advancing-a-recovered-form-review-queue-once)
+
+### Assessment input snapshot
+
+At `e0e79961`, assessment preparation reads the exact job, its description,
+reviewed candidate facts, the active-facts digest and candidate instructions
+inside one SQLite read snapshot. It samples the listing and calculates the
+assessment digest after those reads. The start route reuses the captured job
+and description for citation verification. It keeps the original character
+limits on the prompt and the independent 1 MiB byte limit on citation text.
+
+The 20-request compiled comparison matched the preceding HTTP responses.
+The focused regression verified accented title and location text, exact
+newlines, and the 1 MiB citation boundary independently of the prompt excerpt.
+The isolated owner-loop checks passed and Linux passed 1,553 tests in 43
+workspace sections. This work measured input and API equivalence on CPU.
+[SQLite read transactions](https://www.sqlite.org/lang_transaction.html#read_transactions_versus_write_transactions) · [Assessment HTTP source](../../apps/web_app/src/fit_routes.rs)
+
+At `e9e70900`, the structural inventory covers 274,930 first-party lines in
+905 files, with 12,635 function and callback spans. Its SHA-256 was
+`e470b796c187ff9ee532e2e294b9209c1dca5e907215de16f84b5527a0903d61`.
+The method inventory retained 241 server addresses, 218 browser method/path
+pairs, and 303 matched literal calls. Its SHA-256 was
+`eacfe1e67fe8399caa792bb2a37f7f18d78076520af869b9e04982d85ebc7b15`.
+The manual shortlist review followed the attempted IDs from submitted batch
+through the stored stage and same-tab selection after reload. The status read
+could only clear an exact saved ID with a confirmed shortlist state.
+[Interrupted shortlist evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-confirmed-shortlist-after-losing-its-response)
+
+### Draft batch source review
+
+At `6011e63f`, the structural inventory covers 275,343 first-party lines in
+905 files, with 12,637 function and callback spans. Its SHA-256 was
+`e46600d639ebbd0520c241f5bb5b40031a4cdc8a1e3d46546b880d1563c82737`.
+The method inventory retained 241 server addresses, 218 browser method/path
+pairs, and 303 matched literal calls. Its SHA-256 was
+`b11def30af480d147c2d784ee6b8ee2f2555c0843adf1ae5165df88197e314e7`.
+The manual review followed draft status and saved fallback, the active
+worker and replay state, and the ranked browser's recorded batch position.
+It verified that the exact job and document kind agree before collection.
+The backend rechecks archive status at the batch start boundary.
+[Ranked document batch evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-an-exact-document-batch-from-ranked-pages)

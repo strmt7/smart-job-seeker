@@ -21,10 +21,10 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "00a40c85d88897fe2c50a6c29a5ce74073662a8a",
-    "rust_checkpoint": "00a40c85d88897fe2c50a6c29a5ce74073662a8a",
-    "linux_workspace": {"passed": 1552, "failed": 0, "ignored": 332, "sections": 43},
-    "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 199},
+    "code_checkpoint": "6011e63fd207d809958326460ba0e909e6e2d518",
+    "rust_checkpoint": "6011e63fd207d809958326460ba0e909e6e2d518",
+    "linux_workspace": {"passed": 1554, "failed": 0, "ignored": 332, "sections": 43},
+    "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 203},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "native_form_ownership": {
@@ -349,7 +349,11 @@
       "qualifier_source": "91e6c75054fc86fb79cc75fe3fa7861039f66d99", "linux_database": "SQLite",
       "jobs_exported": 2, "archived": 1, "unchanged_after_restore": true, "closed_listeners": 2,
       "decoded_sha256": "0c0949c752eeb9a0c8efb115f6ab07c9dab7d8f34b786cda1de6e95af60b65ed",
-      "installed_windows_tracker_run": 47144698275, "installed_windows_tracker_qualification_pending": true,
+      "windows_db": "SQLCipher and DPAPI", "windows_backup_run": 47143130319,
+      "windows_backup_jobs_passed": 5, "windows_closed_listeners": 3,
+      "installed_windows_tracker_run": 47144698275, "installed_windows_tracker_job": 144389410962,
+      "installed_windows_jobs_passed": 5, "installed_windows_standard_account": true,
+      "installed_windows_unchanged_after_restore": true, "installed_windows_tracker_qualification_pending": false,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#portable-tracker-after-a-closed-workspace-restore"
     },
     "assessment_route_module": {
@@ -362,6 +366,26 @@
       "widths": [1280,412], "exact_queue_advance": 1, "start_requests_per_width": 1,
       "manual_and_moved_queue_head_preserved": true, "native_model_starts": 0, "closed_listeners": 4,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#advancing-a-recovered-form-review-queue-once"
+    },
+    "assessment_input_snapshot": {
+      "source": "e0e79961ad618da65e317ba7a9b7945abc3fd039", "identical_compiled_responses": 20,
+      "citation_limit_bytes": 1048576, "owner_checks_passed": 2,
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#assessment-input-snapshot"
+    },
+    "shortlist_response_reconciliation": {
+      "source": "e9e70900f4c55243830b06659c387675875fcf57", "jobs_in_fixture": 120000,
+      "widths": [1280,412], "writes_per_width": 1,
+      "selected_after_reload_before": 2, "selected_after_reload_after": 1,
+      "remaining_archived_selection_retained": true, "closed_listeners": 4,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-confirmed-shortlist-after-losing-its-response"
+    },
+    "ranked_document_batch": {
+      "source": "6011e63fd207d809958326460ba0e909e6e2d518", "jobs_in_fixture": 120000,
+      "widths": [1280,412], "full_requests_per_width": 1, "exact_role_reads_per_width": 3,
+      "archived_and_missing_preserved": true, "saved_job_and_draft_kind_checked": true,
+      "same_controls_restored_after_full_read": true, "closed_listeners": 6,
+      "native_model_starts": 0, "linux_real_zoom_cases": 358, "windows_run": 47151219621,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-an-exact-document-batch-from-ranked-pages"
     },
     "email_composer_context_race": {
       "source": "2b7e3501356fc8d8637a710826e2647c0d37ea80", "jobs_in_fixture": 120000, "widths": [1280,412],

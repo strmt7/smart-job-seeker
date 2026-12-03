@@ -5,7 +5,7 @@ exercise covered the default installation, Start Menu shortcut, bundled
 browser and PDF tools, LibreOffice conversion, repair, encrypted workspace
 restore, and uninstall. Offline setup, cross-version upgrade and the final
 package on the intended PC remain release checks.
-[Standard-account evidence](https://github.com/strmt7/smart-job-seeker/actions/runs/47137876476/job/144364891869) · [Current release plan](RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
+[Standard-account evidence](https://github.com/strmt7/smart-job-seeker/actions/runs/47144698275/job/144389410962) · [Current release plan](RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
 
 ## Back up and restore a closed workspace
 

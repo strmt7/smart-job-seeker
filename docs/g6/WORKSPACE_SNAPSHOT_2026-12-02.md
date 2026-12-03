@@ -1825,8 +1825,18 @@ five PDFs and the exact 14,346,385-byte unsent draft and verified all nine
 packet members. Both listeners closed. The decoded tracker SHA-256 was
 `0c0949c752eeb9a0c8efb115f6ab07c9dab7d8f34b786cda1de6e95af60b65ed`.
 The normal Windows backup step and installed qualification use this same
-runner. The installed Windows tracker check was dispatched separately.
-[Compiled backup qualifier](../../tools/qualify_workspace_backup.py) · [UTF-8 JSON interchange](https://www.rfc-editor.org/rfc/rfc8259.html#section-8.1)
+runner. The Windows build at `91e6c750` matched the same tracker digest
+after restoring 14 encrypted workspace files totaling 36,049,544 bytes.
+It reopened all five PDFs and the exact unsent draft. All three listeners
+closed and all five hosted jobs passed.
+
+At `fb05f0c5`, the installed standard-account CPU bundle returned the same
+tracker digest before and after restoring 14 encrypted workspace files.
+It verified the default shortcut, repair, the exact 14,346,385-byte draft,
+five PDFs, 90 bundled viewport cases, uninstall and account cleanup. All
+three installed-workspace listeners closed. All five jobs passed, including
+the separate 358-case real-zoom check on the same executable.
+[Compiled backup qualifier](../../tools/qualify_workspace_backup.py) · [Windows backup check](https://github.com/strmt7/smart-job-seeker/actions/runs/47143130319/job/144383779789) · [Installed tracker qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47144698275/job/144389410962) · [UTF-8 JSON interchange](https://www.rfc-editor.org/rfc/rfc8259.html#section-8.1)
 
 #### Advancing a recovered form review queue once
 
@@ -1848,3 +1858,44 @@ manual preflight. Linux passed 1,552 Rust tests, 199 JavaScript cases and
 90 compiled Chromium geometry cases. The optimized binary SHA-256 was
 `fcbd2f070c1fc5bb75843132bb7a793ae8c130bad7ea78f9603d99ebb674cedd`.
 [Background operation response guidance](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/202)
+
+#### Keeping a confirmed shortlist after losing its response
+
+In the 120,000-job fixture, one of two selected jobs was archived after
+the shortlist review opened. The real write shortlisted the first job and
+reported the second as archived. The browser then lost the response. The
+earlier build still showed both selected jobs after reload.
+
+At `e9e70900`, the browser checked only the attempted IDs. It removed the
+job confirmed shortlisted and retained the archived selection. This worked
+at 1,280 and 412 pixels after one write per width, including after reload.
+The saved stages and archived flag matched the database. A separate
+JavaScript case confirmed that a reordered read cannot clear the selection
+and that a loss in a later batch rechecks only those IDs. All four listeners
+in the paired comparison closed. The build SHA-256 was
+`5fb4159bdf26cc819b17bec458c5f4bd30f49e91dabb416d7d3329161cadfa33`.
+[Safe retry and method semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2)
+
+#### Resuming an exact document batch from ranked pages
+
+At `6011e63f`, an explicit resume can collect a saved drafting task while
+the full job view exceeds its response limit. The browser sends the job ID
+and document kind with each status request. It checks each remaining exact
+role before creating a request. The start route rechecks the archive state
+for a batch and the owner refuses a stale job or document kind before
+collecting a result.
+
+The compiled 120,000-job comparison hid the Resume control in the earlier
+build. At 1,280 and 412 pixels, the new build reopened the saved batch after
+reload, collected the outstanding CV, skipped one archived and one missing
+role, and sent one intercepted fictional start for the last eligible job.
+Each width made one full request in total and checked three exact saved jobs
+and three scoped status calls. A smaller 412-pixel fixture moved the original
+assessment and draft controls back to their normal toolbar after an explicit
+successful full read. These checks started zero models. Six owned listeners
+closed across the two comparisons.
+
+Linux passed 1,554 Rust tests, 203 JavaScript cases and 358 Chromium zoom
+checks. The optimized binary SHA-256 was
+`c580968ac76a4c095b195ff556c3f9cf8d972a0a111baad5322109b867d82411`.
+[Draft status contract](../../apps/web_app/src/draft_review.rs) · [Exact eligibility read](../../apps/web_app/src/workspace_read.rs)
