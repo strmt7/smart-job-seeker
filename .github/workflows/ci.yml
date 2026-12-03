@@ -22,6 +22,10 @@ on:
         description: Reopen 4,051 fictional records, including 2,451 attempts for one role
         type: boolean
         default: false
+      large_ranked_workspace:
+        description: Qualify ranked pages in an encrypted workspace with 120,000 fictional jobs
+        type: boolean
+        default: false
       standard_user_install:
         description: Install in a fresh standard account (enable installed_workspace for bundled Chromium and Office)
         type: boolean
@@ -168,6 +172,10 @@ jobs:
         if: inputs.archive_history
         timeout-minutes: 3
         run: python -B tools/qualify_attempt_history.py --executable target/release/waypoint_web.exe --long-role
+      - name: Verify durable ranked pages through the encrypted workspace worker
+        if: inputs.large_ranked_workspace
+        timeout-minutes: 6
+        run: python -B tools/qualify_ranked_workspace.py --executable target/release/waypoint_web.exe
       - name: Prepare the development browser qualification driver
         run: npm install --prefix target/layout-qa --no-save --ignore-scripts playwright-core@1.65.0
       - name: Qualify the Windows package with bundled CPU tools

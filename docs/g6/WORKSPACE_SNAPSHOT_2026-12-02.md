@@ -1206,3 +1206,21 @@ made zero mail preparation or delivery requests. All four listeners closed.
 All 198 JavaScript cases and 90 compiled viewport cases passed. The
 browser asset SHA-256 was
 `b3ee49a5b322acc126f68f3dd2d52a563260c34ae9e9c258c716edac8d84fd46`.
+
+### Reproducing the compiled 120,000-job checks · 3 December 2026
+
+`tools/qualify_ranked_workspace.py --executable <path>` prepares a new
+fictional database under the ignored `target` directory and checks it
+through the compiled app's loopback interface. The opt-in Windows CI step
+uses the application owner's normal encrypted workspace path. It checks
+strict-order ties, exact active and archived totals, the selected archived
+job, unrelated profile edits, separation from a workspace control request,
+and the durable publication after a process restart.
+
+The Linux dry run passed on 120,000 jobs and closed both owned listeners.
+It recorded 1,559 ms for the first build and page, 1.68 ms for the next page,
+and 77.60 ms to read the first saved page after restarting. The first page
+occupied 1,137 compressed bytes and 17,442 decoded bytes in that fixture.
+Changing archive membership reused the order, changing the campaign rebuilt
+it, and an older cursor was refused in both cases. The native run is tracked
+separately. [Compiled qualifier](../../tools/qualify_ranked_workspace.py)

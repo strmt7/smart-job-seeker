@@ -437,7 +437,10 @@ all five CI jobs at `3edb6bbe`.
       whole ID sequence with the current 2,000-job sort limit and test the
       automatic fit queue independently.
    4. Run on the installed encrypted Windows app with the normal read,
-      rank and preparation workers. Check edits to claims, campaign and
+      rank and preparation workers. The opt-in `large_ranked_workspace`
+      CI input now exercises the compiled ranked worker on a 120,000-job
+      fictional workspace. Keep the installed standard-account check for
+      the packaging and desktop workflow. Check edits to claims, campaign and
       remote evidence during publication, cancellation during a write,
       reopening, first-page counts and late-page latency. Measure CPU, peak
       memory, idle footprint, and write-journal growth in the configured

@@ -245,6 +245,54 @@ mod tests {
     use waypoint_domain::{ApplicationState, JobIdentityId};
     use waypoint_workspace::FactOrigin;
 
+    #[test]
+    #[ignore = "creates a fresh fictional workspace for the explicit large-ranking qualification"]
+    fn seed_large_ranked_workspace() {
+        let target = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target")
+            .canonicalize()
+            .unwrap();
+        let root = std::path::PathBuf::from(
+            std::env::var_os("SMART_JOBSEEKER_RANK_FIXTURE").expect("set the fixture directory"),
+        )
+        .canonicalize()
+        .unwrap();
+        assert!(root != target && root.starts_with(&target));
+        let path = root.join("jobs.sqlite3");
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .unwrap();
+        drop(waypoint_store::Store::open(&path).unwrap());
+        let mut connection = rusqlite::Connection::open(&path).unwrap();
+        let transaction = connection.transaction().unwrap();
+        transaction.execute_batch(r#"
+            WITH RECURSIVE seq(n) AS (SELECT 0 UNION ALL SELECT n+1 FROM seq WHERE n<119999)
+            INSERT INTO jobs(id,title,employer,location,state,canonical_url,content_hash,first_seen,last_seen,remote,source)
+            SELECT printf('fixture-%06d',n),
+                   printf('Fictional operations engineer for production calibration and equipment quality %06d',n),
+                   printf('Fictional calibration services and manufacturing engineering team %03d',n%400),
+                   CASE n%3 WHEN 0 THEN 'London, United Kingdom' ELSE 'Berlin, Germany' END,
+                   CASE n%11 WHEN 0 THEN '"shortlisted"' ELSE '"discovered"' END,
+                   printf('https://example.invalid/fixture/recruitment/fictitious-manufacturing-facility/operations-engineering-and-control/%06d',n),
+                   printf('%064x',n+1),'1796199600',CAST(1796199600+n%23 AS TEXT),n%2,'manual' FROM seq;
+            INSERT INTO job_descriptions(job_id,content)
+              SELECT id,'Python for calibration evidence, production reporting, and technical drawings.' FROM jobs;
+            INSERT INTO job_remote_evidence(job_id,content_hash,remote)
+              SELECT id,content_hash,remote FROM jobs;
+            INSERT INTO job_visibility(job_id,archived,archive_revision)
+              SELECT id,1,1 FROM jobs WHERE CAST(substr(id,9) AS INTEGER)%5=0;
+            INSERT INTO job_employer_indexed(job_id) SELECT id FROM jobs;
+            INSERT INTO job_duplicate_coverage(job_id,status,candidates) SELECT id,'complete',0 FROM jobs;
+            "#).unwrap();
+        transaction.commit().unwrap();
+        let count: u64 = connection
+            .query_row("SELECT count(*) FROM jobs", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 120_000);
+    }
+
     fn page(ws: &Workspace, body: Value) -> Value {
         serde_json::to_value(
             Search::bind(&serde_json::to_vec(&body).unwrap())

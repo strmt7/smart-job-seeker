@@ -12,6 +12,14 @@ import tempfile
 import time
 
 
+class UnexpectedWorkspaceResponse(RuntimeError):
+    def __init__(self, status, method, route, code):
+        detail = f" ({code})" if code else ""
+        super().__init__(f"Unexpected HTTP {status}{detail} or response size for {method} {route}")
+        self.status = status
+        self.code = code
+
+
 def private_environment(folder, workspace):
     """Direct a fictional application to its own profile, storage and scratch."""
     env = {key: value for key, value in os.environ.items()
@@ -91,9 +99,15 @@ def headless_workspace(executable, folder, env, log, observer, routes, *,
                         response = connection.getresponse()
                         body = response.read(max_bytes + 1)
                         if response.status != expected_status or len(body) > max_bytes:
-                            raise RuntimeError(
-                                f"Unexpected HTTP {response.status} or response size for {route}"
-                            )
+                            code = None
+                            if response.status >= 400 and len(body) <= max_bytes:
+                                try:
+                                    error = json.loads(body)
+                                    if isinstance(error, dict) and isinstance(error.get("code"), str):
+                                        code = error["code"]
+                                except (UnicodeDecodeError, json.JSONDecodeError):
+                                    pass
+                            raise UnexpectedWorkspaceResponse(response.status, method, route, code)
                         return body if raw else json.loads(body)
                     finally:
                         connection.close()
