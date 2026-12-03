@@ -11,15 +11,15 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint is `6011e63f`, with the expanded
-backup qualifier at `91e6c750`. Each verification row
+`acc24cee`. The CPU application checkpoint is `4cd25592`, with the current
+upgrade qualification at `e094a320`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/6011e63fd207d809958326460ba0e909e6e2d518) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/4cd255922e3c286df4283c0d23320c01e26d2287) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `6011e63f` covers 275,343 physical lines across
-all 905 first-party source, test and configuration files. It maps
-12,637 function and callback spans. The method pass matched 303 literal
+The December source map for `e094a320` covers 275,711 physical lines across
+all 906 first-party source, test and configuration files. It maps
+12,645 function and callback spans. The method pass matched 303 literal
 browser call sites, including related saved postings. One explicit call
 uses the computed form-snapshot route. Twenty-nine other calls use
 wrappers or conditional arguments.
@@ -28,7 +28,7 @@ whole files at an earlier revision and eight archive, installation and
 document files at a later revision, with overlap. The remaining semantic
 review starts at the route dispatcher, the form preview and browser form
 extraction. Each refactor has an entry point and a workflow test below.
-[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and review coverage](architecture/SOURCE_AUDIT_2026-11-21.md#draft-batch-source-review)
+[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and review coverage](architecture/SOURCE_AUDIT_2026-11-21.md#draft-startup-and-template-snapshot)
 
 ## What changed for a job seeker
 
@@ -389,6 +389,16 @@ The installed export comparison at `fb05f0c5` then passed all five jobs and
 matched the tracker bytes before and after the standard-account restore.
 [Combined Windows evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#combined-windows-ranked-workspace-and-standard-account-installation) · [Installed export qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47144698275/job/144389410962)
 
+The compiled Linux restore from schema 68 to 69 preserved the original
+profile, application stage, verified packet and tracker bytes. The encrypted
+Windows migration and compiled Windows package upgrade both have separate
+hosted runs. The upgrade exercises the default path and shortcut as a
+standard account, verifies the retained predecessor, and opens data created
+by that executable on the new package. Record both native outcomes when the
+jobs finish. Continue with blocked downloads and retry behavior during an
+offline installation and runtime setup.
+[Cross-version data evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-a-previous-version-workspace) · [Encrypted Windows migration](https://github.com/strmt7/smart-job-seeker/actions/runs/47154193418) · [Windows standard-account upgrade](https://github.com/strmt7/smart-job-seeker/actions/runs/47154878949)
+
 1. On a clean standard-user Windows account record OS, architecture, scaling,
    free disk, RAM, GPU, drivers and package digest. Cover fresh install,
    interrupted setup, offline restart, custom paths and repair. Exercise a
@@ -589,6 +599,12 @@ matched the tracker bytes before and after the standard-account restore.
    Follow with the largest form and document route families after their callers
    are mapped.
    [Assessment route module](../apps/web_app/src/fit_routes.rs) · [Route qualification](architecture/SOURCE_AUDIT_2026-11-21.md#assessment-route-module) · [Assessment input snapshot](architecture/SOURCE_AUDIT_2026-11-21.md#assessment-input-snapshot)
+6. Draft startup now reads the exact template ID and shares its captured
+   job, candidate and template evidence with the saved review digest. An
+   unrelated library entry can be unavailable while the requested template
+   still opens. Measure the remaining role and document paths separately,
+   including a stale edit to the selected template while a draft is pending.
+   [Draft startup review](architecture/SOURCE_AUDIT_2026-11-21.md#draft-startup-and-template-snapshot)
 [Source and parser scope](architecture/SOURCE_AUDIT_2026-11-21.md#structural-coverage-of-the-december-2-tree)
 
 ### Hosted checks during planning updates

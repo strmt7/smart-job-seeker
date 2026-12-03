@@ -54,6 +54,15 @@ have separate lifecycles. DPAPI normally needs the same user credentials and
 computer to unwrap the copied workspace key. The app can verify the retained
 unsent email and open the stored PDFs after restoration. [SQLite WAL files](https://www.sqlite.org/wal.html#the_wal_file) · [Microsoft DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata)
 
+For a development migration check, pass `--previous-executable` to
+`tools/qualify_workspace_backup.py`. The earlier binary creates the fictional
+workspace and the current binary opens the restored copy. The receipt binds
+both executables and independently checks the profile, tracker, PDFs and
+unsent draft. The optional `previous_workspace` CI input runs this on Windows
+with the earlier schema's executable. `previous_install_upgrade` also
+installs and upgrades compiled packages under a disposable standard account.
+[Migration evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-a-previous-version-workspace)
+
 ## Runtime lifetime
 
 A supervisor can start the app with `--headless` and an inherited stdin pipe.

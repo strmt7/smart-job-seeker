@@ -1899,3 +1899,22 @@ Linux passed 1,554 Rust tests, 203 JavaScript cases and 358 Chromium zoom
 checks. The optimized binary SHA-256 was
 `c580968ac76a4c095b195ff556c3f9cf8d972a0a111baad5322109b867d82411`.
 [Draft status contract](../../apps/web_app/src/draft_review.rs) · [Exact eligibility read](../../apps/web_app/src/workspace_read.rs)
+
+#### Reopening a previous version workspace
+
+The CPU migration qualifier seeded the original workspace with the executable
+from `c5f6d6ea`, copied it while closed, and opened its restored copy with
+`c474f3ef`. SQLite reported schema 68 before and schema 69 after. The compiled
+app reopened 13 workspace files totaling 35,819,900 bytes including the saved
+profile, five PDFs and the exact 14,346,385-byte unsent draft. It verified all
+nine packet members. The versioned tracker decoded to identical bytes and
+both listeners closed. The predecessor binary SHA-256 was
+`1caa973c51eb3f620ac476e659fbb7b5b78bb9a5982dc2bcc2f1e898c33129ed`.
+The current binary SHA-256 was
+`13b96c7d3a50bfbdb0bd32ce3885586f4d8266c1dae2c6a58f3c58d7fe98430c`.
+
+The native migration workflow uses the same predecessor commit for SQLCipher
+and DPAPI. The installed upgrade workflow builds both package versions,
+checks the standard account's shortcut and program inventory, and uses the
+retained predecessor to create the fictional workspace before restore.
+[Restore qualifier](../../tools/qualify_workspace_backup.py) · [Encrypted Windows migration](https://github.com/strmt7/smart-job-seeker/actions/runs/47154193418) · [Compiled Windows upgrade](https://github.com/strmt7/smart-job-seeker/actions/runs/47154878949)

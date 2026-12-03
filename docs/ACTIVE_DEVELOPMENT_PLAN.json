@@ -21,9 +21,9 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "6011e63fd207d809958326460ba0e909e6e2d518",
-    "rust_checkpoint": "6011e63fd207d809958326460ba0e909e6e2d518",
-    "linux_workspace": {"passed": 1554, "failed": 0, "ignored": 332, "sections": 43},
+    "code_checkpoint": "e094a320612e94df6dcf0fd1088a07365e6fd6c1",
+    "rust_checkpoint": "4cd255922e3c286df4283c0d23320c01e26d2287",
+    "linux_workspace": {"passed": 1556, "failed": 0, "ignored": 332, "sections": 43},
     "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 203},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
@@ -386,6 +386,22 @@
       "same_controls_restored_after_full_read": true, "closed_listeners": 6,
       "native_model_starts": 0, "linux_real_zoom_cases": 358, "windows_run": 47151219621,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-an-exact-document-batch-from-ranked-pages"
+    },
+    "draft_start_exact_template": {
+      "source": "c474f3ef4388b73e9f2ad114fed71603848a241a", "library_rows": 40001,
+      "matched_samples_per_build": 20, "baseline_median_ms": 27.022, "candidate_median_ms": 0.49,
+      "unreadable_unrelated_row_ignored": true, "native_model_starts": 0, "closed_listeners": 5,
+      "snapshot_source": "4cd255922e3c286df4283c0d23320c01e26d2287",
+      "starting_and_review_digest_match": true,
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#draft-startup-and-template-snapshot"
+    },
+    "cross_version_workspace_restore": {
+      "seed_source": "c5f6d6ea419de28d3b5b8ab36565c5e4568d167d",
+      "reopen_source": "c474f3ef4388b73e9f2ad114fed71603848a241a",
+      "linux_schema_upgrade": [68,69], "jobs_exported": 2, "pdfs_reopened": 5,
+      "original_draft_bytes": 14346385, "tracker_bytes_equal": true, "closed_listeners": 2,
+      "windows_encrypted_migration_run": 47154193418, "windows_standard_account_upgrade_run": 47154878949,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-a-previous-version-workspace"
     },
     "email_composer_context_race": {
       "source": "2b7e3501356fc8d8637a710826e2647c0d37ea80", "jobs_in_fixture": 120000, "widths": [1280,412],

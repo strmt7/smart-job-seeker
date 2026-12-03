@@ -1328,3 +1328,33 @@ worker and replay state, and the ranked browser's recorded batch position.
 It verified that the exact job and document kind agree before collection.
 The backend rechecks archive status at the batch start boundary.
 [Ranked document batch evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-an-exact-document-batch-from-ranked-pages)
+
+### Draft startup and template snapshot
+
+At `c474f3ef`, the draft-start route moved evidence preparation out of the
+main dispatcher. The template lookup now reads the exact saved ID and reads
+its name and bytes in one snapshot. With 40,001 documents, 20 matched CPU
+requests per build reached the same request-ID check. Median preflight was
+27.022 ms before and 0.490 ms after. An unreadable unrelated document broke
+that lookup in the earlier build. The new build still reached the request-ID
+check against the selected template. No model was started.
+
+At `4cd25592`, draft preparation reads job, profile, facts and template in
+one captured workspace state. It uses that same state for both the original
+draft digest and the worker input. The reviewer recomputes the digest with
+current saved data to keep historical drafts identifiable. The source fixture
+matched the existing digest, exact priority claim and template bytes, then
+changed the saved profile and checked that the digest became stale. The
+40,001-document replay returned the same outcomes. Linux passed 1,556
+workspace tests and the scoped Clippy check.
+[Draft preparation](../../apps/web_app/src/draft_start.rs) · [Saved review binding](../../apps/web_app/src/draft_review.rs) · [SQLite snapshot rules](https://www.sqlite.org/lang_transaction.html#read_transactions_versus_write_transactions)
+
+At `e094a320`, the structural inventory covers 275,711 lines in 906
+first-party files, with 12,645 function and callback spans. Its SHA-256 was
+`24d0527572691db24fe8d756b76adeca8b48a9b582a041f80795dfaf722c7f99`.
+The method inventory retained 241 server addresses, 218 browser method/path
+pairs, and 303 matched literal calls. Its SHA-256 was
+`21803c8f07885b64303bf6c9b308f505e3fd5937fb1f2bc437b7b29e10ca6c7e`.
+The Windows workflow and both modified installer drivers passed a syntax pass.
+The compiled Windows qualification is tracked separately.
+[Cross-version workspace evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-a-previous-version-workspace)
