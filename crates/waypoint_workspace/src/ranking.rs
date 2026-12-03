@@ -113,10 +113,20 @@ impl RankedEntry {
 }
 
 impl Workspace {
+    /// Reads the current order and membership revisions with the last publication identity.
+    ///
+    /// # Errors
+    /// Returns an error when the workspace cannot read the ranked generation.
     pub fn rank_revision(&self) -> Result<RankRevision, WorkspaceError> {
         Ok(self.store.rank_revision()?)
     }
 
+    /// Publishes the ordered `positions` under `publication_id` if
+    /// `order_revision`, `key` and `ranking_inputs_current` still describe
+    /// the captured inputs. Returns false when those inputs became stale.
+    ///
+    /// # Errors
+    /// Returns an error from the publication transaction or freshness check.
     pub fn publish_rank_positions<E: From<StoreError>>(
         &self,
         order_revision: u64,
@@ -134,6 +144,12 @@ impl Workspace {
         )
     }
 
+    /// Reads saved ranked roles matching `filter` after the cursor ordinal.
+    /// An absent `after` also returns the exact count. Callers bind the read
+    /// to the current publication before interpreting its ordinal.
+    ///
+    /// # Errors
+    /// Returns an error when the workspace cannot read the matching rows.
     pub fn ranked_position_page(
         &self,
         filter: &RankFilter<'_>,
@@ -142,7 +158,13 @@ impl Workspace {
         Ok(self.store.ranked_position_page(filter, after)?)
     }
 
-    /// Strict-first ranking with a separate excluded bucket (D3).
+    /// Returns strict-first ranking with a separate excluded bucket.
+    /// `constraints` are the saved campaign rules, `profile_skills` are the
+    /// reviewed phrases used as evidence, and `now_unix` is the observation
+    /// reference in Unix seconds.
+    ///
+    /// # Errors
+    /// Returns an error when the saved jobs cannot be scanned.
     pub fn ranked(
         &self,
         constraints: &CampaignConstraints,
@@ -163,7 +185,13 @@ impl Workspace {
         Ok(results)
     }
 
-    /// Evaluate each listing once and let the caller retain its own projection.
+    /// Evaluates each saved listing against `constraints` and `profile_skills`,
+    /// with freshness measured at `now_unix` in Unix seconds.
+    /// Calls `visit` once for each row in storage scan order. The caller
+    /// chooses its projection and applies the desired ranking.
+    ///
+    /// # Errors
+    /// Returns an error when the saved jobs cannot be scanned.
     pub fn visit_ranked(
         &self,
         constraints: &CampaignConstraints,

@@ -1554,3 +1554,23 @@ The method pass recorded 242 server addresses, 219 browser method/path pairs,
 304 literal call sites and 29 indirect calls. The new read-only PDF pending
 route accounts for the extra matched address. Its SHA-256 was
 `f6c3cdb9e155cdc5ca7ce882f091074eaba3138358b8258fdde813b13d6333d1`.
+
+The follow-up at `13806925` maps 277,632 physical lines and 12,761
+function and callback spans across the same 913 files. Its SHA-256 is
+`7b4869ee11351188fb18c6c2cb2d98aaae1d1d3660bdf8907a4e82da6cce7832`.
+The method counts stayed stable. Native syntax checks parsed 15 PowerShell
+scripts, 103 tracked Python files, three YAML files and 207 standalone
+JavaScript files. The two remaining JavaScript inputs parsed as the DevTools
+function declarations used by their Rust callers. These checks cover syntax.
+[Ranked selection qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#clearing-selections-across-ranked-pages)
+
+At `d7148c83`, the structural inventory maps 277,669 physical lines and
+12,762 function or callback spans across 913 first-party files. Its SHA-256
+is `5b09592413d5bc749381f066ea9aaf828669a4808fe659426073d2b9cd33588f`.
+The method receipt SHA-256 is
+`fca5481bfc29ef13f36940495678fb0cddda72234499ae372ca774e2067e9e23`.
+Follow-up review of the ranked data contracts checked the score-order and
+membership revisions, key verification during publication, the ordinal seek
+and the first-page count. The storage and workspace APIs now state those
+inputs, return values and error conditions.
+[Ranked storage contracts](../../crates/waypoint_store/src/ranked_pages.rs) · [Workspace ranking contracts](../../crates/waypoint_workspace/src/ranking.rs)

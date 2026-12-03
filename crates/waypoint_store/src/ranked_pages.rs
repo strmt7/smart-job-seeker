@@ -7,9 +7,13 @@ use waypoint_domain::{ApplicationState, JobIdentityId, Sha256Digest};
 const PAGE_SIZE: usize = 50;
 
 pub struct RankRevision {
+    /// Revision of the listing changes that affect score or order.
     pub order: u64,
+    /// Revision of saved state that affects membership in filtered views.
     pub membership: u64,
+    /// Digest of the exact inputs used for the last published order.
     pub published: Option<String>,
+    /// Identity of that publication, carried by its page cursors.
     pub publication_id: Option<String>,
 }
 
@@ -25,8 +29,12 @@ pub enum RankVisibility {
 
 pub struct RankFilter<'a> {
     pub visibility: RankVisibility,
+    /// Includes only jobs with a saved manual-review entry.
     pub review_only: bool,
+    /// Normalized substring to find in the published job search text.
     pub query: &'a str,
+    /// When present, includes closed or unverified listings and jobs with
+    /// observation times outside this inclusive Unix-seconds window.
     pub recent_observation: Option<std::ops::RangeInclusive<i64>>,
 }
 
@@ -51,11 +59,17 @@ pub struct RankSummary {
 
 pub struct RankPage {
     pub jobs: Vec<RankSummary>,
+    /// Ordinal after which a caller may continue under the same revision and filter.
     pub next_position: Option<u64>,
+    /// Exact match count, computed only for the first page.
     pub total: Option<u64>,
 }
 
 impl Store {
+    /// Reads the revisions and last publication identity used to bind ranked cursors.
+    ///
+    /// # Errors
+    /// Returns an error if the generation row cannot be read.
     pub fn rank_revision(&self) -> Result<RankRevision, StoreError> {
         self.conn.query_row(
             "SELECT order_revision,membership_revision,published_key,publication_id FROM ranked_generation WHERE id=1",
@@ -64,8 +78,15 @@ impl Store {
         )
     }
 
-    /// Publish only while the scored inputs still belong to the same listing revision.
-    /// Membership-only changes are joined at read time.
+    /// Publishes `positions` in their supplied order under `publication_id`.
+    /// `order_revision` and `key` identify the snapshot used to score them.
+    /// `ranking_inputs_current` verifies any remaining input freshness inside
+    /// the publication transaction. Membership-only changes are joined at read time.
+    /// Returns true if the requested order is published or already current.
+    /// Returns false if the captured inputs have become stale.
+    ///
+    /// # Errors
+    /// Returns an error when the transaction, input check or position write fails.
     pub fn publish_rank_positions<E: From<StoreError>>(
         &self,
         order_revision: u64,
@@ -110,7 +131,12 @@ impl Store {
         Ok(true)
     }
 
+    /// Reads a bounded page with `filter` after the supplied ordinal.
+    /// With `after` absent, returns the first page and its exact match count.
     /// Call in the same read snapshot as the generation and cursor validation.
+    ///
+    /// # Errors
+    /// Returns an error if a stored job or matching row cannot be read.
     pub fn ranked_position_page(
         &self,
         filter: &RankFilter<'_>,

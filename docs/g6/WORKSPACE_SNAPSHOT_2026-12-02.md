@@ -2013,6 +2013,16 @@ SHA-256 was
 `77ec9698abc9de1f73b24926a57a580b66c6d8d3b7b59399897065de19781ef1`.
 [Read-only task owner](../../apps/web_app/src/pdf_probe_task.rs) · [Settings fixture](../../apps/web_app/tests/pdf-setup-recovery-ui.test.js)
 
+The probe also participates in application shutdown. A controlled Linux
+interpreter kept the actual probe running when the workspace closed. The
+previous app exited while that child was still running. The fixture then
+stopped its own child. With the new app, Linux reported that the exact child
+had already exited when the workspace shut down. Both application processes
+and listeners closed normally, with app exit observed in about 165 ms for
+each build in this fixture. The optimized candidate SHA-256 was
+`560d6ed849cb645cff9a3dbfdbd123b6634b58abe751720d89deb917c210f100`.
+[Rust child process lifetime](https://doc.rust-lang.org/std/process/struct.Child.html) · [Windows Job lifecycle](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects)
+
 #### Keeping new form inspections on active roles
 
 The compiled baseline offered a new inspection for a publisher-reported
@@ -2090,3 +2100,19 @@ the completed task pointer cleared, and no additional full rank read occurred.
 All four listeners closed. The optimized binary SHA-256 was
 `c8b8f4487dbd603991cb0d0ad303d8a015043392955881531da7ecc79f91bae5`.
 [Selection, limits and recovery checks](../../apps/web_app/tests/fit-selected-limit-ui.test.js)
+
+#### Clearing selections across ranked pages
+
+The ranked view now offers **Clear job selection** next to **Select visible
+jobs**. Clearing updates the saved selection and disables batch actions that
+require a selected job. It leaves the ranked page and its navigation in place.
+
+At 120,000 jobs, the compiled browser selected 50 jobs on the first page
+and one on the second. Both widths cleared all 51 from the second page by
+keyboard without another ranked request. Focus stayed on the clear action.
+Reload reopened the ranked view with zero selections and the assessment
+control disabled. The previous build had no clear action. All four
+listeners closed and all 208 JavaScript tests passed. The optimized binary
+SHA-256 was
+`6d49a002cb50e8ec2d84e79288e54aa6b6c7e4f20278dfe0ad4c5d4f5f76b7a8`.
+[Selection and ranked paging regression](../../apps/web_app/tests/ranked-page-retry-ui.test.js)

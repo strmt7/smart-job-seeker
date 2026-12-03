@@ -11,15 +11,15 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint includes `fca142ac`. The Windows
+`acc24cee`. The CPU application checkpoint includes `d7148c83`. The Windows
 workspace migration ran at `376728e6`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/fca142ac) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/d7148c83) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `fca142ac` covers 277,607 physical lines across
+The December source map for `d7148c83` covers 277,669 physical lines across
 all 913 first-party source, test and configuration files. It maps
-12,757 function and callback spans. The method pass matched 304 literal
+12,762 function and callback spans. The method pass matched 304 literal
 browser call sites, including related saved postings. One explicit call
 uses the computed form-snapshot route. Twenty-nine other calls use
 wrappers or conditional arguments.
@@ -29,6 +29,14 @@ document files at a later revision, with overlap. The remaining semantic
 review starts at the route dispatcher, the form preview and browser form
 extraction. Each refactor has an entry point and a workflow test below.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and review coverage](architecture/SOURCE_AUDIT_2026-11-21.md#form-inspection-and-field-projection)
+
+The latest CPU checkpoint passed 1,559 Rust workspace tests, 208 JavaScript
+tests, 175 Python tool tests, 358 compiled layout and zoom checks, and 142
+local Chromium cases. The Rust workspace also contained 331 ignored cases
+and the Python runner skipped 19. Separate native app fixtures passed the
+wizard rescan and phone-country recovery. All 408 tracked Markdown files
+rendered. The link review covered 405 project documents and found one
+existing broken heading reference in a historical review.
 
 ## What changed for a job seeker
 
@@ -129,6 +137,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | Archive status in ranked recovery | At 120,000 jobs, a restoration in another session changed the archived list while page two was open. Both widths resumed at the first page and kept the exact selected role after switching filters. [Archive filter qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-by-archive-status-after-ranked-recovery--3-december-2026) |
 | Transient ranked read | At 120,000 jobs, desktop and narrow Chromium kept the confirmed page through a 503 and an incomplete reply. Both widths retried the same cursor and withheld data when a separate saved change had invalidated it. [Ranked cursor retry qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-confirmed-ranked-page-through-a-transient-read-failure) |
 | Explicit ranked assessment batch | At 120,000 jobs, desktop and narrow Chromium started a user-selected batch with three exact checks, skipped the concurrently archived role and collected the two fictional worker responses in order. The action made no additional full rank read. [Ranked assessment qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#starting-an-assessment-from-selected-ranked-jobs) |
+| Clear ranked selection | At 120,000 jobs, both widths cleared 51 selections made across two pages, held keyboard focus and reopened with zero selected jobs. There was no additional ranked read during the clear action. [Selection qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#clearing-selections-across-ranked-pages) |
 | Draft and stage transaction | A forced stage-write failure rolled back the draft on both widths. Retry saved both in one transaction. The exact draft reopened from an older incomplete stage, after archive and after process restart. [Draft transaction qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preparing-a-first-draft-in-one-transaction--3-december-2026) |
 | Peak memory for ranked reads | Both versions returned the same decoded rows and order at 90,000 jobs, with median peak memory of 164,494 KiB before and 110,962 KiB after. The 120,000-job workload reached the decoded response limit. [Ranked projection comparison](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#projecting-ranked-rows-while-scanning-listings--3-december-2026) |
 | Multilingual literal qualification evidence | Both widths showed the same four original qualification statements for the punctuation and Unicode fixture. A distinct Hindi word and a phrase split between title and description produced zero matches. [Qualification matching check](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#matching-multilingual-qualification-phrases--3-december-2026) |
@@ -447,6 +456,9 @@ the start response is lost, and can replay its confirmed version receipt.
 Both Chromium widths recovered from an interrupted start and terminal
 response. Each made one accepted start and opened the same installed versions
 on retry. The older build left the first check running or awaiting collection.
+The controlled Linux shutdown test found that an active interpreter had
+outlived the previous app. The new app joined the check and confirmed the
+child's exit before completing shutdown.
 [Read-only PDF check evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#replaying-the-read-only-pdf-check)
 
 1. On a clean standard-user Windows account record OS, architecture, scaling,
