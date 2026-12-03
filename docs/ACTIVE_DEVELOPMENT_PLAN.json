@@ -21,7 +21,7 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "c73c0892bd9ad3b3f2ad93919998ce315c6ecb22",
+    "code_checkpoint": "9e3d947a2ecfbb3962fd6a5a509cd07a8c2eec4e",
     "rust_checkpoint": "a196bce8dadf32b4e392e1dc184f43fe11ef58c2",
     "linux_workspace": {"passed": 1550, "failed": 0, "ignored": 332, "sections": 43},
     "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 198},
@@ -289,7 +289,7 @@
       "distinct_holdout_cases": 21, "additional_distinct_suggestions": 0,
       "widths": [1280,412], "exact_browser_postings": 17, "rejected_stale_selection_status": 400,
       "scale_jobs": 120000, "scale_exact_related_postings": 53, "scale_read_median_ms": 1.158,
-      "scale_max_response_bytes": 2902, "pending_windows_run": 47130818196,
+      "scale_max_response_bytes": 2902, "windows_run": 47130818196, "windows_jobs_passed": 5,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#finding-other-postings-for-the-same-board-job"
     },
     "greenhouse_manual_posting_refresh": {
@@ -314,6 +314,13 @@
       "status_reads_per_width": 4, "native_model_starts": 0, "closed_listeners": 4,
       "pending_windows_run": 47135607809,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-pending-automatic-estimate-from-ranked-pages"
+    },
+    "saved_fit_batch_ranked_recovery": {
+      "source": "9e3d947a2ecfbb3962fd6a5a509cd07a8c2eec4e", "jobs_in_fixture": 120000,
+      "widths": [1280,412], "full_ranked_requests_per_width": 1, "exact_scoped_reads_per_width": 2,
+      "paused_progress_reopened": true, "archived_jobs_skipped_per_width": 1, "native_model_starts": 0,
+      "native_closed_listeners": 4, "pending_combined_windows_run": 47137876476,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-a-previously-saved-fit-batch-from-ranked-pages"
     },
     "email_composer_context_race": {
       "source": "2b7e3501356fc8d8637a710826e2647c0d37ea80", "jobs_in_fixture": 120000, "widths": [1280,412],

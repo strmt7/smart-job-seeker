@@ -1045,6 +1045,26 @@ the refresh that removed a recommendation. Unrelated dispatcher
 branches and embedded browser expressions remain open.
 [Related posting evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#finding-other-postings-for-the-same-board-job)
 
+### Ranked fit recovery source pass
+
+The `9e3d947a` Git-object pass classified 274,248 physical lines in 904
+first-party files, including 12,588 function and callback spans. The
+structural ledger SHA-256 was
+`6c24ac44d2aa740eceb44af6bc218c36dfff61c6e99657837041c1c7dd9fa612`.
+The method pass found 304 explicit calls. All 303 literal calls matched
+server handlers. The remaining explicit call selects a form snapshot
+handler. The 29 other indirect sites still need contextual review. The
+method ledger SHA-256 was
+`321ef4854663b9dee8e6c1a81a5f0ee84bf72709b0fc900ea2c21c86323799c2`.
+
+The semantic pass traced the automatic and batch task references from
+tab storage through the fit status controller and the selected job read.
+It checked the two paths that previously issued overlapping ranked
+requests on launch. It also checked the exact-ID eligibility decision
+after reload, and the control restored when the full ranked workspace
+becomes available. Unrelated dispatcher and embedding expressions remain
+open. [Compiled fit batch evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-a-previously-saved-fit-batch-from-ranked-pages)
+
 ### Application history and document evidence reads
 
 | Complete source file | Physical lines | SHA-256 prefix |

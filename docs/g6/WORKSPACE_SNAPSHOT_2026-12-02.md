@@ -1750,3 +1750,25 @@ made one full ranked request total and started zero model tasks. Four
 owned listeners closed. The compiled SHA-256 was
 `1737d94a4200e79db3631dd9caa247cf7b0f9c2d88bb155cfa0284873cfa0a99`.
 All 198 JavaScript cases and 90 compiled Chromium geometry cases passed.
+
+#### Resuming a previously saved fit batch from ranked pages
+
+In the previous build, the first pending assessment was collected but
+the batch could not continue. Two full-ranked requests ran during startup
+and the Resume control was hidden. At `9e3d947a`, startup establishes the
+workspace mode once and collects only the in-flight task. The saved batch
+and its Resume and Stop controls remain available while browsing ranked
+pages. Resuming checks the exact saved jobs before starting each remaining
+assessment. It skips archived, closed, unverifiable or missing listings.
+
+In both the 1,280 and 412 pixel compiled tests, the paused progress
+reopened at one out of three after reload. Each browser made one full
+request total, then checked two exact IDs, skipped the archived job and
+sent one intercepted fictional assessment request for the remaining job.
+The saved batch cleared at completion. The native model made zero starts.
+All four listeners closed. The build SHA-256 was
+`29dc7b9d6cea08411584d439a61cd0a6ce44eca4afed2db5d74ed6dbfa6fdc80`.
+All 198 JavaScript cases, 358 Chromium zoom checks and three keyboard
+dividers passed. The combined Windows standard-account and large encrypted
+workspace run is queued.
+[Combined Windows qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47137876476)
