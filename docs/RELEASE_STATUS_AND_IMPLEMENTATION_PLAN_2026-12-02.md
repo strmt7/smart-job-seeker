@@ -11,18 +11,17 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `259d9578`. The
+`acc24cee`. The CPU application checkpoint extends through `e1d75d58`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/259d9578bb4f3fcb6424da99252320508f9a6ad9) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/e1d75d5888c7ac4538c863b9c3bbb14d07ec7114) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `8f9b7210` covers 278,964 physical lines across
-all 916 first-party source, test and configuration files. It maps
-12,802 function and callback spans. The route inventory includes 244 server
-addresses and 304 explicit browser call sites. The follow-up traced 29
-wrapper or conditional call sites and resolved the three possible paths of
-the computed form-snapshot request.
+The December source map for `e1d75d58` covers 280,034 physical lines across
+918 first-party source, test and configuration files. It maps 12,898
+function and callback spans. The route inventory includes 244 server
+addresses and 304 explicit browser calls. The review resolved 28 indirect
+entries to 30 concrete method checks and traced eight computed form endpoints.
 The recorded manual reviews cover 45
 whole files at an earlier revision and eight archive, installation and
 document files at a later revision, with overlap. The latest targeted pass
@@ -31,7 +30,7 @@ production form preview through fill and readback, and the browser's
 bounded section label collection. Continue with the remaining dispatcher
 arms and browser extraction paths. Each refactor has an entry point and
 a workflow test below.
-[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#expanded-december-3-route-ledger)
+[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-ranked-and-listing-inspection-update)
 
 The latest CPU checkpoint passed 1,562 Rust workspace tests and all 358
 compiled layout and zoom checks. The app exited cleanly and all three
@@ -702,11 +701,11 @@ child's exit before completing shutdown.
    results share the same explanation in the single and batch controls.
    The tab clears only the task pointer owned by the accepted receipt.
    Repeat a saved result, an uncertain result, a transient refresh failure
-   and a saved-listing reinspection in the installed browser fixture. Give
-   a confirmed single-search result the same exact-ID open action as a
+   and a saved-listing reinspection in the installed browser fixture. A
+   confirmed single-search result now uses the same exact-ID open path as a
    completed batch. For a reinspection, compare the original and proposed
    descriptions before making any change to the saved role.
-   [Single-listing qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retaining-a-single-listing-inspection-result)
+   [Single-listing qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retaining-a-single-listing-inspection-result) · [Individual saved-job action](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-an-individual-search-result-after-saving-it)
 
    The compiled fallback now publishes one derived order and validates each
    cursor against the generation and filter. Linux walked every ID through

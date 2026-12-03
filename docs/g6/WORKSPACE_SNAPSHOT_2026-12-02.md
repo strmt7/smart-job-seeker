@@ -2304,3 +2304,23 @@ Linux workspace passed 1,562 Rust tests, all 218 JavaScript tests and all
 The optimized executable SHA-256 was
 `dcc240f949b93516a6be781851f65928e487f36d3f92e6dcbccbbaee5ad12f61`.
 [Single inspection commit](https://github.com/strmt7/smart-job-seeker/commit/259d9578bb4f3fcb6424da99252320508f9a6ad9) · [Inspection receipt tests](../../apps/web_app/tests/nonjob-single-inspection-ui.test.js) · [Task reference tests](../../apps/web_app/tests/listing-recovery-message-ui.test.js)
+
+#### Opening an individual search result after saving it
+
+At `e1d75d58`, **Inspect and add** offers an **Open saved job** action after
+the app returns a confirmed save. It uses the exact saved ID and names the
+inspected role when the search title differs. The uncertain result keeps
+its review message and excerpt caveat.
+
+The paired compiled Chromium check exercised the same two fictional search
+results at 1,280 and 412 pixels. Each updated view made one initial full
+dashboard request and one scoped read for the confirmed job. Keyboard use
+opened that job and focused its details heading. The review-only result
+offered no saved-job action. All eight app listeners closed. There were
+zero real inspection starts and zero external requests.
+
+The Linux workspace passed 1,562 Rust tests, all 218 JavaScript tests and
+all 358 compiled Chromium layout and zoom cases. The optimized executable
+SHA-256 was
+`3002c41c955f8cb2d37b7a0f32699f74cc542c730ac47607c4bf5e7656c1bad5`.
+[Individual job open commit](https://github.com/strmt7/smart-job-seeker/commit/e1d75d5888c7ac4538c863b9c3bbb14d07ec7114) · [Search result regression](../../apps/web_app/tests/web-candidate-inspection-status-ui.test.js)

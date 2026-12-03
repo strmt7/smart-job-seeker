@@ -1697,6 +1697,33 @@ candidate fact, and a repeat after the task completes. Run the Windows worker
 fixture if the path crosses deferred archive, attachment or sealed storage.
 [Dispatcher and loop](../../apps/web_app/src/main.rs) · [Error responses](../../apps/web_app/src/request_error.rs) · [Deferred archive admission](../../apps/web_app/src/archive_read.rs) · [Deferred email admission](../../apps/web_app/src/email_prepare_worker.rs) · [Form route contract](../../apps/web_app/src/form_navigation_routes.rs)
 
+### December 4 ranked and listing inspection update
+
+At `e1d75d58`, the structural ledger maps 280,034 physical lines and 12,898
+function or callback spans across 918 first-party code, test and configuration
+files. The parser reported 12 diagnostics in five files, four PowerShell
+files and one CSS file. Manual semantic review remains open in the rest of
+the dispatcher, browser extraction and release paths.
+
+The method ledger found 244 server addresses and 304 explicit browser calls.
+The 28 indirect entries resolved to 30 concrete method checks. The assessment
+reader sends the fixed candidate view to `/api/jobs/ranked-page`. The listing
+queue selects one of two exact route families and calls its start or status
+operation. The computed review controls resolve to three form-snapshot paths
+and five experience-edit paths. All eight map to registered POST handlers.
+
+| Receipt | SHA-256 |
+| --- | --- |
+| Structural ledger | `36b47dbb5fc965a373b29e7fa47f252dab6af1c6a53cee4a2cf8794698650c1a` |
+| Method ledger | `efd45bd462c061d995f659591b135607ca22c34a3ea409122d8a129b064f05e2` |
+| Reviewed indirect calls | `20377d4178adc4e03e0c2c749c7782e09cca155878c5671cedf3943cb5387073` |
+
+The review also followed the accepted listing receipt through the saved-ID
+open action. A ranked read can display that exact role after the dashboard
+reaches its limit. A review-only outcome carries its own explanation and
+does not enter the saved-role action path.
+[Browser controller](../../apps/web_app/web/app.js) · [Ranked candidate endpoint](../../apps/web_app/src/workspace_read/ranked_pages.rs) · [Compiled receipt evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retaining-a-single-listing-inspection-result)
+
 ### Form preview, fill and readback
 
 The manual pass read the production form preview from its inputs through

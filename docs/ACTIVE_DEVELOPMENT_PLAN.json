@@ -197,6 +197,14 @@
       "external_requests": 0, "real_inspection_starts": 0,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retaining-a-single-listing-inspection-result"
     },
+    "single_listing_inspection_open_action": {
+      "source": "e1d75d5888c7ac4538c863b9c3bbb14d07ec7114", "widths": [1280,412],
+      "full_view_reads_per_width": 1, "scoped_reads_per_width": 1, "exact_role_opened": true,
+      "review_only_open_actions": 0, "closed_application_listeners": 8,
+      "linux_rust_tests_passed": 1562, "javascript_tests_passed": 218, "compiled_layout_and_zoom": 358,
+      "external_requests": 0, "real_inspection_starts": 0,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-an-individual-search-result-after-saving-it"
+    },
     "fit_completion_snapshot": {
       "source": "704c3913fb50c12df3baee0b31a2f42e7308717f", "matched_http_responses": 20,
       "focused_rust_passed": 96, "real_model_starts": 0,
@@ -947,6 +955,16 @@
       "source": "08ae09f95804ef2e883f1c56cc71bac911feab18", "tracked_entries": 1549, "first_party_files": 881,
       "first_party_physical_lines": 264437, "first_party_function_nodes": 12050,
       "ledger_sha256": "358afe840780162ede39ddf12759489e61dc17f75442af944a947baed714f208", "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#draft-review-and-recovery-source-update"
+    },
+    "december_4_ranked_and_listing_source_map": {
+      "source": "e1d75d5888c7ac4538c863b9c3bbb14d07ec7114", "tracked_entries": 1586, "first_party_files": 918,
+      "first_party_physical_lines": 280034, "first_party_function_nodes": 12898,
+      "known_server_addresses": 244, "explicit_browser_calls": 304, "indirect_entries": 28,
+      "resolved_indirect_methods": 30, "computed_form_endpoints": 8,
+      "structure_sha256": "36b47dbb5fc965a373b29e7fa47f252dab6af1c6a53cee4a2cf8794698650c1a",
+      "method_sha256": "efd45bd462c061d995f659591b135607ca22c34a3ea409122d8a129b064f05e2",
+      "indirect_sha256": "20377d4178adc4e03e0c2c749c7782e09cca155878c5671cedf3943cb5387073",
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#december-4-ranked-and-listing-inspection-update"
     },
     "december_3_route_and_source_map": {
       "source": "0f8332d72d3176505c786ed44ab0a2b419f59243", "tracked_entries": 1565, "first_party_files": 897,
