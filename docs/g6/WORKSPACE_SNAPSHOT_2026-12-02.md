@@ -2148,3 +2148,22 @@ selection. All three app listeners closed. There were zero external or
 listing inspection requests. The optimized executable SHA-256 was
 `3d727755e2a177d5d277cf5f648a329a4ec8d42afb6b2da8294d65155fb47dc0`.
 [Selection regression](../../apps/web_app/tests/selected-candidate-review-ui.test.js)
+
+#### Recovering PDF setup with downloads blocked
+
+The native standard-account check at `2155cacc` passed all five CI jobs. A
+program-scoped Windows Firewall rule blocked HTTPS for an isolated copy of
+the installed executable. The copy started without managed PDF tools or a
+bundled interpreter. Setup reported an actionable download failure, replayed
+its terminal receipt, and left no staged files or runtime pointer. After
+restart the same program verified the restored packaged Python, with the
+rule still active, and replayed the exact interpreter path.
+
+Both offline fixture listeners and all three workspace restore listeners
+closed. The installer verified the default shortcut, repaired the package,
+reopened 14 SQLCipher and DPAPI files totaling 36,049,544 bytes, and preserved
+the five PDFs, nine packet members, exact 14,346,385-byte unsent draft and
+tracker bytes. Uninstall and cleanup removed the temporary firewall rule,
+account and profile. The minimal package SHA-256 was
+`1b3d024054954bcd4c24c3cbc6cf0ba8eeed61549f06bb879b0af3c137f34d39`.
+[Windows offline setup receipt](https://github.com/strmt7/smart-job-seeker/actions/runs/47184565554/job/144532836553) · [Offline qualifier](../../tools/qualify_offline_pdf_setup.py)

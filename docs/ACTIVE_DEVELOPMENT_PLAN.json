@@ -98,7 +98,15 @@
     "offline_pdf_setup": {
       "source": "2155cacceff4cb8ccc0a6a90ec98c6dfb7921035", "run": 47184565554, "build_job": 144532836553,
       "scope": "Standard account, copied installed executable with HTTPS blocked, no bundled interpreter at first, packaged recovery after restart",
-      "evidence": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md#4-qualify-an-installation-a-user-can-operate-and-recover--r01-r11-r12"
+      "successful_jobs": 5, "administrator": false, "retryable_failure": true, "clean_failed_setup": true,
+      "restarted_before_retry": true, "reused_packaged_python": true, "https_rule_removed": true,
+      "closed_offline_fixture_listeners": 2, "closed_workspace_restore_listeners": 3,
+      "bundle_sha256": "1b3d024054954bcd4c24c3cbc6cf0ba8eeed61549f06bb879b0af3c137f34d39",
+      "executable_sha256": "9fc4535ac4fa2599bc47fd0439b1dadad38cac4a5e722592c05245d703cf5415",
+      "packaged_python_sha256": "d4e19e9a33268fb0ce575a24ab2d4b85972524f1933df008a6befc14dce19fbd",
+      "restored_files": 14, "restored_bytes": 36049544, "uninstalled": true,
+      "disposable_account_and_profile_removed": true,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-pdf-setup-with-downloads-blocked"
     },
     "read_only_pdf_check_replay": {
       "source": "fca142ac3d9ecd40060fece83600e7f6216adecd", "widths": [1280,412],

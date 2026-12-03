@@ -431,8 +431,7 @@ package upgraded under a standard account and reopened 14 SQLCipher and DPAPI
 workspace files totaling 36,037,256 bytes. It verified all five PDFs, nine
 packet members, the original 14,346,385-byte unsent draft, identical tracker
 bytes and missing-key recovery. The default shortcut, three listener
-closures, uninstall and account and profile cleanup passed. The remaining
-installation scenario covers blocked downloads and retry on a fresh account.
+closures, uninstall and account and profile cleanup passed.
 [Cross-version data evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-a-previous-version-workspace) · [Windows workspace migration](https://github.com/strmt7/smart-job-seeker/actions/runs/47156983148) · [Completed standard-account upgrade](https://github.com/strmt7/smart-job-seeker/actions/runs/47172253783/job/144488494140)
 
 Automatic PDF setup now verifies the bundled tools before downloading a
@@ -441,14 +440,16 @@ terminal replay, fallback after a failed managed interpreter, and the explicit
 repair path. The native Windows standard-account qualifier passed exact
 bundled path verification and terminal replay before DOCX conversion. It
 rendered the PDF, passed repair and verified the encrypted workspace, tracker
-and missing-key recovery. The opt-in offline setup checks a copy of the
-installed executable without its bundled Python. It blocks that copy's
-outbound TCP port 443, verifies the actionable failure and clean staging,
-then restarts and retries after restoring the bundled files. The surrounding
-standard-account driver removes the temporary rule, account and profile.
+and missing-key recovery. The opt-in offline setup run passed all five jobs
+at `2155cacc`. It blocked HTTPS for a copy of the installed executable with
+its bundled Python temporarily absent. Setup reported a retryable download
+failure and left a clean staging directory. After restart it verified the
+exact packaged interpreter while the block was still in place. Both offline
+fixture listeners closed, and the standard-account driver removed the rule,
+account and profile.
 The existing offline repair receipt covers an installation restored from its
 original package.
-[Bundled PDF setup evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-the-packaged-pdf-tools-during-setup) · [Native installed PDF check](https://github.com/strmt7/smart-job-seeker/actions/runs/47163524020) · [Offline setup run](https://github.com/strmt7/smart-job-seeker/actions/runs/47184565554) · [Windows Firewall rule precedence](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/rules)
+[Bundled PDF setup evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-the-packaged-pdf-tools-during-setup) · [Native installed PDF check](https://github.com/strmt7/smart-job-seeker/actions/runs/47163524020) · [Offline setup evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-pdf-setup-with-downloads-blocked) · [Windows Firewall rule precedence](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/rules)
 
 The managed PDF provisioner now discards its unactivated copy if writing the
 runtime pointer fails. A focused fixture shows that an unavailable download
@@ -826,8 +827,8 @@ documents so later records can cite the exact code that ran.
    workspace. The compiled Linux SQLite app and installed standard-account
    Windows package both matched the tracker bytes before and after the
    restore. The upgrade from a retained prior package passed under a standard
-   account. The offline setup run checks an unavailable download followed by
-   packaged recovery across restart.
+   account. The offline setup run passed its unavailable download and
+   packaged recovery across restart under the same account restrictions.
    [Export evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#measuring-the-shape-of-a-portable-job-tracker--3-december-2026) · [Closed-restore export](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#portable-tracker-after-a-closed-workspace-restore) · [Hosted verification](https://github.com/strmt7/smart-job-seeker/actions/runs/47118224320)
 
 ## PC-return runbook

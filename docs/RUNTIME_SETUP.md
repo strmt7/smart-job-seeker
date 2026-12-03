@@ -347,9 +347,10 @@ that was fixed before the native cutover.
 Fresh Windows standard-account runs passed the default install and shortcut,
 repair, package upgrade, and encrypted workspace recovery. The CPU bundle
 run also verified the exact packaged Python and used it to render a PDF.
-The opt-in `offline_pdf_setup` workflow exercises unavailable HTTPS for a
-disposable copy of the installed app, then retries after restart with the
-bundled tools restored. To run that qualifier from a disposable Windows VM,
+The opt-in `offline_pdf_setup` run verified the retryable failure with HTTPS
+blocked for a disposable copy of the installed app. After restart it selected
+the restored packaged interpreter with HTTPS still blocked. To run that
+qualifier from a disposable Windows VM,
 build the release executable and run the standard-user driver from an
 administrator PowerShell session. The app itself runs as a standard user.
 
@@ -360,7 +361,7 @@ administrator PowerShell session. The app itself runs as a standard user.
 Clean-host installer-service interruptions, updater servicing and broader
 first-use recovery remain open. The Windows development guide covers the
 Rust/MSVC toolchain separately.
-[Installed tools evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-the-packaged-pdf-tools-during-setup) · [Package upgrade evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-a-previous-version-workspace) · [Windows development guide](../apps/web_app/README.md)
+[Installed tools evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-the-packaged-pdf-tools-during-setup) · [Package upgrade evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-a-previous-version-workspace) · [Offline setup receipt](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-pdf-setup-with-downloads-blocked) · [Windows development guide](../apps/web_app/README.md)
 
 `--no-libreoffice`, `--no-chromium` and `--no-llama-cpp` produce minimal
 development bundles. The development toolchain uses Rust and MSVC. The build
