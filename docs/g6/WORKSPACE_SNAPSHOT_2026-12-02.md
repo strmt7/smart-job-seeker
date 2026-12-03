@@ -2277,3 +2277,30 @@ The Linux workspace passed 1,562 Rust tests, all 215 JavaScript tests and
 all 358 compiled Chromium layout and zoom cases. The optimized executable SHA-256 was
 `763c8d7931a7fbcda1271f0e015ca81bd0209a54e882b528454ebd6c31e65a9d`.
 [Open saved job commit](https://github.com/strmt7/smart-job-seeker/commit/ebc8cc795c7f1a0c0af8465d68987b3d70c571c6) · [Queue and open action regression](../../apps/web_app/tests/web-candidate-queue-ui.test.js) · [W3C button guidance](https://www.w3.org/WAI/ARIA/apg/patterns/button/)
+
+#### Retaining a single listing inspection result
+
+At `259d9578`, collecting a terminal listing inspection preserves the save
+even if the full dashboard cannot refresh. Ranked mode presents the saved
+result directly. A transient dashboard error appears alongside the saved
+result. The tab retires the exact task it finished or discarded, leaving a
+newer task pointer available. Review-only results share the same messages
+in single and batch views.
+
+In paired Chromium fixtures, the previous build surfaced a dashboard
+error during recovery even though the loopback workspace could read the
+saved listing. The updated build returned the saved result on both the
+1,280- and 412-pixel ranked views after one initial dashboard request.
+The normal dashboard fixture retained the confirmed save and displayed the
+transient refresh error separately. The review-only case reported the
+uncertain outcome and its excerpt caveat after one initial dashboard
+request. It saved no role. All 16 app listeners closed. The fixtures made
+zero external requests and zero real inspection starts.
+
+The focused regressions retained the exact task on an incomplete receipt
+and preserved a newer task pointer when discarding an older result. The
+Linux workspace passed 1,562 Rust tests, all 218 JavaScript tests and all
+358 compiled Chromium layout and zoom cases.
+The optimized executable SHA-256 was
+`dcc240f949b93516a6be781851f65928e487f36d3f92e6dcbccbbaee5ad12f61`.
+[Single inspection commit](https://github.com/strmt7/smart-job-seeker/commit/259d9578bb4f3fcb6424da99252320508f9a6ad9) · [Inspection receipt tests](../../apps/web_app/tests/nonjob-single-inspection-ui.test.js) · [Task reference tests](../../apps/web_app/tests/listing-recovery-message-ui.test.js)

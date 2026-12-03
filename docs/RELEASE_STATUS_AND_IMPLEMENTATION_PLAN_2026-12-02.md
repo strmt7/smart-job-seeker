@@ -11,11 +11,11 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `ebc8cc79`. The
+`acc24cee`. The CPU application checkpoint extends through `259d9578`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/ebc8cc795c7f1a0c0af8465d68987b3d70c571c6) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/259d9578bb4f3fcb6424da99252320508f9a6ad9) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
 The December source map for `8f9b7210` covers 278,964 physical lines across
 all 916 first-party source, test and configuration files. It maps
@@ -35,7 +35,7 @@ a workflow test below.
 
 The latest CPU checkpoint passed 1,562 Rust workspace tests and all 358
 compiled layout and zoom checks. The app exited cleanly and all three
-keyboard dividers passed. The JavaScript suite passed 215 cases and the
+keyboard dividers passed. The JavaScript suite passed 218 cases and the
 Python tools passed 175. The current local Chromium suite passed 143 cases
 with four filtered out. The Rust workspace contained 332 ignored cases and
 the Python runner skipped 19. Separate local app fixtures passed the wizard
@@ -696,6 +696,17 @@ child's exit before completing shutdown.
    saved role while the earlier read is delayed and confirm it remains the
    active job after the earlier read returns.
    [Selected listing inspection evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#completing-selected-listing-inspections-from-ranked-pages) · [Saved job open evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-the-job-named-by-an-inspection-result)
+
+   Single-listing inspection also retains a completed save when the ranked
+   view is active or when a transient dashboard refresh fails. Review-only
+   results share the same explanation in the single and batch controls.
+   The tab clears only the task pointer owned by the accepted receipt.
+   Repeat a saved result, an uncertain result, a transient refresh failure
+   and a saved-listing reinspection in the installed browser fixture. Give
+   a confirmed single-search result the same exact-ID open action as a
+   completed batch. For a reinspection, compare the original and proposed
+   descriptions before making any change to the saved role.
+   [Single-listing qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retaining-a-single-listing-inspection-result)
 
    The compiled fallback now publishes one derived order and validates each
    cursor against the generation and filter. Linux walked every ID through
