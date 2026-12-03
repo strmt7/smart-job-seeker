@@ -6119,20 +6119,46 @@ function updateCandidateSelection(){
  if(status)status.textContent=!candidateSelectionReady?'Restoring saved selections…':!candidateSelectionCanSave?'Selection storage is unavailable. Changes are not saved; reload to recover storage.':candidateSelectionSaving?'Saving selections…':dirty?'Selections are not saved. Retry, or note your changes before reloading if another window changed them.':'Selections saved locally.';
  if(retry){retry.hidden=!candidateSelectionReady || !candidateSelectionCanSave || candidateSelectionSaving || !dirty;retry.disabled=retry.hidden;}
  const list=document.querySelector('#selected-candidates-list');if(!list || typeof list.replaceChildren!=='function')return;
+ const active=document.activeElement;
+ const focusedUrl=active?.getAttribute('data-candidate-remove');
+ const focusedIndex=focusedUrl && list.contains(active)
+  ? Array.from(list.querySelectorAll('[data-candidate-remove]')).indexOf(active)
+  : -1;
+ const removeButtons=[];
  list.replaceChildren();
- if(!selectedCandidates.size){list.append(element('li','No listings selected.','footnote'));return;}
+ if(!selectedCandidates.size)list.append(element('li','No listings selected.','footnote'));
  for(const item of selectedCandidates.values()){
   const row=element('li','','selected-candidate-row'),info=element('span','','selected-candidate-info');
   info.append(element('strong',item.title),element('span',item.url,'footnote'));
   const remove=element('button','Remove');remove.type='button';remove.disabled=!candidateSelectionReady || Boolean(candidateBatch) || candidateBatchRunning;remove.setAttribute('aria-label',`Remove ${item.title} from selected listings`);
-  remove.addEventListener('click',()=>{if(candidateBatch || candidateBatchRunning)return;selectedCandidates.delete(item.url);for(const checkbox of document.querySelectorAll('[data-waypoint-candidate]'))if(checkbox.getAttribute('data-waypoint-candidate')===item.url)checkbox.checked=false;queueCandidateSelectionSave();updateCandidateSelection();});
+  remove.setAttribute('data-candidate-remove',item.url);
+  remove.addEventListener('click',()=>{if(candidateBatch || candidateBatchRunning)return;selectedCandidates.delete(item.url);queueCandidateSelectionSave();updateCandidateSelection();});
+  removeButtons.push(remove);
   row.append(info,remove);list.append(row);
+ }
+ if(focusedIndex>=0){
+  const same=removeButtons.find(button=>button.getAttribute('data-candidate-remove')===focusedUrl);
+  const next=same || removeButtons[Math.min(focusedIndex,removeButtons.length-1)];
+  if(next && !next.disabled)next.focus();
+  else document.querySelector('#selected-candidates-review > summary')?.focus();
  }
 }
 function sameCandidateSelection(left,right){function contextKey(value){if(value==null)return 'null';if(typeof value!=='object'||!Array.isArray(value.engines)||!Array.isArray(value.alternative_published_dates)||typeof value.published_date!=='string'||typeof value.engines_limited!=='boolean'||typeof value.dates_limited!=='boolean'||!value.engines.every(item=>typeof item==='string')||!value.alternative_published_dates.every(item=>typeof item==='string'))return undefined;if(value.coverage_limited!==undefined&&typeof value.coverage_limited!=='boolean')return undefined;if(value.provider_sponsored_marker!==undefined&&typeof value.provider_sponsored_marker!=='boolean')return undefined;if(value.indexed_date!==undefined&&typeof value.indexed_date!=='string')return undefined;if(value.alternative_indexed_dates!==undefined&&(!Array.isArray(value.alternative_indexed_dates)||!value.alternative_indexed_dates.every(item=>typeof item==='string')))return undefined;if(!value.engines.length&&!value.published_date&&!value.indexed_date&&!(value.alternative_indexed_dates||[]).length&&!value.alternative_published_dates.length&&!value.engines_limited&&!value.dates_limited&&!value.coverage_limited&&!value.provider_sponsored_marker)return 'null';return JSON.stringify([value.engines,value.published_date,value.indexed_date||'',value.alternative_indexed_dates||[],value.alternative_published_dates,value.engines_limited,value.dates_limited,value.coverage_limited===true,value.provider_sponsored_marker===true]);}return Array.isArray(left) && Array.isArray(right) && left.length===right.length && left.every((item,index)=>{const a=contextKey(item?.search_context),b=contextKey(right[index]?.search_context);return a!==undefined && b!==undefined && item?.url===right[index]?.url && item?.title===right[index]?.title && a===b;});}
 async function persistCandidateSnapshot(expected,items){for(let attempt=0;attempt<2;attempt++){try{const result=await api('/api/web-search/selection',{action:'save',revision:expected,items});if(!Number.isSafeInteger(result.revision) || result.revision!==expected+1)throw Error('Invalid saved selection revision');return result.revision;}catch(error){let current;try{current=await api('/api/web-search/selection',{action:'load'});}catch(_){throw error;}if(current.revision===expected+1 && sameCandidateSelection(current.items,items))return current.revision;if(current.revision!==expected)throw Error('Selection changed in another window; reload before saving');if(attempt===1)throw error;}}throw Error('Selected listings could not be saved');}
 async function saveCandidateSelection(){if(!candidateSelectionReady || !candidateSelectionCanSave || candidateSelectionSaving)return;candidateSelectionSaving=true;updateCandidateSelection();try{while(candidateSelectionSaved<candidateSelectionRevision){const revision=candidateSelectionRevision;candidateSelectionVersion=await persistCandidateSnapshot(candidateSelectionVersion,[...selectedCandidates.values()]);candidateSelectionSaved=revision;}}catch(error){notify(`Selected listings could not be saved: ${error.message}`);}finally{candidateSelectionSaving=false;updateCandidateSelection();}}
-function queueCandidateSelectionSave(){candidateSelectionRevision++;if(candidateSelectionCanSave)void saveCandidateSelection();else notify('Selected listings are not saved; reload the page to retry recovery.');}
+/** Mirrors a selection edit to every rendered copy of each exact result URL. */
+function syncCandidateCheckboxes(){
+ for(const checkbox of document.querySelectorAll('[data-waypoint-candidate]')){
+  checkbox.checked=selectedCandidates.has(checkbox.getAttribute('data-waypoint-candidate'));
+ }
+}
+/** Marks an edited selection dirty and starts its next revision-bound save. */
+function queueCandidateSelectionSave(){
+ syncCandidateCheckboxes();
+ candidateSelectionRevision++;
+ if(candidateSelectionCanSave)void saveCandidateSelection();
+ else notify('Selected listings are not saved; reload the page to retry recovery.');
+}
 async function restoreCandidateSelection(){try{const response=await api('/api/web-search/selection',{action:'load'});if(!Array.isArray(response.items) || response.items.length>100 || !Number.isSafeInteger(response.revision) || response.revision<0)throw Error('Invalid saved selection');for(const item of response.items)selectedCandidates.set(item.url,item);candidateSelectionVersion=response.revision;candidateSelectionCanSave=true;}catch(error){notify(`Saved listings could not be restored: ${error.message}`);}finally{candidateSelectionReady=true;for(const checkbox of document.querySelectorAll('[data-waypoint-candidate]')){checkbox.disabled=false;checkbox.checked=selectedCandidates.has(checkbox.getAttribute('data-waypoint-candidate'));}if(lastRenderedWebBatch)renderWebBatch(lastRenderedWebBatch);updateCandidateSelection();}}
 void restoreCandidateSelection();
 document.querySelector('#candidate-save-retry').addEventListener('click',()=>{void saveCandidateSelection();});
