@@ -420,9 +420,9 @@ fn active_form_review_reasons(
     if let Some(current) = session.as_ref().filter(|current| &current.job_id == job) {
         reasons.push(form_task::pending_reason(&current.inspection_task_id));
     }
-    if let Some((task, task_job)) = form_task::pending()? {
-        if task_job == job.as_str() {
-            reasons.push(form_task::pending_reason(&task));
+    if let Some(pending) = form_task::pending()? {
+        if &pending.job == job {
+            reasons.push(form_task::pending_reason(&pending.task));
         }
     }
     Ok(reasons)
@@ -4734,7 +4734,12 @@ fn serve_request(
                 profile,
                 model,
                 visible,
-                (pending_revision, experiences, Some(listing_binding)),
+                form_task::InspectionContext {
+                    pending_revision,
+                    experiences,
+                    listing_binding: Some(listing_binding),
+                    queued_review: queued,
+                },
             ) {
                 if let Err(cleanup) = form_task::finish_pending(ws, &id, &task_id, pending_revision)
                 {
@@ -8277,7 +8282,7 @@ fn serve_request(
                         json!({"active":true,"session_id":current.id,"job_id":current.job_id.as_str(),"visible":current.visible,"source_route":current.listing_binding.as_ref().is_some_and(|binding| binding.source_route),"fill_attempted":current.fill_attempted,"completed_selectors":completed})
                     }
                     None => {
-                        json!({"active":false,"inspection":pending_inspection.map(|(task,job)| json!({"task":task,"job":job})),"navigation":pending_navigation.map(|(task,job)| json!({"task":task,"job":job})),"recapture":form_capture_task::pending()?})
+                        json!({"active":false,"inspection":pending_inspection,"navigation":pending_navigation.map(|(task,job)| json!({"task":task,"job":job})),"recapture":form_capture_task::pending()?})
                     }
                 },
             );

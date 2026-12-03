@@ -329,12 +329,18 @@ fn form_preflight_remains_responsive_and_drains_before_browser_launch() {
         let (code, value) = request(
             port,
             "/api/form/inspect-start",
-            Some(json!({"id":job["id"],"visible":false})),
+            Some(json!({"id":job["id"],"visible":false,"queued_review":cancel})),
         );
         assert_eq!(code, 200, "{value}");
         assert!(started.elapsed() < Duration::from_millis(500));
-        let id = value["task_id"].as_str().unwrap();
         runtime.ready.recv_timeout(Duration::from_secs(2)).unwrap();
+        // Recovery uses the owner state even when the browser lost the start response.
+        let (_, recovered) = request(port, "/api/form/session-status", Some(json!({})));
+        assert_eq!(recovered["active"], false);
+        assert_eq!(recovered["inspection"]["job"], job["id"]);
+        assert_eq!(recovered["inspection"]["queued"], cancel);
+        assert_eq!(recovered["inspection"]["task"], value["task_id"]);
+        let id = recovered["inspection"]["task"].as_str().unwrap();
         let started = Instant::now();
         assert_eq!(request(port, "/api/native-model-preferences", None).0, 200);
         assert_eq!(

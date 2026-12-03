@@ -426,6 +426,7 @@ struct Task {
     listing_binding: Option<SavedListingBinding>,
     profile_digest: Sha256Digest,
     visible: bool,
+    queued_review: bool,
     cancelled: Arc<AtomicBool>,
     phase: Arc<AtomicU8>,
     worker: Option<JoinHandle<()>>,
@@ -497,11 +498,25 @@ pub fn busy() -> bool {
     TASK.lock().map(|task| task.is_some()).unwrap_or(true)
 }
 
-pub fn pending() -> Result<Option<(String, String)>, String> {
+/// A pending task's identity and whether it was started from the review queue.
+#[derive(serde::Serialize)]
+pub(crate) struct PendingInspection {
+    pub task: String,
+    pub job: JobIdentityId,
+    queued: bool,
+}
+
+/// Returns the active task's recovery details, or `None` when it is idle.
+///
+/// # Errors
+/// Returns an error if the task state is unavailable.
+pub(crate) fn pending() -> Result<Option<PendingInspection>, String> {
     let task = TASK.lock().map_err(|_| "Form inspection unavailable")?;
-    Ok(task
-        .as_ref()
-        .map(|task| (task.id.clone(), task.job_id.as_str().to_owned())))
+    Ok(task.as_ref().map(|task| PendingInspection {
+        task: task.id.clone(),
+        job: task.job_id.clone(),
+        queued: task.queued_review,
+    }))
 }
 
 /// Lessons describe classes of controls, not selectors or field values.
@@ -796,7 +811,12 @@ pub fn start_bound(
         profile,
         ModelSource::WithoutModel(reason),
         visible,
-        review,
+        InspectionContext {
+            pending_revision: review.0,
+            experiences: review.1,
+            listing_binding: review.2,
+            queued_review: false,
+        },
     )
 }
 
@@ -918,6 +938,22 @@ pub(crate) fn prepare_mapping(
     }
 }
 
+/// Saved review context for the inspection worker and its recovery record.
+pub(crate) struct InspectionContext {
+    pub pending_revision: i64,
+    pub experiences: Vec<ExperienceMatch>,
+    pub listing_binding: Option<SavedListingBinding>,
+    pub queued_review: bool,
+}
+
+/// Registers and starts inspection `id` for the exact saved `job_id` and `url`.
+/// Uses `profile` and `source` for the current review, honors `visible` for
+/// the browser, and retains the saved revision and queue origin in `review`.
+/// Returns after the worker has been registered.
+///
+/// # Errors
+/// Returns an error if a task is registered, task state is unavailable, or
+/// the worker cannot start.
 pub(crate) fn start_with_source(
     id: String,
     job_id: JobIdentityId,
@@ -925,9 +961,14 @@ pub(crate) fn start_with_source(
     profile: serde_json::Value,
     source: ModelSource,
     visible: bool,
-    review: (i64, Vec<ExperienceMatch>, Option<SavedListingBinding>),
+    review: InspectionContext,
 ) -> Result<(), String> {
-    let (pending_revision, experiences, listing_binding) = review;
+    let InspectionContext {
+        pending_revision,
+        experiences,
+        listing_binding,
+        queued_review,
+    } = review;
     let mut task = TASK.lock().map_err(|_| "Form inspection unavailable")?;
     if task.is_some() {
         return Err("A form inspection is running or awaiting its result".into());
@@ -948,6 +989,7 @@ pub(crate) fn start_with_source(
         listing_binding: listing_binding.clone(),
         profile_digest: profile_digest.clone(),
         visible,
+        queued_review,
         cancelled,
         phase,
         worker: None,
@@ -1358,6 +1400,7 @@ mod tests {
             listing_binding: Some(saved_listing),
             profile_digest: binding,
             visible: false,
+            queued_review: false,
             cancelled,
             phase: Arc::new(AtomicU8::new(3)),
             worker: Some(worker),
@@ -2082,6 +2125,7 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
             listing_binding: None,
             profile_digest: Sha256Digest::of("fixture"),
             visible: false,
+            queued_review: false,
             cancelled: Arc::new(AtomicBool::new(false)),
             phase: Arc::new(AtomicU8::new(1)),
             worker: None,
@@ -2177,14 +2221,15 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
             listing_binding: None,
             profile_digest: Sha256Digest::of("fixture"),
             visible: false,
+            queued_review: false,
             cancelled: Arc::new(AtomicBool::new(false)),
             phase: Arc::new(AtomicU8::new(1)),
             worker: None,
         });
-        assert_eq!(
-            pending().unwrap(),
-            Some(("fixture-write-error".into(), job_id.as_str().into()))
-        );
+        let pending = pending().unwrap().unwrap();
+        assert_eq!(pending.task, "fixture-write-error");
+        assert_eq!(pending.job, job_id);
+        assert!(!pending.queued);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let body = serde_json::json!({"task_id":"fixture-write-error"}).to_string();
@@ -2252,6 +2297,7 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
             listing_binding: None,
             profile_digest: Sha256Digest::of("fictional-profile"),
             visible: false,
+            queued_review: false,
             cancelled: Arc::new(AtomicBool::new(false)),
             phase: Arc::new(AtomicU8::new(1)),
             worker: None,
@@ -2559,6 +2605,7 @@ origin: "https://example.org".into(), schema: FormSchema { origin: "https://exam
                 listing_binding: None,
                 profile_digest,
                 visible: false,
+                queued_review: false,
                 cancelled,
                 phase: Arc::new(AtomicU8::new(3)),
                 worker: Some(worker),

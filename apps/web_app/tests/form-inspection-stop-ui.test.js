@@ -7,7 +7,7 @@ function fixture(cancel, readContext = () => ({session_id:'session',job:{id:'job
  const element=(tag,text)=>{const node={textContent:text,listeners:{},addEventListener(event,fn){this.listeners[event]=fn;}};if(tag==='button')buttons.push(node);return node;};
  const panel={children:[],replaceChildren(...children){this.children=children;}};
  let statuses=[];
- const context={performance,stateRefreshApplied:0,formInspectionFollowing:false,document:{querySelector:()=>panel},element,sessionStorage:{getItem:k=>storage.get(k)??null,removeItem:k=>storage.delete(k)},reviewQueue:[],saveReviewQueue(){},renderReviewQueue(){},notify:m=>messages.push(m),refresh:async()=>{calls.push(['ranking']);throw Error('Oversized jobs response');},showFormPreview(...args){rendered.push(args);},setTimeout:fn=>timers.push(fn),api:async(path,body)=>{
+ const context={performance,stateRefreshApplied:0,formInspectionFollowing:false,document:{querySelector:()=>panel},element,sessionStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},pendingFormNavigation:()=>null,reviewQueue:[],saveReviewQueue(){},renderReviewQueue(){},notify:m=>messages.push(m),refresh:async()=>{calls.push(['ranking']);throw Error('Oversized jobs response');},showFormPreview(...args){rendered.push(args);},setTimeout:fn=>timers.push(fn),api:async(path,body)=>{
   calls.push([path,body]);
   if(path==='/api/form/inspect-cancel')return cancel();
   if(path==='/api/form/inspect-status'){assert.ok(statuses.length);const status=statuses.shift();if(status instanceof Error)throw status;return {session_id:'session',...status};}
@@ -22,6 +22,27 @@ function fixture(cancel, readContext = () => ({session_id:'session',job:{id:'job
 
 const queueBusyAtStartup = source.match(/^let reviewQueueBusy = [^\n]+$/m)[0];
 const startupInspection = 'waypoint-form-inspection';
+test('recovering a lost inspection start only advances the matching queued job', async () => {
+ for (const [queued, queue, remaining] of [
+  [true, ['job', 'next-job'], ['next-job']],
+  [false, ['job', 'next-job'], ['job', 'next-job']],
+  [true, ['next-job', 'job'], ['next-job', 'job']],
+ ]) {
+  const f = fixture(() => {});
+  f.context.reviewQueue = queue;
+  f.context.recoverInspectionPointer({active:false, inspection:{task:'recovered-task',job:'job',queued}});
+  assert.deepEqual(JSON.parse(f.storage.get(startupInspection)), {task:'recovered-task',job:'job',queued});
+  f.context.recoverInspectionPointer({active:false, inspection:{task:'other-task',job:'next-job',queued:true}});
+  const operation = vm.runInNewContext(`${queueBusyAtStartup}\nrestorePendingFormInspection()`, f.context);
+  f.setStatuses([{status:'complete'}]);
+  f.timers.shift()();
+  await operation;
+  assert.deepEqual([...f.context.reviewQueue], remaining);
+  assert.equal(f.rendered[0][0].id, 'job');
+  assert.equal(f.calls[0][1].task_id, 'recovered-task');
+  assert.equal(f.storage.has(startupInspection), false);
+ }
+});
 test('malformed startup inspection pointers leave the saved queue usable', async () => {
  for (const bad of ['null', '', '{broken', '{}', '{"task":" ","job":"job"}', '{"task":"task","job":""}', '{"task":"task","job":"job","queued":"false"}']) {
   const f = fixture(() => {});
