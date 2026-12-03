@@ -1093,7 +1093,7 @@ function returnToSavedJobs() {
   target.focus({ preventScroll: true });
 }
 
-function shortlistJobButton(job) {
+function shortlistJobButton(job, refreshJob = refresh) {
   const button = element('button', 'Shortlist', 'job-primary');
   button.type = 'button';
   button.disabled = shortlisting;
@@ -1105,8 +1105,12 @@ function shortlistJobButton(job) {
     setShortlistPending(job.id, true);
     try {
       await api('/api/shortlist', { id: job.id });
-      await refresh();
-      notify('Job shortlisted');
+      try {
+        await refreshJob();
+        notify('Job shortlisted');
+      } catch (error) {
+        notify(`Job shortlisted. The view could not refresh. ${error.message}`);
+      }
     } catch (error) {
       notify(error.message);
     } finally {
@@ -1425,6 +1429,7 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
     panel.append(fitDetails);
     const original = originalJobLink(job);
     const actions = element('div', '', 'selected-actions');
+    if (scoped.preparationAction) actions.append(scoped.preparationAction);
     if (original) actions.append(original);
     actions.append(scoped.visibilityAction);
     panel.append(actions);
@@ -1444,7 +1449,7 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
   return shown ? null : { id: job.id, badge: fitBadge, card: panel };
 }
 
-function renderApplicationJob(row) {
+function renderApplicationJob(row, { refreshJob = refresh, allowPreparation = true } = {}) {
   if (row === applicationJobRow && shortlisting === applicationJobShortlisting) return;
   applicationJobRow = row;
   applicationJobShortlisting = shortlisting;
@@ -1465,9 +1470,9 @@ function renderApplicationJob(row) {
     element('p', job.state.replaceAll('_', ' '), 'selected-job-state'));
   if (row.archived === true) panel.append(element('p', 'Archived', 'review-label'));
   if (row.jobicy_status) panel.append(element('p', jobicyStatusText(row), 'footnote'));
-  if (eligible) panel.append(preparationActions(job));
-  else if (job.state === 'discovered' && !jobNeedsAvailabilityReview(row)) {
-    panel.append(element('p', 'Shortlist this role to draft application materials or inspect its form.'), shortlistJobButton(job));
+  if (allowPreparation && eligible) panel.append(preparationActions(job, refreshJob));
+  else if (allowPreparation && job.state === 'discovered' && !jobNeedsAvailabilityReview(row)) {
+    panel.append(element('p', 'Shortlist this role to draft application materials or inspect its form.'), shortlistJobButton(job, refreshJob));
   } else {
     panel.append(element('p', 'Open Job details to review the saved listing for this application.'));
   }
@@ -1479,18 +1484,28 @@ function renderApplicationJob(row) {
   panel.append(savedDrafts, records);
 }
 
-function preparationActions(job) {
+function preparationActions(job, refreshJob) {
   const actions = element('div', '', 'selected-actions');
   const draft = element('button', job.state === 'prepared' ? 'View draft' : 'Prepare draft', 'job-primary');
   draft.dataset.jobFocus = 'preparation';
   draft.type = 'button';
   draft.addEventListener('click', async () => {
+    const restoreFocus = document.activeElement === draft;
     draft.disabled = true;
     try {
-      const route = job.state === 'prepared' ? '/api/packet/read' : '/api/packet/prepare';
+      const prepared = job.state === 'prepared';
+      const route = prepared ? '/api/packet/read' : '/api/packet/prepare';
       const result = await api(route, { id: job.id });
       showPacket(job, result);
-      await refresh();
+      if (restoreFocus && (document.activeElement === document.body || document.activeElement === draft)) {
+        const heading = document.querySelector('#packet h3');
+        heading.tabIndex = -1;
+        heading.focus({preventScroll:true});
+      }
+      if (!prepared) {
+        try { await refreshJob(); }
+        catch (error) { notify(`Draft prepared. The view could not refresh. ${error.message}`); }
+      }
     } catch (error) {
       notify(error.message);
     } finally {
@@ -1508,7 +1523,7 @@ function preparationActions(job) {
       await followFormInspection(started.task_id, job.id);
     } catch (error) {
       notify(error.message);
-      await refresh().catch(() => {});
+      await refreshJob().catch(() => {});
       await recoverReviewSession();
     } finally {
       inspect.disabled = false;
@@ -1741,27 +1756,43 @@ function showRankedRecovery() {
 
   function drawSelected(selected) {
     const {row, review} = selected;
-    const id = row.job.id;
+    const {job} = row;
+    const id = job.id;
     const stillShowing = () => rankedRecovery && activeJobId === id && panel.dataset.jobId === id;
     const updateDetails = updated => {
       if (!stillShowing()) return;
-      const keepFocus = document.activeElement?.dataset.jobVisibility === id;
+      const focused = document.activeElement;
+      const focusKey = focused?.dataset.jobFocus;
+      const owner = focused?.closest('#selected-job, #application-job');
       drawSelected(updated);
-      if (keepFocus) panel.querySelector('[data-job-visibility]').focus({preventScroll:true});
+      if (owner && focusKey) owner.querySelector(`[data-job-focus="${focusKey}"]`)?.focus({preventScroll:true});
     };
+    const refreshJob = async () => updateDetails(await readSelected(id));
     const visibilityAction = jobVisibilityButton(row, {
       apply(saved) {
         updateDetails({...selected, row: {...row, ...saved}});
         if (rankedRecovery) void reloadRoles();
       },
       async reload() {
-        updateDetails(await readSelected(id));
+        await refreshJob();
         if (rankedRecovery) void reloadRoles();
       },
     });
+    const allowPreparation = activeWorkspaceJob(row);
+    let preparationAction;
+    if (allowPreparation) {
+      if (job.state === 'discovered') preparationAction = shortlistJobButton(job, refreshJob);
+      else if (['shortlisted', 'prepared'].includes(job.state)) {
+        preparationAction = element('button', 'Open application preparation', 'job-primary');
+        preparationAction.type = 'button';
+        preparationAction.dataset.jobFocus = 'preparation';
+        preparationAction.addEventListener('click', () => openApplicationJob(id));
+      }
+    }
     fitObserver?.disconnect();
     fitBadges.clear();
-    const entry = renderSelectedJob(row, true, 0, {review, visibilityAction});
+    const entry = renderSelectedJob(row, true, 0, {review, visibilityAction, preparationAction});
+    renderApplicationJob(row, {refreshJob, allowPreparation});
     loadFitBadges([entry], ++fitRenderGeneration);
   }
 

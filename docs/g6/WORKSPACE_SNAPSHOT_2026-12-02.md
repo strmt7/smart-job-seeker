@@ -662,8 +662,8 @@ its response limit. The bounded picker opens the exact saved job from one
 read transaction. It uses the same qualification scoring, constraints and
 source projection as the ranked dashboard. The details retain the role's
 stage, archive state, saved description, evidence, original listing link
-and application records. Whole-list ranking, shortlist and batch actions
-still use the ranked workspace.
+and application records. Whole-list ranking and batch actions still use
+the ranked workspace.
 
 The previous compiled app returned a size error with 120,000 fictional
 jobs and offered no saved-job detail. The candidate opened an archived
@@ -746,3 +746,43 @@ the unreviewed one. All six listeners closed, 1,529 Linux Rust tests and
 cases. The optimized candidate SHA-256 was
 `ca8daed984c7098e01ca8bccb00ec1ee20be3e60616bb66b9ca241c02dd8a953`.
 [Read projection](../../apps/web_app/src/workspace_read.rs) · [Response precedence regression](../../apps/web_app/tests/state-refresh-order-ui.test.js)
+
+### Preparing a selected application at the response limit · 3 December 2026
+
+Open a saved active role, shortlist it and move to its application pane
+using the selected role read. A confirmed shortlist or draft creation
+refreshes that role. Reading an existing draft uses the saved packet
+directly. The Applications pane keeps its saved history and draft controls
+for the selected role. Archived roles keep their history available.
+
+The compiled app at both 1,280 and 412 pixels opened the same saved role
+from 120,000 fictional jobs. Keyboard actions saved its shortlist stage,
+prepared a factual draft with the existing offline generator and reopened
+the same text. Focus moved to application preparation and then to the draft
+heading. Each width used one ranked request and three scoped job reads.
+Fresh app processes verified the prepared stage, exact draft and an
+unchanged nearby role. All six listeners closed. The optimized candidate
+SHA-256 was
+`46cf70757b5540a42b4791aa468811eca7f2712486a9e197962a7e34b556cac0`.
+[Job and application controls](../../apps/web_app/web/app.js) · [Saved packet implementation](../../crates/waypoint_workspace/src/work.rs)
+
+### Prototyping stable ranked pages · 3 December 2026
+
+A disposable SQLite prototype stored 120,000 fictional ranked IDs under a
+generation and ordinal. After collecting planner statistics, covering
+indexes served active, archived, availability and manual-review pages.
+Each query returned exactly the independently expected 50 IDs at the
+beginning, middle and end. The candidate page seek medians ranged from
+0.018 to 0.023 ms. At the end, offset medians were 5.189 ms for all jobs,
+2.683 ms for active jobs and 0.585 ms for archived jobs. These are local
+SQLite reads measured without creating ranks or serializing job details.
+
+Inserting the generation took 732 ms and the indexed database occupied
+19,738,624 bytes. An interrupted writer left its new generation invisible.
+After a committed replacement, the old reader retained its original
+generation and the WAL held 20,575,312 bytes until the reader closed. The
+checkpoint then reduced the WAL to zero bytes. Keep production readers
+short-lived and verify that an expired cursor can reopen the selected job.
+Before a rollout, measure generation construction with the actual scorer,
+source handling, search, encryption and write cadence.
+[SQLite snapshot isolation](https://www.sqlite.org/isolation.html) · [Covering indexes](https://www.sqlite.org/queryplanner.html#covidx) · [WAL checkpoints](https://www.sqlite.org/wal.html#ckpt)
