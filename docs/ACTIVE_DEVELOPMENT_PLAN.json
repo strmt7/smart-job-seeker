@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-03",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "2b7e3501356fc8d8637a710826e2647c0d37ea80",
+    "code_checkpoint": "f6ce24917451ef3d2672ac159b867ea19230d332",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,9 +21,9 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "2b7e3501356fc8d8637a710826e2647c0d37ea80",
-    "rust_checkpoint": "2b7e3501356fc8d8637a710826e2647c0d37ea80",
-    "linux_workspace": {"passed": 1535, "failed": 0, "ignored": 330, "sections": 43},
+    "code_checkpoint": "f6ce24917451ef3d2672ac159b867ea19230d332",
+    "rust_checkpoint": "9dab8385d9afd77860b39ca3ff7b4b01da676155",
+    "linux_workspace": {"passed": 1536, "failed": 0, "ignored": 331, "sections": 43},
     "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 198},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
@@ -152,7 +152,7 @@
       "widths": [1280,412], "maximum_page_size": 50, "maximum_wire_bytes_at_120000": 4379,
       "maximum_decoded_bytes_at_120000": 12528, "cold_ms_at_120000": 2620.491,
       "stored_rank_bytes_at_120000": 27459584, "transient_busy_retries": 6, "closed_listeners": 11,
-      "regular_dashboard_uses_full_snapshot": true, "encrypted_windows_workspace_qualification_pending": true,
+      "regular_dashboard_uses_full_snapshot": true, "encrypted_windows_workspace_qualification_pending": false,
       "initial_windows_ci_run": 47100331078, "initial_windows_error": "E0509",
       "windows_constructor_fix": "e3c308c7fdcd450a78b256a3620ec1a91df7f262", "windows_followup_ci_run": 47102269536,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-durable-ranked-pages--3-december-2026"
@@ -167,6 +167,26 @@
       "selection_size": 53, "actual_stage_changes": 1, "selection_size_after_reopen": 50,
       "concurrent_archive_and_prepared_preserved": true, "closed_listeners": 3,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#selecting-jobs-across-ranked-pages--3-december-2026"
+    },
+    "native_large_ranked_workspace": {
+      "source": "a6f21e2d", "hosted_run": 47107377507, "job": 144256670992, "successful_jobs": 5,
+      "jobs_in_fixture": 120000, "encrypted_workspace": true, "closed_listeners": 2,
+      "cold_ms": 1671.37, "successor_ms": 114.89, "rebuilt_ms": 3534.81, "reopened_ms": 213.09,
+      "separate_control_completed_during_cold_read": true, "retained_archive_and_refused_stale_cursors": true,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reproducing-the-compiled-120000-job-checks--3-december-2026"
+    },
+    "fit_sort_revision": {
+      "source": "9dab8385d9afd77860b39ca3ff7b4b01da676155", "jobs_in_fixture": 120000,
+      "widths": [1280,412], "ordered_ids_each_sort": 106, "pages_each_sort": 3,
+      "assessment_batches_per_width": 14, "empty_revision_checks_per_width": 6,
+      "archive_and_instruction_edits_discarded_pending_sort": true, "assessment_starts": 0, "closed_listeners": 3,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-saved-assessment-sort-on-one-revision--3-december-2026"
+    },
+    "current_form_replacement_approval": {
+      "source": "f6ce24917451ef3d2672ac159b867ea19230d332", "widths": [1280,412],
+      "snapshot_reads_per_width": 4, "older_read_preserved_newer_choice": true,
+      "clear_and_answer_edit_expired_approval": true, "fill_draft_attachment_requests": 0, "closed_listeners": 4,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-replacement-approvals-current--3-december-2026"
     },
     "email_composer_context_race": {
       "source": "2b7e3501356fc8d8637a710826e2647c0d37ea80", "jobs_in_fixture": 120000, "widths": [1280,412],

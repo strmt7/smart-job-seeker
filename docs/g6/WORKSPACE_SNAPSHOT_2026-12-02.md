@@ -1222,8 +1222,19 @@ It recorded 1,559 ms for the first build and page, 1.68 ms for the next page,
 and 77.60 ms to read the first saved page after restarting. The first page
 occupied 1,137 compressed bytes and 17,442 decoded bytes in that fixture.
 Changing archive membership reused the order, changing the campaign rebuilt
-it, and an older cursor was refused in both cases. The native run is tracked
-separately. [Compiled qualifier](../../tools/qualify_ranked_workspace.py)
+it, and an older cursor was refused in both cases.
+
+All five hosted jobs passed in the opt-in Windows run for `a6f21e2d`. The
+native qualifier recorded 1,671 ms for the first page, 115 ms for the next,
+3,535 ms to rebuild after a campaign change, and 213 ms to reopen the
+published rank. These are elapsed loopback request times, including worker
+handoff. The stored workspace occupied 183,218,176 bytes. An independent
+workspace request completed during the cold read. Archive and campaign
+changes refused older cursors, and the archived job remained available by
+exact ID. Both app processes exited cleanly and closed their listeners.
+This uses a temporary native encrypted workspace. The ordinary installed
+standard-account smoke is a separate workload.
+[Compiled qualifier](../../tools/qualify_ranked_workspace.py) · [Native CI run](https://github.com/strmt7/smart-job-seeker/actions/runs/47107377507/job/144256670992)
 
 ### Opening saved jobs after a cold ranking failure · 3 December 2026
 
@@ -1261,3 +1272,46 @@ Each width made 18 bounded assessment reads and zero assessment starts.
 All three owned listeners closed. The 198 JavaScript cases and 90 compiled
 viewport cases passed. The browser asset SHA-256 was
 `ae04df8d7be6247744a04e9b3b9d2e55fb794f790e9d8fd851e93ad52dd824bc`.
+
+### Keeping a saved assessment sort on one revision · 3 December 2026
+
+A sort now requests a revision on its first saved-assessment read. Each
+bounded batch verifies the same effective instructions, active facts,
+rank order, membership and saved-assessment revision in one read
+transaction. A saved assessment and its revision commit together. The
+sort verifies the revision again before displaying results and when
+opening another sorted page. Clients that request only the summaries
+retain their original response. Existing workspaces start at revision
+zero until the next assessment save.
+
+At 1,280 and 412 pixels, a 120,000-job browser fixture matched the same
+two 106-job sort orders across three pages. It used the real compiled
+revision route and supplied fictional saved assessment summaries. After
+the first batch had been read, a concurrent archive change and a separate
+edit to the review instructions both invalidated their pending sorts.
+The ranked display returned to the current 105-job view. Each width read
+14 batches of up to 20 summaries and six empty revision checks, with zero
+assessment starts. All three listeners closed. Linux passed 1,536 Rust
+tests in 43 sections, 198 JavaScript cases and 90 compiled viewport cases.
+The evidence asset SHA-256 was
+`ab746883c97181aa9b2120b27b8b39b4c569e422f26574825f21b9f405ffd061`.
+[SQLite isolation](https://www.sqlite.org/isolation.html)
+
+### Keeping replacement approvals current · 3 December 2026
+
+The form preview now gives one control ownership of the current-answer read
+and its approval. Clearing approvals or selecting another field retires an
+in-flight read. Editing the answer clears its old approval. An explicit new
+review can approve the edited answer. The fill path retains its existing
+answer and live-page checks.
+
+The older compiled app restored a cleared Given name review after its
+delayed reply arrived. At both 1,280 and 412 pixels, the new app kept the
+review cleared and the Clear button focused. It also kept Family name on
+screen when an older Given name reply arrived, then cleared approval after
+editing Family name and allowed an explicit new approval. Each width read
+four fictional current-value snapshots and made zero fill, draft or
+attachment requests. All four listeners closed. The 198 JavaScript cases
+and 90 compiled viewport cases passed. The browser evidence asset SHA-256
+was `219ff6d5fcc48f1b0101aa676476c4c2e15146bcb2e160b42eaef36609f746e9`.
+[W3C status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html)
