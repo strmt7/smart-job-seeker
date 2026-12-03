@@ -879,9 +879,10 @@ child's exit before completing shutdown.
    receipt, recheck, and rejected collection after a template change. The
    opt-in Windows package workflow now runs that fixture with the installed
    converter and PDF interpreter and records their hashes and the test
-   binary hash. Verify that receipt alongside the installed release app's
-   workspace, layout and uninstall receipts before closing the native check.
-   [Draft startup review](architecture/SOURCE_AUDIT_2026-11-21.md#draft-startup-and-template-snapshot) · [Export collection contract](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-collection) · [HTTP owner verification](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-http-owner) · [Recheck verification](architecture/SOURCE_AUDIT_2026-11-21.md#recovering-a-pdf-text-recheck) · [Installed tool qualification](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-with-installed-tools)
+   binary hash. Run `47226984119` is queued on `007bf0ab`. Verify that receipt
+   alongside the installed release app's workspace, layout and uninstall
+   receipts before closing the native check.
+   [Draft startup review](architecture/SOURCE_AUDIT_2026-11-21.md#draft-startup-and-template-snapshot) · [Export collection contract](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-collection) · [HTTP owner verification](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-http-owner) · [Recheck verification](architecture/SOURCE_AUDIT_2026-11-21.md#recovering-a-pdf-text-recheck) · [Installed tool qualification](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-with-installed-tools) · [Queued Windows package run](https://github.com/strmt7/smart-job-seeker/actions/runs/47226984119)
 7. Six form inspection and review-session endpoints share one HTTP owner.
    A single workspace read captures the role, destination, profile and hints.
    Completion checks the exact saved revision in a new snapshot. The paired

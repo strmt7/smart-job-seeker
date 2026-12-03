@@ -282,6 +282,8 @@
       "cpu_office_conversions_per_fixture": 2, "real_pdf_text_matched": true,
       "changed_template_failure_replayed": true, "recheck_events": 1,
       "powershell_fixture_and_environment_restore_passed_on_linux": true,
+      "installed_windows_run": 47226984119,
+      "installed_windows_source": "007bf0abbfbd4121ee8ccb1930d6f1ecd9bae84b",
       "installed_windows_fixture_verified": false,
       "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-with-installed-tools"
     },
