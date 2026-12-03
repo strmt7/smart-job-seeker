@@ -88,6 +88,7 @@ mod inventory_read;
 mod job_capture;
 mod jobicy_status_task;
 mod letter_export;
+mod letter_export_routes;
 mod link_rank;
 mod listing_inspection_routes;
 #[cfg(windows)]
@@ -2708,6 +2709,9 @@ fn serve_request(
     if let Some(result) = candidate_profile_routes::reply(stream, ws, session, &path, &body) {
         return result;
     }
+    if let Some(result) = letter_export_routes::reply(stream, ws, &path, &body) {
+        return result;
+    }
     match path.as_str() {
         "/api/form-experiences/list" => {
             let entries = ws.form_experiences().map_err(|e| e.to_string())?;
@@ -3178,95 +3182,6 @@ fn serve_request(
         }
         "/api/email-answer/status" => {
             json_reply(stream, "200 OK", email_answer::status(ws, &body)?);
-        }
-        "/api/documents/export-text-recheck-start" => {
-            let job = JobIdentityId::new(body["job_id"].as_str().ok_or("missing job id")?)
-                .map_err(|e| e.to_string())?;
-            let document = body["document_id"].as_str().ok_or("missing document id")?;
-            let pdf = ws
-                .document_content(document)
-                .map_err(|e| e.to_string())?
-                .ok_or("Document not found")?;
-            let lookup = match body.get("attempt_id") {
-                Some(value) => attempt_record::matching_generated_evidence_for_attempt(
-                    ws,
-                    &job,
-                    document,
-                    &pdf,
-                    value.as_str().ok_or("invalid attempt id")?,
-                )?,
-                None => attempt_record::matching_generated_evidence(ws, &job, document, &pdf)?,
-            };
-            if lookup.incomplete {
-                return Err(
-                    "Export records could not be checked completely; review the document manually"
-                        .into(),
-                );
-            }
-            let evidence = lookup.found.ok_or("Matching export record not found")?;
-            let text = evidence.reviewed_text.ok_or(
-                "This older export has no bound reviewed text; export again or review manually",
-            )?;
-            let task_id = random_id()?;
-            letter_export::start_recheck(
-                task_id.clone(),
-                job.as_str().into(),
-                document.into(),
-                evidence.attempt_id,
-                pdf,
-                text,
-            )?;
-            json_reply(stream, "200 OK", json!({"task_id":task_id}));
-        }
-        "/api/documents/export-text-recheck-status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            let mut result = letter_export::poll_recheck(id)?;
-            if result["status"] == "complete" && result["validated"] != true {
-                let job = JobIdentityId::new(result["job_id"].as_str().ok_or("missing job id")?)
-                    .map_err(|e| e.to_string())?;
-                let document = result["document_id"]
-                    .as_str()
-                    .ok_or("missing document id")?;
-                let current = ws.document_content(document).map_err(|e| e.to_string())?;
-                let current = current.filter(|pdf| {
-                    waypoint_domain::sha256_hex(pdf) == result["pdf_sha256"].as_str().unwrap_or("")
-                });
-                let matched = current
-                    .as_ref()
-                    .and_then(|pdf| {
-                        attempt_record::matching_generated_evidence_for_attempt(
-                            ws,
-                            &job,
-                            document,
-                            pdf,
-                            result["attempt_id"].as_str()?,
-                        )
-                        .ok()
-                    })
-                    .filter(|lookup| !lookup.incomplete)
-                    .and_then(|lookup| lookup.found)
-                    .filter(|found| {
-                        Some(found.attempt_id.as_str()) == result["attempt_id"].as_str()
-                    })
-                    .and_then(|found| found.reviewed_text)
-                    .is_some_and(|text| {
-                        waypoint_domain::sha256_hex(&text)
-                            == result["text_sha256"].as_str().unwrap_or("")
-                    });
-                if !matched {
-                    result = json!({"status":"failed","error":"The saved PDF or reviewed text changed during the recheck; review again"});
-                } else {
-                    let saved =
-                        attempt_record::record_export_text_recheck(ws, &job, &result, now())
-                            .is_ok();
-                    result["record_saved"] = json!(saved);
-                    result["validated"] = json!(true);
-                }
-            }
-            if result["status"] != "running" {
-                result = letter_export::complete_recheck(id, result)?;
-            }
-            json_reply(stream, "200 OK", result);
         }
         "/api/documents/convert-pdf-start" => {
             let id = body["id"].as_str().ok_or("missing document id")?;
@@ -6964,91 +6879,6 @@ fn serve_request(
         "/api/form/recapture-status" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;
             json_reply(stream, "200 OK", settle_form_recapture(ws, session, id)?);
-        }
-        "/api/letter/export-start" => {
-            if body["reviewed"].as_bool() != Some(true) {
-                return Err("Review the letter before exporting".into());
-            }
-            let id = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
-                .map_err(|e| e.to_string())?;
-            let job = ws
-                .job(&id)
-                .map_err(|e| e.to_string())?
-                .ok_or("Job not found")?;
-            if !matches!(
-                job.state,
-                ApplicationState::Shortlisted | ApplicationState::Prepared
-            ) {
-                return Err("Shortlist the job before exporting".into());
-            }
-            let kind = body["kind"].as_str().unwrap_or("cover_letter");
-            if !matches!(kind, "cv" | "cover_letter") {
-                return Err("Unknown document type".into());
-            }
-            let text = body["text"]
-                .as_str()
-                .ok_or("missing document text")?
-                .to_owned();
-            let digest = body["context_digest"]
-                .as_str()
-                .ok_or("Draft context is missing; draft again")?;
-            if draft_context_digest(ws, &id, kind)? != digest {
-                return Err(
-                    "The job, qualifications, profile or template changed; draft and review again"
-                        .into(),
-                );
-            }
-            let draft_provenance = match body.get("draft_id") {
-                None | Some(Value::Null) => None,
-                Some(Value::String(draft_id)) if !draft_id.is_empty() && draft_id.len() <= 128 => {
-                    match load_draft_result(ws, &id, draft_id) {
-                        Ok(cached) if cached["status"] == "complete" => {
-                            Some(draft_task::export_provenance(
-                                &cached,
-                                draft_id,
-                                id.as_str(),
-                                kind,
-                                digest,
-                                &text,
-                            )?)
-                        }
-                        Ok(_) => None,
-                        Err(error) if error == "Draft task not found" => None,
-                        Err(error) => return Err(error.into()),
-                    }
-                }
-                _ => return Err("Invalid draft identifier".into()),
-            };
-            let provenance_available = draft_provenance.is_some();
-            let task_id = random_id()?;
-            letter_export::start(
-                task_id.clone(),
-                id.as_str().to_owned(),
-                kind.to_owned(),
-                text,
-                digest.to_owned(),
-                draft_provenance,
-            )?;
-            json_reply(
-                stream,
-                "200 OK",
-                json!({"task_id":task_id,"provenance_available":provenance_available}),
-            );
-        }
-        "/api/letter/export-pending" => {
-            let pending = letter_export::pending()?;
-            json_reply(
-                stream,
-                "200 OK",
-                match pending {
-                    Some((task_id, job_id)) => json!({"task_id":task_id,"job_id":job_id}),
-                    None => json!({"task_id":null}),
-                },
-            );
-        }
-        "/api/letter/export-status" => {
-            let id = body["task_id"].as_str().ok_or("missing task id")?;
-            json_reply(stream, "200 OK", letter_export::poll(id, ws)?);
         }
         "/api/draft/start" => json_reply(stream, "200 OK", draft_start::start(ws, &body)?),
         "/api/draft/pending" => {
