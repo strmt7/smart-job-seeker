@@ -1747,6 +1747,8 @@ function showRankedRecovery() {
   message.setAttribute('role', 'status');
   open.type = retry.type = 'button';
   const panel = document.querySelector('#selected-job');
+  const selectedStatus = document.querySelector('#selected-job-status');
+  let selectionRequest = 0;
 
   async function readSelected(id) {
     const result = await readWorkspace('/api/jobs/selected', {id});
@@ -1799,10 +1801,11 @@ function showRankedRecovery() {
   open.addEventListener('click', async () => {
     const id = select.value;
     if (!id) { message.textContent = 'Choose a saved job first.'; return; }
+    const request = ++selectionRequest;
     open.disabled = true;
     try {
       const selected = await readSelected(id);
-      if (!rankedRecovery || select.value !== id) return;
+      if (!rankedRecovery || request !== selectionRequest || select.value !== id) return;
       setActiveJob(id);
       drawSelected(selected);
       setWorkspaceView('job', 'push');
@@ -1810,7 +1813,7 @@ function showRankedRecovery() {
       document.querySelector('#job-details-heading').focus({preventScroll:true});
       message.textContent = '';
     } catch (error) {
-      if (rankedRecovery) message.textContent = error.message;
+      if (rankedRecovery && request === selectionRequest && select.value === id) message.textContent = error.message;
     } finally { open.disabled = false; }
   });
   retry.addEventListener('click', async () => {
@@ -1820,6 +1823,18 @@ function showRankedRecovery() {
     finally { retry.disabled = false; }
   });
   document.querySelector('#jobs').replaceChildren(field, open, retry, message);
+
+  const previous = activeJobId;
+  if (previous) {
+    const request = ++selectionRequest;
+    const stillRestoring = () => rankedRecovery && request === selectionRequest && activeJobId === previous;
+    selectedStatus.textContent = 'Opening the saved job…';
+    void readSelected(previous).then(selected => {
+      if (stillRestoring()) drawSelected(selected);
+    }).catch(error => {
+      if (stillRestoring()) selectedStatus.textContent = error.message;
+    });
+  }
 }
 
 function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, reviewById, observationElapsed, fitEntries }) {

@@ -766,6 +766,18 @@ SHA-256 was
 `46cf70757b5540a42b4791aa468811eca7f2712486a9e197962a7e34b556cac0`.
 [Job and application controls](../../apps/web_app/web/app.js) · [Saved packet implementation](../../crates/waypoint_workspace/src/work.rs)
 
+### Reopening the selected application after reload · 3 December 2026
+
+In the 120,000-job fixture, the application pane lost its selected role
+on reload when the ranked list exceeded its response budget. The browser
+now restores the saved selection directly without moving keyboard focus.
+The compiled app restored the prepared role at 1,280 and 412 pixels and
+reopened the exact saved draft. At 412 pixels, a held restoration response
+arrived after the user chose another job. Both panes kept the newer choice.
+All four listeners closed and all 195 JavaScript tests and 90 compiled
+Chromium layout scenarios passed. The candidate SHA-256 was
+`868f6312c09c0944feec48c342f2c3bac5d0deb65cceb1fcebfa58a75f458008`.
+
 ### Prototyping stable ranked pages · 3 December 2026
 
 A disposable SQLite prototype stored 120,000 fictional ranked IDs under a
