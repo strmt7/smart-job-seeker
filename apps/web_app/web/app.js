@@ -4234,11 +4234,35 @@ async function followFormInspection(task,jobId){
 let formNavigationFollowing=false;
 function pendingFormNavigation(){try{const p=JSON.parse(sessionStorage.getItem('waypoint-form-navigation')||'null');return p && typeof p.task==='string' && typeof p.job==='string'?p:null;}catch(_){return null;}}
 function recoverNavigationPointer(result){const navigation=result?.navigation;if(!result?.active && typeof navigation?.task==='string' && typeof navigation?.job==='string'){const old=pendingFormNavigation();if(!old || old.task!==navigation.task || old.job!==navigation.job){sessionStorage.setItem('waypoint-form-navigation',JSON.stringify(navigation));return true;}}return false;}
-function formRescanDifference(before,after){
- if(!Array.isArray(before?.fields)||!Array.isArray(after?.fields)||before.fields.length>500||after.fields.length>500)return null;
- const labels=fields=>fields.map(field=>typeof field?.label==='string'&&field.label.trim()&&field.label.length<=200?field.label.trim():'Unidentified field');
- const old=labels(before.fields),current=labels(after.fields),remaining=new Map();for(const label of old)remaining.set(label,(remaining.get(label)||0)+1);const added=[];for(const label of current){const count=remaining.get(label)||0;if(count)remaining.set(label,count-1);else added.push(label);}const removed=[...remaining.values()].reduce((a,b)=>a+b,0),shown=added.slice(0,10);
- return `Previous inspection: ${old.length} fields; current inspection: ${current.length}. ${added.length} newly observed label(s), ${removed} no longer observed.${shown.length?' Newly observed: '+shown.join(' · ')+(added.length>shown.length?' · more omitted':'')+'.':''} Labels can change or repeat; the page may have changed, and this comparison does not prove completeness.`;
+function formRescanDifference(before, after) {
+  if (!Array.isArray(before?.fields) || !Array.isArray(after?.fields)
+      || before.fields.length > 500 || after.fields.length > 500) return null;
+  function describe(field) {
+    const text = typeof field?.label === 'string' ? field.label.trim() : '';
+    const label = text && text.length <= 200 ? text : 'Unidentified field';
+    const selector = typeof field?.selector === 'string' && field.selector ? field.selector : null;
+    const identity = selector ? [selector, label, field.field_type, field.required === true, field.sensitive === true,
+      field.editing_mode, field.min_length_utf16, field.max_length_utf16, field.pattern] : [label];
+    return {label, key: JSON.stringify(identity)};
+  }
+  const remaining = new Map(), added = [];
+  for (const field of before.fields) {
+    const {key} = describe(field);
+    remaining.set(key, (remaining.get(key) || 0) + 1);
+  }
+  for (const field of after.fields) {
+    const {label, key} = describe(field), count = remaining.get(key) || 0;
+    if (count) remaining.set(key, count - 1);
+    else added.push(label);
+  }
+  const removed = Array.from(remaining.values()).reduce((total, count) => total + count, 0);
+  const shown = added.slice(0, 10);
+  const changes = shown.length ? ` Review ${shown.join(' · ')}${added.length > shown.length ? ' · more omitted' : ''}.` : '';
+  const fieldCount = count => `${count} ${count === 1 ? 'field' : 'fields'}`;
+  return `The previous inspection found ${fieldCount(before.fields.length)}. The current inspection found ${fieldCount(after.fields.length)}. `
+    + `It found ${added.length} new or changed ${added.length === 1 ? 'field' : 'fields'}. `
+    + `${removed} earlier ${removed === 1 ? 'field no longer matches' : 'fields no longer match'}.${changes} `
+    + 'The page may still have other fields. Review the current form.';
 }
 async function followFormNavigation(task, jobId, previous = null) {
   if (formNavigationFollowing) throw new Error('Navigation is already being checked');
