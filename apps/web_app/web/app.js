@@ -4066,6 +4066,11 @@ document.querySelector('#auto-fit-ranked-control').addEventListener('click', () 
   if (autoFitRankedEnabled) autoFitAttempted.clear();
   scheduleAutomaticFit();
 });
+/**
+ * Refreshes the full dashboard when available after a batch checkpoint.
+ * @returns {Promise<void>} Resolves after refreshing or while ranked recovery is active.
+ * @throws {Error} A refresh failed and the workspace could not enter ranked recovery.
+ */
 async function refreshBatchWorkspace() {
  if (rankedRecovery) return;
  try { await refresh(); }
@@ -6763,8 +6768,160 @@ void recoverWebBatch();
 
 function saveCandidateBatch(){if(candidateBatch)sessionStorage.setItem('waypoint-candidate-batch',JSON.stringify(candidateBatch));else sessionStorage.removeItem('waypoint-candidate-batch');}
 function renderCandidateBatch(){const stop=document.querySelector('#candidate-batch-stop'),status=document.querySelector('#candidate-batch-status'),log=document.querySelector('#candidate-batch-log');stop.hidden=!candidateBatch;stop.disabled=Boolean(candidateBatch?.stop);if(candidateBatch){log.replaceChildren();status.textContent=`${candidateBatch.index} of ${candidateBatch.items.length} listings processed${candidateBatch.stop?' · stopping after the current page':''}.`;for(const event of candidateBatch.events)log.append(element('p',`${event.title}: ${event.message}`,'footnote'));}updateCandidateSelection();}
-async function recoverCandidateStart(phase,item,job){const pending=await api(phase==='check'?'/api/application-check/pending':'/api/listing-inspect/pending',{});if(!pending.task_id)return null;let matches=false;if(phase==='check')matches=pending.job_id===job;else{try{matches=typeof pending.url==='string' && new URL(item.url).href===new URL(pending.url).href;}catch(_){matches=false;}}if(!matches)throw new Error('Another browser inspection is active; finish or recover it first');return pending.task_id;}
-async function runCandidateBatch(){if(!candidateBatch || candidateBatchRunning)return;candidateBatchRunning=true;let failure=null;renderCandidateBatch();try{while(candidateBatch && candidateBatch.index<candidateBatch.items.length){const item=candidateBatch.items[candidateBatch.index];if(candidateBatch.stop && !candidateBatch.task)break;if(!candidateBatch.task){try{const endpoint=candidateBatch.phase==='check'?'/api/application-check/start':'/api/listing-inspect/start';const payload=candidateBatch.phase==='check'?{id:candidateBatch.job,allow_external:candidateBatch.allow_external===true}:{url:item.url,search_context:item.search_context};const started=await api(endpoint,payload);candidateBatch.task=started.task_id;saveCandidateBatch();}catch(e){const recovered=await recoverCandidateStart(candidateBatch.phase,item,candidateBatch.job);if(recovered){candidateBatch.task=recovered;saveCandidateBatch();}else{if(!Number.isInteger(e.httpStatus)||/active|finish the current|close or finish/i.test(e.message))throw e;candidateBatch.events.push({title:item.title,message:`Manual review: ${e.message}`});candidateBatch.index++;candidateBatch.phase='listing';candidateBatch.job=null;saveCandidateBatch();renderCandidateBatch();continue;}}}let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api(candidateBatch.phase==='check'?'/api/application-check/status':'/api/listing-inspect/status',{task_id:candidateBatch.task});}while(result.status==='running');candidateBatch.task=null;if(candidateBatch.phase==='listing' && result.status==='complete' && result.review_only===true){candidateBatch.events.push({title:item.title,message:(result.review_reason==='redirect'?'The listing redirected to another page; nothing was saved. Verify the original job and destination before entering details manually.':result.review_reason==='uncertain'?'Local AI could not confirm this is a vacancy; nothing was saved. Verify the page and use Enter details manually if appropriate.':'Local AI suggests this may not be a vacancy; nothing was saved. Verify the page and use Enter details manually if appropriate.')+(result.job?.classification_sampled===true?' Classification used excerpts; omitted text may change its meaning.':'')});}else if(candidateBatch.phase==='listing' && result.status==='complete'){candidateBatch.job=result.saved.id;candidateBatch.events.push({title:item.title,message:(result.saved.existing?(result.saved.observation_refreshed===true?'Matching listing observation refreshed; review details.':'Listing already saved; observation not refreshed. Review details.'):'Listing saved; review extracted details.')+(result.capture && (!result.capture.saved || result.capture.complete===false)?' Original page capture is incomplete or unavailable.'+(result.capture.detail?' '+result.capture.detail:''):'')+(result.capture?.preserved_existing && result.capture.complete===false && result.capture.new_capture_complete===true?(result.capture.followup_saved===true?' A complete follow-up was saved alongside the original.':' The new capture was not saved; the earlier capture was preserved.'):'')+(result.capture?.structured_source && result.capture.structured_source!=='captured'?' Structured source was unavailable or exceeded the capture limit.':'')+(result.search_context_saved===false?' Search attribution was not retained.':'')+inspectedListingDeadlineNotice(result)+searchTitleNotice(item.title,result)+(result.job?.possible_non_job===true?' Local AI suspects this is not a vacancy; verify the original page.':'')});if(candidateBatch.verify && !candidateBatch.stop){candidateBatch.phase='check';saveCandidateBatch();renderCandidateBatch();await refresh();continue;}}else if(candidateBatch.phase==='check' && result.status==='complete'){applicationChecks.set(candidateBatch.job,applicationCheckState(result));candidateBatch.events.push({title:item.title,message:result.result});}else candidateBatch.events.push({title:item.title,message:`Manual review: ${result.error || 'Inspection failed'}`});candidateBatch.index++;candidateBatch.phase='listing';candidateBatch.job=null;saveCandidateBatch();renderCandidateBatch();await refresh();}const stopped=candidateBatch.stop,done=candidateBatch.index,total=candidateBatch.items.length,events=candidateBatch.events;candidateBatch=null;saveCandidateBatch();document.querySelector('#candidate-batch-status').textContent=`${stopped?'Stopped':'Finished'}: ${done} of ${total} listings processed. Review the inspection results and any saved listings.`;const log=document.querySelector('#candidate-batch-log');log.replaceChildren();for(const event of events)log.append(element('p',`${event.title}: ${event.message}`,'footnote'));}catch(e){if(candidateBatch?.task && /not found/i.test(e.message)){candidateBatch.task=null;saveCandidateBatch();}failure=`Inspection paused: ${e.message}. Use Resume inspections to retry.`;}finally{candidateBatchRunning=false;renderCandidateBatch();if(failure)document.querySelector('#candidate-batch-status').textContent=failure;document.querySelector('#candidate-batch-start').textContent=candidateBatch?'Resume inspections':'Inspect selected listings';updateCandidateSelection();}}
+/**
+ * Recovers a task after an inspection start response was lost.
+ * @param {string} phase Whether the queue is inspecting the listing or checking its application page.
+ * @param {object} item Queued search result containing the exact listing URL.
+ * @param {?string} job Saved job ID for an application check.
+ * @returns {Promise<?string>} The matching pending task ID, or null when the owner has no pending task.
+ * @throws {Error} The pending lookup failed or returned a different inspection.
+ */
+async function recoverCandidateStart(phase, item, job) {
+  const checking = phase === 'check';
+  const pending = await api(checking ? '/api/application-check/pending' : '/api/listing-inspect/pending', {});
+  if (!pending.task_id) return null;
+  let matches;
+  if (checking) {
+    matches = pending.job_id === job;
+  } else {
+    try {
+      matches = typeof pending.url === 'string' && new URL(item.url).href === new URL(pending.url).href;
+    } catch (_) {
+      matches = false;
+    }
+  }
+  if (!matches) throw new Error('Another browser inspection is active; finish or recover it first');
+  return pending.task_id;
+}
+
+/**
+ * Inspects selected search results in saved order and collects the exact pending task for each.
+ * @returns {Promise<void>} Resolves after finishing, stopping or displaying a recoverable pause.
+ */
+async function runCandidateBatch() {
+  if (!candidateBatch || candidateBatchRunning) return;
+  const batch = candidateBatch;
+  candidateBatchRunning = true;
+  let failure = null;
+  renderCandidateBatch();
+
+  /** Saves progress after one listing and any requested application check are complete. */
+  function advance() {
+    batch.task = null;
+    batch.index++;
+    batch.phase = 'listing';
+    batch.job = null;
+    saveCandidateBatch();
+    renderCandidateBatch();
+  }
+
+  try {
+    while (batch.index < batch.items.length) {
+      if (batch.stop && !batch.task) break;
+      const item = batch.items[batch.index];
+      const checking = batch.phase === 'check';
+      const endpoint = checking ? '/api/application-check' : '/api/listing-inspect';
+      if (!batch.task) {
+        try {
+          const payload = checking
+            ? {id: batch.job, allow_external: batch.allow_external === true}
+            : {url: item.url, search_context: item.search_context};
+          const started = await api(endpoint + '/start', payload);
+          batch.task = started.task_id;
+        } catch (error) {
+          batch.task = await recoverCandidateStart(batch.phase, item, batch.job);
+          if (!batch.task) {
+            if (!Number.isInteger(error.httpStatus) || /active|finish the current|close or finish/i.test(error.message)) throw error;
+            batch.events.push({title: item.title, message: 'Manual review: ' + error.message});
+            advance();
+            continue;
+          }
+        }
+        saveCandidateBatch();
+      }
+
+      let result;
+      do {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        result = await api(endpoint + '/status', {task_id: batch.task});
+      } while (result.status === 'running');
+
+      if (result.status !== 'complete') {
+        batch.events.push({title: item.title, message: 'Manual review: ' + (result.error || 'Inspection failed')});
+      } else if (checking) {
+        applicationChecks.set(batch.job, applicationCheckState(result));
+        batch.events.push({title: item.title, message: result.result});
+      } else if (result.review_only === true) {
+        const message = result.review_reason === 'redirect'
+          ? 'The listing redirected to another page; nothing was saved. Verify the original job and destination before entering details manually.'
+          : result.review_reason === 'uncertain'
+            ? 'Local AI could not confirm this is a vacancy; nothing was saved. Verify the page and use Enter details manually if appropriate.'
+            : 'Local AI suggests this may not be a vacancy; nothing was saved. Verify the page and use Enter details manually if appropriate.';
+        const qualification = result.job?.classification_sampled === true
+          ? ' Classification used excerpts; omitted text may change its meaning.'
+          : '';
+        batch.events.push({title: item.title, message: message + qualification});
+      } else {
+        if (typeof result.saved?.id !== 'string' || !result.saved.id) throw new Error('Saved listing result is incomplete');
+        batch.job = result.saved.id;
+        let message = 'Listing saved; review extracted details.';
+        if (result.saved.existing) {
+          message = result.saved.observation_refreshed === true
+            ? 'Matching listing observation refreshed; review details.'
+            : 'Listing already saved; observation not refreshed. Review details.';
+        }
+        const capture = result.capture;
+        if (capture && (!capture.saved || capture.complete === false)) {
+          message += ' Original page capture is incomplete or unavailable.';
+          if (capture.detail) message += ' ' + capture.detail;
+        }
+        if (capture?.preserved_existing && capture.complete === false && capture.new_capture_complete === true) {
+          message += capture.followup_saved === true
+            ? ' A complete follow-up was saved alongside the original.'
+            : ' The new capture was not saved; the earlier capture was preserved.';
+        }
+        if (capture?.structured_source && capture.structured_source !== 'captured') {
+          message += ' Structured source was unavailable or exceeded the capture limit.';
+        }
+        if (result.search_context_saved === false) message += ' Search attribution was not retained.';
+        message += inspectedListingDeadlineNotice(result) + searchTitleNotice(item.title, result);
+        if (result.job?.possible_non_job === true) message += ' Local AI suspects this is not a vacancy; verify the original page.';
+        batch.events.push({title: item.title, message});
+
+        if (batch.verify && !batch.stop) {
+          batch.task = null;
+          batch.phase = 'check';
+          saveCandidateBatch();
+          renderCandidateBatch();
+          await refreshBatchWorkspace();
+          continue;
+        }
+      }
+      advance();
+      await refreshBatchWorkspace();
+    }
+    candidateBatch = null;
+    saveCandidateBatch();
+    const disposition = batch.stop ? 'Stopped' : 'Finished';
+    document.querySelector('#candidate-batch-status').textContent =
+      disposition + ': ' + batch.index + ' of ' + batch.items.length + ' listings processed. Review the inspection results and any saved listings.';
+    const log = document.querySelector('#candidate-batch-log');
+    log.replaceChildren();
+    for (const event of batch.events) log.append(element('p', event.title + ': ' + event.message, 'footnote'));
+  } catch (error) {
+    if (batch.task && /not found/i.test(error.message)) {
+      batch.task = null;
+      saveCandidateBatch();
+    }
+    failure = 'Inspection paused: ' + error.message + '. Use Resume inspections to retry.';
+  } finally {
+    candidateBatchRunning = false;
+    renderCandidateBatch();
+    if (failure) document.querySelector('#candidate-batch-status').textContent = failure;
+    document.querySelector('#candidate-batch-start').textContent = candidateBatch ? 'Resume inspections' : 'Inspect selected listings';
+    updateCandidateSelection();
+  }
+}
 document.querySelector('#candidate-batch-start').addEventListener('click',()=>{if(!candidateSelectionReady)return;if(candidateBatch){void runCandidateBatch();return;}if(!selectedCandidates.size || selectedCandidates.size>100)return;candidateBatch={items:[...selectedCandidates.values()],index:0,phase:'listing',task:null,job:null,events:[],stop:false,verify:document.querySelector('#candidate-check-application').checked,allow_external:document.querySelector('#candidate-check-external').checked};saveCandidateBatch();void runCandidateBatch();});
 document.querySelector('#candidate-batch-stop').addEventListener('click',()=>{if(!candidateBatch)return;candidateBatch.stop=true;saveCandidateBatch();renderCandidateBatch();if(!candidateBatchRunning)void runCandidateBatch();});
 try{const pending=JSON.parse(sessionStorage.getItem('waypoint-candidate-batch') || 'null');if(pending && Array.isArray(pending.items) && pending.items.length>0 && pending.items.length<=100 && Number.isInteger(pending.index) && pending.index>=0 && pending.index<=pending.items.length && Array.isArray(pending.events)){candidateBatch=pending;for(let node=document.querySelector('#candidate-batch-status').parentElement;node;node=node.parentElement)if(node.tagName==='DETAILS')node.open=true;void runCandidateBatch();}else sessionStorage.removeItem('waypoint-candidate-batch');}catch(_){sessionStorage.removeItem('waypoint-candidate-batch');}
