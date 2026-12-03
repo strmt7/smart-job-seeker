@@ -193,17 +193,16 @@ pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
             Ok(output)
         }
         Ok((pdf, text_check)) => {
-            if crate::draft_context_digest(ws, &job_id, &task.kind)
+            let Some(source) = crate::draft_review::export_source(ws, &job_id, &task.kind)
                 .ok()
-                .as_deref()
-                != Some(task.digest.as_str())
-            {
+                .filter(|source| source.digest == task.digest)
+            else {
                 let output = json!({"status":"failed","error":"The job, qualifications, profile or template changed during export; draft and review again"});
                 *COMPLETED.lock().map_err(|_| "Export state unavailable")? =
                     Some((id.to_owned(), output.clone()));
                 *tasks = None;
                 return Ok(output);
-            }
+            };
             if pdf.len() > 10 * 1024 * 1024 {
                 let output = json!({"status":"failed","error":"Exported PDF exceeds 10 MiB"});
                 *COMPLETED.lock().map_err(|_| "Export state unavailable")? =
@@ -212,10 +211,7 @@ pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
                 return Ok(output);
             }
             let saved = (|| -> Result<(String, String), String> {
-                let job = ws
-                    .job(&job_id)
-                    .map_err(|e| e.to_string())?
-                    .ok_or("Job no longer exists")?;
+                let job = &source.job;
                 let safe = |value: &str| -> String {
                     let value: String = value
                         .chars()
@@ -241,19 +237,22 @@ pub fn poll(id: &str, ws: &Workspace) -> Result<Value, String> {
             })();
             match saved {
                 Ok((doc_id, name)) => {
-                    let record = record_generated(
-                        ws,
-                        &job_id,
-                        ExportRecord {
-                            document_id: &doc_id,
-                            kind: &task.kind,
-                            text: &task.reviewed_text,
-                            pdf: &pdf,
-                            context_digest: &task.digest,
-                            draft_provenance: task.draft_provenance.as_ref(),
-                            text_check: &text_check,
-                        },
-                    );
+                    let record = source.template.and_then(|template| {
+                        write_generated_record(
+                            ws,
+                            &job_id,
+                            template.as_ref(),
+                            ExportRecord {
+                                document_id: &doc_id,
+                                kind: &task.kind,
+                                text: &task.reviewed_text,
+                                pdf: &pdf,
+                                context_digest: &task.digest,
+                                draft_provenance: task.draft_provenance.as_ref(),
+                                text_check: &text_check,
+                            },
+                        )
+                    });
                     let record_saved = record.is_ok();
                     let record_error = record.err();
                     let job = task.job_id.clone();
@@ -284,9 +283,10 @@ struct ExportRecord<'a> {
     text_check: &'a Value,
 }
 
-fn record_generated(
+fn write_generated_record(
     ws: &Workspace,
     job_id: &JobIdentityId,
+    template: Option<&crate::draft_review::ExportTemplate>,
     export: ExportRecord<'_>,
 ) -> Result<(), String> {
     let ExportRecord {
@@ -298,30 +298,6 @@ fn record_generated(
         draft_provenance,
         text_check,
     } = export;
-    let profile: Value = match ws.candidate_profile().map_err(|e| e.to_string())? {
-        Some(profile) => serde_json::from_str(&profile).map_err(|_| "Stored profile is invalid")?,
-        None => json!({}),
-    };
-    let key = match kind {
-        "cv" => "cv_template_id",
-        "cover_letter" => "cover_template_id",
-        _ => return Err("Unknown document type".into()),
-    };
-    let template = if let Some(id) = profile[key].as_str().filter(|id| !id.is_empty()) {
-        let info = ws
-            .documents()
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .find(|doc| doc.id == id)
-            .ok_or("Selected template is unavailable")?;
-        let bytes = ws
-            .document_content(id)
-            .map_err(|e| e.to_string())?
-            .ok_or("Selected template is unavailable")?;
-        Some((info.name, bytes))
-    } else {
-        None
-    };
     let mut record = crate::attempt_record::AttemptRecord::start(
         ws,
         job_id,
@@ -330,8 +306,7 @@ fn record_generated(
     )?
     .ok_or("Application record requires a disk workspace")?;
     let template_name = template
-        .as_ref()
-        .map(|(name, bytes)| record.material(&format!("original-{name}"), bytes))
+        .map(|template| record.material(&format!("original-{}", template.name), &template.bytes))
         .transpose()?;
     let text_name = record.material(&format!("reviewed-{kind}.txt"), text.as_bytes())?;
     let pdf_name = record.material(&format!("reviewed-{kind}.pdf"), pdf)?;
@@ -342,6 +317,7 @@ fn record_generated(
                 .and_then(|bytes| record.material("generated-draft-evidence.json", &bytes))
         })
         .transpose()?;
+    let template_hash = template.map(|template| waypoint_domain::sha256_hex(&template.bytes));
     {
         let evidence_sha = draft_provenance
             .map(|value| {
@@ -349,11 +325,21 @@ fn record_generated(
             })
             .transpose()
             .map_err(|e| e.to_string())?;
-        record.document_export_receipt(&json!({"document_id":document_id,"kind":kind,"pdf":pdf_name,"pdf_sha256":waypoint_domain::sha256_hex(pdf),"context_sha256":context_digest,"reviewed_text":text_name,"reviewed_text_sha256":waypoint_domain::sha256_hex(text.as_bytes()),"evidence":provenance_name,"evidence_sha256":evidence_sha,"template":template_name,"template_sha256":template.as_ref().map(|(_, bytes)| waypoint_domain::sha256_hex(bytes)),"template_original_name":template.as_ref().map(|(name, _)| name)}))?;
+        record.document_export_receipt(&json!({"document_id":document_id,"kind":kind,"pdf":pdf_name,"pdf_sha256":waypoint_domain::sha256_hex(pdf),"context_sha256":context_digest,"reviewed_text":text_name,"reviewed_text_sha256":waypoint_domain::sha256_hex(text.as_bytes()),"evidence":provenance_name,"evidence_sha256":evidence_sha,"template":template_name,"template_sha256":template_hash,"template_original_name":template.map(|template| &template.name)}))?;
     }
-    record.event(json!({"type":"draft_exported","time":crate::now(),"kind":kind,"template":template_name,"template_sha256":template.as_ref().map(|(_, bytes)| waypoint_domain::sha256_hex(bytes)),"reviewed_text":text_name,"pdf":pdf_name,"pdf_sha256":waypoint_domain::sha256_hex(pdf),"context_sha256":context_digest,"draft_provenance":provenance_name,"draft_edited":draft_provenance.map(|value| value["edited"].clone()),"text_check":text_check,"note":"Reviewed text exported in a simple layout. Template formatting is not preserved; no application was submitted."}))?;
+    record.event(json!({"type":"draft_exported","time":crate::now(),"kind":kind,"template":template_name,"template_sha256":template_hash,"reviewed_text":text_name,"pdf":pdf_name,"pdf_sha256":waypoint_domain::sha256_hex(pdf),"context_sha256":context_digest,"draft_provenance":provenance_name,"draft_edited":draft_provenance.map(|value| value["edited"].clone()),"text_check":text_check,"note":"Reviewed text exported in a simple layout. Template formatting is not preserved; no application was submitted."}))?;
     record.status("manual_review", crate::now())?;
     Ok(())
+}
+
+#[cfg(test)]
+fn record_generated(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    export: ExportRecord<'_>,
+) -> Result<(), String> {
+    let template = crate::draft_review::export_source(ws, job, export.kind)?.template?;
+    write_generated_record(ws, job, template.as_ref(), export)
 }
 
 #[cfg(test)]
@@ -513,6 +499,66 @@ mod tests {
         assert!(ws.documents().unwrap().is_empty());
     }
     #[test]
+    fn changed_template_rejects_pending_export_and_replays_the_failure() {
+        use std::io::{Read, Write};
+        use std::net::{TcpListener, TcpStream};
+
+        let _guard = TASK_TEST_LOCK.lock().unwrap();
+        let mut ws = waypoint_workspace::Workspace::in_memory().unwrap();
+        let role = crate::manual_job::add(
+            &mut ws,
+            &json!({"url":"https://example.org/template-role","title":"Fictional editor","employer":"Fictional press"}),
+            1,
+        )
+        .unwrap();
+        let job = waypoint_domain::JobIdentityId::new(role["id"].as_str().unwrap()).unwrap();
+        ws.add_document("first-template", "first.docx", b"first template", 1)
+            .unwrap();
+        ws.add_document("second-template", "second.docx", b"second template", 1)
+            .unwrap();
+        ws.save_candidate_profile(&json!({"cv_template_id":"first-template"}).to_string())
+            .unwrap();
+        let digest = crate::draft_context_digest(&ws, &job, "cv").unwrap();
+        *super::TASK.lock().unwrap() = Some(super::Task {
+            id: "template-export".into(),
+            job_id: job.as_str().into(),
+            kind: "cv".into(),
+            digest,
+            reviewed_text: "Fictional reviewed text".into(),
+            draft_provenance: None,
+            result: Some(Ok((
+                b"%PDF-fictional".to_vec(),
+                json!({"status":"unavailable"}),
+            ))),
+        });
+        ws.save_candidate_profile(&json!({"cv_template_id":"second-template"}).to_string())
+            .unwrap();
+
+        let mut collect = || {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let body = json!({"task_id":"template-export"}).to_string();
+            let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            write!(client, "POST /api/letter/export-status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+            let (mut server, _) = listener.accept().unwrap();
+            crate::serve(&mut server, &mut ws, &mut None, "fixture-token", port).unwrap();
+            drop(server);
+            let mut response = String::new();
+            client.read_to_string(&mut response).unwrap();
+            serde_json::from_str::<serde_json::Value>(response.split_once("\r\n\r\n").unwrap().1)
+                .unwrap()
+        };
+
+        let first = collect();
+        assert_eq!(first["status"], "failed");
+        assert!(first["error"]
+            .as_str()
+            .unwrap()
+            .contains("template changed"));
+        assert_eq!(collect(), first);
+        assert_eq!(ws.documents().unwrap().len(), 2);
+    }
+    #[test]
     fn successful_export_replays_after_lost_response_without_another_document() {
         let _guard = TASK_TEST_LOCK.lock().unwrap();
         use waypoint_domain::{ApplicationState, JobIdentityId};
@@ -586,10 +632,15 @@ mod tests {
         ws.save_candidate_profile(&serde_json::json!({"cv_template_id":"template"}).to_string())
             .unwrap();
         let provenance = serde_json::json!({"draft_id":"fictional-task","edited":true,"draft":{"facts":["Fictional evidence"],"evidence_check":{"status":"completed"}}});
-        let context = waypoint_domain::Sha256Digest::of("fictional context");
-        super::record_generated(
+        let source = crate::draft_review::export_source(&ws, &id, "cv").unwrap();
+        let template = source.template.unwrap();
+        let context = source.digest;
+        // A subsequent profile read would no longer find the qualified template.
+        ws.save_candidate_profile("{}").unwrap();
+        super::write_generated_record(
             &ws,
             &id,
+            template.as_ref(),
             super::ExportRecord {
                 document_id: "fictional-doc",
                 kind: "cv",
@@ -601,6 +652,8 @@ mod tests {
             },
         )
         .unwrap();
+        ws.save_candidate_profile(&json!({"cv_template_id":"template"}).to_string())
+            .unwrap();
         let dir = std::fs::read_dir(root.path().join("application-records"))
             .unwrap()
             .next()

@@ -30,6 +30,17 @@ fn context_for_job(
     job: &StoredJob,
     kind: &str,
 ) -> Result<(String, Sha256Digest), String> {
+    let context = read_context(ws, job, kind)?;
+    Ok((context.digest, context.revision))
+}
+
+struct DraftContext {
+    digest: String,
+    revision: Sha256Digest,
+    template: Option<(String, Vec<u8>)>,
+}
+
+fn read_context(ws: &Workspace, job: &StoredJob, kind: &str) -> Result<DraftContext, String> {
     let description = ws.job_description(&job.id).map_err(|e| e.to_string())?;
     let facts_digest = ws.active_facts_digest().map_err(|e| e.to_string())?;
     let stored_profile = ws.candidate_profile().map_err(|e| e.to_string())?;
@@ -43,17 +54,20 @@ fn context_for_job(
         Some(value) => serde_json::from_str(&value).map_err(|_| "stored profile is invalid")?,
         None => json!({}),
     };
-    let template_hash = if let Some(id) = template_id(&profile, kind)? {
+    let template = if let Some(id) = template_id(&profile, kind)? {
         let bytes = ws
             .document_content(id)
             .map_err(|e| e.to_string())?
             .ok_or("Selected template is unavailable")?;
-        Some(waypoint_domain::sha256_hex(&bytes))
+        Some((id.to_owned(), bytes))
     } else {
         None
     };
-    Ok((
-        digest(
+    let template_hash = template
+        .as_ref()
+        .map(|(_, bytes)| waypoint_domain::sha256_hex(bytes));
+    Ok(DraftContext {
+        digest: digest(
             job,
             description.as_deref(),
             &facts_digest,
@@ -62,7 +76,54 @@ fn context_for_job(
             kind,
         ),
         revision,
-    ))
+        template,
+    })
+}
+
+pub(crate) struct ExportSource {
+    pub job: StoredJob,
+    pub digest: String,
+    pub template: Result<Option<ExportTemplate>, String>,
+}
+
+pub(crate) struct ExportTemplate {
+    pub name: String,
+    pub bytes: Vec<u8>,
+}
+
+/// Reads the job, context digest and exact selected template from one workspace
+/// snapshot. The export receipt can use the same bytes that qualified its digest.
+/// A template metadata error is reported separately so the PDF can still be saved.
+///
+/// # Errors
+/// Returns an error when the job or the inputs required for its digest are unavailable.
+pub(crate) fn export_source(
+    ws: &Workspace,
+    job: &JobIdentityId,
+    kind: &str,
+) -> Result<ExportSource, RequestError> {
+    ws.read_snapshot(|ws| {
+        let job = ws.job(job)?.ok_or("Job not found")?;
+        let context = read_context(ws, &job, kind)?;
+        let template = context
+            .template
+            .map(|(id, bytes)| {
+                let info = ws
+                    .document_info(&id)
+                    .map_err(|e| e.to_string())?
+                    .ok_or("Selected template is unavailable")?;
+                Ok(ExportTemplate {
+                    name: info.name,
+                    bytes,
+                })
+            })
+            .transpose();
+        Ok(ExportSource {
+            job,
+            digest: context.digest,
+            template,
+        })
+    })
 }
 
 /// Returns the saved template ID for the requested `kind` in `profile`.
