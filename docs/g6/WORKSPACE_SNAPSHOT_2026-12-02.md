@@ -1597,3 +1597,17 @@ sections. The existing pinned normalization crate gained a direct
 dependency from the domain crate. The resolved package count stayed
 at 393 and the refreshed locked attribution passed its three tests.
 [Unicode Normalization Forms](https://www.unicode.org/reports/tr15/) · [W3C string matching](https://www.w3.org/TR/charmod-norm/)
+
+#### Requisition recovery across board refresh
+
+The compiled workspace test first reproduced a missing `REQ-42` after
+the archived job's original Greenhouse reference showed up again.
+With `1658238f`, an unchanged refresh and a changed description with a
+canonically equivalent title both kept the exact saved requisition.
+The same archived shortlist record and refreshed description reopened
+after restart. A later real identifier `REQ-43` updated the same job.
+When the publisher changed the role's title and omitted the requisition,
+the new observation cleared the old identifier. The separate legacy test
+still removed a public post ID previously mistaken for a requisition.
+Linux passed 78 workspace-crate tests and 1,545 workspace-wide tests in
+43 sections. Focused Clippy passed.
