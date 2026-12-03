@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-03",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "95016f12419d748ba69d75077a8bab0d316282ce",
+    "code_checkpoint": "81019f10a422b9194d1527d6f04e4d158fb23491",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,9 +21,9 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "95016f12419d748ba69d75077a8bab0d316282ce",
-    "rust_checkpoint": "755736f2adda8e2cd26b6ce3ad3f5db2e2363ef9",
-    "linux_workspace": {"passed": 1537, "failed": 0, "ignored": 332, "sections": 43},
+    "code_checkpoint": "81019f10a422b9194d1527d6f04e4d158fb23491",
+    "rust_checkpoint": "81019f10a422b9194d1527d6f04e4d158fb23491",
+    "linux_workspace": {"passed": 1538, "failed": 0, "ignored": 332, "sections": 43},
     "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 198},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
@@ -226,6 +226,14 @@
     "portable_job_tracker_prototype": {
       "jobs_in_fixture": 120000, "archived_jobs": 24000, "decoded_bytes": 37275822, "gzip_bytes": 7093976,
       "same_ids_and_unicode_roundtrip": true, "prototype_elapsed_ms": 2047.51,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#measuring-the-shape-of-a-portable-job-tracker--3-december-2026"
+    },
+    "portable_job_tracker": {
+      "source": "81019f10a422b9194d1527d6f04e4d158fb23491", "windows_opt_in_run": 47118224320,
+      "jobs_in_fixture": 120000, "widths": [1280,412], "browser_archived_jobs": 24000,
+      "native_linux_archived_jobs": 24001, "native_linux_decoded_bytes": 53786938,
+      "native_linux_compressed_bytes": 2995359, "native_linux_ms": 671.54,
+      "exact_browser_bytes_matched": true, "oversized_export_refused_before_download": true,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#measuring-the-shape-of-a-portable-job-tracker--3-december-2026"
     },
     "email_composer_context_race": {

@@ -55,7 +55,9 @@ the PDFs you want to use. Prepare a local email draft for that role. Reopen
 its application history to check the recipient and download the saved draft.
 Archiving a job keeps its stage and files. In Job details, you can check
 availability for saved Jobicy listings, compare two saved jobs and open the
-kept listing from a confirmed match. These steps work before model setup.
+kept listing from a confirmed match. In Settings → Storage, download a
+JSON tracker of all saved jobs, including archived roles. These steps
+work before model setup.
 Fit assessment and AI drafting require a checked local model.
 [Workspace backup and restore](docs/RUNTIME_SETUP.md) · [Verified workflows](docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md) · [Saved-job comparison](docs/g1/CPU_DUPLICATE_REVIEW_2026-12-02.md)
 

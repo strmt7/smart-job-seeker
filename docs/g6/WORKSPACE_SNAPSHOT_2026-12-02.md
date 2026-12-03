@@ -1447,9 +1447,21 @@ decoded bytes and 7,093,976 gzip bytes. The local Python encode took
 2,048 ms in this fixture. The decoded SHA-256 was
 `909028e5a1fac9779c402a6e36201f74ec6dcaff34c0ffaa29edfd56f20aca37`.
 
-The production acceptance check will require the compiled read through
-the ordinary workspace worker, complete downloads at two browser widths,
-the exact ID and archive totals, and an error before a partial file
-can reach the browser. The workspace backup remains the documented way
-to recover the full application and document history.
-[JSON interchange format](https://www.rfc-editor.org/rfc/rfc8259.html)
+The compiled tracker download in Settings → Storage returned all 120,000
+roles and 24,000 archived flags at 1,280 and 412 pixels, even after the
+dashboard reached its limit. Each downloaded file had the same bytes
+as the prototype. Both browser tests kept focus through a simulated
+response-limit error and an explicit retry. The real endpoint also
+refused a separate 120,000-row workspace with enough oversized titles
+to exceed the decoded limit. It returned an error before any file body.
+
+In the shared native qualifier, the compiled Linux workspace exported
+120,000 complete jobs after one more job was archived. The frozen
+fixture has longer listing URLs and different IDs. Its job tracker
+contained 53,786,938 decoded bytes and 2,995,359 compressed bytes. The
+request completed in 672 ms. Four owned listeners closed in the
+browser cohort and two in the shared qualifier. Linux passed 1,538
+Rust tests in 43 sections, 198 JavaScript cases and 358 Chromium zoom
+cases. The opt-in Windows run for the same source is queued. Use the
+workspace backup to recover the full application and document history.
+[JSON interchange format](https://www.rfc-editor.org/rfc/rfc8259.html) · [Native CI run](https://github.com/strmt7/smart-job-seeker/actions/runs/47118224320)
