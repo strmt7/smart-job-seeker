@@ -205,6 +205,16 @@
       "external_requests": 0, "real_inspection_starts": 0,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-an-individual-search-result-after-saving-it"
     },
+    "listing_inspection_http_owner": {
+      "source": "0ae86048adfa56bf996fdf83e7ae8018439815b1", "http_routes_owned": 5,
+      "identical_compiled_http_responses": 21, "focused_rust_tests_passed": 57, "linux_rust_tests_passed": 1562,
+      "compiled_layout_and_zoom": 358, "closed_application_listeners": 2, "real_inspection_starts": 0,
+      "first_party_files": 919, "first_party_physical_lines": 280084, "first_party_function_nodes": 12904,
+      "known_server_addresses": 244, "explicit_browser_calls": 304,
+      "structure_sha256": "9bdcdac9f2396143d19e264c2c2022ba4e2c3271b795c393b19673eb42598d8f",
+      "method_sha256": "f2493127442cde900df268ce7cf2f9dd0b85f6375900fc1a59078c40751a560e",
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#listing-inspection-http-owner"
+    },
     "fit_completion_snapshot": {
       "source": "704c3913fb50c12df3baee0b31a2f42e7308717f", "matched_http_responses": 20,
       "focused_rust_passed": 96, "real_model_starts": 0,

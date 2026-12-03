@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `e1d75d58`. The
+`acc24cee`. The CPU application checkpoint extends through `0ae86048`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/e1d75d5888c7ac4538c863b9c3bbb14d07ec7114) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/0ae86048adfa56bf996fdf83e7ae8018439815b1) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `e1d75d58` covers 280,034 physical lines across
-918 first-party source, test and configuration files. It maps 12,898
+The December source map for `0ae86048` covers 280,084 physical lines across
+919 first-party source, test and configuration files. It maps 12,904
 function and callback spans. The route inventory includes 244 server
 addresses and 304 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -30,7 +30,7 @@ production form preview through fill and readback, and the browser's
 bounded section label collection. Continue with the remaining dispatcher
 arms and browser extraction paths. Each refactor has an entry point and
 a workflow test below.
-[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#december-4-ranked-and-listing-inspection-update)
+[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#listing-inspection-http-owner)
 
 The latest CPU checkpoint passed 1,562 Rust workspace tests and all 358
 compiled layout and zoom checks. The app exited cleanly and all three

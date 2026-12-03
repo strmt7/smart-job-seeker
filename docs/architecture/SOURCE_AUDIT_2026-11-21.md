@@ -1724,6 +1724,37 @@ reaches its limit. A review-only outcome carries its own explanation and
 does not enter the saved-role action path.
 [Browser controller](../../apps/web_app/web/app.js) · [Ranked candidate endpoint](../../apps/web_app/src/workspace_read/ranked_pages.rs) · [Compiled receipt evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retaining-a-single-listing-inspection-result)
 
+### Listing inspection HTTP owner
+
+At `0ae86048`, the main dispatcher delegates five listing-inspection paths
+to one owner. The workspace stores the saved job, evidence capture and manual
+review notes. The task owner retains terminal results for another status read.
+
+| Request | Inputs | Result and state |
+| --- | --- | --- |
+| Start | Listing URL, optional search attribution and whether a form session is active | Returns an inspection ID after browser admission. A busy browser or rejected input leaves the workspace untouched. |
+| Pending and status | Pending takes an empty request. Status takes the exact task ID. | Reports the current task, a running result or a terminal receipt. A review-only outcome leaves a manual review message. An accepted save can retain source material and repeat the terminal receipt. |
+| Discard | Exact finished task ID | Records the discard. An active or unknown task returns an error. |
+| Apply description | Exact inspection ID, reviewed acknowledgement and selected source text | Revalidates the saved listing and previous description before writing. A stale receipt or an application that has entered submission leaves the earlier description available. |
+
+The two optimized executables matched all 21 HTTP responses, including
+status, content type and response bytes. The cases used an empty fictional
+workspace, rejected inputs, wrong-method requests and adjacent route owners.
+Both app listeners closed. The 57 focused candidate tests exercised retained
+receipts, save retry, review-only results and reviewed replacement.
+The Linux workspace passed 1,562 Rust tests, and all 358 compiled layout
+and zoom cases passed.
+The response ledger SHA-256 was
+`a50b9729534450602523f99810e09081a00985a97d79d1027eec449852ffe039`.
+
+The replayed source map covers 280,084 first-party lines, 919 files and
+12,904 function or callback spans. The method inventory still covers 244
+registered server addresses and 304 explicit browser calls. Its SHA-256 is
+`f2493127442cde900df268ce7cf2f9dd0b85f6375900fc1a59078c40751a560e`.
+The structural ledger SHA-256 is
+`9bdcdac9f2396143d19e264c2c2022ba4e2c3271b795c393b19673eb42598d8f`.
+[HTTP owner](../../apps/web_app/src/listing_inspection_routes.rs) · [Task and replay tests](../../apps/web_app/src/candidate_task.rs)
+
 ### Form preview, fill and readback
 
 The manual pass read the production form preview from its inputs through
