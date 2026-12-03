@@ -19,7 +19,11 @@ static TASK: Mutex<Option<Task>> = Mutex::new(None);
 // Retain the latest completed result so a lost HTTP response can be retried.
 static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
 
-/// Recover a setup whose start response was lost. Results are retained until polled.
+/// Returns the task ID for the running or uncollected setup, if one exists.
+/// Use [`poll`] to collect it after losing a start response.
+///
+/// # Errors
+/// Returns an error if the task state is unavailable.
 pub fn pending() -> Result<Option<String>, String> {
     Ok(TASK
         .lock()
@@ -41,6 +45,8 @@ fn select_python(
     }
 }
 
+/// Reads the managed interpreter selected under `control`. Returns its path
+/// if the pointer is valid and the file exists. Callers verify its modules.
 pub fn managed_python(control: &Path) -> Option<PathBuf> {
     let id = std::fs::read_to_string(control.join("pdf-runtime.json")).ok()?;
     if id.len() > 256 {
@@ -60,6 +66,11 @@ pub fn managed_python(control: &Path) -> Option<PathBuf> {
     python.is_file().then_some(python)
 }
 
+/// Replaces the runtime pointer in `control` with the verified `id` and
+/// layout `kind`. A successful return selects that interpreter for future reads.
+///
+/// # Errors
+/// Returns an error if the new pointer cannot be written or published.
 pub(crate) fn activate(control: &Path, id: &str, kind: &str) -> Result<(), String> {
     let mut file = tempfile::NamedTempFile::new_in(control)
         .map_err(|e| format!("Cannot save PDF tools setting: {e}"))?;
@@ -186,8 +197,11 @@ fn install(control: &Path, id: &str, python: &Path) -> Result<String, String> {
 }
 /// Returns a verified app-private PDF interpreter, provisioning one when needed.
 /// `control` holds managed runtimes and `id` names a new download. When `repair`
-/// is true, provisioning starts with a fresh copy. A failed setup retains the
-/// previously active interpreter.
+/// is true, provisioning starts with a fresh copy.
+///
+/// # Errors
+/// Returns an error if tools cannot be verified or downloaded, or the app is
+/// shutting down. A failed setup retains the previously active interpreter.
 pub(crate) fn prepare_private(control: &Path, id: &str, repair: bool) -> Result<PathBuf, String> {
     let _lease = crate::pdf_extract::acquire()?;
     if !repair {
@@ -220,7 +234,12 @@ fn verify_private(python: &Path, fresh: bool) -> Result<(), String> {
 
 /// Registers setup under `id`. A nonempty `configured` path provisions a
 /// separate environment from that interpreter. With a blank path, `repair`
-/// requests a fresh managed copy. Inspect [`poll`] for the resulting path.
+/// requests a fresh managed copy. A successful return registers the worker.
+/// Inspect [`poll`] for the resulting path.
+///
+/// # Errors
+/// Returns an error for an invalid path, a busy or unavailable task owner,
+/// or a worker that cannot start.
 pub fn start(id: String, configured: String, repair: bool) -> Result<(), String> {
     crate::runtime_start::check_shutting_down()?;
     if configured.len() > 32_000 || configured.chars().any(char::is_control) {
@@ -259,6 +278,12 @@ pub(crate) fn shutdown(deadline: Instant) -> Result<(), String> {
     })
 }
 
+/// Reads the status of setup task `id`. Returns `running`, `complete` with
+/// the interpreter path, or `failed` with the worker's error. Collecting a
+/// terminal value releases the task slot and retains the latest receipt for retry.
+///
+/// # Errors
+/// Returns an error if the task is unknown or its state is unavailable.
 pub fn poll(id: &str) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "PDF setup unavailable")?;
     let mut completed = COMPLETED.lock().map_err(|_| "PDF setup unavailable")?;

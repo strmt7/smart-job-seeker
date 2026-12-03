@@ -209,7 +209,13 @@ fn download(artifact: &Artifact) -> Result<Vec<u8>, String> {
 #[cfg(all(windows, target_arch = "x86_64", test))]
 use fetch as download;
 
-/// Stage, check and activate a complete runtime, preserving any earlier one on failure.
+/// Stages pinned PDF tools under `control` and publishes them under the new `id`.
+/// Calls `verify` on the staged interpreter before activation and returns the
+/// path to the activated executable.
+///
+/// # Errors
+/// Returns an error if the platform, download, verification or publication
+/// fails. An earlier active interpreter remains selected.
 pub fn install(
     control: &Path,
     id: &str,
@@ -224,6 +230,13 @@ pub fn install(
     install_with(control, id, &catalog()?.python, download, verify)
 }
 
+/// Installs the ordered `artifacts` with the supplied `download` and `verify`
+/// functions. `control` is the absolute runtime settings directory and `id`
+/// is a new 32-digit hexadecimal version. Returns the activated interpreter path.
+///
+/// # Errors
+/// Returns a staging, verification or activation failure. Removes the new
+/// unpublished runtime after a failed activation and reports any cleanup error.
 fn install_with(
     control: &Path,
     id: &str,
@@ -266,7 +279,15 @@ fn install_with(
     // No running processes use the staging folder when it is moved.
     std::fs::rename(stage.path(), &target)
         .map_err(|e| format!("Cannot publish PDF runtime: {e}"))?;
-    crate::pdf_setup::activate(control, id, "portable")?;
+    if let Err(error) = crate::pdf_setup::activate(control, id, "portable") {
+        return match std::fs::remove_dir_all(&target) {
+            Ok(()) => Err(error),
+            Err(cleanup) => Err(format!(
+                "{error}. Could not remove incomplete PDF tools at {}: {cleanup}",
+                target.display()
+            )),
+        };
+    }
     Ok(target.join("python.exe").display().to_string())
 }
 
@@ -376,5 +397,67 @@ mod tests {
             std::path::PathBuf::from(result)
         );
         assert_eq!(catalog().unwrap().python.len(), 4);
+    }
+
+    #[test]
+    fn download_and_activation_failures_leave_the_same_runtime_id_available_for_retry() {
+        let control = tempfile::tempdir().unwrap();
+        let pointer = control.path().join("pdf-runtime.json");
+        let runtimes = control.path().join("pdf-runtimes");
+        let id = "0123456789abcdef0123456789abcdef";
+        let (artifact, bytes) = fixture(&[
+            ("python.exe", b"fictional"),
+            ("LICENSE.txt", b"notice"),
+            ("Lib/site-packages/pypdf/__init__.py", b""),
+            ("Lib/site-packages/pypdfium2/__init__.py", b""),
+            ("Lib/site-packages/PIL/__init__.py", b""),
+        ]);
+        let artifacts = [artifact];
+
+        let offline = install_with(
+            control.path(),
+            id,
+            &artifacts,
+            |_| {
+                Err(
+                    "Fictional provider unavailable. Retry setup when connectivity is restored."
+                        .into(),
+                )
+            },
+            |_| panic!("a failed download cannot reach verification"),
+        );
+        assert!(offline.unwrap_err().contains("Retry setup"));
+        assert!(!pointer.exists());
+        assert_eq!(std::fs::read_dir(&runtimes).unwrap().count(), 0);
+
+        std::fs::create_dir(&pointer).unwrap();
+        let blocker = pointer.join("retained");
+        std::fs::write(&blocker, b"existing files").unwrap();
+        let blocked = install_with(
+            control.path(),
+            id,
+            &artifacts,
+            |_| Ok(bytes.clone()),
+            |_| Ok(()),
+        );
+        assert!(blocked.unwrap_err().contains("Cannot activate PDF tools"));
+        assert_eq!(std::fs::read(&blocker).unwrap(), b"existing files");
+        assert_eq!(std::fs::read_dir(&runtimes).unwrap().count(), 0);
+
+        std::fs::remove_file(blocker).unwrap();
+        std::fs::remove_dir(pointer).unwrap();
+        let activated = install_with(
+            control.path(),
+            id,
+            &artifacts,
+            |_| Ok(bytes.clone()),
+            |_| Ok(()),
+        )
+        .expect("the same runtime ID should be available after cleanup");
+        assert_eq!(
+            crate::pdf_setup::managed_python(control.path()).unwrap(),
+            std::path::PathBuf::from(activated)
+        );
+        assert_eq!(std::fs::read_dir(runtimes).unwrap().count(), 1);
     }
 }

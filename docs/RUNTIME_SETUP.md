@@ -5,7 +5,7 @@ exercise covered the default installation, Start Menu shortcut, bundled
 browser and PDF tools, LibreOffice conversion, repair, encrypted workspace
 restore, and uninstall. Offline setup, cross-version upgrade and the final
 package on the intended PC remain release checks.
-[Standard-account evidence](https://github.com/strmt7/smart-job-seeker/actions/runs/47144698275/job/144389410962) · [Current release plan](RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
+[Standard-account evidence](https://github.com/strmt7/smart-job-seeker/actions/runs/47163524020/job/144457233532) · [Current release plan](RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
 
 ## Back up and restore a closed workspace
 
@@ -237,23 +237,26 @@ missing default worker; **Check PDF tools** remains a read-only probe. Explicit
 custom paths retain precedence and their diagnostics. Installing a private copy
 does not replace an override or automatically repeat a form interaction.
 
-In Settings, leave **Custom Python executable** empty and choose **Set up PDF
-tools**. Setup verifies the previously installed private interpreter and the
-bundled interpreter. It reuses the first working copy and can complete
-offline. If neither passes verification, the native installer downloads Python
-and its PDF wheels into a fresh per-user staging directory. Select **Download
-a fresh copy** to request that download directly. A custom Python path creates
-its own environment and takes precedence over that checkbox. Downloaded
-archives must match their exact size and SHA-256, and paths, duplicates,
-unsupported entries and expansion budgets are checked before activation.
-Downloads are bounded to one small artifact at a time.
+1. To use the tools supplied with the app, clear **Custom Python executable**
+   and leave **Download a fresh copy** clear. Select **Set up PDF tools**. The
+   app checks the existing private interpreter, then the bundled interpreter.
+   Either can finish setup without a download. The result identifies the exact
+   interpreter.
+2. With no working local copy, setup downloads the pinned Windows Python
+   and its PDF packages one artifact at a time. Select **Download a fresh copy**
+   if you want to provision a new managed runtime. The app verifies archive
+   size, digest and contents, then runs a bounded import check before using
+   the runtime.
+3. If a download or check fails, the previous active interpreter stays selected.
+   The failed managed setup cleans its own files. If cleanup itself fails, the
+   status identifies the remaining path. After restoring connectivity, select
+   **Set up PDF tools** again. If a response was interrupted, reopen Settings
+   in the same running workspace to collect the pending setup result.
+4. To use a supplied Python, enter its absolute executable path and select
+   **Set up PDF tools**. This option takes precedence over the fresh-copy
+   checkbox and installs packages in a separate private virtual environment.
 
-A hidden, memory- and time-bounded import check must pass before the complete
-runtime is moved into place and the active-runtime pointer is replaced. A failed
-download, extraction or check preserves the previous active runtime and cleans
-the new private staging directory. The existing asynchronous status/recovery
-controls remain available. A deliberately supplied Python path instead creates
-a separate virtual environment; it never installs into that Python's packages.
+[Packaged setup and retry evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-the-packaged-pdf-tools-during-setup) · [Python embeddable distribution](https://docs.python.org/3.13/using/windows.html#the-embeddable-package)
 
 ## Browser and model runtime
 

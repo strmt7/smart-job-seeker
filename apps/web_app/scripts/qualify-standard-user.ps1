@@ -1,10 +1,15 @@
 <#
 .SYNOPSIS
 Runs the per-user install flow in a new local profile on a disposable Windows VM.
+.PARAMETER WithCpuTools
+Includes and exercises the packaged Chromium and document converter alongside
+the PDF tools present in every package.
 .PARAMETER PreviousPackagePath
-An earlier development ZIP copied into the same disposable installation test.
+Path to the earlier development ZIP. If supplied, tests replacement of that
+install and opens its encrypted workspace with the candidate.
 .OUTPUTS
-A JSON receipt for installation or upgrade, application recovery, and account cleanup.
+A JSON receipt for installation or upgrade, application recovery, and cleanup
+of the disposable account and profile. Requires an administrator on the test VM.
 #>
 [CmdletBinding()]
 param([switch]$WithCpuTools, [string]$PreviousPackagePath)
@@ -23,6 +28,18 @@ $result = $null
 $ownedDirectories = [Collections.Generic.List[string]]::new()
 
 function Grant-DirectoryAccess($Path, $Sid, $Rights) {
+    <#
+    .SYNOPSIS
+    Grants the disposable account access to one owned qualification folder.
+    .PARAMETER Path
+    Prepared folder that will receive the inherited access rule.
+    .PARAMETER Sid
+    Identity of the disposable standard account.
+    .PARAMETER Rights
+    File permissions needed for this folder and its staged contents.
+    .OUTPUTS
+    None. Updates the access rules on the folder.
+    #>
     $acl = Get-Acl -LiteralPath $Path
     $rule = [Security.AccessControl.FileSystemAccessRule]::new($Sid, $Rights,
         'ContainerInherit, ObjectInherit', 'None', 'Allow')

@@ -1,11 +1,24 @@
 <#
 .SYNOPSIS
 Exercises the compiled program and bundled PDF tools in a disposable install.
+.PARAMETER WithCpuTools
+Requires the packaged Chromium and document converter. Checks the installed
+browser viewport matrix and converts and renders a fictional document.
+.PARAMETER PackagePath
+Path to a prepared Windows package ZIP. With no path, builds a disposable
+package from the current compiled source.
+.PARAMETER ExpectedStandardUserSid
+SID of the disposable standard account. When given, checks the account's
+default installation directory and Start Menu shortcut instead of a custom path.
+.PARAMETER QualificationNode
+Path to the Node executable for the viewport matrix. When omitted, uses the
+Node executable available before the test restricts the child process PATH.
 .PARAMETER PreviousPackagePath
 An earlier development ZIP. Installs it first, verifies the upgrade, and seeds
 the backup with the retained earlier executable.
 .OUTPUTS
-A JSON receipt identifying the package, program, restored workspace, and cleanup.
+A JSON receipt identifying the package, program, restored workspace, viewport
+coverage and uninstall. The script removes its scratch directory on exit.
 #>
 param([switch]$WithCpuTools, [string]$PackagePath, [string]$ExpectedStandardUserSid,
       [string]$QualificationNode, [string]$PreviousPackagePath)
