@@ -1315,3 +1315,42 @@ attachment requests. All four listeners closed. The 198 JavaScript cases
 and 90 compiled viewport cases passed. The browser evidence asset SHA-256
 was `219ff6d5fcc48f1b0101aa676476c4c2e15146bcb2e160b42eaef36609f746e9`.
 [W3C status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html)
+
+### Reflowing the workspace during browser zoom · 3 December 2026
+
+One ordinary Windows CI run recorded workspace overflow at 400 percent
+zoom. At 320 CSS pixels the previous jobs column still extended to pixel
+406. The width change had arrived while the desktop split attributes
+were still present. A dedicated check reproduced the same condition on
+Linux by retaining the older track width while reading layout before the
+browser could run resize handlers.
+
+The CSS now stacks both workspace panes and hides their divider at the
+narrow breakpoint even if the desktop width remains set until the next
+frame. The existing browser test checks this condition without waiting
+for JavaScript. The earlier compiled app failed it. The updated Linux
+app passed all 90 geometry and 358 browser-zoom cases, with zero
+horizontal overflows or script errors. The evidence asset SHA-256 was
+`a0e7853310dae4c008661ca26d0d2fd7ad6b946eeca174ed988902e3a06b029a`.
+[Windows observation](https://github.com/strmt7/smart-job-seeker/actions/runs/47107341527/artifacts/15721527678) · [W3C reflow at 400 percent](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html)
+
+### Retrying a linked PDF review in a form · 3 December 2026
+
+The form and email preparation use a shared control for linked PDF
+reviews. Selection clears the previous review and acknowledgement.
+Retry returns focus to the document picker in a form or the attachment
+checkbox in an email. While the form's attachment request is pending,
+changing the PDF cannot start a second request from that field.
+
+The earlier compiled form showed an interruption with no direct retry.
+At 1,280 and 412 pixels, the new form retried the letter's lookup, kept
+the selected letter review when an older résumé reply arrived, then
+displayed the résumé's own review with a new acknowledgement. Both
+verified the Windows-adjusted résumé filename and required acknowledgement
+before the fictional letter request. Each width read four review responses
+and made one intercepted attachment request with the exact selected PDF,
+filename, session, field and review ID. Emptying the selection kept Attach
+disabled when the earlier request finished. All four listeners closed.
+All 198 JavaScript cases and 90 compiled viewport cases passed. The
+browser evidence asset SHA-256 was
+`b2aa419223b0e0dd86dcf90adf0e30d5077ae13b06ae5e35df2b0963ba74652c`.
