@@ -897,20 +897,24 @@ open for the surrounding dispatcher, form preview and browser extractor.
 
 ### December 3 source and route coverage
 
-The Git-object pass at `6bf0c8dd7f60ba81bfab1446e539392f7d6a0a1e`
-mapped 267,509 lines in 895 first-party files and 12,226 function or
-callback spans. It indexed 1,563 tracked files in total. The ledger
-SHA-256 was `ef5bdb3c455d794be44a1c0974aa1092f50260d085fabb5544f6d1a76b494a46`.
-The 6,234-line request dispatcher contains 796 direct branch sites.
-The form preview spans 99,322 source bytes and the browser form
-extractor spans 93,036.
+The Git-object pass at `0f8332d72d3176505c786ed44ab0a2b419f59243`
+mapped 268,224 lines in 897 first-party files and 12,285 function or
+callback spans. It indexed 1,565 tracked files in total. The ledger
+SHA-256 was `51e3998de599bf42f1c8a7b6f81fdb6dd83828bdf1bd074fbfadb27528b5a21d`.
+The 6,241-line request dispatcher contains 797 direct branch sites.
+The browser form extractor spans 93,067 source bytes. The browser
+form preview remains the next largest review target after the dispatcher.
 
-A separate syntax pass examined all 146 Rust application source files
-and 10 browser JavaScript files. It matched 226 literal client API
-addresses to production code and traced the computed form experience
-address to five fixed operations. The route ledger SHA-256 was
-`181329551526333870b0074ca0c92e560efc3dfbc02e3dd8e0f1dd6e9d1e699a`.
-HTTP methods, request and response types, and context guards still need
+A separate syntax pass examined all 147 Rust application source files
+and 10 browser JavaScript files. It matched all 228 literal client API
+addresses to production code and traced one computed form-experience
+address to five fixed operations. The address ledger SHA-256 was
+`a63911c0c887e9ce3a0a391550803c5da9cacab758f69603e9aed8f0a64d0455`.
+The method pass matched 208 method and address pairs across 294 explicit
+call sites. It recorded 34 indirect or conditional sites for follow-up.
+The method ledger SHA-256 was
+`7766534141d326f45bd95908a61ef74b691cf17c943fd9279f56b3edb316ef0a`.
+Request and response types, worker dispatch and context guards still need
 workflow-specific semantic verification. Line and branch counts describe
 structural coverage. The complete semantic review remains open.
 
@@ -927,6 +931,16 @@ role picker review followed its SQLite page revision, request query, saved
 selection and final evidence response. The compiled browser repeated the
 flow in a 120,000-job workspace at two widths and verified the selected
 document digest. [Document recovery and role paging](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-the-document-library-independently--3-december-2026)
+
+The selected-job path now uses the same evaluator and response projector
+as the ranked view. Checked the single-row SQL join, canonical remote
+evidence, excluded-order ties, saved application destination and archive
+metadata. The compiled comparison matched 52,318 full-ranking rows and
+the archived role opened from a 120,000-job database. The profile path
+keeps the editor revision separate from the latest summary and binds
+template labels to the authority used by the document filter. The compiled
+workflow exercised a real concurrent editor and cold reopen at both widths.
+[Selected job evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-saved-job-details-at-the-response-limit--3-december-2026) · [Profile revision evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#editing-personal-details-at-the-response-limit--3-december-2026)
 
 ### Application history and document evidence reads
 

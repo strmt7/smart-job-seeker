@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-03",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "6bf0c8dd7f60ba81bfab1446e539392f7d6a0a1e",
+    "code_checkpoint": "0f8332d72d3176505c786ed44ab0a2b419f59243",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,17 +21,18 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "6bf0c8dd7f60ba81bfab1446e539392f7d6a0a1e",
-    "rust_checkpoint": "6bf0c8dd7f60ba81bfab1446e539392f7d6a0a1e",
-    "linux_workspace": {"passed": 1528, "failed": 0, "ignored": 329, "sections": 43},
-    "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 191},
+    "code_checkpoint": "0f8332d72d3176505c786ed44ab0a2b419f59243",
+    "rust_checkpoint": "0f8332d72d3176505c786ed44ab0a2b419f59243",
+    "linux_workspace": {"passed": 1528, "failed": 0, "ignored": 330, "sections": 43},
+    "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 195},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "native_form_ownership": {
       "source": "c62d940f8494068ec76b65d7ce06612b84fb886b", "hosted_run": 46949780454,
       "linux_form_cases": 53, "radio_cases_in_cohort": 11, "fixture_form_submissions": 0,
       "cross_container_source": "6529755b651ba09978c4638691c3e005d9b3b949",
-      "cross_container_hosted_run": 47066222632, "linux_radio_cases": 12,
+      "cross_container_hosted_run": 47066222632,
+      "ownerless_group_source": "4c07b2ae4b1022ead0c9727f24db5ec54c88d002", "linux_radio_cases": 13,
       "evidence": "docs/FORM_INTELLIGENCE_RELEASE_PLAN.md#native-form-ownership--2-december-2026"
     },
     "document_library_and_role_paging": {
@@ -39,6 +40,39 @@
       "library_wire_bytes": [235,301], "roles_per_page": 50, "schema_upgrade": [64,65],
       "archived_selection_retained": true, "stale_cursor_recovered": true, "verified_pdf_in_both_widths": true,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#seeking-document-role-pages--3-december-2026"
+    },
+    "selected_job_recovery": {
+      "source": "86496be3138107451642dd8b74a30a42f4f5bbb0", "jobs_in_fixture": 120000, "widths": [1280,412],
+      "ranked_rows_matched": 52318, "excluded_rows_matched": 7558, "archived_job_matched": true,
+      "scoped_reads_per_width": 1, "closed_listeners": 7,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-saved-job-details-at-the-response-limit--3-december-2026"
+    },
+    "profile_and_template_recovery": {
+      "source": "74795c2101cbfa3b5e8649d6c6c32af0d42fe65e", "jobs_in_fixture": 120000, "widths": [1280,412],
+      "initial_profile_bytes": 670, "profile_save_statuses": [409,200], "ranked_requests_per_width": 1,
+      "concurrent_edit_preserved": true, "exact_template_and_cold_reopen": true, "closed_listeners": 6,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#editing-personal-details-at-the-response-limit--3-december-2026"
+    },
+    "scoped_job_visibility": {
+      "source": "0f8332d72d3176505c786ed44ab0a2b419f59243", "jobs_in_fixture": 120000, "widths": [1280,412],
+      "visibility_save_statuses": [409,200,200], "shortlist_stage_preserved": true, "final_revision_reopened": 4,
+      "ranked_requests_per_width": 1, "scoped_reads_per_width": 2, "closed_listeners": 6,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#archiving-and-restoring-a-selected-job-at-the-response-limit--3-december-2026"
+    },
+    "completed_form_review_recovery": {
+      "source": "4b22f82be74091094f31881c55ca94f53d59abdc", "jobs_in_fixture": 120000, "widths": [1280,412],
+      "session_context_reads_per_width": 1, "scope_verified_by_native_browser_fixture": true, "closed_listeners": 4,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-a-completed-form-review--3-december-2026"
+    },
+    "schema_65_installed_standard_account": {
+      "source": "58b1f2fcaa4c79fca37350407b44d92e5a1dad07", "ci_run": 47071398380, "build_job": 144131467963,
+      "windows_rust": {"passed": 1652, "failed": 0, "ignored": 464, "sections": 43},
+      "installed_viewport_cases": 90, "compiled_zoom_cases": 358, "administrator": false,
+      "bundle_sha256": "3778ddd1544c2be5640fe2487e06f2868c22e3949f9d7a761a1ac347cdc86307",
+      "executable_sha256": "008974aebb04be4817b90f35e3fa992e5b27825aacda1a10c8401b2848ebadf8",
+      "restored_files": 14, "restored_bytes": 36029064, "draft_bytes": 14346385, "verified_packet_files": 9,
+      "restored_pdfs": 5, "profile_reopened": true, "missing_key_retry_verified": true,
+      "repaired": true, "uninstalled": true, "closed_listeners": 3, "disposable_account_and_profile_removed": true
     },
     "ranked_workspace_shared_evidence": {
       "source": "cb4af5c3", "verified_rows": 90000, "widths": [1280,412],
@@ -315,6 +349,15 @@
       "source": "08ae09f95804ef2e883f1c56cc71bac911feab18", "tracked_entries": 1549, "first_party_files": 881,
       "first_party_physical_lines": 264437, "first_party_function_nodes": 12050,
       "ledger_sha256": "358afe840780162ede39ddf12759489e61dc17f75442af944a947baed714f208", "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#draft-review-and-recovery-source-update"
+    },
+    "december_3_route_and_source_map": {
+      "source": "0f8332d72d3176505c786ed44ab0a2b419f59243", "tracked_entries": 1565, "first_party_files": 897,
+      "first_party_physical_lines": 268224, "first_party_function_nodes": 12285,
+      "line_ledger_sha256": "51e3998de599bf42f1c8a7b6f81fdb6dd83828bdf1bd074fbfadb27528b5a21d",
+      "literal_address_matches": 228, "matched_method_and_address_pairs": 208, "matched_direct_call_sites": 294,
+      "dynamic_form_operations": 5, "indirect_or_conditional_sites": 34,
+      "method_ledger_sha256": "7766534141d326f45bd95908a61ef74b691cf17c943fd9279f56b3edb316ef0a",
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#december-3-source-and-route-coverage"
     },
     "archive_read_followup": {
       "date": "2026-12-02",
