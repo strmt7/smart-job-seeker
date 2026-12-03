@@ -257,6 +257,11 @@ does not replace an override or automatically repeat a form interaction.
    **Set up PDF tools**. This option takes precedence over the fresh-copy
    checkbox and installs packages in a separate private virtual environment.
 
+If a text recheck is interrupted, reopen the document's application record in
+the running app and select **Recheck saved PDF text** again. The app resumes
+an uncollected check for the same PDF and reviewed draft. Check the saved
+PDF's layout separately before attaching it.
+
 [Packaged setup and retry evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-the-packaged-pdf-tools-during-setup) · [Python embeddable distribution](https://docs.python.org/3.13/using/windows.html#the-embeddable-package)
 
 ## Browser and model runtime

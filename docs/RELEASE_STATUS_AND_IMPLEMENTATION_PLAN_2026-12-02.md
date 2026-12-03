@@ -11,11 +11,11 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `325decc4`. The
+`acc24cee`. The CPU application checkpoint extends through `2e295fa6`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/325decc487e57543a5953d137efe118c5d647ed6) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/2e295fa6c805400381b2317883ff215bb2fa00e0) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
 The December source map for `325decc4` covers 280,346 physical lines across
 922 first-party source, test and configuration files. It maps 12,923
@@ -871,11 +871,14 @@ child's exit before completing shutdown.
    and exact template in one read snapshot. A stale result returns a retained
    failure, and an accepted result uses the captured template for its receipt.
    One HTTP owner now holds the five export and recheck routes. All 24
-   paired HTTP responses and a real Linux Office conversion passed. Next,
-   verify that concurrent recheck status reads append exactly one receipt
-   and return the same terminal result. Repeat the template-change check
-   through the installed conversion path.
-   [Draft startup review](architecture/SOURCE_AUDIT_2026-11-21.md#draft-startup-and-template-snapshot) · [Export collection contract](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-collection) · [HTTP owner verification](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-http-owner)
+   paired HTTP responses and a real Linux Office conversion passed. A
+   repeat recheck start now recovers the original task while it awaits
+   collection. The loopback fixture with a real PDF replays one terminal
+   result and verifies one saved event. The next start can request a fresh
+   check. Repeat the template-change and recheck fixtures with the bundled
+   Windows converter and PDF interpreter. Capture the installed executable
+   and tool paths, compare the saved event and confirm listener teardown.
+   [Draft startup review](architecture/SOURCE_AUDIT_2026-11-21.md#draft-startup-and-template-snapshot) · [Export collection contract](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-collection) · [HTTP owner verification](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-http-owner) · [Recheck verification](architecture/SOURCE_AUDIT_2026-11-21.md#recovering-a-pdf-text-recheck)
 7. Six form inspection and review-session endpoints share one HTTP owner.
    A single workspace read captures the role, destination, profile and hints.
    Completion checks the exact saved revision in a new snapshot. The paired

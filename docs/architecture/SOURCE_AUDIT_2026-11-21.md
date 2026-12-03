@@ -1403,6 +1403,25 @@ uses the separately traced computed form-snapshot path. Map fingerprints
 are recorded with the source revision in the queue.
 [HTTP owner](../../apps/web_app/src/letter_export_routes.rs) · [Evidence queue](../ACTIVE_DEVELOPMENT_PLAN.json)
 
+### Recovering a PDF text recheck
+
+At `2e295fa6`, retrying a recheck start for the same role, document,
+export attempt, PDF bytes and reviewed text returns the same uncollected
+task ID. This covers a lost response before or after extraction. After
+collection, the next explicit request can run a fresh check. Terminal status
+replays the same result. A later change to the saved text fails that check
+and leaves the existing record unchanged. The pending task is process-local,
+and the saved recheck event persists in the application record.
+
+The loopback fixture repeated admission before polling for a result.
+It recovered the exact task, replayed the result with one receipt,
+started a new check, changed the saved text and replayed the failed result.
+A second run exercised those assertions on a real fictional PDF through the
+local Python extractor and verified that its deliberately different text
+was detected. The Linux workspace passed 1,563 cases with 332 ignored. The
+scoped Clippy check passed.
+[Recheck task owner](../../apps/web_app/src/letter_export.rs) · [Matched loopback route](../../apps/web_app/src/letter_export_routes.rs) · [HTTP retry semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2) · [Asynchronous request and status pattern](https://learn.microsoft.com/en-us/azure/architecture/patterns/asynchronous-request-reply)
+
 ### Form inspection and field projection
 
 At `7d3da01c`, the DevTools inspector delegates schema projection once it

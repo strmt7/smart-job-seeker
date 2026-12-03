@@ -269,6 +269,13 @@
       "method_sha256": "d73ae070dfe382630dad746b9d4e54484b731416b6a5092bb6b4926ddeaf8302",
       "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-http-owner"
     },
+    "pdf_text_recheck_recovery": {
+      "source": "2e295fa6c805400381b2317883ff215bb2fa00e0", "linux_rust_tests_passed": 1563,
+      "linux_rust_tests_ignored": 332, "native_pdf_extractor_cases": 1,
+      "repeat_start_recovered_task": true, "recheck_events_after_replay": 1,
+      "new_check_after_collection": true, "changed_text_failure_replayed": true,
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#recovering-a-pdf-text-recheck"
+    },
     "fit_completion_snapshot": {
       "source": "704c3913fb50c12df3baee0b31a2f42e7308717f", "matched_http_responses": 20,
       "focused_rust_passed": 96, "real_model_starts": 0,
