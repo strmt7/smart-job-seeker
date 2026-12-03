@@ -91,7 +91,7 @@ assert.equal(unscoped.storage.has('waypoint-fit-batch'), false);
     },
   });
   vm.runInNewContext([line('function jobNeedsAvailabilityReview('), line('function activeWorkspaceJob('), inactiveCheck, line('function fitTaskReferenceUnavailable('),
-    block('async function refreshFitBatchWorkspace('), block('async function inactiveFitBatchJob('),
+    block('async function refreshBatchWorkspace('), block('async function inactiveFitBatchJob('), block('async function readRankedSavedJob('),
     block('async function runFitBatch('), block('async function stopFitBatch(')].join('\n'), test);
   await test.runFitBatch();
   assert.equal(started, 100);
@@ -136,6 +136,8 @@ assert.equal(unscoped.storage.has('waypoint-fit-batch'), false);
   assert.equal(test.fitBatch.task, null);
   assert.equal(started, 103);
   assert.match(test.document.querySelector('#fit-batch-status').textContent, /belongs to another saved job/);
+  test.readWorkspace = async () => ({row:null});
+  assert.equal(await test.inactiveFitBatchJob('missing-job'), true);
   let discard;
   test.fitBatch = {ids:['remaining'],index:0,failed:0,task:'pending-stop',stop:false};
   test.api = (path, body) => {

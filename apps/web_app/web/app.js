@@ -5,7 +5,7 @@ if (launchToken) { sessionStorage.setItem('waypoint-token', token); history.repl
 let state = {jobs:[], facts:[], reviews:[], documents:[], profile:{}};
 let rankedRecovery = false;
 let openScopedSavedJob = null;
-let restoreRankedFitBatchControls = null;
+const rankedBatchRestorers = [];
 let jobObservationSnapshotAt = Date.now();
 let stateRefreshIssued = 0, stateRefreshApplied = 0;
 const rankedRefreshPending = new Set();
@@ -2016,8 +2016,7 @@ function setRankedRecovery(active) {
   rankedRecovery = active;
   if (!active) {
     openScopedSavedJob = null;
-    restoreRankedFitBatchControls?.();
-    restoreRankedFitBatchControls = null;
+    restoreRankedBatchControls();
   }
   document.querySelector('#jobs-pane').classList.toggle('ranked-recovery', active);
 }
@@ -2032,6 +2031,7 @@ function rememberRankedPagesOnReload(enabled) {
 }
 
 function showRankedRecovery({sizeLimit = false, resume = false} = {}) {
+  restoreRankedBatchControls();
   setRankedRecovery(true);
   document.querySelector('#job-count').textContent = resume ? 'Browsing ranked saved jobs.' : 'Ranked jobs could not be loaded.';
   document.querySelector('#job-pagination').hidden = true;
@@ -2162,7 +2162,10 @@ function showRankedRecovery({sizeLimit = false, resume = false} = {}) {
   const remember = sizeLimit || resume ? rememberRankedPagesOnReload : null;
   const ranked = rankedRecoveryPages(selectSavedJob, shortlist.sync, remember);
   jobs.replaceChildren(field, open, retry, message, ranked.panel, shortlist.panel);
-  if (fitBatch) message.after(rankedFitBatchPanel());
+  const batchPanels = [];
+  if (fitBatch) batchPanels.push(rankedBatchPanel('#fit-batch-status', ['#assess-selected', '#stop-fit-batch'], null, renderFitBatch));
+  if (draftBatch) batchPanels.push(rankedBatchPanel('#batch-draft-status', ['#batch-draft', '#batch-draft-stop', '#batch-draft-skip'], '#batch-draft-log', renderDraftBatch));
+  message.after(...batchPanels);
   if (resume) ranked.panel.open = true;
 
   const previous = activeJobId;
@@ -3532,23 +3535,38 @@ function renderFitBatch() {
  updateSelection();
 }
 
-function rankedFitBatchPanel() {
- const panel = element('section', '', 'ranked-fit-batch');
- const toolbar = element('div', '', 'multi-paging');
- panel.append(toolbar);
- const places = ['#fit-batch-status', '#assess-selected', '#stop-fit-batch'].map((selector, index) => {
-  const node = document.querySelector(selector);
-  const place = document.createComment('Fit batch control');
-  node.before(place);
-  if (index === 0) panel.prepend(node);
-  else toolbar.append(node);
-  return [place, node];
- });
- restoreRankedFitBatchControls = () => {
-  for (const [place, node] of places) place.replaceWith(node);
-  renderFitBatch();
- };
- return panel;
+function restoreRankedBatchControls() {
+  for (const restore of rankedBatchRestorers.splice(0)) restore();
+}
+
+/**
+ * Moves a saved batch's controls into the ranked view and remembers their original positions.
+ * @param {string} statusSelector Status element to move into the panel.
+ * @param {string[]} buttonSelectors Batch actions to move in display order.
+ * @param {?string} logSelector Optional batch output to show below the actions.
+ * @param {Function} render Updates the controls after they return to their toolbar.
+ * @returns {HTMLElement} The ranked view panel containing the original controls.
+ */
+function rankedBatchPanel(statusSelector, buttonSelectors, logSelector, render) {
+  const panel = element('section', '', 'ranked-batch-controls');
+  const toolbar = element('div', '', 'multi-paging');
+  const places = [];
+  function move(selector, target) {
+    const node = document.querySelector(selector);
+    const place = document.createComment('Batch control');
+    node.before(place);
+    target.append(node);
+    places.push([place, node]);
+  }
+  move(statusSelector, panel);
+  for (const selector of buttonSelectors) move(selector, toolbar);
+  panel.append(toolbar);
+  if (logSelector) move(logSelector, panel);
+  rankedBatchRestorers.push(() => {
+    for (const [place, node] of places) place.replaceWith(node);
+    render();
+  });
+  return panel;
 }
 
 function scheduleAutomaticFit(){if(autoFitRunning){autoFitRescan=true;return;}if(!autoFitPaused)void runAutomaticFit();}
@@ -3617,7 +3635,7 @@ async function runAutomaticFit(){
  finally{autoFitRunning=false;updateSelection();const rescan=autoFitRescan;autoFitRescan=false;if(rescan)scheduleAutomaticFit();}
 }
 document.querySelector('#auto-fit-retry').addEventListener('click',()=>{autoFitPaused=false;autoFitAttempted.clear();scheduleAutomaticFit();});
-async function refreshFitBatchWorkspace() {
+async function refreshBatchWorkspace() {
  if (rankedRecovery) return;
  try { await refresh(); }
  catch (error) { if (!rankedRecovery) throw error; }
@@ -3631,10 +3649,20 @@ async function refreshFitBatchWorkspace() {
  */
 async function inactiveFitBatchJob(id) {
  if (!rankedRecovery) return inactiveSavedJob(id);
- const selected = await readWorkspace('/api/jobs/selected', {id});
- if (selected.row === null) return true;
- if (selected.row?.job.id !== id) throw new Error('The saved-job response did not match the assessment.');
- return !activeWorkspaceJob(selected.row);
+ const row = await readRankedSavedJob(id);
+ return row === null || !activeWorkspaceJob(row);
+}
+
+/**
+ * Reads the exact saved job used by a batch in the ranked view.
+ * @param {string} id Saved job ID.
+ * @returns {Promise<?object>} The saved row, or null if the role is no longer saved.
+ * @throws {Error} The read failed or returned a different job.
+ */
+async function readRankedSavedJob(id) {
+ const {row} = await readWorkspace('/api/jobs/selected', {id});
+ if (row !== null && row?.job?.id !== id) throw new Error('The saved-job response did not match the selection.');
+ return row;
 }
 
 /**
@@ -3650,7 +3678,7 @@ async function runFitBatch({resumeRanked = false} = {}) {
  const resumeMessage = 'Use Resume assessments to continue this saved batch from ranked pages.';
  renderFitBatch();
  try {
-  if (!selectionReconciled && !fitBatch.task) await refreshFitBatchWorkspace();
+  if (!selectionReconciled && !fitBatch.task) await refreshBatchWorkspace();
   while (fitBatch && fitBatch.index < fitBatch.ids.length) {
    if (fitBatch.stop && !fitBatch.task) break;
    const id = fitBatch.ids[fitBatch.index];
@@ -3697,7 +3725,7 @@ async function runFitBatch({resumeRanked = false} = {}) {
    fitBatch.task = null;
    saveFitBatch();
    renderFitBatch();
-   await refreshFitBatchWorkspace();
+   await refreshBatchWorkspace();
   }
   const {stop, index, ids, failed, skipped = 0} = fitBatch;
   fitBatch = null;
@@ -4327,10 +4355,149 @@ void openSavedWorkspace();
 let draftBatch=null,draftBatchRunning=false;
 function saveDraftBatch(){if(draftBatch)sessionStorage.setItem('waypoint-draft-batch',JSON.stringify(draftBatch));else sessionStorage.removeItem('waypoint-draft-batch');}
 function draftBatchTotal(batch){return batch.ids.length*(batch.kind==='both'?2:1);}
-function renderDraftBatch(){const button=document.querySelector('#batch-draft'),stop=document.querySelector('#batch-draft-stop'),skip=document.querySelector('#batch-draft-skip'),status=document.querySelector('#batch-draft-status'),log=document.querySelector('#batch-draft-log');button.textContent=draftBatch?'Resume drafting':'Draft selected with local AI';stop.hidden=!draftBatch;stop.disabled=!!draftBatch?.stop&&draftBatchRunning;skip.hidden=!(draftBatch?.starting&&!draftBatchRunning);skip.disabled=draftBatchRunning;if(draftBatch){status.textContent=`Drafting: ${draftBatch.index} of ${draftBatchTotal(draftBatch)} documents processed${draftBatch.stop?' · stopping after current draft':''}.`;log.replaceChildren(...draftBatch.events.map(event=>element('p',event,'footnote')));}updateReviewSelection();}
-async function runDraftBatch(){if(!draftBatch||draftBatchRunning)return;draftBatchRunning=true;let message='';renderDraftBatch();try{if(!selectionReconciled&&!draftBatch.task)await refresh();while(draftBatch.index<draftBatchTotal(draftBatch)){if(draftBatch.stop&&!draftBatch.task)break;const both=draftBatch.kind==='both',id=draftBatch.ids[both?Math.floor(draftBatch.index/2):draftBatch.index],kind=both?(draftBatch.index%2===0?'cv':'cover_letter'):draftBatch.kind,job=state.jobs.find(row=>row.job.id===id)?.job,label=`${job?`${job.title} · ${job.employer}`:'Selected job'} · ${kind==='cv'?'CV':'Cover letter'}`;if(draftBatch.starting){if(!draftBatch.task)throw new Error('The start response was lost. Check pending and saved drafts before stopping this batch.');const pending=await api('/api/draft/pending',{});if(pending.task_id===draftBatch.task&&pending.job_id===id){draftBatch.starting=false;saveDraftBatch();}else if(pending.task_id)throw new Error('Another draft is pending. Finish it before resuming this batch.');else{try{await api('/api/draft/read',{id,draft_id:draftBatch.task});draftBatch.starting=false;saveDraftBatch();}catch(_){throw new Error('The draft start could not be confirmed. Check saved drafts before stopping this batch.');}}}if(!draftBatch.task){const pending=await api('/api/draft/pending',{});if(pending.task_id)throw new Error('Another draft is pending. Finish it before resuming this batch.');if(state.jobs.some(row=>row.job.id===id&&row.archived===true)){draftBatch.events.push(`${label}: Skipped because the job is archived.`);draftBatch.index++;saveDraftBatch();renderDraftBatch();continue;}const bytes=crypto.getRandomValues(new Uint8Array(16));draftBatch.task='b-'+Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');draftBatch.starting=true;saveDraftBatch();let started;try{started=await api('/api/draft/start',{id,kind,priority_ids:[],request_id:draftBatch.task});}catch(e){saveDraftBatch();throw e;}if(started.task_id!==draftBatch.task)throw new Error('Draft identity did not match the request. Check pending drafts.');draftBatch.starting=false;saveDraftBatch();}let result;try{do{await new Promise(resolve=>setTimeout(resolve,1500));result=await api('/api/draft/status',{task_id:draftBatch.task});}while(result.status==='running');}catch(e){if(e.message!=='Draft task not found')throw e;const saved=await api('/api/draft/read',{id,draft_id:draftBatch.task});result={status:'complete',saved:true,current:saved.current};}draftBatch.events.push(`${label}: ${result.status!=='complete'?`Could not draft: ${result.error||'unknown error'}`:result.saved!==true?'Draft could not be saved securely; review it before continuing':result.current===false?'Saved as historical; inputs changed':'Draft saved for review'}.`);if(result.status==='complete'&&result.saved!==true){if(job){if(result.current===false){setWorkspaceView('applications');showHistoricalDraft(document.querySelector('#packet'),result.draft);}else showLetter(job,result.draft,result.digest,draftBatch.task);}throw new Error('The completed draft was not saved securely. Review it before continuing.');}draftBatch.index++;draftBatch.task=null;saveDraftBatch();renderDraftBatch();}const done=draftBatch.index,total=draftBatchTotal(draftBatch),stopped=draftBatch.stop;draftBatch=null;saveDraftBatch();message=`Drafting ${stopped?'stopped':'finished'}: ${done} of ${total} documents processed. Review saved drafts on each job.`;}catch(e){message=`Drafting paused: ${e.message}`;}finally{draftBatchRunning=false;renderDraftBatch();document.querySelector('#batch-draft-status').textContent=message;}}
+function renderDraftBatch() {
+ const button = document.querySelector('#batch-draft');
+ const stop = document.querySelector('#batch-draft-stop');
+ const skip = document.querySelector('#batch-draft-skip');
+ const status = document.querySelector('#batch-draft-status');
+ const log = document.querySelector('#batch-draft-log');
+ button.textContent = draftBatch ? 'Resume drafting' : 'Draft selected with local AI';
+ button.hidden = rankedRecovery && !draftBatch;
+ stop.hidden = !draftBatch;
+ stop.disabled = !!draftBatch?.stop && draftBatchRunning;
+ skip.hidden = !(draftBatch?.starting && !draftBatchRunning);
+ skip.disabled = draftBatchRunning;
+ if (draftBatch) {
+  status.textContent = `Drafting: ${draftBatch.index} of ${draftBatchTotal(draftBatch)} documents processed${draftBatch.stop ? ' · stopping after current draft' : ''}.`;
+  log.replaceChildren(...draftBatch.events.map(event => element('p', event, 'footnote')));
+ }
+ updateReviewSelection();
+}
+
+/**
+ * Resolves the job and document kind at the batch's current position.
+ * @param {object} batch Saved batch with a valid index in its document sequence.
+ * @returns {{id:string,kind:string}} The saved job ID and requested document kind.
+ */
+function draftBatchItem(batch) {
+ if (batch.kind !== 'both') return {id: batch.ids[batch.index], kind: batch.kind};
+ return {id: batch.ids[Math.floor(batch.index / 2)], kind: batch.index % 2 === 0 ? 'cv' : 'cover_letter'};
+}
+
+/**
+ * Continues an explicitly selected batch and persists its position after each result.
+ * @returns {Promise<void>} Resolves after finishing or showing a pause or failure in the toolbar.
+ */
+async function runDraftBatch() {
+ if (!draftBatch || draftBatchRunning) return;
+ draftBatchRunning = true;
+ let message = '';
+ renderDraftBatch();
+ try {
+  if (!selectionReconciled && !draftBatch.task) await refreshBatchWorkspace();
+  while (draftBatch.index < draftBatchTotal(draftBatch)) {
+   if (draftBatch.stop && !draftBatch.task) break;
+   const {id, kind} = draftBatchItem(draftBatch);
+   let row = state.jobs.find(item => item.job.id === id);
+   if (draftBatch.starting) {
+    if (!draftBatch.task) throw new Error('The start response was lost. Check pending and saved drafts before stopping this batch.');
+    const pending = await api('/api/draft/pending', {});
+    if (pending.task_id === draftBatch.task && pending.job_id === id) {
+     draftBatch.starting = false;
+     saveDraftBatch();
+    } else if (pending.task_id) {
+     throw new Error('Another draft is pending. Finish it before resuming this batch.');
+    } else {
+     try {
+      const saved = await api('/api/draft/read', {id, draft_id: draftBatch.task});
+      if (saved.result?.kind !== kind) throw new Error('The saved draft type did not match the batch.');
+      draftBatch.starting = false;
+      saveDraftBatch();
+     } catch (_) {
+      throw new Error('The draft start could not be confirmed. Check saved drafts before stopping this batch.');
+     }
+    }
+   }
+   if (!draftBatch.task) {
+    if (rankedRecovery) row = await readRankedSavedJob(id);
+    if (draftBatch.stop) break;
+    const stage = row?.job?.state;
+    const skip = !row ? 'the job is no longer saved' : row.archived === true ? 'the job is archived'
+      : ['shortlisted', 'prepared'].includes(stage) ? '' : 'the job needs to be shortlisted';
+    if (skip) {
+     draftBatch.events.push(`${draftBatchLabel(row?.job, kind)}: Skipped because ${skip}.`);
+     draftBatch.index++;
+     saveDraftBatch();
+     renderDraftBatch();
+     continue;
+    }
+    const pending = await api('/api/draft/pending', {});
+    if (draftBatch.stop) break;
+    if (pending.task_id) throw new Error('Another draft is pending. Finish it before resuming this batch.');
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    draftBatch.task = 'b-' + Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    draftBatch.starting = true;
+    saveDraftBatch();
+    const started = await api('/api/draft/start', {id, kind, priority_ids: [], request_id: draftBatch.task, batch: true});
+    if (started.task_id !== draftBatch.task) throw new Error('Draft identity did not match the request. Check pending drafts.');
+    draftBatch.starting = false;
+    saveDraftBatch();
+   }
+   let result;
+   try {
+    do {
+     await new Promise(resolve => setTimeout(resolve, 1500));
+     result = await api('/api/draft/status', {task_id: draftBatch.task, job_id: id, kind});
+    } while (result.status === 'running');
+   } catch (error) {
+    if (error.message !== 'Draft task not found') throw error;
+    const saved = await api('/api/draft/read', {id, draft_id: draftBatch.task});
+    if (saved.result?.kind !== kind) throw new Error('The saved draft type did not match the batch.');
+    result = {...saved.result, status:'complete', saved:true, current:saved.current, job:saved.job};
+   }
+   if ((result.job_id !== undefined && result.job_id !== id) || (result.kind !== undefined && result.kind !== kind)) {
+    throw new Error('The draft response did not match the saved job and document type.');
+   }
+   const job = result.job?.id === id ? result.job : row?.job;
+   const label = draftBatchLabel(job, kind);
+   const outcome = result.status !== 'complete' ? `Could not draft: ${result.error || 'unknown error'}`
+    : result.saved !== true ? 'Draft could not be saved securely. Review it before continuing'
+     : result.current === false ? 'Saved as historical because inputs changed' : 'Draft saved for review';
+   draftBatch.events.push(`${label}: ${outcome}.`);
+   if (result.status === 'complete' && result.saved !== true) {
+    if (job) {
+     if (result.current === false) {
+      setWorkspaceView('applications');
+      showHistoricalDraft(document.querySelector('#packet'), result.draft);
+     } else showLetter(job, result.draft, result.digest, draftBatch.task);
+    }
+    throw new Error('The completed draft was not saved securely. Review it before continuing.');
+   }
+   draftBatch.index++;
+   draftBatch.task = null;
+   saveDraftBatch();
+   renderDraftBatch();
+  }
+  const {index, stop} = draftBatch;
+  const total = draftBatchTotal(draftBatch);
+  draftBatch = null;
+  saveDraftBatch();
+  message = `Drafting ${stop ? 'stopped' : 'finished'}: ${index} of ${total} documents processed. Review saved drafts on each job.`;
+ } catch (error) {
+  message = `Drafting paused: ${error.message}`;
+ } finally {
+  draftBatchRunning = false;
+  renderDraftBatch();
+  document.querySelector('#batch-draft-status').textContent = message;
+ }
+}
+
+function draftBatchLabel(job, kind) {
+ const role = job ? `${job.title} · ${job.employer}` : 'Selected job';
+ return `${role} · ${kind === 'cv' ? 'CV' : 'Cover letter'}`;
+}
 document.querySelector('#batch-draft').addEventListener('click',()=>{if(draftBatch){void runDraftBatch();return;}if(!reviewSelectedJobs.size||reviewSelectedJobs.size>10)return;draftBatch={ids:[...reviewSelectedJobs],kind:document.querySelector('#batch-draft-kind').value,index:0,task:null,starting:false,stop:false,events:[]};saveDraftBatch();void runDraftBatch();});
-document.querySelector('#batch-draft-skip').addEventListener('click',async()=>{if(!draftBatch?.starting||draftBatchRunning)return;draftBatchRunning=true;let failure='';renderDraftBatch();try{const batch=draftBatch,both=batch.kind==='both',id=batch.ids[both?Math.floor(batch.index/2):batch.index],kind=both?(batch.index%2===0?'cv':'cover_letter'):batch.kind,pending=await api('/api/draft/pending',{});if(pending.task_id)throw new Error('A draft is pending. Resume or finish it before skipping.');if(!batch.task)throw new Error('This older batch has no request identifier to check. Stop the batch and inspect saved drafts.');try{await api('/api/draft/read',{id,draft_id:batch.task});throw new Error('A matching saved draft exists. Resume the batch to collect it.');}catch(error){if(error.message!=='Saved draft not found')throw error;}const job=state.jobs.find(row=>row.job.id===id)?.job,label=job?`${job.title} · ${job.employer}`:'Selected job';batch.events.push(`${label} · ${kind==='cv'?'CV':'Cover letter'}: Skipped after the start could not be confirmed.`);batch.index++;batch.task=null;batch.starting=false;saveDraftBatch();}catch(error){failure=error.message;}finally{draftBatchRunning=false;renderDraftBatch();}if(failure){document.querySelector('#batch-draft-status').textContent=`Cannot skip: ${failure}`;return;}void runDraftBatch();});
+document.querySelector('#batch-draft-skip').addEventListener('click',async()=>{if(!draftBatch?.starting||draftBatchRunning)return;draftBatchRunning=true;let failure='';renderDraftBatch();try{const batch=draftBatch,{id,kind}=draftBatchItem(batch),pending=await api('/api/draft/pending',{});if(pending.task_id)throw new Error('A draft is pending. Resume or finish it before skipping.');if(!batch.task)throw new Error('This older batch has no request identifier to check. Stop the batch and inspect saved drafts.');try{await api('/api/draft/read',{id,draft_id:batch.task});throw new Error('A matching saved draft exists. Resume the batch to collect it.');}catch(error){if(error.message!=='Saved draft not found')throw error;}const job=state.jobs.find(row=>row.job.id===id)?.job,label=job?`${job.title} · ${job.employer}`:'Selected job';batch.events.push(`${label} · ${kind==='cv'?'CV':'Cover letter'}: Skipped after the start could not be confirmed.`);batch.index++;batch.task=null;batch.starting=false;saveDraftBatch();}catch(error){failure=error.message;}finally{draftBatchRunning=false;renderDraftBatch();}if(failure){document.querySelector('#batch-draft-status').textContent=`Cannot skip: ${failure}`;return;}void runDraftBatch();});
 document.querySelector('#batch-draft-stop').addEventListener('click',()=>{if(!draftBatch)return;if(draftBatch.starting&&!draftBatchRunning){draftBatch=null;saveDraftBatch();renderDraftBatch();document.querySelector('#batch-draft-status').textContent='Batch stopped. Check pending and saved drafts before starting another.';return;}draftBatch.stop=true;saveDraftBatch();renderDraftBatch();if(!draftBatchRunning)void runDraftBatch();});
 try{const saved=JSON.parse(sessionStorage.getItem('waypoint-draft-batch')||'null');if(saved&&Array.isArray(saved.ids)&&saved.ids.length>0&&saved.ids.length<=10&&saved.ids.every(id=>typeof id==='string')&&['cv','cover_letter','both'].includes(saved.kind)&&Number.isInteger(saved.index)&&saved.index>=0&&saved.index<=draftBatchTotal(saved)&&Array.isArray(saved.events)){draftBatch=saved;renderDraftBatch();document.querySelector('#batch-draft-status').textContent='Draft batch paused. Resume when ready.';}else sessionStorage.removeItem('waypoint-draft-batch');}catch(_){sessionStorage.removeItem('waypoint-draft-batch');}
 function saveReviewQueue() {

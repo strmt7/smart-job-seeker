@@ -8471,6 +8471,10 @@ fn serve_request(
             }
             let id = JobIdentityId::new(body["id"].as_str().ok_or("missing id")?)
                 .map_err(|e| e.to_string())?;
+            if body["batch"] == true && ws.job_visibility(&id)?.is_some_and(|value| value.archived)
+            {
+                return Err("This job was archived before drafting. Restore it to resume.".into());
+            }
             let job = ws
                 .job(&id)
                 .map_err(|e| e.to_string())?
@@ -11581,6 +11585,39 @@ mod tests {
             .unwrap();
         let (_, _, _, after) = fit_inputs(&ws, &id).unwrap();
         assert_ne!(before, after);
+    }
+
+    #[test]
+    fn archived_job_is_rechecked_before_starting_a_batch_draft() {
+        let mut ws = Workspace::in_memory().unwrap();
+        let saved = manual_job::add(
+            &mut ws,
+            &json!({"url":"https://example.invalid/archived-role","title":"Fictional engineer","employer":"Fictional"}),
+            1,
+        )
+        .unwrap();
+        let id = JobIdentityId::new(saved["id"].as_str().unwrap()).unwrap();
+        ws.set_state(&id, ApplicationState::Shortlisted).unwrap();
+        ws.set_job_visibility(&id, true, 0).unwrap();
+        let start = |ws: &mut Workspace, batch| {
+            let request = http_server::Request {
+                path: "/api/draft/start".into(),
+                method: "POST".into(),
+                filename: String::new(),
+                body: serde_json::to_vec(&json!({"id":id,"kind":"cv","batch":batch})).unwrap(),
+            };
+            serve_request(&mut Vec::new(), request, ws, &mut None, None)
+                .unwrap_err()
+                .to_string()
+        };
+        assert_eq!(
+            start(&mut ws, true),
+            "This job was archived before drafting. Restore it to resume."
+        );
+        assert_eq!(
+            start(&mut ws, false),
+            "Add reviewed qualifications or checked career history before drafting"
+        );
     }
 
     #[test]

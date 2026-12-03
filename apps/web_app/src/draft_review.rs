@@ -94,15 +94,20 @@ fn resolve(
     ws: &Workspace,
     id: &str,
     expected: Option<&JobIdentityId>,
+    expected_kind: Option<&str>,
 ) -> Result<Resolved, RequestError> {
-    match draft_task::poll(id, expected) {
+    match draft_task::poll(id, expected, expected_kind) {
         Ok(result) => Ok(Resolved {
             result,
             stored: false,
         }),
         Err(error) if error == "Draft task not found" => {
             let job = expected.ok_or_else(|| error.clone())?;
-            let result = stored(ws, job, id)?.ok_or(error)?;
+            let result = stored(ws, job, id)?
+                .filter(|result| {
+                    expected_kind.is_none_or(|kind| result["kind"].as_str() == Some(kind))
+                })
+                .ok_or(error)?;
             Ok(Resolved {
                 result,
                 stored: true,
@@ -117,7 +122,7 @@ pub(crate) fn load_draft_result(
     job: &JobIdentityId,
     id: &str,
 ) -> Result<Value, String> {
-    resolve(ws, id, Some(job))
+    resolve(ws, id, Some(job), None)
         .map(|source| source.result)
         .map_err(|e| e.to_string())
 }
@@ -146,10 +151,23 @@ fn review(
     })
 }
 
+/// Checks progress for the drafting `task_id` in `body`. A supplied `job_id`
+/// or `kind` binds lookup to that saved job or document type. A terminal draft
+/// is saved and returned with its current review context.
+///
+/// # Errors
+/// Returns an error for an invalid, missing, or mismatched task or review context.
 pub(crate) fn status(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     let id = body["task_id"].as_str().ok_or("missing task id")?;
     let expected = body.get("job_id").map(selected_job).transpose()?;
-    let Resolved { mut result, stored } = resolve(ws, id, expected.as_ref())?;
+    let expected_kind = body
+        .get("kind")
+        .map(|kind| match kind.as_str() {
+            Some(kind @ ("cv" | "cover_letter")) => Ok(kind),
+            _ => Err("Unknown draft type"),
+        })
+        .transpose()?;
+    let Resolved { mut result, stored } = resolve(ws, id, expected.as_ref(), expected_kind)?;
     if result["status"] == "complete" {
         let job = selected_job(&result["job_id"])?;
         let kind = result["kind"].as_str().ok_or("missing draft type")?;
@@ -218,6 +236,11 @@ mod tests {
     #[test]
     fn only_the_owning_job_collects_a_draft_and_context_changes_make_it_historical() {
         let _guard = draft_task::TEST_LOCK.lock().unwrap();
+        #[cfg(windows)]
+        let directory = tempfile::tempdir().unwrap();
+        #[cfg(windows)]
+        let mut ws = Workspace::open(directory.path()).unwrap();
+        #[cfg(not(windows))]
         let mut ws = Workspace::in_memory().unwrap();
         let row = crate::manual_job::add(
             &mut ws,
@@ -240,11 +263,16 @@ mod tests {
             status(&ws, &wrong).unwrap_err().to_string(),
             "Draft task not found"
         );
+        let wrong_kind = json!({"task_id":task,"job_id":job,"kind":"cover_letter"});
+        assert_eq!(
+            status(&ws, &wrong_kind).unwrap_err().to_string(),
+            "Draft task not found"
+        );
         assert_eq!(
             draft_task::pending().unwrap(),
             Some((task.to_owned(), job.as_str().to_owned()))
         );
-        let request = json!({"task_id":task,"job_id":job});
+        let request = json!({"task_id":task,"job_id":job,"kind":"cv"});
         let current = status(&ws, &request).unwrap();
         assert_eq!(current["current"], true);
         assert_eq!(
@@ -253,6 +281,10 @@ mod tests {
         );
         assert_eq!(
             status(&ws, &wrong).unwrap_err().to_string(),
+            "Draft task not found"
+        );
+        assert_eq!(
+            status(&ws, &wrong_kind).unwrap_err().to_string(),
             "Draft task not found"
         );
         assert_eq!(
@@ -268,5 +300,14 @@ mod tests {
         let mut unversioned = current;
         unversioned.as_object_mut().unwrap().remove("digest");
         assert!(!review(&ws, &job, "cv", &unversioned).unwrap().0);
+        #[cfg(windows)]
+        {
+            draft_task::set_completed_fixture("different-task", json!({}));
+            assert_eq!(
+                status(&ws, &wrong_kind).unwrap_err().to_string(),
+                "Draft task not found"
+            );
+            assert_eq!(status(&ws, &request).unwrap()["saved"], true);
+        }
     }
 }
