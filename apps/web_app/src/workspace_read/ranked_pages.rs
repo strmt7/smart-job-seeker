@@ -18,6 +18,8 @@ pub(crate) struct Search {
     visibility: RankVisibility,
     #[serde(default)]
     review_only: bool,
+    #[serde(default)]
+    observation_only: bool,
     cursor: Option<Cursor>,
 }
 
@@ -26,6 +28,8 @@ pub(super) struct Cursor {
     publication: String,
     view: Sha256Digest,
     after: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    observed_at: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -35,6 +39,7 @@ pub(super) enum ResultPage {
         jobs: Vec<RankSummary>,
         next: Option<Cursor>,
         total: Option<u64>,
+        first: Cursor,
     },
     Changed,
 }
@@ -57,9 +62,7 @@ impl Search {
             serde_json::from_slice(body).map_err(|_| "Invalid ranked jobs search")?;
         if search.query.chars().count() > 512
             || search.cursor.as_ref().is_some_and(|cursor| {
-                cursor.after == 0
-                    || cursor.after > i64::MAX as u64
-                    || cursor.publication.len() != 32
+                cursor.after > i64::MAX as u64 || cursor.publication.len() != 32
             })
         {
             return Err("Invalid ranked jobs query or page cursor".into());
@@ -68,24 +71,45 @@ impl Search {
     }
 
     pub(super) fn read(self, ws: &Workspace) -> Result<ResultPage, RequestError> {
+        self.read_at(ws, crate::now())
+    }
+
+    fn read_at(self, ws: &Workspace, now: i64) -> Result<ResultPage, RequestError> {
+        let captured = self.cursor.as_ref().and_then(|cursor| cursor.observed_at);
+        if self.cursor.is_some() && self.observation_only != captured.is_some() {
+            return Ok(ResultPage::Changed);
+        }
+        if captured.is_some_and(|time| time < 0 || time > now) {
+            return Ok(ResultPage::Changed);
+        }
+        let observed_at = self.observation_only.then_some(captured.unwrap_or(now));
         let query = normalize_job_search(&self.query);
         let filter = RankFilter {
             query: &query,
             visibility: self.visibility,
             review_only: self.review_only,
+            recent_observation: observed_at.map(|time| {
+                time.saturating_sub(waypoint_workspace::STALE_AFTER_SECONDS)
+                    .max(1)..=time
+            }),
         };
         let first = ws.read_snapshot(|ws| {
             let revision = ws.rank_revision()?;
             let (inputs, constraints, skills) = effective_inputs(ws)?;
             if revision.published.as_deref() == Some(publish_key(revision.order, &inputs).as_str())
             {
-                return Ok(FirstRead::Page(self.page(ws, &revision, &filter)?));
+                return Ok(FirstRead::Page(self.page(
+                    ws,
+                    &revision,
+                    &filter,
+                    observed_at,
+                )?));
             }
             if self.cursor.is_some() {
                 return Ok(FirstRead::Page(ResultPage::Changed));
             }
             let mut entries = Vec::new();
-            ws.visit_ranked(&constraints, &skills, crate::now(), |entry| {
+            ws.visit_ranked(&constraints, &skills, now, |entry| {
                 entries.push(entry.into_job_with_order());
             })?;
             Ok::<_, RequestError>(FirstRead::Build {
@@ -130,7 +154,7 @@ impl Search {
             {
                 return Ok(ResultPage::Changed);
             }
-            self.page(ws, &revision, &filter)
+            self.page(ws, &revision, &filter, observed_at)
         })
     }
 
@@ -139,17 +163,22 @@ impl Search {
         ws: &Workspace,
         revision: &RankRevision,
         filter: &RankFilter<'_>,
+        observed_at: Option<i64>,
     ) -> Result<ResultPage, RequestError> {
         let publication = revision
             .publication_id
             .as_ref()
             .ok_or("The saved rank order is unavailable")?;
-        let view = digest(&(
+        let filters = (
             revision.membership,
             filter.query,
             self.visibility,
             self.review_only,
-        ))?;
+        );
+        let view = match observed_at {
+            Some(time) => digest(&(filters, time))?,
+            None => digest(&filters)?,
+        };
         if self
             .cursor
             .as_ref()
@@ -157,16 +186,27 @@ impl Search {
         {
             return Ok(ResultPage::Changed);
         }
-        let page =
-            ws.ranked_position_page(filter, self.cursor.as_ref().map(|cursor| cursor.after))?;
+        let after = self
+            .cursor
+            .as_ref()
+            .map(|cursor| cursor.after)
+            .filter(|after| *after > 0);
+        let page = ws.ranked_position_page(filter, after)?;
         Ok(ResultPage::Current {
             jobs: page.jobs,
             next: page.next_position.map(|after| Cursor {
                 publication: publication.clone(),
-                view,
+                view: view.clone(),
                 after,
+                observed_at,
             }),
             total: page.total,
+            first: Cursor {
+                publication: publication.clone(),
+                view,
+                after: 0,
+                observed_at,
+            },
         })
     }
 }
@@ -213,6 +253,96 @@ mod tests {
                 .unwrap(),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn observation_filter_keeps_one_clock_across_pages_and_rechecks_after_refresh() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::open(directory.path()).unwrap();
+        let clock = waypoint_workspace::STALE_AFTER_SECONDS + 100;
+        let mut ids = Vec::new();
+        for n in 0..60 {
+            let added = crate::manual_job::add(
+                &mut ws,
+                &json!({
+                    "url":format!("https://example.test/role/{n}"),
+                    "title":format!("Role {n:02}"), "employer":"Fictional employer",
+                }),
+                10,
+            )
+            .unwrap();
+            ids.push(added["id"].as_str().unwrap().to_owned());
+        }
+        let other = rusqlite::Connection::open(ws.db_path.as_ref().unwrap()).unwrap();
+        for (index, time) in ["100", "259301", "+101", "101garbage", " 101", "259300"]
+            .iter()
+            .enumerate()
+        {
+            other
+                .execute(
+                    "UPDATE jobs SET last_seen=?1 WHERE id=?2",
+                    rusqlite::params![time, ids[index]],
+                )
+                .unwrap();
+        }
+        other
+            .execute("UPDATE jobs SET source='jobicy' WHERE id=?1", [&ids[5]])
+            .unwrap();
+        other
+            .execute(
+                "INSERT INTO jobicy_observations(job_id,listing_url,checked_at,status)
+            SELECT id,canonical_url,100,'unknown' FROM jobs WHERE id=?1",
+                [&ids[5]],
+            )
+            .unwrap();
+
+        let at = |body: Value, time| {
+            serde_json::to_value(
+                Search::bind(&serde_json::to_vec(&body).unwrap())
+                    .unwrap()
+                    .read_at(&ws, time)
+                    .unwrap(),
+            )
+            .unwrap()
+        };
+        let first = at(json!({"visibility":"all", "observation_only":true}), clock);
+        let cursor = first["next"].clone();
+        let following = json!({"visibility":"all", "observation_only":true, "cursor":cursor});
+        let second = at(following.clone(), clock);
+        assert_eq!(second, at(following, clock + 2));
+        assert_eq!(
+            first,
+            at(
+                json!({"visibility":"all", "observation_only":true,"cursor":first["first"]}),
+                clock + 2
+            )
+        );
+        assert_eq!(first["total"], 58);
+        let displayed = first["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .chain(second["jobs"].as_array().unwrap())
+            .map(|job| job["id"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert!(!displayed.contains(&ids[0].as_str()) && !displayed.contains(&ids[2].as_str()));
+        assert!(ids[3..6]
+            .iter()
+            .chain(&ids[1..2])
+            .all(|id| displayed.contains(&id.as_str())));
+        let refreshed = at(
+            json!({"visibility":"all", "observation_only":true}),
+            clock + 2,
+        );
+        assert_eq!(refreshed["total"], 59);
+        assert_eq!(refreshed["jobs"][0]["id"], ids[0]);
+        assert_eq!(refreshed["jobs"][1]["id"], ids[2]);
+        assert_ne!(refreshed["next"]["view"], cursor["view"]);
+        assert_eq!(refreshed["next"]["publication"], cursor["publication"]);
+        assert_eq!(
+            at(json!({"visibility":"all", "cursor":cursor}), clock + 2)["status"],
+            "changed"
+        );
     }
 
     #[test]

@@ -1978,9 +1978,13 @@ function rankedRecoveryPages(openJob) {
   review.type = 'checkbox';
   const reviewLabel = element('label', ' Needs manual review');
   reviewLabel.prepend(review);
+  const observation = document.createElement('input');
+  observation.type = 'checkbox';
+  const observationLabel = element('label', ' Listing may need rechecking');
+  observationLabel.prepend(observation);
   const apply = element('button', 'Apply ranked filters');
   apply.type = 'submit';
-  filters.append(searchLabel, viewLabel, reviewLabel, apply);
+  filters.append(searchLabel, viewLabel, reviewLabel, observationLabel, apply);
 
   const results = element('ol', '', 'ranked-page-results');
   const status = element('p', '', 'footnote');
@@ -2018,7 +2022,10 @@ function rankedRecoveryPages(openJob) {
         if (!current()) return;
       }
       if (data.status !== 'current') throw new Error('Ranked jobs changed again. Refresh to retry.');
-      if (page.length === 1) total = data.total;
+      if (page.length === 1) {
+        total = data.total;
+        page = [data.first];
+      }
       filtersApplied = wanted;
       nextCursor = data.next;
       trail = page;
@@ -2054,7 +2061,8 @@ function rankedRecoveryPages(openJob) {
       }
     }
   }
-  const searchFirstPage = () => load([null], {query: search.value, visibility: visibility.value, review_only: review.checked});
+  const searchFirstPage = () => load([null], {query: search.value, visibility: visibility.value,
+    review_only: review.checked, observation_only: observation.checked});
   filters.addEventListener('submit', event => { event.preventDefault(); void searchFirstPage(); });
   refreshPage.addEventListener('click', () => { if (!pending) void searchFirstPage(); });
   previous.addEventListener('click', () => {

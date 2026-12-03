@@ -1116,3 +1116,20 @@ the regular view. The encrypted Windows build has a separate ranking worker
 and an added reopen test. Its native run, process interruption and publication
 under sustained cross-worker writes still need qualification.
 [SQLite query planning](https://www.sqlite.org/queryplanner.html) · [SQLite transaction behavior](https://www.sqlite.org/lang_transaction.html) · [W3C status messages](https://www.w3.org/WAI/WCAG21/Understanding/status-messages)
+
+### Keeping one observation cutoff across pages · 3 December 2026
+
+The compiled ranked fallback can filter for listings that may need rechecking.
+It captures the cutoff on the first page and reuses it when opening either
+the next page or the first page again. Refresh takes a fresh cutoff. The
+same filter also includes closed and unverified observations. A malformed
+timestamp remains undated even if it starts with digits.
+
+On a 120,000-job fixture at 1,280 and 412 pixels, a listing crossed the
+72-hour boundary while the list was open. The next page and the return to
+page one kept the original 59 matching listings. Refresh showed 60 in the
+same ranked generation. The Previous control held keyboard focus and every
+ranked page request returned HTTP 200. All three owned listeners closed.
+The compiled asset SHA-256 was
+`7f82df3045b1b428710abcab59869de02f053b6357143e3f089fe216ce3fe329`.
+[Stable query inputs across cursor requests](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/paginate-search-results) · [Pagination contract](https://google.aip.dev/158)

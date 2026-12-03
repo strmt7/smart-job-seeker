@@ -27,6 +27,7 @@ pub struct RankFilter<'a> {
     pub visibility: RankVisibility,
     pub review_only: bool,
     pub query: &'a str,
+    pub recent_observation: Option<std::ops::RangeInclusive<i64>>,
 }
 
 pub struct RankPosition {
@@ -115,6 +116,12 @@ impl Store {
     ) -> Result<RankPage, StoreError> {
         const ARCHIVED: &str = "COALESCE(v.archived,0)";
         const AVAILABILITY_REVIEW: &str = "COALESCE(o.status IN ('closed','unknown'),0)";
+        // A numeric prefix, whitespace or negative value is not a recent
+        // observation. SQLite CAST alone accepts prefixes that Rust rejects.
+        const POSITIVE_OBSERVED_AT: &str = "CASE
+            WHEN j.last_seen NOT GLOB '*[^0-9]*'
+                OR (j.last_seen GLOB '+*' AND substr(j.last_seen,2) NOT GLOB '*[^0-9]*')
+            THEN CAST(j.last_seen AS INTEGER) ELSE 0 END";
         let visibility = match filter.visibility {
             RankVisibility::Active => format!("{ARCHIVED}=0 AND {AVAILABILITY_REVIEW}=0"),
             RankVisibility::Archived => format!("{ARCHIVED}=1"),
@@ -131,17 +138,25 @@ impl Store {
         } else {
             "instr(p.search_text,?1)>0"
         };
+        let observation = if filter.recent_observation.is_some() {
+            format!("{AVAILABILITY_REVIEW}=1 OR {POSITIVE_OBSERVED_AT} NOT BETWEEN ?2 AND ?3")
+        } else {
+            "?2 IS NULL AND ?3 IS NULL".to_owned()
+        };
+        let recent = filter.recent_observation.as_ref();
+        let start = recent.map(|window| *window.start());
+        let end = recent.map(|window| *window.end());
         let scope = format!(
             "FROM ranked_positions p
              JOIN jobs j ON j.id=p.job_id
              LEFT JOIN job_visibility v ON v.job_id=p.job_id
              LEFT JOIN jobicy_observations o ON o.job_id=p.job_id AND j.source='jobicy' AND j.canonical_url=o.listing_url
-             WHERE ({visibility}) AND ({search}) {review}"
+             WHERE ({visibility}) AND ({search}) AND ({observation}) {review}"
         );
         let total = if after.is_none() {
             Some(self.conn.query_row(
                 &format!("SELECT count(*) {scope}"),
-                [filter.query],
+                params![filter.query, start, end],
                 |row| row.get(0),
             )?)
         } else {
@@ -150,9 +165,15 @@ impl Store {
         let mut query = self.conn.prepare_cached(&format!(
             "SELECT p.position,p.job_id,substr(j.title,1,300),substr(j.employer,1,200),substr(j.location,1,300),
                     p.excluded,{ARCHIVED},{AVAILABILITY_REVIEW}
-             {scope} AND p.position>?2 ORDER BY p.position LIMIT ?3"
+             {scope} AND p.position>?4 ORDER BY p.position LIMIT ?5"
         ))?;
-        let mut rows = query.query(params![filter.query, after.unwrap_or(0), PAGE_SIZE + 1])?;
+        let mut rows = query.query(params![
+            filter.query,
+            start,
+            end,
+            after.unwrap_or(0),
+            PAGE_SIZE + 1
+        ])?;
         let mut jobs = Vec::new();
         let mut position = 0;
         while let Some(row) = rows.next()? {
@@ -243,6 +264,7 @@ mod tests {
                     visibility: RankVisibility::All,
                     review_only: false,
                     query: "",
+                    recent_observation: None,
                 },
                 None,
             )

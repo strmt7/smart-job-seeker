@@ -416,10 +416,11 @@ all five CI jobs at `3edb6bbe`.
    when a publication is interrupted before commit. Bring the following
    slices to the same level of evidence before changing the default view.
 
-   1. Capture the observation cutoff on the first page, and bind it to each
-      cursor when the observation-only filter is applied. Test a listing
-      crossing the age boundary while two sessions browse, and recheck the
-      current observation in the selected detail.
+   1. The observation filter fixes one cutoff for forward and backward
+      navigation. The browser crossed the age boundary at both widths and
+      changed the result count only after explicit refresh. Complete the
+      joint two-session race and compare the selected detail's current
+      observation with the page's captured view. [Cutoff qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-one-observation-cutoff-across-pages--3-december-2026)
    2. Render page-level visible selection using exact IDs. Read saved
       selections and queue eligibility through the existing scoped endpoints.
       Qualify page changes, failed retries, concurrent archive or status
