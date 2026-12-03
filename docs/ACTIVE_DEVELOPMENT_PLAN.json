@@ -146,8 +146,19 @@
       "same_ordered_ids": true, "compiled_linux_upgrade": {"from_schema": 69, "to_schema": 70,
         "ordinary_cursor_retained": true, "publication_reused": true, "restored_pdfs": 5,
         "draft_bytes": 14346385, "verified_packet_members": 9, "tracker_unchanged": true},
-      "real_model_starts": 0, "browser_queue_connected": false,
+      "real_model_starts": 0, "browser_queue_connected": true,
       "latest_linux_ranked_control_completed_during_cold_read": false
+    },
+    "automatic_fit_ranked_controller": {
+      "source": "fed65d21e76fe8e8d021d50e9b11646dc01842c3", "explicit_opt_in": true,
+      "test_cases": {"linux_rust": 1562, "javascript": 214, "compiled_layout_and_zoom": 358},
+      "controller_fixture_jobs": [50000,90000,120000], "controller_ordered_candidates": [20000,36000,48000],
+      "browser_widths": [1280,412], "browser_candidates_per_width": 121,
+      "browser_pages_after_resume_per_width": 3, "browser_collected_tasks_per_width": 3,
+      "browser_inactive_skips_per_width": 1, "browser_selected_job_retained": true,
+      "closed_application_listeners": 3, "external_requests": 0, "real_model_starts": 0,
+      "installed_windows_controller_qualification": "pending",
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#running-automatic-estimates-from-ranked-pages"
     },
     "fit_completion_snapshot": {
       "source": "704c3913fb50c12df3baee0b31a2f42e7308717f", "matched_http_responses": 20,

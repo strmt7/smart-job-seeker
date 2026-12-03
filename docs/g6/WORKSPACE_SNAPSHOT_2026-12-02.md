@@ -2167,3 +2167,37 @@ tracker bytes. Uninstall and cleanup removed the temporary firewall rule,
 account and profile. The minimal package SHA-256 was
 `1b3d024054954bcd4c24c3cbc6cf0ba8eeed61549f06bb879b0af3c137f34d39`.
 [Windows offline setup receipt](https://github.com/strmt7/smart-job-seeker/actions/runs/47184565554/job/144532836553) · [Offline qualifier](../../tools/qualify_offline_pdf_setup.py)
+
+#### Running automatic estimates from ranked pages
+
+At `fed65d21`, the ranked view can use the saved automatic assessment setting.
+After the profile and qualifications load, **Start estimates for ranked jobs**
+reads the fixed active candidate view. Each request returns up to 50
+candidates. The browser checks saved estimates for up to 20 candidates at a
+time and collects each started task by its exact job and task IDs. Stopping
+lets the active estimate finish. Reopening the ranked view requires a fresh
+start for new work. An assessment already owned by that tab can still be
+recovered.
+
+Three simulated controller tests walked 20,000, 36,000 and 48,000 ordered
+candidates in the 50,000-, 90,000- and 120,000-job fixtures. They verified
+the requested start order, skipped a role that became inactive and retained
+the selected job. Separate tests exercised a changed cursor, a stop during
+the pending check, an incomplete status batch and recovery from an owned
+start intent before reading the next page.
+
+The optimized Chromium app exercised the real ranked candidate endpoint on
+121 fictional roles at 1,280 and 412 pixels. Each run made one initial full
+view request and entered the ranked fallback. The controller issued no
+candidate requests before opt-in, stopped after collecting the first
+simulated estimate, then resumed and checked all 121 candidates in three
+pages. It collected three exact simulated tasks and skipped one inactive
+start per width. The selected role remained the same and the saved task
+pointer cleared after collection. All three app listeners closed and no
+requests reached an external site or the model worker.
+
+The full Linux workspace passed 1,562 Rust tests with 332 ignored. All 214
+JavaScript tests and 358 compiled Chromium layout and zoom cases passed.
+The optimized executable SHA-256 was
+`cd9a9557e8649774656eeeb176275c817c2aa7d32b4b742c05fb621d45a298fd`.
+[Controller commit](https://github.com/strmt7/smart-job-seeker/commit/fed65d21e76fe8e8d021d50e9b11646dc01842c3) · [Controller regression](../../apps/web_app/tests/ranked-automatic-fit-ui.test.js)

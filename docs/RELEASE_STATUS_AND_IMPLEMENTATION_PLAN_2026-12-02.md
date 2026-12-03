@@ -1,6 +1,6 @@
 # Release status and implementation plan
 
-Updated 3 December 2026 · Single-worker development on `main` · Windows-first prototype
+Updated 4 December 2026 · Single-worker development on `main` · Windows-first prototype
 
 A job seeker can save and shortlist a role, archive it without losing its
 application stage, prepare an unsent email with selected PDFs, and recover the
@@ -33,9 +33,9 @@ arms and browser extraction paths. Each refactor has an entry point and
 a workflow test below.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#expanded-december-3-route-ledger)
 
-The latest CPU checkpoint passed 1,561 Rust workspace tests and all 358
+The latest CPU checkpoint passed 1,562 Rust workspace tests and all 358
 compiled layout and zoom checks. The app exited cleanly and all three
-keyboard dividers passed. The JavaScript suite passed 208 cases and the
+keyboard dividers passed. The JavaScript suite passed 214 cases and the
 Python tools passed 175. The current local Chromium suite passed 143 cases
 with four filtered out. The Rust workspace contained 332 ignored cases and
 the Python runner skipped 19. Separate local app fixtures passed the wizard
@@ -601,9 +601,8 @@ child's exit before completing shutdown.
    before starting it. The 120,000-job browser fixture verified exact order,
    a concurrent archive change and two simulated completions without another
    full ranking read. Qualify new starts and a lost task response with a
-   reviewed local model on the installed workspace. Automatic assessments
-   still wait for the full view before starting new work. Measure and scope
-   that separate queue before making ranked pages the default.
+   reviewed local model on the installed workspace. The automatic ranked
+   queue has its own explicit start and stop control and fixture coverage.
    [Ranked assessment qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#starting-an-assessment-from-selected-ranked-jobs)
 
    The existing automatic queue now indexes each current dashboard by
@@ -612,8 +611,8 @@ child's exit before completing shutdown.
    check. Both versions started the same 219 simulated tasks in order after
    skipping the archived job. Median control-path runtime changed from
    695.6 to 179.0 ms with immediate fixture responses. This measures the
-   browser controller without model or network time. The remaining ranked
-   queue needs bounded candidate pages before rollout.
+   browser controller without model or network time. The ranked queue uses
+   a separate bounded candidate view.
    At `a24278ad`, the start route checks the saved automatic setting, role
    scope, visibility, source availability and application stage before
    preparing a model request. The paired compiled check returned distinct
@@ -652,17 +651,32 @@ child's exit before completing shutdown.
    check unmet.
    [Ranked workspace qualification](../tools/qualify_ranked_workspace.py) · [Workspace upgrade qualification](../tools/qualify_workspace_backup.py)
 
-   Connect the ranked browser controller to that view. Check saved
-   assessment status in batches of at most 20 IDs. Resume an owned in-flight
-   task by its exact job and task IDs before reading another page. On cursor
-   invalidation, restart at the first page and recheck saved assessments.
-   Recheck the saved eligibility before each start. A newly archived role
-   must return an inactive outcome. Turning automatic assessment off must
-   stop additional starts. Report how far the queue scanned and preserve
-   the user's selected role. Before enabling the queue by default, compare
-   ordered starts, skipped jobs and cursor traffic on the same 50,000-,
-   90,000- and 120,000-job fixtures with simulated workers.
-   [Exact admission](../apps/web_app/src/fit_routes.rs)
+   The ranked controller now checks saved assessment status in batches of
+   up to 20 IDs, collects an owned result by exact job and task ID, and
+   reports how far it scanned. A changed cursor causes one restart and
+   current saved results are reused. When the user stops the queue, the
+   current result is still collected. The server checks saved eligibility
+   before each new start. Tests compared complete ordered candidates at
+   50,000, 90,000 and 120,000 jobs and verified the active-job selection,
+   exact simulated start order, a newly inactive role and stopping during
+   a pending check. The compiled Chromium app exercised explicit start,
+   stop and resume with 121 candidate rows at both widths.
+   [Ranked controller evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#running-automatic-estimates-from-ranked-pages) · [Exact admission](../apps/web_app/src/fit_routes.rs)
+
+   Hosted Windows run `47211498979` was queued against the candidate-view
+   checkpoint. It requests both the 120,000-job encrypted rank fixture and
+   the earlier encrypted workspace upgrade. The ranked controller was
+   added in the subsequent CPU checkpoint.
+   [Combined native qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47211498979)
+
+   For installed Windows qualification, use the disposable encrypted
+   workspace and a simulated worker to repeat the queue control flow. Hold
+   a pending response and change the automatic setting from another tab.
+   Confirm the saved-setting check prevents a new start and the active
+   selection survives. Exercise a changed-stage cursor and a view reload
+   with an owned task. Record pages, admitted and skipped job IDs, recovered
+   tasks, control response times and listener cleanup. Keep opt-in while
+   evaluating the effect of a default change on large workspaces.
 
    A saved document batch can now be resumed on ranked pages. It collects the
    matching document kind, verifies the next saved role by ID, and skips an
