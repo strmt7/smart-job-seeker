@@ -21,8 +21,10 @@
 //!   them.
 
 mod captured_frame;
+mod document_field;
 mod file_readback;
 mod recorded_combobox;
+use document_field::{project_form_field, ChoiceSource, FieldIdentity};
 use file_readback::{FileExpectation, FileInspection, FileSelectionReadback};
 mod conditional_field;
 #[cfg(all(test, windows))]
@@ -4247,6 +4249,9 @@ impl CdpDriver {
         })
     }
 
+    /// Inspects one document or frame and returns its ordered fields and review observations.
+    /// `url` supplies the schema origin. `root` is the current DevTools DOM tree.
+    /// A protocol failure that prevents a stable field reference is returned as `DriverError`.
     fn read_form_document(
         &mut self,
         url: &str,
@@ -6047,141 +6052,28 @@ impl CdpDriver {
             if native_datalist && !walls.iter().any(|wall| wall == NATIVE_DATALIST_REVIEW) {
                 walls.push(NATIVE_DATALIST_REVIEW.into());
             }
-            if input_type == "number"
-                && ["min", "max", "step"].iter().any(|key| {
-                    control
-                        .attrs
-                        .get(*key)
-                        .is_some_and(|value| value.len() > 128)
-                })
-            {
-                walls.push(
-                    "numeric constraints exceed the inspection limit; review manually".into(),
-                );
-            }
-            let field_type = match (control.tag.as_str(), input_type.as_str()) {
-                _ if recorded_comboboxes.contains(&control.node_id) => FormFieldType::Select {
-                    options: control.options.clone(),
-                },
-                _ if recorded_radios.contains(&control.node_id) => FormFieldType::Radio {
-                    options: control.options.clone(),
-                },
-                ("input", _) if native_datalist => FormFieldType::Select {
-                    options: control.options.clone(),
-                },
-                (_, "file") => FormFieldType::File,
-                (_, "checkbox") => FormFieldType::Checkbox,
-                (_, "radio") => FormFieldType::Radio { options: vec![] },
-                (_, "select") if control.attrs.contains_key("multiple") => {
-                    FormFieldType::MultiSelect {
-                        options: control.options.clone(),
-                    }
-                }
-                (_, "select") => FormFieldType::Select {
-                    options: control.options.clone(),
-                },
-                (_, "number") => FormFieldType::Number {
-                    min: control
-                        .attrs
-                        .get("min")
-                        .filter(|value| value.len() <= 128)
-                        .cloned(),
-                    max: control
-                        .attrs
-                        .get("max")
-                        .filter(|value| value.len() <= 128)
-                        .cloned(),
-                    step: control
-                        .attrs
-                        .get("step")
-                        .filter(|value| value.len() <= 128)
-                        .cloned(),
-                },
-                (_, "email") => FormFieldType::Email,
-                (_, "date") => FormFieldType::Date,
-                (_, "month") => FormFieldType::Month,
-                (_, "time") => FormFieldType::Time,
-                (_, "datetime-local") => FormFieldType::DateTimeLocal,
-                ("textarea", _) => FormFieldType::TextArea,
-                (_, _) if supported_editing_host(&control.tag, &control.attrs) => {
-                    FormFieldType::TextArea
-                }
-                _ => FormFieldType::Text,
-            };
-            let pattern = if control.tag == "input"
-                && matches!(
-                    input_type.as_str(),
-                    "text" | "email" | "search" | "tel" | "url"
-                ) {
-                match control.attrs.get("pattern") {
-                    Some(value) if value.len() <= 512 => Some(value.clone()),
-                    Some(_) => {
-                        walls.push("A field format pattern exceeds the inspection limit; review it manually".into());
-                        None
-                    }
-                    None => None,
-                }
+            let choice_source = if recorded_comboboxes.contains(&control.node_id) {
+                ChoiceSource::RecordedCombobox
+            } else if recorded_radios.contains(&control.node_id) {
+                ChoiceSource::RecordedRadio
+            } else if native_datalist {
+                ChoiceSource::Datalist
             } else {
-                None
+                ChoiceSource::Native
             };
-            fields.push(FormField {
-                context: waypoint_applications::form_mapping::FormFieldContext {
+            fields.push(project_form_field(
+                control,
+                &input_type,
+                choice_source,
+                FieldIdentity {
+                    selector,
+                    label,
+                    required,
+                    sensitive,
                     sections: section_path,
-                    select_prompt: control.select_prompt.clone(),
                 },
-                selector,
-                label,
-                field_type,
-                required,
-                sensitive,
-                editing_mode: if supported_editing_host(&control.tag, &control.attrs) {
-                    Some(
-                        if control
-                            .attrs
-                            .get("contenteditable")
-                            .is_some_and(|value| value.eq_ignore_ascii_case("plaintext-only"))
-                        {
-                            waypoint_applications::form_mapping::EditingMode::PlainText
-                        } else {
-                            waypoint_applications::form_mapping::EditingMode::RichText
-                        },
-                    )
-                } else {
-                    None
-                },
-                max_length_utf16: if control.tag == "textarea"
-                    || (control.tag == "input"
-                        && matches!(
-                            input_type.as_str(),
-                            "text" | "email" | "search" | "tel" | "url"
-                        )) {
-                    control
-                        .attrs
-                        .get("maxlength")
-                        .and_then(|value| value.trim().parse::<u32>().ok())
-                } else {
-                    None
-                },
-                min_length_utf16: if control.tag == "textarea"
-                    || (control.tag == "input"
-                        && matches!(
-                            input_type.as_str(),
-                            "text" | "email" | "search" | "tel" | "url"
-                        )) {
-                    control
-                        .attrs
-                        .get("minlength")
-                        .and_then(|value| value.trim().parse::<u32>().ok())
-                } else {
-                    None
-                },
-                pattern,
-                autocomplete: control
-                    .attrs
-                    .get("autocomplete")
-                    .filter(|value| value.len() <= 128)
-                    .cloned(),
-            });
+                &mut walls,
+            ));
         }
 
         let mut selectors = std::collections::HashSet::new();
