@@ -2349,6 +2349,7 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen, recheckSelecte
 
   let trail = [null], nextCursor = null, filtersApplied, total = 0;
   let request = 0, pending = false, choices = [];
+  let localChange = 0;
   let sorted = null, sortedPage = 0, sortedFitRevision = 0, sortedCursor = null, assessmentRevision = null, visibleRows = [];
   const pageSize = 50;
   const limit = 10000;
@@ -2424,25 +2425,41 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen, recheckSelecte
     }));
   }
 
-  async function load(page, wanted, {knownChange = false, checkSelection = false} = {}) {
+  /**
+   * Loads the requested page or retains the previous confirmed page on a read failure.
+   * @param {Array<object|null>} page Cursor trail ending at the page to read.
+   * @param {object} wanted Applied search and visibility filters.
+   * @param {{knownChange?: boolean, checkSelection?: boolean, keepPrevious?: boolean}} [options] Known change, selected-job refresh and failure recovery flags.
+   * @returns {Promise<void>} Resolves after applying the current response or displaying a retry status.
+   */
+  async function load(page, wanted, {knownChange = false, checkSelection = false, keepPrevious = true} = {}) {
     const sequence = ++request;
     const current = () => panel.isConnected && sequence === request;
+    const sameView = filtersApplied && Object.entries(wanted).every(([key, value]) => filtersApplied[key] === value);
+    const changeAtStart = localChange;
+    let changed = knownChange;
     pending = true;
-    sorted = null;
-    sortStatus.textContent = '';
+    choices = [];
+    results.replaceChildren();
     updateNavigation();
     status.textContent = 'Loading ranked jobs…';
-    showRows([], wanted, current);
     try {
       let data = await readPage(wanted, page[page.length - 1]);
       if (!current()) return;
-      const changed = data.status === 'changed';
-      if (changed) {
+      if (data?.status === 'changed') {
+        changed = true;
         page = [null];
         data = await readPage(wanted, null);
         if (!current()) return;
       }
-      if (data.status !== 'current') throw new Error('Ranked jobs changed again. Refresh to retry.');
+      if (data?.status !== 'current') throw new Error('Ranked jobs changed again. Refresh to retry.');
+      if (!Array.isArray(data.jobs) || data.jobs.some(job => typeof job?.id !== 'string'
+          || typeof job.title !== 'string' || typeof job.employer !== 'string')
+          || (page.length === 1 && (!Number.isSafeInteger(data.total) || data.total < 0))) {
+        throw new Error('The saved ranked page response is incomplete.');
+      }
+      sorted = null;
+      sortStatus.textContent = '';
       if (page.length === 1) {
         total = data.total;
         page = [data.first];
@@ -2452,16 +2469,26 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen, recheckSelecte
       trail = page;
       showRows(data.jobs, wanted, current);
       const label = total === 1 ? 'job' : 'jobs';
-      status.textContent = (changed || knownChange ? 'Saved jobs changed. ' : '')
+      status.textContent = (changed ? 'Saved jobs changed. ' : '')
         + (total ? `Page ${trail.length} · ${data.jobs.length} shown · ${total} ${label}` : 'No ranked jobs match these filters.');
-      if (changed || knownChange || checkSelection) void recheckSelectedJob();
+      if (changed || checkSelection) void recheckSelectedJob();
     } catch (error) {
       if (!current()) return;
-      trail = [null];
-      nextCursor = null;
-      total = 0;
-      showRows([], wanted, current);
-      status.textContent = `Could not load ranked jobs. ${error.message}`;
+      const readUnavailable = !error.httpStatus || error.httpStatus >= 500;
+      if (keepPrevious && sameView && !changed && readUnavailable && changeAtStart === localChange) {
+        showRows(visibleRows, filtersApplied, current);
+        const pageNumber = sorted ? sortedPage + 1 : trail.length;
+        status.textContent = `Could not load ranked jobs. ${error.message} Showing confirmed page ${pageNumber}.`;
+      } else {
+        filtersApplied = null;
+        trail = [null];
+        nextCursor = null;
+        total = 0;
+        sorted = null;
+        sortStatus.textContent = '';
+        showRows([], wanted, current);
+        status.textContent = `Could not load ranked jobs. ${error.message}`;
+      }
     } finally {
       if (current()) {
         pending = false;
@@ -2608,7 +2635,10 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen, recheckSelecte
   return {
     panel,
     syncSelection,
-    refresh() { if (panel.open && !pending && filtersApplied) void load(trail, filtersApplied); },
+    refresh() {
+      localChange++;
+      if (panel.open && !pending && filtersApplied) void load(trail, filtersApplied, {keepPrevious: false});
+    },
   };
 }
 
