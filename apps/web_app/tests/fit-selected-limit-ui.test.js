@@ -15,7 +15,9 @@ const block = prefix => {
   return source.slice(start + 1, end + 2);
 };
 const limit = line('const FIT_BATCH_LIMIT');
-const update = line('function updateSelection()');
+const update = block('function updateSelection()');
+const allowed = block('function canRunFitBatch()');
+const assess = block('function assessSelectedJobs()');
 const click = line("document.querySelector('#assess-selected').addEventListener");
 const restore = `${block('function restoreFitBatch(')}\nrestoreFitBatch();`;
 const inactiveCheck = source.match(/^function inactiveSavedJob\([^\n]*\n[^\n]*\n}/m)?.[0];
@@ -30,15 +32,15 @@ function context(size, saved = null) {
     selectedJobs: new Set(Array.from({length:size}, (_, i) => `job-${i}`)),
     shortlisting: false, fitBatchRunning: false, autoFitRunning: false, selectionReconciled: true, rankedRecovery: false,
     saveJobSelection: () => true,
-    fitBatch: null, runs: 0,
+    fitBatch: null, runs: 0, lastOptions: null,
     document: {querySelector(selector) {
       if (!nodes.has(selector)) nodes.set(selector, {addEventListener: (_type, fn) => { listeners[selector] = fn; }});
       return nodes.get(selector);
     }},
     sessionStorage: {getItem: key => storage.get(key), removeItem: key => storage.delete(key)},
-    saveFitBatch() {}, runFitBatch() { ctx.runs++; },
+    saveFitBatch() {}, runFitBatch(options) { ctx.runs++; ctx.lastOptions = options; },
   };
-  vm.runInNewContext(`${limit}\n${update}\n${click}`, ctx);
+  vm.runInNewContext([limit, update, allowed, assess, click].join('\n'), ctx);
   return {ctx, nodes, listeners, storage};
 }
 const full = context(100);
@@ -48,6 +50,24 @@ full.listeners['#assess-selected']();
 assert.equal(full.ctx.fitBatch.ids.length, 100);
 assert.equal(full.ctx.runs, 1);
 const over = context(101);
+over.ctx.updateSelection();
+assert.equal(over.nodes.get('#assess-selected').disabled, true);
+over.listeners['#assess-selected']();
+assert.equal(over.ctx.runs, 0);
+const ranked = context(2);
+ranked.ctx.rankedRecovery = true;
+ranked.ctx.selectionReconciled = false;
+ranked.ctx.updateSelection();
+assert.equal(ranked.nodes.get('#assess-selected').disabled, false);
+assert.equal(ranked.ctx.runs, 0, 'selection alone never starts a model');
+ranked.listeners['#assess-selected']();
+assert.deepEqual([...ranked.ctx.fitBatch.ids], ['job-0', 'job-1']);
+assert.equal(ranked.ctx.lastOptions.resumeRanked, true);
+ranked.ctx.fitBatchRunning = true;
+ranked.listeners['#assess-selected']();
+assert.equal(ranked.ctx.runs, 1, 'a click while running does not dispatch the same batch again');
+over.ctx.rankedRecovery = true;
+over.ctx.selectionReconciled = false;
 over.ctx.updateSelection();
 assert.equal(over.nodes.get('#assess-selected').disabled, true);
 over.listeners['#assess-selected']();

@@ -135,7 +135,21 @@ async function recoverPendingApplicationCheck(){
  }finally{applicationCheckRecovering=false;}
 }
 function element(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;}
-function updateSelection(){const saved=!selectionReconciled||saveJobSelection(sessionStorage,selectedJobs),browseOnly=['archived','availability'].includes(document.querySelector('#job-visibility-filter')?.value);document.querySelector('#selected-count').textContent=`${selectedJobs.size} selected${!saved?' · selection may not survive reload':''}`;document.querySelector('#shortlist-selected').disabled=!selectionReconciled || browseOnly || shortlisting || selectedJobs.size===0;document.querySelector('#assess-selected').disabled=(!selectionReconciled && (!fitBatch || !rankedRecovery)) || shortlisting || fitBatchRunning || autoFitRunning || (!fitBatch && (browseOnly || selectedJobs.size===0 || selectedJobs.size>FIT_BATCH_LIMIT));document.querySelector('#select-visible').disabled=!selectionReconciled || browseOnly || shortlisting;document.querySelector('#clear-selection').disabled=shortlisting || selectedJobs.size===0;return saved;}
+/**
+ * Updates the selected-job toolbar and persists a reconciled selection.
+ * @returns {boolean} Whether selection persistence succeeded or was unnecessary.
+ */
+function updateSelection() {
+  const saved = !selectionReconciled || saveJobSelection(sessionStorage, selectedJobs);
+  const browseOnly = ['archived', 'availability'].includes(document.querySelector('#job-visibility-filter')?.value);
+  const canSelect = selectionReconciled && !browseOnly && !shortlisting;
+  document.querySelector('#selected-count').textContent = `${selectedJobs.size} selected${!saved ? ' · selection may not survive reload' : ''}`;
+  document.querySelector('#shortlist-selected').disabled = !canSelect || selectedJobs.size === 0;
+  document.querySelector('#assess-selected').disabled = !canRunFitBatch();
+  document.querySelector('#select-visible').disabled = !canSelect;
+  document.querySelector('#clear-selection').disabled = shortlisting || selectedJobs.size === 0;
+  return saved;
+}
 function constraintReviewLabel(row){return Array.isArray(row?.unknown_constraints)&&row.unknown_constraints.some(reason=>typeof reason==='string'&&reason.trim())?'Search criteria need review':null;}
 function showPreferenceEvidence(output,item){if(item.source!=='preference')return;if(item.status==='unknown'&&typeof item.review_evidence==='string'&&item.review_evidence){output.append(element('p',`Unscored job excerpt for review: ${item.review_evidence}`,'footnote'));if(typeof item.review_evidence_context==='string'&&item.review_evidence_context!==item.review_evidence)output.append(element('p',`Surrounding job text: ${item.review_evidence_context}`,'footnote'));return;}if(!item.qualification)return;output.append(element('p',`Job evidence: ${item.qualification}`,'footnote'));if(typeof item.evidence_context==='string' && item.evidence_context!==item.qualification)output.append(element('p',`Surrounding job text: ${item.evidence_context}`,'footnote'));}
 function repeatabilityRangeMessage(change){if(!change || !['previous_lower','previous_upper','lower_change','upper_change'].every(key=>Number.isInteger(change[key])))return 'Previous range unavailable. ';const {previous_lower:lower,previous_upper:upper,lower_change:dl,upper_change:du}=change;if(lower<0||upper>100||lower>upper||lower+dl<0||upper+du>100||lower+dl>upper+du)return 'Previous range unavailable. ';const signed=n=>n>0?`+${n}`:String(n);return `Previous range ${lower}–${upper}%; lower bound change ${signed(dl)}, upper bound change ${signed(du)} percentage points. `;}
@@ -2267,14 +2281,22 @@ function showRankedRecovery({sizeLimit = false, resume = false} = {}) {
     const request = selectionRequest;
     const selected = await readSelected(current);
     if (isCurrentRecovery() && request === selectionRequest && activeJobId === current) drawSelected(selected);
-  }, () => ranked.syncSelection());
+  }, () => {
+    ranked.syncSelection();
+    updateSelection();
+  });
   const remember = sizeLimit || resume ? rememberRankedPagesOnReload : null;
-  const ranked = rankedRecoveryPages(selectSavedJob, shortlist.sync, remember, recheckSelectedJob);
+  const ranked = rankedRecoveryPages(selectSavedJob, () => {
+    shortlist.sync();
+    updateSelection();
+  }, remember, recheckSelectedJob);
   jobs.replaceChildren(field, open, retry, message, ranked.panel, shortlist.panel);
-  const batchPanels = [];
-  if (fitBatch) batchPanels.push(rankedBatchPanel('#fit-batch-status', ['#assess-selected', '#stop-fit-batch'], null, renderFitBatch));
+  const fitPanel = rankedBatchPanel('#fit-batch-status', ['#assess-selected', '#stop-fit-batch'], null, renderFitBatch);
+  fitPanel.prepend(element('p', `Assess up to ${FIT_BATCH_LIMIT} selected jobs sequentially.`, 'footnote'));
+  const batchPanels = [fitPanel];
   if (draftBatch) batchPanels.push(rankedBatchPanel('#batch-draft-status', ['#batch-draft', '#batch-draft-stop', '#batch-draft-skip'], '#batch-draft-log', renderDraftBatch));
-  message.after(...batchPanels);
+  shortlist.panel.after(...batchPanels);
+  renderFitBatch();
   if (resume) ranked.panel.open = true;
 
   const previous = activeJobId;
@@ -2331,7 +2353,7 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen, recheckSelecte
   const previous = element('button', 'Previous ranked page');
   const next = element('button', 'Next ranked page');
   const refreshPage = element('button', 'Refresh ranked pages');
-  const selectVisible = element('button', 'Select visible jobs for shortlist');
+  const selectVisible = element('button', 'Select visible jobs');
   const sortReviewed = element('button', 'Sort ranked jobs by reviewed fit');
   const sortAttention = element('button', 'Prioritize ranked fit review');
   const resetOrder = element('button', 'Restore ranked order');
@@ -2360,14 +2382,14 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen, recheckSelecte
     }
     selectVisible.setAttribute('aria-disabled', String(shortlisting || pending || selectedJobs.size >= limit
       || choices.every(({box}) => box.checked)));
-    const count = `${selectedJobs.size} selected for shortlist`;
+    const count = `${selectedJobs.size} selected`;
     if (selectedCount.textContent !== count) selectedCount.textContent = count;
   }
   function saveSelection() {
     const saved = saveJobSelection(sessionStorage, selectedJobs);
     syncSelection();
     selectionChanged();
-    if (!saved) notify('The shortlist selection may not survive reload.');
+    if (!saved) notify('The job selection may not survive reload.');
   }
   selectVisible.addEventListener('click', () => {
     if (selectVisible.getAttribute('aria-disabled') === 'true' || shortlisting) return;
@@ -2407,10 +2429,10 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen, recheckSelecte
         job.archived && 'Archived', job.availability_review && 'Availability needs review'].filter(Boolean);
       row.append(open, element('p', details.join(' · '), 'footnote'));
       if (job.can_shortlist && ['active', 'all'].includes(wanted.visibility)) {
-        const label = element('label', ' Select for shortlist');
+        const label = element('label', ' Select job');
         const box = document.createElement('input');
         box.type = 'checkbox';
-        box.setAttribute('aria-label', `Select ${job.title} at ${job.employer} for shortlist`);
+        box.setAttribute('aria-label', `Select ${job.title} at ${job.employer}`);
         box.addEventListener('change', () => {
           if (!shortlisting && !box.checked) selectedJobs.delete(job.id);
           if (!shortlisting && box.checked && selectedJobs.size < limit) selectedJobs.add(job.id);
@@ -3666,11 +3688,23 @@ document.querySelector('#clear-selection').addEventListener('click',()=>{selecte
 document.querySelector('#job-page-previous').addEventListener('click',()=>{if(jobPage>0){jobPage--;renderJobs();}});
 document.querySelector('#job-page-next').addEventListener('click',()=>{jobPage++;renderJobs();});
 function saveFitBatch(){if(fitBatch)sessionStorage.setItem('waypoint-fit-batch',JSON.stringify(fitBatch));else sessionStorage.removeItem('waypoint-fit-batch');}
+
+/**
+ * Checks whether the user can start or resume an assessment batch.
+ * @returns {boolean} Whether the current view, selection and worker state permit the action.
+ */
+function canRunFitBatch() {
+  if (shortlisting || fitBatchRunning || autoFitRunning || (!selectionReconciled && !rankedRecovery)) return false;
+  if (fitBatch) return true;
+  const visibility = document.querySelector('#job-visibility-filter')?.value;
+  const browseOnly = !rankedRecovery && ['archived', 'availability'].includes(visibility);
+  return !browseOnly && selectedJobs.size > 0 && selectedJobs.size <= FIT_BATCH_LIMIT;
+}
+
 function renderFitBatch() {
  const assess = document.querySelector('#assess-selected');
  const stop = document.querySelector('#stop-fit-batch');
  assess.textContent = fitBatch ? 'Resume assessments' : 'Assess selected with local AI';
- assess.hidden = rankedRecovery && !fitBatch;
  stop.hidden = !fitBatch;
  if (fitBatch) {
   stop.disabled = fitBatch.stop && fitBatchRunning;
@@ -3893,7 +3927,19 @@ async function runFitBatch({resumeRanked = false} = {}) {
  }
 }
 
-document.querySelector('#assess-selected').addEventListener('click',()=>{if(fitBatch){void runFitBatch({resumeRanked:rankedRecovery});return;}if(!selectionReconciled || !selectedJobs.size || selectedJobs.size>FIT_BATCH_LIMIT)return;fitBatch={ids:[...selectedJobs],index:0,failed:0,task:null,stop:false};saveFitBatch();void runFitBatch();});
+/**
+ * Starts an explicitly requested batch with the saved selection, or continues its saved progress.
+ * @returns {void} Persists a new batch and dispatches its asynchronous runner when available.
+ */
+function assessSelectedJobs() {
+  if (!canRunFitBatch()) return;
+  if (!fitBatch) {
+    fitBatch = {ids: [...selectedJobs], index: 0, failed: 0, task: null, stop: false};
+    saveFitBatch();
+  }
+  void runFitBatch({resumeRanked: rankedRecovery});
+}
+document.querySelector('#assess-selected').addEventListener('click', assessSelectedJobs);
 /**
  * Stops after the current job, or discards a finished result in a paused batch.
  * @returns {Promise<void>} Resolves after recording the stop or showing the reason it is paused.
