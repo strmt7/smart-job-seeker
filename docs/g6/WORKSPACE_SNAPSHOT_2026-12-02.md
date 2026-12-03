@@ -1994,6 +1994,25 @@ SHA-256 was
 `f82dfbbbf023d5800ceaba045631e297debc87ce1b6186f7af4c4bc0e2ef5b79`.
 [Settings recovery checks](../../apps/web_app/tests/pdf-setup-recovery-ui.test.js) · [Long-running operation guidance](https://google.aip.dev/151)
 
+#### Replaying the read-only PDF check
+
+The earlier settings view could lose the task ID if the **Check PDF tools**
+start response was interrupted. The next click encountered an uncollected
+check. The process also discarded a completed check as soon as one status
+request received it. The PDF probe now exposes its pending ID and replays its
+latest terminal versions for the same ID. The settings controller collects
+the existing check before attempting to start another.
+
+At 1,280 and 412 pixels, a compiled Chromium check used the pinned Python
+environment and interrupted the successful start response and the first
+terminal response. Each width issued one accepted start. Retry displayed the
+same Python, pypdf, PDFium and Pillow versions from the local worker. The
+browser made no setup or external requests. All three listeners closed.
+All 208 JavaScript and 358 real-zoom cases passed. The optimized candidate
+SHA-256 was
+`77ec9698abc9de1f73b24926a57a580b66c6d8d3b7b59399897065de19781ef1`.
+[Read-only task owner](../../apps/web_app/src/pdf_probe_task.rs) · [Settings fixture](../../apps/web_app/tests/pdf-setup-recovery-ui.test.js)
+
 #### Keeping new form inspections on active roles
 
 The compiled baseline offered a new inspection for a publisher-reported

@@ -11,15 +11,15 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint includes `e7dc41d5`. The Windows
+`acc24cee`. The CPU application checkpoint includes `fca142ac`. The Windows
 workspace migration ran at `376728e6`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/e7dc41d5) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/fca142ac) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `e7dc41d5` covers 276,938 physical lines across
-all 910 first-party source, test and configuration files. It maps
-12,711 function and callback spans. The method pass at the navigation refactor matched 303 literal
+The December source map for `fca142ac` covers 277,607 physical lines across
+all 913 first-party source, test and configuration files. It maps
+12,757 function and callback spans. The method pass matched 304 literal
 browser call sites, including related saved postings. One explicit call
 uses the computed form-snapshot route. Twenty-nine other calls use
 wrappers or conditional arguments.
@@ -61,6 +61,7 @@ extraction. Each refactor has an entry point and a workflow test below.
 | How should users carry work between installations? | Reactive Resume documents PDF, Word and reimportable JSON alongside its job tracker. Smart Jobseeker now measures exact PDF and application history recovery on the original Windows account. A future study should measure portable resume text separately from exact application packet recovery across accounts. | [Reactive Resume](https://rxresu.me/) |
 | How should a form correction survive a delayed page read? | Keep the current value and the proposed answer visible together. A change to the selection, answer or approval state invalidates the corresponding read. Announce the reason without moving keyboard focus. | [W3C input assistance](https://www.w3.org/WAI/WCAG22/Understanding/error-prevention-legal-financial-data.html) · [W3C status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html) |
 | What does useful data portability cover? | Huntr describes multiple CSV exports by record type. Teal describes job-tracker reports and an active-job download. OpenResume describes local résumé import. Compare a future tracker export on saved job IDs, revision, archive status and supported source fields, and test exact application packets separately through the existing restore. | [Huntr board export](https://help.huntr.co/en/articles/11757717-download-export-your-board) · [Teal dashboard](https://help.tealhq.com/en/articles/9524944-exploring-the-dashboard) · [OpenResume import](https://www.open-resume.com/resume-import) |
+| How do other products explain a match? | Teal documents included and missing résumé keywords alongside the source description. Huntr documents weighted qualification and responsibility alignment. Compare how easily a candidate can verify a cited claim, correct a false match and tell when the listing or candidate evidence changed. Keep candidate evidence, job requirements and preferences individually inspectable. | [Teal Job Matcher](https://help.tealhq.com/en/articles/12060992-using-the-job-matcher) · [Huntr Job Match Score](https://help.huntr.co/en/articles/12241684-job-match-score) |
 | What does a browser autofill product ask applicants to verify? | Simplify describes filling from a profile, applicant review and automatic tracking. Test the Smart Jobseeker workflow through a distinct final review, exact attachment verification, interruption and cold reopen. Score the observed result before recording a successful preparation. | [Simplify Copilot](https://simplify.jobs/copilot) |
 | Can the same listing address identify a different vacancy? | Bind downstream use to the observed listing revision, source and role. Recheck a prepared contact at the moment of use. Keep the historical observation if a new response changes the evidence. | [HTTP validators](https://www.rfc-editor.org/rfc/rfc9110.html#section-8.8) · [W3C provenance](https://www.w3.org/TR/prov-dm/#concept-entity) |
 | Can an opening reference identify a vacancy? | Stripe published one opening-ID reference across 757 postings for 727 distinct internal jobs. Other sampled Greenhouse boards also exposed distinct post IDs for one internal job. Keep the public posting ID, treat the reference label as guidance and qualify same-board internal IDs before using them as additional review evidence. | [Greenhouse public API](https://docs.greenhouse.io/job-board.html#list-jobs) · [Matched board sample](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-greenhouse-requisition-references-out-of-duplicate-suggestions--3-december-2026) |
@@ -441,6 +442,13 @@ diagnostic fails. Both Chromium widths followed one actual bundled Python
 setup through those two faults.
 [Settings recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-the-packaged-pdf-tools-during-setup)
 
+The read-only PDF dependency check now recovers its own native task after
+the start response is lost, and can replay its confirmed version receipt.
+Both Chromium widths recovered from an interrupted start and terminal
+response. Each made one accepted start and opened the same installed versions
+on retry. The older build left the first check running or awaiting collection.
+[Read-only PDF check evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#replaying-the-read-only-pdf-check)
+
 1. On a clean standard-user Windows account record OS, architecture, scaling,
    free disk, RAM, GPU, drivers and package digest. Cover fresh install,
    interrupted setup, offline restart, custom paths and repair. Exercise a
@@ -516,6 +524,15 @@ setup through those two faults.
    still wait for the full view before starting new work. Measure and scope
    that separate queue before making ranked pages the default.
    [Ranked assessment qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#starting-an-assessment-from-selected-ranked-jobs)
+
+   The existing automatic queue now indexes each current dashboard by
+   saved ID once. Five paired runs of the actual JavaScript used 90,000
+   rows, 220 stale results and a workspace replacement during the pending
+   check. Both versions started the same 219 simulated tasks in order after
+   skipping the archived job. Median control-path runtime changed from
+   695.6 to 179.0 ms with immediate fixture responses. This measures the
+   browser controller without model or network time. The remaining ranked
+   queue needs bounded selection and exact admission by ID before rollout.
 
    A saved document batch can now be resumed on ranked pages. It collects the
    matching document kind, verifies the next saved role by ID, and skips an
@@ -656,7 +673,14 @@ setup through those two faults.
    candidate facts and profile in a single snapshot. The saved input digest,
    bounded prompt excerpt and citation source use those same bytes. The paired
    HTTP responses remained identical and a regression checked the citation
-   byte boundary. Next, measure the lifetime of the read transaction and
+   byte boundary. Collection now derives its source coverage from that
+   same listing, reviewed fact counts and instructions. The Linux owner
+   checks include sampled descriptions, oversized facts, an edit beyond the
+   prompt limit and a later change to the reviewed facts. The paired
+   executable comparison preserved all 20 responses and started no model.
+   The supported Windows replay fixture now checks the exact stored
+   coverage alongside the assessment and review revision. Next, measure
+   the lifetime of the read transaction and
    assessment freshness during concurrent saved-profile and listing updates.
    Follow with the largest form and document route families after their callers
    are mapped.
@@ -675,9 +699,12 @@ setup through those two faults.
    change now withholds new manual or queued inspection while the saved
    record stays accessible. The Chromium fixture verified both widths and the
    native owner fixture held the same review while archiving and restoring its
-   job. Next, complete the full local form journey with real retained answers
-   and attachments and verify the resulting application record.
-   [Form route evidence](architecture/SOURCE_AUDIT_2026-11-21.md#form-inspection-and-field-projection) · [Archived inspection qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-new-form-inspections-on-active-roles)
+   job. Run the full local form journey with the hosted `reviewed_form_journey`
+   input. Its existing fixture checks field readback, provenance, a staged
+   attachment and the saved record. It needs Windows and the supported storage
+   option for sealed drafts. The Linux attempt reached that storage boundary
+   and stopped there. Use the native result for this stage.
+   [Form route evidence](architecture/SOURCE_AUDIT_2026-11-21.md#form-inspection-and-field-projection) · [Archived inspection qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-new-form-inspections-on-active-roles) · [Windows reviewed-form qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47176948580)
 8. Opening a reviewed link, rescanning and collecting navigation share one
    HTTP owner. The 12-request compiled comparison preserved method and error
    behavior. The native fictional wizard now collects a successful result
@@ -690,7 +717,33 @@ setup through those two faults.
    the refusal and confirms the same session survives. Test interruptions at
    the native package boundary using these same receipts.
    [Navigation route evidence](architecture/SOURCE_AUDIT_2026-11-21.md#form-navigation-owner)
+9. Keep desktop tool HTTP routes and settings recovery together. The
+   extracted route owner preserved 34 compiled responses across normal,
+   missing and wrong-method cases. The shared browser controller recovered
+   exact pending IDs at both widths without launching new work and kept
+   the verified PDF path when an optional diagnostic failed. The PowerShell
+   installed and standard-account drivers document all seven parameters.
+   Repeat the same return-state checks on the final installed bundle.
+   [Desktop tool owners and receipts](architecture/SOURCE_AUDIT_2026-11-21.md#desktop-tool-http-and-settings-owners)
+10. The five phrase-planning endpoints share one HTTP owner. The request input
+    digest, reviewed-fact coverage and bounded prompt come from one snapshot.
+    Search entry points refuse superseded bindings through that owner. The
+    paired executable run matched 17 responses. The task replay independently
+    checked the saved phrases, input digest and coverage across a fact edit.
+    Compare real generated phrases on the supported model before changing
+    prompt wording or reducing its evidence.
+    [Search plan ownership and qualification](architecture/SOURCE_AUDIT_2026-11-21.md#search-phrase-planning-and-the-selected-search-binding)
 [Source and parser scope](architecture/SOURCE_AUDIT_2026-11-21.md#structural-coverage-of-the-december-2-tree)
+
+To establish whether the fit workflow adds practical value, freeze comparison
+roles and candidate evidence before reviewing any output. Include direct
+support, ambiguous wording, valid contradictions, a profile edit outside the
+prompt excerpt and changes to a saved listing. Record whether the reviewer
+found the correct source, corrected the verdict, kept the correction separate
+from the model score and recognized stale evidence after reopening. Measure
+time to a verified decision separately from the native model time. Use the
+same reviewed material and the same follow-up edits for each product compared.
+[Fit rubric protocol](g1/FIT_PANEL_PROTOCOL_2026-11-23.md) · [Teal Job Matcher](https://help.tealhq.com/en/articles/12060992-using-the-job-matcher) · [Huntr responsibility and qualification coverage](https://help.huntr.co/en/articles/11031087-responsibility-qualifications-matching)
 
 ### Hosted checks during planning updates
 

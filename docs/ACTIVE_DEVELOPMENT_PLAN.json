@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-03",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "4dd74d73c35f91267779aab0a7a9adb12e33ee27",
+    "code_checkpoint": "fca142ac3d9ecd40060fece83600e7f6216adecd",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,12 +21,39 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "e094a320612e94df6dcf0fd1088a07365e6fd6c1",
-    "rust_checkpoint": "4cd255922e3c286df4283c0d23320c01e26d2287",
-    "linux_workspace": {"passed": 1556, "failed": 0, "ignored": 332, "sections": 43},
-    "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 203},
-    "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
+    "code_checkpoint": "fca142ac3d9ecd40060fece83600e7f6216adecd",
+    "rust_checkpoint": "fca142ac3d9ecd40060fece83600e7f6216adecd",
+    "linux_workspace": {"passed": 1559, "failed": 0, "ignored": 331, "sections": 43},
+    "linux_ui_scripts": {"passed": 177, "failed": 0, "all_js_files": 178, "all_js_cases": 208},
+    "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "source": "04dd94b8d7f358adc634c5f1b23d9199730262ac"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
+    "latest_linux_real_zoom_cases": {"source": "fca142ac3d9ecd40060fece83600e7f6216adecd", "passed": 358, "failed": 0},
+    "hosted_reviewed_form_journey": {"run": 47176948580, "requires_windows_sealed_drafts": true, "native_model_required": false},
+    "desktop_tool_settings": {
+      "matched_http_responses": 34, "widths": [1280,412], "pending_tasks_recovered_without_new_start": true,
+      "verified_pdf_path_preserved_after_diagnostics_failure": true, "installed_bundled_python_run": 47163524020,
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#desktop-tool-http-and-settings-owners"
+    },
+    "automatic_fit_eligibility": {
+      "source": "e7f51445a33fc107839ab966564fc95c28e0aac9", "jobs_in_fixture": 90000,
+      "simulated_stale_roles": 220, "same_ordered_simulated_starts": 219, "paired_trials": 5,
+      "control_path_median_ms": [695.643,178.994], "real_model_starts": 0
+    },
+    "fit_completion_snapshot": {
+      "source": "704c3913fb50c12df3baee0b31a2f42e7308717f", "matched_http_responses": 20,
+      "focused_rust_passed": 96, "real_model_starts": 0,
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#fit-completion-coverage-from-the-captured-inputs"
+    },
+    "search_plan_snapshot": {
+      "source": "e80319e85f4c2b0386da4b9049fa88823ce39073", "matched_http_responses": 17,
+      "external_requests": 0, "real_model_starts": 0,
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#search-phrase-planning-and-the-selected-search-binding"
+    },
+    "read_only_pdf_check_replay": {
+      "source": "fca142ac3d9ecd40060fece83600e7f6216adecd", "widths": [1280,412],
+      "native_starts_per_width": 1, "same_terminal_versions_after_interruption": true, "setup_or_external_requests": 0,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#replaying-the-read-only-pdf-check"
+    },
     "native_form_ownership": {
       "source": "c62d940f8494068ec76b65d7ce06612b84fb886b", "hosted_run": 46949780454,
       "linux_form_cases": 53, "radio_cases_in_cohort": 11, "fixture_form_submissions": 0,

@@ -1474,3 +1474,83 @@ was `eaeb47812c84e8fe66fbe4f57bf3b3d6c6a2d7f27db8011f0cbc605a4acdc906`.
 PowerShell parsed the two changed scripts and matched their help entries
 against all seven arguments. The source ledger still distinguishes
 complete file review from syntax and transport checks.
+
+### Desktop tool HTTP and settings owners
+
+The workspace dispatcher now forwards nine desktop setup and preference
+operations to the tool setup owner. The same module builds the read-only
+tool status payload. Paired compiled app instances matched 34 responses
+across task start, pending collection, replay, unknown tasks, wrong methods,
+an unavailable persisted LibreOffice path and clearing the override. Both
+listeners closed. The normalized response SHA-256 was
+`f4f2ec5641d4969dae45f21c028156b84bc41d206a533d7c6c98780bc0111e98`.
+The method pass at `504f7e10` retained 241 server addresses and 218 browser
+method/path pairs. The known computed form snapshot was the only unmatched
+literal expression.
+[Desktop tool HTTP owner](../../apps/web_app/src/tool_setup_routes.rs)
+
+The browser now connects both setup forms to the same recovery controller.
+Each keeps its own task identity, request inputs and result renderer. The
+controller serializes startup recovery and explicit requests, holds a saved
+pointer through incomplete replies and releases its control after a definitive
+result. At 1,280 and 412 pixels, a held pending response kept the tool setup
+button disabled. Both views then collected the exact previously started
+task with no additional start. The PDF comparison repeated its interrupted
+status and tool diagnostic checks. All six listeners closed, and all 207
+JavaScript tests passed. The optimized candidate SHA-256 was
+`61b7a23b925ac14edb350c8f82f626425e25897854afc8dbe26a594e9d9a8772`.
+[Settings controller](../../apps/web_app/web/runtime-setup.js) · [PDF retry qualification](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-the-packaged-pdf-tools-during-setup)
+
+### Fit completion coverage from the captured inputs
+
+The fit preparation and collection owners share the candidate, listing and
+profile snapshot. Collection now captures reviewed-fact coverage in that
+same read. The listing reports its own sampled excerpt and total size,
+eliminating a second listing and instruction lookup after the digest check.
+Reading or replaying an already saved result requests only the inputs needed
+to check freshness. The added assertion confirms that a change beyond the
+prompt's instruction limit changes the digest independently of a later
+reviewed fact and that the new coverage reflects the new snapshot.
+
+The paired executable comparison preserved 20 responses across eight fit
+routes. Both listeners closed and no local model started. Its outcome SHA-256
+was `f200fcff13ae12d8fa65e98eb245d80421efdb9b797d4101a1d5d77df4797d47`.
+The 96 focused Linux cases passed with two platform-gated cases ignored.
+The native sealed replay test extends its assertion to the stored coverage.
+[Fit HTTP owner](../../apps/web_app/src/fit_routes.rs) · [Native replay fixture](../../apps/web_app/src/fit_task.rs)
+
+The structural map at `c3b0ed5d` covers 277,286 physical lines across 911
+first-party files, including 12,739 function and callback spans. Its SHA-256
+was `e22d5fabb4008e8569558efea5bdc777d6ee4ac7268029e3b02dfa69e3c5b90c`.
+The method pass recorded 241 server addresses, 218 browser method/path pairs,
+303 literal calls and 29 indirect calls. The computed form snapshot call
+remains recorded separately. The method receipt SHA-256 was
+`e14df005bbe1f2be6d158524ac8306f221fd8ee41f920625004e1e07d1e0f192`.
+
+### Search phrase planning and the selected search binding
+
+The five phrase-planning endpoints share one HTTP owner. The owner captures
+the reviewed facts, saved profile, and full active-fact digest in one read.
+When collecting a result, it also captures coverage in that transaction.
+The stable digest includes omitted facts and the full instructions, while
+the worker receives the same bounded prompt and protected identifiers.
+Direct search and board search reject a supplied stale plan binding through
+that same owner.
+
+The paired executable comparison preserved all 17 responses, including
+invalid JSON, an unavailable task, a wrong method, and malformed or stale
+bindings on all three search entry points. Both listeners closed. The
+receipt SHA-256 was
+`878c2b99fb1268a746c90ccd787ec59cfa3654e8d00e68b32d264d6b0e2118e6`.
+The model-free Rust replay checked the terminal phrase, current digest,
+reviewed-fact coverage and a superseded result. No model or external search
+started.
+[Search plan routes and input contract](../../apps/web_app/src/search_plan_routes.rs) · [Planner replay fixture](../../apps/web_app/src/search_planner.rs)
+
+The structural map at `fca142ac` covers 277,607 physical lines across 913
+first-party files and 12,757 function or callback spans. Its SHA-256 was
+`19c50e9ad36787742e1bdb6b8883745b2c2dc3c1fe96cd1e0615a6ca355e6d7b`.
+The method pass recorded 242 server addresses, 219 browser method/path pairs,
+304 literal call sites and 29 indirect calls. The new read-only PDF pending
+route accounts for the extra matched address. Its SHA-256 was
+`f6c3cdb9e155cdc5ca7ce882f091074eaba3138358b8258fdde813b13d6333d1`.
