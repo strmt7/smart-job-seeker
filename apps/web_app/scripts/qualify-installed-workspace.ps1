@@ -1,5 +1,14 @@
-# Exercise the compiled program and bundled PDF tools in a disposable install.
-param([switch]$WithCpuTools, [string]$PackagePath, [string]$ExpectedStandardUserSid, [string]$QualificationNode)
+<#
+.SYNOPSIS
+Exercises the compiled program and bundled PDF tools in a disposable install.
+.PARAMETER PreviousPackagePath
+An earlier development ZIP. Installs it first, verifies the upgrade, and seeds
+the backup with the retained earlier executable.
+.OUTPUTS
+A JSON receipt identifying the package, program, restored workspace, and cleanup.
+#>
+param([switch]$WithCpuTools, [string]$PackagePath, [string]$ExpectedStandardUserSid,
+      [string]$QualificationNode, [string]$PreviousPackagePath)
 
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Installed workspace qualification requires Windows.' }
@@ -21,6 +30,8 @@ $nodePath = if ($WithCpuTools -and $QualificationNode) {
 $scratch = Join-Path $target ('installed-workspace-' + [guid]::NewGuid().ToString('N'))
 $bundle = if ($PackagePath) { (Resolve-Path -LiteralPath $PackagePath).Path } else { Join-Path $scratch 'qualification.zip' }
 $extracted = Join-Path $scratch 'Extracted package'
+$priorBundle = if ($PreviousPackagePath) { (Resolve-Path -LiteralPath $PreviousPackagePath).Path }
+$priorExtracted = Join-Path $scratch 'Previous package'
 $installed = Join-Path $scratch ('Smart Jobseeker ' + [char]0x00e9)
 $installOptions = @{ InstallDirectory = $installed; NoShortcut = $true }
 $shortcut = $null
@@ -52,7 +63,25 @@ try {
     $manifestPath = Join-Path $extracted 'app/package-manifest.json'
     $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 
-    & $installer @installOptions
+    $priorBundleHash = $null
+    $priorProgramHash = $manifest.executable_sha256
+    if ($priorBundle) {
+        $priorBundleHash = (Get-FileHash -LiteralPath $priorBundle -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($priorBundleHash -eq $bundleHash) { throw 'Upgrade qualification requires two different packages.' }
+        [IO.Compression.ZipFile]::ExtractToDirectory($priorBundle, $priorExtracted)
+        $priorManifest = Get-Content -LiteralPath (Join-Path $priorExtracted 'app/package-manifest.json') -Raw | ConvertFrom-Json
+        $priorProgramHash = $priorManifest.executable_sha256
+        & (Join-Path $priorExtracted 'install.ps1') @installOptions
+        if ((Get-FileHash -LiteralPath $program -Algorithm SHA256).Hash -ne $priorProgramHash) {
+            throw 'The installed predecessor differs from its package.'
+        }
+        if ($shortcut -and -not (Test-Path -LiteralPath $shortcut -PathType Leaf)) {
+            throw 'The predecessor did not create its Start Menu shortcut.'
+        }
+        & $installer @installOptions -UpgradeFrom $priorExtracted
+    } else {
+        & $installer @installOptions
+    }
     if ((Get-FileHash -LiteralPath $program -Algorithm SHA256).Hash -ne $manifest.executable_sha256) {
         throw 'The installed program differs from the package.'
     }
@@ -93,19 +122,21 @@ with pypdfium2.PdfDocument(sys.argv[1]) as document:
     & $python -B -I $probePath $fixture
     if ($LASTEXITCODE -ne 0) { throw "Installed PDF tools failed ($LASTEXITCODE)." }
 
-    & $installer @installOptions -Repair
+    if (-not $priorBundle) { & $installer @installOptions -Repair }
     $previous = @(Get-ChildItem -LiteralPath (Split-Path -Parent $installed) -Filter '.smart-jobseeker-install-*' -Directory -Force)
-    if ($previous.Count -ne 1) { throw 'One previous program directory should remain after repair.' }
+    if ($previous.Count -ne 1) { throw 'One previous program directory should remain after replacing the program.' }
     $previousProgram = Join-Path $previous[0].FullName 'previous/SmartJobseeker.exe'
-    if ((Get-FileHash -LiteralPath $previousProgram -Algorithm SHA256).Hash -ne $manifest.executable_sha256) {
-        throw 'The retained program differs from the original install.'
+    if ((Get-FileHash -LiteralPath $previousProgram -Algorithm SHA256).Hash -ne $priorProgramHash) {
+        throw 'The retained program differs from the original installation.'
     }
     $recoveryArguments = @('-B', '-E', '-s', $backupQualifier, '--executable', $program, '--large-packet')
     if ($WithCpuTools) { $recoveryArguments += '--with-installed-cpu-tools' }
+    if ($priorBundle) { $recoveryArguments += @('--previous-executable', $previousProgram) }
     $observation = & $python @recoveryArguments
     if ($LASTEXITCODE -ne 0) { throw "Installed workspace recovery failed ($LASTEXITCODE)." }
     $restored = $observation | ConvertFrom-Json
-    if ($restored.binary_sha256 -ne $manifest.executable_sha256 -or $restored.database -ne 'SQLCipher and DPAPI') {
+    if ($restored.binary_sha256 -ne $manifest.executable_sha256 -or
+        $restored.original_binary_sha256 -ne $priorProgramHash -or $restored.database -ne 'SQLCipher and DPAPI') {
         throw 'The recovery result does not identify the packaged encrypted executable.'
     }
     $viewport = $null
@@ -130,7 +161,7 @@ with pypdfium2.PdfDocument(sys.argv[1]) as document:
 
     & $installer @installOptions -Uninstall
     if ((Test-Path -LiteralPath $installed) -or ($shortcut -and (Test-Path -LiteralPath $shortcut)) -or
-        (Get-FileHash -LiteralPath $previousProgram -Algorithm SHA256).Hash -ne $manifest.executable_sha256) {
+        (Get-FileHash -LiteralPath $previousProgram -Algorithm SHA256).Hash -ne $priorProgramHash) {
         throw 'Uninstall did not remove the current program and preserve the previous copy.'
     }
     @{
@@ -139,7 +170,9 @@ with pypdfium2.PdfDocument(sys.argv[1]) as document:
         administrator = $administrator
         default_install_and_shortcut = [bool]$shortcut
         pdf_tools_verified = $true
-        repaired = $true
+        repaired = -not $priorBundle
+        upgraded = [bool]$priorBundle
+        previous_bundle_sha256 = $priorBundleHash
         uninstalled = $true
         restored = $restored
         viewport = $viewport

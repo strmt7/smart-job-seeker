@@ -35,6 +35,10 @@ on:
         description: Restore a fictional encrypted workspace created by the previous schema's executable
         type: boolean
         default: false
+      previous_install_upgrade:
+        description: Upgrade the previous compiled package from a fresh standard account and verify workspace recovery
+        type: boolean
+        default: false
       standard_user_install:
         description: Install in a fresh standard account (enable installed_workspace for bundled Chromium and Office)
         type: boolean
@@ -177,10 +181,13 @@ jobs:
       - name: Restore a large encrypted workspace and reopen its unsent packet
         timeout-minutes: 3
         run: python -B tools/qualify_workspace_backup.py --executable target/release/waypoint_web.exe --large-packet
-      - name: Restore an encrypted workspace from the previous schema
-        if: inputs.previous_workspace
-        timeout-minutes: 25
+      - name: Qualify restore or installation upgrade from the previous schema
+        if: inputs.previous_workspace || inputs.previous_install_upgrade
+        timeout-minutes: 35
         shell: pwsh
+        env:
+          QUALIFY_PREVIOUS_WORKSPACE: ${{ inputs.previous_workspace }}
+          QUALIFY_PREVIOUS_INSTALL: ${{ inputs.previous_install_upgrade }}
         run: |
           $revision = 'c5f6d6ea419de28d3b5b8ab36565c5e4568d167d'
           $candidate = (Resolve-Path 'target/release/waypoint_web.exe').Path
@@ -190,16 +197,30 @@ jobs:
           $previousTarget = $env:CARGO_TARGET_DIR
           New-Item -ItemType Directory -Path $root | Out-Null
           try {
-            git fetch --no-tags --depth=1 origin $revision
+            $fetchArguments = @('fetch', '--no-tags', '--depth=1', 'origin', $revision)
+            & git @fetchArguments
             if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the baseline source.' }
-            git archive --format=zip --output=$archive $revision
+            $archiveArguments = @('archive', '--format=zip', '--output', $archive, $revision)
+            & git @archiveArguments
             if ($LASTEXITCODE -ne 0) { throw 'Could not archive the baseline source.' }
             Expand-Archive -LiteralPath $archive -DestinationPath $source
             $env:CARGO_TARGET_DIR = Join-Path $root 'target'
             & (Join-Path $source 'apps/web_app/scripts/build-windows.ps1') -Release
             $previous = (Resolve-Path (Join-Path $env:CARGO_TARGET_DIR 'release/waypoint_web.exe')).Path
-            python -B tools/qualify_workspace_backup.py --executable $candidate --previous-executable $previous --large-packet
-            if ($LASTEXITCODE -ne 0) { throw 'The previous workspace could not be restored.' }
+            if ($env:QUALIFY_PREVIOUS_WORKSPACE -eq 'true') {
+              python -B tools/qualify_workspace_backup.py --executable $candidate --previous-executable $previous --large-packet
+              if ($LASTEXITCODE -ne 0) { throw 'The previous workspace could not be restored.' }
+            }
+            if ($env:QUALIFY_PREVIOUS_INSTALL -eq 'true') {
+              $packageDirectory = Join-Path $source 'qualification-package'
+              New-Item -ItemType Directory -Path $packageDirectory | Out-Null
+              $package = Join-Path $packageDirectory 'previous.zip'
+              python -B (Join-Path $source 'apps/web_app/scripts/package-windows.py') --release --no-llama-cpp --no-chromium --no-libreoffice --build-dir (Split-Path -Parent $previous) --output $package
+              if ($LASTEXITCODE -ne 0) { throw 'Could not package the previous executable.' }
+              $env:CARGO_TARGET_DIR = $previousTarget
+              $qualifier = (Resolve-Path 'apps/web_app/scripts/qualify-standard-user.ps1').Path
+              & $qualifier -PreviousPackagePath $package
+            }
           } finally {
             $env:CARGO_TARGET_DIR = $previousTarget
             Remove-Item -LiteralPath $root -Recurse -Force

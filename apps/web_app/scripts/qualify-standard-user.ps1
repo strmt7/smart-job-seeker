@@ -1,6 +1,13 @@
-# Run the published per-user install flow in a new local profile on a disposable Windows VM.
+<#
+.SYNOPSIS
+Runs the per-user install flow in a new local profile on a disposable Windows VM.
+.PARAMETER PreviousPackagePath
+An earlier development ZIP copied into the same disposable installation test.
+.OUTPUTS
+A JSON receipt for installation or upgrade, application recovery, and account cleanup.
+#>
 [CmdletBinding()]
-param([switch]$WithCpuTools)
+param([switch]$WithCpuTools, [string]$PreviousPackagePath)
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'This installer qualification requires Windows.' }
 $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -36,6 +43,14 @@ try {
     $expectedHash = (Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash
     $stagedBundle = Join-Path $stage 'qualification.zip'
     Move-Item -LiteralPath $bundle -Destination $stagedBundle
+    $stagedPrevious = $null
+    $expectedPreviousHash = $null
+    if ($PreviousPackagePath) {
+        $original = (Resolve-Path -LiteralPath $PreviousPackagePath).Path
+        $stagedPrevious = Join-Path $stage 'previous-qualification.zip'
+        $expectedPreviousHash = (Get-FileHash -LiteralPath $original -Algorithm SHA256).Hash
+        Copy-Item -LiteralPath $original -Destination $stagedPrevious
+    }
 
     # The second account only needs the public qualification drivers and its own scratch space.
     $paths = @(':(top,glob)tools/*.py', 'apps/web_app/scripts/qualify-installed-workspace.ps1', 'apps/web_app/tests/fictional-annotation-page.pdf')
@@ -85,6 +100,9 @@ try {
     if ($WithCpuTools) {
         foreach ($argument in @('-WithCpuTools', '-QualificationNode', $driverNode)) { $start.ArgumentList.Add($argument) }
     }
+    if ($stagedPrevious) {
+        foreach ($argument in @('-PreviousPackagePath', $stagedPrevious)) { $start.ArgumentList.Add($argument) }
+    }
     $process = [Diagnostics.Process]::Start($start)
     try {
         $stdout = $process.StandardOutput.ReadToEndAsync()
@@ -99,8 +117,16 @@ try {
         $receipt = @($stdout.Result -split '\r?\n' | Where-Object { $_.StartsWith('{') }) | Select-Object -Last 1
         $result = $receipt | ConvertFrom-Json
         if (-not $result -or $result.administrator -ne $false -or -not $result.default_install_and_shortcut -or
-            $result.bundle_sha256 -ne $expectedHash -or -not $result.repaired -or -not $result.uninstalled) {
+            $result.bundle_sha256 -ne $expectedHash -or -not $result.uninstalled) {
             throw 'The returned receipt does not identify a completed standard-user install.'
+        }
+        if ($stagedPrevious) {
+            if (-not $result.upgraded -or $result.previous_bundle_sha256 -ne $expectedPreviousHash -or
+                $result.restored.original_binary_sha256 -eq $result.restored.binary_sha256) {
+                throw 'The receipt does not identify the standard-user upgrade and predecessor.'
+            }
+        } elseif (-not $result.repaired) {
+            throw 'The standard-user install did not verify repair.'
         }
         if ($WithCpuTools -and (-not $result.restored.installed_cpu_tools.document.rendered -or
             -not $result.restored.installed_cpu_tools.browser_path_verified -or $result.viewport.flow -ne 'viewport')) {
