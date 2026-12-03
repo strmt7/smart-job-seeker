@@ -27,7 +27,7 @@ from pathlib import Path
 from types import ModuleType
 
 ROOT = Path(__file__).resolve().parent.parent
-# Purpose: Support script use. Inputs: This file's package context. Outputs: Exact checkout imports.
+# Resolve checkout imports when this file is invoked directly.
 if not __package__:
     sys.path.insert(0, str(ROOT))
 LOCK = ROOT / "tools/requirements/crawl4ai.txt"
@@ -39,7 +39,18 @@ ATTRIBUTION = (
 
 
 def cache_home(override: str | None = None) -> Path:
-    """Purpose: Locate a portable tool cache. Inputs: Optional absolute override. Outputs: Absolute path."""
+    """Resolve the external crawler cache directory.
+
+    Args:
+        override: Absolute path that takes precedence over the environment and
+            platform default.
+
+    Returns:
+        The resolved cache path.
+
+    Raises:
+        ValueError: The selected path is relative or inside the checkout.
+    """
     selected = override or os.environ.get("WAYPOINT_CRAWL4AI_HOME")
     if selected:
         result = Path(selected).expanduser()
@@ -58,7 +69,14 @@ def cache_home(override: str | None = None) -> Path:
 
 
 def environment_paths(home: Path) -> tuple[Path, Path, str]:
-    """Purpose: Isolate dependency revisions. Inputs: Cache root. Outputs: Environment, Python and lock identity."""
+    """Derive paths for this Python version and dependency revision.
+
+    Args:
+        home: Absolute external crawler cache directory.
+
+    Returns:
+        The environment directory, interpreter path and full dependency digest.
+    """
     from tools import crawl4ai_source_build, nltk_distribution
 
     identity = hashlib.sha256(
@@ -71,12 +89,12 @@ def environment_paths(home: Path) -> tuple[Path, Path, str]:
 
 
 def text_identity(path: Path) -> str:
-    """Purpose: Match Git's portable text identity. Inputs: Text file. Outputs: LF-normalized SHA-256 digest."""
+    """Return the SHA-256 of the file at path after normalizing CRLF to LF."""
     return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def tool_environment(home: Path) -> dict[str, str]:
-    """Purpose: Keep browser/cache writes scoped. Inputs: Tool cache. Outputs: Child-only environment."""
+    """Return a child environment that scopes browser and tool caches to home."""
     env = dict(os.environ)
     env.update(
         WAYPOINT_CRAWL4AI_HOME=str(home),
@@ -101,7 +119,13 @@ def tool_environment(home: Path) -> dict[str, str]:
 
 
 def retain_setup_output(stream, tail: bytearray, overflow: threading.Event) -> None:
-    """Purpose: Retain bounded setup diagnostics. Inputs: Pipe/tail/limit event. Outputs: Last 8 KiB and overflow."""
+    """Drain setup output while retaining the last 8 KiB.
+
+    Args:
+        stream: Binary pipe containing the child's setup output.
+        tail: Buffer updated in place with the most recent bytes.
+        overflow: Event set when the pipe exceeds 4 MiB in total.
+    """
     total = 0
     for chunk in iter(lambda: stream.read(8192), b""):
         total += len(chunk)
@@ -209,7 +233,17 @@ def run_owned(command: list[str], env: dict[str, str], timeout: float = 900, *, 
 
 
 def run_source_python(command: list[str], env: dict[str, str], timeout: float = 900, *, quiet: bool = False) -> int:
-    """Purpose: Import source. Inputs: Trusted Python argv/environment. Outputs: Owned exit without cache reuse."""
+    """Run the Python command with a disposable import cache.
+
+    Args:
+        command: Interpreter path followed by its arguments.
+        env: Environment for the owned child.
+        timeout: Child wait budget in seconds.
+        quiet: Retain bounded setup diagnostics instead of streaming output.
+
+    Returns:
+        The child's exit code.
+    """
     if not command:
         raise ValueError("Source-only Python requires an interpreter command")
     temporary_root = Path(tempfile.gettempdir()).resolve()
@@ -223,7 +257,17 @@ def run_source_python(command: list[str], env: dict[str, str], timeout: float = 
 
 
 def run(command: list[str], env: dict[str, str], timeout: int = 900, *, source_only: bool = False) -> None:
-    """Purpose: Require setup success. Inputs: Command, environment and import policy. Outputs: Success or error."""
+    """Run one setup command and require a successful exit.
+
+    Args:
+        command: Program path followed by its arguments.
+        env: Environment for the owned child.
+        timeout: Child wait budget in seconds.
+        source_only: Use a disposable import cache for a Python command.
+
+    Raises:
+        subprocess.CalledProcessError: The command returned a nonzero exit code.
+    """
     execute = run_source_python if source_only else run_owned
     code = execute(command, env, timeout, quiet=True)
     if code:
@@ -231,7 +275,15 @@ def run(command: list[str], env: dict[str, str], timeout: int = 900, *, source_o
 
 
 def verify_versions(python: Path, env: dict[str, str]) -> None:
-    """Purpose: Verify dependency/repair bytes. Inputs: Isolated runtime/environment. Outputs: Exact pins or error."""
+    """Verify the locked versions and patched files in the supplied runtime.
+
+    Args:
+        python: Interpreter in the external crawler environment.
+        env: Child environment that identifies the crawler cache.
+
+    Raises:
+        subprocess.CalledProcessError: The runtime failed verification.
+    """
     from tools import crawl4ai_source_build, nltk_distribution
 
     pins = dict(re.findall(r"^([\w-]+)==([^\s]+)", LOCK.read_text(encoding="utf-8"), re.M))
@@ -347,7 +399,17 @@ def write_install_receipt(receipt: Path, recorded: dict) -> None:
 
 
 def provision(home: Path, directory: Path, python: Path, identity: str) -> Path:
-    """Purpose: Set up an owned environment. Inputs: Cache/paths/lock identity. Outputs: Pinned interpreter."""
+    """Reuse or install the reviewed crawler and write its setup receipt.
+
+    Args:
+        home: External cache root.
+        directory: Dependency-specific environment covered by the setup lock.
+        python: Interpreter path within directory.
+        identity: Full digest of the dependency and source-build pins.
+
+    Returns:
+        The verified interpreter path.
+    """
     env = tool_environment(home)
     receipt = directory / "flitzzip-install.json"
     model_contract = text_identity(ROOT / "tools/test_nltk_model_security.py")
@@ -411,7 +473,7 @@ def provision(home: Path, directory: Path, python: Path, identity: str) -> Path:
 
 
 def install(home: Path) -> Path:
-    """Purpose: Provision the pinned package/browser once. Inputs: Portable cache. Outputs: Isolated interpreter."""
+    """Return the verified interpreter after provisioning the crawler under home's setup lock."""
     if not (3, 13) <= sys.version_info[:2] <= (3, 14):
         raise ValueError("Use CPython 3.13 or 3.14; this lock has not qualified other Python versions")
     directory, python, identity = environment_paths(home)
@@ -420,7 +482,15 @@ def install(home: Path) -> Path:
 
 
 def check_lock(home: Path, requirements: Path = LOCK) -> None:
-    """Purpose: Reject incompatible dependencies. Inputs: Cache/lock. Outputs: Resolver result; no runtime install."""
+    """Check and print the resolution of requirements in a disposable environment.
+
+    Args:
+        home: External cache root used for local wheels and the temporary environment.
+        requirements: Hash-pinned dependency file to pass to pip's resolver.
+
+    Raises:
+        subprocess.CalledProcessError: The dependency resolution failed.
+    """
     from tools import crawl4ai_source_build, nltk_distribution
 
     if not (3, 13) <= sys.version_info[:2] <= (3, 14):
@@ -455,7 +525,7 @@ def check_lock(home: Path, requirements: Path = LOCK) -> None:
 
 
 def main() -> int:
-    """Purpose: Expose installer and crawler entry points. Inputs: CLI options. Outputs: Child exit status."""
+    """Run the requested installer or crawler command and return its exit code."""
     parser = argparse.ArgumentParser(description=__doc__, epilog=ATTRIBUTION)
     parser.add_argument("--home", help="Absolute external cache root; environment override: WAYPOINT_CRAWL4AI_HOME")
     parser.add_argument("command", choices=("install", "doctor", "capture", "qualify", "check-lock"))

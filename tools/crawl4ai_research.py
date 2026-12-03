@@ -42,7 +42,17 @@ SITES = ROOT / "tools/crawl4ai_sites.json"
 
 
 def read_sites(path: Path) -> list[dict[str, str]]:
-    """Purpose: Admit reviewed public crawl targets. Inputs: Bounded site manifest. Outputs: Exact safe site rows."""
+    """Read the reviewed qualification targets in manifest order.
+
+    Args:
+        path: UTF-8 JSON manifest containing public HTTPS URLs and content markers.
+
+    Returns:
+        The admitted URL and marker pairs.
+
+    Raises:
+        ValueError: The manifest exceeds its bounds or a target fails validation.
+    """
     with path.open("rb") as source:
         payload = source.read(MAX_SITES_BYTES + 1)
     if not payload or len(payload) > MAX_SITES_BYTES:
@@ -122,7 +132,7 @@ def ordinary_launch_args(options: dict) -> dict:
 
 
 def crawler():
-    """Purpose: Construct the source-admitted upstream crawler. Inputs: Installed package. Outputs: Crawler owner."""
+    """Return a temporary-context crawler from the pinned provider build."""
     if importlib.metadata.version("crawl4ai") != VERSION:
         raise ValueError("Crawler version does not match the reviewed integration")
     from crawl4ai import AsyncWebCrawler, BrowserConfig
@@ -144,7 +154,15 @@ def crawler():
 
 
 def inspect_result(result, marker: str = "") -> dict:
-    """Purpose: Classify native access/content evidence. Inputs: Result and marker. Outputs: Honest acceptance/cause."""
+    """Classify the provider response and identify its Markdown bytes.
+
+    Args:
+        result: Native crawler response, including final status and extracted text.
+        marker: Expected case-insensitive text. An empty marker skips that check.
+
+    Returns:
+        Access and content diagnosis with the Markdown byte length and digest.
+    """
     markdown = str(result.markdown.raw_markdown) if result.markdown else ""
     content = markdown.encode("utf-8")
     status = int(result.status_code or 0)
@@ -183,7 +201,18 @@ def inspect_result(result, marker: str = "") -> dict:
 
 
 def retain_capture(path: Path, url: str, result, row: dict) -> dict:
-    """Purpose: Retain inspectable native evidence. Inputs: New file/result/diagnosis. Outputs: File identity."""
+    """Write one capture and return its filename and SHA-256 digest.
+
+    Args:
+        path: New output file in the external research cache.
+        url: Original requested URL.
+        result: Native provider response, or None when no response arrived.
+        row: Recorded diagnosis for the same request.
+
+    Raises:
+        FileExistsError: A capture already exists at path.
+        ValueError: The serialized evidence exceeds the capture limit.
+    """
     try:
         provider_version = importlib.metadata.version("crawl4ai")
     except importlib.metadata.PackageNotFoundError:
@@ -226,7 +255,7 @@ async def fetch(owner, url: str, marker: str = "", settle_seconds: float = 0.1) 
 
 
 def source_identity() -> dict[str, str]:
-    """Purpose: Bind qualification to integration bytes. Inputs: Repository sources. Outputs: Exact source digests."""
+    """Return the source digests used to bind a qualification receipt."""
     from tools import crawl4ai_source_build, nltk_distribution
 
     paths = (
@@ -253,7 +282,14 @@ def source_identity() -> dict[str, str]:
 
 
 async def execute(args) -> int:
-    """Purpose: Run the requested local lane. Inputs: Parsed CLI. Outputs: Exit status and bounded evidence."""
+    """Run the parsed command and return its exit status.
+
+    Args:
+        args: Doctor, capture or qualification options accepted by the CLI.
+
+    Returns:
+        The exit code after reporting diagnostics or writing the requested evidence.
+    """
     if args.command == "doctor":
         from crawl4ai import CacheMode, CrawlerRunConfig
 
@@ -342,7 +378,7 @@ async def execute(args) -> int:
 
 
 def main() -> int:
-    """Purpose: Parse explicit crawler lanes. Inputs: CLI. Outputs: Selected lane status."""
+    """Parse the research command and return its exit status."""
     parser = argparse.ArgumentParser(description=__doc__, epilog=ATTRIBUTION)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor")
