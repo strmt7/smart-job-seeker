@@ -436,8 +436,47 @@ fn build_docx(text: &str, kind: &str) -> Result<Vec<u8>, String> {
 }
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{json, Value};
+    use std::{
+        io::{Read, Write},
+        net::{TcpListener, TcpStream},
+        time::{Duration, Instant},
+    };
+    use waypoint_workspace::Workspace;
+
     static TASK_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// Sends one JSON request through the loopback handler for the fixture workspace.
+    fn post(ws: &mut Workspace, path: &str, body: &Value) -> Value {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let body = body.to_string();
+        write!(client, "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        let (mut server, _) = listener.accept().unwrap();
+        crate::serve(&mut server, ws, &mut None, "fixture-token", port).unwrap();
+        drop(server);
+        let mut response = String::new();
+        client.read_to_string(&mut response).unwrap();
+        let (headers, content) = response.split_once("\r\n\r\n").unwrap();
+        assert!(headers.starts_with("HTTP/1.1 200 OK"), "{response}");
+        serde_json::from_str(content).unwrap()
+    }
+
+    /// Reads an owned task's terminal response through its status route.
+    fn collect(ws: &mut Workspace, path: &str, started: &Value) -> Value {
+        let id = started["task_id"].as_str().unwrap();
+        let query = json!({"task_id":id});
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let response = post(ws, path, &query);
+            if response["status"] != "running" {
+                return response;
+            }
+            assert!(Instant::now() < deadline, "{path} timed out");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
 
     #[test]
     fn completed_export_cannot_be_replaced_before_collection() {
@@ -519,9 +558,6 @@ mod tests {
     }
     #[test]
     fn changed_template_rejects_pending_export_and_replays_the_failure() {
-        use std::io::{Read, Write};
-        use std::net::{TcpListener, TcpStream};
-
         let _guard = TASK_TEST_LOCK.lock().unwrap();
         let mut ws = waypoint_workspace::Workspace::in_memory().unwrap();
         let role = crate::manual_job::add(
@@ -553,28 +589,14 @@ mod tests {
         ws.save_candidate_profile(&json!({"cv_template_id":"second-template"}).to_string())
             .unwrap();
 
-        let mut collect = || {
-            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            let port = listener.local_addr().unwrap().port();
-            let body = json!({"task_id":"template-export"}).to_string();
-            let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
-            write!(client, "POST /api/letter/export-status HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
-            let (mut server, _) = listener.accept().unwrap();
-            crate::serve(&mut server, &mut ws, &mut None, "fixture-token", port).unwrap();
-            drop(server);
-            let mut response = String::new();
-            client.read_to_string(&mut response).unwrap();
-            serde_json::from_str::<serde_json::Value>(response.split_once("\r\n\r\n").unwrap().1)
-                .unwrap()
-        };
-
-        let first = collect();
+        let query = json!({"task_id":"template-export"});
+        let first = post(&mut ws, "/api/letter/export-status", &query);
         assert_eq!(first["status"], "failed");
         assert!(first["error"]
             .as_str()
             .unwrap()
             .contains("template changed"));
-        assert_eq!(collect(), first);
+        assert_eq!(post(&mut ws, "/api/letter/export-status", &query), first);
         assert_eq!(ws.documents().unwrap().len(), 2);
     }
     #[test]
@@ -906,10 +928,8 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "runs a local LibreOffice conversion of fictional text"]
+    #[ignore = "uses local LibreOffice and optional PDF extraction to qualify two reviewed exports"]
     fn export_endpoint_records_original_draft_evidence_and_reviewed_edit() {
-        use std::io::{Read, Write};
-        use std::net::{TcpListener, TcpStream};
         use waypoint_domain::{ApplicationState, JobIdentityId};
         use waypoint_store::StoredJob;
         let _guard = TASK_TEST_LOCK.lock().unwrap();
@@ -935,36 +955,23 @@ mod tests {
             Some("Fictional posting"),
         )
         .unwrap();
+        let template = super::build_docx("Fictional template", "cv").unwrap();
+        ws.add_document("original-template", "original.docx", &template, 1)
+            .unwrap();
+        ws.save_candidate_profile(&json!({"cv_template_id":"original-template"}).to_string())
+            .unwrap();
         let digest = crate::draft_context_digest(&ws, &job, "cv").unwrap();
         let draft = serde_json::json!({"paragraphs":[{"text":"Original fictional experience","facts":[1]}],"facts":["Fictional fact"],"evidence_check":{"status":"completed","items":[{"id":1,"status":"uncertain","explanation":"Review"}]}});
         crate::draft_task::set_completed_fixture(
             "draft-fixture",
             serde_json::json!({"status":"complete","job_id":job.as_str(),"kind":"cv","digest":digest,"draft":draft}),
         );
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let body = serde_json::json!({"id":job.as_str(),"kind":"cv","text":"Reviewed edited text","context_digest":digest,"draft_id":"draft-fixture","reviewed":true}).to_string();
-        let mut client = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        write!(client,"POST /api/letter/export-start HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Workspace-Token: fixture-token\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
-        let (mut server, _) = listener.accept().unwrap();
-        crate::serve(&mut server, &mut ws, &mut None, "fixture-token", port).unwrap();
-        drop(server);
-        let mut response = String::new();
-        client.read_to_string(&mut response).unwrap();
-        let started: serde_json::Value =
-            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+        let body = json!({"id":job.as_str(),"kind":"cv","text":"Reviewed edited text","context_digest":digest,"draft_id":"draft-fixture","reviewed":true});
+        let started = post(&mut ws, "/api/letter/export-start", &body);
         assert_eq!(started["provenance_available"], true);
-        let id = started["task_id"].as_str().unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        let result = loop {
-            let result = super::poll(id, &ws).unwrap();
-            if result["status"] != "running" {
-                break result;
-            }
-            assert!(std::time::Instant::now() < deadline);
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        };
+        let result = collect(&mut ws, "/api/letter/export-status", &started);
         assert_eq!(result["status"], "complete", "{result}");
+        assert_eq!(post(&mut ws, "/api/letter/export-status", &started), result);
         assert_eq!(result["draft_provenance_saved"], true);
         let record = std::fs::read_dir(root.path().join("application-records"))
             .unwrap()
@@ -975,6 +982,11 @@ mod tests {
         let event: serde_json::Value =
             serde_json::from_slice(&std::fs::read(record.join("events.jsonl")).unwrap()).unwrap();
         assert_eq!(event["draft_edited"], true);
+        let material = record.join("materials");
+        assert_eq!(
+            std::fs::read(material.join(event["template"].as_str().unwrap())).unwrap(),
+            template
+        );
         let evidence: serde_json::Value = serde_json::from_slice(
             &std::fs::read(
                 record
@@ -998,6 +1010,34 @@ mod tests {
             .unwrap(),
             "Reviewed edited text"
         );
+
+        let attempts = crate::attempt_record::list(&ws, &job).unwrap();
+        let recheck_request = json!({"job_id":job.as_str(),"document_id":result["id"],"attempt_id":attempts["attempts"][0]["attempt_id"]});
+        let recheck_start = "/api/documents/export-text-recheck-start";
+        let recheck_status = "/api/documents/export-text-recheck-status";
+        let recheck = post(&mut ws, recheck_start, &recheck_request);
+        assert_eq!(post(&mut ws, recheck_start, &recheck_request), recheck);
+        let checked = collect(&mut ws, recheck_status, &recheck);
+        assert_eq!(checked["status"], "complete");
+        assert_eq!(checked["record_saved"], true);
+        if std::env::var_os("WAYPOINT_PDF_PYTHON").is_some() {
+            assert_eq!(checked["text_check"]["status"], "matches", "{checked}");
+        }
+        assert_eq!(post(&mut ws, recheck_status, &recheck), checked);
+
+        let next = post(&mut ws, "/api/letter/export-start", &body);
+        ws.save_candidate_profile("{}").unwrap();
+        let stale = collect(&mut ws, "/api/letter/export-status", &next);
+        assert_eq!(stale["status"], "failed");
+        assert!(stale["error"]
+            .as_str()
+            .unwrap()
+            .contains("template changed"));
+        assert_eq!(post(&mut ws, "/api/letter/export-status", &next), stale);
+        assert_eq!(ws.documents().unwrap().len(), 2);
+        assert_eq!(crate::attempt_record::list(&ws, &job).unwrap(), attempts);
+        let events = std::fs::read_to_string(record.join("events.jsonl")).unwrap();
+        assert_eq!(events.matches("export_text_rechecked").count(), 1);
     }
     #[test]
     fn document_preserves_unicode_and_xml_characters() {

@@ -266,7 +266,15 @@ jobs:
       - name: Qualify the Windows package with bundled CPU tools
         if: inputs.installed_workspace && !inputs.standard_user_install && !inputs.offline_pdf_setup
         timeout-minutes: 15
-        run: ./apps/web_app/scripts/qualify-installed-workspace.ps1 -WithCpuTools
+        shell: pwsh
+        run: |
+          $binaries = @(cargo test --locked -p waypoint_web --bin waypoint_web --no-run --message-format=json-render-diagnostics | ForEach-Object {
+            $record = $_ | ConvertFrom-Json -ErrorAction Stop
+            if ($record.reason -eq 'compiler-message' -and $record.message.rendered) { Write-Host $record.message.rendered }
+            if ($record.reason -eq 'compiler-artifact' -and $record.target.name -eq 'waypoint_web' -and $record.profile.test -eq $true -and $record.executable) { $record.executable }
+          })
+          if ($LASTEXITCODE -ne 0 -or $binaries.Count -ne 1) { throw 'Could not identify the reviewed export test executable.' }
+          ./apps/web_app/scripts/qualify-installed-workspace.ps1 -WithCpuTools -ReviewedExportTestExecutable $binaries[0]
       - name: Check the default install and shortcut as a fresh standard user
         if: inputs.standard_user_install || inputs.offline_pdf_setup
         timeout-minutes: 20

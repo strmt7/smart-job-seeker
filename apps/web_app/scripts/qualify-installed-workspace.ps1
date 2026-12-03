@@ -19,12 +19,17 @@ the backup with the retained earlier executable.
 .PARAMETER OfflinePdfSetup
 Runs the isolated PDF setup fixture after installation. Its program path must
 already have the outbound HTTPS block established by the standard-user driver.
+.PARAMETER ReviewedExportTestExecutable
+Compiled test binary from the current source. With CpuTools, runs the reviewed
+export fixture against the installed Office and PDF tools with private scratch data.
 .OUTPUTS
 A JSON receipt identifying the package, program, restored workspace, viewport
-coverage and uninstall. The script removes its scratch directory on exit.
+coverage, optional reviewed export and uninstall. The script removes its scratch
+directory on exit.
 #>
 param([switch]$WithCpuTools, [string]$PackagePath, [string]$ExpectedStandardUserSid,
-      [string]$QualificationNode, [string]$PreviousPackagePath, [switch]$OfflinePdfSetup)
+      [string]$QualificationNode, [string]$PreviousPackagePath, [switch]$OfflinePdfSetup,
+      [string]$ReviewedExportTestExecutable)
 
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Installed workspace qualification requires Windows.' }
@@ -39,6 +44,10 @@ if ($ExpectedStandardUserSid -and ($identity.User.Value -ne $ExpectedStandardUse
     throw 'The installer must run as the designated standard user.'
 }
 if ($OfflinePdfSetup -and -not $ExpectedStandardUserSid) { throw 'Offline PDF setup requires the isolated standard-user driver.' }
+if ($ReviewedExportTestExecutable -and -not $WithCpuTools) { throw 'Reviewed export qualification requires WithCpuTools.' }
+$reviewedExportTest = if ($ReviewedExportTestExecutable) {
+    (Resolve-Path -LiteralPath $ReviewedExportTestExecutable).Path
+}
 $nodePath = if ($WithCpuTools -and $QualificationNode) {
     (Resolve-Path -LiteralPath $QualificationNode).Path
 } elseif ($WithCpuTools) {
@@ -165,6 +174,7 @@ with pypdfium2.PdfDocument(sys.argv[1]) as document:
         $offline = $offlineOutput | ConvertFrom-Json
     }
     $viewport = $null
+    $reviewedExport = $null
     if ($WithCpuTools) {
         if (-not $restored.installed_cpu_tools.document.rendered -or -not $restored.installed_cpu_tools.browser_path_verified -or
             -not $restored.installed_cpu_tools.bundled_pdf_setup_verified) {
@@ -183,6 +193,43 @@ with pypdfium2.PdfDocument(sys.argv[1]) as document:
             throw 'The installed browser viewport receipt is incomplete.'
         }
         $viewport | Add-Member -NotePropertyName browser_sha256 -NotePropertyValue ((Get-FileHash -LiteralPath $browser -Algorithm SHA256).Hash.ToLowerInvariant())
+        if ($reviewedExportTest) {
+            $fixtureRoot = Join-Path $scratch 'reviewed-export'
+            New-Item -ItemType Directory -Path $fixtureRoot | Out-Null
+            $office = Join-Path $installed 'dependencies/libreoffice/program/soffice.com'
+            $overrides = @{
+                APPDATA = $fixtureRoot; TEMP = $fixtureRoot; TMP = $fixtureRoot
+                WAYPOINT_SOFFICE = $office; WAYPOINT_PDF_PYTHON = $python
+                PATH = $installed + [IO.Path]::PathSeparator + $env:PATH
+            }
+            $priorEnvironment = @{}
+            $fixtureName = 'letter_export::tests::export_endpoint_records_original_draft_evidence_and_reviewed_edit'
+            $log = Join-Path $fixtureRoot 'result.log'
+            try {
+                foreach ($name in $overrides.Keys) {
+                    $priorEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+                    [Environment]::SetEnvironmentVariable($name, $overrides[$name], 'Process')
+                }
+                & $reviewedExportTest $fixtureName --exact --ignored --test-threads=1 2>&1 | Tee-Object -FilePath $log | Out-Host
+                if ($LASTEXITCODE -ne 0) { throw "Reviewed export fixture failed ($LASTEXITCODE)." }
+                $denominator = & $python -B -E -s -c "import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); from qualify_rehearsal import test_denominator; print(test_denominator(Path(sys.argv[2]).read_text(encoding='utf-8-sig'), 'rust', 1)['executed_tests'])" (Join-Path $repo 'tools') $log
+                if ($LASTEXITCODE -ne 0 -or $denominator -ne '1') { throw 'Reviewed export fixture did not verify one test.' }
+                $reviewedExport = @{
+                    tests_passed = 1
+                    test_executable_sha256 = (Get-FileHash -LiteralPath $reviewedExportTest -Algorithm SHA256).Hash.ToLowerInvariant()
+                    office_sha256 = (Get-FileHash -LiteralPath $office -Algorithm SHA256).Hash.ToLowerInvariant()
+                    pdf_python_sha256 = (Get-FileHash -LiteralPath $python -Algorithm SHA256).Hash.ToLowerInvariant()
+                }
+            } finally {
+                foreach ($name in $priorEnvironment.Keys) {
+                    if ($null -eq $priorEnvironment[$name]) {
+                        Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
+                    } else {
+                        [Environment]::SetEnvironmentVariable($name, $priorEnvironment[$name], 'Process')
+                    }
+                }
+            }
+        }
     }
 
     & $installer @installOptions -Uninstall
@@ -202,6 +249,7 @@ with pypdfium2.PdfDocument(sys.argv[1]) as document:
         uninstalled = $true
         restored = $restored
         viewport = $viewport
+        reviewed_export = $reviewedExport
         offline_pdf_setup = $offline
     } | ConvertTo-Json -Depth 10 -Compress
 } finally {
