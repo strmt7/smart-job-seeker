@@ -4,7 +4,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
-const functions = ['shortlistJobButton', 'setShortlistPending', 'renderJobs'].map(name => {
+const functions = ['shortlistJobButton', 'setShortlistPending', 'restoreJobControl', 'renderJobs'].map(name => {
   const start = source.indexOf(`\nfunction ${name}(`) + 1;
   assert.ok(start > 0, name);
   return source.slice(start, source.indexOf('\n}', start) + 2);
@@ -68,6 +68,7 @@ test('redraw preserves a marked control only within its still-selected visible j
     hidden: false,
     closest: () => panel.hidden ? panel : null,
     querySelectorAll: () => panel.controls,
+    querySelector: () => panel.controls.find(item => item.dataset.jobFocus === 'review-flag'),
   };
   function control(role, belongsToPanel = true) {
     const node = {
@@ -80,7 +81,7 @@ test('redraw preserves a marked control only within its still-selected visible j
   function redraw(row) {
     if (document.activeElement.closest?.() === panel) document.activeElement = defaultFocus;
     panel.dataset.jobId = row.job.id;
-    panel.controls = ['preparation', 'original', 'heading'].map(role => control(role));
+    panel.controls = ['preparation', 'original', 'heading', 'review-flag'].map(role => control(role));
   }
   let listRedraws = 0;
   const list = { querySelectorAll: () => [], replaceChildren() { listRedraws++; } };
@@ -117,6 +118,9 @@ test('redraw preserves a marked control only within its still-selected visible j
     context.renderJobs();
     assert.equal(document.activeElement, panel.controls.find(item => item.dataset.jobFocus === role));
   }
+  document.activeElement = control('review-reasons');
+  context.renderJobs();
+  assert.equal(document.activeElement.dataset.jobFocus, 'review-flag');
   document.activeElement = control('preparation');
   context.activeJobId = 'two';
   context.renderJobs();

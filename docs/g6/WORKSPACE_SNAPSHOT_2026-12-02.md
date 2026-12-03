@@ -838,6 +838,20 @@ another ranked request. All six listeners closed, 195 JavaScript tests and
 90 compiled Chromium layout cases passed. The candidate SHA-256 was
 `e9fa8f3670716681e391efdb4d2e3b1209369a81536da3d42d18d534b9cfe1c4`.
 
+### Managing review reasons for a saved job · 3 December 2026
+
+At 120,000 fictional jobs the previous ranked recovery view showed no way
+to flag a job or resolve its reasons. At 1,280 and 412 pixels, the candidate
+marked the exact job, opened its two saved reasons and kept both when an
+older resolution was refused after a second session updated one reason.
+It then resolved each current reason in turn. Keyboard focus stayed on
+the reason section while one remained and moved to Mark for review after
+the last resolution. A fresh process read the same job with no remaining
+flag and the same application stage. Only startup requested the ranking.
+All six listeners closed, 195 JavaScript tests and 90 compiled Chromium
+layout cases passed. The candidate SHA-256 was
+`5f25a1837f417fa1fa2dfe2e5f3e653c0de40385ddef554fefb51d7f7f205bb1`.
+
 ### Prototyping stable ranked pages · 3 December 2026
 
 A disposable SQLite prototype stored 120,000 fictional ranked IDs under a

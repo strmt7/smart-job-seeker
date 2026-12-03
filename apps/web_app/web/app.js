@@ -659,10 +659,63 @@ function matchDetails(row,fitBadge){
 let duplicateCoverageTimer=null;
 function showDuplicateCoverage(coverage,pendingFallback){const node=document.querySelector('#duplicate-index-status');node.hidden=!(coverage?.total || pendingFallback);node.textContent=coverage?.total?`Duplicate comparisons: ${coverage.pending} pending, ${coverage.bounded} limited by comparison bounds, ${coverage.missing_employer} missing usable employer information, of ${coverage.total} jobs.${pendingFallback&&!coverage.pending?' Older cross-employer requisitions are still being rechecked.':''} Matching is heuristic and can miss duplicates.`:pendingFallback?'Checking older jobs for possible duplicates in the background. Review listings carefully while this is incomplete.':'';if((coverage?.pending || pendingFallback)&&duplicateCoverageTimer===null)duplicateCoverageTimer=setTimeout(pollDuplicateCoverage,5000);else if(!coverage?.pending&&!pendingFallback&&duplicateCoverageTimer!==null){clearTimeout(duplicateCoverageTimer);duplicateCoverageTimer=null;}}
 async function pollDuplicateCoverage(){duplicateCoverageTimer=null;try{const coverage=await api('/api/duplicate-coverage',{});state.duplicate_coverage=coverage;state.duplicate_index_pending=coverage.index_pending===true || coverage.pending>0;showDuplicateCoverage(coverage,state.duplicate_index_pending);}catch(error){const node=document.querySelector('#duplicate-index-status');node.hidden=false;node.textContent=`Could not refresh duplicate comparison coverage: ${error.message}`;duplicateCoverageTimer=setTimeout(pollDuplicateCoverage,10000);}}
-function reviewReasonManager(job){
- const box=element('details','','review-reason-manager'),summary=element('summary','Resolve individual review reasons'),list=element('div','','review-reason-list');box.append(summary,list);let loaded=false;
- box.addEventListener('toggle',async()=>{if(!box.open||loaded)return;loaded=true;list.replaceChildren(element('p','Loading review reasons…','footnote'));try{const result=await api('/api/review/reasons',{id:job.id});if(!Array.isArray(result.reasons)||result.reasons.length>20||result.reasons.some(item=>!item||typeof item.reason!=='string'||!Number.isSafeInteger(item.revision)||item.revision<0))throw new Error('Invalid review reasons');list.replaceChildren();if(!result.reasons.length)list.append(element('p','No review reasons remain.','footnote'));for(const item of result.reasons){const reason=item.reason,revision=item.revision,row=element('div','','review-reason-row'),resolve=element('button','Resolve');resolve.type='button';resolve.setAttribute('aria-label',`Resolve review reason: ${reason}`);resolve.addEventListener('click',async()=>{resolve.disabled=true;try{const outcome=await api('/api/review/resolve',{id:job.id,reason,revision});await refresh();notify(outcome.removed?'Review reason resolved':'Reason changed; review it again');}catch(error){resolve.disabled=false;notify(error.message);}});row.append(element('span',reason),resolve);list.append(row);}}catch(error){loaded=false;list.replaceChildren(element('p',`Could not load review reasons: ${error.message}. Close and reopen to retry.`,'review-label'));}});
- return box;
+function reviewReasonManager(job, refreshJob = refresh, expanded = false) {
+  const box = element('details', '', 'review-reason-manager');
+  box.dataset.jobId = job.id;
+  box.open = expanded;
+  const summary = element('summary', 'Resolve individual review reasons');
+  summary.dataset.jobFocus = 'review-reasons';
+  const list = element('div', '', 'review-reason-list');
+  box.append(summary, list);
+  let loaded = false;
+
+  async function load() {
+    if (!box.open || loaded || !box.isConnected) return;
+    loaded = true;
+    list.replaceChildren(element('p', 'Loading review reasons…', 'footnote'));
+    try {
+      const {reasons} = await readWorkspace('/api/review/reasons', {id: job.id});
+      if (!Array.isArray(reasons) || reasons.length > 20 || reasons.some(item => !item
+          || typeof item.reason !== 'string' || !Number.isSafeInteger(item.revision) || item.revision < 0)) {
+        throw new Error('Invalid review reasons');
+      }
+      if (!box.isConnected) return;
+      list.replaceChildren();
+      if (!reasons.length) list.append(element('p', 'No review reasons remain.', 'footnote'));
+      for (const {reason, revision} of reasons) {
+        const row = element('div', '', 'review-reason-row');
+        const resolve = element('button', 'Resolve');
+        resolve.type = 'button';
+        resolve.setAttribute('aria-label', `Resolve review reason: ${reason}`);
+        resolve.addEventListener('click', async () => {
+          if (document.activeElement === resolve) summary.focus({preventScroll: true});
+          resolve.disabled = true;
+          try {
+            const outcome = await api('/api/review/resolve', {id: job.id, reason, revision});
+            const notice = outcome.removed ? 'Review reason resolved.' : 'The reason changed. Check it again.';
+            try {
+              await refreshJob();
+              notify(notice);
+            } catch (error) {
+              notify(`${notice} Job details could not refresh. ${error.message}`);
+              loaded = false;
+              await load();
+            }
+          } catch (error) {
+            notify(error.message);
+          } finally { resolve.disabled = false; }
+        });
+        row.append(element('span', reason), resolve);
+        list.append(row);
+      }
+    } catch (error) {
+      loaded = false;
+      list.replaceChildren(element('p', `Could not load review reasons. ${error.message} Close and reopen to retry.`, 'review-label'));
+    }
+  }
+  box.addEventListener('toggle', load);
+  if (expanded) queueMicrotask(load);
+  return box;
 }
 function sourceApplicationLink(row,job){if(!row.source_application_url||!job.canonical_url)return null;try{const source=new URL(job.canonical_url),route=new URL(row.source_application_url);if(source.protocol!=='https:'||route.protocol!=='https:'||route.origin!==source.origin||source.username||source.password||route.username||route.password||route.search||route.hash)return null;const box=element('div'),link=element('a','View source-reported application');link.href=route.href;link.target='_blank';link.rel='noopener noreferrer';const check=element('button','Check source application page');check.type='button';check.addEventListener('click',async()=>{let pending=pendingApplicationCheck();try{if(pending&&pending.job!==job.id)throw new Error('Resume the pending application check first');if(!pending){const started=await api('/api/application-check/start',{id:job.id,source_application:true});pending={task:started.task_id,job:job.id};sessionStorage.setItem('waypoint-application-check',JSON.stringify(pending));}await followApplicationCheck(pending.task,pending.job);}catch(e){if(e.message==='Application check not found')sessionStorage.removeItem('waypoint-application-check');notify(`${e.message}${pendingApplicationCheck()?' · Use Resume application check to retry.':''}`);renderJobs();try{await recoverPendingApplicationCheck();}catch(error){notify(`Could not recover application check: ${error.message}`);}}});box.append(link,check);if(['shortlisted','prepared'].includes(job.state)){const inspect=element('button','Inspect source application form');inspect.type='button';inspect.addEventListener('click',async()=>{inspect.disabled=true;notify('Inspecting source application; this may take a while');try{const started=await api('/api/form/inspect-start',{id:job.id,source_application:true,visible:document.querySelector('#manual-browser').checked,require_no_session:true});sessionStorage.setItem('waypoint-form-inspection',JSON.stringify({task:started.task_id,job:job.id}));await followFormInspection(started.task_id,job.id);}catch(e){notify(e.message);await refresh().catch(()=>{});await recoverReviewSession();}finally{inspect.disabled=false;}});box.append(inspect);}box.append(element('p','The source supplied this application link. Check its current status before using it.','footnote'));return box;}catch(_){return null;}}
 function applicationCheckMatches(check,job,row){
@@ -1205,23 +1258,34 @@ function inactiveSavedJob(id) {
   return state.jobs.some(row => row.job.id === id && !activeWorkspaceJob(row));
 }
 
-function jobReviewButton(job, reviewEntry) {
+function jobReviewButton(job, reviewEntry, refreshJob = refresh) {
   const title = reviewEntry ? (reviewEntry.reason_count > 1 ? 'Clear all review reasons' : 'Clear review flag') : 'Mark for review';
   const button = element('button', title, 'button-secondary');
   button.type = 'button';
+  button.dataset.jobFocus = 'review-flag';
+  let saving = false;
   button.addEventListener('click', async () => {
-    button.disabled = true;
+    if (saving) return;
+    saving = true;
+    button.setAttribute('aria-disabled', 'true');
     try {
       const outcome = await api('/api/review', {
         id: job.id, required: !reviewEntry,
         ...(reviewEntry ? { revision: reviewEntry.revision } : {}),
       });
-      await refresh();
-      if (!reviewEntry) notify('Marked for manual review');
-      else notify(outcome.changed ? 'Review flag cleared' : 'Review reasons changed. Check them again.');
+      const notice = !reviewEntry ? 'Marked for manual review.'
+        : outcome.changed ? 'Review flag cleared.' : 'Review reasons changed. Check them again.';
+      try {
+        await refreshJob();
+        notify(notice);
+      } catch (error) {
+        notify(`${notice} Job details could not refresh. ${error.message}`);
+      }
     } catch (error) {
-      button.disabled = false;
       notify(error.message);
+    } finally {
+      saving = false;
+      button.removeAttribute('aria-disabled');
     }
   });
   return button;
@@ -1342,6 +1406,7 @@ async function showSavedDescription(row, output) {
 function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
   const panel = document.querySelector('#selected-job');
   const previouslyOpenedReview = panel.querySelector('.duplicate-review[open]')?.dataset.jobId;
+  const previouslyOpenedReasons = panel.querySelector('.review-reason-manager[open]')?.dataset.jobId;
   panel.dataset.jobId = row?.job.id ?? '';
   const status = document.querySelector('#selected-job-status');
   const title = element('h2', row?.job.title ?? 'Select a saved job');
@@ -1401,7 +1466,7 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
   }
   if (reviewEntry) {
     panel.append(element('p', `Manual review needed: ${reviewEntry.reason || 'Check this listing.'}`, 'selected-review-notice'));
-    if (!scoped) panel.append(reviewReasonManager(job));
+    panel.append(reviewReasonManager(job, scoped?.refreshJob, previouslyOpenedReasons === job.id));
   }
   const description = element('div', '', 'selected-description');
   const descriptionText = element('div');
@@ -1412,6 +1477,7 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
     const actions = element('div', '', 'selected-actions');
     if (scoped.preparationAction) actions.append(scoped.preparationAction);
     if (original) actions.append(original);
+    actions.append(jobReviewButton(job, reviewEntry, scoped.refreshJob));
     actions.append(scoped.visibilityAction);
     panel.append(actions);
     panel.append(description, duplicateReview(job, previouslyOpenedReview === job.id, true, scoped.duplicateActions),
@@ -1645,6 +1711,13 @@ const entry=element('div','','attempt-entry'),date=new Date(record.started_at*10
   } else if(record.source_page_copy?.kind==='recorded_preview'&&window.WaypointSourceCopies?.previewView)entry.append(window.WaypointSourceCopies.previewView(record.source_page_copy.preview,element,{api,jobId:job.id,attemptId:record.attempt_id}));if(record.source_page_copy?.status==='complete'&&record.source_page_copy.archive_written===true&&window.WaypointSourceCopies?.previewAction)entry.append(window.WaypointSourceCopies.previewAction(job.id,record.attempt_id,{api,element,onFinished:refresh,documents:()=>state.documents}));if(record.source_page_copy?.status==='complete'&&record.source_page_copy.archive_written===true&&window.WaypointSourceCopies?.outlineView)entry.append(window.WaypointSourceCopies.outlineView(record.source_page_copy.form_outline,element,{api,jobId:job.id,attemptId:record.attempt_id,renderEvidence:showAnswerEvidence}));if(record.page_capture_available===true && record.page_capture_coverage==='partial')entry.append(element('p','The original page capture is incomplete; parts may be missing.','review-label'));else if(record.page_capture_available===true && record.page_capture_coverage!=='dimensions_covered')entry.append(element('p','The original page capture coverage could not be verified.','review-label'));if(record.followup_capture_available===true)entry.append(element('p',record.followup_capture_files==='present'?'A follow-up capture is saved in the attempt folder.':record.followup_capture_files==='missing_or_inaccessible'?'Some follow-up capture files are missing or inaccessible.':'Follow-up capture file availability is unknown.',record.followup_capture_files==='present'?'footnote':'review-label'));if(record.page_capture_available===true && record.page_capture_files==='missing_or_inaccessible')entry.append(element('p','Some original page capture files are missing or inaccessible.','review-label'));else if(record.page_capture_available===true && record.page_capture_files==='unknown')entry.append(element('p','The saved capture file inventory is unavailable for this record.','footnote'));for(const [integrity,label] of [[record.page_capture_integrity,'Original'],[record.followup_capture_integrity,'Follow-up']]){if(integrity==='match')entry.append(element('p',`${label} capture files listed in the unsigned manifest match their fingerprints. This does not prove authenticity.`,'footnote'));else if(integrity==='partial_match')entry.append(element('p',`${label} capture metadata and images match older unsigned fingerprints; the viewer and extracted files were not checked.`,'footnote'));else if(integrity==='mismatch')entry.append(element('p',`${label} capture differs from its saved fingerprints. Review the files.`,'review-label'));else if(integrity==='budget_exhausted')entry.append(element('p',`${label} capture fingerprints were not checked: the history check reached its read limit.`,'review-label'));else if(integrity==='legacy')entry.append(element('p',`${label} capture predates fingerprint recording.`,'footnote'));else if(integrity==='unavailable' && (label==='Original'?record.page_capture_available:record.followup_capture_available))entry.append(element('p',`${label} capture fingerprints could not be checked.`,'review-label'));}const reviewButton=element('button','View review summary'),reviewPanel=element('div','','answer-draft');reviewButton.type='button';reviewButton.addEventListener('click',async()=>{reviewButton.disabled=true;try{await loadAttemptReviewSummary(reviewPanel,job.id,record.attempt_id);}finally{reviewButton.disabled=false;}});entry.append(reviewButton,reviewPanel);const answersButton=element('button','View answer history'),answersPanel=element('div','','answer-draft');answersButton.type='button';answersButton.addEventListener('click',async()=>{answersButton.disabled=true;try{await loadAttemptAnswers(answersPanel,job.id,record.attempt_id);}finally{answersButton.disabled=false;}});entry.append(answersButton,answersPanel);const capturesButton=element('button','View saved screenshots'),capturesPanel=element('div','','answer-draft');capturesButton.type='button';capturesButton.addEventListener('click',async()=>{capturesButton.disabled=true;try{await loadAttemptScreenshots(capturesPanel,job.id,record.attempt_id);}finally{capturesButton.disabled=false;}});entry.append(capturesButton,capturesPanel);if(handoff){const descriptions={reserved:'Email handoff was started but its outcome is unresolved. Check your mailbox before any retry.',uncertain:'Email delivery is uncertain. Check your mailbox before any retry.',accepted:'Gmail accepted the message; recipient delivery is not confirmed.',not_sent:'The email transport reported that the message was not sent.'};const message=handoff.reconciliation==='user_reports_sent'?'You reported that the message was sent after checking. Delivery is not independently verified.':handoff.reconciliation==='user_reports_not_sent'?'You reported that the message was not sent after checking. Any new attempt needs a fresh approval.':descriptions[handoff.state] || 'Email handoff status is unknown; review before retrying.';entry.append(element('p',message,'review-label'));if(handoff.reconciliation && !record.email_reconciliation_file)entry.append(element('p','The reconciliation is in the database, but its folder copy is missing.','review-label'));else if(!handoff.reconciliation && handoff.state!=='reserved' && !record.email_outcome_file)entry.append(element('p','The outcome is in the database, but its folder copy is missing.','review-label'));if(['reserved','uncertain'].includes(handoff.state)){for(const [label,decision] of [['I checked: message was sent','sent'],['I checked: message was not sent','not_sent']]){const resolve=element('button',label);resolve.type='button';resolve.addEventListener('click',async()=>{if(!window.confirm('Have you checked the mailbox and related records? This records your report and does not send an email. An incorrect report could cause duplicate applications.'))return;resolve.disabled=true;try{const result=await api('/api/gmail/reconcile-handoff',{id:job.id,attempt_id:record.attempt_id,decision,reviewed:true});entry.append(element('p',result.record_saved?'Your report was recorded. No email was sent.':'Your report was recorded in the database, but its folder copy could not be saved. No email was sent.','review-label'));for(const control of entry.querySelectorAll('.email-reconcile'))control.disabled=true;}catch(error){entry.append(element('p',error.message,'review-label'));resolve.disabled=false;}});resolve.className='email-reconcile';entry.append(resolve);}}}appendSavedExportRecheck(entry,job,record);if(record.document_visual_review){const button=element('button','View saved document review'),review=element('div','','answer-draft');button.type='button';button.addEventListener('click',async()=>{button.disabled=true;try{const saved=await api('/api/documents/visual-review-read',{job_id:job.id,attempt_id:record.attempt_id});review.replaceChildren(element('p',`Document: ${saved.document_name} · SHA-256 ${saved.document_sha256}`),element('p','The PDF snapshot and review are saved in this preparation folder. The review is advisory.','footnote'));if(saved.status==='failed')review.append(element('p',`Review incomplete: ${saved.error}`,'review-label'));else{const r=saved.report;review.append(element('p',`${r.pages_inspected} of ${r.pages} pages inspected.`));for(const page of r.findings){review.append(element('p',`Page ${page.page}`));if(!page.issues.length)review.append(element('p','No model issues reported; this is not a pass.'));for(const issue of page.issues)review.append(element('p',`${issue.category}: ${issue.description}`,'review-label'));}}}catch(e){review.replaceChildren(element('p',e.message,'review-label'));}finally{button.disabled=false;}});entry.append(button,review);}if(record.gmail_review){const button=element('button','Review saved Gmail packet'),preview=element('div','','answer-draft');button.type='button';button.addEventListener('click',async()=>{button.disabled=true;try{const saved=await api('/api/gmail/review-application',{id:job.id,attempt_id:record.attempt_id});preview.replaceChildren(element('p',`From: ${saved.sender}`),element('p',`To: ${saved.recipient}`),element('p',`Subject: ${saved.subject}`),element('pre',saved.message),element('p',`Attachments: ${saved.attachments.map(item=>item.name).join(', ') || 'None'}`),element('p','Smart Jobseeker has not sent this packet. Check your mail client for any external delivery, and review every detail.','footnote'));for(const attachment of saved.attachments){const labels={current:'linked review matches this job context',stale:'linked review is stale',invalid:'linked review could not be verified',not_linked:'no visual review linked'};preview.append(element('p',`${attachment.name}: ${labels[attachment.visual_review_status] || 'visual review status unavailable'}. Model findings are advisory.`, 'review-label'));for(const page of attachment.visual_review_findings || [])for(const issue of page.issues || [])preview.append(element('p',`Page ${page.page}: ${issue.category}: ${issue.description}`,'review-label'));}const coverage=saved.duplicate_coverage;if(!coverage || !['pending','bounded','missing_employer','total'].every(key=>Number.isSafeInteger(coverage[key]) && coverage[key]>=0))throw new Error('Duplicate comparison coverage is unavailable; reopen this review.');preview.append(element('p',`Duplicate comparison coverage: ${coverage.pending} pending, ${coverage.bounded} limited, ${coverage.missing_employer} missing employer information, of ${coverage.total} jobs. Matching can miss duplicates.`,'footnote'));const acknowledgement=element('label','I checked the limited duplicate coverage and accept that a duplicate may have been missed.'),ack=document.createElement('input');ack.type='checkbox';acknowledgement.prepend(ack);if(coverage.bounded || coverage.missing_employer)preview.append(acknowledgement);const approve=element('button','Approve reviewed packet (does not send)');approve.type='button';if(coverage.pending){approve.disabled=true;preview.append(element('p','Wait for duplicate indexing to finish, then reopen this review.','review-label'));}approve.addEventListener('click',async()=>{approve.disabled=true;try{const approved=await api('/api/gmail/approve-application',{id:job.id,attempt_id:record.attempt_id,mime_sha256:saved.mime_sha256,context_sha256:saved.context_sha256,reviewed:true,acknowledge_incomplete_duplicates:ack.checked});preview.append(element('p','Review approval recorded for 10 minutes. Application delivery is not available yet; nothing was sent.','review-label'));const rehearsal=element('button','Rehearse without sending');rehearsal.type='button';rehearsal.addEventListener('click',async()=>{rehearsal.disabled=true;try{const result=await api('/api/gmail/rehearse-application',{id:job.id,attempt_id:record.attempt_id,approval_id:approved.approval_id});preview.append(element('p',result.record_saved?'Offline rehearsal passed. The result is saved in this application record.':result.record_status==='unconfirmed'?'Offline rehearsal passed. Its saved record is unconfirmed.':'Offline rehearsal passed. The record could not be saved.','review-label'));}catch(error){preview.append(element('p',error.message,'review-label'));}finally{rehearsal.disabled=false;}});preview.append(rehearsal);}catch(error){preview.append(element('p',error.message,'review-label'));approve.disabled=false;}});preview.append(approve);}catch(error){preview.replaceChildren(element('p',error.message,'review-label'));}finally{button.disabled=false;}});entry.append(button,preview);}attemptsList.append(entry);
 }
 
+function restoreJobControl(panel, key) {
+  const replacement = [...panel.querySelectorAll('[data-job-focus]')]
+    .find(control => control.dataset.jobFocus === key)
+    ?? (key === 'review-reasons' ? panel.querySelector('[data-job-focus="review-flag"]') : null);
+  replacement?.focus({preventScroll: true});
+}
+
 function renderJobs({ reuseVisiblePage = false } = {}) {
   if (rankedRecovery) return;
   const rows = filteredJobRows();
@@ -1703,9 +1776,7 @@ function renderJobs({ reuseVisiblePage = false } = {}) {
   if (offPage) context.fitEntries.unshift(offPage);
   renderApplicationJob(activeRow);
   if (focusJob && focusJob === activeJobId && !focusPanel.closest('[hidden]')) {
-    const replacement = [...focusPanel.querySelectorAll('[data-job-focus]')]
-      .find(control => control.dataset.jobFocus === focusKey);
-    replacement?.focus({ preventScroll: true });
+    restoreJobControl(focusPanel, focusKey);
   }
   updateSelection();
   updateReviewSelection();
@@ -1760,7 +1831,7 @@ function showRankedRecovery() {
       const focusKey = focused?.dataset.jobFocus;
       const owner = focused?.closest('#selected-job, #application-job');
       drawSelected(updated);
-      if (owner && focusKey) owner.querySelector(`[data-job-focus="${focusKey}"]`)?.focus({preventScroll:true});
+      if (owner && focusKey) restoreJobControl(owner, focusKey);
     };
     const refreshJob = async () => updateDetails(await readSelected(id));
     const duplicateActions = {
@@ -1802,7 +1873,7 @@ function showRankedRecovery() {
     }
     fitObserver?.disconnect();
     fitBadges.clear();
-    const entry = renderSelectedJob(row, true, 0, {review, visibilityAction, preparationAction, duplicateActions});
+    const entry = renderSelectedJob(row, true, 0, {review, refreshJob, visibilityAction, preparationAction, duplicateActions});
     renderApplicationJob(row, {refreshJob, allowPreparation});
     loadFitBadges([entry], ++fitRenderGeneration);
   }
