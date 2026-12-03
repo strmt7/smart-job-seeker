@@ -5,7 +5,7 @@ if(!options.browser||!path.isAbsolute(options.browser)||!fs.existsSync(options.b
 if(os.freemem()<6*1024**3)throw Error('Insufficient available RAM');
 const repo=path.resolve(__dirname,'../../..'),folder=fs.mkdtempSync(path.join(repo,'target/runtime-setup-ui-')),exe=options.executable||path.join(repo,'target/debug/waypoint_web.exe'),{chromium}=require(path.join(repo,'target/layout-qa/node_modules/playwright-core'));
 const sha=p=>crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
-const sources=['apps/web_app/scripts/qualify-runtime-setup.cjs','apps/web_app/src/runtime_setup.rs','apps/web_app/web/runtime-setup.js','apps/web_app/web/index.html','apps/web_app/web/app.js','apps/web_app/src/main.rs','apps/web_app/src/pdf_extract.rs','apps/web_app/windows-runtime-artifacts.json'];
+const sources=['apps/web_app/scripts/qualify-runtime-setup.cjs','apps/web_app/src/runtime_setup.rs','apps/web_app/src/tool_setup_routes.rs','apps/web_app/src/pdf_setup.rs','apps/web_app/src/pdf_runtime.rs','apps/web_app/web/runtime-setup.js','apps/web_app/web/index.html','apps/web_app/web/app.js','apps/web_app/src/main.rs','apps/web_app/src/pdf_extract.rs','apps/web_app/windows-runtime-artifacts.json'];
 const evidence={complete:false,scope:'real private browser/PDF setup through rendered interface and native APIs; no substituted responses or employer forms',sources:Object.fromEntries(sources.map(p=>[p,sha(path.join(repo,p))])),executable_sha256:sha(exe),cases:[],errors:[],blocked:[],starts:0};
 const app=spawn(exe,[],{windowsHide:true,env:{...process.env,APPDATA:path.join(folder,'appdata'),WAYPOINT_WORKSPACE_DIR:path.join(folder,'workspace'),WAYPOINT_NO_BROWSER:'1',WAYPOINT_NO_TRAY:'1'},stdio:['ignore','pipe','pipe']});
 let context,browser;const pending=[];

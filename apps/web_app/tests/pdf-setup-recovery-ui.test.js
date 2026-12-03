@@ -3,10 +3,9 @@ const fs = require('node:fs');
 const test = require('node:test');
 const vm = require('node:vm');
 
-const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
-const start = source.indexOf('let pdfSetupRequesting = false;');
-const end = source.indexOf('void updatePdfSetup();', start);
-assert.ok(start >= 0 && end > start);
+const source = fs.readFileSync('apps/web_app/web/runtime-setup.js', 'utf8');
+const context = {};
+vm.runInNewContext(source, context);
 
 function fixture({lostStart = false, failed = false, repair = false, python = '',
   statusUnavailable = false, toolsUnavailable = false, holdPending = false, initialTask = null} = {}) {
@@ -22,15 +21,16 @@ function fixture({lostStart = false, failed = false, repair = false, python = ''
   const form = {
     elements: {python: {value: python}, repair: {checked: repair}},
     addEventListener(_name, fn) { submit = fn; },
+    querySelector: () => button,
   };
-  const context = {
-    document: {querySelector: selector => selector === '#pdf-setup-info' ? info : selector === '#pdf-setup-form button' ? button : form},
-    sessionStorage: {
+  const control = context.SmartJobseekerToolSetup.connectPdf({
+    form, info,
+    storage: {
       getItem: name => storage.get(name) || null,
       setItem: (name, value) => storage.set(name, value),
       removeItem: name => storage.delete(name),
     },
-    setTimeout: resolve => resolve(),
+    wait: async () => {},
     async api(path, body) {
       calls.push(path);
       switch (path) {
@@ -59,11 +59,10 @@ function fixture({lostStart = false, failed = false, repair = false, python = ''
           throw new Error(path);
       }
     },
-  };
-  vm.runInNewContext(source.slice(start, end), context);
+  });
   return {
     storage, calls, info, button, key,
-    open: () => context.updatePdfSetup(),
+    open: control.recover,
     submit: () => submit({preventDefault() {}, currentTarget: form}),
     continuePending: () => resumePending(),
     starts: () => calls.filter(path => path === '/api/pdf-setup/start').length,
