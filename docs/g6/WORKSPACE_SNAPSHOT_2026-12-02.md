@@ -2131,3 +2131,20 @@ listeners closed and all 208 JavaScript tests passed. The optimized binary
 SHA-256 was
 `6d49a002cb50e8ec2d84e79288e54aa6b6c7e4f20278dfe0ad4c5d4f5f76b7a8`.
 [Selection and ranked paging regression](../../apps/web_app/tests/ranked-page-retry-ui.test.js)
+
+#### Reviewing a selection of search results by keyboard
+
+At `d3d44b71`, selecting a link in either web-search panel updates every
+rendered checkbox for that URL. In **Review selected listings**, removing
+an item moves focus to the next removal or back to the review summary after
+the final removal. A background save retains the current removal focus.
+
+The paired compiled Chromium fixture opened the same two fictional links in
+quick-search and batch results. At 1,280 and 412 pixels the updated build
+kept both copies consistent, recorded the same four ordered selection
+changes against the loopback storage fixture and reopened with zero selected
+links. The previous build lost focus and left the other panel unchecked on
+selection. All three app listeners closed. There were zero external or
+listing inspection requests. The optimized executable SHA-256 was
+`3d727755e2a177d5d277cf5f648a329a4ec8d42afb6b2da8294d65155fb47dc0`.
+[Selection regression](../../apps/web_app/tests/selected-candidate-review-ui.test.js)

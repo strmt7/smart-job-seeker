@@ -11,15 +11,15 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint includes `d7148c83`. The Windows
-workspace migration ran at `376728e6`. Each verification row
+`acc24cee`. The CPU application checkpoint includes `b2bfd38c`. The Windows
+package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/d7148c83) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/b2bfd38c) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `d7148c83` covers 277,669 physical lines across
-all 913 first-party source, test and configuration files. It maps
-12,762 function and callback spans. The method pass matched 304 literal
+The December source map for `2155cacc` covers 277,995 physical lines across
+all 916 first-party source, test and configuration files. It maps
+12,776 function and callback spans. The method pass matched 304 literal
 browser call sites, including related saved postings. One explicit call
 uses the computed form-snapshot route. Twenty-nine other calls use
 wrappers or conditional arguments.
@@ -28,15 +28,24 @@ whole files at an earlier revision and eight archive, installation and
 document files at a later revision, with overlap. The remaining semantic
 review starts at the route dispatcher, the form preview and browser form
 extraction. Each refactor has an entry point and a workflow test below.
-[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and review coverage](architecture/SOURCE_AUDIT_2026-11-21.md#form-inspection-and-field-projection)
+[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and review coverage](architecture/SOURCE_AUDIT_2026-11-21.md#employer-board-discovery-and-web-search-recovery)
 
-The latest CPU checkpoint passed 1,559 Rust workspace tests, 208 JavaScript
+The latest CPU checkpoint passed 1,560 Rust workspace tests, 208 JavaScript
 tests, 175 Python tool tests, 358 compiled layout and zoom checks, and 142
 local Chromium cases. The Rust workspace also contained 331 ignored cases
 and the Python runner skipped 19. Separate native app fixtures passed the
 wizard rescan and phone-country recovery. All 408 tracked Markdown files
 rendered. The link review covered 405 project documents and found one
 existing broken heading reference in a historical review.
+
+One Windows browser run stopped on a private-profile sharing violation
+after 143 cases passed. At `025dbd73`, shutdown retries only Windows
+sharing and lock violations within a 750 ms window, rechecking the owned
+directory before removing it. The Windows library target checked, 16 Linux
+transport cases passed, and a local Chromium shut down and removed its
+profile. The candidate's native run covers its transient and persistent
+file-lock cases.
+[Windows observation](https://github.com/strmt7/smart-job-seeker/actions/runs/47177056345/job/144505694083) · [Candidate CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47186218598) · [Windows file-sharing errors](https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--0-499-) · [Rust directory removal contract](https://doc.rust-lang.org/std/fs/fn.remove_dir_all.html)
 
 ## What changed for a job seeker
 
@@ -432,10 +441,14 @@ terminal replay, fallback after a failed managed interpreter, and the explicit
 repair path. The native Windows standard-account qualifier passed exact
 bundled path verification and terminal replay before DOCX conversion. It
 rendered the PDF, passed repair and verified the encrypted workspace, tracker
-and missing-key recovery. Next, check a fresh account with unavailable
-downloads and no bundled copy. The existing offline repair receipt covers
-an installation restored from its original package.
-[Bundled PDF setup evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-the-packaged-pdf-tools-during-setup) · [Native installed PDF check](https://github.com/strmt7/smart-job-seeker/actions/runs/47163524020) · [Installer repair evidence](g1/WINDOWS_INSTALL_REPAIR_RECOVERY_2026-11-23.md)
+and missing-key recovery. The opt-in offline setup checks a copy of the
+installed executable without its bundled Python. It blocks that copy's
+outbound TCP port 443, verifies the actionable failure and clean staging,
+then restarts and retries after restoring the bundled files. The surrounding
+standard-account driver removes the temporary rule, account and profile.
+The existing offline repair receipt covers an installation restored from its
+original package.
+[Bundled PDF setup evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-the-packaged-pdf-tools-during-setup) · [Native installed PDF check](https://github.com/strmt7/smart-job-seeker/actions/runs/47163524020) · [Offline setup run](https://github.com/strmt7/smart-job-seeker/actions/runs/47184565554) · [Windows Firewall rule precedence](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/rules)
 
 The managed PDF provisioner now discards its unactivated copy if writing the
 runtime pointer fails. A focused fixture shows that an unavailable download
@@ -545,7 +558,29 @@ child's exit before completing shutdown.
    skipping the archived job. Median control-path runtime changed from
    695.6 to 179.0 ms with immediate fixture responses. This measures the
    browser controller without model or network time. The remaining ranked
-   queue needs bounded selection and exact admission by ID before rollout.
+   queue needs bounded candidate pages before rollout.
+   At `a24278ad`, the start route checks the saved automatic setting, role
+   scope, visibility, source availability and application stage before
+   preparing a model request. The paired compiled check returned distinct
+   skip reasons for disabled settings and an archived role, while manual
+   requests retained the same response. The browser clears a skipped start
+   intent and continues only when the next role can still be assessed.
+   [Automatic assessment request contract](../apps/web_app/src/fit_routes.rs)
+
+   Finish ranked-queue admission by reading only the active rank order in
+   bounded pages. Use the existing publication and membership cursor. Within
+   each page, keep the existing strict criteria and assess only Discovered,
+   Shortlisted and Prepared roles. Check the saved assessment state in
+   batches of at most 20 IDs. Resume an owned in-flight task by its exact job
+   and task IDs before taking another page. On cursor invalidation, reopen
+   from the first page and recheck saved assessments. Scope every worker
+   start to the saved eligibility check. A newly archived role must return an
+   inactive outcome. A change that turns automatic assessment off must stop
+   additional starts. Report how far the queue scanned and preserve the user's
+   selected role. Compare ordered starts, skipped jobs and cursor traffic on
+   the same 50,000-, 90,000- and 120,000-job fixtures before enabling it by
+   default in the paged view.
+   [Ranked publication and cursor](../apps/web_app/src/workspace_read/ranked_pages.rs) · [Exact admission](../apps/web_app/src/fit_routes.rs)
 
    A saved document batch can now be resumed on ranked pages. It collects the
    matching document kind, verifies the next saved role by ID, and skips an
@@ -712,11 +747,12 @@ child's exit before completing shutdown.
    change now withholds new manual or queued inspection while the saved
    record stays accessible. The Chromium fixture verified both widths and the
    native owner fixture held the same review while archiving and restoring its
-   job. Run the full local form journey with the hosted `reviewed_form_journey`
-   input. Its existing fixture checks field readback, provenance, a staged
-   attachment and the saved record. It needs Windows and the supported storage
-   option for sealed drafts. The Linux attempt reached that storage boundary
-   and stopped there. Use the native result for this stage.
+   job. The hosted `reviewed_form_journey` run passed at `c3b0ed5d`. All five
+   jobs passed, including the one native fixture for field readback, provenance,
+   a staged attachment and the saved record. It used Windows sealed storage
+   and a local Chromium form. The Linux attempt stopped at the sealed draft
+   boundary. This native fixture belongs to the CPU regression suite. The
+   84-case model evaluation still requires independent native scoring.
    [Form route evidence](architecture/SOURCE_AUDIT_2026-11-21.md#form-inspection-and-field-projection) · [Archived inspection qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-new-form-inspections-on-active-roles) · [Windows reviewed-form qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47176948580)
 8. Opening a reviewed link, rescanning and collecting navigation share one
    HTTP owner. The 12-request compiled comparison preserved method and error
@@ -789,8 +825,9 @@ documents so later records can cite the exact code that ran.
    field, and compares decoded bytes before and after relocating the
    workspace. The compiled Linux SQLite app and installed standard-account
    Windows package both matched the tracker bytes before and after the
-   restore. The next installation gates cover an offline setup and an upgrade
-   from a retained prior package.
+   restore. The upgrade from a retained prior package passed under a standard
+   account. The offline setup run checks an unavailable download followed by
+   packaged recovery across restart.
    [Export evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#measuring-the-shape-of-a-portable-job-tracker--3-december-2026) · [Closed-restore export](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#portable-tracker-after-a-closed-workspace-restore) · [Hosted verification](https://github.com/strmt7/smart-job-seeker/actions/runs/47118224320)
 
 ## PC-return runbook

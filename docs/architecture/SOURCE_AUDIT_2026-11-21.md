@@ -1574,3 +1574,50 @@ membership revisions, key verification during publication, the ordinal seek
 and the first-page count. The storage and workspace APIs now state those
 inputs, return values and error conditions.
 [Ranked storage contracts](../../crates/waypoint_store/src/ranked_pages.rs) · [Workspace ranking contracts](../../crates/waypoint_workspace/src/ranking.rs)
+
+### Employer-board discovery and web-search recovery
+
+Five employer-board routes share one owner at `0da32f5b`. It validates a
+supplied phrase-plan binding and checks that the requested board matches the
+current saved role. Older clients can still identify Lever's European board
+by its earlier source label. Collection saves incremental results and
+cancellation acknowledges only the addressed task. The two compiled apps
+matched all 18 scoped responses with no external fetch. Twelve focused Rust
+tests passed. The paired receipt SHA-256 was
+`a2c091fc3e8d741d08592991b1deeabc56c4e2c6497c595d528a85415bc71005`.
+
+Eight web-search routes share one owner at `0ff77d62`. The scope check,
+provider, page plan and previous task identity enter through one request
+path. A retry reads earlier successful pages from the saved checkpoint.
+The local selection remains revision-bound. A compiled comparison matched
+37 responses, including a single search, a batch restricted to its second
+page, repeated status collection and exact terminal replay. Each build
+issued two requests to a fixture provider on loopback. Both listeners closed.
+The paired receipt SHA-256 was
+`b040a931be8bf0bdc52bf83c1dcca0ddf95ec627dd7645696044436aea96502c`.
+[Employer-board HTTP owner](../../apps/web_app/src/discovery_routes.rs) · [Web-search HTTP owner](../../apps/web_app/src/web_search_routes.rs) · [Selection contracts](../../apps/web_app/src/candidate_selection.rs)
+
+At `a0515b41`, the visible search page uses one exact-URL index of provider
+reports. The index keeps the original report order, date limits and overall
+coverage. A paired fixture gave each version the same 50 pages with 5,000
+results and 5,000 repeated reports. All 320 compared visible projections
+matched. Per page, exact report URL reads fell from 200,000 to 5,000. Median
+JavaScript control-path time across seven interleaved trials fell from 19.765
+ms to 1.600 ms with fixture rendering. The measurement covers result assembly
+and excludes live providers and browser layout. All 208 JavaScript tests passed.
+[Web search evidence fixture](../../apps/web_app/tests/web-candidate-page-selection-ui.test.js) · [ECMAScript map access contract](https://tc39.es/ecma262/multipage/keyed-collections.html#sec-map-objects)
+
+At `b2bfd38c`, checkpoint recovery moves the decoded page history into the
+receipt. A retry moves the same successful page values out of that receipt
+in prior-then-current order. The route still validates the saved task, result
+shape and retry storage budget. The Linux workspace suite passed 1,560 cases.
+The sealed search checkpoints also have native Windows replay tests.
+[Checkpoint and retry contracts](../../apps/web_app/src/web_search_batch.rs)
+
+At `2155cacc`, the structural inventory maps 277,995 physical lines and
+12,776 function or callback spans across 916 first-party files. Its SHA-256
+is `f59928211c5e8f0c5035033ed40dbfff59aeba56b9155d076d23e60b93976116`.
+The method pass records 242 server addresses, 219 browser method/path pairs,
+304 literal calls and 29 indirect calls. One computed form-snapshot call is
+tracked separately. The method receipt SHA-256 is
+`e3f30f9f1d10881e72a053c9b71f7eace1d79eeea2a94425a204aafa17557d2c`.
