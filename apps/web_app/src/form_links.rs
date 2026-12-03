@@ -1587,7 +1587,11 @@ mod tests {
             let body: serde_json::Value =
                 serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
             if body["status"] == "complete" {
-                assert_eq!(body["session_id"], returned.as_ref().unwrap().id);
+                let review = returned.as_ref().unwrap();
+                assert_eq!(body["session_id"], review.id);
+                assert_eq!(body["fields"], serde_json::json!(review.preview.fields_for_review()));
+                assert_eq!(body["origin"], review.preview.schema.origin);
+                assert_eq!(body["fill_attempted"], true);
                 break;
             }
             assert_eq!(body["status"], "running", "{body}");

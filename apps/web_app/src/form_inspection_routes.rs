@@ -3,10 +3,13 @@
 use crate::{
     application_check, attempt_record, candidate_task, custom_choice_action,
     experience_selection_current, form_capture_task, form_destination_current, form_hint_inventory,
-    form_links, form_review_context, form_task, history_advice, interrupt_session, job_capture,
-    json_reply, model_preferences, now, random_id, record_inspection_failure,
-    request_error::RequestError, saved_listing_binding::SavedListingBinding, workspace_read,
-    ReviewSession, SESSION_TTL, VISIBLE_SESSION_TTL,
+    form_links,
+    form_review_context::{self, CompletedReviewPage},
+    form_task, history_advice, interrupt_session, job_capture, json_reply, model_preferences, now,
+    random_id, record_inspection_failure,
+    request_error::RequestError,
+    saved_listing_binding::SavedListingBinding,
+    workspace_read, ReviewSession, SESSION_TTL, VISIBLE_SESSION_TTL,
 };
 use serde_json::{json, Value};
 use std::{io::Write, time::Instant};
@@ -290,32 +293,13 @@ fn status(
         ws.mark_manual_review(&job_id, "Application needs manual review", now())
             .map_err(|e| e.to_string())?;
     }
-    let response = json!({
-        "status": "complete",
-        "fields": preview.fields_for_review(),
-        "model_review_selectors": preview.model_review_selectors,
-        "repeated_label_selectors": preview.repeated_label_selectors(),
-        "suggestions": preview.suggestions,
-        "manual_review": preview.manual_review,
-        "session_id": session_id,
-        "origin": preview.schema.origin,
-        "expires_in_seconds": ttl.as_secs(),
-        "visible": visible,
-        "source_route": listing_binding.as_ref().is_some_and(|binding| binding.source_route),
-        "fill_attempted": false,
-        "screenshot": screenshot,
-        "links": links,
-        "other_links": other_links,
-        "other_links_available": other_links_available,
-        "inference": inference,
-    });
-    *session = Some(ReviewSession {
+    let review = ReviewSession {
         id: session_id,
         job_id,
         inspection_task_id: task_id.to_owned(),
         navigation_task_id: None,
         inspection_pending_revision: pending_revision,
-        experience_revisions: experience_revisions.clone(),
+        experience_revisions,
         url,
         listing_binding,
         profile_digest,
@@ -336,7 +320,16 @@ fn status(
         selected_choices: vec![],
         last_visual_freshness_key: None,
         record,
-    });
+    };
+    let response = CompletedReviewPage {
+        screenshot,
+        links,
+        other_links,
+        other_links_available,
+        inference,
+    }
+    .response(&review, ttl.as_secs());
+    *session = Some(review);
     Ok(response)
 }
 

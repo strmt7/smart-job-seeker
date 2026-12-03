@@ -1,9 +1,10 @@
 //! HTTP routes for navigation within a live application review.
 
 use crate::{
-    attempt_record, form_destination_current, form_links, form_preview, form_task, json_reply,
-    model_preferences, navigation_experiences, now, protect_navigation_experience_snapshot,
-    random_id, record_navigation_failure, remaining_session_seconds, request_error::RequestError,
+    attempt_record, form_destination_current, form_links, form_preview,
+    form_review_context::CompletedReviewPage, form_task, json_reply, model_preferences,
+    navigation_experiences, now, protect_navigation_experience_snapshot, random_id,
+    record_navigation_failure, remaining_session_seconds, request_error::RequestError,
     ReviewSession,
 };
 use serde_json::{json, Value};
@@ -210,25 +211,17 @@ fn status(
             }
             form_links::finish_pending(ws, &current.job_id, id, pending_revision)?;
             current.navigation_task_id = Some(id.to_owned());
-            let response = json!({
-                "status": "complete",
-                "fields": current.preview.fields_for_review(),
-                "model_review_selectors": current.preview.model_review_selectors,
-                "repeated_label_selectors": current.preview.repeated_label_selectors(),
-                "suggestions": current.preview.suggestions,
-                "manual_review": current.preview.manual_review,
-                "session_id": current.id,
-                "origin": current.preview.schema.origin,
-                "expires_in_seconds": remaining_session_seconds(current.ttl, current.created.elapsed()),
-                "visible": current.visible,
-                "source_route": current.listing_binding.as_ref().is_some_and(|binding| binding.source_route),
-                "fill_attempted": current.fill_attempted,
-                "screenshot": screenshot,
-                "links": links,
-                "other_links": other_links,
-                "other_links_available": other_links_available,
-                "inference": inference,
-            });
+            let response = CompletedReviewPage {
+                screenshot,
+                links,
+                other_links,
+                other_links_available,
+                inference,
+            }
+            .response(
+                &current,
+                remaining_session_seconds(current.ttl, current.created.elapsed()),
+            );
             *session = Some(current);
             Ok(response)
         }

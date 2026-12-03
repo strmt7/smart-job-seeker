@@ -5,8 +5,44 @@ use crate::{
     ReviewSession,
 };
 use serde_json::{json, Value};
+use waypoint_applications::driver::PageLink;
 use waypoint_domain::Sha256Digest;
 use waypoint_workspace::Workspace;
+
+/// Page observations returned with a completed inspection or navigation.
+pub(super) struct CompletedReviewPage {
+    pub screenshot: Option<String>,
+    pub links: Vec<String>,
+    pub other_links: Vec<PageLink>,
+    pub other_links_available: bool,
+    pub inference: Option<Value>,
+}
+
+impl CompletedReviewPage {
+    /// Projects the active `review` and its page observations into the
+    /// browser's completed response. `expires_in_seconds` is the remaining lease.
+    pub(super) fn response(self, review: &ReviewSession, expires_in_seconds: u64) -> Value {
+        json!({
+            "status": "complete",
+            "fields": review.preview.fields_for_review(),
+            "model_review_selectors": review.preview.model_review_selectors,
+            "repeated_label_selectors": review.preview.repeated_label_selectors(),
+            "suggestions": review.preview.suggestions,
+            "manual_review": review.preview.manual_review,
+            "session_id": review.id,
+            "origin": review.preview.schema.origin,
+            "expires_in_seconds": expires_in_seconds,
+            "visible": review.visible,
+            "source_route": review.listing_binding.as_ref().is_some_and(|binding| binding.source_route),
+            "fill_attempted": review.fill_attempted,
+            "screenshot": self.screenshot,
+            "links": self.links,
+            "other_links": self.other_links,
+            "other_links_available": self.other_links_available,
+            "inference": self.inference,
+        })
+    }
+}
 
 /// Reads the exact active `session` in `request` against one `workspace` snapshot.
 /// Returns the saved role, candidate profile and PDFs available for preparation.
