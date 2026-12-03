@@ -2,6 +2,7 @@
 
 import argparse
 from dataclasses import dataclass
+import gzip
 import hashlib
 import json
 import os
@@ -20,7 +21,7 @@ REPO = Path(__file__).resolve().parents[1]
 ROUTES = {"/api/jobs/add", "/api/shortlist", "/api/jobs/visibility", "/api/documents/upload",
           "/api/documents/download", "/api/email-draft", "/api/attempts/list",
           "/api/attempts/review-summary", "/api/attempts/email-draft", "/api/state", "/api/facts",
-          "/api/profile"}
+          "/api/profile", "/api/jobs/tracker-export"}
 STARTUP_STATUS = "/api/workspace/status"
 STARTUP_RETRY = "/api/workspace/retry"
 INSTALLED_TOOL_ROUTES = {"/api/tool-status", "/api/documents/convert-pdf-start",
@@ -166,6 +167,53 @@ def verify_restored_packet(request, source, recovered, packet):
     return mime["matched_pdfs"], verified["files"]
 
 
+def tracker_fixture(request, packet):
+    """Adds an active Unicode listing and returns the expected export for both jobs.
+
+    Args:
+        request: Authenticated requester for the owned fixture workspace.
+        packet: The existing archived and shortlisted application packet.
+
+    Returns:
+        Two portable records in stable saved job ID order.
+    """
+    listing = {
+        "title": "Fictional contrôle · 東京", "employer": "Fictional lab",
+        "location": "Montréal, Canada", "requisition_id": "FIXTURE-42",
+    }
+    url = "https://example.invalid/recovery-active?lang=fr#role"
+    active = request("/api/jobs/add", {**listing, "url": url})["id"]
+    records = [
+        {**listing, "id": active, "listing_url": url, "source": "user_supplied_url",
+         "stage": "discovered", "archived": False},
+        {"id": packet.job, "title": "Fictional engineer", "employer": "Fictional lab",
+         "location": "", "listing_url": "https://example.invalid/recovery-role",
+         "source": "user_supplied_url", "stage": "shortlisted", "archived": True,
+         "requisition_id": None},
+    ]
+    return sorted(records, key=lambda row: row["id"])
+
+
+def verify_tracker_export(request, expected):
+    """Checks the complete portable job export and returns its decoded bytes.
+
+    Args:
+        request: Authenticated requester for the owned fixture workspace.
+        expected: Portable records in saved job ID order.
+
+    Returns:
+        UTF-8 bytes from the verified gzip response.
+
+    Raises:
+        RuntimeError: The export differs in schema, order, fields or values.
+    """
+    wire = request("/api/jobs/tracker-export", method="GET", raw=True, max_bytes=16384)
+    data = gzip.decompress(wire)
+    require(json.loads(data) == {"schema_version": 1, "jobs": expected},
+            "The tracker export differs from the active and archived fixture records")
+    return data
+
+
 def verify_installed_cpu_tools(request, installation, folder):
     """Validate the app's selected tools and convert a fictional document."""
     runtime = request("/api/tool-status", method="GET")
@@ -218,6 +266,8 @@ def exercise(executable, folder, large_packet=False, with_installed_cpu_tools=Fa
         if with_installed_cpu_tools:
             installed_tools = verify_installed_cpu_tools(request, executable.parent, folder)
         packet = seed_packet(request, large_packet)
+        expected_tracker = tracker_fixture(request, packet)
+        original_tracker = verify_tracker_export(request, expected_tracker)
     capture = workspace_backup.create(source, folder, budget)
     backup = Path(capture["backup"])
     fingerprint = capture["manifest_sha256"]
@@ -230,6 +280,8 @@ def exercise(executable, folder, large_packet=False, with_installed_cpu_tools=Fa
     with headless_workspace(executable, folder, private_environment(folder, recovered),
                             "relocated", teardown, ROUTES) as request:
         restored_pdfs, packet_files = verify_restored_packet(request, source, recovered, packet)
+        restored_tracker = verify_tracker_export(request, expected_tracker)
+        require(restored_tracker == original_tracker, "The restored tracker bytes differ from the original")
     key_recovery = None
     if encrypted:
         key_recovery = exercise_encrypted_key_recovery(
@@ -244,6 +296,9 @@ def exercise(executable, folder, large_packet=False, with_installed_cpu_tools=Fa
         "pdf_bytes": sum(map(len, packet.pdfs)), "draft_bytes": len(packet.draft),
         "verified_packet_files": packet_files, "manifest_sha256": fingerprint,
         "profile_reopened": True,
+        "tracker_export": {"jobs": len(expected_tracker), "archived": 1,
+                           "decoded_sha256": hashlib.sha256(restored_tracker).hexdigest(),
+                           "unchanged_after_restore": True},
         "installed_cpu_tools": installed_tools,
         "encrypted_key_recovery": key_recovery, "teardown": teardown,
     }
