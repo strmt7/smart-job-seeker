@@ -43,14 +43,7 @@ fn context_for_job(
         Some(value) => serde_json::from_str(&value).map_err(|_| "stored profile is invalid")?,
         None => json!({}),
     };
-    let key = if kind == "cv" {
-        "cv_template_id"
-    } else if kind == "cover_letter" {
-        "cover_template_id"
-    } else {
-        return Err("Unknown draft type".into());
-    };
-    let template_hash = if let Some(id) = profile[key].as_str().filter(|id| !id.is_empty()) {
+    let template_hash = if let Some(id) = template_id(&profile, kind)? {
         let bytes = ws
             .document_content(id)
             .map_err(|e| e.to_string())?
@@ -59,14 +52,46 @@ fn context_for_job(
     } else {
         None
     };
+    Ok((
+        digest(
+            job,
+            description.as_deref(),
+            &facts_digest,
+            &profile,
+            template_hash.as_deref(),
+            kind,
+        ),
+        revision,
+    ))
+}
+
+/// Returns the saved template ID for the requested `kind` in `profile`.
+/// An empty slot returns `None`. An unknown document kind returns an error.
+pub(crate) fn template_id<'a>(profile: &'a Value, kind: &str) -> Result<Option<&'a str>, String> {
+    let key = match kind {
+        "cv" => "cv_template_id",
+        "cover_letter" => "cover_template_id",
+        _ => return Err("Unknown draft type".into()),
+    };
+    Ok(profile[key].as_str().filter(|id| !id.is_empty()))
+}
+
+/// Computes the stored draft digest from the saved job, complete description,
+/// active-facts digest, profile, template hash and document kind. Uses the same
+/// fields for generation, review and historical draft readback.
+pub(crate) fn digest(
+    job: &StoredJob,
+    description: Option<&str>,
+    facts_digest: &str,
+    profile: &Value,
+    template_hash: Option<&str>,
+    kind: &str,
+) -> String {
     let mut context = json!({"job":job,"description":description,"facts_digest":facts_digest,"profile":profile,"template_hash":template_hash,"kind":kind});
     if kind == "cover_letter" {
         context["letter_structure_version"] = json!(2);
     }
-    Ok((
-        Sha256Digest::of(&context.to_string()).as_str().to_owned(),
-        revision,
-    ))
+    Sha256Digest::of(&context.to_string()).as_str().to_owned()
 }
 
 /// Read the sealed result selected by both keys. Its embedded identity must

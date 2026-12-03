@@ -958,7 +958,12 @@ fn fit_semantic_pool(facts: &[String], listing: &str) -> Vec<String> {
     pool
 }
 
-fn draft_priority_facts(ws: &Workspace, value: &Value) -> Result<Vec<String>, String> {
+/// Selects prioritized qualification texts from the captured reviewed claims.
+/// Rejects invalid, repeated, or unavailable IDs in the request `value`.
+fn draft_priority_facts(
+    available: &[waypoint_store::StoredClaim],
+    value: &Value,
+) -> Result<Vec<String>, String> {
     if value.is_null() {
         return Ok(Vec::new());
     }
@@ -966,9 +971,6 @@ fn draft_priority_facts(ws: &Workspace, value: &Value) -> Result<Vec<String>, St
         .as_array()
         .filter(|ids| ids.len() <= 3)
         .ok_or("Choose at most three qualifications to prioritize")?;
-    let available = ws
-        .reviewed_facts_bounded(500, 1000)
-        .map_err(|error| error.to_string())?;
     let mut seen = std::collections::HashSet::new();
     let mut facts = Vec::new();
     for id in ids {
@@ -11308,16 +11310,18 @@ mod tests {
         let unreviewed = ws
             .add_fact("Unreviewed claim", FactOrigin::ModelInferred)
             .unwrap();
+        let available = ws.reviewed_facts_bounded(500, 1000).unwrap();
         assert_eq!(
-            draft_priority_facts(&ws, &json!([reviewed])).unwrap(),
+            draft_priority_facts(&available, &json!([reviewed])).unwrap(),
             vec!["Fictional reviewed skill"]
         );
-        assert!(draft_priority_facts(&ws, &json!([unreviewed])).is_err());
-        assert!(draft_priority_facts(&ws, &json!([reviewed, reviewed])).is_err());
-        assert!(draft_priority_facts(&ws, &json!(["a", "b", "c", "d"])).is_err());
+        assert!(draft_priority_facts(&available, &json!([unreviewed])).is_err());
+        assert!(draft_priority_facts(&available, &json!([reviewed, reviewed])).is_err());
+        assert!(draft_priority_facts(&available, &json!(["a", "b", "c", "d"])).is_err());
         ws.correct_fact(&reviewed, "Corrected fictional skill", 1)
             .unwrap();
-        assert!(draft_priority_facts(&ws, &json!([reviewed])).is_err());
+        let current = ws.reviewed_facts_bounded(500, 1000).unwrap();
+        assert!(draft_priority_facts(&current, &json!([reviewed])).is_err());
     }
 
     #[test]

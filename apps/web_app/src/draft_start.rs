@@ -1,12 +1,13 @@
 //! Prepare the requested document and hand its bound inputs to the draft worker.
 
 use crate::{
-    answer_task, draft_context_digest, draft_history, draft_identity, draft_priority_facts,
-    draft_request_id, draft_task, fit_candidate_context, fit_semantic_pool, load_draft_result,
+    answer_task, campaign_constraints, draft_history, draft_identity, draft_priority_facts,
+    draft_request_id, draft_review, draft_task, fit_semantic_pool, load_draft_result,
     model_preferences, random_id, request_error::RequestError,
 };
 use serde_json::{json, Value};
 use waypoint_domain::{ApplicationState, JobIdentityId};
+use waypoint_store::StoredJob;
 use waypoint_workspace::Workspace;
 
 /// Validates the requested saved role and draft kind from `body`, then starts
@@ -25,51 +26,37 @@ pub(crate) fn start(ws: &Workspace, body: &Value) -> Result<Value, RequestError>
     }
     let id =
         JobIdentityId::new(body["id"].as_str().ok_or("missing id")?).map_err(|e| e.to_string())?;
-    if body["batch"] == true && ws.job_visibility(&id)?.is_some_and(|value| value.archived) {
-        return Err("This job was archived before drafting. Restore it to resume.".into());
-    }
-    let job = ws
-        .job(&id)
-        .map_err(|e| e.to_string())?
-        .ok_or("Job not found")?;
-    if !matches!(
-        job.state,
-        ApplicationState::Shortlisted | ApplicationState::Prepared
-    ) {
-        return Err("Shortlist the job before drafting".into());
-    }
-    let (mut all_facts, _) = fit_candidate_context(ws)?;
-    let priority_facts = draft_priority_facts(ws, &body["priority_ids"])?;
-    let mut contact_facts = Vec::new();
-    let profile: Value = match ws.candidate_profile().map_err(|e| e.to_string())? {
-        Some(text) => serde_json::from_str(&text).map_err(|_| "stored profile is invalid")?,
-        None => json!({}),
+    let DraftSource {
+        job,
+        description,
+        profile,
+        facts: all_facts,
+        facts_digest,
+        priority_facts,
+        history_sources,
+        template,
+    } = read_source(ws, &id, kind, body)?;
+    let contact_facts = if kind == "cv" {
+        draft_history::contact_facts(&profile)
+    } else {
+        Vec::new()
     };
-    let history_sources = draft_history::augment(&mut all_facts, &profile)?;
-    if all_facts.is_empty() {
-        return Err("Add reviewed qualifications or checked career history before drafting".into());
-    }
-    if kind == "cv" {
-        contact_facts = draft_history::contact_facts(&profile);
-    }
     let instructions = profile["document_instructions"]
         .as_str()
         .unwrap_or("")
         .chars()
         .take(4000)
         .collect::<String>();
-    let template = selected_template(ws, &profile, kind)?;
-    let description = ws
-        .job_description(&id)
-        .map_err(|e| e.to_string())?
+    let excerpt = description
+        .as_deref()
         .unwrap_or_default()
         .chars()
         .take(8000)
         .collect::<String>();
-    let job_info = json!({"title":job.title,"employer":job.employer,"location":job.location,"description":description});
+    let job_info = json!({"title":job.title,"employer":job.employer,"location":job.location,"description":excerpt});
     let selection_listing = format!(
         "Title: {}\nEmployer: {}\nLocation: {}\nDescription: {}",
-        job.title, job.employer, job.location, description
+        job.title, job.employer, job.location, excerpt
     );
     let facts = fit_semantic_pool(&all_facts, &selection_listing);
     let model = model_preferences::ModelSelection::configured(ws)?;
@@ -84,7 +71,17 @@ pub(crate) fn start(ws: &Workspace, body: &Value) -> Result<Value, RequestError>
     {
         return Err("Draft request identifier already exists".into());
     }
-    let digest = draft_context_digest(ws, &id, kind)?;
+    let template_hash = template
+        .as_ref()
+        .map(|(_, bytes)| waypoint_domain::sha256_hex(bytes));
+    let digest = draft_review::digest(
+        &job,
+        description.as_deref(),
+        &facts_digest,
+        &profile,
+        template_hash.as_deref(),
+        kind,
+    );
     let reviewed_template = if let Some(text) = body["reviewed_template_text"].as_str() {
         if body["template_reviewed"] != true {
             return Err("Review the transcription before redrafting".into());
@@ -168,7 +165,87 @@ pub(crate) fn start(ws: &Workspace, body: &Value) -> Result<Value, RequestError>
     Ok(json!({"task_id":task_id}))
 }
 
-/// Reads the chosen template name and bytes for `kind` from one workspace view.
+struct DraftSource {
+    job: StoredJob,
+    description: Option<String>,
+    profile: Value,
+    facts: Vec<String>,
+    facts_digest: String,
+    priority_facts: Vec<String>,
+    history_sources: Vec<draft_history::Source>,
+    template: Option<(String, Vec<u8>)>,
+}
+
+/// Reads the exact `job_id`, candidate evidence and template for `kind` in one
+/// SQLite snapshot. `body` supplies the priority IDs and optional batch check.
+/// Returns the source used by both the draft inputs and their saved digest.
+///
+/// # Errors
+/// Rejects an unavailable job, incomplete evidence or invalid workspace data.
+fn read_source(
+    ws: &Workspace,
+    job_id: &JobIdentityId,
+    kind: &str,
+    body: &Value,
+) -> Result<DraftSource, RequestError> {
+    ws.read_snapshot(|ws| {
+        if body["batch"] == true
+            && ws
+                .job_visibility(job_id)?
+                .is_some_and(|value| value.archived)
+        {
+            return Err("This job was archived before drafting. Restore it to resume.".into());
+        }
+        let job = ws
+            .job(job_id)
+            .map_err(|error| error.to_string())?
+            .ok_or("Job not found")?;
+        if !matches!(
+            job.state,
+            ApplicationState::Shortlisted | ApplicationState::Prepared
+        ) {
+            return Err("Shortlist the job before drafting".into());
+        }
+        let reviewed = ws
+            .reviewed_facts_bounded(500, 1000)
+            .map_err(|error| error.to_string())?;
+        let profile: Value = match ws.candidate_profile().map_err(|error| error.to_string())? {
+            Some(text) => serde_json::from_str(&text).map_err(|_| "stored profile is invalid")?,
+            None => json!({}),
+        };
+        campaign_constraints(&profile)?;
+        let priority_facts = draft_priority_facts(&reviewed, &body["priority_ids"])?;
+        let mut facts = reviewed
+            .into_iter()
+            .map(|fact| fact.text)
+            .collect::<Vec<_>>();
+        let history_sources = draft_history::augment(&mut facts, &profile)?;
+        if facts.is_empty() {
+            return Err(
+                "Add reviewed qualifications or checked career history before drafting".into(),
+            );
+        }
+        let template = selected_template(ws, &profile, kind)?;
+        let description = ws
+            .job_description(job_id)
+            .map_err(|error| error.to_string())?;
+        let facts_digest = ws
+            .active_facts_digest()
+            .map_err(|error| error.to_string())?;
+        Ok(DraftSource {
+            job,
+            description,
+            profile,
+            facts,
+            facts_digest,
+            priority_facts,
+            history_sources,
+            template,
+        })
+    })
+}
+
+/// Reads the chosen template name and bytes for `kind` from the caller's workspace snapshot.
 /// Returns `None` when the saved `profile` has no template for that kind.
 ///
 /// # Errors
@@ -178,30 +255,80 @@ fn selected_template(
     profile: &Value,
     kind: &str,
 ) -> Result<Option<(String, Vec<u8>)>, RequestError> {
-    let key = if kind == "cv" {
-        "cv_template_id"
-    } else {
-        "cover_template_id"
-    };
-    let Some(id) = profile[key].as_str().filter(|id| !id.is_empty()) else {
+    let Some(id) = draft_review::template_id(profile, kind)? else {
         return Ok(None);
     };
-    ws.read_snapshot(|ws| {
-        let metadata = ws
-            .document_info(id)
-            .map_err(|error| error.to_string())?
-            .ok_or("Selected template is unavailable")?;
-        let bytes = ws
-            .document_content(id)
-            .map_err(|error| error.to_string())?
-            .ok_or("Selected template is unavailable")?;
-        Ok(Some((metadata.name, bytes)))
-    })
+    let metadata = ws
+        .document_info(id)
+        .map_err(|error| error.to_string())?
+        .ok_or("Selected template is unavailable")?;
+    let bytes = ws
+        .document_content(id)
+        .map_err(|error| error.to_string())?
+        .ok_or("Selected template is unavailable")?;
+    Ok(Some((metadata.name, bytes)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn captured_draft_inputs_match_the_saved_review_digest() {
+        let mut ws = Workspace::in_memory().unwrap();
+        let saved = crate::manual_job::add(
+            &mut ws,
+            &json!({"url":"https://example.invalid/role","title":"Fictional calibration role","employer":"Fictional lab","description":"Review calibration records."}),
+            1,
+        )
+        .unwrap();
+        let job = JobIdentityId::new(saved["id"].as_str().unwrap()).unwrap();
+        ws.set_state(&job, ApplicationState::Shortlisted).unwrap();
+        let fact = ws
+            .add_fact(
+                "Fictional instrument record",
+                waypoint_workspace::FactOrigin::UserAttested,
+            )
+            .unwrap();
+        ws.add_document("cv-original", "Modèle.pdf", b"original cv", 1)
+            .unwrap();
+        ws.add_document("cv-next", "New model.pdf", b"new cv", 2)
+            .unwrap();
+        ws.save_candidate_profile(
+            r#"{"cv_template_id":"cv-original","document_instructions":"Use the original record"}"#,
+        )
+        .unwrap();
+        let source = read_source(&ws, &job, "cv", &json!({"priority_ids":[fact]})).unwrap();
+        let (_, template) = source.template.as_ref().unwrap();
+        let template_hash = waypoint_domain::sha256_hex(template);
+        let digest = draft_review::digest(
+            &source.job,
+            source.description.as_deref(),
+            &source.facts_digest,
+            &source.profile,
+            Some(&template_hash),
+            "cv",
+        );
+        assert_eq!(
+            digest,
+            draft_review::draft_context_digest(&ws, &job, "cv").unwrap()
+        );
+        assert_eq!(source.priority_facts, ["Fictional instrument record"]);
+        assert_eq!(template, b"original cv");
+        ws.save_candidate_profile(
+            r#"{"cv_template_id":"cv-next","document_instructions":"Use the newer record"}"#,
+        )
+        .unwrap();
+        assert_ne!(
+            digest,
+            draft_review::draft_context_digest(&ws, &job, "cv").unwrap()
+        );
+        assert_eq!(source.profile["cv_template_id"], "cv-original");
+        assert_eq!(
+            source.description.as_deref(),
+            Some("Review calibration records.")
+        );
+    }
 
     #[test]
     fn template_read_returns_the_exact_profile_slot_name_and_bytes() {
