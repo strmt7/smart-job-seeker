@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-03",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "9b97c1f7d651e75685f7b48b2c1335378173e8f7",
+    "code_checkpoint": "9491f97cc2225d8b9274d53c1f9aad3ac92c7dc0",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,8 +21,8 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "9b97c1f7d651e75685f7b48b2c1335378173e8f7",
-    "rust_checkpoint": "9b97c1f7d651e75685f7b48b2c1335378173e8f7",
+    "code_checkpoint": "9491f97cc2225d8b9274d53c1f9aad3ac92c7dc0",
+    "rust_checkpoint": "9491f97cc2225d8b9274d53c1f9aad3ac92c7dc0",
     "linux_workspace": {"passed": 1532, "failed": 0, "ignored": 330, "sections": 43},
     "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 195},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
@@ -139,6 +139,12 @@
       "source": "9b97c1f7d651e75685f7b48b2c1335378173e8f7", "widths": [1280,412],
       "fixture_qualifications": 7, "baseline_matches": 1, "candidate_matches": 4, "negative_matches": 0, "closed_listeners": 4,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#matching-multilingual-qualification-phrases--3-december-2026"
+    },
+    "shortlist_selection_in_ranked_recovery": {
+      "source": "9491f97cc2225d8b9274d53c1f9aad3ac92c7dc0", "jobs_in_fixture": 120000, "widths": [1280,412],
+      "saved_selection_size": 53, "maximum_context_page_size": 50, "successful_stage_changes": 2,
+      "archived_stage_preserved": true, "retained_selections_after_reload": 48, "closed_listeners": 4,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-a-shortlist-selection-after-ranked-recovery--3-december-2026"
     },
     "schema_65_installed_standard_account": {
       "source": "58b1f2fcaa4c79fca37350407b44d92e5a1dad07", "ci_run": 47071398380, "build_job": 144131467963,

@@ -11,10 +11,10 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU code checkpoint is `9b97c1f7`. Each verification row
+`acc24cee`. The CPU code checkpoint is `9491f97c`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/9b97c1f7d651e75685f7b48b2c1335378173e8f7) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/9491f97cc2225d8b9274d53c1f9aad3ac92c7dc0) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
 The December syntax map for `6abc665a` covers 269,546 physical lines across
 all 898 first-party source, test and configuration files. It maps
@@ -80,7 +80,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 
 | Check | Result and scope |
 | --- | --- |
-| Current CPU checkpoint | Linux passed 1,532 Rust tests, zero failed and 330 ignored in 43 sections at `9b97c1f7`. All 195 JavaScript cases passed at `6abc665a`, and 90 compiled Chromium layout cases passed at `9b97c1f7`. The scoped review queue passed all five hosted jobs. [Hosted review queue checkpoint](https://github.com/strmt7/smart-job-seeker/actions/runs/47085464603) |
+| Current CPU checkpoint | Linux passed 1,532 Rust tests, zero failed and 330 ignored in 43 sections at `9491f97c`. All 195 JavaScript cases and 90 compiled Chromium layout cases passed. The scoped review queue passed all five hosted jobs. [Hosted review queue checkpoint](https://github.com/strmt7/smart-job-seeker/actions/runs/47085464603) |
 | Native HTML form ownership | The reader separates same-name choices owned by different forms and groups same-name choices with no form owner in the same document. A native group spanning visual containers appears as one required question for manual review. The 53-case Linux form cohort passed at the earlier checkpoint and all 13 radio cases passed after the ownerless-group fix. The fictional fixtures recorded zero submissions. [Form ownership evidence](FORM_INTELLIGENCE_RELEASE_PLAN.md#native-form-ownership--2-december-2026) · [Hosted cross-container check](https://github.com/strmt7/smart-job-seeker/actions/runs/47066222632) |
 | Ranked workspace at 90,000 jobs | Chromium at 1,280 and 412 pixels reopened exact active and archived jobs. Every row and sort agreed with the two baseline partitions. The shared response removed 7,978,674 decoded bytes on the 50,000-job workload. The 120,000-job case still reaches the 64 MiB decoded limit. [Ranked evidence comparison](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#sharing-repeated-evidence-across-ranked-rows) |
 | Documents at 120,000 jobs | The library reopened at both widths and downloaded the exact saved PDF. An upload refreshed metadata in 301 bytes. The independent 50-role pages retained an archived selection after another session edited the archive. Both widths opened the same saved document check from the exact selected role. [Library workload](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-the-document-library-independently--3-december-2026) · [Role pages](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#seeking-document-role-pages--3-december-2026) |
@@ -95,6 +95,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | Manual job entry during collection growth | A running workspace grew from 90,000 to 120,001 jobs. Both widths confirmed the save and reopened the exact job. Re-entering the listing added its requisition ID to the same record, which reopened after restart. [Manual entry qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#adding-a-job-as-the-workspace-grows--3-december-2026) |
 | Manual review reasons at 120,000 jobs | Both widths marked the same job, refused an older resolution, and removed each current reason independently. The final job reopened with its stage preserved. [Review reason qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#managing-review-reasons-for-a-saved-job--3-december-2026) |
 | Shortlisting 51 saved jobs | The candidate preserved a concurrent archive change and a prepared job. Both widths retried the final selection after an interruption in three browser calls overall. The previous browser made 51 calls and changed the archived job's stage. [Bounded shortlist qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#shortlisting-a-saved-selection--3-december-2026) |
+| Reopening 53 shortlist selections at 120,000 jobs | Both widths read the selection in pages of 50 or fewer, kept a concurrently archived job in its original stage and shortlisted the two still ready. The remaining 48 selections reopened in order. [Shortlist selection recovery](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-a-shortlist-selection-after-ranked-recovery--3-december-2026) |
 | Concurrent archive in a single shortlist | The shortlist write returned 409, reloaded the job and focused Restore job. Restoring then allowed shortlisting. The test exercised 5,000 jobs on desktop and 120,000 on the narrow browser. [Single shortlist qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#rechecking-a-single-shortlist-action--3-december-2026) |
 | Ranked pagination prototype with scorer output | Three reads of 120,000 fictional jobs returned the same strict and excluded buckets. The SQLite prototype reproduced every ranked ID across six views. The scorer took a median 1,869 ms and generation publication took 768 ms. [Actual scorer pagination evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#paginating-the-actual-scorer-output--3-december-2026) |
 | Archive status in ranked recovery | At 120,000 jobs, a restoration in another session changed the archived list while page two was open. Both widths resumed at the first page and kept the exact selected role after switching filters. [Archive filter qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-by-archive-status-after-ranked-recovery--3-december-2026) |
@@ -398,9 +399,10 @@ all five CI jobs at `3edb6bbe`.
    Shortlist writes now preserve ordered selection IDs and check stage,
    archive and availability in each bounded transaction. The 51-job journey
    verified retry, ordered results and preserved states after reopening.
-   Next, expose the exact selected IDs and their eligibility in the ranked
-   recovery view. Qualify selections crossing several pages and preserve the
-   visible history when a job moves out of scope.
+   The ranked recovery view now reads the exact selected IDs and eligibility
+   in bounded pages. The 53-job check crossed two pages, refused a concurrent
+   archive change, and reopened the remaining 48 selections. Use these same
+   scoped operations when the ranked page view becomes the default.
    [SQLite write transactions](https://www.sqlite.org/lang_transaction.html) · [Batch outcome design](https://google.aip.dev/234) · [HTTP retry semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2)
 
    For the first compiled slice, keep the current dashboard beside the
