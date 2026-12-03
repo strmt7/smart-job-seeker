@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-03",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "a767bcefe40b38f993c9a0f5506f2413143ea904",
+    "code_checkpoint": "6abc665ad6f967b4f1eda445a4a4d01958fed2aa",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,8 +21,8 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "a767bcefe40b38f993c9a0f5506f2413143ea904",
-    "rust_checkpoint": "a767bcefe40b38f993c9a0f5506f2413143ea904",
+    "code_checkpoint": "6abc665ad6f967b4f1eda445a4a4d01958fed2aa",
+    "rust_checkpoint": "6abc665ad6f967b4f1eda445a4a4d01958fed2aa",
     "linux_workspace": {"passed": 1531, "failed": 0, "ignored": 330, "sections": 43},
     "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 195},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
@@ -128,6 +128,12 @@
       "prepare_response_sequence": [409,400,200,400], "rollback_and_retry": true,
       "existing_and_archived_draft_reopened": true, "closed_listeners": 7,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preparing-a-first-draft-in-one-transaction--3-december-2026"
+    },
+    "ranked_projection_memory": {
+      "source": "6abc665ad6f967b4f1eda445a4a4d01958fed2aa", "matched_ranked_rows": 90000,
+      "peak_kib_before_after": [164494,110962], "exact_plain_rows": 5000,
+      "peak_kib_before_after_at_response_limit": [207868,128576], "response_limit_jobs": 120000, "closed_listeners": 32,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#projecting-ranked-rows-while-scanning-listings--3-december-2026"
     },
     "schema_65_installed_standard_account": {
       "source": "58b1f2fcaa4c79fca37350407b44d92e5a1dad07", "ci_run": 47071398380, "build_job": 144131467963,
