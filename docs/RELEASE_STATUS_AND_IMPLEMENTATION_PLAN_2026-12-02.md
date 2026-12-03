@@ -44,17 +44,20 @@ intra-doc links treated as errors. The Markdown link review covered 405
 project documents. The historical review now points to the verified heading
 in the instruction revision it describes.
 
-All five Windows jobs passed on `8f9b7210`. The workspace test step passed
-1,686 Rust cases and recorded 468 opt-in cases as ignored. Chromium passed
+All five Windows jobs passed on `caa6e3cc`. The workspace test step passed
+1,687 Rust cases and recorded 468 opt-in cases as ignored. Chromium passed
 145 live cases and the optimized app passed 358 actual zoom checks. The
 same executable recovered a relocated SQLCipher and DPAPI workspace with
 14 files, five PDFs and the exact 14,346,385-byte unsent draft. It verified
 nine packet members and returned the same decoded tracker. A missing key
 blocked reads and writes without changing the database, and restoring the
-key reopened the draft. All three app instances exited and their listeners
-closed. This is CPU qualification for the current source. The held-out
-model scoring remains open.
-[Exact Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47200754423) · [Build and recovery](https://github.com/strmt7/smart-job-seeker/actions/runs/47200754423/job/144591396009) · [Browser cases](https://github.com/strmt7/smart-job-seeker/actions/runs/47200754423/job/144591395784)
+key reopened the draft. A second fixture opened a workspace from `c5f6d6ea`
+and retained the same profile, five PDFs, nine packet members, exact draft
+bytes and tracker. Both restore fixtures closed all owned listeners. The
+compiled candidate-view run also passed the encrypted 120,000-job ranking
+fixture. The latest Linux export changes and installed conversion still
+need their Windows qualification. The held-out model scoring remains open.
+[Exact Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47211498979) · [Build and recovery](https://github.com/strmt7/smart-job-seeker/actions/runs/47211498979/job/144629810155) · [Browser cases](https://github.com/strmt7/smart-job-seeker/actions/runs/47211498979/job/144629809648)
 
 One Windows browser run stopped on a private-profile sharing violation
 after 143 cases passed. At `025dbd73`, shutdown retries only Windows
@@ -662,13 +665,15 @@ child's exit before completing shutdown.
    stop and resume with 121 candidate rows at both widths.
    [Ranked controller evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#running-automatic-estimates-from-ranked-pages) · [Exact admission](../apps/web_app/src/fit_routes.rs)
 
-   Hosted Windows run `47211498979` targets the candidate-view checkpoint.
-   The release build and large encrypted workspace restore passed. The
-   previous-schema upgrade is running, followed by the 120,000-job encrypted
-   rank fixture. The ranked controller was added in the subsequent CPU
-   checkpoint. The current Linux build repeated the full schema 69 to 70
-   restore and 120,000-job rank fixture, with an independent control
-   completing during the cold read.
+   Hosted Windows run `47211498979` passed the candidate-view checkpoint.
+   The release build, large encrypted workspace restore, previous-schema
+   upgrade and 120,000-job encrypted ranking all passed. The fixture counted
+   48,000 assessment candidates and 24,001 archived tracker rows. It
+   completed an independent control request during the 2.40-second cold
+   page, rejected stale cursors and reopened the stored rank publication.
+   The next page took 228 ms and the reopened page took 316 ms on that runner.
+   The ranked controller was added in a subsequent CPU checkpoint. Linux
+   repeated the schema 69 to 70 restore and cold-read control check.
    [Combined native qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47211498979)
 
    For installed Windows qualification, use the disposable encrypted

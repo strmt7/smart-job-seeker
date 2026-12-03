@@ -1112,10 +1112,14 @@ SHA-256 was `27cf6e68935b10d5bf94df8f49b0ad690022d8d13d7078b856e1b61d56ee214f`.
 The regular ranked workspace still uses the shared snapshot. The fallback
 pages support browsing and exact selection. Fit order, observation-only
 filtering and bulk actions still need their own paged checks before replacing
-the regular view. The encrypted Windows build has a separate ranking worker
-and an added reopen test. Its native run, process interruption and publication
-under sustained cross-worker writes still need qualification.
+the regular view. At `caa6e3cc`, the native Windows ranking worker passed the
+120,000-job encrypted fixture. It counted 48,000 assessment candidates and
+24,001 archived tracker rows. It refused stale view and order cursors and
+reopened the stored publication. The independent control completed during
+the 2.40-second cold read. Both owned app listeners closed. Process
+interruption and sustained cross-worker writes remain separate cases.
 [SQLite query planning](https://www.sqlite.org/queryplanner.html) · [SQLite transaction behavior](https://www.sqlite.org/lang_transaction.html) · [W3C status messages](https://www.w3.org/WAI/WCAG21/Understanding/status-messages)
+[Windows ranking qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47211498979/job/144629810155)
 
 ### Keeping one observation cutoff across pages · 3 December 2026
 

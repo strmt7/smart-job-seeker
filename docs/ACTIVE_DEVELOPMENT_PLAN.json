@@ -94,14 +94,22 @@
       "windows_section_fixture_passed": true, "windows_normal_profile_shutdown_passed": true
     },
     "latest_windows_cpu_verification": {
-      "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "run": 47200754423, "build_job": 144591396009,
-      "successful_jobs": 5, "rust_workspace": {"passed": 1686, "failed": 0, "ignored": 468, "sections": 43},
+      "source": "caa6e3ccc744e9e337c773e310615ce287ce96aa", "run": 47211498979,
+      "build_job": 144629810155, "browser_job": 144629809648,
+      "successful_jobs": 5, "rust_workspace": {"passed": 1687, "failed": 0, "ignored": 468, "sections": 43},
       "browser_cases_passed": 145, "layout_cases_passed": 358,
-      "executable_sha256": "e85473a8fb9ef3ea782af8ad1a01acff093865c551aca1cc44ec85618efe480a",
+      "executable_sha256": "f789b88489286935770050a6c392eec499c5900c2d338935c7cebc3a3dbf7f88",
       "restored_workspace": {"database": "SQLCipher and DPAPI", "files": 14, "bytes": 36049544,
         "pdfs": 5, "draft_bytes": 14346385, "verified_packet_members": 9, "decoded_tracker_unchanged": true,
         "missing_key_blocked_reads_and_writes": true, "database_unchanged_while_blocked": true,
-        "draft_reopened_after_key_retry": true, "closed_listeners": 3}
+        "draft_reopened_after_key_retry": true, "closed_listeners": 3},
+      "previous_build_restore": {"source": "c5f6d6ea419de28d3b5b8ab36565c5e4568d167d",
+        "profile_reopened": true, "pdfs": 5, "draft_bytes": 14346385, "verified_packet_members": 9,
+        "decoded_tracker_unchanged": true, "closed_listeners": 3},
+      "ranked_workspace": {"jobs": 120000, "automatic_fit_candidates": 48000, "archived_jobs": 24001,
+        "cold_page_ms": 2401.77, "next_page_ms": 227.84, "reopened_page_ms": 315.97,
+        "independent_control_completed_during_cold_read": true, "stale_cursors_refused": true,
+        "rank_publication_reopened": true, "closed_listeners": 2}
     },
     "tracked_markdown_rendered": 408,
     "project_markdown_link_review": {"documents": 405, "broken_internal_paths_or_anchors": 0},
