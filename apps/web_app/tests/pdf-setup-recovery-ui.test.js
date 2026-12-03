@@ -1,13 +1,117 @@
-const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const source=fs.readFileSync('apps/web_app/web/app.js','utf8');
-const a=source.indexOf('let pdfSetupFollowing = false;'),b=source.indexOf('void recoverPdfSetup()',a);assert.ok(a>=0&&b>a);
-async function fixture(lostStart,failed=false,repair=false,python=''){
- const storage=new Map(),calls=[],info={textContent:''},button={disabled:false};let submit,active=null;
- const form={elements:{python:{value:python},repair:{checked:repair}},querySelector:()=>button,addEventListener:(_name,fn)=>{submit=fn;}};
- const context={document:{querySelector:s=>s==='#pdf-setup-info'?info:s==='#pdf-setup-form button'?button:form},sessionStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},setTimeout:fn=>fn(),api:async(path,body)=>{if(path==='/api/pdf-setup/pending')assert.equal(JSON.stringify(body),'{}','Recovery must use the native POST route');calls.push(path);if(path==='/api/pdf-setup/start'){assert.equal(body.python,python.trim());assert.equal(body.repair,repair&&!python.trim());active='fixture';if(lostStart)throw new Error('Lost response');return {task_id:active};}if(path==='/api/pdf-setup/pending')return {task_id:active};if(path==='/api/pdf-setup/status'){active=null;return failed?{status:'failed',error:'No suitable Python was found'}:{status:'complete',path:'C:/fictional/python.exe'};}if(path==='/api/tool-status')return {pdf_python:'C:/fictional/python.exe'};throw new Error(path);}};
- vm.runInNewContext(source.slice(a,b),context);
- await submit({preventDefault(){},currentTarget:form});
- assert.match(info.textContent,failed?/No suitable Python/:/PDF tools ready/);assert.equal(button.disabled,false);assert.equal(storage.size,0);assert.equal(calls.filter(p=>p==='/api/pdf-setup/start').length,1);
- if(lostStart)assert.ok(calls.includes('/api/pdf-setup/pending'));
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
+const start = source.indexOf('let pdfSetupRequesting = false;');
+const end = source.indexOf('void updatePdfSetup();', start);
+assert.ok(start >= 0 && end > start);
+
+function fixture({lostStart = false, failed = false, repair = false, python = '',
+  statusUnavailable = false, toolsUnavailable = false, holdPending = false, initialTask = null} = {}) {
+  const storage = new Map();
+  const calls = [];
+  const info = {textContent: ''};
+  const button = {disabled: false};
+  const verified = 'C:/fictional/python.exe';
+  const key = 'waypoint-pdf-setup';
+  let submit;
+  let active = initialTask;
+  let resumePending;
+  const form = {
+    elements: {python: {value: python}, repair: {checked: repair}},
+    addEventListener(_name, fn) { submit = fn; },
+  };
+  const context = {
+    document: {querySelector: selector => selector === '#pdf-setup-info' ? info : selector === '#pdf-setup-form button' ? button : form},
+    sessionStorage: {
+      getItem: name => storage.get(name) || null,
+      setItem: (name, value) => storage.set(name, value),
+      removeItem: name => storage.delete(name),
+    },
+    setTimeout: resolve => resolve(),
+    async api(path, body) {
+      calls.push(path);
+      switch (path) {
+        case '/api/pdf-setup/pending':
+          assert.equal(JSON.stringify(body), '{}', 'Recovery uses the native POST route');
+          if (holdPending) await new Promise(resolve => { resumePending = resolve; });
+          return {task_id: active};
+        case '/api/pdf-setup/start':
+          assert.equal(body.python, python.trim());
+          assert.equal(body.repair, repair && !python.trim());
+          active = 'fixture';
+          if (lostStart) throw new Error('Lost start response');
+          return {task_id: active};
+        case '/api/pdf-setup/status':
+          assert.equal(body.task_id, initialTask || 'fixture');
+          if (statusUnavailable) {
+            statusUnavailable = false;
+            throw new Error('Lost status response');
+          }
+          active = null;
+          return failed ? {status: 'failed', error: 'No suitable Python was found'} : {status: 'complete', path: verified};
+        case '/api/tool-status':
+          if (toolsUnavailable) throw new Error('Tool status temporarily unavailable');
+          return {pdf_python: verified};
+        default:
+          throw new Error(path);
+      }
+    },
+  };
+  vm.runInNewContext(source.slice(start, end), context);
+  return {
+    storage, calls, info, button, key,
+    open: () => context.updatePdfSetup(),
+    submit: () => submit({preventDefault() {}, currentTarget: form}),
+    continuePending: () => resumePending(),
+    starts: () => calls.filter(path => path === '/api/pdf-setup/start').length,
+  };
 }
-(async()=>{await fixture(false);await fixture(true);await fixture(false,true);await fixture(false,false,true);await fixture(false,false,true,' C:/fixture/python.exe ');console.log('PDF setup recovery UI checks passed.');})().catch(e=>{console.error(e);process.exitCode=1;});
+
+test('setup and lost starts retain the exact task and respect the requested interpreter', async () => {
+  for (const options of [{}, {lostStart: true}, {failed: true}, {repair: true},
+    {repair: true, python: ' C:/fixture/python.exe '}]) {
+    const ui = fixture(options);
+    await ui.submit();
+    assert.match(ui.info.textContent, options.failed ? /No suitable Python/ : /PDF tools ready/);
+    assert.equal(ui.button.disabled, false);
+    assert.equal(ui.storage.size, 0);
+    assert.equal(ui.starts(), 1);
+    assert.equal(ui.calls.filter(path => path === '/api/pdf-setup/pending').length, options.lostStart ? 2 : 1);
+  }
+});
+
+test('a confirmed interpreter stays visible when the separate tool diagnostic is unavailable', async () => {
+  const ui = fixture({toolsUnavailable: true});
+  await ui.submit();
+  assert.equal(ui.info.textContent, 'PDF tools ready: C:/fictional/python.exe');
+  assert.equal(ui.storage.size, 0);
+  assert.equal(ui.starts(), 1);
+});
+
+test('a lost status keeps the existing task and a retry collects the same receipt', async () => {
+  const ui = fixture({statusUnavailable: true});
+  await ui.submit();
+  assert.equal(ui.info.textContent, 'Lost status response');
+  assert.equal(ui.storage.get(ui.key), 'fixture');
+  await ui.submit();
+  assert.equal(ui.info.textContent, 'PDF tools ready: C:/fictional/python.exe');
+  assert.equal(ui.starts(), 1);
+  assert.equal(ui.storage.size, 0);
+});
+
+test('startup recovery owns the setup control until the previous task is collected', async () => {
+  const ui = fixture({initialTask: 'previous', holdPending: true});
+  const ready = ui.open();
+  assert.equal(ui.button.disabled, true);
+  await ui.submit();
+  assert.equal(ui.starts(), 0);
+  assert.equal(ui.button.disabled, true);
+  ui.continuePending();
+  await ready;
+  assert.equal(ui.info.textContent, 'PDF tools ready: C:/fictional/python.exe');
+  assert.equal(ui.starts(), 0);
+  assert.equal(ui.button.disabled, false);
+});
