@@ -212,6 +212,8 @@ jobs:
               if ($LASTEXITCODE -ne 0) { throw 'The previous workspace could not be restored.' }
             }
             if ($env:QUALIFY_PREVIOUS_INSTALL -eq 'true') {
+              # The archived packager stages runtimes under its own checkout's target directory.
+              New-Item -ItemType Directory -Force -Path (Join-Path $source 'target') | Out-Null
               $packageDirectory = Join-Path $source 'qualification-package'
               New-Item -ItemType Directory -Path $packageDirectory | Out-Null
               $package = Join-Path $packageDirectory 'previous.zip'

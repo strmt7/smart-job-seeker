@@ -537,9 +537,10 @@ def main():
         if not files: raise ValueError(f'No local license text for {name} {version}')
         packages[(name,version)] = (package.get('license'), sorted(files))
     output.parent.mkdir(parents=True,exist_ok=True)
+    target_dir = (REPO / 'target').resolve()
+    target_dir.mkdir(parents=True, exist_ok=True)
     office_stage = None
     if not args.no_libreoffice and (args.libreoffice_msi or office_root is None):
-        target_dir = (REPO / 'target').resolve()
         office_stage = Path(tempfile.mkdtemp(prefix='waypoint-office-', dir=target_dir)).resolve()
         if office_stage.parent != target_dir:
             raise ValueError('Invalid converter staging directory')
@@ -560,7 +561,7 @@ def main():
             add_verified_build_file(archive, exe, 'app/SmartJobseeker.exe', receipt['executable_sha256'])
             add_verified_build_file(archive, dlls[0], f'app/{dlls[0].name}', receipt['openssl_sha256'])
             # Check native extraction before the large browser/model downloads.
-            with tempfile.TemporaryDirectory(prefix='waypoint-vcrt-', dir=REPO / 'target') as vcrt_stage:
+            with tempfile.TemporaryDirectory(prefix='waypoint-vcrt-', dir=target_dir) as vcrt_stage:
                 vcrt_root = provision_vcrt(Path(vcrt_stage), args.vcrt_installer)
                 vcrt_hashes = add_vcrt(archive, vcrt_root, with_office=office_root is not None,
                                        with_llama_cpp=not args.no_llama_cpp)
@@ -568,7 +569,7 @@ def main():
             add_pdf_wheels(archive, args.wheel_dir)
             llama_hashes = {}
             if not args.no_llama_cpp:
-                with tempfile.TemporaryDirectory(prefix='waypoint-llama-cpp-', dir=REPO / 'target') as llama_stage:
+                with tempfile.TemporaryDirectory(prefix='waypoint-llama-cpp-', dir=target_dir) as llama_stage:
                     llama_hashes = add_llama_cpp(archive, Path(llama_stage), args.llama_cpp_archive)
                 llama_hashes.update({name: value for name, value in vcrt_hashes.items() if name.startswith('dependencies/llama-cpp/')})
             office_hashes = add_libreoffice(archive, office_root, replace_vcrt=True) if office_root else {}
@@ -577,7 +578,7 @@ def main():
             elif args.chromium_dir:
                 chromium_hashes = add_chromium(archive, args.chromium_dir)
             else:
-                with tempfile.TemporaryDirectory(prefix='waypoint-browser-', dir=REPO / 'target') as browser_stage:
+                with tempfile.TemporaryDirectory(prefix='waypoint-browser-', dir=target_dir) as browser_stage:
                     chromium_hashes = add_chromium(archive, provision_chromium(Path(browser_stage), args.chromium_archive))
             office_hashes.update({name: value for name, value in vcrt_hashes.items() if name.startswith('dependencies/libreoffice/')})
             vcrt_hashes = {name: value for name, value in vcrt_hashes.items() if '/' not in name}
@@ -637,7 +638,6 @@ def main():
             )
     finally:
         if office_stage is not None:
-            target_dir = (REPO / 'target').resolve()
             resolved_stage = office_stage.resolve(strict=True)
             if (resolved_stage != office_stage or resolved_stage.parent != target_dir
                 or not resolved_stage.name.startswith('waypoint-office-')):

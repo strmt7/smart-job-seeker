@@ -81,19 +81,26 @@ with tempfile.TemporaryDirectory(prefix='waypoint-publication-fixture-', dir=tar
     assert list(root.iterdir()) == [output]
 
 with tempfile.TemporaryDirectory(prefix='waypoint-build-identity-fixture-', dir=target) as temp:
-    root = Path(temp)
-    output = root / 'bundle.zip'
-    exe, dll = root / 'waypoint_web.exe', root / 'libcrypto-fixture.dll'
+    checkout = Path(temp) / 'source'
+    build = Path(temp) / 'compiled'
+    build.mkdir()
+    for relative in ('Cargo.lock', 'apps/web_app/scripts/install-package.ps1', 'apps/web_app/README.md',
+                     'docs/WEB_PROTOTYPE_CHECKPOINT.md', 'LICENSE', 'docs/SQLCIPHER_LICENSE.txt'):
+        asset = checkout / relative
+        asset.parent.mkdir(parents=True, exist_ok=True)
+        asset.write_bytes((packager.REPO / relative).read_bytes())
+    output = checkout / 'bundle.zip'
+    exe, dll = build / 'waypoint_web.exe', build / 'libcrypto-fixture.dll'
     exe.write_bytes(b'fictional executable')
     dll.write_bytes(b'fictional OpenSSL DLL')
-    (root / 'bin').mkdir()
-    (root / 'bin' / dll.name).write_bytes(dll.read_bytes())
-    (root / 'license.txt').write_text('fictional OpenSSL license', encoding='utf-8')
-    build_receipt = root / 'waypoint-build.json'
+    (build / 'bin').mkdir()
+    (build / 'bin' / dll.name).write_bytes(dll.read_bytes())
+    (build / 'license.txt').write_text('fictional OpenSSL license', encoding='utf-8')
+    build_receipt = build / 'waypoint-build.json'
     expected = dict(profile='release', sqlcipher=True, openssl_dll=dll.name,
-                    openssl_root=str(root), executable_sha256=packager.file_sha256(exe),
+                    openssl_root=str(build), executable_sha256=packager.file_sha256(exe),
                     openssl_sha256=packager.file_sha256(dll),
-                    cargo_lock_sha256=packager.file_sha256(packager.REPO / 'Cargo.lock'))
+                    cargo_lock_sha256=packager.file_sha256(checkout / 'Cargo.lock'))
     receipt_bytes = json.dumps(expected).encode()
     build_receipt.write_bytes(receipt_bytes)
 
@@ -103,16 +110,23 @@ with tempfile.TemporaryDirectory(prefix='waypoint-build-identity-fixture-', dir=
         dll.write_bytes(b'rebuilt DLL')
         build_receipt.write_bytes(b'replaced build receipt')
 
-    args = [str(script), '--output', str(output), '--build-dir', str(root), '--release', '--openssl-root', str(root),
+    def stage_vcrt(stage, _):
+        assert stage.is_dir() and stage.parent == (checkout / 'target').resolve()
+        return stage
+
+    args = [str(script), '--output', str(output), '--build-dir', str(build), '--release', '--openssl-root', str(build),
             '--no-libreoffice', '--no-chromium', '--no-llama-cpp']
     metadata = json.dumps({'packages': [], 'workspace_members': []})
+    assert not (checkout / 'target').exists()
     with (patch.object(sys, 'argv', args),
+          patch.object(packager, 'REPO', checkout),
           patch.object(packager.subprocess, 'check_output', side_effect=['', metadata]),
-          patch.object(packager, 'provision_vcrt', return_value=root),
+          patch.object(packager, 'provision_vcrt', side_effect=stage_vcrt),
           patch.object(packager, 'add_vcrt', return_value={}),
           patch.object(packager, 'add_python_runtime', side_effect=stage_python),
           patch.object(packager, 'add_pdf_wheels')):
         packager.main()
+    assert not list((checkout / 'target').iterdir())
     with zipfile.ZipFile(output) as archive:
         assert archive.testzip() is None
         manifest = json.loads(archive.read('app/package-manifest.json'))
