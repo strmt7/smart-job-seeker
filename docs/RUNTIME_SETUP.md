@@ -238,11 +238,15 @@ custom paths retain precedence and their diagnostics. Installing a private copy
 does not replace an override or automatically repeat a form interaction.
 
 In Settings, leave **Custom Python executable** empty and choose **Set up PDF
-tools**. A background native installer downloads Python and its PDF wheels into
-a fresh per-user staging directory. No existing Python, pip, venv or package
-manager is needed. Every archive must match its exact size and SHA-256, and
-paths, duplicates, unsupported entries and expansion budgets are checked before
-activation. Downloads are bounded to one small artifact at a time.
+tools**. Setup verifies the previously installed private interpreter and the
+bundled interpreter. It reuses the first working copy and can complete
+offline. If neither passes verification, the native installer downloads Python
+and its PDF wheels into a fresh per-user staging directory. Select **Download
+a fresh copy** to request that download directly. A custom Python path creates
+its own environment and takes precedence over that checkbox. Downloaded
+archives must match their exact size and SHA-256, and paths, duplicates,
+unsupported entries and expansion budgets are checked before activation.
+Downloads are bounded to one small artifact at a time.
 
 A hidden, memory- and time-bounded import check must pass before the complete
 runtime is moved into place and the active-runtime pointer is replaced. A failed

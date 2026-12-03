@@ -4340,7 +4340,8 @@ fn serve_request(
         "/api/pdf-setup/start" => {
             let python = body["python"].as_str().unwrap_or("").to_owned();
             let id = random_id()?;
-            pdf_setup::start(id.clone(), python)?;
+            let repair = body["repair"].as_bool().unwrap_or(false);
+            pdf_setup::start(id.clone(), python, repair)?;
             json_reply(stream, "200 OK", json!({"task_id":id}));
         }
         "/api/pdf-setup/status" => {

@@ -192,26 +192,13 @@ fn setup_memory_gate(available: u64, total: u64) -> Result<(), String> {
     Ok(())
 }
 #[cfg(windows)]
+/// Prepares the app-private PDF interpreter needed by runtime setup.
+/// `control` identifies the private tool directory. A verified installed
+/// interpreter can be reused without a download.
 fn private_python(control: &Path) -> Result<PathBuf, String> {
     crate::runtime_start::check_shutting_down()?;
     check_setup_memory()?;
-    let verify = |python: &Path| {
-        let mut cmd = crate::pdf_extract::python_worker_command(python);
-        cmd.args([
-            "-c",
-            "import json,tomllib,ssl,zipfile,pypdf,pypdfium2,PIL.Image",
-        ]);
-        let output = crate::pdf_job::run_setup(&cmd, 256 * 1024 * 1024, 30, 0)?;
-        output
-            .success
-            .then_some(())
-            .ok_or_else(|| "Private Python verification failed".into())
-    };
-    let _lease = crate::pdf_extract::acquire()?;
-    if let Some(python) = crate::pdf_setup::managed_python(control).filter(|p| verify(p).is_ok()) {
-        return Ok(python);
-    }
-    crate::pdf_runtime::install(control, &crate::random_id()?, verify).map(PathBuf::from)
+    crate::pdf_setup::prepare_private(control, &crate::random_id()?, false)
 }
 
 #[cfg(windows)]

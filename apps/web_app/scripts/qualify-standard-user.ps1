@@ -129,7 +129,8 @@ try {
             throw 'The standard-user install did not verify repair.'
         }
         if ($WithCpuTools -and (-not $result.restored.installed_cpu_tools.document.rendered -or
-            -not $result.restored.installed_cpu_tools.browser_path_verified -or $result.viewport.flow -ne 'viewport')) {
+            -not $result.restored.installed_cpu_tools.browser_path_verified -or
+            -not $result.restored.installed_cpu_tools.bundled_pdf_setup_verified -or $result.viewport.flow -ne 'viewport')) {
             throw 'The standard-user receipt is missing the installed browser or document result.'
         }
     } finally { $process.Dispose() }

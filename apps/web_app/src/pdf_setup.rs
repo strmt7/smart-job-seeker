@@ -184,7 +184,44 @@ fn install(control: &Path, id: &str, python: &Path) -> Result<String, String> {
     activate(control, id, "venv")?;
     Ok(venv_python.display().to_string())
 }
-pub fn start(id: String, configured: String) -> Result<(), String> {
+/// Returns a verified app-private PDF interpreter, provisioning one when needed.
+/// `control` holds managed runtimes and `id` names a new download. When `repair`
+/// is true, provisioning starts with a fresh copy. A failed setup retains the
+/// previously active interpreter.
+pub(crate) fn prepare_private(control: &Path, id: &str, repair: bool) -> Result<PathBuf, String> {
+    let _lease = crate::pdf_extract::acquire()?;
+    if !repair {
+        for python in crate::pdf_extract::private_pythons(Some(control)) {
+            crate::runtime_start::check_shutting_down()?;
+            if verify_private(&python, false).is_ok() {
+                return Ok(python);
+            }
+        }
+    }
+    crate::pdf_runtime::install(control, id, |python| verify_private(python, true))
+        .map(PathBuf::from)
+}
+
+/// Checks the modules required from `python`. Newly downloaded runtimes also
+/// verify the pinned parser and imaging versions before activation.
+fn verify_private(python: &Path, fresh: bool) -> Result<(), String> {
+    let imports = "import json,tomllib,ssl,zipfile,pypdf,pypdfium2,PIL.Image";
+    let mut command = crate::pdf_extract::python_worker_command(python);
+    command.arg("-c");
+    if fresh {
+        command.arg(format!(
+            "{imports}; assert pypdf.__version__ == '7.0.0'; assert PIL.__version__ == '13.0.0'"
+        ));
+    } else {
+        command.arg(imports);
+    }
+    run(&mut command, 30, "PDF runtime verification")
+}
+
+/// Registers setup under `id`. A nonempty `configured` path provisions a
+/// separate environment from that interpreter. With a blank path, `repair`
+/// requests a fresh managed copy. Inspect [`poll`] for the resulting path.
+pub fn start(id: String, configured: String, repair: bool) -> Result<(), String> {
     crate::runtime_start::check_shutting_down()?;
     if configured.len() > 32_000 || configured.chars().any(char::is_control) {
         return Err("Invalid Python executable path".into());
@@ -205,10 +242,7 @@ pub fn start(id: String, configured: String) -> Result<(), String> {
         .name("smart-jobseeker-pdf-setup".into())
         .spawn(move || {
             if configured.trim().is_empty() {
-                let _lease = crate::pdf_extract::acquire()?;
-                crate::pdf_runtime::install(&control, &worker_id, |python| {
-                    run(crate::pdf_extract::python_worker_command(python).args(["-c", "import pypdf,pypdfium2,PIL.Image; assert pypdf.__version__ == '7.0.0'; assert PIL.__version__ == '13.0.0'"]), 30, "PDF runtime verification")
-                })
+                prepare_private(&control, &worker_id, repair).map(|path| path.display().to_string())
             } else {
                 install(&control, &worker_id, &PathBuf::from(configured.trim()))
             }
@@ -278,8 +312,8 @@ mod tests {
 
     #[test]
     fn setup_rejects_invalid_explicit_paths_before_creating_a_task() {
-        assert!(start("fixture".into(), "relative/python.exe".into()).is_err());
-        assert!(start("fixture".into(), "invalid\npath".into()).is_err());
+        assert!(start("fixture".into(), "relative/python.exe".into(), false).is_err());
+        assert!(start("fixture".into(), "invalid\npath".into(), false).is_err());
     }
 
     #[test]
@@ -319,7 +353,7 @@ mod tests {
         std::fs::create_dir_all(&control).unwrap();
         assert!(managed_python(&control).is_none());
         let id = "1234567890abcdef1234567890abcdef";
-        start(id.into(), String::new()).unwrap();
+        start(id.into(), String::new(), true).unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(240);
         let result = loop {
             let result = poll(id).unwrap();

@@ -62,22 +62,32 @@ fn is_store_alias_directory(path: &std::path::Path, local_app_data: &std::path::
     ))
 }
 
+/// Returns the package-local Python executable when it is present.
+pub(crate) fn bundled_python() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let python = exe.parent()?.join("dependencies/python/python.exe");
+    python.is_file().then_some(python)
+}
+
+/// Returns existing app-private interpreters, managed first and package-local second.
+/// `control` identifies the managed runtime directory when available.
+pub(crate) fn private_pythons(control: Option<&Path>) -> impl Iterator<Item = PathBuf> {
+    control
+        .and_then(crate::pdf_setup::managed_python)
+        .into_iter()
+        .chain(bundled_python())
+}
+
+fn explicit_python() -> Option<PathBuf> {
+    std::env::var_os("WAYPOINT_PDF_PYTHON")
+        .map(PathBuf::from)
+        .filter(|path| path.is_file())
+}
+
+/// Returns the first existing explicit, managed or bundled PDF interpreter.
 pub(crate) fn configured_python() -> Option<PathBuf> {
-    let mut paths = Vec::new();
-    if let Some(p) = std::env::var_os("WAYPOINT_PDF_PYTHON") {
-        paths.push(PathBuf::from(p));
-    }
-    if let Ok(control) = crate::storage_settings::control_dir() {
-        if let Some(python) = crate::pdf_setup::managed_python(&control) {
-            paths.push(python);
-        }
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            paths.push(dir.join("dependencies/python/python.exe"));
-        }
-    }
-    paths.into_iter().find(|path| path.is_file())
+    explicit_python()
+        .or_else(|| private_pythons(crate::storage_settings::control_dir().ok().as_deref()).next())
 }
 
 fn path_pythons() -> Vec<PathBuf> {
@@ -150,8 +160,11 @@ fn worker_python(modules: &str) -> Option<PathBuf> {
     };
     // An explicit override keeps its own diagnostics. Default/managed workers
     // must actually have the requested modules before they count as available.
-    configured_python()
-        .filter(|path| std::env::var_os("WAYPOINT_PDF_PYTHON").is_some() || compatible(path))
+    explicit_python()
+        .or_else(|| {
+            private_pythons(crate::storage_settings::control_dir().ok().as_deref())
+                .find(|path| compatible(path))
+        })
         .or_else(|| choose_path_python(path_pythons(), compatible))
 }
 

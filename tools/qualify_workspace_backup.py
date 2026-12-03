@@ -14,7 +14,7 @@ import tempfile
 import time
 
 from qualification_email import verify_pdf_draft
-from qualify_headless import headless_workspace, private_environment
+from qualify_headless import headless_workspace, private_environment, wait_for_report
 from qualify_rehearsal import digest, fictional_pdf, run
 import workspace_backup
 
@@ -26,7 +26,8 @@ ROUTES = {"/api/jobs/add", "/api/shortlist", "/api/jobs/visibility", "/api/docum
 STARTUP_STATUS = "/api/workspace/status"
 STARTUP_RETRY = "/api/workspace/retry"
 INSTALLED_TOOL_ROUTES = {"/api/tool-status", "/api/documents/convert-pdf-start",
-                         "/api/documents/convert-pdf-status"}
+                         "/api/documents/convert-pdf-status", "/api/pdf-setup/start",
+                         "/api/pdf-setup/status"}
 RECIPIENT = "recovery@fixture.invalid"
 FACT = "I maintained a fictional district energy model."
 PROFILE = {"search_locations": "Montréal, Canada", "auto_assess_ai": "off"}
@@ -215,6 +216,26 @@ def verify_tracker_export(request, expected):
     return data
 
 
+def verify_installed_pdf_setup(request, python):
+    """Verify that automatic setup returns the package's existing interpreter.
+
+    Args:
+        request: Authenticated loopback call for the installed app.
+        python: Expected package-local Python executable.
+
+    Returns:
+        True when setup and terminal replay both identify the installed path.
+    """
+    started = request("/api/pdf-setup/start", {"python": "", "repair": False})
+    task = started["task_id"]
+    result = wait_for_report(request, "/api/pdf-setup/status", task)
+    require(result["status"] == "complete", result.get("error") or "Installed PDF setup failed")
+    require(Path(result["path"]).resolve(strict=True) == python.resolve(strict=True),
+            "PDF setup did not reuse the packaged interpreter")
+    require(request("/api/pdf-setup/status", {"task_id": task}) == result, "PDF setup terminal replay changed")
+    return True
+
+
 def verify_installed_cpu_tools(request, installation, folder):
     """Validate the app's selected tools and convert a fictional document."""
     runtime = request("/api/tool-status", method="GET")
@@ -227,6 +248,7 @@ def verify_installed_cpu_tools(request, installation, folder):
         actual = runtime[name]
         require(actual and Path(actual).resolve(strict=True) == (installation / relative).resolve(strict=True),
                 f"The app did not select the installed {name}")
+    pdf_setup = verify_installed_pdf_setup(request, installation / expected["pdf_python"])
     smoke = run_path(str(REPO / "apps/web_app/src/runtime_setup_smoke.py"))
     smoke["prepare"](folder)
     document = request("/api/documents/upload", (folder / "fictional.docx").read_bytes(), headers={
@@ -245,7 +267,8 @@ def verify_installed_cpu_tools(request, installation, folder):
     (folder / "fictional.pdf").write_bytes(pdf)
     document_proof = smoke["pdf"](folder)
     document_proof["pdf_sha256"] = hashlib.sha256(pdf).hexdigest()
-    return {"document": document_proof, "browser_path_verified": True}
+    return {"document": document_proof, "browser_path_verified": True,
+            "bundled_pdf_setup_verified": pdf_setup}
 
 
 def plaintext_schema(workspace):

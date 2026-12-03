@@ -141,7 +141,8 @@ with pypdfium2.PdfDocument(sys.argv[1]) as document:
     }
     $viewport = $null
     if ($WithCpuTools) {
-        if (-not $restored.installed_cpu_tools.document.rendered -or -not $restored.installed_cpu_tools.browser_path_verified) {
+        if (-not $restored.installed_cpu_tools.document.rendered -or -not $restored.installed_cpu_tools.browser_path_verified -or
+            -not $restored.installed_cpu_tools.bundled_pdf_setup_verified) {
             throw 'The recovery result is missing the installed CPU tools checks.'
         }
         $browser = Join-Path $installed 'dependencies/chromium/chrome-headless-shell.exe'
