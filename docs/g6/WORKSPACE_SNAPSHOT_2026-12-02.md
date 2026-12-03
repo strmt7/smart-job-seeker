@@ -677,3 +677,29 @@ All seven app listeners closed and all 90 compiled Chromium geometry
 cases passed. The optimized candidate SHA-256 was
 `f934d7efec2d57d513238797967fa4aca79f91d378ae1d01a2ad1bd9b9ac4eed`.
 [Scoped workspace reader](../../apps/web_app/src/workspace_read.rs) · [Shared scorer](../../crates/waypoint_workspace/src/ranking.rs)
+
+### Editing personal details at the response limit · 3 December 2026
+
+When the initial ranked read fails, the browser opens the saved profile
+through its own read. It keeps the editor hidden until the profile and
+revision are available. An older ranking response cannot replace a newer
+profile summary. The editor keeps its own revision and any unsaved fields.
+The document library uses the same saved template IDs for its filter and
+row labels. [HTML loading and hidden state](https://html.spec.whatwg.org/multipage/interaction.html#the-hidden-attribute) · [Request ordering reference](https://reactrouter.com/explanation/race-conditions)
+
+With 120,000 fictional jobs, the previous compiled app opened an empty
+profile editor after the ranked request reached its limit. The candidate
+read a 670-byte saved profile at 1,280 and 412 pixels. At each width a
+concurrent editor changed the saved surname, producing a real HTTP 409.
+Keyboard comparison retained the local city and template changes and
+adopted the other editor's surname. Saving returned focus to Edit. The
+Documents template filter and row label identified the replacement CV.
+Fresh app processes verified the final profile and template at both widths.
+The narrow browser also kept the editor hidden while the initial profile
+response was held. Each browser made only one ranked request.
+
+All six app listeners closed, 194 JavaScript cases passed, and the
+compiled Chromium geometry suite passed all 90 cases. The optimized
+candidate SHA-256 was
+`476aa77c171fed68568e2aa712e164ea0a0aa29f63b7b8279769bf03302c4375`.
+[Profile and refresh tests](../../apps/web_app/tests/profile-revision-ui.test.js) · [Response precedence regression](../../apps/web_app/tests/state-refresh-order-ui.test.js)

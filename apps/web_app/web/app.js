@@ -7,6 +7,7 @@ let rankedRecovery = false;
 let jobObservationSnapshotAt = Date.now();
 let stateRefreshIssued = 0, stateRefreshApplied = 0;
 let profileLoaded = false;
+let profileSummarySequence = 0;
 let profileEditRevision = null;
 let profileEditBaseline = null;
 const activeJobKey = 'waypoint-active-job';
@@ -2409,6 +2410,10 @@ function showDocumentJobCheck(doc){
 }
 function documentPreparationStatus(doc){return /\.pdf$/i.test(doc.name)?'PDF format · review before attaching':/\.(docx|txt|md|png|jpe?g)$/i.test(doc.name)?'Convert to PDF before attaching':'PDF conversion unavailable for this format';}
 function documentMatchesFilter(doc,query,format,profile={}){if(!doc.name.toLowerCase().includes(query.trim().toLowerCase()))return false;if(format==='pdf')return /\.pdf$/i.test(doc.name);if(format==='convertible')return /\.(docx|txt|md|png|jpe?g)$/i.test(doc.name);if(format==='templates')return doc.id===profile.cv_template_id||doc.id===profile.cover_template_id;return true;}
+function currentDocumentTemplates() {
+  return documentLibraryTemplates && documentLibrarySequence > profileSummarySequence
+    ? documentLibraryTemplates : state.profile;
+}
 function renderDocuments() {
   const docs = document.querySelector('#documents');
   const empty = state.documents.length === 0;
@@ -2420,19 +2425,19 @@ function renderDocuments() {
   }
   const query = document.querySelector('#document-filter').value;
   const format = document.querySelector('#document-format-filter').value;
-  const templates = documentLibraryTemplates || state.profile;
+  const templates = currentDocumentTemplates();
   const visible = state.documents.filter(doc => documentMatchesFilter(doc, query, format, templates));
   const count = document.querySelector('#document-count');
   const label = `Your documents (${visible.length} of ${state.documents.length})`;
   if (count.textContent !== label) count.textContent = label;
   const rows = document.createDocumentFragment();
-  for (const doc of visible) rows.append(documentRow(doc));
+  for (const doc of visible) rows.append(documentRow(doc, templates));
   docs.replaceChildren(rows);
   if (!empty && !visible.length) docs.append(element('p', 'No documents match these filters.', 'document-empty'));
 }
 
-function documentRow(doc) {
-  const item=element('div','','document-row'),identity=element('div','','document-identity'),fileIcon=element('span','','document-icon'),name=element('div','','document-name'),extension=doc.name.match(/\.([^.]+)$/)?.[1]?.toUpperCase() || 'FILE',button=element('button','Download');fileIcon.textContent=extension.slice(0,4);fileIcon.setAttribute('aria-hidden','true');name.append(element('strong',doc.name),element('small',`${extension} · ${Math.ceil(doc.size/1024)} KiB`));const readiness=documentPreparationStatus(doc);name.append(element('small',readiness,'document-status'));if(state.profile.cv_template_id===doc.id)name.append(element('small','Selected CV template','document-template'));if(state.profile.cover_template_id===doc.id)name.append(element('small','Selected cover-letter template','document-template'));identity.append(fileIcon,name);button.type='button';button.addEventListener('click',async()=>{button.disabled=true;try{const response=await fetch('/api/documents/download',{method:'POST',headers:{'X-Workspace-Token':token,'Content-Type':'application/json'},body:JSON.stringify({id:doc.id})});if(!response.ok){const error=await response.json();throw new Error(error.error || 'Download failed');}const url=URL.createObjectURL(await response.blob());const link=document.createElement('a');link.href=url;link.download=doc.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){notify(e.message);}finally{button.disabled=false;}});const extract=element('button','Review text');extract.type='button';extract.addEventListener('click',()=>{const mode=/\.pdf$/i.test(doc.name)?document.querySelector('#pdf-text-mode').value:'normal';void reviewDocumentText(doc,extract,{mode});});item.append(identity);if(/\.(txt|md|docx|pdf)$/i.test(doc.name))item.append(extract);item.append(button);if(/\.(pdf|docx)$/i.test(doc.name)){const ats=element('button','Check CV against job');ats.type='button';ats.addEventListener('click',()=>showAtsCheck(doc));item.append(ats);}if(/\.pdf$/i.test(doc.name)){const jobCheck=element('button','Check for job');jobCheck.type='button';jobCheck.addEventListener('click',()=>showDocumentJobCheck(doc));item.append(jobCheck);const visual=element('button','Review PDF visually');visual.type='button';visual.addEventListener('click',()=>showDocumentVisual(doc));item.append(visual);const preview=element('button','Preview PDF');preview.type='button';preview.addEventListener('click',()=>previewPdf(doc));item.append(preview);}if(/\.(docx|txt|md|png|jpe?g)$/i.test(doc.name)){const convert=element('button','Convert to PDF');convert.type='button';convert.addEventListener('click',async()=>{if(sessionStorage.getItem('waypoint-conversion')){notify('Resume the pending PDF conversion first.');return;}convert.disabled=true;notify(/\.md$/i.test(doc.name)?'Converting Markdown as plain text; this can take up to 60 seconds':'Converting locally; this can take up to 60 seconds');try{const started=await api('/api/documents/convert-pdf-start',{id:doc.id});sessionStorage.setItem('waypoint-conversion',started.task_id);updateConversionControl();await followConversion(started.task_id);}catch(e){conversionError(e);}finally{convert.disabled=false;}});item.append(convert);}
+function documentRow(doc, templates) {
+  const item=element('div','','document-row'),identity=element('div','','document-identity'),fileIcon=element('span','','document-icon'),name=element('div','','document-name'),extension=doc.name.match(/\.([^.]+)$/)?.[1]?.toUpperCase() || 'FILE',button=element('button','Download');fileIcon.textContent=extension.slice(0,4);fileIcon.setAttribute('aria-hidden','true');name.append(element('strong',doc.name),element('small',`${extension} · ${Math.ceil(doc.size/1024)} KiB`));const readiness=documentPreparationStatus(doc);name.append(element('small',readiness,'document-status'));if(templates.cv_template_id===doc.id)name.append(element('small','Selected CV template','document-template'));if(templates.cover_template_id===doc.id)name.append(element('small','Selected cover-letter template','document-template'));identity.append(fileIcon,name);button.type='button';button.addEventListener('click',async()=>{button.disabled=true;try{const response=await fetch('/api/documents/download',{method:'POST',headers:{'X-Workspace-Token':token,'Content-Type':'application/json'},body:JSON.stringify({id:doc.id})});if(!response.ok){const error=await response.json();throw new Error(error.error || 'Download failed');}const url=URL.createObjectURL(await response.blob());const link=document.createElement('a');link.href=url;link.download=doc.name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){notify(e.message);}finally{button.disabled=false;}});const extract=element('button','Review text');extract.type='button';extract.addEventListener('click',()=>{const mode=/\.pdf$/i.test(doc.name)?document.querySelector('#pdf-text-mode').value:'normal';void reviewDocumentText(doc,extract,{mode});});item.append(identity);if(/\.(txt|md|docx|pdf)$/i.test(doc.name))item.append(extract);item.append(button);if(/\.(pdf|docx)$/i.test(doc.name)){const ats=element('button','Check CV against job');ats.type='button';ats.addEventListener('click',()=>showAtsCheck(doc));item.append(ats);}if(/\.pdf$/i.test(doc.name)){const jobCheck=element('button','Check for job');jobCheck.type='button';jobCheck.addEventListener('click',()=>showDocumentJobCheck(doc));item.append(jobCheck);const visual=element('button','Review PDF visually');visual.type='button';visual.addEventListener('click',()=>showDocumentVisual(doc));item.append(visual);const preview=element('button','Preview PDF');preview.type='button';preview.addEventListener('click',()=>previewPdf(doc));item.append(preview);}if(/\.(docx|txt|md|png|jpe?g)$/i.test(doc.name)){const convert=element('button','Convert to PDF');convert.type='button';convert.addEventListener('click',async()=>{if(sessionStorage.getItem('waypoint-conversion')){notify('Resume the pending PDF conversion first.');return;}convert.disabled=true;notify(/\.md$/i.test(doc.name)?'Converting Markdown as plain text; this can take up to 60 seconds':'Converting locally; this can take up to 60 seconds');try{const started=await api('/api/documents/convert-pdf-start',{id:doc.id});sessionStorage.setItem('waypoint-conversion',started.task_id);updateConversionControl();await followConversion(started.task_id);}catch(e){conversionError(e);}finally{convert.disabled=false;}});item.append(convert);}
   return item;
 }
 async function readRankedWorkspace() {
@@ -2488,6 +2493,12 @@ async function refresh() {
   } else {
     next.documents = state.documents;
   }
+  if (sequence <= profileSummarySequence) {
+    next.profile = state.profile;
+    next.profile_revision = state.profile_revision;
+  } else {
+    profileSummarySequence = sequence;
+  }
   resetReviewedOrder();
   state = next;
   jobObservationSnapshotAt = Date.now();
@@ -2502,20 +2513,7 @@ async function refresh() {
   }
   updateReviewSelection();
 
-  const form = document.querySelector('#profile-form');
-  for (const key of ['cv_template_id', 'cover_template_id']) {
-    const select = form.elements[key];
-    setTemplateOptions(select, profileLoaded ? select.value : (documentLibraryTemplates || state.profile)[key] || '', state.documents);
-  }
-  if (!profileLoaded) {
-    for (const [key, value] of Object.entries(state.profile)) {
-      if (form.elements[key]) form.elements[key].value = value;
-    }
-    profileEditRevision = typeof state.profile_revision === 'string' ? state.profile_revision : null;
-    profileEditBaseline = Object.fromEntries(new FormData(form));
-    globalThis.CandidateHistory?.load(state.profile.career_history || '');
-    profileLoaded = true;
-  }
+  renderProfileEditor();
   renderJobs();
   renderReviewQueue();
   const facts = document.querySelector('#facts');
@@ -2529,19 +2527,66 @@ async function refresh() {
   document.querySelector('#sealing').textContent = state.sealing;
   scheduleAutomaticFit();
 }
+
+function renderProfileTemplates(form) {
+  for (const key of ['cv_template_id', 'cover_template_id']) {
+    const select = form.elements[key];
+    setTemplateOptions(select, profileLoaded ? select.value : state.profile[key] || '', state.documents);
+  }
+}
+
+function renderProfileEditor() {
+  const form = document.querySelector('#profile-form');
+  renderProfileTemplates(form);
+  if (profileLoaded) return;
+  for (const [key, value] of Object.entries(state.profile)) {
+    if (key === 'cv_template_id' || key === 'cover_template_id') continue;
+    if (form.elements[key]) form.elements[key].value = value;
+  }
+  profileEditRevision = typeof state.profile_revision === 'string' ? state.profile_revision : null;
+  profileEditBaseline = Object.fromEntries(new FormData(form));
+  globalThis.CandidateHistory?.load(state.profile.career_history || '');
+  profileLoaded = true;
+  form.hidden = false;
+}
+
+async function refreshSavedProfile() {
+  const sequence = ++stateRefreshIssued;
+  const { profile, profile_revision: revision } = await readWorkspace('/api/profile');
+  if (sequence <= profileSummarySequence) return;
+  if (!profile || typeof profile !== 'object' || Array.isArray(profile)
+    || typeof revision !== 'string' || !/^[0-9a-f]{64}$/.test(revision)) {
+    throw new Error('Current personal details are unavailable');
+  }
+  profileSummarySequence = sequence;
+  state.profile = profile;
+  state.profile_revision = revision;
+  renderProfileSummary(profile);
+  renderProfileEditor();
+  if (documentLibraryInitialized) renderDocuments();
+}
+
+function showProfileReadFailure(error) {
+  if (profileLoaded) return;
+  const retry = element('button', 'Retry personal details', 'button-secondary');
+  retry.type = 'button';
+  retry.addEventListener('click', async () => {
+    retry.disabled = true;
+    try { await refreshSavedProfile(); }
+    catch (error) { showProfileReadFailure(error); }
+  });
+  document.querySelector('#profile-summary').replaceChildren(element('p', error.message, 'review-label'), retry);
+}
+
 async function refreshDocumentLibrary() {
   const sequence = ++stateRefreshIssued;
-  const result = await api('/api/documents/library');
+  const result = await readWorkspace('/api/documents/library');
   if (sequence <= documentLibrarySequence) return;
   if (!Array.isArray(result.documents) || !result.templates) throw new Error('Invalid document library response');
   documentLibrarySequence = sequence;
   documentLibraryTemplates = result.templates;
   state.documents = result.documents;
-  const form = document.querySelector('#profile-form');
-  for (const key of ['cv_template_id', 'cover_template_id']) {
-    const select = form.elements[key];
-    setTemplateOptions(select, profileLoaded ? select.value : result.templates[key] || '', state.documents);
-  }
+  renderProfileTemplates(document.querySelector('#profile-form'));
   renderDocuments();
 }
 document.querySelector('#document-filter').addEventListener('input',renderDocuments);
@@ -2745,7 +2790,7 @@ document.querySelector('#discovery-resume').addEventListener('click',()=>{const 
 recoverDiscovery().catch(error=>notify(`Could not recover board search: ${error.message}`));
 
 document.querySelector('#fact-form').addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget;try{await api('/api/facts',Object.fromEntries(new FormData(form)));form.reset();await refresh();notify('Qualification saved');}catch(e){notify(e.message);}});
-document.querySelector('#edit-preferences').addEventListener('click',()=>{setWorkspaceView('profile');document.querySelector('#profile-editor').open=true;document.querySelector('#profile-form [name=instructions]').focus();});
+document.querySelector('#edit-preferences').addEventListener('click',()=>{setWorkspaceView('profile');document.querySelector('#profile-editor').open=true;document.querySelector(profileLoaded?'#profile-form [name=instructions]':'#profile-editor summary').focus();});
 function planProfileRebase(baseline,draft,saved){if(!baseline||!draft||!saved||typeof baseline!=='object'||typeof draft!=='object'||typeof saved!=='object'||Array.isArray(baseline)||Array.isArray(draft)||Array.isArray(saved))throw new Error('Profile comparison is unavailable');const merged={},conflicts=[],adopted=[];for(const [key,value] of Object.entries(draft)){const base=baseline[key]??'',latest=saved[key]??'';if(typeof value!=='string'||typeof base!=='string'||typeof latest!=='string')throw new Error('Profile comparison is unavailable');if(value===base){merged[key]=latest;if(latest!==base)adopted.push(key);}else{merged[key]=value;if(latest!==base&&latest!==value)conflicts.push(key);}}return {merged,conflicts,adopted};}
 async function offerProfileRebase(form) {
   form.querySelector('[data-profile-rebase]')?.remove();
@@ -2819,7 +2864,7 @@ document.querySelector('#profile-form').addEventListener('submit', async event =
     profileEditBaseline = values;
     form.querySelector('[data-profile-rebase]')?.remove();
     try {
-      await refresh();
+      await (rankedRecovery || !stateRefreshApplied ? refreshSavedProfile() : refresh());
     } catch (error) {
       notify(`Personal details saved. The workspace could not refresh. ${error.message}`);
       return;
@@ -2885,6 +2930,7 @@ documentForm.addEventListener('submit', async event => {
 });
 refresh().catch(async error => {
   if (error.code === 'workspace_snapshot_limit' && !stateRefreshApplied) showRankedRecovery();
+  if (!profileLoaded) void refreshSavedProfile().catch(showProfileReadFailure);
   try {
     await refreshDocumentLibrary();
     notify(`Could not load saved jobs. Your saved documents are available. ${error.message}`);

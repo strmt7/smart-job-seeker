@@ -6,15 +6,16 @@ const binding = source.match(/^document\.querySelector\('#profile-form'\)\.addEv
 const api = source.match(/^async function api\([^]*?^}/m)?.[0];
 assert.ok(binding);
 assert.ok(api);
-async function run(status, response, { laterEdit = false, refreshFailure = false } = {}){
+async function run(status, response, { laterEdit = false, refreshFailure = false, rankedRecovery = false } = {}){
   let handler, sent, notice, offered=false;
+  const reads=[];
   let firstName = 'Fictional draft';
   const button={disabled:false};
   const form={contains:focused=>focused===button,querySelector:selector=>selector==='button[type=submit]'?button:null};
   const summary={focus(){document.activeElement=this;}};
   const editor={open:true,querySelector:()=>summary};
   const document={activeElement:button,querySelector(selector){return selector==='#profile-form'?{addEventListener(_name,fn){handler=fn;}}:editor;}};
-  const context={token:'fixture',profileEditRevision:'a'.repeat(64),state:{profile:{}},autoFitPaused:true,autoFitAttempted:new Set(),
+  const context={token:'fixture',profileEditRevision:'a'.repeat(64),state:{profile:{}},autoFitPaused:true,autoFitAttempted:new Set(),rankedRecovery,stateRefreshApplied:rankedRecovery?0:1,
     FormData:function(){return [['first_name',firstName]];}, document,
     fetch:async(path,options)=>{
       assert.equal(path,'/api/profile');
@@ -24,13 +25,15 @@ async function run(status, response, { laterEdit = false, refreshFailure = false
       return {ok:status===200,status,json:async()=>response};
     },
     offerProfileRebase:async()=>{offered=true;},
+    refreshSavedProfile:async()=>{reads.push('profile');},
     refresh:async()=>{
+      reads.push('ranking');
       if (refreshFailure) throw new Error('Fictional refresh failure');
       context.state.profile={first_name:'A newer saved profile'};
     },scheduleAutomaticFit(){},notify(value){notice=value;}};
   vm.createContext(context);vm.runInContext(`${api}\n${binding}`,context);
   await handler({preventDefault(){},currentTarget:form});
-  return {context,sent,notice,button,editor,offered,firstName,summary,document};
+  return {context,sent,notice,button,editor,offered,firstName,summary,document,reads};
 }
 (async()=>{
   const stale=await run(409,{code:'profile_changed',error:'A different tab saved your details.'});
@@ -46,6 +49,7 @@ async function run(status, response, { laterEdit = false, refreshFailure = false
   const saved=await run(200,{ok:true,profile_revision:'b'.repeat(64)});
   assert.equal(saved.context.profileEditRevision,'b'.repeat(64));
   assert.equal(saved.context.state.profile.first_name,'A newer saved profile');
+  assert.deepEqual(saved.reads,['ranking']);
   assert.equal(saved.editor.open,false);
   assert.equal(saved.document.activeElement,saved.summary);
   const pending=await run(200,{ok:true,profile_revision:'b'.repeat(64)},{laterEdit:true});
@@ -57,5 +61,9 @@ async function run(status, response, { laterEdit = false, refreshFailure = false
   assert.equal(failedRefresh.editor.open,true);
   assert.equal(failedRefresh.context.profileEditRevision,'b'.repeat(64));
   assert.match(failedRefresh.notice,/Personal details saved\. The workspace could not refresh/);
+  const scoped=await run(200,{ok:true,profile_revision:'b'.repeat(64)},{rankedRecovery:true});
+  assert.deepEqual(scoped.reads,['profile']);
+  assert.equal(scoped.editor.open,false);
+  assert.equal(scoped.document.activeElement,scoped.summary);
   console.log('Profile revision UI checks passed.');
 })().catch(error=>{console.error(error);process.exitCode=1});

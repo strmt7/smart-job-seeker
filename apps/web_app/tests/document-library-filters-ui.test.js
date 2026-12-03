@@ -29,7 +29,7 @@ async function scopedLibraryRefresh() {
   const context = {
     stateRefreshIssued: 0, documentLibrarySequence: 0, documentLibraryTemplates: null,
     state: {jobs: [{id:'existing-job'}], documents: []}, profileLoaded: true,
-    api: path => {
+    readWorkspace: path => {
       assert.equal(path, '/api/documents/library');
       return new Promise(resolve => pending.push(resolve));
     },
@@ -37,6 +37,8 @@ async function scopedLibraryRefresh() {
     setTemplateOptions: (_, value) => templates.push(value),
     renderDocuments: () => rendered.push(context.state.documents.map(doc => doc.id)),
   };
+  const templatesStart = source.indexOf('function renderProfileTemplates(');
+  vm.runInNewContext(source.slice(templatesStart,source.indexOf('function renderProfileEditor(',templatesStart)), context);
   const load = vm.runInNewContext(`(${source.slice(start,end)})`, context);
   const first = load(), second = load();
   const library = id => ({documents:[{id}], templates:{cv_template_id:id,cover_template_id:null}});

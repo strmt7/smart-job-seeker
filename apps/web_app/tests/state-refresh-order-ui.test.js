@@ -13,7 +13,7 @@ const form = {elements:{cv_template_id:select,cover_template_id:select,first_nam
 const context = {
   rankedRecovery:false,
   performance, setTimeout, stateRefreshIssued:0,stateRefreshApplied:0,state:{},jobObservationSnapshotAt:0,profileEditBaseline:{first_name:'old draft base'},profileEditRevision:'a'.repeat(64),
-  documentLibrarySequence:0,documentLibraryTemplates:null,
+  documentLibrarySequence:0,documentLibraryTemplates:null,documentLibraryInitialized:false,profileSummarySequence:0,
   selectedJobs:new Set(),reviewSelectedJobs:new Set(),selectionReconciled:false,profileLoaded:true,
   api:()=>new Promise((resolve,reject)=>deferred.push({resolve,reject})),
   resetReviewedOrder(){},renderProfileSummary(){},reconcileJobSelection(){},updateReviewSelection(){},renderJobs(){},renderReviewQueue(){},renderDocuments(){},scheduleAutomaticFit(){},
@@ -22,6 +22,8 @@ const context = {
 };
 vm.createContext(context);
 vm.runInContext(source.split('\n').find(value => value.startsWith('function setTemplateOptions(')),context);
+const templatesStart = source.indexOf('function currentDocumentTemplates(');
+vm.runInContext(source.slice(templatesStart,source.indexOf('function renderDocuments(',templatesStart)),context);
 vm.runInContext(source.slice(start, end),context);
 const data = marker => ({jobs:[],facts:[],reviews:[],documents:[],profile:{},sealing:marker});
 (async()=>{
@@ -60,6 +62,17 @@ const data = marker => ({jobs:[],facts:[],reviews:[],documents:[],profile:{},sea
   await later;
   assert.equal(context.state.documents[0].id,'later');
   assert.equal(context.documentLibraryTemplates,null);
+  const rank = context.refresh(), scoped = context.refreshSavedProfile();
+  deferred[10].resolve({profile:{first_name:'Current profile',cv_template_id:'current'},profile_revision:'d'.repeat(64)});
+  await scoped;
+  deferred[9].resolve({...data('older ranking'),profile:{first_name:'Older profile',cv_template_id:'older'},profile_revision:'e'.repeat(64)});
+  await rank;
+  assert.equal(context.state.sealing,'older ranking');
+  assert.equal(context.state.profile.first_name,'Current profile');
+  assert.equal(context.state.profile_revision,'d'.repeat(64));
+  assert.equal(context.currentDocumentTemplates().cv_template_id,'current');
+  assert.equal(context.profileEditBaseline.first_name,'Fictional');
+  assert.equal(context.profileEditRevision,'c'.repeat(64));
   const template = {value:'',options:[],replaceChildren(...options){this.options=options;},append(option){this.options.push(option);}};
   context.setTemplateOptions(template,'missing-id',[{id:'present',name:'CV.pdf'}]);
   assert.equal(template.value,'missing-id');
