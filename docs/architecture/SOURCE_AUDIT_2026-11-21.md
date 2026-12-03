@@ -1444,6 +1444,18 @@ with local runtime wrappers, and restored the environment after the test.
 The Windows package run is a distinct observation.
 [Installed bundle step](../../.github/workflows/ci.yml) · [Installed CPU fixture](../../apps/web_app/scripts/qualify-installed-workspace.ps1) · [Real export fixture](../../apps/web_app/src/letter_export.rs)
 
+### Reviewed export admission snapshot
+
+At `f2de193f`, export start reads the current role, qualifications, profile
+and selected template in one SQLite snapshot. The role used in the stage
+check also feeds the review digest, removing a second lookup. Provenance
+lookup and conversion start follow the completed read. The optimized
+Linux comparison matched the same 24 HTTP responses as the route extraction
+with SHA-256 `a5352deb96555bdd2097af3d4d72d478bfd889eadea52a7c37ae45337448fa01`.
+Both application listeners closed. The real Office and PDF fixture passed
+again, the Rust workspace passed 1,563 cases, and scoped Clippy passed.
+[Admission route](../../apps/web_app/src/letter_export_routes.rs) · [Draft context reader](../../apps/web_app/src/draft_review.rs) · [SQLite read transactions](https://www.sqlite.org/lang_transaction.html#read_transactions_versus_write_transactions)
+
 ### Form inspection and field projection
 
 At `7d3da01c`, the DevTools inspector delegates schema projection once it

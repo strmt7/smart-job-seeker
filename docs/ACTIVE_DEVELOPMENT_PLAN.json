@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-03",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
+    "code_checkpoint": "f2de193f30aae862616d42fa3026c0165e18c441",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -22,8 +22,8 @@
   "latest_cpu_verification": {
     "date": "2026-12-03",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "rust_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "linux_workspace": {"passed": 1561, "failed": 0, "ignored": 332, "sections": 43},
+    "rust_checkpoint": "f2de193f30aae862616d42fa3026c0165e18c441",
+    "linux_workspace": {"passed": 1563, "failed": 0, "ignored": 332, "sections": 43},
     "linux_ui_scripts": {"passed": 177, "failed": 0, "all_js_files": 178, "all_js_cases": 208, "source": "cf0234a902d1fe96c9c0392eef2f0e32a9b69d7c"},
     "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "source": "cf0234a902d1fe96c9c0392eef2f0e32a9b69d7c"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
@@ -286,6 +286,13 @@
       "installed_windows_source": "007bf0abbfbd4121ee8ccb1930d6f1ecd9bae84b",
       "installed_windows_fixture_verified": false,
       "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-with-installed-tools"
+    },
+    "reviewed_export_admission_snapshot": {
+      "source": "f2de193f30aae862616d42fa3026c0165e18c441", "linux_rust_tests_passed": 1563,
+      "identical_compiled_http_responses": 24, "closed_application_listeners": 2,
+      "cpu_office_conversions": 2, "paired_conversions_started": 0,
+      "response_sha256": "a5352deb96555bdd2097af3d4d72d478bfd889eadea52a7c37ae45337448fa01",
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-admission-snapshot"
     },
     "fit_completion_snapshot": {
       "source": "704c3913fb50c12df3baee0b31a2f42e7308717f", "matched_http_responses": 20,
