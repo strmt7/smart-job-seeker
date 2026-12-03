@@ -181,6 +181,7 @@ test('automatic assessments collect pending results and skip roles outside the c
     autoFitBasis: '',
     autoFitAttempted: new Set(),
     fitBatch: null,
+    rankedRecovery: false,
     state: { jobs, profile: { auto_assess_ai: 'on', instructions: 'Fictional criteria' }, facts: [] },
     document: { querySelector(key) { if (!nodes.has(key)) nodes.set(key, {}); return nodes.get(key); } },
     sessionStorage: {
@@ -215,4 +216,22 @@ test('automatic assessments collect pending results and skip roles outside the c
   assert.deepEqual(checked, ['archived-while-checking', 'excluded-while-checking', 'active', 'unconfirmed']);
   assert.deepEqual(started, ['active', 'unconfirmed']);
   assert.deepEqual(finished, ['previous', 'active', 'unconfirmed']);
+
+  context.rankedRecovery = true;
+  memory.set('waypoint-auto-fit', JSON.stringify({ job: 'previous', task: 'existing' }));
+  checked.length = started.length = finished.length = 0;
+  await context.runAutomaticFit();
+  assert.deepEqual(checked, []);
+  assert.deepEqual(started, []);
+  assert.deepEqual(finished, ['previous']);
+  assert.equal(memory.has('waypoint-auto-fit'), false);
+
+  context.rankedRecovery = false;
+  const api = context.api;
+  context.api = async (path, body) => {
+    if (path === '/api/fit/pending') context.rankedRecovery = true;
+    return api(path, body);
+  };
+  await context.runAutomaticFit();
+  assert.deepEqual(started, []);
 });

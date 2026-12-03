@@ -2169,6 +2169,7 @@ function showRankedRecovery({sizeLimit = false, resume = false} = {}) {
       if (stillRestoring()) selectedStatus.textContent = error.message;
     });
   }
+  scheduleAutomaticFit();
 }
 
 function rankedRecoveryPages(openJob, selectionChanged, saveOpen) {
@@ -3517,31 +3518,35 @@ function automaticFitEligible(row) {
 async function runAutomaticFit(){
  if(autoFitRunning || autoFitPaused)return;
  let pending;try{pending=JSON.parse(sessionStorage.getItem('waypoint-auto-fit')||'null');}catch(_){sessionStorage.removeItem('waypoint-auto-fit');}
- const hasPending=Boolean(pending?.task && pending?.job);
+ const hasPending=typeof pending?.task==='string' && pending.task.length>0 && typeof pending?.job==='string' && pending.job.length>0;
+ if (!hasPending && pending) {pending=null;sessionStorage.removeItem('waypoint-auto-fit');}
  const intent=sessionStorage.getItem('waypoint-auto-fit-intent');
  const failures=document.querySelector('#auto-fit-failures');
  if(state.profile?.auto_assess_ai==='off' && !hasPending && !intent){document.querySelector('#auto-fit-status').textContent='Automatic estimates are off.';document.querySelector('#auto-fit-retry').hidden=true;failures.hidden=true;return;}
  if(!hasPending && !intent && !state.facts?.some(f=>!f.requires_review) && !state.profile?.instructions?.trim())return;
  if(fitBatch || sessionStorage.getItem('waypoint-single-fit'))return;
  const status=document.querySelector('#auto-fit-status'),retry=document.querySelector('#auto-fit-retry');
+ const waitingForRankedView='New automatic estimates wait for the full ranked view.';
+ if (rankedRecovery && !hasPending && !intent) {status.textContent=waitingForRankedView;return;}
+ const mayStart=()=>!rankedRecovery && state.profile?.auto_assess_ai!=='off' && !fitBatch && !sessionStorage.getItem('waypoint-single-fit');
  const basis=JSON.stringify([state.facts.filter(f=>!f.requires_review).map(f=>f.text),state.profile?.instructions||'']);if(basis!==autoFitBasis){autoFitBasis=basis;autoFitAttempted.clear();}
  failures.hidden=true;
  autoFitRunning=true;updateSelection();let failed=0;const failureDetails=[];
  try{
   if(!hasPending && intent){const current=await api('/api/fit/pending',{});if(current.active && current.job_id===intent){pending={job:intent,task:current.task_id};sessionStorage.setItem('waypoint-auto-fit',JSON.stringify(pending));}sessionStorage.removeItem('waypoint-auto-fit-intent');}
-  if(pending?.task && pending?.job){let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/fit/status',{task_id:pending.task});}while(result.status==='running');sessionStorage.removeItem('waypoint-auto-fit');if(result.status==='complete' && result.saved){showAutomaticFit(pending.job,result);}else{autoFitAttempted.add(pending.job);failed++;if(failureDetails.length<3)failureDetails.push(automaticFitFailureText(pending.job,result,state.jobs));}}
-  const ids=state.jobs.filter(automaticFitEligible).map(row=>row.job.id);
+  if(pending?.task && pending?.job){status.textContent='Recovering the earlier automatic match estimate…';let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/fit/status',{task_id:pending.task});}while(result.status==='running');sessionStorage.removeItem('waypoint-auto-fit');if(result.status==='complete' && result.saved){showAutomaticFit(pending.job,result);}else{autoFitAttempted.add(pending.job);failed++;if(failureDetails.length<3)failureDetails.push(automaticFitFailureText(pending.job,result,state.jobs));}}
+  const ids=mayStart()?state.jobs.filter(automaticFitEligible).map(row=>row.job.id):[];
   const stillEligible=id=>state.jobs.some(row=>row.job.id===id && automaticFitEligible(row));
   for(let offset=0;offset<ids.length;offset+=20){
-   if(state.profile?.auto_assess_ai==='off' || fitBatch || sessionStorage.getItem('waypoint-single-fit'))break;
+   if(!mayStart())break;
    const slice=ids.slice(offset,offset+20).filter(id=>!autoFitAttempted.has(id));if(!slice.length)continue;
    const items=(await api('/api/fit/batch',{ids:slice})).results;
    for(const item of items){
-    if(state.profile?.auto_assess_ai==='off' || fitBatch || sessionStorage.getItem('waypoint-single-fit'))break;
+    if(!mayStart())break;
     if(item.status==='current' || !stillEligible(item.id))continue;
     if(!['missing','stale'].includes(item.status)){failed++;continue;}
     const current=await api('/api/fit/pending',{});
-    if(state.profile?.auto_assess_ai==='off' || fitBatch || sessionStorage.getItem('waypoint-single-fit'))break;
+    if(!mayStart())break;
     if(!stillEligible(item.id))continue;
     if(current.active){autoFitPaused=true;retry.hidden=false;status.textContent='Automatic estimates are waiting for another assessment. Collect or discard it, then retry.';return;}
     status.textContent='Estimating job matches locally, one at a time…';
@@ -3557,7 +3562,7 @@ async function runAutomaticFit(){
   const off = state.profile?.auto_assess_ai === 'off';
   status.textContent = off ? 'Automatic estimates are off.' : failed
     ? `${failed} ${failed === 1 ? 'job needs' : 'jobs need'} attention after automatic assessment.`
-    : 'Automatic match estimates are up to date for available jobs.';
+    : rankedRecovery ? waitingForRankedView : 'Automatic match estimates are up to date for available jobs.';
   if (!off && failed) {
     const list = document.querySelector('#auto-fit-failure-list');
     list.replaceChildren(...failureDetails.map(detail => element('li', detail)));
