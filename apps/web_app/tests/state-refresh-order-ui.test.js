@@ -13,6 +13,7 @@ const form = {elements:{cv_template_id:select,cover_template_id:select,first_nam
 const context = {
   rankedRecovery:false,
   performance, setTimeout, stateRefreshIssued:0,stateRefreshApplied:0,state:{},jobObservationSnapshotAt:0,profileEditBaseline:{first_name:'old draft base'},profileEditRevision:'a'.repeat(64),
+  rankedRefreshPending:new Set(),
   documentLibrarySequence:0,documentLibraryTemplates:null,documentLibraryInitialized:false,profileSummarySequence:0,
   selectedJobs:new Set(),reviewSelectedJobs:new Set(),selectionReconciled:false,profileLoaded:true,
   api:()=>new Promise((resolve,reject)=>deferred.push({resolve,reject})),
@@ -28,10 +29,12 @@ vm.runInContext(source.slice(start, end),context);
 const data = marker => ({jobs:[],facts:[],reviews:[],documents:[],profile:{},sealing:marker});
 (async()=>{
   const first=context.refresh(),second=context.refresh();
+  assert.deepEqual([...context.rankedRefreshPending],[1,2]);
   deferred[1].resolve(data('newer'));
   await second;
   deferred[0].resolve(data('older'));
   await first;
+  assert.equal(context.rankedRefreshPending.size,0);
   assert.equal(context.state.sealing,'newer');
   assert.equal(context.stateRefreshApplied,2);
   const third=context.refresh(),fourth=context.refresh();
@@ -39,6 +42,7 @@ const data = marker => ({jobs:[],facts:[],reviews:[],documents:[],profile:{},sea
   await assert.rejects(fourth,/offline/);
   deferred[2].resolve(data('last successful'));
   await third;
+  assert.equal(context.rankedRefreshPending.size,0);
   assert.equal(context.state.sealing,'last successful');
   assert.equal(context.profileEditBaseline.first_name,'old draft base');
   context.profileLoaded=false;

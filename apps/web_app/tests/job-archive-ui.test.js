@@ -51,6 +51,7 @@ function visibilityFixture({ refresh, api } = {}) {
     state: { jobs: [row('one', false)] },
     stateRefreshIssued: 1,
     stateRefreshApplied: 1,
+    rankedRefreshPending: new Set(),
     selectedJobs: new Set(['one']),
     reviewSelectedJobs: new Set(['one']),
     jobVisibilityRequests: new Set(),
@@ -78,7 +79,7 @@ function visibilityFixture({ refresh, api } = {}) {
     scheduleAutomaticFit() {},
   };
   vm.runInNewContext([block('function jobVisibilityButton('), block('function applySavedJobVisibility(')].join('\n'), context);
-  const button = () => context.jobVisibilityButton(context.state.jobs[0]);
+  const button = options => context.jobVisibilityButton(context.state.jobs[0], options);
   return { context, button, requests, notices };
 }
 
@@ -92,6 +93,7 @@ test('archive and restore confirm one revisioned transition and retain the accep
   });
   const { context, button, requests, notices } = example;
   context.stateRefreshIssued = 2;
+  context.rankedRefreshPending.add(2);
   const start = button();
   const archived = start.click();
   const reloaded = button();
@@ -109,6 +111,8 @@ test('archive and restore confirm one revisioned transition and retain the accep
   assert.equal(context.stateRefreshApplied, 2);
   assert.equal(context.selectedJobs.size + context.reviewSelectedJobs.size, 0);
   assert.match(notices[0], /Job archived.*could not refresh/);
+  context.rankedRefreshPending.clear();
+  context.stateRefreshIssued = 3;
   const restore = button();
   assert.equal(restore.text, 'Restore job');
   const restored = restore.click();
@@ -117,6 +121,28 @@ test('archive and restore confirm one revisioned transition and retain the accep
   assert.equal(context.state.jobs[0].archived, false);
   assert.equal(context.state.jobs[0].archive_revision, 2);
   assert.equal(context.state.jobs[0].job.state, 'discovered');
+  assert.equal(notices[1], 'Job restored');
+});
+
+test('a saved job opened independently applies its exact acknowledgement and reloads only its own context on conflict', async () => {
+  let stale = false, reloads = 0;
+  const changes = [];
+  const {button, requests, notices} = visibilityFixture({
+    api: async body => {
+      if (stale) throw Object.assign(new Error('Fictional conflict'), {httpStatus: 409});
+      return {archived: body.archived, archive_revision: body.archive_revision + 1};
+    },
+    refresh: async () => assert.fail('A scoped action refreshed the full ranking'),
+  });
+  const action = button({apply: change => changes.push(change), reload: async () => { reloads += 1; }});
+  await action.click();
+  assert.deepEqual(changes, [{archived: true, archive_revision: 1}]);
+  assert.equal(notices[0], 'Job archived');
+  stale = true;
+  await action.click();
+  assert.equal(requests.length, 2);
+  assert.equal(reloads, 1);
+  assert.match(notices[1], /changed in another window/);
 });
 
 test('a stale action reloads the other window’s revision once and waits for another user action', async () => {

@@ -662,8 +662,8 @@ its response limit. The bounded picker opens the exact saved job from one
 read transaction. It uses the same qualification scoring, constraints and
 source projection as the ranked dashboard. The details retain the role's
 stage, archive state, saved description, evidence, original listing link
-and application records. Whole-list ranking and job actions still use the
-ranked workspace.
+and application records. Whole-list ranking, shortlist and batch actions
+still use the ranked workspace.
 
 The previous compiled app returned a size error with 120,000 fictional
 jobs and offered no saved-job detail. The candidate opened an archived
@@ -703,3 +703,25 @@ compiled Chromium geometry suite passed all 90 cases. The optimized
 candidate SHA-256 was
 `476aa77c171fed68568e2aa712e164ea0a0aa29f63b7b8279769bf03302c4375`.
 [Profile and refresh tests](../../apps/web_app/tests/profile-revision-ui.test.js) · [Response precedence regression](../../apps/web_app/tests/state-refresh-order-ui.test.js)
+
+### Archiving and restoring a selected job at the response limit · 3 December 2026
+
+The selected-job fallback uses the same revision check as the ranked view
+for Archive and Restore. A stale response refreshes only the selected job
+and its saved-role options. A confirmed change updates the visible job
+with the acknowledged revision. The normal ranked view tracks its own
+pending reads, so a separate profile or document read cannot trigger an
+extra ranking request after an archive change.
+
+At 120,000 fictional jobs, the previous app opened an archived shortlisted
+role without an archive control. With the candidate, a separate local
+session restored it, and the original browser received HTTP 409 when it
+tried to restore the older revision. At both 1,280 and 412 pixels, focus
+returned to the current Archive control. Keyboard archive and restore each
+saved once and kept the shortlist stage. The role picker showed the
+updated visibility, and fresh apps reopened the active role at revision 4.
+Each width made one ranked request and two selected-job reads. All six
+listeners closed, 195 JavaScript cases passed, and the compiled Chromium
+geometry suite passed all 90 cases. The optimized candidate SHA-256 was
+`deff2b3de09939fc9c25a285178b359d62358f63c2cf7efeb3e9d9626435f4fb`.
+[Visibility regression](../../apps/web_app/tests/job-archive-ui.test.js) · [SQLite revision check](../../crates/waypoint_store/src/job_visibility.rs)

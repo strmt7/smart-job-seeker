@@ -6,6 +6,7 @@ let state = {jobs:[], facts:[], reviews:[], documents:[], profile:{}};
 let rankedRecovery = false;
 let jobObservationSnapshotAt = Date.now();
 let stateRefreshIssued = 0, stateRefreshApplied = 0;
+const rankedRefreshPending = new Set();
 let profileLoaded = false;
 let profileSummarySequence = 0;
 let profileEditRevision = null;
@@ -1099,10 +1100,11 @@ function setShortlistPending(jobId, pending) {
   }
 }
 
-function jobVisibilityButton(row) {
+function jobVisibilityButton(row, { apply, reload = refresh } = {}) {
   const { job } = row;
   const archived = row.archived !== true;
   const revision = row.archive_revision ?? 0;
+  const savedNotice = archived ? 'Job archived' : 'Job restored';
   const button = element('button', archived ? 'Archive job' : 'Restore job', 'button-secondary');
   button.type = 'button';
   button.dataset.jobFocus = 'visibility';
@@ -1121,14 +1123,19 @@ function jobVisibilityButton(row) {
       if (saved?.archived !== archived || !Number.isSafeInteger(saved.archive_revision) || saved.archive_revision !== revision + 1) {
         throw new Error('The saved job visibility could not be verified. Reload the workspace before trying again.');
       }
-      const refreshFloor = stateRefreshIssued;
+      if (apply) {
+        apply(saved);
+        notify(savedNotice);
+        return;
+      }
+      const refreshFloor = Math.max(stateRefreshApplied, ...rankedRefreshPending);
       const readInProgress = refreshFloor > stateRefreshApplied;
       applySavedJobVisibility(job.id, saved, refreshFloor);
       if (readInProgress) {
         try {
           await refresh();
         } catch (_) {
-          notify(archived ? 'Job archived. The workspace could not refresh.' : 'Job restored. The workspace could not refresh.');
+          notify(`${savedNotice}. The workspace could not refresh.`);
           return;
         }
       }
@@ -1136,12 +1143,12 @@ function jobVisibilityButton(row) {
       if ((latest?.archive_revision ?? 0) > saved.archive_revision) {
         notify('Job visibility changed again. Review the current status.');
       } else {
-        notify(archived ? 'Job archived' : 'Job restored');
+        notify(savedNotice);
       }
     } catch (error) {
       if (error.httpStatus === 409) {
         try {
-          await refresh();
+          await reload();
           notify('This job changed in another window. Review its current status before trying again.');
         } catch (_) {
           notify('This job changed in another window. Reload the workspace before trying again.');
@@ -1150,7 +1157,7 @@ function jobVisibilityButton(row) {
         if (error.httpStatus) notify(error.message);
         else {
           try {
-            await refresh();
+            await reload();
             notify('The job visibility change could not be confirmed. Review its current status.');
           } catch (_) {
             notify('The job visibility change could not be confirmed. Reload the workspace before trying again.');
@@ -1391,7 +1398,10 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
   if (scoped) {
     panel.append(fitDetails);
     const original = originalJobLink(job);
-    if (original) panel.append(original);
+    const actions = element('div', '', 'selected-actions');
+    if (original) actions.append(original);
+    actions.append(scoped.visibilityAction);
+    panel.append(actions);
     panel.append(description, attemptHistory(job, 'Saved application records'));
     void showSavedDescription(row, descriptionText);
     return {id: job.id, badge: fitBadge, card: panel};
@@ -1689,25 +1699,55 @@ function showRankedRecovery() {
   setRankedRecovery(true);
   document.querySelector('#job-count').textContent = 'Ranked jobs could not be loaded.';
   document.querySelector('#job-pagination').hidden = true;
-  const {field, select} = documentJobPicker('Saved job to open', activeJobId);
+  const {field, select, reload: reloadRoles} = documentJobPicker('Saved job to open', activeJobId);
   const open = element('button', 'Open job details');
   const retry = element('button', 'Retry ranked jobs', 'button-secondary');
   const message = element('p', '', 'footnote');
   message.setAttribute('role', 'status');
   open.type = retry.type = 'button';
+  const panel = document.querySelector('#selected-job');
+
+  async function readSelected(id) {
+    const result = await readWorkspace('/api/jobs/selected', {id});
+    if (result.row?.job.id !== id) throw new Error('The saved job is no longer available.');
+    return result;
+  }
+
+  function drawSelected(selected) {
+    const {row, review} = selected;
+    const id = row.job.id;
+    const stillShowing = () => rankedRecovery && activeJobId === id && panel.dataset.jobId === id;
+    const updateDetails = updated => {
+      if (!stillShowing()) return;
+      const keepFocus = document.activeElement?.dataset.jobVisibility === id;
+      drawSelected(updated);
+      if (keepFocus) panel.querySelector('[data-job-visibility]').focus({preventScroll:true});
+    };
+    const visibilityAction = jobVisibilityButton(row, {
+      apply(saved) {
+        updateDetails({...selected, row: {...row, ...saved}});
+        if (rankedRecovery) void reloadRoles();
+      },
+      async reload() {
+        updateDetails(await readSelected(id));
+        if (rankedRecovery) void reloadRoles();
+      },
+    });
+    fitObserver?.disconnect();
+    fitBadges.clear();
+    const entry = renderSelectedJob(row, true, 0, {review, visibilityAction});
+    loadFitBadges([entry], ++fitRenderGeneration);
+  }
+
   open.addEventListener('click', async () => {
     const id = select.value;
     if (!id) { message.textContent = 'Choose a saved job first.'; return; }
     open.disabled = true;
     try {
-      const selected = await readWorkspace('/api/jobs/selected', {id});
+      const selected = await readSelected(id);
       if (!rankedRecovery || select.value !== id) return;
-      if (selected.row?.job.id !== id) throw new Error('The saved job is no longer available.');
       setActiveJob(id);
-      fitObserver?.disconnect();
-      fitBadges.clear();
-      const entry = renderSelectedJob(selected.row, true, 0, selected);
-      loadFitBadges([entry], ++fitRenderGeneration);
+      drawSelected(selected);
       setWorkspaceView('job', 'push');
       focusWorkspaceRegion('workspace-pane');
       document.querySelector('#job-details-heading').focus({preventScroll:true});
@@ -2392,7 +2432,10 @@ function documentJobPicker(label, preferredId) {
   next.addEventListener('click', () => { if (!loading && nextCursor) return load([...trail, nextCursor], next); });
   retry.addEventListener('click', () => { if (!loading && failedPage) return load(failedPage, retry); });
   void load(trail);
-  return {field, select};
+  return {field, select, reload() {
+    clearTimeout(typingTimer);
+    return load(trail);
+  }};
 }
 
 function showDocumentVisual(doc){const panel=openDocumentEvidencePanel(doc);panel.replaceChildren(element('h3',`Visual review: ${doc.name}`),element('p','Inspect the PDF page by page with the local vision model and review the results yourself. This does not certify accuracy.','footnote'));const pending=pendingDocumentVisual();const {field,select}=documentJobPicker('Job for visual document review',pending?.doc===doc.id?pending.job:doc.job_id);const stopper=visualReviewStopControl(doc);const button=element('button',pending?.doc===doc.id?'Resume visual review':'Review PDF pages with local vision'),preview=element('button','Open PDF preview'),edit=element('button','Open document editor'),output=element('div','','answer-draft');button.type=preview.type=edit.type='button';preview.addEventListener('click',()=>previewPdf(doc));edit.addEventListener('click',()=>reviewDocumentText(doc,edit,{jobId:select.value}));button.addEventListener('click',async()=>{if(!select.value){notify('Choose a saved job');return;}button.disabled=true;field.disabled=true;const job=select.selectedOptions[0].textContent;output.replaceChildren(element('p','Reviewing pages sequentially. This may take several minutes…'));try{let pending=pendingDocumentVisual();if(pending && (pending.doc!==doc.id || pending.job!==select.value))throw new Error('Resume the pending visual review for its original document and job first');if(!pending){const started=await api('/api/documents/visual-review-start',{id:doc.id,job_id:select.value});pending={task:started.task_id,doc:doc.id,job:select.value};sessionStorage.setItem('waypoint-document-visual',JSON.stringify(pending));stopper.stop.disabled=false;}let result;do{await new Promise(resolve=>setTimeout(resolve,1500));result=await api('/api/documents/visual-review-status',{task_id:pending.task});if(result.status==='running')output.replaceChildren(element('p',`Reviewing pages sequentially: ${result.pages_processed || 0} completed. This may take several minutes…`));}while(result.status==='running');sessionStorage.removeItem('waypoint-document-visual');stopper.stop.disabled=true;if(result.status!=='complete')throw new Error(result.error || 'Visual review failed');button.textContent='Review PDF pages with local vision';const report=result.report;output.replaceChildren(element('p',result.record_saved?'Review and the exact PDF were saved in this job’s application records.':'The review finished, but its report could not be saved.','review-label'),element('p',`Snapshot for ${job}: ${report.pages_inspected} of ${report.pages} pages reviewed. ${report.complete?'All pages were sent to the model.':'Some pages were not reviewed; inspect them manually.'}`,'review-label'),element('p','Model findings may be wrong or incomplete. Check every page and claim yourself, revise the document, and run the review again.','footnote'));if(!report.complete && report.error)output.append(element('p',`Review stopped: ${report.error}`, 'review-label'));if(typeof report.reference_date_utc==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(report.reference_date_utc))output.append(element('p',`Review date: ${report.reference_date_utc} (UTC).`,'footnote'));const coverage=report.source_coverage;if(coverage&&Number.isSafeInteger(coverage.supplied)&&Number.isSafeInteger(coverage.available)&&Number.isSafeInteger(coverage.omitted))output.append(element('p',`${coverage.supplied} of ${coverage.available} candidate sources supplied; ${coverage.omitted} omitted. Source coverage does not verify the claims.`,'footnote'));for(const page of report.findings){output.append(element('h4',`Page ${page.page}`));showTextGeometryWarning(output,page.text_geometry);showPageVisionFindings(output,page);}}catch(e){if(e.message==='Document visual review not found'){sessionStorage.removeItem('waypoint-document-visual');stopper.stop.disabled=true;}const pending=pendingDocumentVisual();button.textContent=pending?.doc===doc.id?'Resume visual review':'Review PDF pages with local vision';output.replaceChildren(element('p',`${e.message}. Visual review is incomplete; inspect the PDF manually. ${pending?.doc===doc.id?'Use Resume visual review to retry.':'Check the job’s application records for any saved failure report.'}`,'review-label'));}finally{button.disabled=false;field.disabled=false;await refresh().catch(()=>{});}});panel.append(field,button,stopper.stop,stopper.notice,preview,edit,output);panel.scrollIntoView({block:'start'});}
@@ -2482,7 +2525,8 @@ function decodeWorkspaceSnapshot(snapshot) {
 
 async function refresh() {
   const sequence = ++stateRefreshIssued;
-  const response = await readRankedWorkspace();
+  rankedRefreshPending.add(sequence);
+  const response = await readRankedWorkspace().finally(() => rankedRefreshPending.delete(sequence));
   if (sequence <= stateRefreshApplied) return;
   const next = decodeWorkspaceSnapshot(response);
   stateRefreshApplied = sequence;
