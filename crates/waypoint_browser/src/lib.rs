@@ -5327,6 +5327,19 @@ impl CdpDriver {
         // own accessible names; nearby text remains advisory, never authority.
         let mut radio_container_names: HashMap<u64, HashSet<(Option<u64>, String)>> =
             HashMap::new();
+        let mut native_radio_containers: HashMap<RadioGroup, HashSet<Option<u64>>> = HashMap::new();
+        let radio_group = |control: &Control, name: &str| {
+            let owner = radio_form_owners.get(&control.node_id).copied();
+            RadioGroup {
+                container: if owner.is_none() {
+                    radio_containers.get(&control.node_id).map(|(id, _, _)| *id)
+                } else {
+                    None
+                },
+                owner,
+                name: name.to_owned(),
+            }
+        };
         let mut radio_selector_owners: HashMap<String, HashSet<Option<u64>>> = HashMap::new();
         for control in &controls {
             *selector_counts.entry(selector_for(control)).or_default() += 1;
@@ -5340,14 +5353,20 @@ impl CdpDriver {
                     .entry(selector_for(control))
                     .or_default()
                     .insert(owner);
-                if let (Some((container, _, _)), Some(name)) = (
-                    radio_containers.get(&control.node_id),
-                    control.attrs.get("name").filter(|name| !name.is_empty()),
-                ) {
-                    radio_container_names
-                        .entry(*container)
-                        .or_default()
-                        .insert((owner, name.clone()));
+                if let Some(name) = control.attrs.get("name").filter(|name| !name.is_empty()) {
+                    let container = radio_containers.get(&control.node_id).map(|(id, _, _)| *id);
+                    if let Some(container) = container {
+                        radio_container_names
+                            .entry(container)
+                            .or_default()
+                            .insert((owner, name.clone()));
+                    }
+                    if owner.is_some() {
+                        native_radio_containers
+                            .entry(radio_group(control, name))
+                            .or_default()
+                            .insert(container);
+                    }
                 }
             }
         }
@@ -5848,10 +5867,18 @@ impl CdpDriver {
                 || is_sensitive_label(&label)
                 || input_type == "password";
             if input_type == "radio" {
-                if let (Some((fieldset_id, legend, group_ref)), Some(name)) = (
-                    radio_containers.get(&control.node_id),
-                    control.attrs.get("name").filter(|name| !name.is_empty()),
-                ) {
+                let name = control.attrs.get("name").filter(|name| !name.is_empty());
+                let container = radio_containers.get(&control.node_id);
+                let key = name.map(|name| radio_group(&control, name));
+                // A form-owned radio group can span different fieldsets or
+                // include an option outside the visual container.
+                let crosses_containers = key
+                    .as_ref()
+                    .and_then(|key| native_radio_containers.get(key))
+                    .is_some_and(|containers| containers.len() > 1);
+                if let (Some((fieldset_id, legend, group_ref)), Some(key), false) =
+                    (container, key.as_ref(), crosses_containers)
+                {
                     let mut group_label = if let Some(ids) = group_ref {
                         let ids: Vec<_> = ids.split_whitespace().collect();
                         let resolved: Option<Vec<_>> = if ids.is_empty()
@@ -5884,12 +5911,7 @@ impl CdpDriver {
                     let shared_container = radio_container_names
                         .get(fieldset_id)
                         .is_some_and(|names| names.len() > 1);
-                    let key = RadioGroup {
-                        container: Some(*fieldset_id),
-                        owner: radio_form_owners.get(&control.node_id).copied(),
-                        name: name.clone(),
-                    };
-                    if let Some(index) = radio_groups.get(&key).copied() {
+                    if let Some(index) = radio_groups.get(key).copied() {
                         let field: &mut waypoint_applications::form_mapping::FormField =
                             &mut fields[index];
                         if let FormFieldType::Radio { options } = &mut field.field_type {
@@ -5928,7 +5950,7 @@ impl CdpDriver {
                             };
                         }
                         let index = fields.len();
-                        radio_groups.insert(key, index);
+                        radio_groups.insert(key.clone(), index);
                         fields.push(FormField {
                             context: waypoint_applications::form_mapping::FormFieldContext {
                                 sections: section_path,
@@ -5952,18 +5974,10 @@ impl CdpDriver {
                     }
                     continue;
                 }
-                if let (Some(form_id), Some(name)) = (
-                    radio_form_owners.get(&control.node_id),
-                    control
-                        .attrs
-                        .get("name")
-                        .filter(|name| !name.is_empty() && name.len() <= 512),
+                if let (Some(key), Some(name)) = (
+                    key.filter(|key| key.owner.is_some()),
+                    name.filter(|name| crosses_containers || name.len() <= 512),
                 ) {
-                    let key = RadioGroup {
-                        container: None,
-                        owner: Some(*form_id),
-                        name: name.clone(),
-                    };
                     if let Some(index) = radio_groups.get(&key).copied() {
                         let field: &mut waypoint_applications::form_mapping::FormField =
                             &mut fields[index];
@@ -5973,7 +5987,7 @@ impl CdpDriver {
                         field.required |= required;
                     } else {
                         radio_groups.insert(key, fields.len());
-                        let context = if unassociated_question_count < 16 {
+                        let context = if !crosses_containers && unassociated_question_count < 16 {
                             unassociated_question_count += 1;
                             self.with_review_timeout(|driver| {
                                 driver
@@ -5984,14 +5998,19 @@ impl CdpDriver {
                         } else {
                             None
                         };
-                        let context = context.filter(|text| !text.is_empty());
+                        let question = if crosses_containers {
+                            walls.push("a radio question spans multiple visible groups; review it manually".into());
+                            "Radio question spans multiple visible groups".into()
+                        } else {
+                            context.filter(|text| !text.is_empty()).map_or_else(
+                                || format!("Unlabelled radio group: {name}"),
+                                |text| format!("Possible question (review): {text}"),
+                            )
+                        };
                         fields.push(FormField {
                             context: Default::default(),
                             selector,
-                            label: context.map_or_else(
-                                || format!("Unlabelled radio group: {name}"),
-                                |text| format!("Possible question (review): {text}"),
-                            ),
+                            label: question,
                             field_type: FormFieldType::Radio {
                                 options: vec![label],
                             },
@@ -7986,7 +8005,7 @@ impl Drop for CdpDriver {
 
 const FORM_CONTROL_INSPECTION_LIMIT: usize = 160;
 
-#[derive(PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 struct RadioGroup {
     container: Option<u64>,
     owner: Option<u64>,

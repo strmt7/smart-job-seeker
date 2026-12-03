@@ -2223,6 +2223,43 @@ fn unlabelled_radio_groups_are_deduplicated_but_require_manual_review() {
 
 #[test]
 #[ignore = "headless inspection of native radio groups on a fictional local page"]
+fn radio_split_across_visual_groups_requires_one_manual_choice() {
+    let fixture =
+        loopback::HttpFixture::start(include_str!("fixtures/form_radio_split_native_group.html"));
+    let mut driver = CdpDriver::launch(vec![]).unwrap();
+    let page = driver.open(&fixture.origin).unwrap();
+    let groups: Vec<_> = page
+        .schema
+        .fields
+        .iter()
+        .filter(|field| matches!(field.field_type, FormFieldType::Radio { .. }))
+        .collect();
+    assert_eq!(groups.len(), 1, "{groups:?}");
+    let group = groups[0];
+    assert_eq!(
+        group.field_type,
+        FormFieldType::Radio {
+            options: vec![
+                "Before noon".into(),
+                "After noon".into(),
+                "Remote interview".into()
+            ],
+        }
+    );
+    assert!(group.required && group.sensitive);
+    assert!(group.context.sections.is_empty());
+    assert!(page
+        .walls
+        .iter()
+        .any(|wall| wall.contains("spans multiple visible groups")));
+    assert!(driver.choice_snapshot(&group.selector, "radio").is_err());
+    assert_eq!(fixture.posts(), 0);
+    drop(driver);
+    fixture.finish();
+}
+
+#[test]
+#[ignore = "headless inspection of native radio groups on a fictional local page"]
 fn radio_options_stay_with_their_actual_form_owner() {
     let page =
         loopback::HttpFixture::start(include_str!("fixtures/form_radio_explicit_owners.html"));

@@ -113,6 +113,15 @@ Pinned Linux Chromium passed 11 radio cases and a broader set of 53 form
 cases. The suites overlap. They check native control observation and readback.
 The separate benchmark still needs model-driven, held-out application journeys.
 
+On 3 December a second fictional fixture put two options in separate
+fieldsets and a third outside its form. Each option has the same native
+form owner and name. The previous reader reported three questions.
+The new reader reports one required question with three options and flags
+it for manual review because the visual grouping disagrees with the
+browser's single-choice grouping. All 12 radio cases passed in pinned
+Chromium. The fixture generated zero submissions.
+[HTML radio button groups](https://html.spec.whatwg.org/multipage/input.html#radio-button-state-(type=radio))
+
 ## 3. Improve planning and completion on unfamiliar forms
 
 **Owners in code** · `recorded_preview.rs`, `form_mapping.rs`, the section
