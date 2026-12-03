@@ -2,16 +2,24 @@
 
 use crate::{
     application_check, attempt_record, candidate_task, custom_choice_action,
-    experience_selection_current, form_capture_task, form_destination_current, form_links,
-    form_review_context, form_task, history_advice, interrupt_session, job_capture, json_reply,
-    model_preferences, navigation_experiences, now, random_id, record_inspection_failure,
+    experience_selection_current, form_capture_task, form_destination_current, form_hint_inventory,
+    form_links, form_review_context, form_task, history_advice, interrupt_session, job_capture,
+    json_reply, model_preferences, now, random_id, record_inspection_failure,
     request_error::RequestError, saved_listing_binding::SavedListingBinding, workspace_read,
     ReviewSession, SESSION_TTL, VISIBLE_SESSION_TTL,
 };
 use serde_json::{json, Value};
 use std::{io::Write, time::Instant};
 use waypoint_domain::{ApplicationState, JobIdentityId};
-use waypoint_workspace::Workspace;
+use waypoint_workspace::{form_experience::ExperienceMatch, Workspace};
+
+/// Saved evidence available when admitting a new form inspection.
+struct InspectionInputs {
+    url: String,
+    listing: SavedListingBinding,
+    profile: Value,
+    experiences: Vec<ExperienceMatch>,
+}
 
 /// Routes a decoded form lifecycle POST `body` by `path` using `ws` and the active `session`.
 /// Returns `None` for unrelated paths and writes the HTTP reply for handled paths.
@@ -75,47 +83,14 @@ fn start(
     }
     let id =
         JobIdentityId::new(body["id"].as_str().ok_or("missing id")?).map_err(|e| e.to_string())?;
-    let job = if queued {
-        ws.read_snapshot(|ws| -> Result<_, RequestError> {
-            let job = ws.job(&id)?.ok_or("This queued job is no longer saved")?;
-            if let Some(reason) = workspace_read::review_queue_status(ws, &job)?.blocker() {
-                return Err(reason.into());
-            }
-            Ok(job)
-        })?
-    } else {
-        ws.job(&id)?.ok_or("Job not found")?
-    };
-    if !queued
-        && !matches!(
-            job.state,
-            ApplicationState::Shortlisted | ApplicationState::Prepared
-        )
-    {
-        return Err("Shortlist the job before inspecting its application".into());
-    }
-    waypoint_workspace::default_registry()
-        .check_public_route(&job.source, waypoint_policy::Operation::Read)
-        .map_err(|e| e.to_string())?;
-    let description = ws.job_description(&id)?;
     let source_route = body["source_application"].as_bool() == Some(true);
-    let listing_binding = SavedListingBinding::capture(&job, description.as_deref(), source_route)
-        .map_err(|_| "Job has no application URL")?;
-    let url = if source_route {
-        ws.job_application_route(&id)?
-            .ok_or("Source application link is unavailable; refresh the listing")?
-    } else {
-        listing_binding.listing_url.clone()
-    };
-    if !url.starts_with("https://") || !waypoint_connectors::is_public_host_url(&url) {
-        return Err("Application URL is not a public HTTPS URL".into());
-    }
+    let InspectionInputs {
+        url,
+        listing,
+        profile,
+        experiences,
+    } = read_inputs(ws, &id, queued, source_route)?;
     let visible = body["visible"].as_bool().unwrap_or(false);
-    let experiences = navigation_experiences(ws, &id)?;
-    let profile: Value = match ws.candidate_profile().map_err(|e| e.to_string())? {
-        Some(text) => serde_json::from_str(&text).map_err(|_| "stored profile is invalid")?,
-        None => json!({}),
-    };
     let model = form_task::ModelSource::Native(model_preferences::for_native(ws)?);
     #[cfg(test)]
     let model = readiness_fixture.map_or(model, form_task::ModelSource::ReadinessFixture);
@@ -132,7 +107,7 @@ fn start(
         form_task::InspectionContext {
             pending_revision,
             experiences,
-            listing_binding: Some(listing_binding),
+            listing_binding: Some(listing),
             queued_review: queued,
         },
     ) {
@@ -142,6 +117,63 @@ fn start(
         return Err(error.into());
     }
     Ok(json!({"task_id":task_id}))
+}
+
+/// Reads the role `id`, destination, profile and usable hints from one `ws` snapshot.
+/// `queued` also requires a current active listing. `source_route` chooses the
+/// publisher-reported application address. Returns the exact inputs for the worker.
+///
+/// # Errors
+/// Refuses a missing or ineligible role, unavailable destination or invalid profile.
+fn read_inputs(
+    ws: &Workspace,
+    id: &JobIdentityId,
+    queued: bool,
+    source_route: bool,
+) -> Result<InspectionInputs, RequestError> {
+    ws.read_snapshot(|ws| {
+        let job = ws.job(id)?.ok_or(if queued {
+            "This queued job is no longer saved"
+        } else {
+            "Job not found"
+        })?;
+        if queued {
+            if let Some(reason) = workspace_read::review_queue_status(ws, &job)?.blocker() {
+                return Err(reason.into());
+            }
+        } else if !matches!(
+            job.state,
+            ApplicationState::Shortlisted | ApplicationState::Prepared
+        ) {
+            return Err("Shortlist the job before inspecting its application".into());
+        }
+        waypoint_workspace::default_registry()
+            .check_public_route(&job.source, waypoint_policy::Operation::Read)
+            .map_err(|error| error.to_string())?;
+        let description = ws.job_description(id)?;
+        let listing = SavedListingBinding::capture(&job, description.as_deref(), source_route)
+            .map_err(|_| "Job has no application URL")?;
+        let url = if source_route {
+            ws.job_application_route(id)?
+                .ok_or("Source application link is unavailable; refresh the listing")?
+        } else {
+            listing.listing_url.clone()
+        };
+        if !url.starts_with("https://") || !waypoint_connectors::is_public_host_url(&url) {
+            return Err("Application URL is not a public HTTPS URL".into());
+        }
+        let experiences = form_hint_inventory(ws)?;
+        let profile = match ws.candidate_profile().map_err(|error| error.to_string())? {
+            Some(text) => serde_json::from_str(&text).map_err(|_| "stored profile is invalid")?,
+            None => json!({}),
+        };
+        Ok(InspectionInputs {
+            url,
+            listing,
+            profile,
+            experiences,
+        })
+    })
 }
 
 /// Requests cancellation of the `task_id` in `body` and returns its current phase.
@@ -165,22 +197,7 @@ fn status(
         return Ok(json!({"status":"failed","error":error}));
     }
     let Some(finished) = form_task::poll_for_review(task_id, |inspection| {
-        let Some(job) = ws
-            .job(&inspection.job_id)
-            .map_err(|error| error.to_string())?
-        else {
-            return Ok(Some("Job no longer exists".into()));
-        };
-        let current = matches!(
-            job.state,
-            ApplicationState::Shortlisted | ApplicationState::Prepared
-        ) && form_destination_current(
-            ws,
-            &job,
-            &inspection.url,
-            inspection.listing_binding.as_ref(),
-        )?;
-        Ok((!current).then(|| "Job or destination changed. Inspect the application again.".into()))
+        rejection_reason(ws, inspection).map_err(|error| error.to_string())
     })?
     else {
         return Ok(form_task::progress(task_id)?);
@@ -329,6 +346,32 @@ fn status(
     Ok(response)
 }
 
+/// Rechecks the finished `inspection` against one current `ws` snapshot.
+/// Returns the reason to withhold review when the role or destination changed.
+fn rejection_reason(
+    ws: &Workspace,
+    inspection: &form_task::Finished,
+) -> Result<Option<String>, RequestError> {
+    ws.read_snapshot(|ws| {
+        let Some(job) = ws
+            .job(&inspection.job_id)
+            .map_err(|error| error.to_string())?
+        else {
+            return Ok(Some("Job no longer exists".into()));
+        };
+        let current = matches!(
+            job.state,
+            ApplicationState::Shortlisted | ApplicationState::Prepared
+        ) && form_destination_current(
+            ws,
+            &job,
+            &inspection.url,
+            inspection.listing_binding.as_ref(),
+        )?;
+        Ok((!current).then(|| "Job or destination changed. Inspect the application again.".into()))
+    })
+}
+
 /// Returns the unexpired `session` or the pending work that can be recovered.
 /// `body` may supply the exact session ID to read its completed selectors.
 fn session_status(session: Option<&ReviewSession>, body: &Value) -> Result<Value, RequestError> {
@@ -385,4 +428,71 @@ fn close(
     history_advice::TASK.invalidate_session(requested, "Review session closed")?;
     *session = None;
     Ok(json!({"ok":true}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use waypoint_domain::Sha256Digest;
+    use waypoint_workspace::{DiscoveryTarget, StaticFetcher};
+
+    #[test]
+    fn captures_publisher_route_and_rechecks_the_exact_listing() {
+        let mut ws = Workspace::in_memory().unwrap();
+        let listing = "https://jobs.ashbyhq.com/ashby/calibration";
+        let route = "https://jobs.ashbyhq.com/ashby/calibration/application";
+        let response = json!({"jobs":[{
+            "id":"calibration", "title":"Fictional engineer", "jobUrl":listing,
+            "applyUrl":route, "descriptionPlain":"Original fictional description",
+        }]});
+        let fetcher = StaticFetcher::default().route(
+            "https://api.ashbyhq.com/posting-api/job-board/ashby?includeCompensation=true",
+            &response.to_string(),
+        );
+        assert_eq!(
+            ws.discover(&[DiscoveryTarget::new("ashby", "ashby")], &fetcher, 100)
+                .inserted,
+            1
+        );
+        let job = ws.jobs().unwrap().remove(0);
+        ws.set_state(&job.id, ApplicationState::Shortlisted)
+            .unwrap();
+        let profile = json!({"first_name":"Fictional", "location":"Athens"});
+        ws.save_candidate_profile(&profile.to_string()).unwrap();
+        let captured = read_inputs(&ws, &job.id, true, true).unwrap();
+        assert_eq!(captured.url, route);
+        assert_eq!(captured.profile, profile);
+        assert_eq!(captured.listing.listing_url, listing);
+        assert_eq!(
+            read_inputs(&ws, &job.id, false, false).unwrap().url,
+            listing
+        );
+        let inspection = form_task::Finished {
+            job_id: job.id.clone(),
+            pending_revision: 0,
+            url: captured.url,
+            listing_binding: Some(captured.listing),
+            profile_digest: Sha256Digest::of(&profile.to_string()),
+            visible: false,
+            experience_revisions: Vec::new(),
+            inference: None,
+            result: Err("No browser needed for a saved destination comparison".into()),
+        };
+        assert!(rejection_reason(&ws, &inspection).unwrap().is_none());
+        let description = ws.job_description(&job.id).unwrap();
+        assert_eq!(
+            ws.replace_reviewed_description(
+                &job.id,
+                description.as_deref(),
+                "Revised fictional description",
+                "101"
+            )
+            .unwrap(),
+            waypoint_store::ReviewedDescriptionResult::Updated,
+        );
+        assert_eq!(
+            rejection_reason(&ws, &inspection).unwrap().as_deref(),
+            Some("Job or destination changed. Inspect the application again.")
+        );
+    }
 }

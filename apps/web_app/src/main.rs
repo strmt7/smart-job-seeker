@@ -516,16 +516,23 @@ fn protect_navigation_experience_snapshot(
     unchanged
 }
 
-/// Read the bounded reviewed inventory before navigation. The page's observed
-/// origin, not the listing source, is used later to rank these fallible hints.
+/// Checks that `id` is still saved in `ws` and returns the reviewed navigation hints.
 fn navigation_experiences(
     ws: &Workspace,
     id: &JobIdentityId,
 ) -> Result<Vec<waypoint_workspace::form_experience::ExperienceMatch>, String> {
-    use waypoint_workspace::form_experience::{Control, Stage};
     ws.job(id)
         .map_err(|e| e.to_string())?
         .ok_or("Job not found")?;
+    form_hint_inventory(ws)
+}
+
+/// Returns usable text and choice hints from `ws` for form entry and review.
+/// The browser's observed origin determines their relevance after navigation.
+fn form_hint_inventory(
+    ws: &Workspace,
+) -> Result<Vec<waypoint_workspace::form_experience::ExperienceMatch>, String> {
+    use waypoint_workspace::form_experience::{Control, Stage};
     let as_of = now();
     Ok(ws
         .form_experiences()
