@@ -806,6 +806,23 @@ response limit. All six listeners closed, 195 JavaScript tests and 90
 compiled Chromium layout scenarios passed. The candidate SHA-256 was
 `d5fec4a00440f90920af1ebb218a21751a457b3718d4b57294396c5bd5f910d3`.
 
+### Reopening the application review queue · 3 December 2026
+
+With 120,000 fictional jobs, the previous queue displayed all four saved
+IDs as unavailable after the ranking reached its response limit. The
+optimized candidate reported the exact order, showed two ready jobs and an
+archived job, and identified the missing entry. At 1,280 and 412 pixels,
+skipping the archived job kept focus on Skip after the queue refreshed. An
+older response then arrived and the three remaining entries stayed in
+place. A second session archived the next job, and the real inspection
+endpoint refused it before creating a task. Skipping again exposed the
+other ready job. Clearing the queue returned focus to Application
+preparation and announced the empty queue. The scoped replies ranged from
+220 to 543 bytes. Only startup requested the ranking, and all four
+listeners closed. The candidate SHA-256 was
+`2626e992ed39d382cc1d2d21421b0246b54a443037489e475895b91f427ce6ab`.
+[W3C guidance for announcing status without moving focus](https://www.w3.org/WAI/WCAG22/Techniques/aria/ARIA22.html)
+
 ### Prototyping stable ranked pages · 3 December 2026
 
 A disposable SQLite prototype stored 120,000 fictional ranked IDs under a

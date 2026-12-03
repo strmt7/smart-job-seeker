@@ -4652,7 +4652,8 @@ fn serve_request(
             {
                 return Err("Wait for the current browser inspection to finish".into());
             }
-            if body["require_no_session"].as_bool() == Some(true)
+            let queued = body["queued_review"].as_bool() == Some(true);
+            if (queued || body["require_no_session"].as_bool() == Some(true))
                 && session
                     .as_ref()
                     .is_some_and(|current| current.created.elapsed() <= current.ttl)
@@ -4663,14 +4664,23 @@ fn serve_request(
             }
             let id = JobIdentityId::new(body["id"].as_str().ok_or("missing id")?)
                 .map_err(|e| e.to_string())?;
-            let job = ws
-                .job(&id)
-                .map_err(|e| e.to_string())?
-                .ok_or("Job not found")?;
-            if !matches!(
-                job.state,
-                ApplicationState::Shortlisted | ApplicationState::Prepared
-            ) {
+            let job = if queued {
+                ws.read_snapshot(|ws| -> Result<_, request_error::RequestError> {
+                    let job = ws.job(&id)?.ok_or("This queued job is no longer saved")?;
+                    if let Some(reason) = workspace_read::review_queue_status(ws, &job)?.blocker() {
+                        return Err(reason.into());
+                    }
+                    Ok(job)
+                })?
+            } else {
+                ws.job(&id)?.ok_or("Job not found")?
+            };
+            if !queued
+                && !matches!(
+                    job.state,
+                    ApplicationState::Shortlisted | ApplicationState::Prepared
+                )
+            {
                 return Err("Shortlist the job before inspecting its application".into());
             }
             waypoint_workspace::default_registry()

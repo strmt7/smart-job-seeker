@@ -49,7 +49,17 @@ const selectedJobs = loadJobSelection(sessionStorage);
 let selectionReconciled=false;
 const draftPriorities = new Map();
 const reviewSelectedJobs = new Set();
-let reviewQueue=(()=>{try{const value=JSON.parse(sessionStorage.getItem('waypoint-review-queue')||'[]');return Array.isArray(value)&&value.length<=20&&value.every(id=>typeof id==='string'&&id.length<=200)&&new Set(value).size===value.length?value:[];}catch(_){return [];}})(),reviewQueueBusy=Boolean(sessionStorage.getItem('waypoint-form-inspection')),activeReviewSession=null,reviewSessionChecked=false;
+let reviewQueue = (() => {
+  try {
+    const ids = JSON.parse(sessionStorage.getItem('waypoint-review-queue') || '[]');
+    return Array.isArray(ids) && ids.length <= 20
+      && ids.every(id => typeof id === 'string' && id.trim() && id.length <= 200)
+      && new Set(ids).size === ids.length ? ids : [];
+  } catch (_) { return []; }
+})();
+let reviewQueueRead = null;
+let reviewQueueBusy = Boolean(sessionStorage.getItem('waypoint-form-inspection'));
+let activeReviewSession = null, reviewSessionChecked = false;
 const applicationChecks = new Map();
 let checkingJobicy = false;
 let applicationCheckFollowing = false;
@@ -1185,7 +1195,7 @@ function applySavedJobVisibility(id, saved, refreshFloor) {
   }
   resetReviewedOrder();
   renderJobs();
-  renderReviewQueue();
+  renderReviewQueue(reviewQueue.includes(id));
   scheduleAutomaticFit();
 }
 
@@ -1765,10 +1775,12 @@ function showRankedRecovery() {
     const visibilityAction = jobVisibilityButton(row, {
       apply(saved) {
         updateDetails({...selected, row: {...row, ...saved}});
+        if (reviewQueue.includes(id)) renderReviewQueue(true);
         if (rankedRecovery) void reloadRoles();
       },
       async reload() {
         await refreshJob();
+        if (reviewQueue.includes(id)) renderReviewQueue(true);
         if (rankedRecovery) void reloadRoles();
       },
     });
@@ -2632,7 +2644,7 @@ async function refresh() {
 
   renderProfileEditor();
   renderJobs();
-  renderReviewQueue();
+  renderReviewQueue(true);
   renderQualifications();
   renderDocuments();
   document.querySelector('#sealing').textContent = state.sealing;
@@ -3124,7 +3136,109 @@ document.querySelector('#batch-draft-stop').addEventListener('click',()=>{if(!dr
 try{const saved=JSON.parse(sessionStorage.getItem('waypoint-draft-batch')||'null');if(saved&&Array.isArray(saved.ids)&&saved.ids.length>0&&saved.ids.length<=10&&saved.ids.every(id=>typeof id==='string')&&['cv','cover_letter','both'].includes(saved.kind)&&Number.isInteger(saved.index)&&saved.index>=0&&saved.index<=draftBatchTotal(saved)&&Array.isArray(saved.events)){draftBatch=saved;renderDraftBatch();document.querySelector('#batch-draft-status').textContent='Draft batch paused. Resume when ready.';}else sessionStorage.removeItem('waypoint-draft-batch');}catch(_){sessionStorage.removeItem('waypoint-draft-batch');}
 function saveReviewQueue(){sessionStorage.setItem('waypoint-review-queue',JSON.stringify(reviewQueue));}
 function updateReviewSelection(){const browseOnly=['archived','availability'].includes(document.querySelector('#job-visibility-filter')?.value);document.querySelector('#review-selected-count').textContent=`${reviewSelectedJobs.size} selected for review`;document.querySelector('#queue-reviews').disabled=browseOnly||reviewQueueBusy||reviewSelectedJobs.size===0||reviewSelectedJobs.size>20||reviewQueue.length>0;document.querySelector('#batch-draft').disabled=draftBatchRunning||(!draftBatch&&(browseOnly||reviewSelectedJobs.size===0||reviewSelectedJobs.size>10));document.querySelector('#clear-review-selection').disabled=reviewSelectedJobs.size===0;document.querySelector('#select-visible-review').disabled=!document.querySelector('#jobs .job-review-select input');}
-function renderReviewQueue(){const panel=document.querySelector('#review-queue');panel.replaceChildren();updateReviewSelection();if(!reviewQueue.length)return;panel.append(element('h3',`Review queue · ${reviewQueue.length} remaining`),element('p','Review one application at a time. Close the current review session before opening the next. This queue is kept in this browser session and does not submit applications.','footnote'));const list=document.createElement('ol');for(const id of reviewQueue){const job=state.jobs.find(row=>row.job.id===id)?.job;list.append(element('li',job?`${job.title} · ${job.employer}`:'Job no longer available'));}panel.append(list);const next=element('button','Inspect next queued job'),skip=element('button','Skip next job'),clear=element('button','Clear review queue');next.type=skip.type=clear.type='button';const nextArchived=inactiveSavedJob(reviewQueue[0]);next.disabled=reviewQueueBusy||!selectionReconciled||!reviewSessionChecked||Boolean(activeReviewSession)||nextArchived;if(nextArchived)panel.append(element('p','The next job is archived. Restore it from Job details or skip it here.','review-label'));skip.disabled=clear.disabled=reviewQueueBusy;next.addEventListener('click',async()=>{if(reviewQueueBusy||!selectionReconciled||!reviewSessionChecked||activeReviewSession||!reviewQueue.length)return;const id=reviewQueue[0];if(inactiveSavedJob(id)){renderReviewQueue();return;}reviewQueueBusy=true;renderReviewQueue();try{const started=await api('/api/form/inspect-start',{id,visible:document.querySelector('#manual-browser').checked,require_no_session:true});sessionStorage.setItem('waypoint-form-inspection',JSON.stringify({task:started.task_id,job:id,queued:true}));await followFormInspection(started.task_id,id);if(reviewQueue[0]===id){reviewQueue.shift();saveReviewQueue();}}catch(e){notify(e.message);await recoverReviewSession();}finally{reviewQueueBusy=false;renderReviewQueue();}});skip.addEventListener('click',()=>{reviewQueue.shift();saveReviewQueue();renderReviewQueue();});clear.addEventListener('click',()=>{reviewQueue=[];saveReviewQueue();renderReviewQueue();});panel.append(next,skip,clear);}
+const reviewQueueLabels = new Map([
+  ['ready', ''],
+  ['archived', 'Archived. Restore it from job details to inspect.'],
+  ['unavailable', 'Closed or unverified. Check the listing before inspecting.'],
+  ['not_shortlisted', 'Shortlist this job to inspect.'],
+  ['missing', 'Job no longer saved.'],
+]);
+
+async function checkReviewQueue(read, ids) {
+  try {
+    const {jobs} = await readWorkspace('/api/jobs/review-queue', {ids});
+    if (!Array.isArray(jobs) || jobs.length !== ids.length
+        || jobs.some((job, index) => job?.id !== ids[index] || !reviewQueueLabels.has(job.status)
+          || (job.status !== 'missing' && (typeof job.title !== 'string' || typeof job.employer !== 'string')))) {
+      throw new Error('The saved jobs did not match the queue.');
+    }
+    read.jobs = jobs;
+  } catch (error) {
+    read.error = error.message;
+  }
+  if (reviewQueueRead === read) renderReviewQueue();
+}
+
+function renderReviewQueue(recheck = false) {
+  const panel = document.querySelector('#review-queue');
+  const status = document.querySelector('#review-queue-status');
+  const focused = panel.contains(document.activeElement) ? document.activeElement.dataset.queueAction : null;
+  panel.replaceChildren();
+  updateReviewSelection();
+  if (!reviewQueue.length) {
+    if (reviewQueueRead) status.textContent = 'Review queue is empty.';
+    reviewQueueRead = null;
+    if (focused && !panel.closest('[hidden]')) document.querySelector('#applications-title')?.focus();
+    return;
+  }
+  const key = JSON.stringify(reviewQueue);
+  if (recheck || reviewQueueRead?.key !== key) {
+    reviewQueueRead = {key};
+    void checkReviewQueue(reviewQueueRead, [...reviewQueue]);
+  }
+  const read = reviewQueueRead;
+  const title = `Review queue · ${reviewQueue.length} remaining`;
+  const progress = read.error ? `Could not check the queued jobs. ${read.error}` : 'Checking saved jobs…';
+  const nextStatus = read.jobs ? [title, reviewQueueLabels.get(read.jobs[0].status)].filter(Boolean).join('. ') : progress;
+  if (status.textContent !== nextStatus) status.textContent = nextStatus;
+  panel.append(element('h3', title),
+    element('p', 'Close the current review before opening the next one. This queue is saved for this browser tab.', 'footnote'));
+  if (read.jobs) {
+    const list = document.createElement('ol');
+    for (const job of read.jobs) {
+      const label = reviewQueueLabels.get(job.status);
+      const item = element('li', job.status === 'missing' ? label : `${job.title} · ${job.employer}`);
+      if (label && job.status !== 'missing') item.append(element('p', label, 'footnote'));
+      list.append(item);
+    }
+    panel.append(list);
+  } else {
+    panel.append(element('p', progress, 'review-label'));
+  }
+  const canInspect = () => read === reviewQueueRead && read.jobs?.[0]?.status === 'ready'
+    && read.jobs[0].id === reviewQueue[0] && reviewSessionChecked && !activeReviewSession
+    && !reviewQueueBusy && !pendingFormInspection();
+  const actions = [
+    ['inspect', 'Inspect next queued job', !canInspect(), async () => {
+      if (!canInspect()) return;
+      const id = reviewQueue[0];
+      reviewQueueBusy = true;
+      renderReviewQueue();
+      try {
+        const started = await api('/api/form/inspect-start', {id, visible: manualBrowser.checked, queued_review: true});
+        sessionStorage.setItem('waypoint-form-inspection', JSON.stringify({task: started.task_id, job: id, queued: true}));
+        await followFormInspection(started.task_id, id);
+      } catch (error) {
+        notify(error.message);
+        renderReviewQueue(true);
+        await recoverReviewSession();
+      } finally {
+        reviewQueueBusy = false;
+        renderReviewQueue();
+      }
+    }],
+    ['refresh', 'Refresh queue', reviewQueueBusy, () => renderReviewQueue(true)],
+    ['skip', 'Skip next job', reviewQueueBusy, () => {
+      reviewQueue.shift();
+      saveReviewQueue();
+      renderReviewQueue();
+    }],
+    ['clear', 'Clear review queue', reviewQueueBusy, () => {
+      reviewQueue = [];
+      saveReviewQueue();
+      renderReviewQueue();
+    }],
+  ];
+  for (const [action, label, disabled, activate] of actions) {
+    const button = element('button', label);
+    button.type = 'button';
+    button.disabled = disabled;
+    button.dataset.queueAction = action;
+    button.addEventListener('click', activate);
+    panel.append(button);
+    if (focused === action && !disabled) button.focus({preventScroll: true});
+  }
+}
 document.querySelector('#select-visible-review').addEventListener('click',()=>{let omitted=0;for(const box of document.querySelectorAll('#jobs .job-review-select input')){if(box.checked)continue;if(reviewSelectedJobs.size>=20){omitted++;continue;}box.checked=true;box.dispatchEvent(new Event('change'));}if(omitted)notify(`Selected up to 20 jobs; ${omitted} visible ${omitted===1?"job was":"jobs were"} not selected.`);});
 document.querySelector('#clear-review-selection').addEventListener('click',()=>{reviewSelectedJobs.clear();renderJobs();});
 document.querySelector('#queue-reviews').addEventListener('click',()=>{if(reviewQueue.length||reviewQueueBusy||!reviewSelectedJobs.size||reviewSelectedJobs.size>20)return;reviewQueue=state.jobs.filter(row=>activeWorkspaceJob(row)&&reviewSelectedJobs.has(row.job.id)&&['shortlisted','prepared'].includes(row.job.state)).map(row=>row.job.id);reviewSelectedJobs.clear();saveReviewQueue();renderJobs();renderReviewQueue();setWorkspaceView('applications');document.querySelector('#review-queue').scrollIntoView({behavior:'smooth',block:'start'});});
@@ -3176,7 +3290,11 @@ async function followFormInspection(task,jobId){
   await renderCompletedFormReview(jobId,result);
   const pending = pendingFormInspection();
   if (pending?.task === task) {
-   if (pending.queued && reviewQueue[0] === jobId) { reviewQueue.shift(); saveReviewQueue(); }
+   if (pending.queued && reviewQueue[0] === jobId) {
+    reviewQueue.shift();
+    saveReviewQueue();
+    renderReviewQueue();
+   }
    sessionStorage.removeItem('waypoint-form-inspection');
   }
  }finally{active=false;formInspectionFollowing=false;panel.replaceChildren();}
@@ -3955,7 +4073,7 @@ storageStatus().catch(e=>{document.querySelector('#storage-info').textContent=e.
 
 updateConversionControl();void recoverPendingConversion().catch(conversionError);
 
-try{const pending=JSON.parse(sessionStorage.getItem('waypoint-form-inspection') || 'null');if(pending)followFormInspection(pending.task,pending.job).then(()=>{if(pending.queued&&reviewQueue[0]===pending.job){reviewQueue.shift();saveReviewQueue();}}).catch(e=>{if(e.message==='Form inspection not found')sessionStorage.removeItem('waypoint-form-inspection');notify(e.message);}).finally(()=>{reviewQueueBusy=false;renderReviewQueue();});}catch(_){sessionStorage.removeItem('waypoint-form-inspection');reviewQueueBusy=false;}
+try{const pending=JSON.parse(sessionStorage.getItem('waypoint-form-inspection') || 'null');if(pending)followFormInspection(pending.task,pending.job).catch(e=>{if(e.message==='Form inspection not found')sessionStorage.removeItem('waypoint-form-inspection');notify(e.message);}).finally(()=>{reviewQueueBusy=false;renderReviewQueue();});}catch(_){sessionStorage.removeItem('waypoint-form-inspection');reviewQueueBusy=false;}
 
 function updateCandidateSelection(){
  document.querySelector('#candidate-selected-count').textContent=`${selectedCandidates.size} ${selectedCandidates.size===1?'listing':'listings'} selected`;

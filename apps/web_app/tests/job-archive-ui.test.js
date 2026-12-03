@@ -72,6 +72,7 @@ function visibilityFixture({ refresh, api } = {}) {
       return api(body);
     },
     refresh: () => refresh(context),
+    reviewQueue: [],
     notify: text => notices.push(text),
     resetReviewedOrder() {},
     renderJobs() {},

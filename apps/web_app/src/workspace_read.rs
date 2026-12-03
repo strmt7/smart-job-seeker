@@ -5,9 +5,9 @@ use crate::request_error::RequestError;
 use flate2::{write::GzEncoder, Compression};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, BufWriter, Write};
-use waypoint_domain::JobIdentityId;
+use waypoint_domain::{ApplicationState, JobIdentityId, ObservationStatus};
 use waypoint_search::{freshness, Freshness};
 use waypoint_store::document_roles::DocumentRoleCursor;
 use waypoint_store::documents::DocumentInfo;
@@ -25,6 +25,7 @@ pub(crate) enum Route {
     DocumentLibrary,
     DocumentRoles,
     SelectedJob,
+    ReviewQueue,
     ListingDescription,
     Document,
     Duplicates,
@@ -43,6 +44,7 @@ impl Route {
             ("GET", "/api/documents/library") => Some(Self::DocumentLibrary),
             ("POST", "/api/documents/roles") => Some(Self::DocumentRoles),
             ("POST", "/api/jobs/selected") => Some(Self::SelectedJob),
+            ("POST", "/api/jobs/review-queue") => Some(Self::ReviewQueue),
             ("POST", "/api/listing-description") => Some(Self::ListingDescription),
             ("POST", "/api/documents/download") => Some(Self::Document),
             ("POST", "/api/duplicates/review-page") => Some(Self::Duplicates),
@@ -81,6 +83,28 @@ impl Route {
                 let job = JobIdentityId::new(body["id"].as_str().ok_or("Missing saved job")?)
                     .map_err(|error| error.to_string())?;
                 Read::SelectedJob { job }
+            }
+            Self::ReviewQueue => {
+                if request.body.len() > 25_000 {
+                    return Err("Review queue request is too large".into());
+                }
+                let search: ReviewQueueSearch = serde_json::from_slice(&request.body)
+                    .map_err(|_| "Invalid review queue request")?;
+                let distinct: HashSet<_> = search.ids.iter().collect();
+                if search.ids.len() > 20 || distinct.len() != search.ids.len() {
+                    return Err("A review queue can contain up to 20 distinct saved jobs".into());
+                }
+                let jobs = search
+                    .ids
+                    .into_iter()
+                    .map(|id| {
+                        if id.encode_utf16().count() > 200 {
+                            return Err(RequestError::from("Invalid review queue job ID"));
+                        }
+                        JobIdentityId::new(id).map_err(|error| error.to_string().into())
+                    })
+                    .collect::<Result<_, _>>()?;
+                Read::ReviewQueue { jobs }
             }
             Self::ListingDescription => {
                 let body: Value =
@@ -155,6 +179,9 @@ pub(crate) enum Read {
     SelectedJob {
         job: JobIdentityId,
     },
+    ReviewQueue {
+        jobs: Vec<JobIdentityId>,
+    },
     ListingDescription {
         job: JobIdentityId,
         content_hash: Option<String>,
@@ -180,6 +207,11 @@ pub(crate) struct DocumentRoleSearch {
     query: String,
     cursor: Option<DocumentRoleCursor>,
     selected: Option<JobIdentityId>,
+}
+
+#[derive(Deserialize)]
+struct ReviewQueueSearch {
+    ids: Vec<String>,
 }
 
 impl Read {
@@ -226,6 +258,10 @@ impl Read {
             Self::SelectedJob { job } => {
                 let context = ws.read_snapshot(|ws| selected_job(ws, &job))?;
                 write_snapshot(stream, &context, false)?;
+            }
+            Self::ReviewQueue { jobs } => {
+                let entries = ws.read_snapshot(|ws| review_queue(ws, jobs))?;
+                write_snapshot(stream, &json!({"jobs":entries}), false)?;
             }
             Self::ListingDescription { job, content_hash } => {
                 let value = ws.read_snapshot(|workspace| {
@@ -623,6 +659,68 @@ fn selected_job(ws: &Workspace, job: &JobIdentityId) -> Result<Value, RequestErr
     Ok(json!({"row":row,"review":ws.manual_review(job)?.map(project_review)}))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ReviewQueueStatus {
+    Ready,
+    Archived,
+    Unavailable,
+    NotShortlisted,
+    Missing,
+}
+
+impl ReviewQueueStatus {
+    pub(crate) fn blocker(self) -> Option<&'static str> {
+        match self {
+            Self::Ready => None,
+            Self::Archived => Some("This queued job is archived. Restore it before inspecting its application."),
+            Self::Unavailable => Some("This queued job has a closed or unverified posting. Check the listing before inspecting its application."),
+            Self::NotShortlisted => Some("Shortlist the job before inspecting its application"),
+            Self::Missing => Some("This queued job is no longer saved"),
+        }
+    }
+}
+
+pub(crate) fn review_queue_status(
+    ws: &Workspace,
+    job: &StoredJob,
+) -> Result<ReviewQueueStatus, RequestError> {
+    if ws
+        .job_visibility(&job.id)?
+        .is_some_and(|visibility| visibility.archived)
+    {
+        return Ok(ReviewQueueStatus::Archived);
+    }
+    if ws.jobicy_observation(&job.id)?.is_some_and(|observation| {
+        matches!(
+            observation.status,
+            ObservationStatus::Closed | ObservationStatus::Unknown
+        )
+    }) {
+        return Ok(ReviewQueueStatus::Unavailable);
+    }
+    if matches!(
+        job.state,
+        ApplicationState::Shortlisted | ApplicationState::Prepared
+    ) {
+        Ok(ReviewQueueStatus::Ready)
+    } else {
+        Ok(ReviewQueueStatus::NotShortlisted)
+    }
+}
+
+fn review_queue(ws: &Workspace, ids: Vec<JobIdentityId>) -> Result<Vec<Value>, RequestError> {
+    ids.into_iter()
+        .map(|id| {
+            let Some(job) = ws.job(&id)? else {
+                return Ok(json!({"id":id,"status":ReviewQueueStatus::Missing}));
+            };
+            let status = review_queue_status(ws, &job)?;
+            Ok(json!({"id":id,"title":job.title,"employer":job.employer,"status":status}))
+        })
+        .collect()
+}
+
 pub(crate) fn document_entries(documents: impl IntoIterator<Item = DocumentInfo>) -> Vec<Value> {
     documents
         .into_iter()
@@ -652,6 +750,110 @@ fn match_basis(skills: &[String], description_available: bool) -> &'static str {
 mod tests {
     use super::*;
     use std::io::Read as _;
+
+    #[test]
+    fn review_queue_keeps_order_and_reports_eligibility_without_listing_contents() {
+        let mut ws = Workspace::in_memory().unwrap();
+        let mut fixture = |id: &str, state, source: &str, url: &str| {
+            let id = JobIdentityId::new(id).unwrap();
+            let job = StoredJob {
+                id: id.clone(),
+                title: format!("Role {id:?}"),
+                employer: "Fixture".into(),
+                location: String::new(),
+                state,
+                canonical_url: Some(url.into()),
+                content_hash: None,
+                first_seen: None,
+                last_seen: None,
+                remote: false,
+                source: source.into(),
+                requisition_id: None,
+                posted_at: None,
+            };
+            ws.import_manual_job(job, Some("unneeded description"))
+                .unwrap();
+            id
+        };
+        let archived = fixture(
+            "old",
+            ApplicationState::Shortlisted,
+            "manual",
+            "https://example.invalid/old",
+        );
+        let closed = fixture(
+            "closed",
+            ApplicationState::Shortlisted,
+            "jobicy",
+            "https://jobicy.com/jobs/17-fictional",
+        );
+        fixture(
+            "active",
+            ApplicationState::Prepared,
+            "manual",
+            "https://example.invalid/active",
+        );
+        fixture(
+            "new",
+            ApplicationState::Discovered,
+            "manual",
+            "https://example.invalid/new",
+        );
+        ws.set_job_visibility(&archived, true, 0).unwrap();
+        let check = ws.plan_jobicy_check(&closed).unwrap();
+        ws.record_jobicy_check(
+            &check,
+            &waypoint_connectors::jobicy_status::Report {
+                checked_at: "2026-12-03T08:13:00Z".into(),
+                statuses: [(17, ObservationStatus::Unknown)].into(),
+            },
+        )
+        .unwrap();
+        let request = |ids| Request {
+            method: "POST".into(),
+            path: "/api/jobs/review-queue".into(),
+            filename: String::new(),
+            body: serde_json::to_vec(&json!({"ids":ids})).unwrap(),
+        };
+        let mut response = Vec::new();
+        let valid = request(json!(["missing", "new", "active", "closed", "old"]));
+        Route::select(&valid)
+            .unwrap()
+            .bind(&ws, &valid)
+            .unwrap()
+            .reply(&ws, &mut response)
+            .unwrap();
+        let response = String::from_utf8(response).unwrap();
+        let value: Value =
+            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+        let list = value["jobs"].as_array().unwrap();
+        assert_eq!(
+            list.iter()
+                .map(|job| job["status"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            [
+                "missing",
+                "not_shortlisted",
+                "ready",
+                "unavailable",
+                "archived"
+            ]
+        );
+        assert_eq!(list[0], json!({"id":"missing", "status":"missing"}));
+        assert_eq!(list[2]["id"], "active");
+        assert_eq!(list[2]["employer"], "Fixture");
+        assert!(!response.contains("https://"));
+        assert!(!response.contains("unneeded description"));
+        for invalid in [
+            json!([" "]),
+            json!(["active", "active"]),
+            json!([1]),
+            json!(["x".repeat(201)]),
+            json!((0..21).map(|id| id.to_string()).collect::<Vec<_>>()),
+        ] {
+            assert!(Route::ReviewQueue.bind(&ws, &request(invalid)).is_err());
+        }
+    }
 
     #[test]
     fn document_library_exposes_only_metadata_and_saved_template_choices() {
