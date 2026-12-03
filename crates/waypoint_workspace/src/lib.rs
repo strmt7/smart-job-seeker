@@ -159,6 +159,8 @@ pub struct DiscoveryOutcome {
     pub rejected_urls: usize,
     /// Jobicy postings whose publisher ID and saved identity did not resolve.
     pub unresolved_postings: usize,
+    /// Greenhouse postings with no unambiguous previously saved manual identity.
+    pub unresolved_greenhouse_postings: usize,
     /// Sources whose payload did not match the pinned adapter (T034 drift).
     pub drift: usize,
     /// Sources whose fetch was refused by the bounded-worker budget.
@@ -193,6 +195,13 @@ impl DiscoveryOutcome {
             let postings = if count == 1 { "posting" } else { "postings" };
             summary.push_str(&format!(
                 ". Skipped {count} Jobicy {postings} with unresolved identity"
+            ));
+        }
+        if self.unresolved_greenhouse_postings > 0 {
+            let count = self.unresolved_greenhouse_postings;
+            let postings = if count == 1 { "posting" } else { "postings" };
+            summary.push_str(&format!(
+                ". Skipped {count} Greenhouse {postings} while matching previously saved links"
             ));
         }
         if self.kept_saved_descriptions > 0 {
@@ -1568,6 +1577,10 @@ impl Workspace {
             ImportIdentity::New(id) => (id, None, None),
             ImportIdentity::UnresolvedJobicy => {
                 outcome.unresolved_postings += 1;
+                return Ok(false);
+            }
+            ImportIdentity::UnresolvedGreenhouse => {
+                outcome.unresolved_greenhouse_postings += 1;
                 return Ok(false);
             }
             ImportIdentity::Invalid => {

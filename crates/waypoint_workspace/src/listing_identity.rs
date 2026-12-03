@@ -16,6 +16,7 @@ pub(super) enum ImportIdentity {
     AdoptGreenhouseManual { job: Box<StoredJob>, posting: u64 },
     New(JobIdentityId),
     UnresolvedJobicy,
+    UnresolvedGreenhouse,
     Invalid,
 }
 
@@ -147,19 +148,32 @@ fn resolve_manually_saved_greenhouse(
     if !exact_posting {
         return Ok(None);
     }
-    let id = JobIdentityId::new(format!(
-        "manual-{}",
-        sha256_hex(posting.source_url.as_bytes())
-    ))?;
-    let Some(job) = store.get_job(&id)?.filter(|job| {
-        job.source == "greenhouse"
-            && job.canonical_url.as_deref() == Some(&posting.source_url)
-            && same_identity_text(&job.title, &posting.title)
-            && (!posting.employer_from_source
-                || same_identity_text(&job.employer, &posting.employer))
-    }) else {
+    let path_end = posting
+        .source_url
+        .find(['?', '#'])
+        .unwrap_or(posting.source_url.len());
+    let Some(candidates) =
+        store.manual_greenhouse_address_candidates(&posting.source_url[..path_end])?
+    else {
+        return Ok(Some(ImportIdentity::UnresolvedGreenhouse));
+    };
+    let mut matching = candidates.into_iter().filter(|job| {
+        job.canonical_url.as_deref().is_some_and(|url| {
+            posting.is_greenhouse_tracking_variant(url)
+                && job.id.as_str() == format!("manual-{}", sha256_hex(url.as_bytes()))
+        })
+    });
+    let Some(job) = matching.next() else {
         return Ok(None);
     };
+    if matching.next().is_some() {
+        return Ok(Some(ImportIdentity::UnresolvedGreenhouse));
+    }
+    if !same_identity_text(&job.title, &posting.title)
+        || posting.employer_from_source && !same_identity_text(&job.employer, &posting.employer)
+    {
+        return Ok(None);
+    }
     Ok(Some(ImportIdentity::AdoptGreenhouseManual {
         job: Box::new(job),
         posting: posting_id,

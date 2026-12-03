@@ -1484,6 +1484,36 @@ impl Store {
         Ok(())
     }
 
+    /// Return all saved manual URLs at one hosted post path, or decline an oversized group.
+    pub fn manual_greenhouse_address_candidates(
+        &self,
+        path: &str,
+    ) -> rusqlite::Result<Option<Vec<StoredJob>>> {
+        const LIMIT: usize = 16;
+        let mut statement = self.conn.prepare_cached(
+            "SELECT id,title,employer,location,state,canonical_url,content_hash,first_seen,last_seen,
+                    remote,source,requisition_id,posted_at FROM jobs INDEXED BY jobs_canonical_url_lookup
+             WHERE source='greenhouse' AND id GLOB 'manual-*' AND
+             (canonical_url=?1 OR (canonical_url>=?2 AND canonical_url<?3)
+                               OR (canonical_url>=?4 AND canonical_url<?5)) LIMIT ?6",
+        )?;
+        // The two ranges select a query or a fragment at the exact path boundary.
+        let candidates = statement
+            .query_map(
+                params![
+                    path,
+                    format!("{path}?"),
+                    format!("{path}@"),
+                    format!("{path}#"),
+                    format!("{path}$"),
+                    LIMIT + 1,
+                ],
+                Self::row_to_job,
+            )?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok((candidates.len() <= LIMIT).then_some(candidates))
+    }
+
     fn read_job_id(
         row: &rusqlite::Row<'_>,
         column: usize,

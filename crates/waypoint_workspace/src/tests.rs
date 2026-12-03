@@ -486,6 +486,74 @@ fn board_refresh_continues_the_exact_manually_saved_greenhouse_application() {
 }
 
 #[test]
+fn greenhouse_tracking_tokens_preserve_the_route_without_hiding_ambiguous_saved_jobs() {
+    let address = "https://boards.greenhouse.io/vercel/jobs/401";
+    let manual = |ws: &mut Workspace, url: &str| {
+        let id = JobIdentityId::new(format!(
+            "manual-{}",
+            waypoint_domain::sha256_hex(url.as_bytes())
+        ))
+        .unwrap();
+        ws.import_manual_job(
+            StoredJob {
+                id: id.clone(),
+                title: "Engineer".into(),
+                employer: "Fictional employer".into(),
+                location: String::new(),
+                state: ApplicationState::Discovered,
+                canonical_url: Some(url.into()),
+                content_hash: None,
+                first_seen: None,
+                last_seen: None,
+                remote: false,
+                source: "greenhouse".into(),
+                requisition_id: None,
+                posted_at: None,
+            },
+            None,
+        )
+        .unwrap();
+        id
+    };
+    let target = [DiscoveryTarget::new("greenhouse", "vercel")];
+    let payload = serde_json::json!({"jobs":[{"id":401,"title":"Engineer","company_name":"Fictional employer","absolute_url":address}]});
+    let fetch = StaticFetcher::default().route(GH_URL, &payload.to_string());
+
+    let mut ws = Workspace::in_memory().unwrap();
+    let tracked = format!("{address}?gh_src=fictional-a");
+    let saved = manual(&mut ws, &tracked);
+    let neighbor = manual(&mut ws, &format!("{address}0?gh_src=fictional-other"));
+    let outcome = ws.discover(&target, &fetch, 100);
+    assert_eq!((outcome.inserted, outcome.updated), (0, 1));
+    assert_eq!(
+        ws.job(&saved).unwrap().unwrap().canonical_url.as_deref(),
+        Some(tracked.as_str())
+    );
+    assert!(ws.job(&neighbor).unwrap().unwrap().last_seen.is_none());
+
+    for (alternatives, unresolved) in [
+        (vec!["?posting=401"], 0),
+        (vec!["?gh_src=fictional-a", "?gh_src=fictional-b"], 1),
+    ] {
+        let mut ws = Workspace::in_memory().unwrap();
+        let saved: Vec<_> = alternatives
+            .iter()
+            .map(|suffix| manual(&mut ws, &format!("{address}{suffix}")))
+            .collect();
+        let outcome = ws.discover(&target, &fetch, 100);
+        assert_eq!((outcome.inserted, outcome.updated), (1 - unresolved, 0));
+        assert_eq!(outcome.unresolved_greenhouse_postings, unresolved);
+        assert_eq!(
+            ws.job_count().unwrap(),
+            (saved.len() + 1 - unresolved) as u64
+        );
+        for id in saved {
+            assert!(ws.job(&id).unwrap().unwrap().last_seen.is_none());
+        }
+    }
+}
+
+#[test]
 fn greenhouse_display_name_refresh_keeps_the_saved_role() {
     let directory = tempfile::tempdir().unwrap();
     let target = [DiscoveryTarget::new("greenhouse", "vercel")];
