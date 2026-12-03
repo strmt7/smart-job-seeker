@@ -322,6 +322,10 @@ async function checkSavedEmailDownload(address) {
         'Browser zoom',
       );
       if (Math.abs(actual - factor) > 0.01) throw Error('Browser zoom did not apply');
+      // The extension can report the new zoom before the application viewport reflows.
+      const expectedWidth = page.viewportSize().width / actual;
+      await page.waitForFunction(expected => Math.abs(innerWidth - expected) <= 1,
+        expectedWidth, {timeout: 5000});
     }
     async function settle() {
       await bounded(
@@ -444,6 +448,7 @@ async function checkSavedEmailDownload(address) {
     await page.evaluate(() => setWorkspaceView('documents'));
     await settle();
     async function checkKeyboardSplit(handle, paneSelector, setting, label) {
+      phase = `keyboard divider: ${setting}`;
       const read = () => handle.evaluate((node, selector) => ({
         value: Number(node.getAttribute('aria-valuenow')),
         min: Number(node.getAttribute('aria-valuemin')),
@@ -453,13 +458,17 @@ async function checkSavedEmailDownload(address) {
         tabIndex: node.tabIndex,
         focused: document.activeElement === node,
       }), paneSelector);
+      await handle.waitFor({state: 'visible', timeout: 5000});
+      await handle.focus();
+      await settle();
       const initial = await read();
-      if (!initial.controlled || initial.tabIndex !== 0 || !(initial.min > 0 && initial.max > initial.min))
-        throw Error(`${label} has no keyboard range or controlled pane`);
+      if (!initial.controlled || !initial.focused || initial.tabIndex !== 0 || !(initial.min > 0 && initial.max > initial.min))
+        throw Error(`${label} has no focused keyboard range or controlled pane: ${JSON.stringify(initial)}`);
       await handle.press('Home');
       await settle();
       const smallest = await read();
-      if (smallest.value !== initial.min || !smallest.focused) throw Error(`${label} did not reach its keyboard minimum`);
+      if (smallest.value !== smallest.min || !smallest.focused)
+        throw Error(`${label} did not reach its keyboard minimum: ${JSON.stringify({initial, smallest})}`);
       await handle.press('ArrowRight');
       await settle();
       const wider = await read();
@@ -468,7 +477,8 @@ async function checkSavedEmailDownload(address) {
       await handle.press('End');
       await settle();
       const largest = await read();
-      if (largest.value !== initial.max || !largest.focused) throw Error(`${label} did not reach its keyboard maximum`);
+      if (largest.value !== largest.max || !largest.focused)
+        throw Error(`${label} did not reach its keyboard maximum: ${JSON.stringify({wider, largest})}`);
       await handle.press('ArrowLeft');
       await settle();
       const narrower = await read();
