@@ -1531,6 +1531,7 @@ function renderApplicationJob(row, { refreshJob = refresh, allowPreparation = ac
   else if (allowPreparation && job.state === 'discovered' && !jobNeedsAvailabilityReview(row)) {
     panel.append(element('p', 'Shortlist this role to draft application materials or inspect its form.'), shortlistJobButton(job, refreshJob));
   } else {
+    if (job.state === 'prepared') panel.append(packetAction(job, refreshJob));
     const details = element('button', 'Open job details', 'button-secondary');
     details.type = 'button';
     details.dataset.jobFocus = 'details';
@@ -1545,34 +1546,50 @@ function renderApplicationJob(row, { refreshJob = refresh, allowPreparation = ac
   panel.append(savedDrafts, records);
 }
 
-function preparationActions(job, refreshJob) {
-  const actions = element('div', '', 'selected-actions');
-  const draft = element('button', job.state === 'prepared' ? 'View draft' : 'Prepare draft', 'job-primary');
+function packetAction(job, refreshJob) {
+  const prepared = job.state === 'prepared';
+  const draft = element('button', prepared ? 'View draft' : 'Prepare draft', 'job-primary');
   draft.dataset.jobFocus = 'preparation';
   draft.type = 'button';
   draft.addEventListener('click', async () => {
     const restoreFocus = document.activeElement === draft;
     draft.disabled = true;
     try {
-      const prepared = job.state === 'prepared';
-      const route = prepared ? '/api/packet/read' : '/api/packet/prepare';
-      const result = await api(route, { id: job.id });
+      const request = {id: job.id};
+      let existing = prepared;
+      const result = await (prepared ? api('/api/packet/read', request) : api('/api/packet/prepare', request).catch(error => {
+        if (error.code !== 'packet_exists') throw error;
+        existing = true;
+        return api('/api/packet/read', request);
+      }));
       showPacket(job, result);
       if (restoreFocus && (document.activeElement === document.body || document.activeElement === draft)) {
         const heading = document.querySelector('#packet h3');
         heading.tabIndex = -1;
         heading.focus({preventScroll:true});
       }
-      if (!prepared) {
+      if (!existing) {
         try { await refreshJob(); }
         catch (error) { notify(`Draft prepared. The view could not refresh. ${error.message}`); }
       }
     } catch (error) {
+      if (error.code === 'packet_inactive') {
+        try { await refreshJob(); }
+        catch (readError) {
+          notify(`${error.message} Job details could not refresh. ${readError.message}`);
+          return;
+        }
+      }
       notify(error.message);
     } finally {
       draft.disabled = false;
     }
   });
+  return draft;
+}
+
+function preparationActions(job, refreshJob) {
+  const actions = element('div', '', 'selected-actions');
   const inspect = element('button', 'Inspect form');
   inspect.type = 'button';
   inspect.addEventListener('click', async () => {
@@ -1593,7 +1610,7 @@ function preparationActions(job, refreshJob) {
   const email = element('button', 'Prepare email');
   email.type = 'button';
   email.addEventListener('click', () => showEmailDraft(job));
-  actions.append(draft, inspect, email, reviewQueueJobAction(job));
+  actions.append(packetAction(job, refreshJob), inspect, email, reviewQueueJobAction(job));
 
   const ai = element('details', '', 'workspace-disclosure ai-draft-actions');
   ai.append(element('summary', 'Draft with local AI'));

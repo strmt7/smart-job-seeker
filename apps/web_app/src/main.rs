@@ -8632,18 +8632,33 @@ fn serve_request(
             );
         }
         "/api/packet/prepare" => {
+            use waypoint_workspace::work::FirstPacket;
             let id = JobIdentityId::new(body["id"].as_str().ok_or("missing id")?)
                 .map_err(|e| e.to_string())?;
-            // A preparation request must never silently replace an existing draft.
-            if ws.packet(&id).map_err(|e| e.to_string())?.is_some() {
-                return Err("A draft already exists for this job".into());
+            match ws.prepare_first_packet(&id, now())? {
+                FirstPacket::Prepared(packet) => json_reply(
+                    stream,
+                    "200 OK",
+                    json!({"body":packet.body,"supported_spans":packet.supported_spans,"unsupported":packet.unsupported,"profile_revision":packet.profile_revision,"invalidated_at":null}),
+                ),
+                FirstPacket::Existing => json_reply(
+                    stream,
+                    "400 Bad Request",
+                    json!({"code":"packet_exists","error":"A draft already exists for this job"}),
+                ),
+                result @ (FirstPacket::Archived | FirstPacket::Unavailable) => {
+                    let error = if matches!(result, FirstPacket::Archived) {
+                        "Restore the archived job before preparing its draft."
+                    } else {
+                        "Check the closed or unverified posting before preparing its draft."
+                    };
+                    json_reply(
+                        stream,
+                        "409 Conflict",
+                        json!({"code":"packet_inactive","error":error}),
+                    );
+                }
             }
-            let packet = ws.prepare_packet(&id, now()).map_err(|e| e.to_string())?;
-            json_reply(
-                stream,
-                "200 OK",
-                json!({"body":packet.body,"supported_spans":packet.supported_spans,"unsupported":packet.unsupported,"profile_revision":packet.profile_revision,"invalidated_at":null}),
-            );
         }
         _ => return Err("unknown endpoint".into()),
     }

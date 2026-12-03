@@ -27,7 +27,7 @@ use waypoint_materials::tree::{DocNode, DocNodeKind, SemanticDocument};
 use waypoint_materials::validation::{validate_claim_support, ValidationOutcome};
 use waypoint_store::work::{StoredClaim, StoredGrant, StoredPacket};
 
-use crate::{Workspace, WorkspaceError};
+use crate::{shortlisting::listing_activity, ListingActivity, Workspace, WorkspaceError};
 
 /// Where a fact came from. Only attested facts can support an approvable
 /// packet; model-inferred facts must be confirmed by the candidate first.
@@ -55,6 +55,13 @@ impl PreparedPacket {
     pub fn is_approvable(&self) -> bool {
         self.unsupported.is_empty() && self.supported_spans > 0
     }
+}
+
+pub enum FirstPacket {
+    Prepared(PreparedPacket),
+    Existing,
+    Archived,
+    Unavailable,
 }
 
 /// The evidence state of a stored packet, recomputed against current facts.
@@ -307,8 +314,36 @@ impl Workspace {
         job_id: &JobIdentityId,
         now_unix: i64,
     ) -> Result<PreparedPacket, WorkspaceError> {
-        let job = self
-            .store
+        self.store
+            .atomic_write(|store| Self::prepare_packet_in_store(store, job_id, now_unix))
+    }
+
+    /// Create a user's first draft without replacing an earlier one or advancing
+    /// a job that has become archived or unavailable since it was opened.
+    pub fn prepare_first_packet(
+        &mut self,
+        job_id: &JobIdentityId,
+        now_unix: i64,
+    ) -> Result<FirstPacket, WorkspaceError> {
+        self.store.atomic_write(|store| {
+            if store.packet_for_job(job_id)?.is_some() {
+                return Ok(FirstPacket::Existing);
+            }
+            match listing_activity(store, job_id)? {
+                ListingActivity::Archived => Ok(FirstPacket::Archived),
+                ListingActivity::Unavailable => Ok(FirstPacket::Unavailable),
+                ListingActivity::Active => Self::prepare_packet_in_store(store, job_id, now_unix)
+                    .map(FirstPacket::Prepared),
+            }
+        })
+    }
+
+    fn prepare_packet_in_store(
+        store: &mut waypoint_store::Store,
+        job_id: &JobIdentityId,
+        now_unix: i64,
+    ) -> Result<PreparedPacket, WorkspaceError> {
+        let job = store
             .get_job(job_id)?
             .ok_or_else(|| WorkspaceError::NotFound(job_id.as_str().to_string()))?;
         match job.state {
@@ -320,9 +355,9 @@ impl Workspace {
                 })
             }
         }
-        let claims = self.store.active_claims()?;
-        let revision = self.store.profile_revision()?;
-        let document = self.build_document(&job, &claims, revision);
+        let claims = store.active_claims()?;
+        let revision = store.profile_revision()?;
+        let document = Self::build_document(&job, &claims, revision);
         let outcomes = validate_claim_support(&document, &domain_claims(&claims));
         let unsupported: Vec<String> = outcomes
             .iter()
@@ -368,8 +403,8 @@ impl Workspace {
             created_at: created_at.clone(),
             invalidated_at: None,
         };
-        self.store.upsert_packet(&stored)?;
-        self.set_state(job_id, ApplicationState::Prepared)?;
+        store.upsert_packet(&stored)?;
+        Self::set_state_in_store(store, job_id, ApplicationState::Prepared)?;
 
         Ok(PreparedPacket {
             job_id: job_id.as_str().to_string(),
@@ -514,7 +549,6 @@ impl Workspace {
     /* -------------------------------- helpers ------------------------------- */
 
     fn build_document(
-        &self,
         job: &waypoint_store::StoredJob,
         claims: &[StoredClaim],
         profile_revision: u64,

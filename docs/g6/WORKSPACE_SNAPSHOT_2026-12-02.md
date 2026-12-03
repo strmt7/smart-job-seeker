@@ -905,6 +905,20 @@ startup requested the ranking. All four listeners closed, 195 JavaScript
 tests and 90 compiled Chromium layout cases passed. The candidate SHA-256
 was `4b5126279ebe664807740545f091cf6cf217c9d2acd085b63878d2e6ed3949e4`.
 
+### Preparing a first draft in one transaction · 3 December 2026
+
+With a fictional database failure during the stage update, the previous
+app left a saved draft on a job still marked Shortlisted. At 1,280 and 412
+pixels over 120,000 jobs, the candidate rolled back the draft and preserved
+the stage. Retrying after the failure was removed saved both together.
+The candidate also refused a first draft while the job was archived and
+reopened an existing draft that had the older, incomplete stage. Archiving
+the prepared job kept its exact draft readable. A fresh process read the
+same text and stage. Only startup requested the ranking. All seven listeners
+closed, 195 JavaScript tests and 90 compiled Chromium layout cases passed.
+The candidate SHA-256 was
+`0771a5d5d866bbc7d1b4c9702390d6ec87964d699912559f7e53afc0d940134c`.
+
 ### Prototyping stable ranked pages · 3 December 2026
 
 A disposable SQLite prototype stored 120,000 fictional ranked IDs under a

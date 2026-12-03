@@ -21,7 +21,10 @@ pub enum ShortlistStatus {
     OtherStage,
 }
 
-fn listing_activity(store: &Store, id: &JobIdentityId) -> Result<ListingActivity, WorkspaceError> {
+pub(super) fn listing_activity(
+    store: &Store,
+    id: &JobIdentityId,
+) -> Result<ListingActivity, WorkspaceError> {
     if store
         .job_visibility(id)?
         .is_some_and(|visibility| visibility.archived)
