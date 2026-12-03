@@ -99,8 +99,13 @@ impl Store {
         Ok(())
     }
 
-    /// Export a plaintext database into a newly created, separate encrypted file.
-    /// The original is deliberately retained; the caller owns any later cutover.
+    /// Copies the plaintext SQLite `source` to a verified, newly created
+    /// `destination` using `key`. The caller owns any later cutover.
+    ///
+    /// # Errors
+    /// Returns `AlreadyExists` if `destination` is present at admission or
+    /// publication. A source lock, invalid database, or failed verification can
+    /// stop the export before publication. The original database is retained.
     pub fn export_plaintext_to_encrypted(
         source: &Path,
         destination: &Path,
@@ -133,12 +138,14 @@ impl Store {
             .to_str()
             .ok_or("The encrypted export path is not valid UTF-8")?;
         let conn = Connection::open_with_flags(source, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        // Acquire the source write reservation before ATTACH reads its schema.
+        // Competing exporters can then wait without holding a source read lock.
+        conn.execute_batch("BEGIN EXCLUSIVE;")?;
         let encoded_key = key_text(key);
         conn.execute(
             "ATTACH DATABASE ?1 AS encrypted KEY ?2",
             params![filename, encoded_key.as_str()],
         )?;
-        conn.execute_batch("BEGIN EXCLUSIVE;")?;
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         conn.query_row("SELECT sqlcipher_export('encrypted')", [], |_| Ok(()))?;
         conn.execute_batch(&format!(
@@ -332,6 +339,38 @@ mod tests {
                 .unwrap(),
             9
         );
+    }
+
+    #[test]
+    fn encrypted_export_includes_committed_wal_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("jobs.sqlite3");
+        let destination = dir.path().join("jobs.encrypted.sqlite3");
+        let writer = Connection::open(&source).unwrap();
+        writer
+            .execute_batch(
+                "PRAGMA journal_mode=WAL;
+                 PRAGMA wal_autocheckpoint=0;
+                 CREATE TABLE retained(value TEXT);
+                 INSERT INTO retained VALUES('committed in WAL');",
+            )
+            .unwrap();
+        let wal = source.with_extension("sqlite3-wal");
+        assert!(std::fs::metadata(&wal).unwrap().len() > 0);
+        let original = std::fs::read(&source).unwrap();
+        let key = [91; 32];
+
+        Store::export_plaintext_to_encrypted(&source, &destination, &key).unwrap();
+        let copy =
+            Connection::open_with_flags(&destination, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        Store::apply_encryption_key(&copy, &key).unwrap();
+        assert_eq!(
+            copy.query_row("SELECT value FROM retained", [], |row| row
+                .get::<_, String>(0))
+                .unwrap(),
+            "committed in WAL"
+        );
+        assert_eq!(std::fs::read(&source).unwrap(), original);
     }
 
     #[test]
