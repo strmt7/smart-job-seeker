@@ -1623,6 +1623,8 @@ impl Workspace {
                 let url_changed = previous_url != Some(posting.source_url.as_str());
                 let moved = url_changed
                     && !previous_url.is_some_and(|url| posting.is_greenhouse_tracking_variant(url));
+                let requisition =
+                    listing_identity::refreshed_requisition(&existing, posting, &employer);
                 match dedup_decision(&existing.id, &id, existing.content_hash.as_deref(), &hash) {
                     DedupDecision::SameObservation => {
                         // Older Greenhouse imports mislabeled update time and
@@ -1638,10 +1640,10 @@ impl Workspace {
                         let metadata_changed = existing.source == "greenhouse"
                             && posting.source == "greenhouse"
                             && (existing.posted_at != posting.posted_at
-                                || existing.requisition_id != posting.requisition_id);
+                                || existing.requisition_id != requisition);
                         if metadata_changed {
                             corrected.posted_at = posting.posted_at.clone();
-                            corrected.requisition_id = posting.requisition_id.clone();
+                            corrected.requisition_id = requisition;
                         }
                         if moved {
                             corrected.canonical_url = Some(posting.source_url.clone());
@@ -1720,7 +1722,7 @@ impl Workspace {
                         merged.last_seen = latest_seen(existing.last_seen.as_deref(), now_unix);
                         merged.remote = posting.remote;
                         merged.source = posting.source.clone();
-                        merged.requisition_id = posting.requisition_id.clone();
+                        merged.requisition_id = requisition;
                         merged.posted_at = posting.posted_at.clone();
                         if retain_description {
                             store.upsert_job(&merged)?;

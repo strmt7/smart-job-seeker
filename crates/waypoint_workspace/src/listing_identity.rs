@@ -2,7 +2,12 @@
 
 use crate::{DiscoveryTarget, WorkspaceError};
 use waypoint_connectors::RawPosting;
-use waypoint_domain::{posting_identity::matching_jobicy_listing_id, sha256_hex, JobIdentityId};
+use waypoint_domain::{
+    posting_identity::{
+        is_requisition_reference_label, matching_jobicy_listing_id, same_identity_text,
+    },
+    sha256_hex, JobIdentityId,
+};
 use waypoint_search::identity_key;
 use waypoint_store::{Store, StoredJob};
 
@@ -11,6 +16,37 @@ pub(super) enum ImportIdentity {
     New(JobIdentityId),
     UnresolvedJobicy,
     Invalid,
+}
+
+/// A board can omit its requisition while continuing to advertise the same role.
+pub(super) fn refreshed_requisition(
+    saved: &StoredJob,
+    posting: &RawPosting,
+    employer: &str,
+) -> Option<String> {
+    if let Some(requisition) = &posting.requisition_id {
+        return Some(requisition.clone());
+    }
+    let posting_id = posting.identity_requisition_id.as_deref()?.trim();
+    if saved.source != "greenhouse"
+        || posting.source != saved.source
+        || posting_id.is_empty()
+        || !same_identity_text(&saved.title, &posting.title)
+        || !same_identity_text(&saved.employer, employer)
+    {
+        return None;
+    }
+    saved
+        .requisition_id
+        .as_deref()
+        .filter(|value| {
+            // Older board imports used the public post ID as a requisition.
+            let value = value.trim();
+            !value.is_empty()
+                && !value.eq_ignore_ascii_case(posting_id)
+                && !is_requisition_reference_label(&saved.source, value)
+        })
+        .map(str::to_owned)
 }
 
 pub(super) fn resolve(

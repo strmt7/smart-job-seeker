@@ -154,6 +154,78 @@ fn greenhouse_requisition_is_distinct_from_listing_identity_on_refresh() {
 }
 
 #[test]
+fn greenhouse_refresh_retains_a_saved_requisition_when_the_same_post_omits_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::open(directory.path()).unwrap();
+    let target = DiscoveryTarget::new("greenhouse", "vercel");
+    let mut payload = serde_json::json!({"jobs":[{"id":401,"title":"Ingénieur",
+        "company_name":"Société fictive", "requisition_id":"See Opening ID", "content":"Original duties",
+        "absolute_url":"https://boards.greenhouse.io/vercel/jobs/401"}]});
+    let refresh = |ws: &mut Workspace, payload: &serde_json::Value, time| {
+        ws.import_fetched_board(&target, GH_URL, Ok(payload.to_string()), time, |outcome| {
+            Ok(((outcome.inserted, outcome.updated, outcome.unchanged), None))
+        })
+        .unwrap()
+    };
+    assert_eq!(refresh(&mut ws, &payload, 100), (1, 0, 0));
+    let mut saved = ws.jobs().unwrap().remove(0);
+    saved.requisition_id = Some("REQ-42".into());
+    assert!(ws.add_requisition_and_refresh(&saved).unwrap());
+    ws.set_state(&saved.id, ApplicationState::Shortlisted)
+        .unwrap();
+    ws.set_job_visibility(&saved.id, true, 0).unwrap();
+
+    assert_eq!(refresh(&mut ws, &payload, 101), (0, 0, 1));
+    assert_eq!(
+        ws.job(&saved.id)
+            .unwrap()
+            .unwrap()
+            .requisition_id
+            .as_deref(),
+        Some("REQ-42")
+    );
+    payload["jobs"][0]["content"] = serde_json::json!("Current duties");
+    payload["jobs"][0]["title"] = serde_json::json!("Inge\u{301}nieur");
+    payload["jobs"][0]["requisition_id"] = serde_json::Value::Null;
+    assert_eq!(refresh(&mut ws, &payload, 102), (0, 1, 0));
+    assert_eq!(
+        ws.job(&saved.id)
+            .unwrap()
+            .unwrap()
+            .requisition_id
+            .as_deref(),
+        Some("REQ-42")
+    );
+    drop(ws);
+
+    let mut ws = Workspace::open(directory.path()).unwrap();
+    let job = ws.job(&saved.id).unwrap().unwrap();
+    assert_eq!(job.requisition_id.as_deref(), Some("REQ-42"));
+    assert_eq!(job.state, ApplicationState::Shortlisted);
+    assert!(ws.job_visibility(&saved.id).unwrap().unwrap().archived);
+    assert_eq!(
+        ws.job_description(&saved.id).unwrap().as_deref(),
+        Some("Current duties")
+    );
+
+    payload["jobs"][0]["requisition_id"] = serde_json::json!("REQ-43");
+    assert_eq!(refresh(&mut ws, &payload, 103), (0, 0, 1));
+    assert_eq!(
+        ws.job(&saved.id)
+            .unwrap()
+            .unwrap()
+            .requisition_id
+            .as_deref(),
+        Some("REQ-43")
+    );
+    payload["jobs"][0]["requisition_id"] = serde_json::Value::Null;
+    payload["jobs"][0]["title"] = serde_json::json!("Technicien");
+    assert_eq!(refresh(&mut ws, &payload, 104), (0, 1, 0));
+    assert_eq!(ws.job(&saved.id).unwrap().unwrap().requisition_id, None);
+    assert_eq!(ws.job_count().unwrap(), 1);
+}
+
+#[test]
 fn greenhouse_display_name_refresh_keeps_the_saved_role() {
     let directory = tempfile::tempdir().unwrap();
     let target = [DiscoveryTarget::new("greenhouse", "vercel")];
