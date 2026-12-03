@@ -986,3 +986,21 @@ these runs. Both 120,000-job responses reached the 64 MiB decoded limit.
 All 32 listeners closed, 195 JavaScript tests and 90 compiled Chromium
 layout cases passed. The candidate SHA-256 was
 `6858143bd5552933fceed6bd0356cf61aa5e243c9650e7a44e325ee20f2e7958`.
+
+### Matching multilingual qualification phrases · 3 December 2026
+
+The compiled matcher now applies the same token rules to reviewed
+qualifications and saved listings. Canonically equivalent Unicode text
+uses the same representation while the interface shows the original
+qualification wording. The fixture matched Java with parenthesized
+framework wording, a French phrase separated by punctuation, and the same
+accented place name in composed and decomposed forms. C++ and .NET matched
+in both versions. Distinct Hindi words and a phrase split between title
+and description returned zero matches.
+
+The previous build matched one of seven reviewed qualifications in that
+fixture. The candidate matched four of seven and displayed the exact four
+qualifications at 1,280 and 412 pixels. All four listeners closed, 23 search
+tests and 90 compiled Chromium layout cases passed. The candidate SHA-256
+was `d4e6ab6f52d7cb92eb0f1442e7dc6a188374afcad44bfad0834beb1ffca58fdb`.
+[Unicode normalization forms](https://www.unicode.org/reports/tr15/) · [Unicode text segmentation](https://www.unicode.org/reports/tr29/)

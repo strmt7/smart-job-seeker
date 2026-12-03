@@ -6,7 +6,9 @@
 
 pub mod coverage;
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 use waypoint_domain::{Amount, AmountBasis, CompensationCategory, JobIdentityId, PayPeriod};
 
 /// Hard vs soft constraint. Unknown facts never silently pass a hard check.
@@ -363,26 +365,48 @@ pub struct EvidenceMatcher<'a> {
     skills: Vec<(&'a str, Vec<String>)>,
     by_first_token: HashMap<String, Vec<usize>>,
 }
+
+fn literal_text(text: &str) -> Cow<'_, str> {
+    if !text.is_ascii() {
+        return Cow::Owned(text.to_lowercase().nfc().collect());
+    }
+    if text.bytes().any(|byte| byte.is_ascii_uppercase()) {
+        return Cow::Owned(text.to_ascii_lowercase());
+    }
+    Cow::Borrowed(text)
+}
+
+fn literal_terms(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| {
+        !(c.is_alphanumeric()
+            || matches!(c, '+' | '#' | '.' | '-')
+            || (!c.is_ascii() && is_combining_mark(c)))
+    })
+    .filter(|token| !token.is_empty())
+}
+
 impl<'a> EvidenceMatcher<'a> {
     pub fn new(profile_skills: &'a [String]) -> Self {
         let mut skills = Vec::new();
         let mut by_first_token: HashMap<String, Vec<usize>> = HashMap::new();
         let mut seen = HashSet::new();
         for skill in profile_skills {
-            let normalized = skill
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-                .to_lowercase();
-            if !normalized.is_empty() && seen.insert(normalized.clone()) {
-                let mut words = normalized.split_whitespace();
-                let first = words.next().expect("normalized qualification is nonempty");
-                by_first_token
-                    .entry(first.to_owned())
-                    .or_default()
-                    .push(skills.len());
-                skills.push((skill.as_str(), words.map(str::to_owned).collect()));
+            let normalized = literal_text(skill);
+            let terms: Vec<_> = literal_terms(&normalized).collect();
+            let Some((first, suffix)) = terms.split_first() else {
+                continue;
+            };
+            if !seen.insert(terms.join(" ")) {
+                continue;
             }
+            by_first_token
+                .entry((*first).to_owned())
+                .or_default()
+                .push(skills.len());
+            skills.push((
+                skill.as_str(),
+                suffix.iter().map(|term| (*term).to_owned()).collect(),
+            ));
         }
         Self {
             skills,
@@ -403,11 +427,8 @@ impl<'a> EvidenceMatcher<'a> {
         let mut found = vec![false; self.skills.len()];
         let mut count = 0;
         'fields: for text in fields {
-            let hay = text.to_lowercase();
-            let tokens: Vec<&str> = hay
-                .split(|c: char| !(c.is_alphanumeric() || matches!(c, '+' | '#' | '.' | '-')))
-                .filter(|token| !token.is_empty())
-                .collect();
+            let hay = literal_text(text);
+            let tokens: Vec<&str> = literal_terms(&hay).collect();
             for (offset, &token) in tokens.iter().enumerate() {
                 let spellings = [
                     Some(token),
@@ -856,6 +877,41 @@ mod tests {
         let matcher = EvidenceMatcher::new(&skills);
         assert_eq!(matcher.score("metadata science fictional"), (0.0, vec![]));
         assert_eq!(matcher.score("data science and machine learning.").0, 1.0);
+    }
+
+    #[test]
+    fn qualifications_and_listings_share_punctuation_and_unicode_rules() {
+        let skills: Vec<String> = [
+            "Java (Spring Boot)",
+            "Paie / rapports",
+            "Université de Montréal",
+            "Universite\u{301} de Montre\u{301}al",
+            "कला",
+            "C++ and .NET",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        let matcher = EvidenceMatcher::new(&skills);
+        let (score, matched) = matcher.score_listing(
+            "Java [Spring Boot] at UNIVERSITE\u{301} DE MONTRE\u{301}AL",
+            "Paie, rapports. C++ and .NET. कली",
+        );
+        assert_eq!(
+            matched,
+            [
+                "Java (Spring Boot)",
+                "Paie / rapports",
+                "Université de Montréal",
+                "C++ and .NET"
+            ]
+        );
+        assert_eq!(score, 4.0 / 5.0);
+        assert_eq!(matcher.score("कला"), (1.0 / 5.0, vec!["कला".into()]));
+        assert_eq!(
+            matcher.score_listing("Java (Spring", "Boot)"),
+            (0.0, Vec::new())
+        );
     }
     #[test]
     fn indexed_qualification_matches_keep_original_order_and_token_rules() {
