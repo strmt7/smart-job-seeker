@@ -81,6 +81,7 @@ fn history_sources_survive_reviewed_fill_and_archive_without_stale_reuse() {
         id: "fictional-history-answer-session".into(),
         job_id: job.clone(),
         inspection_task_id: "fictional-history-inspection".into(),
+        navigation_task_id: None,
         inspection_pending_revision: pending,
         experience_revisions: vec![],
         url,

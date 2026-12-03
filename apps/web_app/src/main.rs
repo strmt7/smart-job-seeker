@@ -278,6 +278,8 @@ struct ReviewSession {
     id: String,
     job_id: JobIdentityId,
     inspection_task_id: String,
+    /// The completed navigation that last replaced this review's page.
+    navigation_task_id: Option<String>,
     inspection_pending_revision: i64,
     experience_revisions: Vec<(String, u64)>,
     url: String,
@@ -6258,6 +6260,7 @@ fn serve_request(
                         .map_err(|e| e.to_string())?;
                     }
                     form_links::finish_pending(ws, &current.job_id, id, pending_revision)?;
+                    current.navigation_task_id = Some(id.to_owned());
                     json_reply(
                         stream,
                         "200 OK",
@@ -8940,6 +8943,7 @@ mod tests {
             id: "fixture-session".into(),
             job_id: job.clone(),
             inspection_task_id: "fixture-inspection".into(),
+            navigation_task_id: None,
             inspection_pending_revision: revision,
             experience_revisions: vec![],
             url,
@@ -9096,6 +9100,7 @@ mod tests {
             id: "fixture-session".into(),
             job_id: JobIdentityId::new("fixture-job").unwrap(),
             inspection_task_id: "fixture".into(),
+            navigation_task_id: None,
             inspection_pending_revision: 0,
             experience_revisions: vec![],
             url,
@@ -10290,6 +10295,7 @@ mod tests {
                 id: "fixture".into(),
                 job_id: JobIdentityId::new("fixture").unwrap(),
                 inspection_task_id: "fixture".into(),
+                navigation_task_id: None,
                 inspection_pending_revision: 1,
                 experience_revisions: vec![],
                 url: url.to_string(),
@@ -13931,6 +13937,7 @@ mod tests {
             id: "phone-session".into(),
             job_id: job,
             inspection_task_id: "inspection".into(),
+            navigation_task_id: Some("accepted-navigation".into()),
             inspection_pending_revision: 0,
             experience_revisions: vec![],
             url,
@@ -13990,6 +13997,27 @@ mod tests {
         assert_eq!(context["documents"].as_array().unwrap().len(), 1);
         assert_eq!(context["profile"], profile);
         assert!(context["review_only_reason"].is_null());
+        let mut status_reply = Vec::new();
+        serve_request(
+            &mut status_reply,
+            http_server::Request {
+                method: "POST".into(),
+                path: "/api/form/session-status".into(),
+                filename: String::new(),
+                body: b"{}".to_vec(),
+            },
+            &mut ws,
+            &mut session,
+            None,
+        )
+        .unwrap();
+        let status_reply = String::from_utf8(status_reply).unwrap();
+        let status: Value =
+            serde_json::from_str(status_reply.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(status["session_id"], "phone-session");
+        assert_eq!(status["job_id"], "phone-hold-fixture");
+        assert_eq!(status["inspection_task_id"], "inspection");
+        assert_eq!(status["navigation_task_id"], "accepted-navigation");
         ws.save_candidate_profile(r#"{"first_name":"Updated"}"#)
             .unwrap();
         let stale =
@@ -14136,6 +14164,7 @@ mod tests {
             id: "existing-session".into(),
             job_id: job.clone(),
             inspection_task_id: "inspection".into(),
+            navigation_task_id: None,
             inspection_pending_revision: 0,
             experience_revisions: vec![],
             url,
@@ -14636,6 +14665,7 @@ mod tests {
             id: "fictional-session".into(),
             job_id: id.clone(),
             inspection_task_id: "fixture".into(),
+            navigation_task_id: None,
             inspection_pending_revision: 0,
             experience_revisions: vec![],
             url,
@@ -14785,6 +14815,7 @@ mod tests {
             id: "fictional-session".into(),
             job_id: id.clone(),
             inspection_task_id: "fixture".into(),
+            navigation_task_id: None,
             inspection_pending_revision: 0,
             experience_revisions: vec![],
             url,
@@ -14924,6 +14955,7 @@ mod tests {
             id: "fictional-session".into(),
             job_id: id.clone(),
             inspection_task_id: "fixture".into(),
+            navigation_task_id: None,
             inspection_pending_revision: 0,
             experience_revisions: vec![],
             url,
@@ -15125,6 +15157,7 @@ mod tests {
                 id: "test-session".into(),
                 job_id: id.clone(),
                 inspection_task_id: "fixture-inspection".into(),
+                navigation_task_id: None,
                 inspection_pending_revision,
                 experience_revisions: vec![],
                 url,

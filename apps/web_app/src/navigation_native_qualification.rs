@@ -90,6 +90,7 @@ fn native_rescan_rebinds_the_form_and_expires_uncollected_navigation() {
         id: "previous-section".into(),
         job_id: job_id.clone(),
         inspection_task_id: "fixture".into(),
+        navigation_task_id: None,
         inspection_pending_revision: 0,
         experience_revisions: vec![],
         url: initial.into(),

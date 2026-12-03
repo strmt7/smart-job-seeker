@@ -261,6 +261,7 @@ mod tests {
                 id: "recapture-session".into(),
                 job_id: job.clone(),
                 inspection_task_id: "fixture".into(),
+                navigation_task_id: None,
                 inspection_pending_revision: 0,
                 experience_revisions: vec![],
                 url: url.to_string(),
