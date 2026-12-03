@@ -1465,3 +1465,29 @@ Rust tests in 43 sections, 198 JavaScript cases and 358 Chromium zoom
 cases. The opt-in Windows run for the same source is queued. Use the
 workspace backup to recover the full application and document history.
 [JSON interchange format](https://www.rfc-editor.org/rfc/rfc8259.html) · [Native CI run](https://github.com/strmt7/smart-job-seeker/actions/runs/47118224320)
+
+### Comparing canonically equivalent role names · 3 December 2026
+
+Duplicate comparison now composes Unicode in title and description
+terms before tokenization. A saved French title with combining accent
+marks remains eligible when a new listing uses composed letters.
+The job title and employer's stored lookup fields retain their original
+text.
+
+The earlier compiled app omitted the matching French title. The updated
+app proposed it in both directions with 100 percent title overlap.
+The unaccented spelling stayed outside the same-title proposal. The
+original 104-case cohort retained all 86 proposals with identical
+records and explanations. Seven decisions reopened, and each archived
+unsent email matched its original 1,165 bytes. The qualifier now checks
+the exact counterpart shown from each side and compares the shared
+decision fields independently. It can still read older replies that
+predate the counterpart field.
+
+The rule applies during comparison and on normal reindexing after a
+listing update. Previously indexed, unchanged pairs remain available
+through manual comparison. Linux passed 51 duplicate-store tests and
+1,539 workspace tests in 43 sections. The compiled evidence asset
+SHA-256 was
+`3d416fee4ae9670b04af34aa99db337e6b576d43257d13bb55f3492f118fd978`.
+[Unicode Standard Annex 15, revision 58](https://www.unicode.org/reports/tr15/tr15-58.html)

@@ -998,6 +998,27 @@ final request. The still-open semantic work includes the other dispatcher
 branches, remaining form-preview controls and embedded browser extraction.
 [Saved assessment evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-saved-assessment-context--3-december-2026) · [Form correction evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-replacement-approvals-current--3-december-2026)
 
+### Portable tracker and form review source pass
+
+The `81019f10` Git-object pass classified all 272,806 physical lines in
+903 first-party source, test and configuration files. The 1,571 tracked
+entries included 12,535 function and callback spans. The structural
+ledger SHA-256 was
+`fdbcb7b49d9eb63d543d96670e749071ee583cedc09a15ef8340c478865994e1`.
+
+The method pass found 302 explicit HTTP calls. Of those, 301 literal
+calls matched a handler and one used the computed form snapshot
+address. The 29 other indirect sites still need contextual checking.
+The method ledger SHA-256 was
+`60b8b134c008b5b1b92a38db005d3f7032ff2e06c0da01c26daa48504a6401f9`.
+
+The semantic pass traced the export's compact field list through a
+SQLite snapshot, compressed and decoded bounds, the native worker and
+browser download. It followed the form rescan from exact native field
+identity through its comparison and keyboard focus. Other dispatcher
+branches and embedded browser expressions remain open.
+[Portable export evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#measuring-the-shape-of-a-portable-job-tracker--3-december-2026) · [Form rescan evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reviewing-changed-fields-after-a-rescan--3-december-2026)
+
 ### Application history and document evidence reads
 
 | Complete source file | Physical lines | SHA-256 prefix |

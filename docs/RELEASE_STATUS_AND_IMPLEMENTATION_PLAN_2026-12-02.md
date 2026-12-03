@@ -11,24 +11,23 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU code checkpoint is `81019f10`. Each verification row
+`acc24cee`. The CPU code checkpoint is `28c1a498`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/81019f10a422b9194d1527d6f04e4d158fb23491) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/28c1a4988f9e18d30dc2191c3bd83fbf8e1acab7) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `c7977d52` covers 272,393 physical lines across
-all 902 first-party source, test and configuration files. It maps
-12,516 function and callback spans. A separate pass matched all 229 literal
-browser API addresses and resolved the form-snapshot and lessons routes.
-HTTP method and address agreed at 300 literal browser call sites. One
-explicit call uses the computed form-snapshot route, and 29 other calls
-use wrappers or conditional arguments.
+The December source map for `81019f10` covers 272,806 physical lines across
+all 903 first-party source, test and configuration files. It maps
+12,535 function and callback spans. The method pass matched 301 literal
+browser call sites, including the job tracker download. One explicit call
+uses the computed form-snapshot route. Twenty-nine other calls use
+wrappers or conditional arguments.
 The recorded manual reviews cover 45
 whole files at an earlier revision and eight archive, installation and
 document files at a later revision, with overlap. The remaining semantic
 review starts at the route dispatcher, the form preview and browser form
 extraction. Each refactor has an entry point and a workflow test below.
-[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and review coverage](architecture/SOURCE_AUDIT_2026-11-21.md#saved-assessment-and-form-control-source-review)
+[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and review coverage](architecture/SOURCE_AUDIT_2026-11-21.md#portable-tracker-and-form-review-source-pass)
 
 ## What changed for a job seeker
 
@@ -82,7 +81,8 @@ packet and the number of incorrect ready states are meaningful comparisons.
 
 | Check | Result and scope |
 | --- | --- |
-| Current CPU checkpoint | Linux passed 1,538 Rust tests, zero failed and 332 ignored in 43 sections at `81019f10`. All 198 JavaScript cases and 90 compiled Chromium layout cases passed. The two saved-fit sorts walked exact IDs and rejected concurrent archive or instruction changes. [Saved-assessment sort qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-saved-assessment-sort-on-one-revision--3-december-2026) |
+| Current CPU checkpoint | Linux passed 1,539 Rust tests, zero failed and 332 ignored in 43 sections at `28c1a498`. All 198 JavaScript cases and 90 compiled Chromium layout cases passed. The two saved-fit sorts walked exact IDs and rejected concurrent archive or instruction changes. [Saved-assessment sort qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-saved-assessment-sort-on-one-revision--3-december-2026) |
+| Duplicate review across Unicode encodings | A composed and decomposed French title now reach the same proposal from either saved listing. The original 104-case cohort retained the same 86 proposals, exact reasons and archived draft bytes. [Unicode duplicate qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#comparing-canonically-equivalent-role-names--3-december-2026) |
 | Browser zoom and workspace reflow | One Windows run observed a desktop column extending beyond the 320 CSS pixel viewport at 400% zoom. CSS now applies the one-column width before the resize handler runs. The older Linux build failed a deterministic reproduction. The updated build passed 358 actual zoom and 90 geometry cases. [Reflow qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reflowing-the-workspace-during-browser-zoom--3-december-2026) |
 | Ranked reload at 120,000 jobs | After an oversized read, the opened ranked view reopens directly in the same tab. Both widths made zero repeat full requests and kept the exact selected role. An explicit successful full retry restored the full view in a separate small-workspace case. [Ranked reload qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-ranked-pages-without-another-oversized-read--3-december-2026) |
 | Keyboard pane sizing | The main, library and PDF/text dividers passed keyboard minimum, maximum, focus and saved preference checks. The compiled Linux geometry and actual browser-zoom suites passed all 90 and 358 cases. [Keyboard divider qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resizing-workspace-panes-with-the-keyboard--3-december-2026) |
@@ -520,6 +520,15 @@ all five CI jobs at `3edb6bbe`.
    the next checkpoint. Use the actual host language to resolve parser
    recovery markers in PowerShell, CSS or embedded expressions.
 [Source and parser scope](architecture/SOURCE_AUDIT_2026-11-21.md#structural-coverage-of-the-december-2-tree)
+
+### Hosted checks during planning updates
+
+The full native workflow runs on a main push that changes a compiled input
+or any path outside the planning, architecture and workspace evidence
+allowlist. Pull requests and explicit native qualification dispatches still
+run their normal checks. Record the verified source commit in assessment
+documents so later records can cite the exact code that ran.
+[GitHub Actions path filtering](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onpushpull_requestpull_request_targetpathspaths-ignore)
 
 ### Portable saved jobs
 
