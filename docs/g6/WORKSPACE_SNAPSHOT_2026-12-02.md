@@ -1158,6 +1158,28 @@ browser asset SHA-256 was
 `7af56211c860b676e3ca0540e0738e8a5e117b8fb70ff1dfd662e517126617f2`.
 [Batch results](https://google.aip.dev/234) · [SQLite transaction behavior](https://www.sqlite.org/lang_transaction.html)
 
+### Keeping a full shortlist selection after reload
+
+The regular and ranked job lists share the 10,000-role selection limit.
+In the earlier compiled app, selecting the visible page with 9,999 saved
+selections added two roles and removed the saved selection from the tab.
+The candidate fills the last available slot and reports the limit. Removing
+one selected role makes room for another.
+
+The 10,120-job fixture at 1,280 and 412 pixels verified that all 10,000
+expected IDs survive reload after keyboard selection and replacement. An
+attempt to exceed the limit retains focus and reports how to make room.
+Four owned app listeners closed. The browser made no external, shortlist,
+or model-start requests. A separate 20,000-row reconciliation check preserved
+the selected IDs and order in three workloads. The empty selection visited
+zero rows and a selection fully accounted for in the first 100 rows stopped
+after those rows. A missing or archived role still required a full scan.
+Linux passed 1,563 Rust tests, 218 JavaScript cases and 358 compiled layout
+and browser zoom checks at `ed4c5b91`. The app exited cleanly after all
+three keyboard divider checks. The executable SHA-256 was
+`258991b26958fdeb6b08d9548644ea3f0711c795266ed519e419c86629f82db8`.
+[Tab storage and reload](https://developer.mozilla.org/en-US/docs/Web/API/Window/sessionStorage) · [Status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages)
+
 ### Keeping a newer email composer open · 3 December 2026
 
 In a 120,000-job fixture, the earlier compiled app reopened a pending email

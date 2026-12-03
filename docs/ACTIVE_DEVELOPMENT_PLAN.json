@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-03",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "f2de193f30aae862616d42fa3026c0165e18c441",
+    "code_checkpoint": "ed4c5b91b603a70e661c269ccbd87ed62a743949",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -22,15 +22,15 @@
   "latest_cpu_verification": {
     "date": "2026-12-03",
     "code_checkpoint": "8f9b72107e29fce0664c32a505bb5e1caf380b14",
-    "rust_checkpoint": "f2de193f30aae862616d42fa3026c0165e18c441",
+    "rust_checkpoint": "ed4c5b91b603a70e661c269ccbd87ed62a743949",
     "linux_workspace": {"passed": 1563, "failed": 0, "ignored": 332, "sections": 43},
-    "linux_ui_scripts": {"passed": 177, "failed": 0, "all_js_files": 178, "all_js_cases": 208, "source": "cf0234a902d1fe96c9c0392eef2f0e32a9b69d7c"},
+    "linux_ui_scripts": {"passed": 178, "failed": 0, "all_js_files": 179, "all_js_cases": 218, "source": "ed4c5b91b603a70e661c269ccbd87ed62a743949"},
     "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "source": "cf0234a902d1fe96c9c0392eef2f0e32a9b69d7c"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
     "latest_linux_real_zoom_cases": {
-      "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "passed": 358, "failed": 0,
+      "source": "ed4c5b91b603a70e661c269ccbd87ed62a743949", "passed": 358, "failed": 0,
       "keyboard_dividers": 3, "app_exited": true,
-      "executable_sha256": "f7bb18f7cfaed58b4f10beaa541f19c063ede7ed0df9bd520385321797c0622c"
+      "executable_sha256": "258991b26958fdeb6b08d9548644ea3f0711c795266ed519e419c86629f82db8"
     },
     "latest_linux_large_workspace_restore": {
       "source": "8f9b72107e29fce0664c32a505bb5e1caf380b14", "database": "SQLite", "verified_files": 13,
@@ -499,6 +499,17 @@
       "selection_size": 53, "actual_stage_changes": 1, "selection_size_after_reopen": 50,
       "concurrent_archive_and_prepared_preserved": true, "closed_listeners": 3,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#selecting-jobs-across-ranked-pages--3-december-2026"
+    },
+    "shared_shortlist_selection_capacity": {
+      "source": "ed4c5b91b603a70e661c269ccbd87ed62a743949", "jobs_in_fixture": 10120,
+      "widths": [1280,412], "capacity": 10000, "baseline_selection_lost": true,
+      "exact_selection_reopened": true, "keyboard_focus_and_status_verified": true,
+      "closed_listeners": 4, "external_or_shortlist_or_model_requests": 0,
+      "reconciliation_rows": 20000, "empty_selection_row_visits": [20000,0],
+      "early_match_row_visits": [20000,100], "rust_cases_passed": 1563, "javascript_cases_passed": 218,
+      "compiled_layout_and_zoom_cases": 358,
+      "executable_sha256": "258991b26958fdeb6b08d9548644ea3f0711c795266ed519e419c86629f82db8",
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-full-shortlist-selection-after-reload"
     },
     "native_large_ranked_workspace": {
       "source": "a6f21e2d", "hosted_run": 47107377507, "job": 144256670992, "successful_jobs": 5,

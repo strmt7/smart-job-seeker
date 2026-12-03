@@ -11,11 +11,11 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `f2de193f`. The
+`acc24cee`. The CPU application checkpoint extends through `ed4c5b91`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/f2de193f30aae862616d42fa3026c0165e18c441) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/ed4c5b91b603a70e661c269ccbd87ed62a743949) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
 The December source map for `325decc4` covers 280,346 physical lines across
 922 first-party source, test and configuration files. It maps 12,923
@@ -32,8 +32,8 @@ arms and browser extraction paths. Each refactor has an entry point and
 a workflow test below.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-http-owner)
 
-The latest CPU checkpoint passed 1,563 Rust workspace tests. The preceding
-checkpoint passed all 358 compiled layout and zoom checks. The app exited cleanly and all three
+The latest CPU checkpoint passed 1,563 Rust workspace tests and all 358
+compiled layout and zoom checks. The app exited cleanly and all three
 keyboard dividers passed. The JavaScript suite passed 218 cases and the
 Python tools passed 175. The current local Chromium suite passed 143 cases
 with four filtered out. The Rust workspace contained 332 ignored cases and
@@ -559,12 +559,17 @@ child's exit before completing shutdown.
    can recover and save independently. Archive and restore preserve the
    selected job and its stage. Both widths have qualified shortlist, draft
    preparation, profile qualifications, reload, manual PDF editing, duplicate
-   review and the saved review queue through scoped reads. Next, move remaining
-   bulk-selection reconciliation off the full list. Compare filters, stable counts, pending
+   review and the saved review queue through scoped reads. The regular and
+   ranked lists now enforce one saved-selection limit. Both browser widths
+   retained all 10,000 selected roles after keyboard replacement and reload.
+   The snapshot reconciler skips empty selections and stops as soon as it
+   accounts for every selected ID. Next, move remaining bulk-selection
+   reconciliation off the full list. Compare filters, stable counts, pending
    tasks, selected archived jobs and stale cursors. Reopen after changing
    settings. Compare
    the rendered state with the application's persisted state and retain any
    screenshot or accessibility disagreement by screen and action.
+   [Selection boundary evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-full-shortlist-selection-after-reload)
 5. Continue form-session qualification from the independent review-context
    read. Existing checks cover inspection recovery, mismatched session and
    role, edited profile and printable file names. Combine the actual native
