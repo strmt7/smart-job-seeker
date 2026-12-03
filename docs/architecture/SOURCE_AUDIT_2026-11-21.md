@@ -1422,6 +1422,28 @@ was detected. The Linux workspace passed 1,563 cases with 332 ignored. The
 scoped Clippy check passed.
 [Recheck task owner](../../apps/web_app/src/letter_export.rs) · [Matched loopback route](../../apps/web_app/src/letter_export_routes.rs) · [HTTP retry semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2) · [Asynchronous request and status pattern](https://learn.microsoft.com/en-us/azure/architecture/patterns/asynchronous-request-reply)
 
+### Reviewed export with installed tools
+
+At `48a10a32` the native fixture runs the actual loopback export start and
+status routes with a fictional draft. It verifies the saved original
+draft evidence, reviewed edit and selected template bytes. The saved PDF
+passes a selectable-text recheck, which resumes before collection and saves
+one event after repeated status reads. In a second real conversion, a
+template selection change produces the same terminal failure on both status
+reads and adds no PDF or application attempt.
+
+The full Linux fixture passed with local LibreOffice and an explicit Python
+PDF extractor. The focused suite passed six cases with two opt-ins ignored.
+The workspace passed 1,563 cases with 332 ignored. The GitHub Actions
+installed-bundle step now selects the compiled Rust test binary from Cargo
+artifact metadata. After installation it runs that test with the bundled
+Office and PDF paths, checks the one-case denominator and retains three
+binary hashes. The normal package workflow also checks the installed release
+executable separately. The PowerShell fixture block parsed and ran on Linux
+with local runtime wrappers, and restored the environment after the test.
+The Windows package run is a distinct observation.
+[Installed bundle step](../../.github/workflows/ci.yml) · [Installed CPU fixture](../../apps/web_app/scripts/qualify-installed-workspace.ps1) · [Real export fixture](../../apps/web_app/src/letter_export.rs)
+
 ### Form inspection and field projection
 
 At `7d3da01c`, the DevTools inspector delegates schema projection once it

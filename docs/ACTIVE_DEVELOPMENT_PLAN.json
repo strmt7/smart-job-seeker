@@ -276,6 +276,15 @@
       "new_check_after_collection": true, "changed_text_failure_replayed": true,
       "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#recovering-a-pdf-text-recheck"
     },
+    "reviewed_export_native_fixture": {
+      "source": "48a10a32813feca331d031aeb9c849196fc70145", "linux_rust_tests_passed": 1563,
+      "linux_rust_tests_ignored": 332, "focused_rust_tests_passed": 6,
+      "cpu_office_conversions_per_fixture": 2, "real_pdf_text_matched": true,
+      "changed_template_failure_replayed": true, "recheck_events": 1,
+      "powershell_fixture_and_environment_restore_passed_on_linux": true,
+      "installed_windows_fixture_verified": false,
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-with-installed-tools"
+    },
     "fit_completion_snapshot": {
       "source": "704c3913fb50c12df3baee0b31a2f42e7308717f", "matched_http_responses": 20,
       "focused_rust_passed": 96, "real_model_starts": 0,

@@ -875,10 +875,13 @@ child's exit before completing shutdown.
    repeat recheck start now recovers the original task while it awaits
    collection. The loopback fixture with a real PDF replays one terminal
    result and verifies one saved event. The next start can request a fresh
-   check. Repeat the template-change and recheck fixtures with the bundled
-   Windows converter and PDF interpreter. Capture the installed executable
-   and tool paths, compare the saved event and confirm listener teardown.
-   [Draft startup review](architecture/SOURCE_AUDIT_2026-11-21.md#draft-startup-and-template-snapshot) · [Export collection contract](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-collection) · [HTTP owner verification](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-http-owner) · [Recheck verification](architecture/SOURCE_AUDIT_2026-11-21.md#recovering-a-pdf-text-recheck)
+   check. The extended fixture passed two conversions and verified the saved
+   receipt, recheck, and rejected collection after a template change. The
+   opt-in Windows package workflow now runs that fixture with the installed
+   converter and PDF interpreter and records their hashes and the test
+   binary hash. Verify that receipt alongside the installed release app's
+   workspace, layout and uninstall receipts before closing the native check.
+   [Draft startup review](architecture/SOURCE_AUDIT_2026-11-21.md#draft-startup-and-template-snapshot) · [Export collection contract](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-collection) · [HTTP owner verification](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-http-owner) · [Recheck verification](architecture/SOURCE_AUDIT_2026-11-21.md#recovering-a-pdf-text-recheck) · [Installed tool qualification](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-with-installed-tools)
 7. Six form inspection and review-session endpoints share one HTTP owner.
    A single workspace read captures the role, destination, profile and hints.
    Completion checks the exact saved revision in a new snapshot. The paired
