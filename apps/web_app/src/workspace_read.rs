@@ -10,6 +10,7 @@ use std::io::{self, BufWriter, Write};
 use waypoint_domain::JobIdentityId;
 use waypoint_search::{freshness, Freshness};
 use waypoint_store::document_roles::DocumentRoleCursor;
+use waypoint_store::documents::DocumentInfo;
 use waypoint_store::{jobicy_observations::JobicyObservation, StoredJob};
 use waypoint_workspace::{DiscoveryTarget, Workspace};
 
@@ -182,7 +183,7 @@ impl Read {
                 let library = ws.read_snapshot(|ws| {
                     let profile = read_profile(ws)?.profile;
                     Ok::<_, RequestError>(json!({
-                        "documents": document_entries(ws)?,
+                        "documents": document_entries(ws.documents()?),
                         "templates": {
                             "cv_template_id": profile["cv_template_id"],
                             "cover_template_id": profile["cover_template_id"],
@@ -501,7 +502,7 @@ fn project<E>(
         .iter()
         .map(|fact| json!({"id":fact.id,"text":fact.text,"requires_review":fact.requires_review}))
         .collect();
-    let documents = document_entries(ws)?;
+    let documents = document_entries(ws.documents()?);
     let reviews: Vec<Value> = ws.manual_reviews()?.iter().map(|review| json!({
         "job_id":review.job_id,"reason":review.reason,"revision":review.revision,"reason_count":review.reason_count,
     })).collect();
@@ -519,10 +520,9 @@ fn project<E>(
     })
 }
 
-fn document_entries(ws: &Workspace) -> Result<Vec<Value>, RequestError> {
-    Ok(ws
-        .documents()?
-        .iter()
+pub(crate) fn document_entries(documents: impl IntoIterator<Item = DocumentInfo>) -> Vec<Value> {
+    documents
+        .into_iter()
         .map(|doc| {
             json!({
                 "id": doc.id,
@@ -532,7 +532,7 @@ fn document_entries(ws: &Workspace) -> Result<Vec<Value>, RequestError> {
                 "created_at": doc.created_at,
             })
         })
-        .collect())
+        .collect()
 }
 
 fn match_basis(skills: &[String], description_available: bool) -> &'static str {
@@ -590,7 +590,10 @@ mod tests {
             library["templates"],
             json!({"cv_template_id":"sample-pdf","cover_template_id":null})
         );
-        assert_eq!(library["documents"], json!(document_entries(&ws).unwrap()));
+        assert_eq!(
+            library["documents"],
+            json!(document_entries(ws.documents().unwrap()))
+        );
         assert_eq!(library["documents"][0]["id"], "sample-pdf");
         assert_eq!(library.as_object().unwrap().len(), 2);
         for unrelated in [

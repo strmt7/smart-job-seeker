@@ -127,6 +127,16 @@ Chromium. The fixture generated zero submissions.
 **Owners in code** · `recorded_preview.rs`, `form_mapping.rs`, the section
 planner, answer provenance, browser execution and replay receiver.
 
+Completed inspections now recover their selected job and review context
+independently of workspace ranking. A fictional native Chromium form
+verified that a different session or job is refused. Changing the saved
+profile returned an informational view without a profile or attachment
+choices. The same test kept its existing phone-field review and retry.
+Separate browser checks used a simulated completion to exercise rendering
+at 1,280 and 412 pixels with 120,000 saved jobs. They did not score a
+model-driven held-out application.
+[Completed review workload](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-a-completed-form-review--3-december-2026)
+
 1. Give the actor a typed set of current controls, allowed effects and relevant
    known fact roles. Require explicit abstention for unavailable facts and
    sensitive or unsupported questions. Compare current assignment with the

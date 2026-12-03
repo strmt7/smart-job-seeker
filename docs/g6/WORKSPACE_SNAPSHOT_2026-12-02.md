@@ -604,3 +604,27 @@ widths, including the 160 ms input debounce. Four app listeners closed.
 The optimized executable SHA-256 was
 `c76ddddebc5b83abc6cc36794dab06eb07a7b6cbe5f12d0d187b815bfc6789c2`.
 [Role paging](../../crates/waypoint_store/src/document_roles.rs) · [Keyboard and stale-page checks](../../apps/web_app/tests/document-job-picker-ui.test.js)
+
+### Opening a completed form review · 3 December 2026
+
+The form review now asks the active session for the selected job label,
+profile and saved PDF names in one read. The backend checks the session
+ID, job, listing revision, profile and expiry. A changed job or profile
+can still show the observed form for review. The browser clears its
+pending inspection pointer after opening that review.
+
+With 120,000 fictional jobs, the previous compiled app made two ranked
+requests, received two size errors and did not open the completed review.
+Both candidate Chromium widths opened the same fictional review after one
+scoped context read. The initial jobs request still returned a size error.
+The panel exposed the selected role, saved profile field and exact PDF
+name at 1,280 and 412 pixels. Four app listeners closed. The optimized
+candidate SHA-256 was
+`78f3aeb84c6c17e27b9cc5ae26fc42380c05754e8e40869c5ec43b5fba693eb1`.
+
+The browser supplied the inspection completion and review context as
+fictional local responses. A separate native Chromium test exercised the
+real server endpoint. It verified the job and PDF identity, refused a
+mismatched session and job, and returned an informational response after
+the profile changed. It returned file metadata with no file bytes.
+[Review context](../../apps/web_app/src/form_review_context.rs) · [Inspection recovery tests](../../apps/web_app/tests/form-inspection-stop-ui.test.js)

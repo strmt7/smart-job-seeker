@@ -1,15 +1,23 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),test=require('node:test');
-const source=fs.readFileSync('apps/web_app/web/app.js','utf8').replace(/\r\n/g,'\n'),start=source.indexOf('async function followFormInspection('),end=source.indexOf('\n}\n',start)+2;
+const source=fs.readFileSync('apps/web_app/web/app.js','utf8').replace(/\r\n/g,'\n'),start=source.indexOf('function pendingFormInspection('),end=source.indexOf('\n}\n',source.indexOf('async function followFormInspection('))+2;
 assert.ok(start>=0&&end>start);
 const flush=()=>new Promise(setImmediate);
-function fixture(cancel){
- const timers=[],calls=[],messages=[],storage=new Map(),buttons=[];
+function fixture(cancel, readContext = () => ({session_id:'session',job:{id:'job'},profile:{},documents:[]})){
+ const timers=[],calls=[],messages=[],storage=new Map(),buttons=[],rendered=[];
  const element=(tag,text)=>{const node={textContent:text,listeners:{},addEventListener(event,fn){this.listeners[event]=fn;}};if(tag==='button')buttons.push(node);return node;};
  const panel={children:[],replaceChildren(...children){this.children=children;}};
- let statuses=[],previews=0;
- const context={formInspectionFollowing:false,document:{querySelector:()=>panel},element,sessionStorage:{getItem:k=>storage.get(k)??null,removeItem:k=>storage.delete(k)},reviewQueue:[],saveReviewQueue(){},state:{jobs:[{job:{id:'job'}}]},notify:m=>messages.push(m),refresh:async()=>{},showFormPreview(){previews++;},setTimeout:fn=>timers.push(fn),api:async(path,body)=>{calls.push([path,body]);if(path==='/api/form/inspect-cancel')return cancel();if(path==='/api/form/inspect-status'){assert.ok(statuses.length);return statuses.shift();}throw Error(path);}};
+ let statuses=[];
+ const context={performance,stateRefreshApplied:0,formInspectionFollowing:false,document:{querySelector:()=>panel},element,sessionStorage:{getItem:k=>storage.get(k)??null,removeItem:k=>storage.delete(k)},reviewQueue:[],saveReviewQueue(){},notify:m=>messages.push(m),refresh:async()=>{calls.push(['ranking']);throw Error('Oversized jobs response');},showFormPreview(...args){rendered.push(args);},setTimeout:fn=>timers.push(fn),api:async(path,body)=>{
+  calls.push([path,body]);
+  if(path==='/api/form/inspect-cancel')return cancel();
+  if(path==='/api/form/inspect-status'){assert.ok(statuses.length);return {session_id:'session',...statuses.shift()};}
+  if(path==='/api/form/review-context')return readContext();
+  throw Error(path);
+ }};
+ const reader=source.indexOf('async function readWorkspace(');
+ vm.runInNewContext(source.slice(reader,source.indexOf('\nfunction ',reader)),context);
  vm.runInNewContext(source.slice(start,end),context);
- return {context,panel,buttons,calls,messages,storage,timers,setStatuses:s=>statuses=s,get previews(){return previews;},follow:(id='task')=>context.followFormInspection(id,'job')};
+ return {context,panel,buttons,calls,messages,storage,timers,rendered,setStatuses:s=>statuses=s,get previews(){return rendered.length;},follow:(id='task')=>context.followFormInspection(id,'job')};
 }
 test('inspection Stop targets its task, preserves unknown progress and never opens a cancelled preview',async()=>{
  const f=fixture(async()=>({status:'stopping'}));f.storage.set('waypoint-form-inspection',JSON.stringify({task:'task',job:'job'}));
@@ -34,4 +42,43 @@ test('failed inspection Stop remains retryable',async()=>{
  const f=fixture(async()=>{throw Error('Temporary control error');});const work=f.follow();await flush();
  const stop=f.buttons[0];await stop.listeners.click();assert.equal(stop.disabled,false);assert.deepEqual(f.messages,['Temporary control error']);
  f.setStatuses([{status:'complete'}]);f.timers.shift()();await work;assert.equal(f.previews,1);
+});
+test('completed inspection opens the exact job without reading ranking',async()=>{
+ const workspace={session_id:'session',job:{id:'job',title:'Fictional engineer'},profile:{first_name:'Avery'},documents:[{id:'pdf',name:'CV.pdf'}]};
+ const f=fixture(()=>{},()=>workspace);
+ const operation=f.follow();await flush();
+ f.storage.set('waypoint-form-inspection',JSON.stringify({task:'task',job:'job'}));
+ f.setStatuses([{status:'complete',suggestions:[{selector:'#name'}]}]);f.timers.shift()();await operation;
+ assert.equal(f.rendered[0][0],workspace.job);
+ assert.equal(f.rendered[0][3],workspace);
+ assert.equal(f.storage.size,0);
+ assert.equal(f.calls.some(([path])=>path==='ranking'),false);
+});
+test('a different session keeps the inspection pointer and a revised form is review only',async()=>{
+ const pointer=JSON.stringify({task:'task',job:'job'});
+ const f=fixture(()=>{},()=>({session_id:'newer',job:{id:'job'},profile:{},documents:[]}));
+ f.storage.set('waypoint-form-inspection',pointer);
+ const operation=f.follow();operation.catch(()=>{});await flush();
+ f.setStatuses([{status:'complete'}]);f.timers.shift()();await assert.rejects(operation,/did not match/);
+ assert.equal(f.previews,0);
+ assert.equal(f.storage.get('waypoint-form-inspection'),pointer);
+ const reason='The application changed during inspection';
+ const current=fixture(()=>{},()=>({session_id:'session',job:{id:'job'},profile:{},documents:[],review_only_reason:reason}));
+ const opened=current.follow();await flush();
+ current.setStatuses([{status:'complete',suggestions:[{selector:'#name'}],manual_review:[]}]);current.timers.shift()();await opened;
+ assert.equal(current.rendered[0][1].suggestions.length,0);
+ assert.equal(current.rendered[0][1].manual_review[0],reason);
+});
+test('a busy workspace can finish reopening the same review',async()=>{
+ let attempt=0;
+ const f=fixture(()=>{},()=>{
+  if (++attempt===1) throw Object.assign(Error('Database is busy'),{code:'workspace_busy'});
+  return {session_id:'session',job:{id:'job'},profile:{},documents:[]};
+ });
+ const operation=f.follow();await flush();
+ f.setStatuses([{status:'complete'}]);f.timers.shift()();await flush();
+ assert.equal(f.previews,0);
+ f.timers.shift()();await operation;
+ assert.equal(f.previews,1);
+ assert.equal(attempt,2);
 });

@@ -37,7 +37,7 @@ assert.ok(readStart >= 0 && readStart < start);
 async function retryCase(errorCode, failures) {
   let clock = 0, attempts = 0;
   const delays = [];
-  const read = vm.runInNewContext('(' + source.slice(readStart, start).trim() + ')', {
+  const read = vm.runInNewContext(source.slice(readStart, start) + '\nreadRankedWorkspace', {
     performance: {now: () => clock},
     setTimeout: (resolve, ms) => { clock += ms; delays.push(ms); resolve(); },
     api: async path => {

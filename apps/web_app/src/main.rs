@@ -56,6 +56,7 @@ mod form_links;
 mod form_preview;
 #[cfg(windows)]
 mod form_research;
+mod form_review_context;
 mod form_task;
 mod gmail_connect;
 mod gmail_mailbox;
@@ -8233,6 +8234,13 @@ fn serve_request(
             let id = body["task_id"].as_str().ok_or("missing task id")?;
             json_reply(stream, "200 OK", settle_form_recapture(ws, session, id)?);
         }
+        "/api/form/review-context" => {
+            json_reply(
+                stream,
+                "200 OK",
+                form_review_context::read(ws, session.as_ref(), &body)?,
+            );
+        }
         "/api/form/session-status" => {
             let current = session
                 .as_ref()
@@ -14093,6 +14101,54 @@ mod tests {
             last_visual_freshness_key: None,
             record: None,
         });
+        ws.add_document("fixture-pdf", "Resume.pdf", b"private fixture content", 100)
+            .unwrap();
+        ws.add_document("fixture-docx", "Editable draft.docx", b"fixture", 101)
+            .unwrap();
+        let context_request = |ws: &mut Workspace,
+                               session: &mut Option<ReviewSession>,
+                               session_id: &str,
+                               job_id: &str|
+         -> Result<Value, request_error::RequestError> {
+            let mut response = Vec::new();
+            serve_request(
+                &mut response,
+                http_server::Request {
+                    method: "POST".into(),
+                    path: "/api/form/review-context".into(),
+                    filename: String::new(),
+                    body: serde_json::to_vec(&json!({"session_id":session_id,"job_id":job_id}))
+                        .unwrap(),
+                },
+                ws,
+                session,
+                None,
+            )?;
+            let response = String::from_utf8(response).unwrap();
+            assert!(!response.contains("private fixture content"));
+            Ok(serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap())
+        };
+        assert!(context_request(&mut ws, &mut session, "elsewhere", "phone-hold-fixture").is_err());
+        assert!(context_request(&mut ws, &mut session, "phone-session", "another-job").is_err());
+        let context =
+            context_request(&mut ws, &mut session, "phone-session", "phone-hold-fixture").unwrap();
+        assert_eq!(context["job"]["id"], "phone-hold-fixture");
+        assert_eq!(context["documents"][0]["id"], "fixture-pdf");
+        assert_eq!(context["documents"].as_array().unwrap().len(), 1);
+        assert_eq!(context["profile"], profile);
+        assert!(context["review_only_reason"].is_null());
+        ws.save_candidate_profile(r#"{"first_name":"Updated"}"#)
+            .unwrap();
+        let stale =
+            context_request(&mut ws, &mut session, "phone-session", "phone-hold-fixture").unwrap();
+        assert_eq!(
+            stale["review_only_reason"],
+            form_preview::CHANGED_INFORMATIONAL_PREVIEW
+        );
+        assert_eq!(stale["profile"], json!({}));
+        assert_eq!(stale["documents"], json!([]));
+        ws.save_candidate_profile(&profile.to_string()).unwrap();
+
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let request = |ws: &mut Workspace,
