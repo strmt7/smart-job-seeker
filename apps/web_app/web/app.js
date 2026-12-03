@@ -2499,17 +2499,13 @@ async function recoverEmailAnswer() {
   await showEmailDraft(context.job, saved.task, '', context.documents);
 }
 
-function emailAttachment(form, job, doc) {
-  const row = element('div', '', 'document-row'), label = element('label', doc.name);
-  const box = document.createElement('input'), reviews = document.createElement('select');
-  const detail = element('div', '', 'answer-draft'), ack = document.createElement('input');
-  const ackLabel = element('label', 'I reviewed these visual findings');
-  box.type = ack.type = 'checkbox';
-  box.value = doc.id;
-  label.prepend(box);
+function linkedPdfReviews(owner, focusOwner, jobId, label) {
+  const reviews = document.createElement('select'), detail = element('div', '', 'answer-draft');
+  const ack = document.createElement('input'), ackLabel = element('label', 'I reviewed these visual findings');
+  ack.type = 'checkbox';
   ackLabel.prepend(ack);
   ackLabel.hidden = true;
-  reviews.setAttribute('aria-label', `Visual review for ${doc.name}`);
+  reviews.setAttribute('aria-label', `Visual review for ${label}`);
   reviews.append(new Option('No linked visual review', ''));
   reviews.disabled = true;
   let options = [], request = 0;
@@ -2528,23 +2524,24 @@ function emailAttachment(form, job, doc) {
     }
     if (!findings.some(page => page.issues?.length)) detail.append(element('p', 'No issues reported; this is not proof of correctness.', 'review-label'));
   });
-  async function loadLinkedReviews() {
+  async function load(documentId) {
     const current = ++request;
-    const isCurrent = () => current === request && box.checked && row.isConnected;
+    const isCurrent = () => current === request && owner.isConnected;
     reviews.replaceChildren(new Option('No linked visual review', ''));
     options = [];
     detail.replaceChildren();
     ack.checked = false;
     ackLabel.hidden = true;
     reviews.disabled = true;
-    if (!box.checked) return;
+    if (!documentId) return;
     const progress = element('p', 'Checking saved PDF reviews…', 'footnote');
     progress.setAttribute('role', 'status');
     detail.append(progress);
     try {
-      const data = await api('/api/documents/visual-review-candidates', {job_id: job.id, document_id: doc.id});
+      const data = await api('/api/documents/visual-review-candidates', {job_id: jobId, document_id: documentId});
       if (!isCurrent()) return;
-      options = (data.reviews || []).filter(item => item.status === 'complete' && item.context_current && item.report?.complete);
+      if (!Array.isArray(data?.reviews)) throw new Error('Invalid PDF review results');
+      options = data.reviews.filter(item => item?.status === 'complete' && item.context_current && item.report?.complete);
       detail.replaceChildren();
       for (const item of options) {
         reviews.append(new Option(`Review ${new Date(item.started_at * 1000).toLocaleString()}`, item.attempt_id));
@@ -2558,13 +2555,23 @@ function emailAttachment(form, job, doc) {
       retry.type = 'button';
       retry.addEventListener('click', () => {
         if (!isCurrent()) return;
-        box.focus({preventScroll: true});
-        void loadLinkedReviews();
+        focusOwner.focus({preventScroll: true});
+        void load(documentId);
       });
       detail.replaceChildren(element('p', `Could not load visual reviews: ${error.message}`, 'review-label'), retry);
     }
   }
-  box.addEventListener('change', loadLinkedReviews);
+  return {reviews, detail, ack, ackLabel, load};
+}
+
+function emailAttachment(form, job, doc) {
+  const row = element('div', '', 'document-row'), label = element('label', doc.name);
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.value = doc.id;
+  label.prepend(box);
+  const {reviews, detail, ack, ackLabel, load} = linkedPdfReviews(row, box, job.id, doc.name);
+  box.addEventListener('change', () => load(box.checked ? doc.id : null));
   row.append(label, reviews, detail, ackLabel);
   form.append(row);
   return {box, reviews, ack};
@@ -4213,6 +4220,75 @@ async function followFormNavigation(task, jobId, previous = null) {
   } finally { formNavigationFollowing = false; }
 }
 function attachmentNameNotice(doc){if(!doc || typeof doc.attachment_name!=='string' || !doc.attachment_name)return 'Attachment filename unavailable; refresh before attaching.';return doc.name===doc.attachment_name?`Website filename: ${doc.attachment_name}`:`Website filename: ${doc.attachment_name} (adjusted for Windows; the saved document name is unchanged).`;}
+function appendFormAttachment(panel, jobId, sessionId, field, documents) {
+  const row = element('div', '', 'document-row'), select = document.createElement('select');
+  const nameNotice = element('p', 'Select a PDF to see the website filename.', 'footnote attachment-name');
+  const preview = element('button', 'Preview selected PDF'), attach = element('button', 'Attach selected document');
+  const pdfs = new Map(documents.filter(doc => /\.pdf$/i.test(doc.name)).map(doc => [doc.id, doc]));
+  let saving = false;
+  preview.type = attach.type = 'button';
+  select.setAttribute('aria-label', `Document for ${field.label}`);
+  select.append(new Option('Choose a saved PDF', ''));
+  for (const doc of pdfs.values()) select.append(new Option(doc.name, doc.id));
+  const {reviews, detail, ack, ackLabel, load} = linkedPdfReviews(row, select, jobId, field.label);
+  const selectedFile = () => pdfs.get(select.value);
+  const canAttach = doc => typeof doc?.attachment_name === 'string' && doc.attachment_name.length > 0;
+  const syncAttach = () => { attach.disabled = saving || !canAttach(selectedFile()); };
+  syncAttach();
+
+  select.addEventListener('change', () => {
+    const doc = selectedFile();
+    nameNotice.textContent = doc ? attachmentNameNotice(doc) : 'Select a PDF to see the website filename.';
+    syncAttach();
+    return load(doc?.id);
+  });
+  preview.addEventListener('click', () => {
+    const doc = selectedFile();
+    if (!doc) {
+      notify('Choose a PDF first');
+      return;
+    }
+    previewPdf(doc);
+    document.querySelector('#pdf-preview').scrollIntoView({behavior: 'smooth', block: 'start'});
+  });
+  attach.addEventListener('click', async () => {
+    if (saving || !row.isConnected) return;
+    const doc = selectedFile(), attempt = reviews.value || null;
+    if (!canAttach(doc)) {
+      notify('Refresh to review the attachment filename');
+      return;
+    }
+    if (attempt && !ack.checked) {
+      notify('Review and acknowledge the visual findings first');
+      return;
+    }
+    saving = true;
+    syncAttach();
+    try {
+      const outcome = await api('/api/form/attach', {
+        session_id: sessionId, selector: field.selector, document_id: doc.id, reviewed: true,
+        expected_attachment_name: doc.attachment_name, visual_review_attempt: attempt,
+        reviewed_visual_findings: ack.checked,
+      });
+      if (!row.isConnected) return;
+      const name = outcome.attachment_name || outcome.name;
+      const renamed = outcome.attachment_name && outcome.attachment_name !== outcome.name ? ' (the saved document name is unchanged)' : '';
+      const count = outcome.attachment_count > 1 ? ` · ${outcome.attachment_count} files in this field` : '';
+      panel.append(element('p', `Attached ${name} to ${field.label}${renamed}${count}. Review the application before continuing.`, 'attachment-name'));
+      const evidence = attachmentDraftEvidenceMessage(outcome.draft_provenance, outcome.provenance_lookup_incomplete);
+      if (evidence) panel.append(element('p', evidence, 'review-label'));
+      for (const reason of outcome.manual_review || []) panel.append(element('p', reason, 'review-label'));
+    } catch (error) {
+      if (row.isConnected) notify(error.message);
+    } finally {
+      saving = false;
+      syncAttach();
+    }
+  });
+  row.append(element('span', field.label), select, nameNotice, preview, reviews, detail, ackLabel, attach);
+  panel.append(row);
+}
+
 function replacementReviewKind(field) {
   if (field.sensitive) return null;
   if (Array.isArray(field.field_type?.select?.options)) return 'select';
@@ -4699,7 +4775,10 @@ function showFormPreview(job,result,previous,context){setWorkspaceView('applicat
  const selections=[],manualAnswers=[],replacementApprovals=new Map();function desiredSelection(selector){const suggested=selections.find(item=>item.box.value===selector && item.box.checked);if(suggested)return suggested.input.value;const manual=manualAnswers.find(item=>item.selector===selector);if(manual?.kind==='multi_select')return manual.input._selected.size?JSON.stringify(Array.from(manual.input._selected).sort()):'';return manual && typeof manual.input.value==='string' ? manual.input.value : ''; }for(const field of result.fields){const patternNotice=formPatternNotice(field);if(patternNotice)panel.append(element('p',patternNotice,'footnote'));const editorNotice=formEditorNotice(field);if(editorNotice)panel.append(element('p',editorNotice,'review-label'));if(Number.isInteger(field.min_length_utf16)||Number.isInteger(field.max_length_utf16))panel.append(element('p',`${field.label}: ${Number.isInteger(field.min_length_utf16)?`minimum ${field.min_length_utf16} for nonempty values`:''}${Number.isInteger(field.min_length_utf16)&&Number.isInteger(field.max_length_utf16)?'; ':''}${Number.isInteger(field.max_length_utf16)?`maximum ${field.max_length_utf16}`:''} UTF-16 code units. Emoji may use two units; review the full answer before filling.`,'footnote'));const mapping=result.suggestions.find(item=>item.field_selector===field.selector);if(mapping){const row=element('div','','field-selection'),label=element('label'),box=document.createElement('input'),choices=field.field_type && typeof field.field_type==='object'?(field.field_type.select?.options || field.field_type.radio?.options):null;box.type='checkbox';box.checked=preselectFormSuggestion(field.selector,result.repeated_label_selectors);box.value=field.selector;label.append(box,document.createTextNode(` Fill ${field.label}`));if(!box.checked)row.append(element('p','Repeated label: select or edit this answer only after checking which field it belongs to.','review-label'));let input;if(Array.isArray(choices)){input=document.createElement('select');for(const option of choices)input.append(new Option(option,option));}else{input=document.createElement(field.field_type==='text_area'?'textarea':'input');if(field.field_type==='email')input.type='email';if(isNumberField(field)){input.type='number';input.step='any';}if(['date','month','time'].includes(field.field_type))input.type=field.field_type;if(field.field_type==='date_time_local')input.type='datetime-local';input.maxLength=4000;}const originalValue=mapping.value.text ?? mapping.value.date ?? '';input.value=originalValue;input.setAttribute('aria-label',`Reviewed answer for ${field.label}`);input.addEventListener('input',()=>{box.checked=true;});selections.push({box,input,original:originalValue});row.append(label,input);attachFormLengthCounter(row,input,field);panel.append(row);const picker=profileValuePicker(context.profile,input,field,result.session_id);if(picker)panel.append(picker);}else {const multiOptions=field.field_type && typeof field.field_type==='object' ? field.field_type.multi_select?.options : null;const selectOptions=field.field_type && typeof field.field_type==='object' ? (field.field_type.select?.options || field.field_type.radio?.options) : null;const editable=!field.sensitive && ((isNumberField(field)||['text','email','text_area','date','month','time','date_time_local','checkbox'].includes(field.field_type)) || (Array.isArray(selectOptions) && selectOptions.length>0) || (Array.isArray(multiOptions) && multiOptions.length>0));if(editable){const isMulti=Array.isArray(multiOptions),label=isMulti?element('fieldset','','manual-answer multi-answer'):element('label',`${field.label}${field.required?' (required)':''}`,'manual-answer');if(isMulti)label.append(element('legend',`${field.label}${field.required?' (required)':''}`),element('p','Select all that apply. Filling replaces the current selection on the application page.','footnote'));let input;if(isMulti){input=element('div','','multi-options');input._selected=new Set();const list=element('div','','multi-choice-list'),count=element('p','','multi-choice-count'),summary=element('p','','multi-choice-count'),filter=document.createElement('input');const updateSummary=()=>{summary.textContent=input._selected.size?`Selected: ${Array.from(input._selected).join(', ')}`:'No choices selected';};filter.type='search';filter.placeholder='Filter choices';filter.setAttribute('aria-label',`Filter ${field.label} choices`);filter.hidden=multiOptions.length<=40;const paging=element('div','','multi-paging'),previous=element('button','Previous choices'),next=element('button','Next choices');previous.type=next.type='button';paging.append(previous,next);let offset=0;const renderChoices=()=>{const query=filter.value.trim().toLocaleLowerCase(),matching=multiOptions.filter(option=>option.toLocaleLowerCase().includes(query));if(offset>=matching.length)offset=Math.max(0,Math.floor((matching.length-1)/40)*40);previous.disabled=offset===0;next.disabled=offset+40>=matching.length;paging.hidden=matching.length<=40;const updateCount=()=>{count.textContent=`Showing ${matching.length?offset+1:0}–${Math.min(offset+40,matching.length)} of ${matching.length} choices · ${input._selected.size} selected`;};list.replaceChildren();for(const option of matching.slice(offset,offset+40)){const choice=element('label','','multi-choice'),box=document.createElement('input');box.type='checkbox';box.value=option;box.checked=input._selected.has(option);box.addEventListener('change',()=>{if(box.checked && input._selected.size>=100){box.checked=false;notify('Select at most 100 options for one field');}else if(box.checked)input._selected.add(option);else input._selected.delete(option);updateSummary();updateCount();});choice.append(box,document.createTextNode(` ${option}`));list.append(choice);}updateCount();};filter.addEventListener('input',()=>{offset=0;renderChoices();});previous.addEventListener('click',()=>{offset=Math.max(0,offset-40);renderChoices();});next.addEventListener('click',()=>{offset+=40;renderChoices();});input.append(filter,count,summary,list,paging);updateSummary();renderChoices();}else if(field.field_type==='checkbox'){input=document.createElement('select');input.append(new Option('Leave unchanged',''),new Option('Checked','true'),new Option('Unchecked','false'));}else if(Array.isArray(selectOptions)){input=document.createElement('select');input.append(new Option('Leave for manual review',''));for(const option of selectOptions)input.append(new Option(option,option));}else{input=document.createElement(field.field_type==='text_area'?'textarea':'input');if(field.field_type==='email')input.type='email';if(isNumberField(field)){input.type='number';input.step='any';}if(field.field_type==='date')input.type='date';if(field.field_type==='month')input.type='month';if(field.field_type==='time')input.type='time';if(field.field_type==='date_time_local')input.type='datetime-local';input.maxLength=4000;input.placeholder='Leave blank to handle manually';}input.setAttribute('aria-label',field.label);if((isNumberField(field)||['text','text_area'].includes(field.field_type)))input.addEventListener('input',()=>{delete input._draftId;});manualAnswers.push({selector:field.selector,input,kind:Array.isArray(multiOptions)?'multi_select':field.field_type});label.append(input);attachFormLengthCounter(label,input,field);attachNumberConstraints(label,field);panel.append(label);if(field.field_type==='checkbox' && !(result.model_review_selectors||[]).includes(field.selector))panel.append(checkboxEvidenceControl(result.session_id,field));const picker=profileValuePicker(context.profile,input,field,result.session_id);if(picker)panel.append(picker);if((isNumberField(field)||['text','text_area'].includes(field.field_type))){const suggest=element('button','Draft answer with local AI'),draft=element('div','','answer-draft');suggest.type='button';suggest.addEventListener('click',async()=>{suggest.disabled=true;draft.replaceChildren(element('p','Drafting locally…'));try{const started=await api('/api/form/answer-start',{session_id:result.session_id,selector:field.selector});sessionStorage.setItem('waypoint-form-answer',JSON.stringify({task:started.task_id,label:field.label}));let outcome;do{await new Promise(resolve=>setTimeout(resolve,1000));if(!draft.isConnected)return;outcome=await api('/api/form/answer-status',{task_id:started.task_id});}while(outcome.status==='running');sessionStorage.removeItem('waypoint-form-answer');if(outcome.status!=='complete')throw new Error(outcome.error || 'Draft failed');const answer=outcome.answer;draft.replaceChildren(element('p',answer.text),element('p','Review every claim; cited qualifications do not prove the answer is accurate.','footnote'));if(Number.isInteger(answer.length?.used_utf16)&&Number.isInteger(answer.length?.limit_utf16))draft.append(element('p',`Draft length: ${answer.length.used_utf16} of ${answer.length.limit_utf16} UTF-16 code units. Editing can change the length; review it before filling.`,'footnote'));for(const source of answer.sources)draft.append(element('p',`Source: ${source}`,'footnote'));showAnswerEvidence(draft,answer);const evidenceState=element('p','Evidence applies to the original generated text only.','footnote');evidenceState.setAttribute('aria-live','polite');draft.append(evidenceState);const use=element('button','Use this draft');use.type='button';use.addEventListener('click',()=>{useFormDraft(input,answer,started.task_id,outcome.provenance_available);bindDraftEvidence(input,evidenceState);});if(outcome.provenance_available!==true)draft.append(element('p','The draft can be used, but its sources cannot be linked to the application record in this session.','review-label'));draft.append(use);}catch(e){draft.replaceChildren(element('p',e.message,'review-label'));}finally{suggest.disabled=false;}});panel.append(suggest,draft);if(field.field_type==='text_area')panel.append(savedCoverLetterControl(job,input));}}else panel.append(element('p',formFieldManualNotice(field,result),field.sensitive?'review-label':''));}}
 
  if(result.fields.some(field=>field.field_type==='file' && !field.sensitive))panel.append(element('p','Attach reviewed PDFs only. Convert DOCX, PNG or JPEG files in Documents first. Attaching may send a file to the site immediately, before any application is submitted.'));
- for(const field of result.fields.filter(field=>field.field_type==='file' && !field.sensitive)){const row=element('div','','document-row'),select=document.createElement('select'),button=element('button','Attach selected document'),nameNotice=element('p','Select a PDF to see the website filename.','footnote attachment-name');button.disabled=true;select.setAttribute('aria-label',`Document for ${field.label}`);select.append(new Option('Choose a saved PDF',''));for(const doc of context.documents.filter(doc=>/\.pdf$/i.test(doc.name)))select.append(new Option(doc.name,doc.id));const reviews=document.createElement('select'),reviewDetails=element('div','','answer-draft'),reviewAck=element('input'),reviewLabel=element('label','I reviewed these visual findings');reviews.setAttribute('aria-label',`Visual review for ${field.label}`);reviews.append(new Option('No linked visual review',''));reviewAck.type='checkbox';reviewLabel.prepend(reviewAck);reviewLabel.hidden=true;let reviewRows=[];reviews.addEventListener('change',()=>{reviewAck.checked=false;reviewDetails.replaceChildren();const found=reviewRows.find(item=>item.attempt_id===reviews.value);reviewLabel.hidden=!found;if(found){reviewDetails.append(element('p','Model findings are advisory. Review the PDF and every finding before attaching.','footnote'));for(const page of found.report.findings || [])for(const issue of page.issues || [])reviewDetails.append(element('p',`Page ${page.page}: ${issue.category}: ${issue.description}`,'review-label'));if(!(found.report.findings || []).some(page=>page.issues.length))reviewDetails.append(element('p','No issues reported; this is not proof of correctness.','review-label'));}});select.addEventListener('change',async()=>{const docId=select.value,doc=context.documents.find(item=>item.id===docId);nameNotice.textContent=docId?attachmentNameNotice(doc):'Select a PDF to see the website filename.';button.disabled=!doc || typeof doc.attachment_name!=='string' || !doc.attachment_name;reviews.replaceChildren(new Option('No linked visual review',''));reviewRows=[];reviewLabel.hidden=true;reviewAck.checked=false;reviewDetails.replaceChildren();if(!docId){reviews.disabled=false;return;}reviews.disabled=true;try{const data=await api('/api/documents/visual-review-candidates',{job_id:job.id,document_id:docId});if(select.value!==docId)return;reviewRows=(data.reviews || []).filter(item=>item.status==='complete' && item.context_current && item.report?.complete);for(const item of reviewRows)reviews.append(new Option(`Review ${new Date(item.started_at*1000).toLocaleString()}`,item.attempt_id));if(!reviewRows.length)reviewDetails.append(element('p','No current visual review found for this PDF and job.','review-label'));if(data.truncated || data.unreadable)reviewDetails.append(element('p','The review search was limited or some records could not be read.','review-label'));}catch(e){if(select.value===docId)reviewDetails.append(element('p',`Could not load visual reviews: ${e.message}`,'review-label'));}finally{if(select.value===docId)reviews.disabled=false;}});const preview=element('button','Preview selected PDF');preview.type='button';preview.addEventListener('click',()=>{const doc=context.documents.find(item=>item.id===select.value);if(!doc){notify('Choose a PDF first');return;}previewPdf(doc);document.querySelector('#pdf-preview').scrollIntoView({behavior:'smooth',block:'start'});});button.type='button';button.addEventListener('click',async()=>{if(!select.value){notify('Choose a document first');return;}const selectedDoc=context.documents.find(item=>item.id===select.value);if(!selectedDoc || typeof selectedDoc.attachment_name!=='string' || !selectedDoc.attachment_name){notify('Refresh to review the attachment filename');return;}if(reviews.value && !reviewAck.checked){notify('Review and acknowledge the visual findings first');return;}button.disabled=true;try{const outcome=await api('/api/form/attach',{session_id:result.session_id,selector:field.selector,document_id:select.value,reviewed:true,expected_attachment_name:selectedDoc.attachment_name,visual_review_attempt:reviews.value || null,reviewed_visual_findings:reviewAck.checked});panel.append(element('p',`Attached ${outcome.attachment_name || outcome.name} to ${field.label}${outcome.attachment_name && outcome.attachment_name!==outcome.name?' (the saved document name is unchanged)':''}${outcome.attachment_count>1?` · ${outcome.attachment_count} files in this field`:''}. Review the application before continuing.`,'attachment-name'));const evidenceMessage=attachmentDraftEvidenceMessage(outcome.draft_provenance,outcome.provenance_lookup_incomplete);if(evidenceMessage)panel.append(element('p',evidenceMessage,'review-label'));for(const reason of outcome.manual_review || [])panel.append(element('p',reason,'review-label'));}catch(e){notify(e.message);}finally{button.disabled=false;}});row.append(element('span',field.label),select,nameNotice,preview,reviews,reviewDetails,reviewLabel,button);panel.append(row);}
+ for (const field of result.fields.filter(field => field.field_type === 'file' && !field.sensitive)) {
+  appendFormAttachment(panel, job.id, result.session_id, field, context.documents);
+ }
+
  appendReplacementReview(panel, result, desiredSelection, replacementApprovals);
 
  appendFormReviewReasons(panel,visibleFormReviewReasons(result));
