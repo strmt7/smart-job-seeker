@@ -1123,14 +1123,21 @@ function reviewedFitScore(item) {
 
 function fitAttentionPriority(item){if(item.status!=='current')return 1;const r=item.requirement_coverage,p=item.preference_coverage;if(r==='possible_conflict'||p==='possible_conflict')return 3;if(r==='needs_review'||p==='needs_review')return 2;if(r!=='supported'||!['included','not_requested'].includes(p)||item.qualification_coverage!=='complete')return 1;return 0;}
 
+async function checkFitSortRevision(revision) {
+  if (!revision) return;
+  const response = await api('/api/fit/batch', {ids: [], sort_revision: revision});
+  if (response?.sort_revision !== revision) throw new Error('The saved assessment revision could not be verified.');
+}
+
 async function collectFitSort(ids, attention, isCurrent, progress) {
   const scores = new Map(), counts = [0, 0, 0, 0];
   const label = attention ? 'saved assessments' : 'saved reviews';
+  let revision = null;
   progress(`Checking ${label}: 0 of ${ids.length} jobs…`);
   for (let offset = 0; offset < ids.length; offset += 20) {
     if (!isCurrent()) return null;
     const batch = ids.slice(offset, offset + 20);
-    const response = await api('/api/fit/batch', {ids: batch});
+    const response = await api('/api/fit/batch', {ids: batch, sort_revision: revision});
     if (!isCurrent()) return null;
     const items = response?.results;
     if (!Array.isArray(items) || items.length !== batch.length
@@ -1138,6 +1145,11 @@ async function collectFitSort(ids, attention, isCurrent, progress) {
         || items.some(item => !batch.includes(item?.id))) {
       throw new Error(attention ? 'Saved assessment results were incomplete' : 'Saved review results were incomplete');
     }
+    if (typeof response.sort_revision !== 'string' || !/^[a-f0-9]{64}$/.test(response.sort_revision)
+        || (revision && revision !== response.sort_revision)) {
+      throw new Error('The saved assessment revision could not be verified.');
+    }
+    revision = response.sort_revision;
     for (const item of items) {
       const score = attention ? fitAttentionPriority(item) : reviewedFitScore(item);
       if (score !== undefined) scores.set(item.id, score);
@@ -1145,10 +1157,12 @@ async function collectFitSort(ids, attention, isCurrent, progress) {
     }
     progress(`Checking ${label}: ${offset + batch.length} of ${ids.length} jobs…`);
   }
+  await checkFitSortRevision(revision);
+  if (!isCurrent()) return null;
   const message = attention
     ? `Fit review order — possible conflicts: ${counts[3]}; unknown required criteria or preferences: ${counts[2]}; missing assessments or incomplete input: ${counts[1]}; no flagged issue: ${counts[0]}. Search-constraint mismatches remain last. This is an AI snapshot, not an eligibility decision; sort again after an assessment changes.`
     : `Sorted ${scores.size} reviewed matches; other jobs remain in default order. Constraint mismatches remain last. This is a snapshot; sort again after changing a review.`;
-  return {scores, message};
+  return {scores, message, revision};
 }
 
 async function sortSavedFit(attention) {
@@ -2099,7 +2113,7 @@ function rankedRecoveryPages(openJob, selectionChanged) {
 
   let trail = [null], nextCursor = null, filtersApplied, total = 0;
   let request = 0, pending = false, choices = [];
-  let sorted = null, sortedPage = 0, sortedFitRevision = 0, sortedCursor = null, visibleRows = [];
+  let sorted = null, sortedPage = 0, sortedFitRevision = 0, sortedCursor = null, assessmentRevision = null, visibleRows = [];
   const pageSize = 50;
   const limit = 10000;
   function syncSelection() {
@@ -2269,10 +2283,12 @@ function rankedRecoveryPages(openJob, selectionChanged) {
       sorted = orderByReviewedFit(entries, result.scores);
       sortedFitRevision = fitRevision;
       sortedCursor = verificationCursor;
+      assessmentRevision = result.revision;
       sortStatus.textContent = result.message;
       displaySortedPage(0, wanted, current);
     } catch (error) {
       if (current()) {
+        if (error.code === 'fit_sort_changed') return await restoreAfterAssessmentChange(wanted);
         showRows(visibleRows, wanted, current);
         sortStatus.textContent = `Could not sort ranked jobs. ${error.message}`;
       }
@@ -2288,6 +2304,12 @@ function rankedRecoveryPages(openJob, selectionChanged) {
     }
   }
 
+  async function restoreAfterAssessmentChange(wanted) {
+    const reload = request + 1;
+    await load([trail[0]], wanted);
+    if (panel.isConnected && request === reload) sortStatus.textContent = 'Fit information changed. Sort again to check the current reviews.';
+  }
+
   async function loadSortedPage(index) {
     const sequence = ++request;
     const current = () => panel.isConnected && sequence === request;
@@ -2300,14 +2322,14 @@ function rankedRecoveryPages(openJob, selectionChanged) {
       if (latest.status === 'changed') return await load([null], wanted, true);
       if (latest.status !== 'current') throw new Error('The saved rank order is unavailable.');
       if (sortedFitRevision !== reviewedOrderGeneration) {
-        const reload = request + 1;
-        await load([trail[0]], wanted);
-        if (panel.isConnected && request === reload) sortStatus.textContent = 'Fit information changed. Sort again to check the current reviews.';
-        return;
+        return await restoreAfterAssessmentChange(wanted);
       }
+      await checkFitSortRevision(assessmentRevision);
+      if (!current()) return;
       displaySortedPage(index, wanted, current);
     } catch (error) {
       if (current()) {
+        if (error.code === 'fit_sort_changed') return await restoreAfterAssessmentChange(wanted);
         showRows(visibleRows, wanted, current);
         sortStatus.textContent = `Could not open the sorted page. ${error.message}`;
       }

@@ -14,8 +14,22 @@ impl Store {
             .filter(|s| s.kind() == SealerKind::Dpapi)
             .ok_or_else(|| failure(waypoint_seal::SealError::Unavailable))?;
         let sealed = sealer.seal(content).map_err(failure)?;
-        self.conn.execute("INSERT INTO fit_assessments(job_id,sealed_content) VALUES(?1,?2) ON CONFLICT(job_id) DO UPDATE SET sealed_content=excluded.sealed_content", params![job_id,sealed])?;
-        Ok(())
+        let transaction = self.conn.unchecked_transaction()?;
+        transaction.execute("INSERT INTO fit_assessments(job_id,sealed_content) VALUES(?1,?2) ON CONFLICT(job_id) DO UPDATE SET sealed_content=excluded.sealed_content", params![job_id,sealed])?;
+        transaction.execute(
+            "INSERT INTO meta(key,value) VALUES('fit_assessment_revision','1')
+             ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1",
+            [],
+        )?;
+        transaction.commit()
+    }
+
+    pub fn fit_assessment_revision(&self) -> Result<u64, StoreError> {
+        self.conn.query_row(
+            "SELECT COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key='fit_assessment_revision'),0)",
+            [],
+            |row| row.get(0),
+        )
     }
     pub fn fit_assessment(&self, job_id: &str) -> Result<Option<Vec<u8>>, StoreError> {
         let data: Option<Vec<u8>> = self
@@ -46,6 +60,7 @@ mod tests {
     #[test]
     fn assessment_requires_dpapi_and_roundtrips_sealed() {
         let plain = Store::in_memory().unwrap();
+        assert_eq!(plain.fit_assessment_revision().unwrap(), 0);
         assert!(plain
             .save_fit_assessment("fictional", b"private fit")
             .is_err());
@@ -75,6 +90,7 @@ mod tests {
             .unwrap();
         let content = b"private fit assessment";
         store.save_fit_assessment(id.as_str(), content).unwrap();
+        assert_eq!(store.fit_assessment_revision().unwrap(), 1);
         assert_eq!(
             store.fit_assessment(id.as_str()).unwrap().as_deref(),
             Some(content.as_slice())
@@ -88,5 +104,15 @@ mod tests {
             )
             .unwrap();
         assert!(!raw.windows(content.len()).any(|v| v == content));
+        store.conn.execute_batch("CREATE TRIGGER refuse_fit_revision BEFORE UPDATE ON meta
+            WHEN OLD.key='fit_assessment_revision' BEGIN SELECT RAISE(ABORT,'fictional fixture'); END;").unwrap();
+        assert!(store
+            .save_fit_assessment(id.as_str(), b"discard this update")
+            .is_err());
+        assert_eq!(store.fit_assessment_revision().unwrap(), 1);
+        assert_eq!(
+            store.fit_assessment(id.as_str()).unwrap().as_deref(),
+            Some(content.as_slice())
+        );
     }
 }

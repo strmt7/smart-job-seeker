@@ -1233,6 +1233,64 @@ fn read_fit_with_context(
     }
 }
 
+fn fit_batch_summary(
+    ws: &Workspace,
+    ids: &[JobIdentityId],
+    context: &mut Option<(Vec<String>, String, String)>,
+) -> Vec<Value> {
+    ids.iter().map(|id| match read_fit_with_context(ws, id, context) {
+        Ok(value) if value["status"] == "current" => json!({
+            "id":id,"status":"current","score":value["assessment"]["score"],
+            "score_range":value["assessment"]["score_range"],
+            "preference_coverage":value["assessment"]["preference_coverage"],
+            "requirement_coverage":value["assessment"]["requirement_coverage"],
+            "requirement_audit_incomplete":value["assessment"]["requirement_audit_incomplete"],
+            "qualification_coverage":value["assessment"]["qualification_coverage"],
+            "review_score":value["user_review"]["score"],"review_range":value["user_review"]["score_range"],
+        }),
+        Ok(value) => json!({"id":id,"status":value["status"]}),
+        Err(_) => json!({"id":id,"status":"unavailable"}),
+    }).collect()
+}
+
+fn fit_sort_batch(
+    ws: &Workspace,
+    ids: &[JobIdentityId],
+    expected: Option<&Sha256Digest>,
+) -> Result<Option<Value>, request_error::RequestError> {
+    ws.read_snapshot(|ws| {
+        let profile: Value = match ws.candidate_profile()? {
+            Some(text) => serde_json::from_str(&text).map_err(|_| "stored profile is invalid")?,
+            None => json!({}),
+        };
+        let full_instructions = profile_fit_instructions(&profile)?;
+        let facts_digest = ws.active_facts_digest()?;
+        let rankings = ws.rank_revision()?;
+        let revision = Sha256Digest::of(
+            &json!([
+                "saved-fit-order-v1",
+                full_instructions,
+                facts_digest,
+                rankings.order,
+                rankings.membership,
+                ws.fit_assessment_revision()?,
+            ])
+            .to_string(),
+        );
+        if expected.is_some_and(|expected| expected != &revision) {
+            return Ok(None);
+        }
+        let results = if ids.is_empty() {
+            Vec::new()
+        } else {
+            let instructions: String = full_instructions.chars().take(2000).collect();
+            let mut context = Some((fit_reviewed_facts(ws)?, instructions, facts_digest));
+            fit_batch_summary(ws, ids, &mut context)
+        };
+        Ok(Some(json!({"results":results,"sort_revision":revision})))
+    })
+}
+
 fn reviewed_form_answers(
     answers: &Value,
     preview: &form_preview::FormPreview,
@@ -3763,22 +3821,34 @@ fn serve_request(
             let ids = body["ids"]
                 .as_array()
                 .filter(|ids| ids.len() <= 20)
-                .ok_or("Supply at most 20 job IDs")?;
-            let mut results = Vec::with_capacity(ids.len());
-            let mut context = None;
-            for id in ids {
-                let id = JobIdentityId::new(id.as_str().ok_or("Invalid job ID")?)
-                    .map_err(|e| e.to_string())?;
-                let item = match read_fit_with_context(ws, &id, &mut context) {
-                    Ok(value) if value["status"] == "current" => {
-                        json!({"id":id.as_str(),"status":"current","score":value["assessment"]["score"],"score_range":value["assessment"]["score_range"],"preference_coverage":value["assessment"]["preference_coverage"],"requirement_coverage":value["assessment"]["requirement_coverage"],"requirement_audit_incomplete":value["assessment"]["requirement_audit_incomplete"],"qualification_coverage":value["assessment"]["qualification_coverage"],"review_score":value["user_review"]["score"],"review_range":value["user_review"]["score_range"]})
+                .ok_or("Supply at most 20 job IDs")?
+                .iter()
+                .map(|id| {
+                    JobIdentityId::new(id.as_str().ok_or("Invalid job ID")?)
+                        .map_err(|error| error.to_string())
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            if let Some(revision) = body.get("sort_revision") {
+                let expected = match revision {
+                    Value::Null => None,
+                    Value::String(value) => {
+                        Some(Sha256Digest::new(value).map_err(|_| "Invalid fit sort revision")?)
                     }
-                    Ok(value) => json!({"id":id.as_str(),"status":value["status"]}),
-                    Err(_) => json!({"id":id.as_str(),"status":"unavailable"}),
+                    _ => return Err("Invalid fit sort revision".into()),
                 };
-                results.push(item);
+                if let Some(result) = fit_sort_batch(ws, &ids, expected.as_ref())? {
+                    json_reply(stream, "200 OK", result);
+                } else {
+                    json_reply(
+                        stream,
+                        "409 Conflict",
+                        json!({"code":"fit_sort_changed", "error":"Saved assessment inputs changed. Sort again to check the current reviews."}),
+                    );
+                }
+            } else {
+                let results = fit_batch_summary(ws, &ids, &mut None);
+                json_reply(stream, "200 OK", json!({"results":results}));
             }
-            json_reply(stream, "200 OK", json!({"results":results}));
         }
         "/api/search-plan/start" => {
             let (facts, instructions, digest, protected) = search_plan_context(ws)?;
@@ -11896,6 +11966,62 @@ mod tests {
         assert_eq!(
             read_fit(&ws, &id).unwrap()["assessment"]["qualification_coverage"],
             "limited"
+        );
+    }
+
+    #[test]
+    fn fit_sort_batches_expire_when_shared_saved_inputs_change() {
+        let mut ws = Workspace::in_memory().unwrap();
+        let job = manual_job::add(&mut ws, &json!({"url":"https://example.invalid/role","title":"Engineer","employer":"Fictional employer"}), 1).unwrap();
+        let id = &job["id"];
+        let call = |ws: &mut Workspace, body: Value, status: &str| {
+            let request = http_server::Request {
+                path: "/api/fit/batch".into(),
+                method: "POST".into(),
+                filename: String::new(),
+                body: serde_json::to_vec(&body).unwrap(),
+            };
+            let mut response = Vec::new();
+            serve_request(&mut response, request, ws, &mut None, None).unwrap();
+            let response = String::from_utf8(response).unwrap();
+            assert!(response.starts_with(&format!("HTTP/1.1 {status}")));
+            serde_json::from_str::<Value>(response.split_once("\r\n\r\n").unwrap().1).unwrap()
+        };
+        let opened = call(&mut ws, json!({"ids":[id],"sort_revision":null}), "200 OK");
+        assert_eq!(opened["results"], json!([{"id":id,"status":"missing"}]));
+        let first = &opened["sort_revision"];
+        assert!(first.is_string());
+        ws.save_candidate_profile(r#"{"first_name":"Avery"}"#)
+            .unwrap();
+        let checked = call(&mut ws, json!({"ids":[],"sort_revision":first}), "200 OK");
+        assert_eq!(checked["sort_revision"], *first);
+        ws.add_fact(
+            "Fictional calibration qualification",
+            FactOrigin::UserAttested,
+        )
+        .unwrap();
+        let stale = call(
+            &mut ws,
+            json!({"ids":[],"sort_revision":first}),
+            "409 Conflict",
+        );
+        assert_eq!(stale["code"], "fit_sort_changed");
+        let updated = call(&mut ws, json!({"ids":[id],"sort_revision":null}), "200 OK");
+        ws.save_candidate_profile(
+            r#"{"first_name":"Avery","instructions":"Review the remote work policy."}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            call(
+                &mut ws,
+                json!({"ids":[id],"sort_revision":updated["sort_revision"]}),
+                "409 Conflict"
+            )["code"],
+            "fit_sort_changed"
+        );
+        assert_eq!(
+            call(&mut ws, json!({"ids":[id]}), "200 OK"),
+            json!({"results":[{"id":id,"status":"missing"}]})
         );
     }
 

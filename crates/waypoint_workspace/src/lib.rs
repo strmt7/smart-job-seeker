@@ -883,6 +883,10 @@ impl Workspace {
         Ok(self.store.fit_assessment(id.as_str())?)
     }
 
+    pub fn fit_assessment_revision(&self) -> Result<u64, WorkspaceError> {
+        Ok(self.store.fit_assessment_revision()?)
+    }
+
     pub fn save_generated_draft(
         &self,
         id: &str,
