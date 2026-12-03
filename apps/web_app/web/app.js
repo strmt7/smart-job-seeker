@@ -1919,13 +1919,22 @@ function setRankedRecovery(active) {
   document.querySelector('#jobs-pane').classList.toggle('ranked-recovery', active);
 }
 
-function showRankedRecovery() {
+const rankedPagesOnReloadKey = 'waypoint-ranked-pages-on-reload';
+
+function rememberRankedPagesOnReload(enabled) {
+  try {
+    if (enabled) sessionStorage.setItem(rankedPagesOnReloadKey, 'true');
+    else sessionStorage.removeItem(rankedPagesOnReloadKey);
+  } catch (_) {}
+}
+
+function showRankedRecovery({sizeLimit = false, resume = false} = {}) {
   setRankedRecovery(true);
-  document.querySelector('#job-count').textContent = 'Ranked jobs could not be loaded.';
+  document.querySelector('#job-count').textContent = resume ? 'Browsing ranked saved jobs.' : 'Ranked jobs could not be loaded.';
   document.querySelector('#job-pagination').hidden = true;
   const {field, select, reload: reloadRoles, choose} = documentJobPicker('Saved job to open', activeJobId, {filterArchive: true});
   const open = element('button', 'Open job details');
-  const retry = element('button', 'Retry ranked jobs', 'button-secondary');
+  const retry = element('button', resume ? 'Load full ranked view' : 'Retry ranked jobs', 'button-secondary');
   const message = element('p', '', 'footnote');
   message.setAttribute('role', 'status');
   open.type = retry.type = 'button';
@@ -2047,8 +2056,10 @@ function showRankedRecovery() {
     const selected = await readSelected(current);
     if (isCurrentRecovery() && request === selectionRequest && activeJobId === current) drawSelected(selected);
   }, () => ranked.syncSelection());
-  const ranked = rankedRecoveryPages(selectSavedJob, shortlist.sync);
+  const remember = sizeLimit || resume ? rememberRankedPagesOnReload : null;
+  const ranked = rankedRecoveryPages(selectSavedJob, shortlist.sync, remember);
   jobs.replaceChildren(field, open, retry, message, ranked.panel, shortlist.panel);
+  if (resume) ranked.panel.open = true;
 
   const previous = activeJobId;
   if (previous) {
@@ -2063,7 +2074,7 @@ function showRankedRecovery() {
   }
 }
 
-function rankedRecoveryPages(openJob, selectionChanged) {
+function rankedRecoveryPages(openJob, selectionChanged, saveOpen) {
   const panel = element('details', '', 'ranked-pages');
   const filters = element('form', '', 'ranked-page-filters');
   const search = document.createElement('input');
@@ -2362,7 +2373,11 @@ function rankedRecoveryPages(openJob, selectionChanged) {
     if (document.activeElement === resetOrder) sortReviewed.focus({preventScroll: true});
     void load([trail[0]], filtersApplied);
   });
-  panel.addEventListener('toggle', () => { if (panel.open && request === 0) void searchFirstPage(); });
+  panel.addEventListener('toggle', () => {
+    if (!panel.isConnected) return;
+    saveOpen?.(panel.open);
+    if (panel.open && request === 0) void searchFirstPage();
+  });
   updateNavigation();
   return {
     panel,
@@ -3227,14 +3242,17 @@ async function refresh() {
   } catch (error) {
     if ((stateRefreshApplied === 0 || error.code === 'workspace_snapshot_limit') && sequence === stateRefreshIssued
         && sequence > stateRefreshApplied && !rankedRecovery) {
-      showRankedRecovery();
+      showRankedRecovery({sizeLimit: error.code === 'workspace_snapshot_limit'});
     }
     throw error;
   } finally {
     rankedRefreshPending.delete(sequence);
   }
   stateRefreshApplied = sequence;
-  if (rankedRecovery) setRankedRecovery(false);
+  if (rankedRecovery) {
+    setRankedRecovery(false);
+    rememberRankedPagesOnReload(false);
+  }
   if (sequence > documentLibrarySequence) {
     documentLibrarySequence = sequence;
     documentLibraryTemplates = null;
@@ -3948,16 +3966,33 @@ documentForm.addEventListener('submit', async event => {
     button.disabled = documentForm.elements.file.disabled = false;
   }
 });
-refresh().catch(async error => {
+async function openSavedWorkspace() {
+  let resume = false;
+  if (launchToken) rememberRankedPagesOnReload(false);
+  else {
+    try { resume = sessionStorage.getItem(rankedPagesOnReloadKey) === 'true'; } catch (_) {}
+  }
+  let rankedError;
+  if (resume) {
+    await Promise.resolve();
+    showRankedRecovery({resume: true});
+  } else {
+    try {
+      await refresh();
+      return;
+    } catch (error) { rankedError = error; }
+  }
   if (!profileLoaded) void refreshSavedProfile().catch(showProfileReadFailure);
   if (!qualificationSequence) void refreshSavedQualifications().catch(showQualificationReadFailure);
   try {
     await refreshDocumentLibrary();
-    notify(`Could not load saved jobs. Your saved documents are available. ${error.message}`);
+    if (rankedError) notify(`Could not load saved jobs. Your saved documents are available. ${rankedError.message}`);
   } catch (libraryError) {
-    notify(`Could not load saved jobs or documents. ${libraryError.message}`);
+    const subjects = rankedError ? 'saved jobs or documents' : 'saved documents';
+    notify(`Could not load ${subjects}. ${libraryError.message}`);
   }
-});
+}
+void openSavedWorkspace();
 
 let draftBatch=null,draftBatchRunning=false;
 function saveDraftBatch(){if(draftBatch)sessionStorage.setItem('waypoint-draft-batch',JSON.stringify(draftBatch));else sessionStorage.removeItem('waypoint-draft-batch');}

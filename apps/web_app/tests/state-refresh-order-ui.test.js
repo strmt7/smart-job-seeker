@@ -8,6 +8,7 @@ assert.ok(start >= 0 && end > start);
 const deferred = [];
 const select = {value:'',replaceChildren(){},append(){}};
 const nodes = new Map();
+const remembered = [];
 let recoveryEntries = 0;
 function node() { return {textContent:'',replaceChildren(){},append(){}}; }
 const form = {elements:{cv_template_id:select,cover_template_id:select,first_name:{value:''}}};
@@ -15,6 +16,7 @@ const context = {
   rankedRecovery:false,
   showRankedRecovery(){ recoveryEntries++; context.rankedRecovery = true; },
   setRankedRecovery(active){ context.rankedRecovery = active; },
+  rememberRankedPagesOnReload(value){ remembered.push(value); },
   performance, setTimeout, stateRefreshIssued:0,stateRefreshApplied:0,state:{},jobObservationSnapshotAt:0,profileEditBaseline:{first_name:'old draft base'},profileEditRevision:'a'.repeat(64),
   rankedRefreshPending:new Set(),
   documentLibrarySequence:0,documentLibraryTemplates:null,documentLibraryInitialized:false,profileSummarySequence:0,qualificationSequence:0,
@@ -108,6 +110,7 @@ const data = marker => ({jobs:[],facts:[],reviews:[],documents:[],profile:{},sea
   await recovered;
   assert.equal(context.rankedRecovery, false);
   assert.equal(context.state.sealing,'smaller rank');
+  assert.deepEqual(remembered, [false]);
   const invalidWarm = context.refresh();
   deferred.at(-1).resolve({...data('invalid'), jobs: null});
   await assert.rejects(invalidWarm, /response is incomplete/);
