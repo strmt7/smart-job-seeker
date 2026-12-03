@@ -1,5 +1,5 @@
 //! Candidate discovery only: never merge two jobs without user review.
-use crate::{Store, StoredJob};
+use crate::{normalize_job_search, Store, StoredJob};
 use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -199,39 +199,32 @@ fn title_without_location<'a>(title: &'a str, location: &str) -> &'a str {
         return title;
     }
     let trimmed = title.trim_end();
-    let (content, opening) = match trimmed.chars().last() {
-        Some(')') => (&trimmed[..trimmed.len() - 1], Some('(')),
-        Some(']') => (&trimmed[..trimmed.len() - 1], Some('[')),
-        _ => (trimmed, None),
+    let (content, separators): (&str, &[char]) = if let Some(content) = trimmed.strip_suffix(')') {
+        (content, &['('])
+    } else if let Some(content) = trimmed.strip_suffix(']') {
+        (content, &['['])
+    } else {
+        (trimmed, &['-', '|', '–', '—'])
     };
-    // Slice on the original string's character boundaries: Unicode lowercase
-    // mappings can change byte lengths, so offsets in a lowercased copy are
-    // not valid offsets into the original title.
-    let Some((end, _)) = content
-        .char_indices()
-        .rev()
-        .nth(location.chars().count() - 1)
-    else {
-        return title;
-    };
-    if content[end..].to_lowercase() != location.to_lowercase() {
+    let mut boundaries = content.rmatch_indices(separators).peekable();
+    if boundaries.peek().is_none() {
         return title;
     }
-    let Some(prefix) = content.get(..end) else {
-        return title;
-    };
-    let prefix = prefix.trim_end();
-    let core = match opening {
-        Some(open) => prefix.strip_suffix(open),
-        None => prefix.strip_suffix(['-', '|', '–', '—']),
-    };
-    let Some(core) = core.map(str::trim_end) else {
-        return title;
-    };
-    if title_words(core).len() < 2 {
-        return title;
+    let location = normalize_job_search(location);
+    // Keep offsets in the original title. Composition and case mapping can
+    // change the length of the saved location and of its matching suffix.
+    for (index, separator) in boundaries {
+        let suffix = content[index + separator.len()..].trim_start();
+        if normalize_job_search(suffix) == location {
+            let core = content[..index].trim_end();
+            return if title_words(core).len() >= 2 {
+                core
+            } else {
+                title
+            };
+        }
     }
-    core
+    title
 }
 
 fn job_title_score(a: &StoredJob, b: &StoredJob) -> u32 {
@@ -1717,6 +1710,17 @@ mod tests {
         let location = "Zürich, Schweiz, Europa";
         let short = "Senior Data Scientist";
         assert_eq!(title_without_location(title, location), short);
+        assert_eq!(
+            title_without_location(
+                "Senior Data Scientist – ZU\u{308}RICH, SCHWEIZ, EUROPA",
+                location
+            ),
+            short
+        );
+        assert_eq!(
+            title_without_location("Data Scientist - Le Puy-en-Velay", "Le Puy-en-Velay"),
+            "Data Scientist"
+        );
         assert_eq!(
             title_without_location("Data Scientist (İSTANBUL)", "İstanbul"),
             "Data Scientist"
