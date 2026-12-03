@@ -78,6 +78,9 @@ pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
 const SAVED_PAGE_BUDGET: usize = 8 * 1024 * 1024;
 const PAGE_ENVELOPE_BYTES: usize = 256;
 
+/// Reads the latest batch saved in `ws`. Returns its task ID and validated
+/// terminal receipt, or `None` if `ws` has no previous search. An interrupted
+/// run returns the committed pages and a partial history receipt.
 fn saved_search(ws: &Workspace) -> Result<Option<(String, Value)>, RequestError> {
     let Some(run) = ws.latest_web_search_run()? else {
         return ws
@@ -129,8 +132,8 @@ fn saved_search(ws: &Workspace) -> Result<Option<(String, Value)>, RequestError>
         },
     };
     let mut result = terminal_result(&outcome, run.planned, &history, true);
-    result["history"] = json!(history);
-    result["prior_history"] = json!(prior_history);
+    result["history"] = Value::Array(history);
+    result["prior_history"] = Value::Array(prior_history);
     result["plan"] = json!(plan.plan);
     result["provider"] = json!(plan.provider);
     result["prefer_fresh"] = json!(plan.prefer_fresh);
@@ -141,35 +144,39 @@ fn saved_search(ws: &Workspace) -> Result<Option<(String, Value)>, RequestError>
     Ok(Some((run.task_id, result)))
 }
 
-/// Load only successfully collected pages from the user-sealed previous
-/// search. A retry must bind to the exact saved task, not arbitrary client data.
+/// Returns the successful pages in the saved `source_task` from `ws`, in prior
+/// and current page order. A retry uses these pages as its retained history.
+///
+/// # Errors
+/// Returns an error if the saved task is absent, superseded, invalid or its
+/// retained pages exceed the retry budget.
 pub fn previous_successful_history(
     ws: &Workspace,
     source_task: &str,
 ) -> Result<Vec<Value>, RequestError> {
-    let (id, saved) = saved_search(ws)?.ok_or("The earlier search history is unavailable")?;
+    let (id, mut saved) = saved_search(ws)?.ok_or("The earlier search history is unavailable")?;
     if id != source_task {
         return Err(
             "The earlier search changed; review the current results before retrying".into(),
         );
     }
-    let history = saved["history"]
-        .as_array()
-        .ok_or("Saved web search history is invalid")?;
-    let prior = match saved.get("prior_history") {
-        None | Some(Value::Null) => &[][..],
-        Some(Value::Array(items)) => items.as_slice(),
+    let Value::Array(history) = saved["history"].take() else {
+        return Err("Saved web search history is invalid".into());
+    };
+    let prior = match saved["prior_history"].take() {
+        Value::Null => Vec::new(),
+        Value::Array(items) => items,
         _ => return Err("Saved earlier search results are invalid".into()),
     };
     let mut groups = Vec::new();
-    for group in prior.iter().chain(history) {
+    for group in prior.into_iter().chain(history) {
         if group.get("error").is_some() {
             continue;
         }
         group["data"]["results"]
             .as_array()
             .ok_or("Saved search page is invalid")?;
-        groups.push(group.clone());
+        groups.push(group);
     }
     if serde_json::to_vec(&groups)
         .map_err(|_| "Could not serialize earlier search results")?
@@ -884,6 +891,12 @@ pub fn poll(id: &str, acknowledged: usize) -> Result<Value, String> {
     poll_task(id, acknowledged)?.ok_or_else(|| "Batch web search not found".into())
 }
 
+/// Returns progress for the batch `id` after `acknowledged` delivered pages,
+/// or its last saved result from `ws` after the worker has closed.
+///
+/// # Errors
+/// Returns an error if the task is unavailable, its acknowledgement is
+/// ahead of the worker, or the saved result cannot be read and validated.
 pub fn status(ws: &Workspace, id: &str, acknowledged: usize) -> Result<Value, RequestError> {
     if let Some(result) = poll_task(id, acknowledged)? {
         return Ok(result);
@@ -908,6 +921,8 @@ pub fn collect_background() -> Result<(), String> {
     Ok(())
 }
 
+/// Returns the active batch, its last result, or the latest saved receipt in
+/// `ws` for a client reconnecting without a task ID.
 pub fn pending_with_saved(ws: &Workspace) -> Result<Value, RequestError> {
     let mut current = pending()?;
     if current["active"] == false && current.get("last").is_none() {
