@@ -199,7 +199,9 @@ test('automatic assessments collect pending results and skip roles outside the c
       }
       if (path === '/api/fit/pending') {
         pendingReads += 1;
-        if (pendingReads === 1) archivedWhileChecking.archived = true;
+        if (pendingReads === 1) {
+          context.state.jobs = context.state.jobs.map(row => row === archivedWhileChecking ? {...row, archived: true} : row);
+        }
         if (pendingReads === 2) excludedWhileChecking.excluded_reasons = [reason];
         return { active: false };
       }
