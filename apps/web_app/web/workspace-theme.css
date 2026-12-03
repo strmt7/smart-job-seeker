@@ -269,6 +269,7 @@ aside { container-type: inline-size; container-name: workspace; }
 .resizable-split>.split-second { grid-column: 3; min-width: 0; }
 .resize-divider { position: relative; display: flex; grid-column: 2; align-self: stretch; align-items: center; justify-content: center; min-width: 10px; cursor: col-resize; touch-action: none; user-select: none; }
 .resize-divider[hidden] { display: none; }
+.resize-divider:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 /* Reflow even if a resize or zoom arrives before the script clears the desktop split. */
 @media(max-width:850px) {
   main.resizable-split { grid-template-columns: minmax(0,1fr)!important; }

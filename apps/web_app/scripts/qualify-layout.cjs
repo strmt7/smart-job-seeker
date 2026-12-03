@@ -58,7 +58,7 @@ fs.writeFileSync(
 );
 console.log('Layout evidence: '+scratch);
 let context, browser, page, build=null, phase='startup';
-const errors=[],failures=[],cases=[];
+const errors=[],failures=[],cases=[],keyboardSplits=[];
 async function visibleBox(locator,label){
   phase=label;
   await bounded(locator.waitFor({state:'visible',timeout:10000}),label+' visibility',11000);
@@ -443,7 +443,46 @@ async function checkSavedEmailDownload(address) {
     await page.bringToFront();
     await page.evaluate(() => setWorkspaceView('documents'));
     await settle();
+    async function checkKeyboardSplit(handle, paneSelector, setting, label) {
+      const read = () => handle.evaluate((node, selector) => ({
+        value: Number(node.getAttribute('aria-valuenow')),
+        min: Number(node.getAttribute('aria-valuemin')),
+        max: Number(node.getAttribute('aria-valuemax')),
+        controlled: document.getElementById(node.getAttribute('aria-controls')) === document.querySelector(selector),
+        width: document.querySelector(selector).getBoundingClientRect().width,
+        tabIndex: node.tabIndex,
+        focused: document.activeElement === node,
+      }), paneSelector);
+      const initial = await read();
+      if (!initial.controlled || initial.tabIndex !== 0 || !(initial.min > 0 && initial.max > initial.min))
+        throw Error(`${label} has no keyboard range or controlled pane`);
+      await handle.press('Home');
+      await settle();
+      const smallest = await read();
+      if (smallest.value !== initial.min || !smallest.focused) throw Error(`${label} did not reach its keyboard minimum`);
+      await handle.press('ArrowRight');
+      await settle();
+      const wider = await read();
+      if (wider.width <= smallest.width || wider.value <= smallest.value || !wider.focused)
+        throw Error(`${label} did not grow from the keyboard`);
+      await handle.press('End');
+      await settle();
+      const largest = await read();
+      if (largest.value !== initial.max || !largest.focused) throw Error(`${label} did not reach its keyboard maximum`);
+      await handle.press('ArrowLeft');
+      await settle();
+      const narrower = await read();
+      if (narrower.width >= largest.width || narrower.value >= largest.value || !narrower.focused)
+        throw Error(`${label} did not shrink from the keyboard`);
+      const saved = await page.evaluate(key => JSON.parse(sessionStorage.getItem('smart-jobseeker-layout-v1'))?.[key], setting);
+      if (!Number.isFinite(saved) || Math.abs(100 * saved - narrower.value) > 0.1)
+        throw Error(`${label} did not save its keyboard position`);
+      await handle.dblclick();
+      await settle();
+      keyboardSplits.push(setting);
+    }
     const divider = page.locator('main>.resize-divider');
+    await checkKeyboardSplit(divider, '#jobs-pane', 'jobs', 'Jobs and workspace divider');
     let box = await visibleBox(divider,'Main divider');
     await page.mouse.move(box.x + box.width / 2, box.y + 150);
     await page.mouse.down();
@@ -492,6 +531,7 @@ async function checkSavedEmailDownload(address) {
     await audit('viewport-change-during-drag');
     const libraryDivider = page.locator('.document-layout>.resize-divider');
     if (await libraryDivider.isVisible()) {
+      await checkKeyboardSplit(libraryDivider, '.document-library', 'library', 'Document library divider');
       const b = await visibleBox(libraryDivider.locator('span'),'Library resize grip'),
         before = await page
           .locator('.document-library')
@@ -523,6 +563,7 @@ async function checkSavedEmailDownload(address) {
     await settle();
     const reviewDivider = page.locator('.document-review-panes>.resize-divider');
     if (!(await reviewDivider.isVisible())) throw Error('Paired review divider missing');
+    await checkKeyboardSplit(reviewDivider, '#pdf-preview', 'review', 'Paired document review divider');
     let r = await visibleBox(reviewDivider.locator('span'),'PDF/text resize grip');
     const beforeReview = await page
       .locator('#pdf-preview')
@@ -775,7 +816,7 @@ async function checkSavedEmailDownload(address) {
     }catch(error){cleanupErrors.push(error.message);}
     if(cleanupErrors.length)process.exitCode=1;
     const redact=text=>String(text).replace(/[a-f0-9]{64}/gi,'[redacted]');
-    fs.writeFileSync(path.join(scratch,'results.json'),JSON.stringify({completed,phase,build,browserZoom,cases,savedEmail,failures,scriptErrors:errors.map(redact),error:fatal?redact(fatal.stack||fatal.message):null,cleanup:{errors:cleanupErrors.map(redact),appExited:child.exitCode!==null||child.signalCode!==null}},null,2));
+    fs.writeFileSync(path.join(scratch,'results.json'),JSON.stringify({completed,phase,build,browserZoom,cases,keyboardSplits,savedEmail,failures,scriptErrors:errors.map(redact),error:fatal?redact(fatal.stack||fatal.message):null,cleanup:{errors:cleanupErrors.map(redact),appExited:child.exitCode!==null||child.signalCode!==null}},null,2));
     console.log(JSON.stringify({scratch,completed,compiledAssets:!options['source-assets'],browserZoom,cases:cases.length,failures:failures.length,scriptErrors:errors.length,phase,cleanupErrors:cleanupErrors.length,examples:failures.slice(0,5)}));
     if(fatal)console.error(redact(fatal.stack||fatal.message));
   }

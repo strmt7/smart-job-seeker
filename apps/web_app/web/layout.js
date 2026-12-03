@@ -26,16 +26,17 @@
   }
 
   function splitSize(width, ratio, minimumFirst, minimumSecond) {
+    const limits = splitLimits(width, minimumFirst, minimumSecond);
+    if (!limits || !Number.isFinite(ratio)) return null;
+    return Math.min(limits.upper, Math.max(limits.lower, Math.round(limits.available * ratio)));
+  }
+
+  function splitLimits(width, minimumFirst, minimumSecond) {
     const available = width - 10;
-    if (
-      !Number.isFinite(width) ||
-      !Number.isFinite(ratio) ||
-      available < minimumFirst + minimumSecond
-    )
-      return null;
+    if (!Number.isFinite(width) || available < minimumFirst + minimumSecond) return null;
     const lower = Math.max(minimumFirst, Math.ceil(available * 0.15));
     const upper = Math.min(available - minimumSecond, Math.floor(available * 0.85));
-    return lower > upper ? null : Math.min(upper, Math.max(lower, Math.round(available * ratio)));
+    return lower > upper ? null : {available, lower, upper};
   }
 
   function readDisplay(storage) {
@@ -112,7 +113,10 @@
     divider.setAttribute('role', 'separator');
     divider.setAttribute('aria-orientation', 'vertical');
     divider.setAttribute('aria-label', label);
-    divider.title = 'Drag to resize. Double-click to restore the default size.';
+    if (!first.id) first.id = `waypoint-layout-${key}-primary`;
+    divider.setAttribute('aria-controls', first.id);
+    divider.tabIndex = 0;
+    divider.title = 'Drag or use the arrow keys to resize. Double-click to restore the default size.';
     const grip = document.createElement('span');
     grip.textContent = '⋮';
     grip.setAttribute('aria-hidden', 'true');
@@ -121,7 +125,7 @@
     first.classList.add('split-first');
     second.classList.add('split-second');
     let drag = null;
-    let previous;
+    let previous, previousWidth;
     const cancel = () => {
       if (!drag) return;
       const id = drag.pointer;
@@ -135,13 +139,37 @@
         ? splitSize(width, sizes[key], minimumFirst, minimumSecond)
         : null;
       if (pixels === null) cancel();
-      if (pixels === previous) return;
+      if (pixels === previous && (pixels === null || width === previousWidth)) return;
       previous = pixels;
+      previousWidth = width;
       divider.hidden = pixels === null;
       container.classList.toggle('resizable-split', pixels !== null);
       if (pixels === null) container.style.removeProperty('--split-columns');
-      else container.style.setProperty('--split-columns', `${pixels}px 10px minmax(0, 1fr)`);
+      else {
+        container.style.setProperty('--split-columns', `${pixels}px 10px minmax(0, 1fr)`);
+        const {available, lower, upper} = splitLimits(width, minimumFirst, minimumSecond);
+        const percent = size => (100 * size / available).toFixed(1);
+        divider.setAttribute('aria-valuemin', percent(lower));
+        divider.setAttribute('aria-valuemax', percent(upper));
+        divider.setAttribute('aria-valuenow', percent(pixels));
+      }
     };
+    divider.addEventListener('keydown', event => {
+      if (drag || divider.hidden || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      const width = container.getBoundingClientRect().width;
+      const limits = enabled(width) ? splitLimits(width, minimumFirst, minimumSecond) : null;
+      if (!limits) return;
+      event.preventDefault();
+      const {available, lower, upper} = limits;
+      const current = splitSize(width, sizes[key], minimumFirst, minimumSecond);
+      const target = {Home: lower, End: upper, ArrowLeft: current - 24, ArrowRight: current + 24}[event.key];
+      const pixels = Math.min(upper, Math.max(lower, target));
+      if (pixels === current) return;
+      sizes[key] = pixels / available;
+      save();
+      schedule();
+    });
     divider.addEventListener('pointerdown', (event) => {
       if (event.button !== 0 || drag || divider.hidden) return;
       event.preventDefault();
