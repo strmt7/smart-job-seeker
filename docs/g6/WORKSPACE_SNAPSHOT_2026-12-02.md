@@ -1416,3 +1416,40 @@ compiled suites. All 90 geometry and 358 browser-zoom cases passed with
 zero script errors. The evidence asset SHA-256 was
 `990a482992891db109bffe70f70198778de60a45cd9f97e10e8f908ba1681311`.
 [W3C window splitter pattern](https://www.w3.org/WAI/ARIA/apg/patterns/windowsplitter/)
+
+### Reviewing changed fields after a rescan · 3 December 2026
+
+A real Chromium fixture switched between Résumé and Cover letter sections.
+Both fields used the visible caption “Upload document.” The native reader
+returned the correct selector, requiredness and multiple-file capability
+for each section. The schema digest changed. There were zero submissions.
+
+The earlier compiled interface reported zero label changes when two file
+fields shared their caption. The updated view compares the selector and
+reviewed attributes. At 1,280 and 412 pixels, the new view named the changed
+field and left an older PDF review response with its retired field. A
+keyboard rescan moved focus to the new heading and associated the change
+summary with it. When the test moved focus to a workspace tab during a
+second rescan, that tab kept focus. The compiled UI tests used fictional
+navigation replies. All four listeners closed in each browser comparison.
+Linux passed 1,537 workspace tests in 43 sections, 198 JavaScript cases
+and 90 compiled viewport cases. The focus asset SHA-256 was
+`84ddc5edbc72ff1bb72149fbb30720cfabe222aad8fa861aa0e1e8c1f927ef30`.
+
+### Measuring the shape of a portable job tracker · 3 December 2026
+
+A CPU-only prototype read 120,000 fictional saved jobs from SQLite in
+stable ID order. It included 24,000 archived jobs and one archived title
+with French and Japanese characters. An independent JSON parser checked
+each ID and verified its archive flag, field set and deterministic order.
+The interchange shape used versioned UTF-8 JSON with 37,275,822
+decoded bytes and 7,093,976 gzip bytes. The local Python encode took
+2,048 ms in this fixture. The decoded SHA-256 was
+`909028e5a1fac9779c402a6e36201f74ec6dcaff34c0ffaa29edfd56f20aca37`.
+
+The production acceptance check will require the compiled read through
+the ordinary workspace worker, complete downloads at two browser widths,
+the exact ID and archive totals, and an error before a partial file
+can reach the browser. The workspace backup remains the documented way
+to recover the full application and document history.
+[JSON interchange format](https://www.rfc-editor.org/rfc/rfc8259.html)

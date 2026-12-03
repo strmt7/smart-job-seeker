@@ -11,10 +11,10 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU code checkpoint is `4bbf11d6`. Each verification row
+`acc24cee`. The CPU code checkpoint is `95016f12`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/4bbf11d62c705b4175c825d3316a6c682e466c55) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/95016f12419d748ba69d75077a8bab0d316282ce) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
 The December source map for `c7977d52` covers 272,393 physical lines across
 all 902 first-party source, test and configuration files. It maps
@@ -86,6 +86,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | Browser zoom and workspace reflow | One Windows run observed a desktop column extending beyond the 320 CSS pixel viewport at 400% zoom. CSS now applies the one-column width before the resize handler runs. The older Linux build failed a deterministic reproduction. The updated build passed 358 actual zoom and 90 geometry cases. [Reflow qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reflowing-the-workspace-during-browser-zoom--3-december-2026) |
 | Ranked reload at 120,000 jobs | After an oversized read, the opened ranked view reopens directly in the same tab. Both widths made zero repeat full requests and kept the exact selected role. An explicit successful full retry restored the full view in a separate small-workspace case. [Ranked reload qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-ranked-pages-without-another-oversized-read--3-december-2026) |
 | Keyboard pane sizing | The main, library and PDF/text dividers passed keyboard minimum, maximum, focus and saved preference checks. The compiled Linux geometry and actual browser-zoom suites passed all 90 and 358 cases. [Keyboard divider qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resizing-workspace-panes-with-the-keyboard--3-december-2026) |
+| Form rescan with repeated captions | Chromium distinguished the required résumé field from the optional multi-file cover-letter field on an actual local page. The compiled workspace displayed the replacement despite a shared caption. It returned keyboard focus to the new review and respected focus moved to another control. [Native and compiled rescan](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reviewing-changed-fields-after-a-rescan--3-december-2026) |
 | Saved review for a form attachment | The form and email share linked PDF review state. Both widths retried the current lookup, kept the correct finding after a delayed response, sent the exact acknowledgement and saved filename to an intercepted request and left Attach disabled after clearing selection. [Form attachment qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-a-linked-pdf-review-in-a-form--3-december-2026) |
 | Native HTML form ownership | The reader separates same-name choices owned by different forms and groups same-name choices with no form owner in the same document. A native group spanning visual containers appears as one required question for manual review. The 53-case Linux form cohort passed at the earlier checkpoint and all 13 radio cases passed after the ownerless-group fix. The fictional fixtures recorded zero submissions. [Form ownership evidence](FORM_INTELLIGENCE_RELEASE_PLAN.md#native-form-ownership--2-december-2026) · [Hosted cross-container check](https://github.com/strmt7/smart-job-seeker/actions/runs/47066222632) |
 | Ranked workspace at 90,000 jobs | Chromium at 1,280 and 412 pixels reopened exact active and archived jobs. Every row and sort agreed with the two baseline partitions. The shared response removed 7,978,674 decoded bytes on the 50,000-job workload. The 120,000-job case still reaches the 64 MiB decoded limit. [Ranked evidence comparison](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#sharing-repeated-evidence-across-ranked-rows) |
@@ -503,9 +504,10 @@ all five CI jobs at `3edb6bbe`.
    composer. At both widths the compiled form retained the exact PDF,
    attachment name and linked review under interruptions. A fictional
    rescan replaced the résumé field with a cover-letter field without
-   applying the retired request. Next, use a real native CPU form capture
-   for the same rescan. Check current field labels, selected documents and
-   attempt history across the change.
+   applying the retired request. Native Chromium independently verified
+   the same-caption file fields and their constraints. Next, qualify
+   the full native form workflow through populated fields and application
+   history with a fictional local form and staged documents.
    [Replacement review qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-replacement-approvals-current--3-december-2026) · [Form PDF qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-a-linked-pdf-review-in-a-form--3-december-2026)
 3. For browser form extraction, map the Rust wrapper, embedded browser
    expression, result fields and consumers. Preserve field identity, order,
@@ -517,6 +519,24 @@ all five CI jobs at `3edb6bbe`.
    the next checkpoint. Use the actual host language to resolve parser
    recovery markers in PowerShell, CSS or embedded expressions.
 [Source and parser scope](architecture/SOURCE_AUDIT_2026-11-21.md#structural-coverage-of-the-december-2-tree)
+
+### Portable saved jobs
+
+1. Export a versioned JSON list with the saved ID, title, employer,
+   location, listing address, source, application stage, archive flag and
+   requisition. Retain the application's normal ordering rules elsewhere.
+   A portable list orders records by saved ID so offline comparisons are
+   repeatable.
+2. Read the fields in one database snapshot without loading descriptions
+   or application materials. Reuse the workspace transport bounds and
+   complete the file in memory before returning it. Handle a failed read
+   or exceeded bound before starting a browser download.
+3. Put the download in Storage. Verify it from the ordinary workspace
+   and after an oversized ranking response. Independently parse the
+   120,000-job file, match all saved IDs, verify stage and archive counts
+   and reopen multilingual text exactly. Record both native Windows and
+   compiled browser behavior.
+   [Portable format prototype](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#measuring-the-shape-of-a-portable-job-tracker--3-december-2026)
 
 ## PC-return runbook
 
