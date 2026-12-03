@@ -895,6 +895,32 @@ have named cases in the release plan. Whole-file semantic coverage remains
 open for the surrounding dispatcher, form preview and browser extractor.
 [Pay evidence](../g1/BOARD_SALARY_2026-12-02.md) · [Composer and attachment checks](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-an-email-suggestion-and-its-attachments)
 
+### December 3 source and route coverage
+
+The Git-object pass at `4dc0775eeffa8ee03ea52781f20bde155fed2269`
+mapped 266,876 lines in 893 first-party files and 12,188 function or
+callback spans. It indexed 1,561 tracked files in total. The ledger
+SHA-256 was `ad6cac80ac8e61115db1586033623854bbd280bf70f26d31f9d41927df715c6f`.
+The 6,234-line request dispatcher contains 796 direct branch sites.
+The form preview spans 99,322 source bytes and the browser form
+extractor spans 91,849.
+
+A separate syntax pass examined all 146 Rust application source files
+and 10 browser JavaScript files. It matched 224 literal client API
+addresses to production code and traced the computed form experience
+address to five fixed operations. The route ledger SHA-256 was
+`3ee5dd6b26de86b89d42d4d95078d6ded8c1594c4a72a54737aa887f9858d9c6`.
+HTTP methods, request and response types, and context guards still need
+workflow-specific semantic verification. Line and branch counts describe
+structural coverage. The complete semantic review remains open.
+
+The selected-pay review followed the displayed revision from the panel
+through its local route, public connector, worker and persisted check.
+Independent cases exercised conflicting responses, out-of-order results,
+late listing changes and reopen. The radio review followed native ownership
+through named containers, explicit form attributes, shared selectors and
+the recorded checked values. [Pay verification](../g1/BOARD_SALARY_2026-12-02.md#selected-posting-check--3-december-2026) · [Native form review](../FORM_INTELLIGENCE_RELEASE_PLAN.md#native-form-ownership--2-december-2026)
+
 ### Application history and document evidence reads
 
 | Complete source file | Physical lines | SHA-256 prefix |

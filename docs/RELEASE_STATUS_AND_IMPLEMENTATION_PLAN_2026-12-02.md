@@ -1,6 +1,6 @@
 # Release status and implementation plan
 
-2 December 2026 · Single-worker development on `main` · Windows-first prototype
+Updated 3 December 2026 · Single-worker development on `main` · Windows-first prototype
 
 A job seeker can save and shortlist a role, archive it without losing its
 application stage, prepare an unsent email with selected PDFs, and recover the
@@ -11,19 +11,21 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU code checkpoint is `d18178e9`. Each verification row
+`acc24cee`. The CPU code checkpoint is `4dc0775e`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/d18178e98c3f1adcea64a885dd8a4c806a56a254) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/4dc0775eeffa8ee03ea52781f20bde155fed2269) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December syntax map covers 265,582 physical lines across all 886
+The December syntax map covers 266,876 physical lines across all 893
 first-party source, test and configuration files on that commit. It maps
-12,118 function and callback spans. The recorded manual reviews cover 45
+12,188 function and callback spans. A second pass matched 224 literal
+browser API addresses and resolved five operations behind one computed path.
+The recorded manual reviews cover 45
 whole files at an earlier revision and eight archive, installation and
 document files at a later revision, with overlap. The remaining semantic
 review starts at the route dispatcher, the form preview and browser form
 extraction. Each refactor has an entry point and a workflow test below.
-[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-2-workspace-architecture) · [Source map and review coverage](architecture/SOURCE_AUDIT_2026-11-21.md#structural-coverage-of-the-december-2-tree)
+[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-2-workspace-architecture) · [Source map and review coverage](architecture/SOURCE_AUDIT_2026-11-21.md#december-3-source-and-route-coverage)
 
 ## What changed for a job seeker
 
@@ -75,6 +77,10 @@ packet and the number of incorrect ready states are meaningful comparisons.
 
 | Check | Result and scope |
 | --- | --- |
+| Current CPU checkpoint | Linux passed 1,526 Rust tests, zero failed and 328 ignored in 43 sections. All 191 JavaScript cases across 177 test files, 90 compiled Chromium layout cases and the Clippy checks for the modified crates passed. The previous checkpoint's five hosted jobs passed. The new Windows run includes live Greenhouse and Ashby pay. [Previous hosted jobs](https://github.com/strmt7/smart-job-seeker/actions/runs/46949780454) · [Current native pay run](https://github.com/strmt7/smart-job-seeker/actions/runs/47065058081) |
+| Native HTML form ownership | The old reader combined radio options from two different forms and split a detached question. The fixed reader returns three question groups and reads back both existing selections under the correct form. The 53-case Linux browser cohort passed, with zero submissions on the new fixture. [Form ownership evidence](FORM_INTELLIGENCE_RELEASE_PLAN.md#native-form-ownership--2-december-2026) |
+| Ranked workspace at 90,000 jobs | Chromium at 1,280 and 412 pixels reopened exact active and archived jobs. Every row and sort agreed with the two baseline partitions. The shared response removed 7,978,674 decoded bytes on the 50,000-job workload. The 120,000-job case still reaches the 64 MiB decoded limit. [Ranked evidence comparison](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#sharing-repeated-evidence-across-ranked-rows) |
+| Selected Greenhouse pay | The compiled parser reproduced all 12 captured responses, including two on-target earnings ranges and five empty lists. Schema 63 upgraded to 64 and reopened the same three roles. Native Linux requests returned reachability failures. [Implementation and replay evidence](g1/BOARD_SALARY_2026-12-02.md#selected-posting-check--3-december-2026) |
 | Rust workspace | Linux passed 1,517 tests, zero failed and 327 ignored in 43 sections with full saved-draft paging at `08ae09f9`. The 174 UI scripts and 90 compiled Linux layout cases passed. Hosted Windows at `d60813eb` passed 1,635, zero failed and 462 ignored in 43 sections. That Windows build also passed warnings-denied Clippy and 358 compiled layout cases including real browser zoom. Earlier LCOV measured 99,991 of 163,866 lines across 231 Rust files (61.02%). [Hosted Windows build](https://github.com/strmt7/smart-job-seeker/actions/runs/46924556553/job/143615505288) |
 | Current listing checkpoint on Windows | At `3edb6bbe` all five CI jobs passed. The supported Windows build passed 1,639 workspace tests, zero failed, with 462 ignored in 43 sections. It also passed warnings-denied Clippy, the optimized build and the 358-case layout and real-zoom check. [All CI jobs](https://github.com/strmt7/smart-job-seeker/actions/runs/46933142311) |
 | Document recovery and history | With 90,000 roles, a browser with a pending completed document opened it independently of the oversized jobs list. With 1,021 drafts for one role, both widths reached the oldest exact ID across 21 pages. The Linux browser recovery used a fictional completed task and the archive test exercised metadata. [Recovery and paging evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-completed-document-independently-of-the-jobs-list) |
@@ -220,16 +226,15 @@ packet and the number of incorrect ready states are meaningful comparisons.
    falls outside the queue. Reopen after overlapping import and verify the
    reviewed choice and authoritative application identity.
 
-6. Ashby tiered compensation now survives issuer revisions, a schema-62
-   upgrade and a native Windows restart. Implement a user-requested Greenhouse
-   detail lookup for a saved job. Use the documented public posting ID, verify
-   the returned ID and listing URL, and retain every range title, amount in
-   cents, currency and disclosure. Show the check time and distinguish an
-   empty range list from a failed lookup. The December sample includes annual
-   base salary and on-target earnings. Keep these categories distinct.
-   Qualify a changed posting, late response, source outage and reopen before
-   enabling any compensation comparison in ranking.
-   [Greenhouse detail sample](g1/BOARD_SALARY_2026-12-02.md#greenhouse-pay-on-individual-postings)
+6. Ashby tiered compensation survives issuer revisions, a schema-62
+   upgrade and a native Windows restart. Greenhouse selected-posting pay
+   now checks the saved revision. Its fixtures cover a changed posting,
+   late response, outage and reopen. Complete live Windows verification,
+   then compare the captured evidence with the selected posting at desktop
+   and narrow widths. Before enabling compensation comparisons, define what
+   evidence is needed for base pay, on-target earnings, interval, currency,
+   geography and gross or net basis. Mark ambiguous terms for review.
+   [Greenhouse check](g1/BOARD_SALARY_2026-12-02.md#selected-posting-check--3-december-2026)
 
 [Discovery cohort](g1/PUBLIC_DISCOVERY_COHORT_2026-11-20.md) · [Fit protocol](g1/FIT_PANEL_PROTOCOL_2026-11-23.md) · [Compiled fit workflow](../tools/qualify_fit_workflow.py) · [CPU duplicate review](g1/CPU_DUPLICATE_REVIEW_2026-12-02.md)
 

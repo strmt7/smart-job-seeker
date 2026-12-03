@@ -8,9 +8,9 @@
   "form_intelligence_plan": "docs/FORM_INTELLIGENCE_RELEASE_PLAN.md",
   "next_task": "R02",
   "implementation_status": {
-    "date": "2026-12-02",
+    "date": "2026-12-03",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "d18178e98c3f1adcea64a885dd8a4c806a56a254",
+    "code_checkpoint": "4dc0775eeffa8ee03ea52781f20bde155fed2269",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -20,13 +20,29 @@
     "native_scored_on_this_intake": 0
   },
   "latest_cpu_verification": {
-    "date": "2026-12-02",
-    "code_checkpoint": "d18178e98c3f1adcea64a885dd8a4c806a56a254",
-    "rust_checkpoint": "873330af9e5e1fae9b48f86abc3e61a9528bb049",
-    "linux_workspace": {"passed": 1521, "failed": 0, "ignored": 327, "sections": 43},
-    "linux_ui_scripts": {"passed": 175, "failed": 0},
+    "date": "2026-12-03",
+    "code_checkpoint": "4dc0775eeffa8ee03ea52781f20bde155fed2269",
+    "rust_checkpoint": "4dc0775eeffa8ee03ea52781f20bde155fed2269",
+    "linux_workspace": {"passed": 1526, "failed": 0, "ignored": 328, "sections": 43},
+    "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 191},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
+    "native_form_ownership": {
+      "source": "c62d940f8494068ec76b65d7ce06612b84fb886b", "hosted_run": 46949780454,
+      "linux_form_cases": 53, "radio_cases_in_cohort": 11, "fixture_form_submissions": 0,
+      "evidence": "docs/FORM_INTELLIGENCE_RELEASE_PLAN.md#native-form-ownership--2-december-2026"
+    },
+    "ranked_workspace_shared_evidence": {
+      "source": "cb4af5c3", "verified_rows": 90000, "widths": [1280,412],
+      "paired_decoded_bytes_at_50000": [40542397,32563723], "explicit_size_limit_at_rows": 120000,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#sharing-repeated-evidence-across-ranked-rows"
+    },
+    "greenhouse_detail_pay": {
+      "captured_responses_checked": 12, "with_published_ranges": 7, "empty": 5, "on_target_earnings": 2,
+      "schema_upgrade": [63,64], "linux_native_connection_failures": 3, "roles_reopened": 3,
+      "windows_live_run": 47065058081,
+      "evidence": "docs/g1/BOARD_SALARY_2026-12-02.md#selected-posting-check--3-december-2026"
+    },
     "compiled_workspace": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md",
     "publisher_revision": "docs/g1/BOARD_LISTING_MOVES_2026-12-02.md",
     "remote_location": "docs/g1/JOBICY_REMOTE_LOCATION_2026-12-02.md",
