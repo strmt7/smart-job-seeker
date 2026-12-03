@@ -929,12 +929,17 @@ fn fit_reviewed_facts(ws: &Workspace) -> Result<Vec<String>, waypoint_workspace:
         .collect())
 }
 
+/// Reads the saved candidate profile in `ws`, or an empty profile before setup.
+/// Returns an error when the stored profile cannot be read or decoded.
+fn load_fit_profile(ws: &Workspace) -> Result<Value, request_error::RequestError> {
+    match ws.candidate_profile()? {
+        Some(text) => serde_json::from_str(&text).map_err(|_| "stored profile is invalid".into()),
+        None => Ok(json!({})),
+    }
+}
+
 fn load_fit_instructions(ws: &Workspace) -> Result<String, String> {
-    let profile: Value = match ws.candidate_profile().map_err(|error| error.to_string())? {
-        Some(text) => serde_json::from_str(&text).map_err(|_| "stored profile is invalid")?,
-        None => json!({}),
-    };
-    profile_fit_instructions(&profile)
+    profile_fit_instructions(&load_fit_profile(ws)?)
 }
 
 fn fit_candidate_context(ws: &Workspace) -> Result<(Vec<String>, String), String> {

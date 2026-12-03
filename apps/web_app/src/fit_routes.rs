@@ -1,14 +1,14 @@
 //! HTTP routes for starting, collecting and reviewing saved-job assessments.
 
 use crate::{
-    fit_assessment_inputs, fit_batch_summary, fit_review_revision, fit_sort_batch, fit_task,
-    json_reply, model_preferences, now, random_id, read_fit, read_fit_assessment_inputs,
-    request_error::RequestError, FitAssessmentInputs,
+    campaign_constraints, fit_assessment_inputs, fit_batch_summary, fit_review_revision,
+    fit_sort_batch, fit_task, json_reply, load_fit_profile, model_preferences, now, random_id,
+    read_fit, read_fit_assessment_inputs, request_error::RequestError, FitAssessmentInputs,
 };
 use serde_json::{json, Value};
 use std::io::Write;
-use waypoint_domain::{JobIdentityId, Sha256Digest};
-use waypoint_workspace::Workspace;
+use waypoint_domain::{ApplicationState, JobIdentityId, ObservationStatus, Sha256Digest};
+use waypoint_workspace::{RankedEntry, Workspace};
 
 /// Replies for a recognized assessment POST `path` with its decoded JSON `body`.
 /// Uses the `ws` owner for task input, current assessments and review writes.
@@ -49,8 +49,9 @@ fn saved_job(body: &Value) -> Result<JobIdentityId, RequestError> {
     JobIdentityId::new(id).map_err(|error| error.to_string().into())
 }
 
-/// Starts an assessment for the saved `id` in `body` and returns the task ID.
-/// Uses the reviewed candidate inputs in `ws` and the selected local runtime.
+/// Starts an assessment for the saved `id` in `body` using the reviewed
+/// inputs in `ws` and the selected local runtime. Returns the task ID or,
+/// for `automatic` requests, a reason that the saved job was skipped.
 ///
 /// # Errors
 /// Returns an error if the job, candidate inputs or runtime cannot be prepared.
@@ -60,6 +61,16 @@ fn start(
     #[cfg(test)] readiness_fixture: Option<std::net::SocketAddr>,
 ) -> Result<Value, RequestError> {
     let job_id = saved_job(body)?;
+    let automatic = match body.get("automatic") {
+        Some(value) => value.as_bool().ok_or("Invalid assessment mode")?,
+        None => false,
+    };
+    if automatic {
+        let skipped = ws.read_snapshot(|ws| automatic_skip(ws, &job_id, &load_fit_profile(ws)?))?;
+        if let Some(reason) = skipped {
+            return Ok(json!({"status":"skipped","reason":reason}));
+        }
+    }
     let FitAssessmentInputs {
         pool,
         instructions,
@@ -88,6 +99,35 @@ fn start(
         },
     )?;
     Ok(json!({"task_id":task_id}))
+}
+
+/// Checks `job_id` and the saved `profile` for an automatic assessment in
+/// `ws`. Returns a skip reason when automatic work is off, or the exact role
+/// is absent, excluded, archived, unavailable or beyond preparation.
+fn automatic_skip(
+    ws: &Workspace,
+    job_id: &JobIdentityId,
+    profile: &Value,
+) -> Result<Option<&'static str>, RequestError> {
+    if profile["auto_assess_ai"] == "off" {
+        return Ok(Some("disabled"));
+    }
+    let constraints = campaign_constraints(profile)?;
+    let Some(RankedEntry::Eligible(row)) = ws.ranked_job(job_id, &constraints, &[], now())? else {
+        return Ok(Some("inactive_job"));
+    };
+    let eligible_stage = matches!(
+        row.job.state,
+        ApplicationState::Discovered | ApplicationState::Shortlisted | ApplicationState::Prepared
+    );
+    let archived = ws.job_visibility(job_id)?.is_some_and(|item| item.archived);
+    let unavailable = ws.jobicy_observation(job_id)?.is_some_and(|item| {
+        matches!(
+            item.status,
+            ObservationStatus::Closed | ObservationStatus::Unknown
+        )
+    });
+    Ok((!eligible_stage || archived || unavailable).then_some("inactive_job"))
 }
 
 /// Requests cancellation for the task in `body`, optionally bound to `job_id`.
@@ -259,4 +299,50 @@ fn reply_batch(stream: &mut impl Write, ws: &Workspace, body: &Value) -> Result<
         json_reply(stream, "200 OK", json!({"results":results}));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn automatic_fit_admission_uses_current_workspace_settings_and_visibility() {
+        let mut ws = Workspace::in_memory().unwrap();
+        let added = crate::manual_job::add(
+            &mut ws,
+            &json!({"url":"https://example.test/fictional","title":"Fictional role","employer":"Fictional employer"}),
+            1,
+        )
+        .unwrap();
+        let id = saved_job(&added).unwrap();
+        let automatic = json!({"id":id,"automatic":true});
+        assert_eq!(automatic_skip(&ws, &id, &json!({})).unwrap(), None);
+
+        ws.save_candidate_profile(r#"{"auto_assess_ai":"off"}"#)
+            .unwrap();
+        assert_eq!(
+            start(&ws, &automatic, None).unwrap(),
+            json!({"status":"skipped","reason":"disabled"})
+        );
+        ws.save_candidate_profile(r#"{"auto_assess_ai":"on"}"#)
+            .unwrap();
+        ws.set_job_visibility(&id, true, 0).unwrap();
+        assert_eq!(
+            start(&ws, &automatic, None).unwrap(),
+            json!({"status":"skipped","reason":"inactive_job"})
+        );
+        let manual = json!({"id":id});
+        assert!(start(&ws, &manual, None)
+            .unwrap_err()
+            .to_string()
+            .contains("Add reviewed qualifications"));
+
+        ws.set_job_visibility(&id, false, 1).unwrap();
+        ws.set_state(&id, ApplicationState::ExternalAttested)
+            .unwrap();
+        assert_eq!(
+            start(&ws, &automatic, None).unwrap(),
+            json!({"status":"skipped","reason":"inactive_job"})
+        );
+    }
 }

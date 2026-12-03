@@ -206,6 +206,7 @@ test('automatic assessments collect pending results and skip roles outside the c
         return { active: false };
       }
       if (path === '/api/fit/start') {
+        assert.equal(body.automatic, true);
         started.push(body.id);
         return { task_id: 'started' };
       }
@@ -238,4 +239,18 @@ test('automatic assessments collect pending results and skip roles outside the c
   };
   await context.runAutomaticFit();
   assert.deepEqual(started, []);
+
+  context.rankedRecovery = false;
+  context.api = async (path, body) => {
+    if (path !== '/api/fit/start') return api(path, body);
+    assert.equal(body.automatic, true);
+    started.push(body.id);
+    return {status: 'skipped', reason: body.id === 'active' ? 'inactive_job' : 'disabled'};
+  };
+  finished.length = 0;
+  await context.runAutomaticFit();
+  assert.deepEqual(started, ['active', 'unconfirmed']);
+  assert.deepEqual(finished, []);
+  assert.equal(memory.size, 0);
+  assert.equal(nodes.get('#auto-fit-status').textContent, 'Automatic estimates are off in saved settings.');
 });

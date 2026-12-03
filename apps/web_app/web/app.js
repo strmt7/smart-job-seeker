@@ -3893,7 +3893,17 @@ async function runAutomaticFit() {
         }
         status.textContent = 'Estimating job matches locally, one at a time…';
         sessionStorage.setItem('waypoint-auto-fit-intent', item.id);
-        const started = await api('/api/fit/start', {id: item.id});
+        const started = await api('/api/fit/start', {id: item.id, automatic: true});
+        if (started.status === 'skipped') {
+          sessionStorage.removeItem('waypoint-auto-fit-intent');
+          if (started.reason === 'disabled') {
+            status.textContent = 'Automatic estimates are off in saved settings.';
+            retry.hidden = true;
+            return;
+          }
+          if (started.reason !== 'inactive_job') throw new Error('Unknown automatic assessment outcome');
+          continue;
+        }
         sessionStorage.setItem('waypoint-auto-fit', JSON.stringify({job: item.id, task: started.task_id}));
         sessionStorage.removeItem('waypoint-auto-fit-intent');
         await collect(item.id, started.task_id);
