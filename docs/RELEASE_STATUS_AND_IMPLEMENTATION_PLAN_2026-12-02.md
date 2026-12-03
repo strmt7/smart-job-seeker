@@ -82,16 +82,17 @@ packet and the number of incorrect ready states are meaningful comparisons.
 
 | Check | Result and scope |
 | --- | --- |
-| Current CPU checkpoint | Linux passed 1,545 Rust tests, zero failed and 332 ignored in 43 sections at `1658238f`. All 198 JavaScript cases and 90 compiled Chromium layout cases passed at the unchanged browser source. The two saved-fit sorts walked exact IDs and rejected concurrent archive or instruction changes. [Saved-assessment sort qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-saved-assessment-sort-on-one-revision--3-december-2026) |
+| Current CPU checkpoint | Linux passed 1,547 Rust tests, zero failed and 332 ignored in 43 sections at `91f93d83`. All 198 JavaScript cases passed at the unchanged browser source. Layout qualification `734f3ff6` passed 358 actual zoom cases and three keyboard dividers. The two saved-fit sorts walked exact IDs and rejected concurrent archive or instruction changes. [Saved-assessment sort qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-saved-assessment-sort-on-one-revision--3-december-2026) |
 | Duplicate review across Unicode encodings | A composed and decomposed French title now reach the same proposal from either saved listing. The original 104-case cohort retained the same 86 proposals, exact reasons and archived draft bytes. [Unicode duplicate qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#comparing-canonically-equivalent-role-names--3-december-2026) |
 | Requisition evidence from public boards | The compiled before/after comparison of 36 distinct internal jobs from one Greenhouse board reduced pending comparisons from 630 to four. A genuine shared requisition and the original 104-case outcomes survived. [Greenhouse qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-greenhouse-requisition-references-out-of-duplicate-suggestions--3-december-2026) |
 | Archived requisition correction and held-out duplicates | A historical Greenhouse reference became a verified identifier on the same archived, shortlisted job and survived restart. Across five boards, review found 23 of 25 related pairs and also proposed all 21 purposely selected same-title pairs with distinct internal IDs. The sample had zero automatic decisions. [Correction and sampling method](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#archived-correction-and-held-out-related-postings) |
 | Exact saved listing with canonically equivalent wording | The compiled manual intake reopened the same job after a composed/decomposed title and employer match, kept the original wording, and refused the distinct accent-free title. The Greenhouse pay parser also kept its exact posting and address checks. [Identity comparison evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#same-listing-text-in-two-unicode-forms) |
 | Requisition retention after a board refresh | The workspace retained the known requisition through a reference-only refresh and an updated description. An explicit new requisition replaced it. A different role title with an omitted requisition cleared the earlier identifier. The exact archive and shortlist state survived. [Refresh evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#requisition-recovery-across-board-refresh) |
+| Board-reported identity in duplicate review | All 46 held-out pairs showed the correct shared or distinct underlying job evidence in both directions. All 92 public postings survived cold reopen. All 104 earlier cases kept the same proposals and reasons. Schema 67 preserves the original review revision on upgrade and invalidates a stale choice when publisher evidence changes. [Board identity qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#board-reported-job-identity-in-duplicate-review) |
 | Browser zoom and workspace reflow | One Windows run observed a desktop column extending beyond the 320 CSS pixel viewport at 400% zoom. CSS now applies the one-column width before the resize handler runs. The older Linux build failed a deterministic reproduction. The updated build passed 358 actual zoom and 90 geometry cases. [Reflow qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reflowing-the-workspace-during-browser-zoom--3-december-2026) |
 | Ranked reload at 120,000 jobs | After an oversized read, the opened ranked view reopens directly in the same tab. Both widths made zero repeat full requests and kept the exact selected role. An explicit successful full retry restored the full view in a separate small-workspace case. [Ranked reload qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-ranked-pages-without-another-oversized-read--3-december-2026) |
 | Keyboard pane sizing | The main, library and PDF/text dividers passed keyboard minimum, maximum, focus and saved preference checks. The compiled Linux geometry and actual browser-zoom suites passed all 90 and 358 cases. [Keyboard divider qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resizing-workspace-panes-with-the-keyboard--3-december-2026) |
-| Job tracker download at 120,000 jobs | An independent parser matched every exported ID, title, stage and archive flag at both widths. The compressed Linux qualifier read returned all rows after restart. A separately oversized real response returned a typed error before any file body. [Export qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#measuring-the-shape-of-a-portable-job-tracker--3-december-2026) |
+| Job tracker download at 120,000 jobs | An independent parser matched every exported ID, title, stage and archive flag at both widths. The Linux and encrypted Windows runs returned the same complete payload after restart. A separately oversized real response returned a typed error before any file body. The optional Windows run stopped later at keyboard verification. [Export qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#measuring-the-shape-of-a-portable-job-tracker--3-december-2026) |
 | Form rescan with repeated captions | Chromium distinguished the required résumé field from the optional multi-file cover-letter field on an actual local page. The compiled workspace displayed the replacement despite a shared caption. It returned keyboard focus to the new review and respected focus moved to another control. [Native and compiled rescan](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reviewing-changed-fields-after-a-rescan--3-december-2026) |
 | Saved review for a form attachment | The form and email share linked PDF review state. Both widths retried the current lookup, kept the correct finding after a delayed response, sent the exact acknowledgement and saved filename to an intercepted request and left Attach disabled after clearing selection. [Form attachment qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-a-linked-pdf-review-in-a-form--3-december-2026) |
 | Native HTML form ownership | The reader separates same-name choices owned by different forms and groups same-name choices with no form owner in the same document. A native group spanning visual containers appears as one required question for manual review. The 53-case Linux form cohort passed at the earlier checkpoint and all 13 radio cases passed after the ownerless-group fix. The fictional fixtures recorded zero submissions. [Form ownership evidence](FORM_INTELLIGENCE_RELEASE_PLAN.md#native-form-ownership--2-december-2026) · [Hosted cross-container check](https://github.com/strmt7/smart-job-seeker/actions/runs/47066222632) |
@@ -263,16 +264,15 @@ packet and the number of incorrect ready states are meaningful comparisons.
    criterion judgments and their supporting facts must survive the change.
 5. The public Greenhouse comparison separated internal job IDs from the
    opening-reference label and replayed 36 distinct jobs for review.
-   A separate five-board holdout preserved 23 strong existing proposals
-   and exposed two missed related pairs. Before adding board-internal
-   evidence, keep the external posting ID as the saved job key. Bind any
-   underlying job ID to the verified board and exact public post. Backfill
-   only when a permitted board refresh supplies that evidence. Treat a
-   shared internal ID as a candidate for human review, and show different
-   internal IDs alongside the existing title and requisition evidence.
-   Replay both halves of the holdout including changed and absent internal
-   IDs. Verify exact attachments and application histories after refresh
-   and restart before using the hint in the default review.
+   A separate five-board holdout preserved 23 existing proposals and
+   exposed two missed related pairs. The app now ties the underlying job
+   evidence to each exact public address and board. Only a permitted board
+   refresh populates that evidence. The review explains shared and distinct
+   internal IDs, and a changed or removed ID advances the review revision.
+   Next, offer the missed matches for explicit comparison in the saved
+   job review. Keep both post identities and routes intact. Replay both
+   halves of the holdout, add a paged board group, and verify exact saved
+   application history after refresh and restart.
    Extend the 104-pair fictional set with independently labeled public
    examples of genuine reused requisitions and cross-provider syndicated
    copies. Run the checked-in CPU qualification and retain its binary and
@@ -560,9 +560,11 @@ documents so later records can cite the exact code that ran.
 3. The compiled browser checks exercised the exact file at both widths
    after the ordinary ranked response reached its limit. The compiled
    Linux endpoint passed the extended 120,000-row qualifier after
-   restart. Use the opt-in Windows run to verify the same export through
-   the encrypted workspace. Afterward, repeat the download from the
-   installed standard-account workspace and parse the retained bytes.
+   restart. The opt-in Windows run confirmed the same export through the
+   encrypted workspace and later failed its keyboard check. The standard
+   Windows run on that source passed. Repeat the download from the installed
+   standard-account workspace and parse the retained bytes. Check the
+   updated keyboard qualifier on Windows as an independent gate.
    [Export evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#measuring-the-shape-of-a-portable-job-tracker--3-december-2026) · [Hosted verification](https://github.com/strmt7/smart-job-seeker/actions/runs/47118224320)
 
 ## PC-return runbook

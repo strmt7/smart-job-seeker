@@ -1462,8 +1462,17 @@ contained 53,786,938 decoded bytes and 2,995,359 compressed bytes. The
 request completed in 672 ms. Four owned listeners closed in the
 browser cohort and two in the shared qualifier. Linux passed 1,538
 Rust tests in 43 sections, 198 JavaScript cases and 358 Chromium zoom
-cases. The opt-in Windows run for the same source is queued. Use the
-workspace backup to recover the full application and document history.
+cases. The opt-in Windows executable exported the same 120,000 jobs, with
+24,001 archived and identical compressed and decoded byte counts, in
+724.45 ms after reopening the encrypted workspace. The independent
+control finished during the cold ranked read and both listeners closed.
+The export step passed. A later keyboard divider check failed in the same
+run after 336 viewport cases with zero geometry failures. The standard
+run on the same source passed all five jobs and its keyboard check. The
+updated qualifier waits for live viewport geometry and focus before
+sending keyboard input. It passed all three dividers and 358 Linux zoom
+cases. The rerun on Windows is pending. Use the workspace backup to
+recover the full application and document history.
 [JSON interchange format](https://www.rfc-editor.org/rfc/rfc8259.html) · [Native CI run](https://github.com/strmt7/smart-job-seeker/actions/runs/47118224320)
 
 ### Comparing canonically equivalent role names · 3 December 2026
@@ -1611,3 +1620,33 @@ the new observation cleared the old identifier. The separate legacy test
 still removed a public post ID previously mistaken for a requisition.
 Linux passed 78 workspace-crate tests and 1,545 workspace-wide tests in
 43 sections. Focused Clippy passed.
+
+#### Board-reported job identity in duplicate review
+
+Schema 67 stores public posting IDs and underlying job IDs from
+permitted Greenhouse board refreshes. The comparison uses evidence bound
+to the current listing addresses on one board. If the board supplies
+different internal IDs, the reviewer sees that fact alongside the title
+and requisition evidence. The test for changed or missing evidence also
+refused a stale decision revision, preserved the existing reviewed
+choice and kept both original application routes. A schema 66 fixture
+reopened with its existing saved decision and revision.
+
+A compiled workspace replay of the five-board holdout correctly explained
+all 25 shared underlying jobs and 21 distinct same-title comparisons in
+both directions. The normal matcher still proposed 23 of the 25 related
+pairs. The two others were opened by explicitly selecting their exact
+counterpart. All 92 posting identities survived restart, along with the
+46 shortlist and archive flags applied to one side of each pair. The
+replay input SHA-256 was
+`306cc5aeb64e7618643cdfe4757c7273a78be902d98c78562faba8797fceea4a`.
+The compiled workspace probe SHA-256 was
+`587babcb594ca0cae3aaebd29a5dfde91111ccd4f0cfdc313cd816f62b73c687`.
+
+The headless application repeated all 104 original fictional cases with
+the same proposals and reasons. Seven decisions reopened. Its own
+1,165-byte unsent draft was identical before and after restart. The
+application SHA-256 was
+`7950efebc4eb54fa66df3983b555a4db6efa6df33f35e1068453cc9b05ebbad7`.
+Linux passed 1,547 workspace-wide tests in 43 sections and focused Clippy.
+[Greenhouse public posting and job fields](https://docs.greenhouse.io/job-board.html#list-jobs)

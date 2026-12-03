@@ -21,9 +21,9 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "1658238fd36015ec838548b52cd4293f7b4c3a44",
-    "rust_checkpoint": "1658238fd36015ec838548b52cd4293f7b4c3a44",
-    "linux_workspace": {"passed": 1545, "failed": 0, "ignored": 332, "sections": 43},
+    "code_checkpoint": "734f3ff63a02ef35336fa3e7e4f62d7bcfbc82d4",
+    "rust_checkpoint": "91f93d8370f1ba348c767bd0f3550ea2d7acb463",
+    "linux_workspace": {"passed": 1547, "failed": 0, "ignored": 332, "sections": 43},
     "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 198},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
@@ -233,6 +233,11 @@
       "jobs_in_fixture": 120000, "widths": [1280,412], "browser_archived_jobs": 24000,
       "native_linux_archived_jobs": 24001, "native_linux_decoded_bytes": 53786938,
       "native_linux_compressed_bytes": 2995359, "native_linux_ms": 671.54,
+      "native_windows_archive_count": 24001, "native_windows_decoded_bytes": 53786938,
+      "native_windows_compressed_bytes": 2995359, "native_windows_ms": 724.45,
+      "native_windows_export_step_passed": true, "opt_in_windows_failed_later_keyboard_check": true,
+      "standard_windows_run": 47118224687, "standard_windows_jobs_passed": 5,
+      "updated_keyboard_qualification_run": 47128313126,
       "exact_browser_bytes_matched": true, "oversized_export_refused_before_download": true,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#measuring-the-shape-of-a-portable-job-tracker--3-december-2026"
     },
@@ -268,6 +273,13 @@
       "missing_requisition_retained_on_same_role": true, "new_reported_requisition_applied": true,
       "changed_role_clears_omitted_requisition": true, "exact_archive_and_shortlist_reopened": true,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#requisition-recovery-across-board-refresh"
+    },
+    "greenhouse_board_identity_in_review": {
+      "source": "91f93d8370f1ba348c767bd0f3550ea2d7acb463", "schema_upgrade": [66,67],
+      "related_explained": 25, "distinct_explained": 21, "both_directions_verified": true,
+      "exact_posting_ids_reopened": 92, "unchanged_original_case_reports": 104,
+      "stale_decision_refused": true, "original_decision_and_routes_retained": true,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#board-reported-job-identity-in-duplicate-review"
     },
     "email_composer_context_race": {
       "source": "2b7e3501356fc8d8637a710826e2647c0d37ea80", "jobs_in_fixture": 120000, "widths": [1280,412],
