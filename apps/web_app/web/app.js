@@ -82,6 +82,7 @@ let fitBatchRunning = false;
 let autoFitRunning = false;
 let autoFitPaused = false;
 let autoFitRescan = false;
+let autoFitRankedEnabled = false;
 const autoFitAttempted = new Set();
 let autoFitBasis = '';
 const message = document.querySelector('#message'); let timer;
@@ -2095,6 +2096,7 @@ function renderJobs({ reuseVisiblePage = false } = {}) {
 }
 
 function setRankedRecovery(active) {
+  if (active !== rankedRecovery) autoFitRankedEnabled = false;
   rankedRecovery = active;
   if (!active) {
     openScopedSavedJob = null;
@@ -3615,6 +3617,7 @@ async function refreshSavedProfile() {
   renderProfileSummary(profile);
   renderProfileEditor();
   if (documentLibraryInitialized) renderDocuments();
+  if (rankedRecovery) scheduleAutomaticFit();
 }
 
 function showProfileReadFailure(error) {
@@ -3653,6 +3656,7 @@ async function refreshSavedQualifications() {
   qualificationSequence = sequence;
   state.facts = facts;
   renderQualifications();
+  if (rankedRecovery) scheduleAutomaticFit();
 }
 
 function refreshAfterQualificationChange() {
@@ -3762,7 +3766,25 @@ function rankedBatchPanel(statusSelector, buttonSelectors, logSelector, render) 
   return panel;
 }
 
-function scheduleAutomaticFit(){if(autoFitRunning){autoFitRescan=true;return;}if(!autoFitPaused)void runAutomaticFit();}
+/** @returns {boolean} Whether saved instructions or a reviewed qualification can support an estimate. */
+function automaticFitHasEvidence() {
+  return Boolean(state.profile?.instructions?.trim() || state.facts?.some(fact => !fact.requires_review));
+}
+
+/** Shows the ranked queue control when saved settings and qualifications have loaded. */
+function updateRankedAutomaticFitControl() {
+  const control = document.querySelector('#auto-fit-ranked-control');
+  control.hidden = !rankedRecovery || !profileSummarySequence || !qualificationSequence
+    || state.profile?.auto_assess_ai === 'off' || !automaticFitHasEvidence();
+  control.textContent = autoFitRankedEnabled ? 'Stop after the current estimate' : 'Start estimates for ranked jobs';
+  control.disabled = !autoFitRankedEnabled && Boolean(fitBatch || sessionStorage.getItem('waypoint-single-fit'));
+}
+
+function scheduleAutomaticFit() {
+  updateRankedAutomaticFitControl();
+  if (autoFitRunning) { autoFitRescan = true; return; }
+  if (!autoFitPaused) void runAutomaticFit();
+}
 function automaticFitFailureText(id,result,jobs){const title=jobs.find(row=>row?.job?.id===id)?.job?.title || 'Listing',reason=typeof result?.error==='string' && result.error.trim()?result.error:'Assessment could not be saved';return `${Array.from(title).slice(0,100).join('')}: ${Array.from(reason).slice(0,240).join('')}`;}
 /**
  * Checks whether a ranked row can receive an automatic assessment.
@@ -3772,6 +3794,57 @@ function automaticFitFailureText(id,result,jobs){const title=jobs.find(row=>row?
 function automaticFitEligible(row) {
   return activeWorkspaceJob(row) && !row.excluded_reasons?.length
     && ['discovered', 'shortlisted', 'prepared'].includes(row.job.state);
+}
+
+/**
+ * Walks the fixed active candidate view one bounded page at a time.
+ * @param {Function} read Reads a workspace route with a JSON request body.
+ * @param {() => boolean} mayContinue Whether the current view still admits new work.
+ * @yields {{rows: object[], checked: number, total: number}} Candidate rows and total coverage.
+ * @throws {Error} The view changed twice or the server returned an incomplete page.
+ */
+async function* rankedAutomaticFitPages(read, mayContinue) {
+  let cursor = null;
+  let first;
+  let total;
+  let checked = 0;
+  let restarted = false;
+  const pageError = () => new Error('The ranked assessment page is incomplete.');
+  while (mayContinue()) {
+    const data = await read('/api/jobs/ranked-page', {automatic_fit_only: true, cursor});
+    if (!mayContinue()) return;
+    if (data?.status === 'changed') {
+      if (restarted) throw new Error('Saved jobs changed again. Retry automatic estimates.');
+      restarted = true;
+      cursor = null;
+      continue;
+    }
+    if (data?.status !== 'current' || !Array.isArray(data.jobs) || data.jobs.length > 50
+      || data.jobs.some(job => typeof job?.id !== 'string' || !job.id || typeof job.title !== 'string')) {
+      throw pageError();
+    }
+    if (cursor === null) {
+      first = data.first;
+      total = data.total;
+      checked = 0;
+      if (!Number.isSafeInteger(total) || total < 0 || first?.after !== 0
+        || typeof first.publication !== 'string' || typeof first.view !== 'string') throw pageError();
+    } else if (data.first?.after !== 0 || data.first.publication !== first.publication
+      || data.first.view !== first.view || data.first.observed_at !== first.observed_at) {
+      throw pageError();
+    }
+    const next = data.next;
+    checked += data.jobs.length;
+    if (checked > total || (next === null && checked !== total)
+      || (next !== null && (!data.jobs.length || checked >= total || next?.publication !== first.publication
+        || next.view !== first.view || next.observed_at !== first.observed_at
+        || !Number.isSafeInteger(next.after) || next.after <= (cursor?.after ?? 0)))) {
+      throw pageError();
+    }
+    yield {rows: data.jobs.map(job => ({job})), checked, total};
+    if (next === null) return;
+    cursor = next;
+  }
 }
 
 /**
@@ -3799,14 +3872,16 @@ async function runAutomaticFit() {
     failures.hidden = true;
     return;
   }
-  if (!hasPending && !intent && !state.facts?.some(fact => !fact.requires_review) && !state.profile?.instructions?.trim()) return;
+  if (!hasPending && !intent && !automaticFitHasEvidence()) return;
   if (fitBatch || sessionStorage.getItem('waypoint-single-fit')) return;
-  const waitingForRankedView = 'New automatic estimates wait for the full ranked view.';
-  if (rankedRecovery && !hasPending && !intent) {
-    status.textContent = waitingForRankedView;
+  const ranked = rankedRecovery;
+  const rankedIdle = 'Start automatic estimates for ranked jobs when ready.';
+  if (ranked && !autoFitRankedEnabled && !hasPending && !intent) {
+    status.textContent = rankedIdle;
     return;
   }
-  const mayStart = () => !rankedRecovery && state.profile?.auto_assess_ai !== 'off'
+  const mayStart = () => rankedRecovery === ranked && (!ranked || autoFitRankedEnabled)
+    && state.profile?.auto_assess_ai !== 'off' && automaticFitHasEvidence()
     && !fitBatch && !sessionStorage.getItem('waypoint-single-fit');
   const basis = JSON.stringify([state.facts.filter(fact => !fact.requires_review).map(fact => fact.text), state.profile?.instructions || '']);
   if (basis !== autoFitBasis) {
@@ -3818,6 +3893,7 @@ async function runAutomaticFit() {
   updateSelection();
   let failed = 0;
   const failureDetails = [];
+  let rankedProgress = '';
   let indexedRows, byId;
 
   /**
@@ -3838,10 +3914,11 @@ async function runAutomaticFit() {
    * Collects the exact task, clears its tab pointer and updates the result or failure details.
    * @param {string} id Saved job receiving the assessment.
    * @param {string} task Worker task ID belonging to the saved job.
+   * @param {object[]} [jobs=state.jobs] Rows available for identifying the job in an error.
    * @returns {Promise<void>} Resolves after rendering the definitive task result.
    * @throws {Error} An interrupted or unavailable status read leaves recovery to the caller.
    */
-  async function collect(id, task) {
+  async function collect(id, task, jobs = state.jobs) {
     let result;
     do {
       await new Promise(resolve => setTimeout(resolve, 1000));
@@ -3854,7 +3931,65 @@ async function runAutomaticFit() {
     }
     autoFitAttempted.add(id);
     failed++;
-    if (failureDetails.length < 3) failureDetails.push(automaticFitFailureText(id, result, state.jobs));
+    if (failureDetails.length < 3) failureDetails.push(automaticFitFailureText(id, result, jobs));
+  }
+
+  /**
+   * Checks up to 20 saved results at a time and collects each started task before continuing.
+   * @param {object[]} rows Ordered saved job rows eligible for assessment.
+   * @returns {Promise<boolean>} Whether the caller may continue to the end of the queue.
+   * @throws {Error} A request or task response could not be applied.
+   */
+  async function checkCandidates(rows) {
+    const ids = rows.map(row => row.job.id);
+    const isEligible = id => ranked || stillEligible(id);
+    for (let offset = 0; offset < ids.length && mayStart(); offset += 20) {
+      const slice = ids.slice(offset, offset + 20).filter(id => !autoFitAttempted.has(id));
+      if (!slice.length) continue;
+      const {results} = await api('/api/fit/batch', {ids: slice});
+      if (!Array.isArray(results) || results.length !== slice.length
+        || results.some((item, index) => item?.id !== slice[index])) {
+        throw new Error('The assessment status did not match the requested jobs.');
+      }
+      for (const item of results) {
+        if (!mayStart()) return true;
+        if (item.status === 'current' || !isEligible(item.id)) continue;
+        if (!['missing', 'stale'].includes(item.status)) {
+          failed++;
+          continue;
+        }
+        const current = await api('/api/fit/pending', {});
+        if (!mayStart()) return true;
+        if (!isEligible(item.id)) continue;
+        if (current.active) {
+          autoFitPaused = true;
+          retry.hidden = false;
+          status.textContent = 'Automatic estimates are waiting for another assessment. Collect or discard it, then retry.';
+          return false;
+        }
+        status.textContent = 'Estimating job matches locally, one at a time…';
+        sessionStorage.setItem('waypoint-auto-fit-intent', item.id);
+        const started = await api('/api/fit/start', {id: item.id, automatic: true});
+        if (started.status === 'skipped') {
+          sessionStorage.removeItem('waypoint-auto-fit-intent');
+          if (started.reason === 'disabled') {
+            if (ranked) {
+              autoFitRankedEnabled = false;
+              updateRankedAutomaticFitControl();
+            }
+            status.textContent = 'Automatic estimates are off in saved settings.';
+            retry.hidden = true;
+            return false;
+          }
+          if (started.reason !== 'inactive_job') throw new Error('Unknown automatic assessment outcome');
+          continue;
+        }
+        sessionStorage.setItem('waypoint-auto-fit', JSON.stringify({job: item.id, task: started.task_id}));
+        sessionStorage.removeItem('waypoint-auto-fit-intent');
+        await collect(item.id, started.task_id, ranked ? rows : state.jobs);
+      }
+    }
+    return true;
   }
 
   try {
@@ -3870,49 +4005,21 @@ async function runAutomaticFit() {
       status.textContent = 'Recovering the earlier automatic match estimate…';
       await collect(pending.job, pending.task);
     }
-    const ids = mayStart() ? state.jobs.filter(automaticFitEligible).map(row => row.job.id) : [];
-    for (let offset = 0; offset < ids.length && mayStart(); offset += 20) {
-      const slice = ids.slice(offset, offset + 20).filter(id => !autoFitAttempted.has(id));
-      if (!slice.length) continue;
-      const {results} = await api('/api/fit/batch', {ids: slice});
-      for (const item of results) {
+    if (mayStart() && ranked) {
+      for await (const {rows, checked, total} of rankedAutomaticFitPages(readWorkspace, mayStart)) {
+        if (!(await checkCandidates(rows))) return;
         if (!mayStart()) break;
-        if (item.status === 'current' || !stillEligible(item.id)) continue;
-        if (!['missing', 'stale'].includes(item.status)) {
-          failed++;
-          continue;
-        }
-        const current = await api('/api/fit/pending', {});
-        if (!mayStart()) break;
-        if (!stillEligible(item.id)) continue;
-        if (current.active) {
-          autoFitPaused = true;
-          retry.hidden = false;
-          status.textContent = 'Automatic estimates are waiting for another assessment. Collect or discard it, then retry.';
-          return;
-        }
-        status.textContent = 'Estimating job matches locally, one at a time…';
-        sessionStorage.setItem('waypoint-auto-fit-intent', item.id);
-        const started = await api('/api/fit/start', {id: item.id, automatic: true});
-        if (started.status === 'skipped') {
-          sessionStorage.removeItem('waypoint-auto-fit-intent');
-          if (started.reason === 'disabled') {
-            status.textContent = 'Automatic estimates are off in saved settings.';
-            retry.hidden = true;
-            return;
-          }
-          if (started.reason !== 'inactive_job') throw new Error('Unknown automatic assessment outcome');
-          continue;
-        }
-        sessionStorage.setItem('waypoint-auto-fit', JSON.stringify({job: item.id, task: started.task_id}));
-        sessionStorage.removeItem('waypoint-auto-fit-intent');
-        await collect(item.id, started.task_id);
+        rankedProgress = total ? `Checked ${checked} of ${total} ranked candidates.` : 'No ranked jobs qualify for automatic estimates.';
+        status.textContent = rankedProgress;
       }
+    } else if (mayStart() && !(await checkCandidates(state.jobs.filter(automaticFitEligible)))) {
+      return;
     }
     const off = state.profile?.auto_assess_ai === 'off';
     status.textContent = off ? 'Automatic estimates are off.' : failed
       ? `${failed} ${failed === 1 ? 'job needs' : 'jobs need'} attention after automatic assessment.`
-      : rankedRecovery ? waitingForRankedView : 'Automatic match estimates are up to date for available jobs.';
+      : ranked ? (autoFitRankedEnabled && rankedProgress ? rankedProgress : rankedIdle)
+        : 'Automatic match estimates are up to date for available jobs.';
     if (!off && failed) {
       const list = document.querySelector('#auto-fit-failure-list');
       list.replaceChildren(...failureDetails.map(detail => element('li', detail)));
@@ -3935,6 +4042,13 @@ async function runAutomaticFit() {
   }
 }
 document.querySelector('#auto-fit-retry').addEventListener('click',()=>{autoFitPaused=false;autoFitAttempted.clear();scheduleAutomaticFit();});
+document.querySelector('#auto-fit-ranked-control').addEventListener('click', () => {
+  if (!rankedRecovery) return;
+  autoFitRankedEnabled = !autoFitRankedEnabled;
+  autoFitPaused = false;
+  if (autoFitRankedEnabled) autoFitAttempted.clear();
+  scheduleAutomaticFit();
+});
 async function refreshBatchWorkspace() {
  if (rankedRecovery) return;
  try { await refresh(); }
