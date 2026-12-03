@@ -5,7 +5,7 @@ const coverage=source.match(/^function pdfExtractionCoverageNotice\(coverage\) \
 async function run(status,scope,accepted_revision_view=false,pdf_coverage=null,reason_code=null){
  let report,previewed=false;
  const resume={after:item=>{report=item;}};
- const context={conversionFollowing:false,updateConversionControl(){},sessionStorage:{removeItem(){}},setTimeout:fn=>fn(),refresh:async()=>{},notify(){},previewPdf:()=>{previewed=true;},
+ const context={conversionFollowing:false,updateConversionControl(){},sessionStorage:{removeItem(){}},setTimeout:fn=>fn(),refreshDocumentLibrary:async()=>{},notify(){},previewPdf:()=>{previewed=true;},
   api:async()=>({status:'complete',id:'fictional',name:'cv.pdf',text_check:{status,scope,accepted_revision_view,pdf_coverage,reason_code}}),
   document:{querySelector:selector=>selector==='#resume-conversion'?resume:report},
   element:(_tag,text)=>({text,addEventListener(_event,fn){this.click=fn;},replaceChildren(...children){this.children=children;}})};

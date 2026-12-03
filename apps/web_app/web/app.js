@@ -2102,7 +2102,7 @@ async function recoverPendingLetterExport(panel){
   panel.replaceChildren(element('p','Recovering PDF export…'));
   const result=await followLetterExport(pending.task);
   showExportedPdf(panel,result);
-  await refresh().catch(error=>notify(`Saved, but the document list could not refresh: ${error.message}`));
+  await refreshDocumentLibrary().catch(error=>notify(`Saved, but the document list could not refresh: ${error.message}`));
   return true;
  }finally{letterExportRecovering=false;}
 }
@@ -2118,7 +2118,7 @@ async function followConversion(id){
   let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/documents/convert-pdf-status',{task_id:id});}while(result.status==='running');
   sessionStorage.removeItem('waypoint-conversion');
   if(result.status!=='complete')throw new Error(result.error || 'Conversion failed');
-  await refresh();
+  await refreshDocumentLibrary().catch(error=>notify(`Saved, but the document list could not refresh: ${error.message}`));
   const check=result.text_check?.status,docx=result.text_check?.scope==='docx_extract',source=docx?'extracted DOCX text':'source text';
   const detail=check==='matches'?` Selectable PDF text matches the ${source} after whitespace normalization.`:check==='differs'?` Selectable PDF text differs from the ${source}; inspect it carefully.`:check==='unavailable'?' Selectable text could not be compared; inspect it carefully.':' Selectable text was not compared.';
   const coverageNotice=pdfExtractionCoverageNotice(result.text_check?.pdf_coverage);
@@ -2135,6 +2135,7 @@ document.querySelector('#resume-conversion').addEventListener('click',()=>{const
 async function followDocumentExtraction(task){let failures=0;for(;;){await new Promise(resolve=>setTimeout(resolve,500));let result;try{result=await api('/api/documents/extract-status',{task_id:task});failures=0;}catch(error){if(error.httpStatus || ++failures>2)throw error;continue;}if(result.status!=='running')return result;}}
 let pdfPreviewBusy=false,documentReviewGeneration=0;
 let documentLibraryInitialized = false;
+let documentLibrarySequence = 0, documentLibraryTemplates = null;
 let documentExtractionIssued = 0;
 let documentExtractionView = null;
 function beginDocumentReview(){documentReviewGeneration++;if(pdfPreviewBusy)document.querySelector('#pdf-preview').replaceChildren();return documentReviewGeneration;}
@@ -2336,7 +2337,8 @@ function renderDocuments() {
   }
   const query = document.querySelector('#document-filter').value;
   const format = document.querySelector('#document-format-filter').value;
-  const visible = state.documents.filter(doc => documentMatchesFilter(doc, query, format, state.profile));
+  const templates = documentLibraryTemplates || state.profile;
+  const visible = state.documents.filter(doc => documentMatchesFilter(doc, query, format, templates));
   const count = document.querySelector('#document-count');
   const label = `Your documents (${visible.length} of ${state.documents.length})`;
   if (count.textContent !== label) count.textContent = label;
@@ -2393,6 +2395,12 @@ async function refresh() {
   if (sequence <= stateRefreshApplied) return;
   const next = decodeWorkspaceSnapshot(response);
   stateRefreshApplied = sequence;
+  if (sequence > documentLibrarySequence) {
+    documentLibrarySequence = sequence;
+    documentLibraryTemplates = null;
+  } else {
+    next.documents = state.documents;
+  }
   resetReviewedOrder();
   state = next;
   jobObservationSnapshotAt = Date.now();
@@ -2410,7 +2418,7 @@ async function refresh() {
   const form = document.querySelector('#profile-form');
   for (const key of ['cv_template_id', 'cover_template_id']) {
     const select = form.elements[key];
-    setTemplateOptions(select, profileLoaded ? select.value : state.profile[key] || '', state.documents);
+    setTemplateOptions(select, profileLoaded ? select.value : (documentLibraryTemplates || state.profile)[key] || '', state.documents);
   }
   if (!profileLoaded) {
     for (const [key, value] of Object.entries(state.profile)) {
@@ -2433,6 +2441,21 @@ async function refresh() {
   renderDocuments();
   document.querySelector('#sealing').textContent = state.sealing;
   scheduleAutomaticFit();
+}
+async function refreshDocumentLibrary() {
+  const sequence = ++stateRefreshIssued;
+  const result = await api('/api/documents/library');
+  if (sequence <= documentLibrarySequence) return;
+  if (!Array.isArray(result.documents) || !result.templates) throw new Error('Invalid document library response');
+  documentLibrarySequence = sequence;
+  documentLibraryTemplates = result.templates;
+  state.documents = result.documents;
+  const form = document.querySelector('#profile-form');
+  for (const key of ['cv_template_id', 'cover_template_id']) {
+    const select = form.elements[key];
+    setTemplateOptions(select, profileLoaded ? select.value : result.templates[key] || '', state.documents);
+  }
+  renderDocuments();
 }
 document.querySelector('#document-filter').addEventListener('input',renderDocuments);
 document.querySelector('#document-format-filter').addEventListener('change',renderDocuments);
@@ -2766,14 +2789,21 @@ documentForm.addEventListener('submit', async event => {
     }
     documentForm.reset();
     showDocumentUploadStatus(`${file.name} saved locally.`);
-    await refresh().catch(error => showDocumentUploadStatus(`Document saved locally. The library could not refresh. ${error.message}`));
+    await refreshDocumentLibrary().catch(error => showDocumentUploadStatus(`Document saved locally. The library could not refresh. ${error.message}`));
   } catch (error) {
     showDocumentUploadStatus(error.message, true);
   } finally {
     button.disabled = documentForm.elements.file.disabled = false;
   }
 });
-refresh().catch(e=>notify(`Unable to open workspace: ${e.message}. Restart Smart Jobseeker.`));
+refresh().catch(async error => {
+  try {
+    await refreshDocumentLibrary();
+    notify(`Could not load saved jobs. Your saved documents are available. ${error.message}`);
+  } catch (libraryError) {
+    notify(`Could not load saved jobs or documents. ${libraryError.message}`);
+  }
+});
 
 let draftBatch=null,draftBatchRunning=false;
 function saveDraftBatch(){if(draftBatch)sessionStorage.setItem('waypoint-draft-batch',JSON.stringify(draftBatch));else sessionStorage.removeItem('waypoint-draft-batch');}
@@ -3857,7 +3887,7 @@ async function recoverPendingTemplateEdit(){
   if(!task)return false;
   sessionStorage.setItem('waypoint-template-edit',task);
   const result=await followTemplateEdit(task);
-  await refresh().catch(error=>notify(`Saved, but the document list could not refresh: ${error.message}`));
+  await refreshDocumentLibrary().catch(error=>notify(`Saved, but the document list could not refresh: ${error.message}`));
   notify(`${result.docx_name ? result.docx_name+' and ' : ''}${result.pdf_name} saved; inspect the PDF layout.${templateTextCheck(result)?' '+templateTextCheck(result):''}${result.record_saved===false ? ' The job record could not be completed.' : ''}`);
   return true;
  }finally{templateEditRecovering=false;}

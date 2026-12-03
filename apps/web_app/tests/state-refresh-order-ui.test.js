@@ -12,6 +12,7 @@ function node() { return {textContent:'',replaceChildren(){},append(){}}; }
 const form = {elements:{cv_template_id:select,cover_template_id:select,first_name:{value:''}}};
 const context = {
   performance, setTimeout, stateRefreshIssued:0,stateRefreshApplied:0,state:{},jobObservationSnapshotAt:0,profileEditBaseline:{first_name:'old draft base'},profileEditRevision:'a'.repeat(64),
+  documentLibrarySequence:0,documentLibraryTemplates:null,
   selectedJobs:new Set(),reviewSelectedJobs:new Set(),selectionReconciled:false,profileLoaded:true,
   api:()=>new Promise((resolve,reject)=>deferred.push({resolve,reject})),
   resetReviewedOrder(){},renderProfileSummary(){},reconcileJobSelection(){},updateReviewSelection(){},renderJobs(){},renderReviewQueue(){},renderDocuments(){},scheduleAutomaticFit(){},
@@ -45,6 +46,19 @@ const data = marker => ({jobs:[],facts:[],reviews:[],documents:[],profile:{},sea
   deferred[5].resolve(data('before visibility save'));
   await fenced;
   assert.equal(context.state.sealing,'initial');
+  const jobs = context.refresh();
+  const library = context.refreshDocumentLibrary();
+  deferred[7].resolve({documents:[{id:'current',name:'Current.pdf'}],templates:{cv_template_id:'current'}});
+  await library;
+  deferred[6].resolve({...data('jobs refreshed'),documents:[{id:'older',name:'Older.pdf'}]});
+  await jobs;
+  assert.equal(context.state.sealing,'jobs refreshed');
+  assert.equal(context.state.documents[0].id,'current');
+  const later = context.refresh();
+  deferred[8].resolve({...data('later'),documents:[{id:'later',name:'Later.pdf'}]});
+  await later;
+  assert.equal(context.state.documents[0].id,'later');
+  assert.equal(context.documentLibraryTemplates,null);
   const template = {value:'',options:[],replaceChildren(...options){this.options=options;},append(option){this.options.push(option);}};
   context.setTemplateOptions(template,'missing-id',[{id:'present',name:'CV.pdf'}]);
   assert.equal(template.value,'missing-id');

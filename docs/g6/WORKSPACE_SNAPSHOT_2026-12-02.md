@@ -530,3 +530,56 @@ The source-assets run exercised the legacy response. Server-side ranked
 pages are still needed when unique rows exceed the decoded budget. The
 hosted Windows qualification has a separate workload.
 [Workspace reader](../../apps/web_app/src/workspace_read.rs) · [Browser regression](../../apps/web_app/tests/workspace-shared-evidence-ui.test.js)
+
+### Recovering the document library independently · 3 December 2026
+
+The document library has an independent metadata read through
+`GET /api/documents/library`. One read transaction supplies saved file
+metadata and the two selected template IDs. Upload and recovered conversion
+results trigger this smaller read. The browser keeps the newer document
+response if an earlier ranking request finishes afterward.
+
+On the same 120,000 fictional jobs, both optimized executables returned
+HTTP 400 for the ranked snapshot. The previous browser could not show the
+saved CV. The candidate loaded the library in a 235-byte response at
+1,280 pixels. After a successful upload, a 301-byte read displayed all
+three files without another ranking request. At 412 pixels, a fresh app
+process reopened that same library. Both widths identified the saved
+template, then downloaded the exact PDF by keyboard. All four app
+listeners closed. The separate role picker still needs an independent
+page read before all document checks can start at this size.
+
+The optimized candidate SHA-256 was
+`2faec794365aee55331b924d6a607eaf54e3dc69ce96d8621b596d51b59d63c1`.
+All 90 compiled Chromium layout cases passed. The PDF SHA-256 independently
+verified at both widths was
+`1caa5053fb8d167eb4161c40ba20a25769209f7a83e2e5e2bd707775144d6fdd`.
+[Workspace route](../../apps/web_app/src/workspace_read.rs) · [Refresh ordering regression](../../apps/web_app/tests/state-refresh-order-ui.test.js)
+
+### Seeking document role pages · 3 December 2026
+
+The next step for document checks is a bounded role selector independent of
+the ranked workspace. A page needs the saved role ID and display fields,
+current archive marker and an exact lookup of any existing selection.
+Use one read transaction for the page revision, its rows and the selected
+role. Bind the continuation to the same query, order and revision. If a
+listing or archive edit invalidates the cursor, refresh the first page
+while retaining a still-valid selected ID. [GitHub page cursor semantics](https://docs.github.com/en/graphql/guides/using-pagination-in-the-graphql-api) · [SQLite row-value bounds](https://www.sqlite.org/rowvalue.html#scrolling_window_queries)
+
+An isolated prototype compared two SQLite indexes against 120,000 fictional
+roles. A tuple bound that specified `NOCASE` at each component scanned
+the index. Page read medians rose from 0.069 ms at the beginning to
+7.437 ms at row 119,900. Ordering by the stored title, employer and stable
+ID with binary collation produced an indexed seek. Its medians ranged
+from 0.123 to 0.133 ms across four tested positions, with every page
+matching the expected rows. These measurements cover the SQLite cursor,
+with application transport and browser effects still to be measured.
+
+The title order can use the database index while query matching separately
+normalizes Unicode, folds case and checks every entered word. The prototype
+matched decomposed accents, Greek and dotted Turkish I. Scanning when no
+role matched took up to 700 ms in the Python prototype. Qualify the Rust
+scan on desktop and narrow views. Use a trigram candidate index only if
+the measured search latency warrants it. Retain the exact substring
+predicate for short words, non-indexable input and candidate validation.
+[SQLite FTS5 trigram behavior](https://www.sqlite.org/fts5.html#the_trigram_tokenizer)

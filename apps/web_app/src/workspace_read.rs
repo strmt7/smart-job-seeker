@@ -16,6 +16,7 @@ pub(crate) enum Route {
     State { gzip: bool },
     SharedState,
     Profile,
+    DocumentLibrary,
     ListingDescription,
     Document,
     Duplicates,
@@ -30,6 +31,7 @@ impl Route {
             ("GET", "/api/state?encoding=gzip") => Some(Self::State { gzip: true }),
             ("GET", "/api/state?encoding=gzip&evidence=shared") => Some(Self::SharedState),
             ("GET", "/api/profile") => Some(Self::Profile),
+            ("GET", "/api/documents/library") => Some(Self::DocumentLibrary),
             ("POST", "/api/listing-description") => Some(Self::ListingDescription),
             ("POST", "/api/documents/download") => Some(Self::Document),
             ("POST", "/api/duplicates/review-page") => Some(Self::Duplicates),
@@ -49,6 +51,7 @@ impl Route {
                 sealing: ws.sealing_status(),
             },
             Self::Profile => Read::Profile,
+            Self::DocumentLibrary => Read::DocumentLibrary,
             Self::ListingDescription => {
                 let body: Value =
                     serde_json::from_slice(&request.body).map_err(|_| "invalid JSON")?;
@@ -116,6 +119,7 @@ pub(crate) enum Read {
         sealing: String,
     },
     Profile,
+    DocumentLibrary,
     ListingDescription {
         job: JobIdentityId,
         content_hash: Option<String>,
@@ -151,6 +155,19 @@ impl Read {
                 let profile = read_profile(ws)?;
                 let body = serde_json::to_string(&profile).map_err(|error| error.to_string())?;
                 crate::reply(stream, "200 OK", "application/json; charset=utf-8", &body);
+            }
+            Self::DocumentLibrary => {
+                let library = ws.read_snapshot(|ws| {
+                    let profile = read_profile(ws)?.profile;
+                    Ok::<_, RequestError>(json!({
+                        "documents": document_entries(ws)?,
+                        "templates": {
+                            "cv_template_id": profile["cv_template_id"],
+                            "cover_template_id": profile["cover_template_id"],
+                        },
+                    }))
+                })?;
+                write_snapshot(stream, &library, true)?;
             }
             Self::ListingDescription { job, content_hash } => {
                 let value = ws.read_snapshot(|workspace| {
@@ -454,10 +471,7 @@ fn project<E>(
         .iter()
         .map(|fact| json!({"id":fact.id,"text":fact.text,"requires_review":fact.requires_review}))
         .collect();
-    let documents: Vec<Value> = ws.documents()?.iter().map(|doc| json!({
-        "id":doc.id,"name":doc.name,"attachment_name":crate::attempt_record::attachment_filename(&doc.name),
-        "size":doc.size,"created_at":doc.created_at,
-    })).collect();
+    let documents = document_entries(ws)?;
     let reviews: Vec<Value> = ws.manual_reviews()?.iter().map(|review| json!({
         "job_id":review.job_id,"reason":review.reason,"revision":review.revision,"reason_count":review.reason_count,
     })).collect();
@@ -475,6 +489,22 @@ fn project<E>(
     })
 }
 
+fn document_entries(ws: &Workspace) -> Result<Vec<Value>, RequestError> {
+    Ok(ws
+        .documents()?
+        .iter()
+        .map(|doc| {
+            json!({
+                "id": doc.id,
+                "name": doc.name,
+                "attachment_name": crate::attempt_record::attachment_filename(&doc.name),
+                "size": doc.size,
+                "created_at": doc.created_at,
+            })
+        })
+        .collect())
+}
+
 fn match_basis(skills: &[String], description_available: bool) -> &'static str {
     if skills.is_empty() {
         "no_reviewed_qualifications"
@@ -489,6 +519,58 @@ fn match_basis(skills: &[String], description_available: bool) -> &'static str {
 mod tests {
     use super::*;
     use std::io::Read as _;
+
+    #[test]
+    fn document_library_exposes_only_metadata_and_saved_template_choices() {
+        let mut ws = Workspace::in_memory().unwrap();
+        ws.add_document("sample-pdf", "Résumé.pdf", b"private document bytes", 40)
+            .unwrap();
+        ws.save_candidate_profile(
+            r#"{"cv_template_id":"sample-pdf","email":"private@example.invalid"}"#,
+        )
+        .unwrap();
+        crate::manual_job::add(
+            &mut ws,
+            &json!({
+                "url":"https://example.invalid/job","title":"Fictional role","employer":"Example"
+            }),
+            39,
+        )
+        .unwrap();
+        let request = Request {
+            method: "GET".into(),
+            path: "/api/documents/library".into(),
+            filename: String::new(),
+            body: Vec::new(),
+        };
+        let mut response = Vec::new();
+        Route::select(&request)
+            .unwrap()
+            .bind(&ws, &request)
+            .unwrap()
+            .reply(&ws, &mut response)
+            .unwrap();
+        let header_end = response.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+        let mut decoded = String::new();
+        flate2::read::GzDecoder::new(&response[header_end..])
+            .read_to_string(&mut decoded)
+            .unwrap();
+        let library: Value = serde_json::from_str(&decoded).unwrap();
+        assert_eq!(
+            library["templates"],
+            json!({"cv_template_id":"sample-pdf","cover_template_id":null})
+        );
+        assert_eq!(library["documents"], json!(document_entries(&ws).unwrap()));
+        assert_eq!(library["documents"][0]["id"], "sample-pdf");
+        assert_eq!(library.as_object().unwrap().len(), 2);
+        for unrelated in [
+            "Fictional role",
+            "private@example.invalid",
+            "private document bytes",
+        ] {
+            assert!(!decoded.contains(unrelated));
+        }
+    }
 
     #[test]
     fn compressed_workspace_has_the_same_json_as_the_plain_read() {

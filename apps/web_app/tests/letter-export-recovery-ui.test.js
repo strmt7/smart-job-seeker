@@ -37,7 +37,7 @@ async function fixture(active, saved){
  const panel={replaceChildren(){},append(){}};
  const context={sessionStorage:{getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},element:()=>({}),
   api:async(path)=>{calls.push(path);return active;},followLetterExport:async(task)=>{calls.push(task);storage.delete('waypoint-letter-export');return {id:'fictional',name:'fictional.pdf'};},
-  showExportedPdf:(_,result)=>shown.push(result),refresh:async()=>{},notify:()=>{}};
+  showExportedPdf:(_,result)=>shown.push(result),refreshDocumentLibrary:async()=>{},notify:()=>{}};
  const recover=vm.runInNewContext(`${source.slice(start,end)}; recoverPendingLetterExport`,context);
  return {recovered:await recover(panel),calls,shown,storage};
 }
