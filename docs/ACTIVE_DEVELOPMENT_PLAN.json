@@ -27,8 +27,14 @@
     "linux_ui_scripts": {"passed": 177, "failed": 0, "all_js_files": 178, "all_js_cases": 208},
     "linux_python_tools": {"passed": 175, "failed": 0, "skipped": 19, "source": "04dd94b8d7f358adc634c5f1b23d9199730262ac"},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
-    "latest_linux_real_zoom_cases": {"source": "d7148c836802bc993dc7c202de3da09b461f5328", "passed": 358, "failed": 0},
-    "latest_linux_browser_fixtures": {"passed": 142, "failed": 0, "separate_native_app_form_fixtures": 2},
+    "latest_linux_real_zoom_cases": {
+      "source": "b2bfd38c7e725e58c558c845a984254b762895bc", "passed": 358, "failed": 0,
+      "executable_sha256": "c28cc1a6b1b6f84131188116ac7e6bf8bc91d2e1843da3989316337ac1ece5aa"
+    },
+    "latest_linux_browser_fixtures": {
+      "source": "025dbd73a7ea71f068154d429db341d7e19b0c27", "passed": 142, "failed": 0,
+      "separate_native_app_form_fixtures": 2
+    },
     "browser_profile_cleanup": {
       "source": "025dbd73a7ea71f068154d429db341d7e19b0c27", "windows_failure_run": 47177056345,
       "windows_failure_job": 144505694083, "windows_candidate_run": 47186218598,
@@ -36,6 +42,12 @@
       "linux_normal_browser_shutdown_cases_passed": 1
     },
     "tracked_markdown_rendered": 408,
+    "source_and_route_inventory": {
+      "source": "b2bfd38c7e725e58c558c845a984254b762895bc", "files": 916, "physical_lines": 278350,
+      "function_and_callback_spans": 12796, "server_addresses": 244, "explicit_browser_calls": 304,
+      "reviewed_indirect_calls": 29, "choices_of_one_computed_route": 3,
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#expanded-december-3-route-ledger"
+    },
     "hosted_reviewed_form_journey": {
       "source": "c3b0ed5d9f71c96a6826ae607210a3a454cbd2d2", "run": 47176948580, "build_job": 144505320980,
       "successful_jobs": 5, "native_fixture_cases_passed": 1, "requires_windows_sealed_drafts": true,

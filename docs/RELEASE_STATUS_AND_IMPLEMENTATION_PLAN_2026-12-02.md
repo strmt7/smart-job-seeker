@@ -17,18 +17,18 @@ records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
 [CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/b2bfd38c) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `2155cacc` covers 277,995 physical lines across
+The December source map for `b2bfd38c` covers 278,350 physical lines across
 all 916 first-party source, test and configuration files. It maps
-12,776 function and callback spans. The method pass matched 304 literal
-browser call sites, including related saved postings. One explicit call
-uses the computed form-snapshot route. Twenty-nine other calls use
-wrappers or conditional arguments.
+12,796 function and callback spans. The route inventory includes 244 server
+addresses and 304 explicit browser call sites. The follow-up traced 29
+wrapper or conditional call sites and resolved the three possible paths of
+the computed form-snapshot request.
 The recorded manual reviews cover 45
 whole files at an earlier revision and eight archive, installation and
 document files at a later revision, with overlap. The remaining semantic
 review starts at the route dispatcher, the form preview and browser form
 extraction. Each refactor has an entry point and a workflow test below.
-[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and review coverage](architecture/SOURCE_AUDIT_2026-11-21.md#employer-board-discovery-and-web-search-recovery)
+[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#expanded-december-3-route-ledger)
 
 The latest CPU checkpoint passed 1,560 Rust workspace tests, 208 JavaScript
 tests, 175 Python tool tests, 358 compiled layout and zoom checks, and 142

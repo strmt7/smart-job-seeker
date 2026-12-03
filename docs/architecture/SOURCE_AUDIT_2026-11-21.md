@@ -1621,3 +1621,23 @@ The method pass records 242 server addresses, 219 browser method/path pairs,
 304 literal calls and 29 indirect calls. One computed form-snapshot call is
 tracked separately. The method receipt SHA-256 is
 `e3f30f9f1d10881e72a053c9b71f7eace1d79eeea2a94425a204aafa17557d2c`.
+
+### Expanded December 3 route ledger
+
+At `b2bfd38c`, the structural inventory maps all 278,350 physical lines and
+12,796 function or callback spans in 916 first-party files. The receipt
+SHA-256 is `4c0279457e49f540d11406725e2e56998cf413d437db32a7713928b8d45fcdc7`.
+The method inventory covers 244 server addresses after adding both startup
+routes whose method handlers use named constants. It retains 219 browser
+method and path pairs and 304 explicit browser call sites. The receipt
+SHA-256 is `f5689377ca74d659b275d373aaf71482d4bf2af47db376dbbe3619a91adb22fc`.
+
+Review followed all 29 indirect browser calls through their final request
+function and matched the declared server methods. The computed replacement
+preview request resolves to the three POST handlers for selection, text and
+choice snapshots. The reopening screen uses GET for status and POST for
+retry. The indirect receipt SHA-256 is
+`ed70d583c1a072f00c4a5bd8be39c53df10bf573390cbeeae30bb92d7f14b27d`.
+The route ledger verifies request ownership and methods. The separate
+semantic source review remains open.
+[Workspace startup owner](../../apps/web_app/src/workspace_start.rs) · [Browser startup](../../apps/web_app/web/workspace-opening.js) · [Form snapshot requests](../../apps/web_app/web/app.js)
