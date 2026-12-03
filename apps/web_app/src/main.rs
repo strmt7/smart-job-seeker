@@ -10693,7 +10693,7 @@ mod tests {
         assert!(save_uncollected_draft(&ws).unwrap());
         assert!(!save_uncollected_draft(&ws).unwrap());
         assert_eq!(
-            draft_task::poll("uncollected", Some(&id)).unwrap()["status"],
+            draft_task::poll("uncollected", Some(&id), Some("cv")).unwrap()["status"],
             "complete"
         );
         drop(ws);
