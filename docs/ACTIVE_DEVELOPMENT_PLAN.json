@@ -242,6 +242,13 @@
       "method_sha256": "0611d293828e9cf911f59fbdfd78f181e3c3ae9697c1abf4ef2792ebc576cee7",
       "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#candidate-profile-and-qualification-write-owner"
     },
+    "reviewed_export_collection_snapshot": {
+      "source": "c81fc01d61b19d29edf7fd42e7aa62bbc4660856",
+      "focused_rust_tests_passed": 6, "linux_rust_tests_passed": 1563,
+      "cpu_office_conversions_passed": 1, "stale_template_result_replayed": true,
+      "receipt_retained_captured_template_bytes": true,
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-collection"
+    },
     "fit_completion_snapshot": {
       "source": "704c3913fb50c12df3baee0b31a2f42e7308717f", "matched_http_responses": 20,
       "focused_rust_passed": 96, "real_model_starts": 0,

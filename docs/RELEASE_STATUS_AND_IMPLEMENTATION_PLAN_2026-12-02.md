@@ -11,11 +11,11 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `ef16ff3a`. The
+`acc24cee`. The CPU application checkpoint extends through `c81fc01d`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/ef16ff3a60c45ba6aa207a2c3476b152a2ad55f1) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/c81fc01d61b19d29edf7fd42e7aa62bbc4660856) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
 The December source map for `ef16ff3a` covers 280,195 physical lines across
 921 first-party source, test and configuration files. It maps 12,913
@@ -32,8 +32,8 @@ arms and browser extraction paths. Each refactor has an entry point and
 a workflow test below.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#candidate-profile-and-qualification-write-owner)
 
-The latest CPU checkpoint passed 1,562 Rust workspace tests and all 358
-compiled layout and zoom checks. The app exited cleanly and all three
+The latest CPU checkpoint passed 1,563 Rust workspace tests. The preceding
+checkpoint passed all 358 compiled layout and zoom checks. The app exited cleanly and all three
 keyboard dividers passed. The JavaScript suite passed 218 cases and the
 Python tools passed 175. The current local Chromium suite passed 143 cases
 with four filtered out. The Rust workspace contained 332 ignored cases and
@@ -862,9 +862,11 @@ child's exit before completing shutdown.
 6. Draft startup now reads the exact template ID and shares its captured
    job, candidate and template evidence with the saved review digest. An
    unrelated library entry can be unavailable while the requested template
-   still opens. Measure the remaining role and document paths separately,
-   including a stale edit to the selected template while a draft is pending.
-   [Draft startup review](architecture/SOURCE_AUDIT_2026-11-21.md#draft-startup-and-template-snapshot)
+   still opens. Export collection now captures the job, profile, qualifications
+   and exact template in one read snapshot. A stale result returns a retained
+   failure, and an accepted result uses the captured template for its receipt.
+   Repeat the template-change check through the installed conversion path.
+   [Draft startup review](architecture/SOURCE_AUDIT_2026-11-21.md#draft-startup-and-template-snapshot) · [Export collection contract](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-collection)
 7. Six form inspection and review-session endpoints share one HTTP owner.
    A single workspace read captures the role, destination, profile and hints.
    Completion checks the exact saved revision in a new snapshot. The paired

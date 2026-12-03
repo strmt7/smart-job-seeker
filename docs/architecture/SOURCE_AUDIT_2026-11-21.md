@@ -1359,6 +1359,29 @@ The Windows workflow and both modified installer drivers passed a syntax pass.
 The compiled Windows qualification is tracked separately.
 [Cross-version workspace evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-a-previous-version-workspace)
 
+### Reviewed export collection
+
+At `c81fc01d`, `POST /api/letter/export-status` takes the exact export task ID. On
+successful conversion, the collector reads the current job, description,
+qualifications, profile and selected template in one workspace snapshot.
+The receipt uses the exact template bytes from the digest check, and name
+lookup targets the selected document ID. A context change returns a terminal
+failure before the PDF is saved. If template metadata cannot be read for the
+receipt, the response reports the evidence-writing error alongside the saved
+PDF. A repeated status read returns the retained terminal result.
+
+The loopback fixture switches the selected DOCX after an export is pending.
+It checks that both status reads return the same stale result and that the
+library contains only the two original templates. The record fixture changes
+the profile after capturing the export inputs and verifies the receipt retains
+the captured template bytes. On 4 December 2026, six focused Linux tests,
+1,563 workspace tests and the scoped Clippy check passed. An opt-in test
+called the real export endpoint and converted a fictional edited draft with
+the Cloud LibreOfficeDev runtime. It verified the original draft evidence
+and reviewed text in the saved receipt. The installed Windows conversion is
+a separate qualification.
+[Draft context reader](../../apps/web_app/src/draft_review.rs) · [Export collection and receipt](../../apps/web_app/src/letter_export.rs)
+
 ### Form inspection and field projection
 
 At `7d3da01c`, the DevTools inspector delegates schema projection once it
