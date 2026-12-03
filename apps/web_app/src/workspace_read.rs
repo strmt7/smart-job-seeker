@@ -26,6 +26,7 @@ pub(crate) enum Route {
     DocumentRoles,
     SelectedJob,
     ReviewQueue,
+    ShortlistSelection,
     ListingDescription,
     Document,
     Duplicates,
@@ -45,6 +46,7 @@ impl Route {
             ("POST", "/api/documents/roles") => Some(Self::DocumentRoles),
             ("POST", "/api/jobs/selected") => Some(Self::SelectedJob),
             ("POST", "/api/jobs/review-queue") => Some(Self::ReviewQueue),
+            ("POST", "/api/jobs/shortlist-context") => Some(Self::ShortlistSelection),
             ("POST", "/api/listing-description") => Some(Self::ListingDescription),
             ("POST", "/api/documents/download") => Some(Self::Document),
             ("POST", "/api/duplicates/review-page") => Some(Self::Duplicates),
@@ -84,28 +86,12 @@ impl Route {
                     .map_err(|error| error.to_string())?;
                 Read::SelectedJob { job }
             }
-            Self::ReviewQueue => {
-                if request.body.len() > 25_000 {
-                    return Err("Review queue request is too large".into());
-                }
-                let search: ReviewQueueSearch = serde_json::from_slice(&request.body)
-                    .map_err(|_| "Invalid review queue request")?;
-                let distinct: HashSet<_> = search.ids.iter().collect();
-                if search.ids.len() > 20 || distinct.len() != search.ids.len() {
-                    return Err("A review queue can contain up to 20 distinct saved jobs".into());
-                }
-                let jobs = search
-                    .ids
-                    .into_iter()
-                    .map(|id| {
-                        if id.encode_utf16().count() > 200 {
-                            return Err(RequestError::from("Invalid review queue job ID"));
-                        }
-                        JobIdentityId::new(id).map_err(|error| error.to_string().into())
-                    })
-                    .collect::<Result<_, _>>()?;
-                Read::ReviewQueue { jobs }
-            }
+            Self::ReviewQueue => Read::ReviewQueue {
+                jobs: saved_job_ids(request, 20)?,
+            },
+            Self::ShortlistSelection => Read::ShortlistSelection {
+                jobs: saved_job_ids(request, 50)?,
+            },
             Self::ListingDescription => {
                 let body: Value =
                     serde_json::from_slice(&request.body).map_err(|_| "invalid JSON")?;
@@ -182,6 +168,9 @@ pub(crate) enum Read {
     ReviewQueue {
         jobs: Vec<JobIdentityId>,
     },
+    ShortlistSelection {
+        jobs: Vec<JobIdentityId>,
+    },
     ListingDescription {
         job: JobIdentityId,
         content_hash: Option<String>,
@@ -212,8 +201,30 @@ pub(crate) struct DocumentRoleSearch {
 }
 
 #[derive(Deserialize)]
-struct ReviewQueueSearch {
+struct SavedJobSearch {
     ids: Vec<String>,
+}
+
+fn saved_job_ids(request: &Request, limit: usize) -> Result<Vec<JobIdentityId>, RequestError> {
+    if request.body.len() > limit * 1200 + 1_000 {
+        return Err("Saved job request is too large".into());
+    }
+    let search: SavedJobSearch =
+        serde_json::from_slice(&request.body).map_err(|_| "Invalid saved job selection")?;
+    let distinct: HashSet<_> = search.ids.iter().collect();
+    if search.ids.len() > limit || distinct.len() != search.ids.len() {
+        return Err(format!("Select up to {limit} distinct saved jobs").into());
+    }
+    search
+        .ids
+        .into_iter()
+        .map(|id| {
+            if id.encode_utf16().count() > 200 {
+                return Err(RequestError::from("Invalid selected job ID"));
+            }
+            JobIdentityId::new(id).map_err(|error| error.to_string().into())
+        })
+        .collect()
 }
 
 impl Read {
@@ -263,7 +274,14 @@ impl Read {
                 write_snapshot(stream, &context, false)?;
             }
             Self::ReviewQueue { jobs } => {
-                let entries = ws.read_snapshot(|ws| review_queue(ws, jobs))?;
+                let entries =
+                    ws.read_snapshot(|ws| selected_job_entries(ws, jobs, review_queue_status))?;
+                write_snapshot(stream, &json!({"jobs":entries}), false)?;
+            }
+            Self::ShortlistSelection { jobs } => {
+                let entries = ws.read_snapshot(|ws| {
+                    selected_job_entries(ws, jobs, shortlist_selection_status)
+                })?;
                 write_snapshot(stream, &json!({"jobs":entries}), false)?;
             }
             Self::ListingDescription { job, content_hash } => {
@@ -674,7 +692,6 @@ pub(crate) enum ReviewQueueStatus {
     Archived,
     Unavailable,
     NotShortlisted,
-    Missing,
 }
 
 impl ReviewQueueStatus {
@@ -684,7 +701,6 @@ impl ReviewQueueStatus {
             Self::Archived => Some("This queued job is archived. Restore it before inspecting its application."),
             Self::Unavailable => Some("This queued job has a closed or unverified posting. Check the listing before inspecting its application."),
             Self::NotShortlisted => Some("Shortlist the job before inspecting its application"),
-            Self::Missing => Some("This queued job is no longer saved"),
         }
     }
 }
@@ -708,14 +724,32 @@ pub(crate) fn review_queue_status(
     }
 }
 
-fn review_queue(ws: &Workspace, ids: Vec<JobIdentityId>) -> Result<Vec<Value>, RequestError> {
+fn shortlist_selection_status(
+    ws: &Workspace,
+    job: &StoredJob,
+) -> Result<&'static str, RequestError> {
+    Ok(match ws.listing_activity(&job.id)? {
+        ListingActivity::Archived => "archived",
+        ListingActivity::Unavailable => "unavailable",
+        ListingActivity::Active => match job.state {
+            ApplicationState::Discovered => "ready",
+            ApplicationState::Shortlisted => "already_shortlisted",
+            _ => "other_stage",
+        },
+    })
+}
+
+fn selected_job_entries<S: Serialize>(
+    ws: &Workspace,
+    ids: Vec<JobIdentityId>,
+    status: impl Fn(&Workspace, &StoredJob) -> Result<S, RequestError>,
+) -> Result<Vec<Value>, RequestError> {
     ids.into_iter()
         .map(|id| {
             let Some(job) = ws.job(&id)? else {
-                return Ok(json!({"id":id,"status":ReviewQueueStatus::Missing}));
+                return Ok(json!({"id":id,"status":"missing"}));
             };
-            let status = review_queue_status(ws, &job)?;
-            Ok(json!({"id":id,"title":job.title,"employer":job.employer,"status":status}))
+            Ok(json!({"id":id,"title":job.title,"employer":job.employer,"status":status(ws, &job)?}))
         })
         .collect()
 }
@@ -775,6 +809,22 @@ mod tests {
             filename: String::new(),
             body: serde_json::to_vec(&json!({"ids":ids})).unwrap(),
         };
+        let mut preview = request(json!([archived, active, "missing", prepared]));
+        preview.path = "/api/jobs/shortlist-context".into();
+        let mut preview_response = Vec::new();
+        crate::serve_request(&mut preview_response, preview, &mut ws, &mut None, None).unwrap();
+        let preview_response = String::from_utf8(preview_response).unwrap();
+        let preview: Value =
+            serde_json::from_str(preview_response.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(
+            preview["jobs"],
+            json!([
+                {"id":archived,"title":"Archived","employer":"Fixture","status":"archived"},
+                {"id":active,"title":"Active","employer":"Fixture","status":"ready"},
+                {"id":"missing","status":"missing"},
+                {"id":prepared,"title":"Prepared","employer":"Fixture","status":"other_stage"},
+            ])
+        );
         for invalid in [json!([active, active]), json!([active, " "]), json!([])] {
             assert!(crate::serve_request(
                 &mut Vec::new(),

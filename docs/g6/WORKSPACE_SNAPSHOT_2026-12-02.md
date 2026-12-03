@@ -1004,3 +1004,18 @@ qualifications at 1,280 and 412 pixels. All four listeners closed, 23 search
 tests and 90 compiled Chromium layout cases passed. The candidate SHA-256
 was `d4e6ab6f52d7cb92eb0f1442e7dc6a188374afcad44bfad0834beb1ffca58fdb`.
 [Unicode normalization forms](https://www.unicode.org/reports/tr15/) · [Unicode text segmentation](https://www.unicode.org/reports/tr29/)
+
+### Resuming a shortlist selection after ranked recovery · 3 December 2026
+
+With 120,000 fictional jobs and 53 saved selections, the recovery view
+now shows exact titles and current eligibility in pages of up to 50. At
+1,280 and 412 pixels, the candidate identified an archived job and a
+missing ID. Another session archived one of the three jobs on page two
+after it was shown as ready. The write preserved that job's stage and
+shortlisted the two remaining jobs. The selected job details refreshed
+from its own record. After removing the archived and missing entries on
+page one, both browsers retained the other 48 selections after reload.
+Only startup and reload requested the ranking. All four listeners closed,
+195 JavaScript tests and 90 compiled Chromium layout cases passed. The
+candidate SHA-256 was
+`0cfed3f93eb3791c12c1dc77d3b6ebbe5ad4e510b51784f380d65c15c0a85988`.

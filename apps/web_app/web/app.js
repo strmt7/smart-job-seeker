@@ -1936,7 +1936,17 @@ function showRankedRecovery() {
     catch (error) { message.textContent = error.message; }
     finally { retry.disabled = false; }
   });
-  document.querySelector('#jobs').replaceChildren(field, open, retry, message);
+  const jobs = document.querySelector('#jobs');
+  jobs.replaceChildren(field, open, retry, message);
+  if (selectedJobs.size) {
+    jobs.append(recoveredShortlistSelection(async ids => {
+      const current = activeJobId;
+      if (!current || !ids.includes(current)) return;
+      const request = selectionRequest;
+      const selected = await readSelected(current);
+      if (isCurrentRecovery() && request === selectionRequest && activeJobId === current) drawSelected(selected);
+    }));
+  }
 
   const previous = activeJobId;
   if (previous) {
@@ -2988,14 +2998,14 @@ const shortlistSkippedLabels = new Map([
   ['missing', 'no longer saved'], ['other_stage', 'at another application stage'],
 ]);
 
-document.querySelector('#shortlist-selected').addEventListener('click', async () => {
-  if (!selectionReconciled || shortlisting || !selectedJobs.size || rankedRecovery) return;
+async function shortlistSavedJobs(ids, refreshAfter = refresh) {
+  if (shortlisting || !ids.length) return;
   shortlisting = true;
   renderJobs();
-  const ids = [...selectedJobs];
   const counts = new Map(['shortlisted', 'already_shortlisted', ...shortlistSkippedLabels.keys()]
     .map(status => [status, 0]));
   let failure = '';
+  let selectionSaved = true;
   try {
     for (let offset = 0; offset < ids.length; offset += 50) {
       const batch = ids.slice(offset, offset + 50);
@@ -3008,7 +3018,8 @@ document.querySelector('#shortlist-selected').addEventListener('click', async ()
         counts.set(status, counts.get(status) + 1);
         selectedJobs.delete(id);
       }
-      updateSelection();
+      if (selectionReconciled && !rankedRecovery) updateSelection();
+      else selectionSaved = saveJobSelection(sessionStorage, selectedJobs);
     }
   } catch (error) {
     failure = error.message;
@@ -3025,14 +3036,123 @@ document.querySelector('#shortlist-selected').addEventListener('click', async ()
       return count ? `${count} ${label}.` : '';
     }),
   ];
-  try { await refresh(); }
+  try { await refreshAfter(); }
   catch (error) {
     renderJobs();
-    if (!rankedRecovery) details.push(`Ranked jobs could not refresh. ${error.message}`);
+    details.push(`Saved jobs could not refresh. ${error.message}`);
   }
   if (failure) details.push(`${selectedJobs.size} still selected. ${failure}`);
+  if (!selectionSaved) details.push('The remaining selection may not survive reload.');
   notify(details.filter(Boolean).join(' '));
+}
+
+document.querySelector('#shortlist-selected').addEventListener('click', async () => {
+  if (!selectionReconciled || shortlisting || !selectedJobs.size || rankedRecovery) return;
+  await shortlistSavedJobs([...selectedJobs]);
 });
+
+function recoveredShortlistSelection(refreshSelected) {
+  const panel = element('details', '', 'workspace-disclosure');
+  const summary = element('summary', 'Review saved shortlist selection');
+  const status = element('p', '', 'footnote');
+  status.setAttribute('role', 'status');
+  const list = element('ol');
+  const controls = element('div', '', 'multi-paging');
+  const previous = element('button', 'Previous selected jobs', 'button-secondary');
+  const next = element('button', 'Next selected jobs', 'button-secondary');
+  const submit = element('button', 'Shortlist ready jobs on this page');
+  const retry = element('button', 'Refresh selected jobs', 'button-secondary');
+  previous.type = next.type = submit.type = retry.type = 'button';
+  controls.append(previous, next, submit, retry);
+  panel.append(summary, status, list, controls);
+
+  const labels = new Map([['ready', 'Ready to shortlist'], ['already_shortlisted', 'Already shortlisted'], ...shortlistSkippedLabels]);
+  const size = 50;
+  let page = 0, request = 0, busy = false, writing = false, ready = [];
+
+  function updateButtons(pages) {
+    const disabled = busy || writing;
+    previous.disabled = disabled || page === 0;
+    next.disabled = disabled || page + 1 >= pages;
+    submit.disabled = disabled || !ready.length;
+    retry.disabled = disabled || selectedJobs.size === 0;
+  }
+
+  async function load(index = page) {
+    const current = ++request;
+    const selected = [...selectedJobs];
+    const pages = Math.ceil(selected.length / size);
+    page = Math.max(0, Math.min(index, pages - 1));
+    const ids = selected.slice(page * size, (page + 1) * size);
+    const focused = document.activeElement;
+    list.replaceChildren();
+    ready = [];
+    busy = ids.length > 0;
+    updateButtons(pages);
+    if (!ids.length) {
+      status.textContent = 'No jobs remain in this selection.';
+      return;
+    }
+    status.textContent = 'Checking the selected jobs…';
+    try {
+      const {jobs} = await readWorkspace('/api/jobs/shortlist-context', {ids});
+      if (request !== current || !panel.isConnected) return;
+      if (!Array.isArray(jobs) || jobs.length !== ids.length
+          || jobs.some((job, i) => job?.id !== ids[i] || !labels.has(job.status)
+            || (job.status !== 'missing' && (typeof job.title !== 'string' || typeof job.employer !== 'string')))) {
+        throw new Error('The saved jobs did not match the shortlist selection.');
+      }
+      ready = jobs.filter(job => job.status === 'ready').map(job => job.id);
+      for (const job of jobs) {
+        const row = element('li', job.status === 'missing' ? 'Saved job unavailable' : `${job.title} · ${job.employer}`);
+        const remove = element('button', 'Remove from selection', 'button-secondary');
+        remove.type = 'button';
+        if (job.title) remove.setAttribute('aria-label', `Remove ${job.title} from selection`);
+        remove.addEventListener('click', () => {
+          if (busy || writing) return;
+          if (document.activeElement === remove) summary.focus({preventScroll: true});
+          selectedJobs.delete(job.id);
+          const saved = saveJobSelection(sessionStorage, selectedJobs);
+          void load();
+          if (!saved) notify('The remaining selection may not survive reload.');
+        });
+        row.append(element('p', labels.get(job.status), 'footnote'), remove);
+        list.append(row);
+      }
+      const start = page * size + 1;
+      status.textContent = `Selected jobs ${start}–${start + jobs.length - 1} of ${selected.length}`;
+    } catch (error) {
+      if (request === current) status.textContent = error.message;
+    } finally {
+      if (request === current) {
+        busy = false;
+        updateButtons(pages);
+        if ((focused === previous || focused === next) && focused.disabled
+            && (document.activeElement === focused || document.activeElement === document.body)) {
+          ([previous, next, retry].find(control => !control.disabled) ?? summary).focus({preventScroll: true});
+        }
+      }
+    }
+  }
+
+  previous.addEventListener('click', () => void load(page - 1));
+  next.addEventListener('click', () => void load(page + 1));
+  retry.addEventListener('click', () => void load());
+  submit.addEventListener('click', async () => {
+    if (busy || writing || shortlisting || !ready.length) return;
+    const batch = ready;
+    if (document.activeElement === submit) summary.focus({preventScroll: true});
+    writing = true;
+    updateButtons(0);
+    try { await shortlistSavedJobs(batch, async () => { await refreshSelected(batch); }); }
+    finally {
+      writing = false;
+      await load();
+    }
+  });
+  panel.addEventListener('toggle', () => { if (panel.open && !writing) void load(); });
+  return panel;
+}
 document.querySelector('#filter').addEventListener('input',()=>{resetReviewedOrder();jobPage=0;renderJobs({ reuseVisiblePage: true });});
 document.querySelector('#review-only').addEventListener('change',()=>{resetReviewedOrder();jobPage=0;renderJobs();});
 document.querySelector('#observation-filter').addEventListener('change',()=>{resetReviewedOrder();jobPage=0;renderJobs();});
