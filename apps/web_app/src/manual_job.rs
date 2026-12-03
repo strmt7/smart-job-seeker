@@ -74,16 +74,28 @@ fn add_with_observation(
     if requisition_id.chars().any(char::is_control) {
         return Err("Invalid requisition_id".into());
     }
+    let source = source(&host);
+    let requisition_id = if waypoint_domain::posting_identity::is_requisition_reference_label(
+        source,
+        requisition_id,
+    ) {
+        ""
+    } else {
+        requisition_id
+    };
     if let Some(id) = ws.job_id_by_canonical_url(&url)? {
         let key = JobIdentityId::new(&id).map_err(|e| e.to_string())?;
         let mut existing = ws.job(&key)?.ok_or("Saved job not found")?;
         check_shared_url_identity(&existing, title, employer)?;
         let mut identifier_added = false;
         if !requisition_id.is_empty()
-            && existing
-                .requisition_id
-                .as_deref()
-                .is_none_or(|value| value.trim().is_empty())
+            && existing.requisition_id.as_deref().is_none_or(|value| {
+                value.trim().is_empty()
+                    || waypoint_domain::posting_identity::is_requisition_reference_label(
+                        &existing.source,
+                        value,
+                    )
+            })
             && existing
                 .employer
                 .trim()
@@ -114,7 +126,17 @@ fn add_with_observation(
                 && current.employer == employer
                 && current.location == location
                 && body["remote"].as_bool() == Some(current.remote)
-                && current.requisition_id.as_deref().unwrap_or("") == requisition_id
+                && current
+                    .requisition_id
+                    .as_deref()
+                    .filter(|value| {
+                        !waypoint_domain::posting_identity::is_requisition_reference_label(
+                            &current.source,
+                            value,
+                        )
+                    })
+                    .unwrap_or("")
+                    == requisition_id
             {
                 observation_refreshed =
                     ws.refresh_job_observation(&current, description, observed)?;
@@ -146,7 +168,7 @@ fn add_with_observation(
             .filter(|observed| *observed > 0 && *observed <= timestamp)
             .map(|observed| observed.to_string()),
         remote: body["remote"].as_bool().unwrap_or(false),
-        source: source(&host).into(),
+        source: source.into(),
         requisition_id: (!requisition_id.is_empty()).then(|| requisition_id.to_owned()),
         posted_at: None,
     };
@@ -373,6 +395,54 @@ mod tests {
             Some("REQ-123")
         );
     }
+
+    #[test]
+    fn a_saved_greenhouse_reference_can_receive_a_reviewed_requisition() {
+        let mut ws = Workspace::in_memory().unwrap();
+        let mut payload = json!({"url":"https://job-boards.greenhouse.io/fictional/jobs/101",
+            "title":"Engineer","employer":"Fictional employer","description":"Original job description",
+            "requisition_id":"See Opening ID"});
+        let saved = add(&mut ws, &payload, 1).unwrap();
+        let id = JobIdentityId::new(saved["id"].as_str().unwrap()).unwrap();
+        let mut older = ws.job(&id).unwrap().unwrap();
+        assert_eq!(older.requisition_id, None);
+        older.requisition_id = Some("See Opening ID".into());
+        ws.import_job(older).unwrap();
+        assert_eq!(
+            ws.job(&id).unwrap().unwrap().requisition_id.as_deref(),
+            Some("See Opening ID")
+        );
+        ws.set_state(&id, ApplicationState::Shortlisted).unwrap();
+        ws.set_job_visibility(&id, true, 0).unwrap();
+
+        payload["requisition_id"] = json!("REQ-42");
+        let updated = add(&mut ws, &payload, 2).unwrap();
+        assert_eq!(updated["id"], saved["id"]);
+        assert_eq!(updated["requisition_added"], true);
+        let job = ws.job(&id).unwrap().unwrap();
+        assert_eq!(job.requisition_id.as_deref(), Some("REQ-42"));
+        assert_eq!(job.state, ApplicationState::Shortlisted);
+        assert!(ws
+            .job_visibility(&id)
+            .unwrap()
+            .is_some_and(|visibility| visibility.archived));
+        assert_eq!(ws.job_count().unwrap(), 1);
+        assert_eq!(
+            ws.job_description(&id).unwrap().as_deref(),
+            Some("Original job description")
+        );
+
+        payload["requisition_id"] = json!("REQ-43");
+        assert_eq!(
+            add(&mut ws, &payload, 3).unwrap()["requisition_added"],
+            false
+        );
+        assert_eq!(
+            ws.job(&id).unwrap().unwrap().requisition_id.as_deref(),
+            Some("REQ-42")
+        );
+    }
+
     #[test]
     fn recognizes_source_restrictions_and_rejects_private_urls() {
         assert_eq!(source("www.linkedin.com"), "linkedin");

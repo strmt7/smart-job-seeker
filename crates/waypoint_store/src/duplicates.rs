@@ -456,18 +456,37 @@ fn employer_acronym(s: &str) -> Option<String> {
 }
 
 impl Store {
-    /// Add a previously missing identifier and refresh its review candidates atomically.
+    /// Add a usable identifier and refresh its review candidates atomically.
     pub fn add_requisition_and_refresh(&self, job: &StoredJob) -> rusqlite::Result<bool> {
         let transaction = self.conn.unchecked_transaction()?;
-        let changed = transaction.execute(
-            "UPDATE jobs SET requisition_id=?2 WHERE id=?1 AND (requisition_id IS NULL OR trim(requisition_id)='')",
-            params![job.id.as_str(), job.requisition_id],
-        )?;
-        if changed != 0 {
-            self.find_possible_duplicates(job)?;
+        let Some(mut current) = self.get_job(&job.id)? else {
+            return Ok(false);
+        };
+        let Some(identifier) =
+            job.requisition_id.as_deref().map(str::trim).filter(|id| {
+                !id.is_empty() && !is_requisition_reference_label(&current.source, id)
+            })
+        else {
+            return Ok(false);
+        };
+        if current.title != job.title
+            || current.employer != job.employer
+            || current.canonical_url != job.canonical_url
+            || current.source != job.source
+            || current.requisition_id.as_deref().is_some_and(|id| {
+                !id.trim().is_empty() && !is_requisition_reference_label(&current.source, id)
+            })
+        {
+            return Ok(false);
         }
+        transaction.execute(
+            "UPDATE jobs SET requisition_id=?2 WHERE id=?1",
+            params![current.id.as_str(), identifier],
+        )?;
+        current.requisition_id = Some(identifier.to_owned());
+        self.find_possible_duplicates(&current)?;
         transaction.commit()?;
-        Ok(changed != 0)
+        Ok(true)
     }
 
     pub fn find_possible_duplicates(
