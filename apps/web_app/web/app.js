@@ -1305,12 +1305,27 @@ function reviewedFitScore(item) {
 
 function fitAttentionPriority(item){if(item.status!=='current')return 1;const r=item.requirement_coverage,p=item.preference_coverage;if(r==='possible_conflict'||p==='possible_conflict')return 3;if(r==='needs_review'||p==='needs_review')return 2;if(r!=='supported'||!['included','not_requested'].includes(p)||item.qualification_coverage!=='complete')return 1;return 0;}
 
+/**
+ * Confirms that the saved inputs used to sort still match the workspace.
+ * @param {?string} revision Revision returned by the assessment batch reads.
+ * @returns {Promise<void>} Resolves when the revision is current or there were no rows.
+ * @throws {Error} The revision changed or the verification response was incomplete.
+ */
 async function checkFitSortRevision(revision) {
   if (!revision) return;
   const response = await api('/api/fit/batch', {ids: [], sort_revision: revision});
   if (response?.sort_revision !== revision) throw new Error('The saved assessment revision could not be verified.');
 }
 
+/**
+ * Reads one consistent revision of saved scores for the requested jobs.
+ * @param {string[]} ids Jobs in the view's default order.
+ * @param {boolean} attention Whether to score assessment attention instead of reviewed fit.
+ * @param {() => boolean} isCurrent Whether the requesting view still owns this sort.
+ * @param {(message: string) => void} progress Displays assessment coverage as batches return.
+ * @returns {Promise<?{scores: Map<string,number>, message: string, revision: ?string}>} Scores and their revision, or null after a superseding action.
+ * @throws {Error} A batch failed or contained incomplete or conflicting results.
+ */
 async function collectFitSort(ids, attention, isCurrent, progress) {
   const scores = new Map(), counts = [0, 0, 0, 0];
   const label = attention ? 'saved assessments' : 'saved reviews';
@@ -1339,8 +1354,6 @@ async function collectFitSort(ids, attention, isCurrent, progress) {
     }
     progress(`Checking ${label}: ${offset + batch.length} of ${ids.length} jobs…`);
   }
-  await checkFitSortRevision(revision);
-  if (!isCurrent()) return null;
   const message = attention
     ? `Fit review order — possible conflicts: ${counts[3]}; unknown required criteria or preferences: ${counts[2]}; missing assessments or incomplete input: ${counts[1]}; no flagged issue: ${counts[0]}. Search-constraint mismatches remain last. This is an AI snapshot, not an eligibility decision; sort again after an assessment changes.`
     : `Sorted ${scores.size} reviewed matches; other jobs remain in default order. Constraint mismatches remain last. This is a snapshot; sort again after changing a review.`;
@@ -1365,6 +1378,8 @@ async function sortSavedFit(attention) {
       status.textContent = message;
     });
     if (!result || !isCurrent()) return;
+    await checkFitSortRevision(result.revision);
+    if (!isCurrent()) return;
     reviewedOrder = result.scores;
     jobPage = 0;
     document.querySelector('#sort-default').hidden = false;
@@ -2579,6 +2594,8 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen, recheckSelecte
       if (!isCurrent()) return;
       if (latest.status === 'changed') return await load([null], wanted, {knownChange:true});
       if (latest.status !== 'current') throw new Error('The saved rank order is unavailable. Refresh to retry.');
+      await checkFitSortRevision(result.revision);
+      if (!isCurrent()) return;
       sorted = orderByReviewedFit(entries, result.scores);
       sortedFitRevision = fitRevision;
       sortedCursor = verificationCursor;
@@ -2620,11 +2637,11 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen, recheckSelecte
       if (!current()) return;
       if (latest.status === 'changed') return await load([null], wanted, {knownChange:true});
       if (latest.status !== 'current') throw new Error('The saved rank order is unavailable.');
+      if (sortedFitRevision === reviewedOrderGeneration) await checkFitSortRevision(assessmentRevision);
+      if (!current()) return;
       if (sortedFitRevision !== reviewedOrderGeneration) {
         return await restoreAfterAssessmentChange(wanted);
       }
-      await checkFitSortRevision(assessmentRevision);
-      if (!current()) return;
       displaySortedPage(index, wanted, current);
     } catch (error) {
       if (current()) {

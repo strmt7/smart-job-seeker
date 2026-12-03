@@ -20,9 +20,10 @@ function element(tag, textContent = '') {
   };
 }
 const replies = [];
+const fitChecks = [];
 const selectedJobs = new Set(['off-page']);
 const storedSelections = [];
-const create = vm.runInNewContext(`${source.slice(start, end)}\nrankedRecoveryPages`, {
+const context = {
   element,
   document: {createElement: tag => element(tag), activeElement: null},
   Option: function (label, value) { Object.assign(this, {label, value}); },
@@ -30,8 +31,14 @@ const create = vm.runInNewContext(`${source.slice(start, end)}\nrankedRecoveryPa
   sessionStorage: {},
   saveJobSelection: (_storage, ids) => { storedSelections.push([...ids]); return true; },
   shortlisting: false,
+  FIT_SORT_LIMIT: 2000,
+  reviewedOrderGeneration: 0,
+  collectFitSort: async ids => ({scores: new Map([[ids.at(-1), 90]]), message: 'Sorted one review.', revision: 'revision'}),
+  orderByReviewedFit: (rows, scores) => [...rows].sort((a, b) => (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0)),
+  checkFitSortRevision: revision => new Promise((resolve, reject) => fitChecks.push({revision, resolve, reject})),
   readWorkspace: (_path, payload) => new Promise((resolve, reject) => replies.push({payload, resolve, reject})),
-});
+};
+const create = vm.runInNewContext(`${source.slice(start, end)}\nrankedRecoveryPages`, context);
 const {panel, refresh: refreshAfterSave} = create(() => {}, () => {}, null, async () => {});
 panel.open = true;
 const filters = panel.children.find(child => child.tag === 'form');
@@ -102,4 +109,61 @@ const titles = () => rows.children.map(row => row.children[0].textContent);
   await settle();
   assert.equal(titles().length, 0);
   assert.doesNotMatch(status.textContent, /Showing confirmed page/);
+
+  const firstJobs = Array.from({length: 50}, (_, index) => ({...confirmed, id: `role-${index}`}));
+  const firstPage = {status: 'current', total: 51, jobs: firstJobs, first: firstCursor, next: nextCursor};
+  const lastPage = {status: 'current', jobs: [second], next: null};
+  const sort = panel.children.flatMap(child => child.children).find(control => control.textContent === 'Sort ranked jobs by reviewed fit');
+  const reset = panel.children.flatMap(child => child.children).find(control => control.textContent === 'Restore ranked order');
+  const fitStatus = panel.children.filter(child => child.tag === 'p')[1];
+  refresh.events.click();
+  replies.at(-1).resolve(firstPage);
+  await settle();
+
+  async function beginSort() {
+    const existingChecks = fitChecks.length;
+    sort.events.click();
+    assert.equal(replies.at(-1).payload.cursor, firstCursor);
+    replies.at(-1).resolve(firstPage);
+    await settle();
+    assert.equal(replies.at(-1).payload.cursor, nextCursor);
+    replies.at(-1).resolve(lastPage);
+    await settle();
+    assert.equal(replies.at(-1).payload.cursor, nextCursor);
+    assert.equal(fitChecks.length, existingChecks, 'the final rank read precedes fit verification');
+    replies.at(-1).resolve(lastPage);
+    await settle();
+    assert.equal(fitChecks.length, existingChecks + 1);
+    assert.equal(fitChecks.at(-1).revision, 'revision');
+  }
+
+  await beginSort();
+  fitChecks.at(-1).reject(Object.assign(new Error('Assessment inputs changed.'), {code: 'fit_sort_changed'}));
+  await settle();
+  assert.equal(replies.at(-1).payload.cursor, firstCursor);
+  replies.at(-1).resolve(firstPage);
+  await settle();
+  assert.equal(titles()[0], confirmed.title);
+  assert.equal(reset.hidden, true);
+  assert.match(fitStatus.textContent, /Fit information changed/);
+
+  await beginSort();
+  fitChecks.at(-1).resolve();
+  await settle();
+  assert.equal(titles()[0], second.title);
+  assert.equal(reset.hidden, false);
+
+  next.events.click();
+  assert.equal(replies.at(-1).payload.cursor, nextCursor);
+  replies.at(-1).resolve(lastPage);
+  await settle();
+  context.reviewedOrderGeneration++;
+  fitChecks.at(-1).resolve();
+  await settle();
+  assert.equal(replies.at(-1).payload.cursor, firstCursor);
+  replies.at(-1).resolve(firstPage);
+  await settle();
+  assert.equal(titles()[0], confirmed.title);
+  assert.equal(reset.hidden, true);
+  assert.match(fitStatus.textContent, /Fit information changed/);
 })().catch(error => { console.error(error); process.exitCode = 1; });
