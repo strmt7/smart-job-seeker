@@ -1571,6 +1571,58 @@ fn accessible_current_step_indicates_a_multistep_form() {
 }
 
 #[test]
+#[ignore = "launches a local browser to read a fictional form across two document sections"]
+fn rescan_reads_only_the_current_document_field_with_a_repeated_caption() {
+    let fixture = loopback::HttpFixture::start(
+        r#"<!doctype html><meta charset="utf-8"><title>Fictional document review</title>
+        <form>
+          <fieldset id="first"><legend>Résumé</legend>
+            <label for="resume">Upload document</label><input id="resume" type="file" accept=".pdf" required>
+          </fieldset>
+          <fieldset id="second" hidden><legend>Cover letter</legend>
+            <label for="letter">Upload document</label><input id="letter" type="file" accept=".pdf" multiple>
+          </fieldset>
+        </form>
+        <button id="next" type="button">Show cover letter section</button>
+        <script>
+          document.querySelector('#next').addEventListener('click', () => {
+            document.querySelector('#first').hidden = true;
+            document.querySelector('#second').hidden = false;
+          });
+        </script>"#,
+    );
+    let mut driver = CdpDriver::launch(vec![]).unwrap();
+    let first = driver.open(&format!("{}/fixture", fixture.origin)).unwrap();
+    assert_eq!(first.schema.fields.len(), 1);
+    let resume = &first.schema.fields[0];
+    assert_eq!(resume.selector, "#resume");
+    assert_eq!(resume.leaf_label(), "Upload document");
+    assert_eq!(resume.field_type, FormFieldType::File);
+    assert!(resume.required);
+    assert!(!driver.file_input_allows_multiple(&resume.selector).unwrap());
+
+    driver
+        .execute(&BrowserCommand::Click {
+            selector: "#next".into(),
+        })
+        .unwrap();
+    let second = driver.inspect_current().unwrap();
+    assert_eq!(second.schema.fields.len(), 1);
+    let letter = &second.schema.fields[0];
+    assert_eq!(letter.selector, "#letter");
+    assert_eq!(letter.leaf_label(), resume.leaf_label());
+    assert_eq!(letter.field_type, FormFieldType::File);
+    assert!(!letter.required);
+    assert!(driver.file_input_allows_multiple(&letter.selector).unwrap());
+    assert_ne!(
+        first.schema.schema_hash_input(),
+        second.schema.schema_hash_input()
+    );
+    assert_eq!(fixture.posts(), 0);
+    driver.execute(&BrowserCommand::Close).unwrap();
+}
+
+#[test]
 #[cfg(windows)]
 #[ignore = "helper process for the forced parent termination test"]
 fn forced_parent_browser_helper() {
