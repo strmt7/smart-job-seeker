@@ -212,6 +212,23 @@ mod tests {
             )
         };
         assert_eq!(parse(&original).unwrap(), GreenhousePay::default());
+        let mut localized = original.clone();
+        localized["title"] = "INGÉNIEUR".into();
+        localized["company_name"] = "Société fictive".into();
+        let localized = serde_json::to_vec(&localized).unwrap();
+        assert_eq!(
+            saved
+                .parse(
+                    &localized,
+                    "Inge\u{301}nieur",
+                    "Socie\u{301}te\u{301} fictive"
+                )
+                .unwrap(),
+            GreenhousePay::default()
+        );
+        assert!(saved
+            .parse(&localized, "Ingenieur", "Société fictive")
+            .is_err());
         for (field, other) in [
             ("id", 503.into()),
             (

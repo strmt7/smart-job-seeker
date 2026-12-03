@@ -1,4 +1,5 @@
 //! Identify publisher posting IDs from their exact public listing addresses.
+use unicode_normalization::UnicodeNormalization;
 use url::Url;
 
 /// A board can supply an instruction to look up an identifier in another field.
@@ -6,16 +7,18 @@ pub fn is_requisition_reference_label(source: &str, value: &str) -> bool {
     source == "greenhouse" && value.trim().eq_ignore_ascii_case("see opening id")
 }
 
-/// Display wording used to bind a saved role to a new observation.
+/// Compare display wording without changing what the publisher supplied.
 pub fn same_identity_text(a: &str, b: &str) -> bool {
     let normalize = |value: &str| {
         value
             .split_whitespace()
             .collect::<Vec<_>>()
             .join(" ")
+            .nfc()
+            .collect::<String>()
             .to_lowercase()
     };
-    normalize(a) == normalize(b)
+    a == b || normalize(a).nfc().eq(normalize(b).nfc())
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -131,5 +134,21 @@ pub fn posting_namespace(raw: &str, source: &str, identifier: &str) -> Option<Po
                 .then(|| PostingNamespace::Ashby(board.to_ascii_lowercase()))
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_identity_text;
+
+    #[test]
+    fn identity_text_accepts_canonical_spellings_and_preserves_distinct_wording() {
+        assert!(same_identity_text(
+            " Inge\u{301}nieur\u{a0}R&D ",
+            "INGÉNIEUR R&D"
+        ));
+        assert!(same_identity_text("ΕΛΛΗΝΙΚΌΣ", "ελληνικο\u{301}ς"));
+        assert!(!same_identity_text("Ingénieur", "Ingenieur"));
+        assert!(!same_identity_text("Engineer Ⅲ", "Engineer III"));
     }
 }

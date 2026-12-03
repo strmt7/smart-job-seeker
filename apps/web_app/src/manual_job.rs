@@ -96,10 +96,6 @@ fn add_with_observation(
                         value,
                     )
             })
-            && existing
-                .employer
-                .trim()
-                .eq_ignore_ascii_case(employer.trim())
         {
             existing.requisition_id = Some(requisition_id.to_owned());
             identifier_added = ws.add_requisition_and_refresh(&existing)?;
@@ -394,6 +390,35 @@ mod tests {
             ws.job(&id).unwrap().unwrap().requisition_id.as_deref(),
             Some("REQ-123")
         );
+    }
+
+    #[test]
+    fn a_canonically_equivalent_manual_listing_reuses_the_saved_identity() {
+        let mut ws = Workspace::in_memory().unwrap();
+        let original = json!({"url":"https://example.org/careers", "title":"Inge\u{301}nieur",
+            "employer":"Socie\u{301}te\u{301} fictive", "description":"Original job description"});
+        let saved = add(&mut ws, &original, 1).unwrap();
+        let id = JobIdentityId::new(saved["id"].as_str().unwrap()).unwrap();
+        ws.set_state(&id, ApplicationState::Shortlisted).unwrap();
+
+        let mut reviewed = json!({"url":original["url"], "title":"INGÉNIEUR",
+            "employer":"Société fictive", "requisition_id":"REQ-123"});
+        let reopened = add(&mut ws, &reviewed, 2).unwrap();
+        assert_eq!(reopened["id"], saved["id"]);
+        assert_eq!(reopened["requisition_added"], true);
+        let job = ws.job(&id).unwrap().unwrap();
+        assert_eq!(job.title, original["title"].as_str().unwrap());
+        assert_eq!(job.employer, original["employer"].as_str().unwrap());
+        assert_eq!(job.requisition_id.as_deref(), Some("REQ-123"));
+        assert_eq!(job.state, ApplicationState::Shortlisted);
+        assert_eq!(
+            ws.job_description(&id).unwrap().as_deref(),
+            original["description"].as_str()
+        );
+
+        reviewed["title"] = json!("Ingenieur");
+        assert!(add(&mut ws, &reviewed, 3).is_err());
+        assert_eq!(ws.job_count().unwrap(), 1);
     }
 
     #[test]
