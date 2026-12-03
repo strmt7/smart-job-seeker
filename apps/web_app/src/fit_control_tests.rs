@@ -220,13 +220,30 @@ fn fit_preflight_remains_responsive_and_drains_on_cancel_or_shutdown() {
         let started = Instant::now();
         assert_eq!(request(port, "/api/native-model-preferences", None).0, 200);
         assert_eq!(
-            request(port, "/api/fit/status", Some(json!({"task_id":id}))).1["phase"],
+            request(
+                port,
+                "/api/fit/status",
+                Some(json!({"task_id":id,"job_id":job["id"]}))
+            )
+            .1["phase"],
             "checking_model"
         );
         assert!(
             started.elapsed() < Duration::from_millis(500),
             "Settings/status blocked behind model preflight"
         );
+        for route in ["/api/fit/status", "/api/fit/cancel", "/api/fit/discard"] {
+            let (code, response) = request(
+                port,
+                route,
+                Some(json!({"task_id":id,"job_id":"unrelated-job"})),
+            );
+            assert_ne!(code, 200);
+            assert_eq!(
+                response["error"],
+                "This assessment belongs to another saved job"
+            );
+        }
         if cancel {
             assert_ne!(
                 request(port, "/api/fit/cancel", Some(json!({"task_id":"other"}))).0,

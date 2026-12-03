@@ -17,7 +17,7 @@ const block = prefix => {
 const limit = line('const FIT_BATCH_LIMIT');
 const update = line('function updateSelection()');
 const click = line("document.querySelector('#assess-selected').addEventListener");
-const restore = line("try{const pending=JSON.parse(sessionStorage.getItem('waypoint-fit-batch')");
+const restore = `${block('function restoreFitBatch(')}\nrestoreFitBatch();`;
 const inactiveCheck = source.match(/^function inactiveSavedJob\([^\n]*\n[^\n]*\n}/m)?.[0];
 assert.ok(inactiveCheck);
 assert.match(html, /Assess up to 100 selected jobs sequentially/);
@@ -63,6 +63,10 @@ vm.runInNewContext(restore, oversized.ctx);
 assert.equal(oversized.ctx.fitBatch, null);
 assert.equal(oversized.ctx.runs, 0);
 assert.equal(oversized.storage.has('waypoint-fit-batch'), false);
+const unscoped = context(0, {...saved, index:saved.ids.length, task:'previous-task'});
+vm.runInNewContext(restore, unscoped.ctx);
+assert.equal(unscoped.ctx.fitBatch, null);
+assert.equal(unscoped.storage.has('waypoint-fit-batch'), false);
 
 (async () => {
   let active = 0, started = 0, maxActive = 0;
@@ -75,13 +79,20 @@ assert.equal(oversized.storage.has('waypoint-fit-batch'), false);
     api:async (path, body) => {
       if (path === '/api/fit/pending') return {active:false};
       if (path === '/api/fit/start') { active++; started++; maxActive=Math.max(maxActive,active); return {task_id:body.id}; }
-      if (path === '/api/fit/status') { active--; return {status:'complete',saved:true}; }
+      if (path === '/api/fit/status') {
+        if (body.task_id === 'stale-pointer') {
+          assert.equal(body.job_id, 'remaining');
+          throw Error('This assessment belongs to another saved job');
+        }
+        assert.equal(body.job_id, body.task_id === 'pending' ? 'previous' : body.task_id);
+        active--; return {status:'complete',saved:true};
+      }
       throw Error(`Unexpected endpoint ${path}`);
     },
   });
-  vm.runInNewContext([line('function jobNeedsAvailabilityReview('), line('function activeWorkspaceJob('), inactiveCheck,
+  vm.runInNewContext([line('function jobNeedsAvailabilityReview('), line('function activeWorkspaceJob('), inactiveCheck, line('function fitTaskReferenceUnavailable('),
     block('async function refreshFitBatchWorkspace('), block('async function inactiveFitBatchJob('),
-    block('async function runFitBatch(')].join('\n'), test);
+    block('async function runFitBatch('), block('async function stopFitBatch(')].join('\n'), test);
   await test.runFitBatch();
   assert.equal(started, 100);
   assert.equal(maxActive, 1);
@@ -119,5 +130,26 @@ assert.equal(oversized.storage.has('waypoint-fit-batch'), false);
   assert.equal(started, 103);
   assert.equal(test.fitBatch, null);
   assert.match(test.document.querySelector('#fit-batch-status').textContent, /1 archived or unavailable job skipped/);
+  test.fitBatch = {ids:['remaining'],index:0,failed:0,task:'stale-pointer',stop:false};
+  await test.runFitBatch();
+  assert.equal(test.fitBatch.index, 0);
+  assert.equal(test.fitBatch.task, null);
+  assert.equal(started, 103);
+  assert.match(test.document.querySelector('#fit-batch-status').textContent, /belongs to another saved job/);
+  let discard;
+  test.fitBatch = {ids:['remaining'],index:0,failed:0,task:'pending-stop',stop:false};
+  test.api = (path, body) => {
+    assert.equal(path, '/api/fit/discard');
+    assert.equal(body.task_id, 'pending-stop');
+    assert.equal(body.job_id, 'remaining');
+    return new Promise(resolve => { discard = resolve; });
+  };
+  const stopping = test.stopFitBatch();
+  assert.equal(test.fitBatchRunning, true);
+  await test.runFitBatch({resumeRanked:true});
+  assert.equal(test.fitBatch.task, 'pending-stop');
+  discard({discarded:true});
+  await stopping;
+  assert.equal(test.fitBatch, null);
   console.log('Selected fit batch limit, recovery and sequential execution checks passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

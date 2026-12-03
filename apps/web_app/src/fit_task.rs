@@ -14,6 +14,7 @@ use std::sync::{
     Arc, Mutex,
 };
 use std::thread::JoinHandle;
+use waypoint_domain::JobIdentityId;
 use waypoint_inference::{Inference, InferenceError};
 
 struct Task {
@@ -29,8 +30,34 @@ struct Task {
     worker: Option<JoinHandle<Result<Value, String>>>,
 }
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
-static COMPLETED: Mutex<Option<(String, Value)>> = Mutex::new(None);
+struct CompletedTask {
+    id: String,
+    job_id: String,
+    result: Value,
+}
+static COMPLETED: Mutex<Option<CompletedTask>> = Mutex::new(None);
 const STOPPED: &str = "Assessment was stopped";
+
+/// Extracts the optional `job_id` from an assessment control request body.
+/// Returns `None` for older callers that omit the key.
+///
+/// # Errors
+/// Returns an error when the supplied value is malformed or an invalid ID.
+pub(crate) fn expected_job(body: &Value) -> Result<Option<JobIdentityId>, String> {
+    body.get("job_id")
+        .map(|job| {
+            JobIdentityId::new(job.as_str().ok_or("Invalid assessment job ID")?)
+                .map_err(|error| error.to_string())
+        })
+        .transpose()
+}
+
+fn check_job(expected: Option<&JobIdentityId>, actual: &str) -> Result<(), String> {
+    if expected.is_some_and(|job| job.as_str() != actual) {
+        return Err("This assessment belongs to another saved job".into());
+    }
+    Ok(())
+}
 
 pub struct FactPool {
     pub facts: Vec<String>,
@@ -227,6 +254,11 @@ pub fn repeatability_comparison(previous: &Value, current: &Value) -> Option<Val
     )
 }
 
+/// Returns whether a task is registered, with its task ID, saved job ID and
+/// finished flag when active. Refreshes the worker state for that task.
+///
+/// # Errors
+/// Returns an error if the task state is unavailable.
 pub fn pending() -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Assessment unavailable")?;
     if let Some(task) = tasks.as_mut() {
@@ -240,6 +272,14 @@ pub fn pending() -> Result<Value, String> {
     })
 }
 
+/// Registers `id` for `job_id` and starts its worker with the selected
+/// `runtime`, evidence `pool`, candidate `instructions` and input `listing`.
+/// Retains `input_digest` for the caller's save check. Returns once the worker
+/// is registered and holds the shared inference lease until it finishes.
+///
+/// # Errors
+/// Returns an error if another task is registered, the lease is unavailable,
+/// or the worker cannot start.
 pub fn start(
     id: String,
     runtime: Runtime,
@@ -432,9 +472,16 @@ fn assess_fit(
     Ok(result)
 }
 
-pub fn cancel(id: &str) -> Result<Value, String> {
+/// Requests cancellation for task `id`, checking its saved job when `expected`
+/// is supplied. Returns `stopping` when cancellation is requested or `finished`
+/// when the worker or replay has already reached its terminal state.
+///
+/// # Errors
+/// Returns an error if the task is unavailable, unknown or belongs to a different job.
+pub fn cancel(id: &str, expected: Option<&JobIdentityId>) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Assessment unavailable")?;
     if let Some(task) = tasks.as_mut().filter(|task| task.id == id) {
+        check_job(expected, &task.job_id)?;
         task.refresh();
         if task.result.is_some() {
             return Ok(json!({"status":"finished"}));
@@ -442,17 +489,22 @@ pub fn cancel(id: &str) -> Result<Value, String> {
         task.cancelled.store(true, Ordering::Release);
         return Ok(json!({"status":"stopping"}));
     }
-    if COMPLETED
+    if let Some(task) = COMPLETED
         .lock()
         .map_err(|_| "Assessment unavailable")?
         .as_ref()
-        .is_some_and(|(key, _)| key == id)
+        .filter(|task| task.id == id)
     {
+        check_job(expected, &task.job_id)?;
         return Ok(json!({"status":"finished"}));
     }
     Err("Assessment not found".into())
 }
 
+/// Cancels and joins the registered worker, clearing its uncollected result.
+///
+/// # Errors
+/// Returns an error if the task state is unavailable or the worker panics.
 pub fn shutdown() -> Result<(), String> {
     let task = TASK.lock().map_err(|_| "Assessment unavailable")?.take();
     if let Some(mut task) = task {
@@ -827,17 +879,24 @@ fn select_facts_with_focus(
     (chosen, report)
 }
 
-pub fn poll(id: &str) -> Result<Value, String> {
+/// Returns progress or the terminal response for task `id`, checking its
+/// saved job when `expected` is supplied. Refreshes the worker or reads the
+/// last replay. The API handles saving and calls [`complete`] after collection.
+///
+/// # Errors
+/// Returns an error if the task is unavailable, unknown or belongs to a different job.
+pub fn poll(id: &str, expected: Option<&JobIdentityId>) -> Result<Value, String> {
     let mut tasks = TASK.lock().map_err(|_| "Assessment unavailable")?;
     let Some(task) = tasks.as_mut().filter(|task| task.id == id) else {
-        return COMPLETED
-            .lock()
-            .map_err(|_| "Assessment unavailable")?
+        let completed = COMPLETED.lock().map_err(|_| "Assessment unavailable")?;
+        let task = completed
             .as_ref()
-            .filter(|(task_id, _)| task_id == id)
-            .map(|(_, value)| value.clone())
-            .ok_or_else(|| "Assessment not found".into());
+            .filter(|task| task.id == id)
+            .ok_or("Assessment not found")?;
+        check_job(expected, &task.job_id)?;
+        return Ok(task.result.clone());
     };
+    check_job(expected, &task.job_id)?;
     task.refresh();
     let progress = task.progress.snapshot();
     let Some(result) = task.result.as_ref() else {
@@ -861,34 +920,46 @@ pub fn poll(id: &str) -> Result<Value, String> {
     })
 }
 
-/// Retain the last result after it has been checked and persisted by the API.
+/// Moves the finished task `id` and its checked `result` to the replay slot.
+/// Succeeds if the same task has already been moved there.
+///
+/// # Errors
+/// Returns an error if the state is unavailable or the task cannot be collected.
 pub fn complete(id: &str, result: Value) -> Result<(), String> {
     let mut tasks = TASK.lock().map_err(|_| "Assessment unavailable")?;
     if let Some(task) = tasks.as_mut() {
         task.refresh();
     }
     let mut completed = COMPLETED.lock().map_err(|_| "Assessment unavailable")?;
-    if tasks
+    if let Some(task) = tasks
         .as_ref()
-        .is_some_and(|task| task.id == id && task.result.is_some())
+        .filter(|task| task.id == id && task.result.is_some())
     {
-        *completed = Some((id.to_owned(), result));
+        *completed = Some(CompletedTask {
+            id: task.id.clone(),
+            job_id: task.job_id.clone(),
+            result,
+        });
         *tasks = None;
         Ok(())
-    } else if completed.as_ref().is_some_and(|(task_id, _)| task_id == id) {
+    } else if completed.as_ref().is_some_and(|task| task.id == id) {
         Ok(())
     } else {
         Err("Assessment not found".into())
     }
 }
 
-/// Discard a finished result without stopping an active model operation.
-pub fn discard(id: &str) -> Result<(), String> {
+/// Removes the finished task or replay for `id`, checking its saved job when
+/// `expected` is supplied. A running task stays active.
+///
+/// # Errors
+/// Returns an error if the task is unavailable, unknown, still running or belongs
+/// to a different job.
+pub fn discard(id: &str, expected: Option<&JobIdentityId>) -> Result<(), String> {
     let mut tasks = TASK.lock().map_err(|_| "Assessment unavailable")?;
-    if let Some(task) = tasks.as_mut() {
+    if let Some(task) = tasks.as_mut().filter(|task| task.id == id) {
+        check_job(expected, &task.job_id)?;
         task.refresh();
-    }
-    if let Some(task) = tasks.as_ref().filter(|task| task.id == id) {
         if task.result.is_none() {
             return Err("Assessment is still running; wait until it finishes".into());
         }
@@ -896,7 +967,8 @@ pub fn discard(id: &str) -> Result<(), String> {
         return Ok(());
     }
     let mut completed = COMPLETED.lock().map_err(|_| "Assessment unavailable")?;
-    if completed.as_ref().is_some_and(|(task_id, _)| task_id == id) {
+    if let Some(task) = completed.as_ref().filter(|task| task.id == id) {
+        check_job(expected, &task.job_id)?;
         *completed = None;
         return Ok(());
     }
@@ -6819,10 +6891,10 @@ mod tests {
         let error =
             crate::serve(&mut server, &mut ws, &mut None, "fixture-token", port).unwrap_err();
         assert!(error.contains("Could not save assessment"));
-        let retained = poll("fixture-unsaved").unwrap();
+        let retained = poll("fixture-unsaved", None).unwrap();
         assert_eq!(retained["assessment"]["score"], 60);
-        discard("fixture-unsaved").unwrap();
-        assert!(poll("fixture-unsaved").is_err());
+        discard("fixture-unsaved", None).unwrap();
+        assert!(poll("fixture-unsaved", None).is_err());
     }
 
     #[test]
@@ -6840,12 +6912,12 @@ mod tests {
             progress: Arc::new(Progress::default()),
             worker: None,
         });
-        assert!(discard("fixture-running")
+        assert!(discard("fixture-running", None)
             .unwrap_err()
             .contains("still running"));
         assert_eq!(pending().unwrap()["job_id"], "job");
         assert_eq!(pending().unwrap()["finished"], false);
-        assert_eq!(poll("fixture-running").unwrap()["status"], "running");
+        assert_eq!(poll("fixture-running", None).unwrap()["status"], "running");
         *TASK.lock().unwrap() = None;
     }
 
@@ -6991,8 +7063,14 @@ mod tests {
             progress: Arc::new(Progress::default()),
             worker: None,
         });
-        assert_eq!(cancel("first").unwrap()["status"], "finished");
-        assert_eq!(poll("first").unwrap()["status"], "complete");
+        let current = JobIdentityId::new("job").unwrap();
+        let other = JobIdentityId::new("different-saved-job").unwrap();
+        let mismatch = "This assessment belongs to another saved job";
+        assert_eq!(poll("first", Some(&other)).unwrap_err(), mismatch);
+        assert_eq!(cancel("first", Some(&other)).unwrap_err(), mismatch);
+        assert_eq!(discard("first", Some(&other)).unwrap_err(), mismatch);
+        assert_eq!(cancel("first", None).unwrap()["status"], "finished");
+        assert_eq!(poll("first", Some(&current)).unwrap()["status"], "complete");
         let result = start(
             "second".into(),
             Runtime::Native(None),
@@ -7010,13 +7088,15 @@ mod tests {
             },
         );
         assert!(result.unwrap_err().contains("awaiting its result"));
-        let first = poll("first").unwrap();
+        let first = poll("first", None).unwrap();
         assert_eq!(first["assessment"]["score"], 70);
-        assert_eq!(poll("first").unwrap(), first);
+        assert_eq!(poll("first", None).unwrap(), first);
         let mut saved = first;
         saved["saved"] = json!(true);
         complete("first", saved.clone()).unwrap();
-        assert_eq!(poll("first").unwrap(), saved);
+        assert_eq!(poll("first", Some(&other)).unwrap_err(), mismatch);
+        assert_eq!(discard("first", Some(&other)).unwrap_err(), mismatch);
+        assert_eq!(poll("first", Some(&current)).unwrap(), saved);
         complete("first", saved).unwrap();
     }
 
@@ -7037,7 +7117,7 @@ mod tests {
             progress: Arc::new(Progress::default()),
             worker: None,
         });
-        let result = poll(id).unwrap();
+        let result = poll(id, None).unwrap();
         assert_eq!(result["status"], "failed");
         assert_eq!(result["error"], error);
         complete(id, result).unwrap();

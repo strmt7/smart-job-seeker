@@ -3785,11 +3785,13 @@ fn serve_request(
         }
         "/api/fit/cancel" => {
             let id = body["task_id"].as_str().ok_or("Missing assessment task")?;
-            json_reply(stream, "200 OK", fit_task::cancel(id)?);
+            let job = fit_task::expected_job(&body)?;
+            json_reply(stream, "200 OK", fit_task::cancel(id, job.as_ref())?);
         }
         "/api/fit/status" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;
-            let mut result = fit_task::poll(id)?;
+            let job = fit_task::expected_job(&body)?;
+            let mut result = fit_task::poll(id, job.as_ref())?;
             let progress = result
                 .as_object_mut()
                 .and_then(|value| value.remove("progress"));
@@ -3894,7 +3896,8 @@ fn serve_request(
         }
         "/api/fit/discard" => {
             let id = body["task_id"].as_str().ok_or("missing task id")?;
-            fit_task::discard(id)?;
+            let job = fit_task::expected_job(&body)?;
+            fit_task::discard(id, job.as_ref())?;
             json_reply(stream, "200 OK", json!({"discarded":true}));
         }
         "/api/fit/pending" => {

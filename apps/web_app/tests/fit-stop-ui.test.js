@@ -1,5 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),test=require('node:test');
 const source=fs.readFileSync('apps/web_app/web/app.js','utf8');
+const fitReference=source.split('\n').find(line=>line.startsWith('function fitTaskReferenceUnavailable('));
 const start=source.indexOf(" assess.type='button';"),end=source.indexOf('\n box.append(assess,stop,output);return box;',start);
 assert.ok(start>=0 && end>start);
 const flush=()=>new Promise(setImmediate);
@@ -9,7 +10,7 @@ function fixture(cancel){
  const assess=element('button','Assess'),output={children:[],replaceChildren(...children){this.children=children;},append(child){this.children.push(child);}};
  let statuses=[],saved=0,rescans=0,starts=0;
  const context={assess,output,element,activeTask:null,autoFitRunning:false,attentionSnapshot:false,row:{job:{id:'fictional-job'}},state:{jobs:[]},box:{append(){}},sessionStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},setTimeout:fn=>timers.push(fn),notify:m=>messages.push(m),scheduleAutomaticFit:()=>rescans++,showAssessment:()=>{saved++;output.replaceChildren(element('p','Saved result'));},api:async(path,body)=>{calls.push([path,body]);if(path==='/api/fit/pending')return {active:false};if(path==='/api/fit/start')return {task_id:`owned-task-${++starts}`};if(path==='/api/fit/cancel')return cancel();if(path==='/api/fit/status'){assert.ok(statuses.length,'Unexpected poll');return statuses.shift();}throw Error('Unexpected API '+path);}};
- vm.runInNewContext(source.slice(start,end),context);
+ vm.runInNewContext(`${fitReference}\n${source.slice(start,end)}`,context);
  return {assess,output,calls,messages,storage,timers,stop:buttons[1],setStatuses:s=>statuses=s,get saved(){return saved;},get rescans(){return rescans;}};
 }
 test('manual Stop uses task identity, shows stopping, clears resume state and never displays a stopped score',async()=>{
@@ -18,9 +19,11 @@ test('manual Stop uses task identity, shows stopping, clears resume state and ne
  assert.equal(f.stop.hidden,false);assert.equal(f.assess.disabled,true);assert.match(f.output.children[0].textContent,/Checking/);
  await f.stop.listeners.click();assert.equal(f.stop.disabled,true);assert.match(f.output.children[0].textContent,/Stopping/);
  assert.equal(f.calls.find(([p])=>p==='/api/fit/cancel')[1].task_id,'owned-task-1');
+ assert.equal(f.calls.find(([p])=>p==='/api/fit/cancel')[1].job_id,'fictional-job');
  f.setStatuses([{status:'running',phase:'stopping'},{status:'stopped'}]);
  f.timers.shift()();await flush();assert.match(f.output.children[0].textContent,/Stopping/);
  f.timers.shift()();await operation;
+ assert.ok(f.calls.filter(([p])=>p==='/api/fit/status').every(([,body])=>body.job_id==='fictional-job'));
  assert.match(f.output.children[0].textContent,/Assessment stopped/);assert.equal(f.saved,0);assert.equal(f.storage.size,0);assert.equal(f.stop.hidden,true);assert.equal(f.assess.disabled,false);assert.equal(f.rescans,1);
 });
 test('late cancel reply cannot overwrite a collected assessment',async()=>{

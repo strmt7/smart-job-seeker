@@ -528,6 +528,7 @@ async function captureFilledFieldViews(request,sessionId,selectors,onProgress,st
  }
  return {saved,total,more:total>limit,reason:total>limit?'Batch limit reached; continue with the next selected field.':null};
 }
+function fitTaskReferenceUnavailable(error){return error.message==='Assessment not found'||error.message==='This assessment belongs to another saved job';}
 function showAutomaticFit(job,result){if(attentionSnapshot)reviewedOrderChanged();const badge=fitBadges.get(job),score=result.assessment?.score;if(badge && Number.isInteger(score)){badge.dataset.updated='1';showFitBadge(badge,fitBadgeWithReview(fitBadgeLabel(score,result.assessment?.score_range,result.assessment?.preference_coverage,result.assessment?.requirement_coverage,result.assessment?.requirement_audit_incomplete,result.assessment?.qualification_coverage),result.user_review?.score,result.user_review?.score_range));}}
 function loadFitBadges(entries,generation){
  const queue=[];let running=false;
@@ -600,7 +601,7 @@ function matchDetails(row,fitBadge){
   stopping=true;stop.disabled=true;
   output.replaceChildren(element('p','Stopping assessment…','footnote'));
   try{
-   const result=await api('/api/fit/cancel',{task_id:task});
+   const result=await api('/api/fit/cancel',{task_id:task,job_id:row.job.id});
    if(activeTask===task)output.replaceChildren(element('p',result.status==='finished'?'Collecting assessment result…':'Stopping assessment…','footnote'));
   }catch(error){
    if(activeTask===task){stopping=false;stop.disabled=false;notify(error.message);}
@@ -623,7 +624,7 @@ function matchDetails(row,fitBadge){
    let result;
    do{
     await new Promise(resolve=>setTimeout(resolve,1000));
-    result=await api('/api/fit/status',{task_id:pending.task});
+    result=await api('/api/fit/status',{task_id:pending.task,job_id:row.job.id});
     if(result.status==='running'){
      if(result.phase==='stopping'){stopping=true;stop.disabled=true;}
      const statusText=stopping?'Stopping assessment…':({
@@ -647,12 +648,12 @@ function matchDetails(row,fitBadge){
    showAssessment(result.assessment,'Saved securely for this job.',result.user_review,result.review_revision,result.review_history,result.review_history_omitted);
   }catch(e){
    activeTask=null;
-   if(e.message==='Assessment not found')sessionStorage.removeItem('waypoint-single-fit');
+   if(fitTaskReferenceUnavailable(e))sessionStorage.removeItem('waypoint-single-fit');
    output.replaceChildren(element('p',`${e.message}${sessionStorage.getItem('waypoint-single-fit')?' Select Assess again to retry the pending result.':''}`,'review-label'));
    let pending;try{pending=JSON.parse(sessionStorage.getItem('waypoint-single-fit')||'null');}catch(_){}
    if(pending?.job===row.job.id){
     const discard=element('button','Discard pending assessment');discard.type='button';
-    discard.addEventListener('click',async()=>{discard.disabled=true;try{await api('/api/fit/discard',{task_id:pending.task});sessionStorage.removeItem('waypoint-single-fit');output.replaceChildren(element('p','Pending assessment discarded.','footnote'));}catch(error){discard.disabled=false;notify(error.message);}});
+    discard.addEventListener('click',async()=>{discard.disabled=true;try{await api('/api/fit/discard',{task_id:pending.task,job_id:row.job.id});sessionStorage.removeItem('waypoint-single-fit');output.replaceChildren(element('p','Pending assessment discarded.','footnote'));}catch(error){discard.disabled=false;notify(error.message);}});
     output.append(discard);
    }
   }finally{activeTask=null;stop.hidden=true;assess.disabled=false;scheduleAutomaticFit();}
@@ -3575,7 +3576,7 @@ async function runAutomaticFit(){
  autoFitRunning=true;updateSelection();let failed=0;const failureDetails=[];
  try{
   if(!hasPending && intent){const current=await api('/api/fit/pending',{});if(current.active && current.job_id===intent){pending={job:intent,task:current.task_id};sessionStorage.setItem('waypoint-auto-fit',JSON.stringify(pending));}sessionStorage.removeItem('waypoint-auto-fit-intent');}
-  if(pending?.task && pending?.job){status.textContent='Recovering the earlier automatic match estimate…';let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/fit/status',{task_id:pending.task});}while(result.status==='running');sessionStorage.removeItem('waypoint-auto-fit');if(result.status==='complete' && result.saved){showAutomaticFit(pending.job,result);}else{autoFitAttempted.add(pending.job);failed++;if(failureDetails.length<3)failureDetails.push(automaticFitFailureText(pending.job,result,state.jobs));}}
+  if(pending?.task && pending?.job){status.textContent='Recovering the earlier automatic match estimate…';let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/fit/status',{task_id:pending.task,job_id:pending.job});}while(result.status==='running');sessionStorage.removeItem('waypoint-auto-fit');if(result.status==='complete' && result.saved){showAutomaticFit(pending.job,result);}else{autoFitAttempted.add(pending.job);failed++;if(failureDetails.length<3)failureDetails.push(automaticFitFailureText(pending.job,result,state.jobs));}}
   const ids=mayStart()?state.jobs.filter(automaticFitEligible).map(row=>row.job.id):[];
   const stillEligible=id=>state.jobs.some(row=>row.job.id===id && automaticFitEligible(row));
   for(let offset=0;offset<ids.length;offset+=20){
@@ -3595,7 +3596,7 @@ async function runAutomaticFit(){
     const started=await api('/api/fit/start',{id:item.id});
     sessionStorage.setItem('waypoint-auto-fit',JSON.stringify({job:item.id,task:started.task_id}));
     sessionStorage.removeItem('waypoint-auto-fit-intent');
-    let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/fit/status',{task_id:started.task_id});}while(result.status==='running');
+    let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/fit/status',{task_id:started.task_id,job_id:item.id});}while(result.status==='running');
     sessionStorage.removeItem('waypoint-auto-fit');
     if(result.status==='complete' && result.saved){showAutomaticFit(item.id,result);}else{autoFitAttempted.add(item.id);failed++;if(failureDetails.length<3)failureDetails.push(automaticFitFailureText(item.id,result,state.jobs));}
    }
@@ -3612,7 +3613,7 @@ async function runAutomaticFit(){
   }
   retry.hidden = !failed;
   if (failed) autoFitPaused = true;
- }catch(error){if(error.message==='Assessment not found')sessionStorage.removeItem('waypoint-auto-fit');autoFitPaused=true;status.textContent=`Automatic estimates paused: ${error.message}`;retry.hidden=false;}
+ }catch(error){if(fitTaskReferenceUnavailable(error))sessionStorage.removeItem('waypoint-auto-fit');autoFitPaused=true;status.textContent=`Automatic estimates paused: ${error.message}`;retry.hidden=false;}
  finally{autoFitRunning=false;updateSelection();const rescan=autoFitRescan;autoFitRescan=false;if(rescan)scheduleAutomaticFit();}
 }
 document.querySelector('#auto-fit-retry').addEventListener('click',()=>{autoFitPaused=false;autoFitAttempted.clear();scheduleAutomaticFit();});
@@ -3622,6 +3623,12 @@ async function refreshFitBatchWorkspace() {
  catch (error) { if (!rankedRecovery) throw error; }
 }
 
+/**
+ * Checks eligibility for one saved assessment candidate.
+ * @param {string} id Exact saved job ID.
+ * @returns {Promise<boolean>} Whether this job is missing, archived, closed, or unverified.
+ * @throws {Error} The scoped read failed or returned a different job.
+ */
 async function inactiveFitBatchJob(id) {
  if (!rankedRecovery) return inactiveSavedJob(id);
  const selected = await readWorkspace('/api/jobs/selected', {id});
@@ -3630,6 +3637,12 @@ async function inactiveFitBatchJob(id) {
  return !activeWorkspaceJob(selected.row);
 }
 
+/**
+ * Processes the saved batch in order and persists progress after each job.
+ * @param {object} [options] Batch continuation settings.
+ * @param {boolean} [options.resumeRanked=false] Allows new assessments from the ranked view.
+ * @returns {Promise<void>} Resolves after finishing or showing a pause or failure in the toolbar.
+ */
 async function runFitBatch({resumeRanked = false} = {}) {
  if (!fitBatch || fitBatchRunning) return;
  fitBatchRunning = true;
@@ -3676,7 +3689,7 @@ async function runFitBatch({resumeRanked = false} = {}) {
    let result;
    do {
     await new Promise(resolve => setTimeout(resolve, 1000));
-    result = await api('/api/fit/status', {task_id: fitBatch.task});
+    result = await api('/api/fit/status', {task_id: fitBatch.task, job_id: id});
    } while (result.status === 'running');
    if (result.status !== 'complete' || !result.saved) fitBatch.failed++;
    else if (rankedRecovery) showAutomaticFit(id, result);
@@ -3691,7 +3704,7 @@ async function runFitBatch({resumeRanked = false} = {}) {
   saveFitBatch();
   document.querySelector('#fit-batch-status').textContent = `AI assessments ${stop ? 'stopped' : 'finished'}: ${index} of ${ids.length}. ${failed} need attention or could not be saved.${skipped ? ` ${skipped} archived or unavailable ${skipped === 1 ? 'job' : 'jobs'} skipped.` : ''}`;
  } catch (error) {
-  if (fitBatch?.task && error.message === 'Assessment not found') {
+  if (fitBatch?.task && fitTaskReferenceUnavailable(error)) {
    fitBatch.task = null;
    saveFitBatch();
   }
@@ -3705,8 +3718,55 @@ async function runFitBatch({resumeRanked = false} = {}) {
 }
 
 document.querySelector('#assess-selected').addEventListener('click',()=>{if(fitBatch){void runFitBatch({resumeRanked:rankedRecovery});return;}if(!selectionReconciled || !selectedJobs.size || selectedJobs.size>FIT_BATCH_LIMIT)return;fitBatch={ids:[...selectedJobs],index:0,failed:0,task:null,stop:false};saveFitBatch();void runFitBatch();});
-document.querySelector('#stop-fit-batch').addEventListener('click',async()=>{if(!fitBatch)return;fitBatch.stop=true;saveFitBatch();renderFitBatch();if(!fitBatchRunning && fitBatch.task){try{await api('/api/fit/discard',{task_id:fitBatch.task});fitBatch.task=null;saveFitBatch();}catch(error){document.querySelector('#fit-batch-status').textContent=`Cannot discard the current assessment: ${error.message}. Resume to collect it.`;return;}}if(!fitBatchRunning)void runFitBatch();});
-try{const pending=JSON.parse(sessionStorage.getItem('waypoint-fit-batch') || 'null');if(pending && Array.isArray(pending.ids) && pending.ids.length>0 && pending.ids.length<=FIT_BATCH_LIMIT && pending.ids.every(id=>typeof id==='string' && id.length>0 && id.length<=200) && Number.isInteger(pending.index) && pending.index>=0 && pending.index<=pending.ids.length && Number.isInteger(pending.failed)){fitBatch=pending;}else sessionStorage.removeItem('waypoint-fit-batch');}catch(_){sessionStorage.removeItem('waypoint-fit-batch');}
+/**
+ * Stops after the current job, or discards a finished result in a paused batch.
+ * @returns {Promise<void>} Resolves after recording the stop or showing the reason it is paused.
+ */
+async function stopFitBatch() {
+ if (!fitBatch) return;
+ fitBatch.stop = true;
+ saveFitBatch();
+ if (fitBatchRunning) {
+  renderFitBatch();
+  return;
+ }
+ if (fitBatch.task) {
+  fitBatchRunning = true;
+  renderFitBatch();
+  let failure;
+  try { await api('/api/fit/discard', {task_id: fitBatch.task, job_id: fitBatch.ids[fitBatch.index]}); }
+  catch (error) { if (!fitTaskReferenceUnavailable(error)) failure = error; }
+  finally { fitBatchRunning = false; }
+  if (failure) {
+   renderFitBatch();
+   document.querySelector('#fit-batch-status').textContent = `Cannot discard the current assessment. ${failure.message} Use Resume assessments to collect it.`;
+   return;
+  }
+  fitBatch.task = null;
+  saveFitBatch();
+ }
+ void runFitBatch();
+}
+document.querySelector('#stop-fit-batch').addEventListener('click', stopFitBatch);
+/** Restores validated same-tab batch progress and clears unusable saved references. */
+function restoreFitBatch() {
+ try {
+  const pending = JSON.parse(sessionStorage.getItem('waypoint-fit-batch') || 'null');
+  if (pending && Array.isArray(pending.ids) && pending.ids.length > 0 && pending.ids.length <= FIT_BATCH_LIMIT
+      && pending.ids.every(id => typeof id === 'string' && id.length > 0 && id.length <= 200)
+      && Number.isInteger(pending.index) && pending.index >= 0 && pending.index <= pending.ids.length
+      && (pending.task == null || (typeof pending.task === 'string' && pending.task.length > 0 && pending.index < pending.ids.length))
+      && Number.isInteger(pending.failed)) {
+   fitBatch = pending;
+   return;
+  }
+ } catch (_) {
+  sessionStorage.removeItem('waypoint-fit-batch');
+  return;
+ }
+ sessionStorage.removeItem('waypoint-fit-batch');
+}
+restoreFitBatch();
 const shortlistSkippedLabels = new Map([
   ['archived', 'archived'], ['unavailable', 'closed or unverified'],
   ['missing', 'no longer saved'], ['other_stage', 'at another application stage'],

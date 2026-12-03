@@ -208,10 +208,12 @@ test('automatic assessments collect pending results and skip roles outside the c
         return { task_id: 'started' };
       }
       assert.equal(path, '/api/fit/status');
+      assert.equal(body.job_id, body.task_id === 'existing' ? 'previous' : started.at(-1));
       return { status: 'complete', saved: true };
     },
   };
-  vm.runInNewContext([...availability, block('function automaticFitEligible('), block('async function runAutomaticFit(')].join('\n'), context);
+  const taskReference = source.split('\n').find(line => line.startsWith('function fitTaskReferenceUnavailable('));
+  vm.runInNewContext([...availability, taskReference, block('function automaticFitEligible('), block('async function runAutomaticFit(')].join('\n'), context);
   await context.runAutomaticFit();
   assert.deepEqual(checked, ['archived-while-checking', 'excluded-while-checking', 'active', 'unconfirmed']);
   assert.deepEqual(started, ['active', 'unconfirmed']);
