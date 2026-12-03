@@ -1641,3 +1641,34 @@ retry. The indirect receipt SHA-256 is
 The route ledger verifies request ownership and methods. The separate
 semantic source review remains open.
 [Workspace startup owner](../../apps/web_app/src/workspace_start.rs) · [Browser startup](../../apps/web_app/web/workspace-opening.js) · [Form snapshot requests](../../apps/web_app/web/app.js)
+
+The follow-up at `48cd4199` covered 278,681 physical lines and 12,797
+function or callback spans across the same 916 first-party files. The
+structural SHA-256 was
+`471b0429f7b405b2bd80bcd3131d9638f5892ef01f61c2596a785a387b18357c`.
+The 244 server addresses, 304 explicit calls, 29 indirect calls and three
+computed targets all reconciled. The method and indirect receipt SHA-256
+values were `deefe9e4e50f7c31e2ad91d2496e6d691d9d6039d80cc595e2e619c1f5c5930c`
+and `88ad87bfb482a95e5102a97492c931ed609d16baa6718e3bb23a48c07576dc2f`.
+
+### Shared candidate and document evidence
+
+At `48b7174a`, selection and direct inspection use the same candidate URL
+and provider context projection. The compiled Chromium comparison checked
+the exact intercepted inspection body, selection persistence and focus
+at 1,280 and 412 pixels. The control still treats provider metadata as
+advisory. [Projection and controls](../../apps/web_app/web/app.js) · [Inspection regression](../../apps/web_app/tests/web-candidate-inspection-status-ui.test.js)
+
+At `3a543a05`, visual-review startup reads the role, listing description,
+profile, reviewed qualifications and their full digest together. The prompt
+and saved binding use that same capture. The fixture matches the existing
+versioned binding, including omitted listing text, and confirms that a
+fact correction makes a saved review stale. Fifty-one focused tests passed.
+
+At `48cd4199`, live answers and saved-question drafts capture the role,
+destination and candidate evidence in their respective workspace snapshots.
+Saved-question requests still reopen archived records. Starting an answer
+draft rechecks archive membership before entering the model runtime. Seven
+saved-question tests passed. The app test's local Chromium wizard
+verified that a reviewed fact correction changed the exact live answer
+binding while preserving the selected question. [Live answer and visual context](../../apps/web_app/src/main.rs) · [Saved-question context](../../apps/web_app/src/source_answer.rs) · [Wizard regression](../../apps/web_app/src/form_links.rs)

@@ -11,15 +11,15 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint includes `b2bfd38c`. The Windows
+`acc24cee`. The CPU application checkpoint includes `48cd4199`. The Windows
 package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/b2bfd38c) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/48cd4199) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `b2bfd38c` covers 278,350 physical lines across
+The December source map for `48cd4199` covers 278,681 physical lines across
 all 916 first-party source, test and configuration files. It maps
-12,796 function and callback spans. The route inventory includes 244 server
+12,797 function and callback spans. The route inventory includes 244 server
 addresses and 304 explicit browser call sites. The follow-up traced 29
 wrapper or conditional call sites and resolved the three possible paths of
 the computed form-snapshot request.
@@ -35,16 +35,18 @@ tests, 175 Python tool tests, 358 compiled layout and zoom checks, and 142
 local Chromium cases. The Rust workspace also contained 331 ignored cases
 and the Python runner skipped 19. Separate native app fixtures passed the
 wizard rescan and phone-country recovery. All 408 tracked Markdown files
-rendered. The link review covered 405 project documents and found one
-existing broken heading reference in a historical review.
+rendered, and Rustdoc generated all 16 crate references with broken
+intra-doc links treated as errors. The Markdown link review covered 405
+project documents and found one existing broken heading reference in a
+historical review.
 
 One Windows browser run stopped on a private-profile sharing violation
 after 143 cases passed. At `025dbd73`, shutdown retries only Windows
 sharing and lock violations within a 750 ms window, rechecking the owned
 directory before removing it. The Windows library target checked, 16 Linux
 transport cases passed, and a local Chromium shut down and removed its
-profile. The candidate's native run covers its transient and persistent
-file-lock cases.
+profile. The candidate's Windows real-browser job passed 144 cases, including
+normal shutdown and removal of the owned profile.
 [Windows observation](https://github.com/strmt7/smart-job-seeker/actions/runs/47177056345/job/144505694083) · [Candidate CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47186218598) · [Windows file-sharing errors](https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--0-499-) · [Rust directory removal contract](https://doc.rust-lang.org/std/fs/fn.remove_dir_all.html)
 
 ## What changed for a job seeker
@@ -91,6 +93,7 @@ file-lock cases.
 | Which Python can support an offline installation? | Python's embeddable distribution keeps third-party packages with the enclosing application. The setup worker can verify and reuse the exact packaged interpreter and its PDF dependencies. The installed qualification now replays the setup result and checks that it identifies that executable. | [Python embeddable package](https://docs.python.org/3.13/using/windows.html#the-embeddable-package) |
 | What must a failed local setup preserve? | Keep verification, runtime publication and activation distinct. A failed pointer replacement now removes only the candidate directory and allows the same ID to retry. Check use of packaged tools and failure with a missing artifact as separate outcomes. | [Atomic temporary-file publication](https://docs.rs/tempfile/latest/tempfile/struct.NamedTempFile.html#method.persist) · [Microsoft offline installation guidance](https://learn.microsoft.com/en-us/visualstudio/install/install-visual-studio-in-offline-environment) |
 | What should an independent evaluator inspect? | Keep truth outside the model input. Score the actual native output, exact field and artifact evidence. Explicitly count interruptions and missing receipts. A synthetic fit case with a numerically correct score and an opposing reviewer verdict reproduced a false pass in the previous grader. | [Inspect scorers](https://inspect.aisi.org.uk/scorers.html) · [Evaluation logs](https://inspect.aisi.org.uk/eval-logs.html) |
+| How should we measure prompt efficiency? | Follow the rendered template and measure the runtime's prompt and completion counters. Evaluate cold runs and common-prefix reuse separately. Record whether valid output still cites the same evidence and reaches the intended review state. | [llama.cpp server usage and cache behavior](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) · [Native usage validation](../crates/waypoint_inference/src/llama_cpp.rs) |
 | How do current skills taxonomies cover multilingual and technical terms? | ESCO v1.2.1 describes 13,939 skills in 28 languages. O*NET 31.0 lists occupation-linked technology skills. Evaluate any future reviewed alias mapping against independent positive pairs, ambiguous pairs and locale variants. Keep the saved phrase and original evidence visible for every match. | [European Commission ESCO](https://esco.ec.europa.eu/en/about-esco/what-esco) · [O*NET 31.0](https://www.onetcenter.org/database.html) |
 | When is a copied database sufficient for recovery? | Refuse a live workspace and residual journal files. Verify a fresh, complete file copy, retain the key and securely reopen the relocated workspace using the same account. | [SQLite WAL files](https://www.sqlite.org/wal.html#the_wal_file) · [SQLite snapshot behavior](https://www.sqlite.org/lang_vacuum.html#vacuuminto) · [Windows DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) |
 | Can a user keep the model on a second drive? | Windows hard links require the same volume. The qualification tools now copy to the test volume when needed, verify the copied files against the catalogue and remove an incomplete revision before retry. | [Microsoft hard links and junctions](https://learn.microsoft.com/en-us/windows/win32/fileio/hard-links-and-junctions) |
@@ -104,7 +107,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 
 | Check | Result and scope |
 | --- | --- |
-| Current CPU checkpoint | Linux passed 1,550 Rust tests, zero failed and 332 ignored in 43 sections at `a196bce8`. At `9e3d947a`, all 198 JavaScript cases and 358 Chromium zoom cases passed. The Windows `734f3ff6` keyboard check passed 358 actual zoom cases and all three dividers. [Windows keyboard evidence](https://github.com/strmt7/smart-job-seeker/actions/runs/47128313126) |
+| Earlier ranked-page and keyboard checkpoint | Linux passed 1,550 Rust tests, zero failed and 332 ignored in 43 sections at `a196bce8`. At `9e3d947a`, all 198 JavaScript cases and 358 Chromium zoom cases passed. The Windows `734f3ff6` keyboard check passed 358 actual zoom cases and all three dividers. [Windows keyboard evidence](https://github.com/strmt7/smart-job-seeker/actions/runs/47128313126) |
 | Duplicate review across Unicode encodings | A composed and decomposed French title now reach the same proposal from either saved listing. The original 104-case cohort retained the same 86 proposals, exact reasons and archived draft bytes. [Unicode duplicate qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#comparing-canonically-equivalent-role-names--3-december-2026) |
 | Requisition evidence from public boards | The compiled before/after comparison of 36 distinct internal jobs from one Greenhouse board reduced pending comparisons from 630 to four. A genuine shared requisition and the original 104-case outcomes survived. [Greenhouse qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-greenhouse-requisition-references-out-of-duplicate-suggestions--3-december-2026) |
 | Archived requisition correction and held-out duplicates | A historical Greenhouse reference became a verified identifier on the same archived, shortlisted job and survived restart. Across five boards, review found 23 of 25 related pairs and also proposed all 21 purposely selected same-title pairs with distinct internal IDs. The sample had zero automatic decisions. [Correction and sampling method](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#archived-correction-and-held-out-related-postings) |
@@ -753,8 +756,10 @@ child's exit before completing shutdown.
    a staged attachment and the saved record. It used Windows sealed storage
    and a local Chromium form. The Linux attempt stopped at the sealed draft
    boundary. This native fixture belongs to the CPU regression suite. The
-   84-case model evaluation still requires independent native scoring.
-   [Form route evidence](architecture/SOURCE_AUDIT_2026-11-21.md#form-inspection-and-field-projection) · [Archived inspection qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-new-form-inspections-on-active-roles) · [Windows reviewed-form qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47176948580)
+   84-case model evaluation still requires independent native scoring. The
+   follow-up at `48cd4199` checks the updated answer snapshots through the
+   same native sealed-draft fixture.
+   [Form route evidence](architecture/SOURCE_AUDIT_2026-11-21.md#form-inspection-and-field-projection) · [Archived inspection qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-new-form-inspections-on-active-roles) · [Windows reviewed-form qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47176948580) · [Answer snapshot follow-up](https://github.com/strmt7/smart-job-seeker/actions/runs/47194800998)
 8. Opening a reviewed link, rescanning and collecting navigation share one
    HTTP owner. The 12-request compiled comparison preserved method and error
    behavior. The native fictional wizard now collects a successful result
@@ -830,6 +835,32 @@ documents so later records can cite the exact code that ran.
    account. The offline setup run passed its unavailable download and
    packaged recovery across restart under the same account restrictions.
    [Export evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#measuring-the-shape-of-a-portable-job-tracker--3-december-2026) · [Closed-restore export](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#portable-tracker-after-a-closed-workspace-restore) · [Hosted verification](https://github.com/strmt7/smart-job-seeker/actions/runs/47118224320)
+
+## Native token efficiency checks
+
+Measure paired development cases on the same pinned model, tokenizer,
+projector, context size, template and reasoning configuration. Compare prompt
+and completion tokens per accepted result, including failed passes, retries
+and verification calls. Record the runtime's reasoning-presence check and
+use a separate reasoning count when the runtime reports and verifies one.
+Keep cold and warm runs separate so repeated-prefix reuse has an observable
+denominator. A CPU fixture can verify exact prompt evidence and selection
+behavior before model execution resumes.
+
+| Stage | Current caller budgets to measure | Evidence to preserve |
+| --- | --- | --- |
+| Phrase planning | 800 requested output tokens | Preserved identifiers, reviewed qualifications, freshness binding and resulting ordered queries |
+| Advisory answer | 900 for initial or style generation, 700 for evidence review, 500 for omission review | Exact question and limits, supported facts, evidence findings and user review |
+| Fit assessment | 256 for fact selection and 1,600 for the main fit request, plus conditional verification passes | Same criterion and evidence pairs, reconciled verdicts, captured coverage and stored review |
+| Visual document review | 4,096 for a structured image pass and 1,000 for a document content check | Exact PDF and page, rendered findings, linked candidate facts and independent page review |
+
+These values are caller requests. The native adapter validates them against
+the configured completion capacity and reserves the admitted budget for
+reasoning and output together. Verify measured counters from the response.
+Record native latency, decoder timing and accept or stop outcomes for each
+case. Apply the same independent quality thresholds to both variants before
+adopting a shorter context or reducing a completion budget.
+[Phrase planning](../apps/web_app/src/search_planner.rs) · [Advisory answer stages](../apps/web_app/src/answer_task.rs) · [Fit stages](../apps/web_app/src/fit_task.rs) · [Document visual review](../apps/web_app/src/document_visual.rs) · [Native completion bounds](../crates/waypoint_inference/src/llama_cpp.rs)
 
 ## PC-return runbook
 
