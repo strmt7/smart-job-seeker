@@ -49,6 +49,11 @@ fn validate_provider_key(key: &str) -> Result<(), StoreError> {
 }
 
 impl Store {
+    /// Returns the active pause for the provider origin `key` at `now`, in
+    /// UTC Unix seconds. Returns `None` if no pause applies.
+    ///
+    /// # Errors
+    /// Returns an error if the origin digest is invalid or the row cannot be read.
     pub fn web_provider_pause(
         &self,
         key: &str,
@@ -71,6 +76,11 @@ impl Store {
             .optional()
     }
 
+    /// Removes expired pauses at `now` and stores the later retry time for the
+    /// provider origin `key` when `pause` is still active.
+    ///
+    /// # Errors
+    /// Returns an error for an invalid identity, status, time or database write.
     pub fn save_web_provider_pause(
         &self,
         key: &str,
@@ -108,6 +118,12 @@ impl Store {
             .ok_or_else(|| failure(waypoint_seal::SealError::Unavailable))
     }
 
+    /// Seals the selection `content` at its `expected` revision. Revision zero
+    /// creates the first selection. Returns the revision after the write.
+    ///
+    /// # Errors
+    /// Returns an error for a stale revision, invalid selection size, unavailable
+    /// sealing backend or failed storage operation.
     pub fn save_selected_web_candidates(
         &self,
         expected: u64,
@@ -119,12 +135,7 @@ impl Store {
                 "Invalid or oversized candidate selection",
             )));
         }
-        let sealer = self
-            .sealer
-            .as_ref()
-            .filter(|s| s.kind() == SealerKind::Dpapi)
-            .ok_or_else(|| failure(waypoint_seal::SealError::Unavailable))?;
-        let sealed = sealer.seal(content).map_err(failure)?;
+        let sealed = self.web_search_sealer()?.seal(content).map_err(failure)?;
         let changed = if expected == 0 {
             self.conn.execute("INSERT OR IGNORE INTO selected_web_candidates(id,revision,sealed_content) VALUES(1,1,?1)", [sealed])?
         } else {
@@ -138,6 +149,11 @@ impl Store {
         }
         Ok(expected + 1)
     }
+    /// Returns the selected candidates' revision and original bytes, or `None`
+    /// before the first selection is saved.
+    ///
+    /// # Errors
+    /// Returns an error if the current selection cannot be read or unsealed.
     pub fn selected_web_candidates(&self) -> Result<Option<(u64, Vec<u8>)>, StoreError> {
         let data: Option<(u64, Vec<u8>)> = self
             .conn
@@ -148,15 +164,16 @@ impl Store {
             )
             .optional()?;
         data.map(|(revision, sealed)| {
-            let sealer = self
-                .sealer
-                .as_ref()
-                .filter(|s| s.kind() == SealerKind::Dpapi)
-                .ok_or_else(|| failure(waypoint_seal::SealError::Unavailable))?;
+            let sealer = self.web_search_sealer()?;
             Ok((revision, sealer.unseal(&sealed).map_err(failure)?))
         })
         .transpose()
     }
+    /// Replaces the previous sealed result with `content` for `task_id` in
+    /// the legacy whole-result slot.
+    ///
+    /// # Errors
+    /// Returns an error for an invalid identity or size, or a failed seal or write.
     pub fn save_latest_web_search(&self, task_id: &str, content: &[u8]) -> Result<(), StoreError> {
         if !valid_task_id(task_id) || content.is_empty() || content.len() > MAX_BYTES {
             return Err(failure(std::io::Error::new(
@@ -164,15 +181,15 @@ impl Store {
                 "Invalid or oversized web search history",
             )));
         }
-        let sealer = self
-            .sealer
-            .as_ref()
-            .filter(|s| s.kind() == SealerKind::Dpapi)
-            .ok_or_else(|| failure(waypoint_seal::SealError::Unavailable))?;
-        let sealed = sealer.seal(content).map_err(failure)?;
+        let sealed = self.web_search_sealer()?.seal(content).map_err(failure)?;
         self.conn.execute("INSERT INTO latest_web_search(id,task_id,sealed_content) VALUES(1,?1,?2) ON CONFLICT(id) DO UPDATE SET task_id=excluded.task_id,sealed_content=excluded.sealed_content", params![task_id,sealed])?;
         Ok(())
     }
+    /// Returns the latest task ID and original result bytes in the legacy
+    /// whole-result slot, or `None` if that slot is empty.
+    ///
+    /// # Errors
+    /// Returns an error if the result cannot be read or unsealed.
     pub fn latest_web_search(&self) -> Result<Option<(String, Vec<u8>)>, StoreError> {
         let row: Option<(String, Vec<u8>)> = self
             .conn
@@ -183,17 +200,18 @@ impl Store {
             )
             .optional()?;
         row.map(|(id, sealed)| {
-            let sealer = self
-                .sealer
-                .as_ref()
-                .filter(|s| s.kind() == SealerKind::Dpapi)
-                .ok_or_else(|| failure(waypoint_seal::SealError::Unavailable))?;
+            let sealer = self.web_search_sealer()?;
             Ok((id, sealer.unseal(&sealed).map_err(failure)?))
         })
         .transpose()
     }
 
-    /// Publish the plan and any reviewed prior receipts atomically.
+    /// Publishes `plan` and `prior_pages` together for a fresh `task_id` with
+    /// `planned` expected pages. A successful commit replaces the previous batch.
+    ///
+    /// # Errors
+    /// Returns an error for a reused ID, invalid page count or payload, or a
+    /// failed seal or write. An incomplete publication rolls back.
     pub fn begin_web_search_run(
         &self,
         task_id: &str,
@@ -244,7 +262,12 @@ impl Store {
         tx.commit()
     }
 
-    /// Commit exactly the next page and advance the cursor in one transaction.
+    /// Appends `page` to `task_id` at its `previous` number of committed pages.
+    /// A successful transaction advances that cursor by one.
+    ///
+    /// # Errors
+    /// Returns an error if the cursor changed, the batch ended, its storage
+    /// budget is exhausted, or the page cannot be sealed and stored.
     pub fn append_web_search_page(
         &self,
         task_id: &str,
@@ -274,6 +297,12 @@ impl Store {
         tx.commit()
     }
 
+    /// Records the `terminal` outcome for `task_id` at its `processed` page
+    /// count. The committed pages remain available for recovery.
+    ///
+    /// # Errors
+    /// Returns an error for a stale or finished cursor, an exhausted storage
+    /// budget or a failed seal or write.
     pub fn finish_web_search_run(
         &self,
         task_id: &str,
@@ -304,7 +333,13 @@ impl Store {
         Ok(())
     }
 
-    /// Read a single consistent snapshot, including receipts from an interrupted run.
+    /// Reads the latest batch in one snapshot, including the ordered committed
+    /// receipts and an optional terminal outcome. Returns `None` before the
+    /// first batch starts. An interrupted run has no terminal outcome.
+    ///
+    /// # Errors
+    /// Returns an error if the cursor, receipt order, byte counts or sealed
+    /// contents cannot be verified.
     pub fn latest_web_search_run(&self) -> Result<Option<SavedWebSearchRun>, StoreError> {
         let tx = self.conn.unchecked_transaction()?;
         let row = tx

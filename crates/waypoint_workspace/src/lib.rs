@@ -447,6 +447,12 @@ impl Workspace {
         })
     }
 
+    /// Opens a background connection for `task_id` while the writer holds the
+    /// workspace lock. Returns `None` without an on-disk DPAPI workspace.
+    ///
+    /// # Errors
+    /// Returns an error if the workspace is eligible but the writer or lock
+    /// cannot be opened.
     pub fn web_search_writer(
         &self,
         task_id: &str,
@@ -479,6 +485,12 @@ impl Workspace {
         }))
     }
 
+    /// Opens the writer for `task_id` and publishes `plan` and `prior_pages`
+    /// with `planned` expected pages before returning it. Returns `None`
+    /// without an on-disk DPAPI workspace.
+    ///
+    /// # Errors
+    /// Returns an error if writer admission or checkpoint publication fails.
     pub fn begin_web_search_run(
         &self,
         task_id: &str,
@@ -491,6 +503,8 @@ impl Workspace {
         })
     }
 
+    /// Returns the retry pause for provider `key` at `now` in UTC seconds.
+    /// Returns `None` if no pause applies, and an error if it cannot be read.
     pub fn web_provider_pause(
         &self,
         key: &str,
@@ -836,6 +850,8 @@ impl Workspace {
             .save_candidate_profile_if_current(expected_digest, content)?)
     }
 
+    /// Stores sealed `content` for task `id` in the legacy whole-result slot.
+    /// Returns an error for invalid inputs or a failed seal or write.
     pub fn save_latest_web_search(&self, id: &str, content: &[u8]) -> Result<(), WorkspaceError> {
         Ok(self.store.save_latest_web_search(id, content)?)
     }
@@ -858,16 +874,24 @@ impl Workspace {
         Ok(self.store.latest_board_discovery_checkpoint()?)
     }
 
+    /// Returns the task ID and original bytes in the legacy result slot, or
+    /// `None` if it is empty. Returns an error if it cannot be read or unsealed.
     pub fn latest_web_search(&self) -> Result<Option<(String, Vec<u8>)>, WorkspaceError> {
         Ok(self.store.latest_web_search()?)
     }
 
+    /// Returns the current validated batch checkpoint, or `None` before the
+    /// first batch. An interrupted run still returns its committed pages.
+    /// Returns an error if the saved checkpoint cannot be read or verified.
     pub fn latest_web_search_run(
         &self,
     ) -> Result<Option<waypoint_store::search_history::SavedWebSearchRun>, WorkspaceError> {
         Ok(self.store.latest_web_search_run()?)
     }
 
+    /// Replaces the sealed selection at the `expected` revision with `content`
+    /// and returns its resulting revision. A stale revision or failed storage
+    /// operation returns an error.
     pub fn save_selected_web_candidates(
         &self,
         expected: u64,
@@ -876,6 +900,8 @@ impl Workspace {
         Ok(self.store.save_selected_web_candidates(expected, content)?)
     }
 
+    /// Returns the current selection revision and original bytes, or `None`
+    /// before the first save. Returns an error if the selection cannot be read.
     pub fn selected_web_candidates(&self) -> Result<Option<(u64, Vec<u8>)>, WorkspaceError> {
         Ok(self.store.selected_web_candidates()?)
     }
