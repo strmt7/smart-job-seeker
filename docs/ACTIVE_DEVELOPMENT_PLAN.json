@@ -249,6 +249,18 @@
       "receipt_retained_captured_template_bytes": true,
       "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-collection"
     },
+    "letter_export_http_owner": {
+      "source": "325decc487e57543a5953d137efe118c5d647ed6", "http_routes_owned": 5,
+      "identical_compiled_http_responses": 24, "closed_application_listeners": 2,
+      "paired_conversions_started": 0, "cpu_office_conversions_passed": 1,
+      "linux_rust_tests_passed": 1563,
+      "response_sha256": "a5352deb96555bdd2097af3d4d72d478bfd889eadea52a7c37ae45337448fa01",
+      "first_party_files": 922, "first_party_physical_lines": 280346, "first_party_function_nodes": 12923,
+      "known_server_addresses": 244, "explicit_browser_calls": 304,
+      "structure_sha256": "be0c17e676d73b7da33e40d4bcffb0484ab4fea7e2c56b7d674b58cf21f1652a",
+      "method_sha256": "d73ae070dfe382630dad746b9d4e54484b731416b6a5092bb6b4926ddeaf8302",
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-http-owner"
+    },
     "fit_completion_snapshot": {
       "source": "704c3913fb50c12df3baee0b31a2f42e7308717f", "matched_http_responses": 20,
       "focused_rust_passed": 96, "real_model_starts": 0,

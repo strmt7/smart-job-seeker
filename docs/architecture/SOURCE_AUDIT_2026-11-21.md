@@ -1374,13 +1374,34 @@ The loopback fixture switches the selected DOCX after an export is pending.
 It checks that both status reads return the same stale result and that the
 library contains only the two original templates. The record fixture changes
 the profile after capturing the export inputs and verifies the receipt retains
-the captured template bytes. On 4 December 2026, six focused Linux tests,
+the captured template bytes. On 3 December 2026, six focused Linux tests,
 1,563 workspace tests and the scoped Clippy check passed. An opt-in test
 called the real export endpoint and converted a fictional edited draft with
 the Cloud LibreOfficeDev runtime. It verified the original draft evidence
 and reviewed text in the saved receipt. The installed Windows conversion is
 a separate qualification.
 [Draft context reader](../../apps/web_app/src/draft_review.rs) · [Export collection and receipt](../../apps/web_app/src/letter_export.rs)
+
+### Reviewed export HTTP owner
+
+At `325decc4`, one POST owner handles export admission, pending recovery,
+and collection, plus both saved PDF text recheck endpoints. The route
+documentation names the expected binding and result for each entry point.
+The paired optimized Linux applications matched 24 exact HTTP status and
+response body pairs for review, role state, input shape, stale digests, task
+lookup, missing evidence and wrong methods. Both listeners shut down and
+the comparison started zero conversions. Its SHA-256 was
+`a5352deb96555bdd2097af3d4d72d478bfd889eadea52a7c37ae45337448fa01`.
+The separate real Office test collected a reviewed export with draft
+provenance. The Linux workspace passed 1,563 cases with 332 ignored, and
+the scoped Clippy check passed.
+
+The source map covers 280,346 physical lines and 12,923 function or
+callback nodes across 922 first-party files. The route inventory retains
+244 server addresses and 304 explicit browser calls. One of those calls
+uses the separately traced computed form-snapshot path. Map fingerprints
+are recorded with the source revision in the queue.
+[HTTP owner](../../apps/web_app/src/letter_export_routes.rs) · [Evidence queue](../ACTIVE_DEVELOPMENT_PLAN.json)
 
 ### Form inspection and field projection
 

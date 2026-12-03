@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `c81fc01d`. The
+`acc24cee`. The CPU application checkpoint extends through `325decc4`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/c81fc01d61b19d29edf7fd42e7aa62bbc4660856) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/325decc487e57543a5953d137efe118c5d647ed6) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `ef16ff3a` covers 280,195 physical lines across
-921 first-party source, test and configuration files. It maps 12,913
+The December source map for `325decc4` covers 280,346 physical lines across
+922 first-party source, test and configuration files. It maps 12,923
 function and callback spans. The route inventory includes 244 server
 addresses and 304 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -30,7 +30,7 @@ production form preview through fill and readback, and the browser's
 bounded section label collection. Continue with the remaining dispatcher
 arms and browser extraction paths. Each refactor has an entry point and
 a workflow test below.
-[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#candidate-profile-and-qualification-write-owner)
+[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-http-owner)
 
 The latest CPU checkpoint passed 1,563 Rust workspace tests. The preceding
 checkpoint passed all 358 compiled layout and zoom checks. The app exited cleanly and all three
@@ -865,8 +865,12 @@ child's exit before completing shutdown.
    still opens. Export collection now captures the job, profile, qualifications
    and exact template in one read snapshot. A stale result returns a retained
    failure, and an accepted result uses the captured template for its receipt.
-   Repeat the template-change check through the installed conversion path.
-   [Draft startup review](architecture/SOURCE_AUDIT_2026-11-21.md#draft-startup-and-template-snapshot) · [Export collection contract](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-collection)
+   One HTTP owner now holds the five export and recheck routes. All 24
+   paired HTTP responses and a real Linux Office conversion passed. Next,
+   verify that concurrent recheck status reads append exactly one receipt
+   and return the same terminal result. Repeat the template-change check
+   through the installed conversion path.
+   [Draft startup review](architecture/SOURCE_AUDIT_2026-11-21.md#draft-startup-and-template-snapshot) · [Export collection contract](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-collection) · [HTTP owner verification](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-http-owner)
 7. Six form inspection and review-session endpoints share one HTTP owner.
    A single workspace read captures the role, destination, profile and hints.
    Completion checks the exact saved revision in a new snapshot. The paired
