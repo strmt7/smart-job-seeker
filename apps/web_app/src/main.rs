@@ -64,6 +64,7 @@ mod gmail_oauth;
 mod gmail_password;
 mod gmail_self_test;
 mod gpu_resources;
+mod greenhouse_pay_task;
 mod history_advice;
 #[cfg(all(test, windows))]
 mod history_advice_browser_tests;
@@ -103,6 +104,7 @@ mod pdf_runtime;
 mod pdf_setup;
 mod pdf_transcribe;
 mod private_inference;
+mod public_check;
 #[cfg(windows)]
 mod public_document;
 mod qualification_number;
@@ -3832,6 +3834,13 @@ fn serve_request(
             let job = JobIdentityId::new(body["id"].as_str().ok_or("Missing job ID")?)
                 .map_err(|error| error.to_string())?;
             json_reply(stream, "200 OK", jobicy_status_task::start(ws, &job)?);
+        }
+        "/api/greenhouse-pay/check" => {
+            json_reply(stream, "200 OK", greenhouse_pay_task::start(ws, &body)?);
+        }
+        "/api/greenhouse-pay/poll" => {
+            let id = body["task_id"].as_str().ok_or("Missing task ID")?;
+            json_reply(stream, "200 OK", greenhouse_pay_task::poll(ws, id)?);
         }
         "/api/jobicy-status/poll" => {
             let id = body["task_id"].as_str().ok_or("Missing task ID")?;
@@ -8886,6 +8895,9 @@ fn serve_open_workspace(
             }
             if let Err(error) = jobicy_status_task::collect_background(&mut ws) {
                 eprintln!("Background Jobicy status collection failed: {error}");
+            }
+            if let Err(error) = greenhouse_pay_task::collect_background(&ws) {
+                eprintln!("Background Greenhouse pay collection failed: {error}");
             }
             if let Err(error) = web_search_batch::collect_background() {
                 eprintln!("Background web search collection failed: {error}");

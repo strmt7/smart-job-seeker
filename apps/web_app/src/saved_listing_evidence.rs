@@ -29,6 +29,18 @@ pub(crate) fn read(
     workspace: &Workspace,
     body: &Value,
 ) -> Result<Value, crate::request_error::RequestError> {
+    workspace.read_snapshot(|ws| {
+        let job = selected(ws, body, false)?;
+        let description = ws.job_description(&job.id)?;
+        load(ws, &job, description.as_deref())
+    })
+}
+
+pub(crate) fn selected(
+    workspace: &Workspace,
+    body: &Value,
+    require_displayed: bool,
+) -> Result<StoredJob, crate::request_error::RequestError> {
     let id = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
         .map_err(|e| e.to_string())?;
     let displayed = body
@@ -36,14 +48,14 @@ pub(crate) fn read(
         .map(DisplayedListing::deserialize)
         .transpose()
         .map_err(|_| "Invalid displayed listing")?;
-    workspace.read_snapshot(|ws| {
-        let job = ws.job(&id)?.ok_or("Job not found")?;
-        if displayed.as_ref().is_some_and(|view| !view.matches(&job)) {
-            return Err(crate::request_error::RequestError::ListingChanged);
-        }
-        let description = ws.job_description(&id)?;
-        load(ws, &job, description.as_deref())
-    })
+    if require_displayed && displayed.is_none() {
+        return Err("The displayed listing is required for this check".into());
+    }
+    let job = workspace.job(&id)?.ok_or("Job not found")?;
+    if displayed.as_ref().is_some_and(|view| !view.matches(&job)) {
+        return Err(crate::request_error::RequestError::ListingChanged);
+    }
+    Ok(job)
 }
 
 pub(crate) fn load(
@@ -55,6 +67,10 @@ pub(crate) fn load(
     result["board_salary"] = json!(workspace.published_salary(&job.id)?);
     if job.source == "ashby" {
         result["board_compensation"] = json!(workspace.published_compensation(&job.id)?);
+    }
+    if waypoint_workspace::greenhouse_pay::supported(job) {
+        result["greenhouse_pay_supported"] = true.into();
+        result["greenhouse_pay"] = json!(workspace.greenhouse_pay(&job.id)?);
     }
     Ok(result)
 }

@@ -17,22 +17,13 @@ fn input<'a>(body: &'a Value, key: &str, max: usize, required: bool) -> Result<&
     }
     Ok(text)
 }
-fn same_identity_text(a: &str, b: &str) -> bool {
-    let normalize = |value: &str| {
-        value
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .to_lowercase()
-    };
-    normalize(a) == normalize(b)
-}
 
 pub(crate) fn check_shared_url_identity(
     existing: &StoredJob,
     title: &str,
     employer: &str,
 ) -> Result<(), String> {
+    use waypoint_domain::posting_identity::same_identity_text;
     if !same_identity_text(&existing.title, title)
         || !same_identity_text(&existing.employer, employer)
     {

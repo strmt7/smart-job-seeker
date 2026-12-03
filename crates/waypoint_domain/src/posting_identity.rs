@@ -1,6 +1,18 @@
 //! Identify publisher posting IDs from their exact public listing addresses.
 use url::Url;
 
+/// Display wording used to bind a saved role to a new observation.
+pub fn same_identity_text(a: &str, b: &str) -> bool {
+    let normalize = |value: &str| {
+        value
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
+    normalize(a) == normalize(b)
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum PostingNamespace {
     Lever(String),

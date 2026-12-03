@@ -1,5 +1,5 @@
 //! Own the public check while the workspace continues answering local requests.
-use crate::request_error::RequestError;
+use crate::{public_check::State, request_error::RequestError};
 use serde_json::{json, Value};
 use std::sync::{mpsc, Arc, Mutex};
 use waypoint_connectors::jobicy_status::Report;
@@ -14,13 +14,7 @@ type Observation = Result<Report, JobicyResponseError>;
 struct Task {
     id: String,
     check: Arc<Check>,
-    state: State,
-}
-
-enum State {
-    Fetching(mpsc::Receiver<Observation>),
-    Ready(Observation),
-    Complete(Value),
+    state: State<Observation>,
 }
 
 static TASK: Mutex<Option<Task>> = Mutex::new(None);
@@ -83,10 +77,7 @@ pub fn poll(ws: &mut Workspace, id: &str) -> Result<Value, RequestError> {
         .filter(|task| task.id == id)
         .ok_or("Jobicy availability check not found")?;
     task.collect(ws)?;
-    Ok(match &task.state {
-        State::Complete(report) => report.clone(),
-        _ => json!({"status":"running"}),
-    })
+    Ok(task.state.status())
 }
 
 pub fn collect_background(ws: &mut Workspace) -> Result<(), RequestError> {
@@ -102,17 +93,8 @@ pub fn collect_background(ws: &mut Workspace) -> Result<(), RequestError> {
 
 impl Task {
     fn collect(&mut self, ws: &mut Workspace) -> Result<(), RequestError> {
-        if let State::Fetching(pending) = &self.state {
-            self.state = match pending.try_recv() {
-                Ok(result) => State::Ready(result),
-                Err(mpsc::TryRecvError::Empty) => return Ok(()),
-                Err(mpsc::TryRecvError::Disconnected) => State::Complete(json!({
-                    "status":"failed", "error":"The Jobicy check stopped before returning a report",
-                })),
-            };
-        }
-        if let State::Ready(report) = &self.state {
-            let result = match report {
+        self.state.collect("The Jobicy check stopped before returning a report", |report| {
+            match report {
                 Ok(report) => ws.record_jobicy_check(&self.check, report).map(|updated| json!({
                     "status":"complete", "updated":updated, "listings":self.check.listing_count(),
                 })),
@@ -124,14 +106,8 @@ impl Task {
                     }).transpose();
                     deferred.map(|_| json!({"status":"failed", "error":error.message}))
                 }
-            };
-            self.state = State::Complete(match result.map_err(RequestError::from) {
-                Ok(result) => result,
-                Err(RequestError::WorkspaceBusy) => return Err(RequestError::WorkspaceBusy),
-                Err(error) => json!({"status":"failed", "error":error.to_string()}),
-            });
-        }
-        Ok(())
+            }.map_err(RequestError::from)
+        })
     }
 }
 

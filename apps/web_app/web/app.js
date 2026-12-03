@@ -319,6 +319,65 @@ function showBoardSalary(panel, observation, tiered) {
   panel.append(element('p', `${observed}Check which location, pay components and gross or net basis apply to you.`, 'footnote'));
   return true;
 }
+function showGreenhousePay(panel, observation, job, reloadListing) {
+  const evidence = element('div');
+  const button = element('button');
+  button.type = 'button';
+  const notice = element('p', '', 'footnote');
+  notice.setAttribute('role', 'status');
+  function amount(cents) {
+    if (cents == null) return '';
+    const digits = cents.padStart(3, '0');
+    const fraction = digits.slice(-2);
+    return digits.slice(0, -2) + (fraction === '00' ? '' : '.' + fraction);
+  }
+  function render(saved) {
+    evidence.replaceChildren();
+    button.textContent = saved ? 'Recheck Greenhouse pay' : 'Check Greenhouse pay';
+    if (!saved) return;
+    const date = new Date(saved.checked_at * 1000).toISOString().slice(0, 16).replace('T', ' ');
+    evidence.append(element('p', `Greenhouse pay details · checked ${date} UTC`));
+    if (!saved.pay.ranges.length && !saved.pay.incomplete) {
+      evidence.append(element('p', 'Greenhouse returned no published pay ranges for this posting.'));
+    }
+    for (const range of saved.pay.ranges) {
+      const low = amount(range.minimum_cents), high = amount(range.maximum_cents);
+      const bounds = low && high ? (low === high ? low : `${low}–${high}`) : low ? `from ${low}` : high ? `up to ${high}` : '';
+      evidence.append(element('p', [range.title || 'Published pay range', bounds, range.currency || 'currency unspecified'].filter(Boolean).join(' · ')));
+      if (range.disclosure) {
+        const details = element('details');
+        details.append(element('summary', 'Employer’s pay disclosure'), element('p', range.disclosure));
+        evidence.append(details);
+      }
+    }
+    if (saved.pay.incomplete) evidence.append(element('p', 'Some published pay details could not be read. Check the original posting.', 'review-label'));
+  }
+  render(observation);
+  button.addEventListener('click', async () => {
+    if (button.getAttribute('aria-disabled') === 'true') return;
+    button.setAttribute('aria-disabled', 'true');
+    notice.textContent = 'Checking this posting with Greenhouse…';
+    try {
+      const displayed = listingEvidenceRequest(job);
+      const {task_id} = await api('/api/greenhouse-pay/check', displayed);
+      let result = await api('/api/greenhouse-pay/poll', {task_id});
+      while (result.status === 'running') {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        result = await api('/api/greenhouse-pay/poll', {task_id});
+      }
+      if (result.status === 'changed') { await reloadListing(); return; }
+      if (result.status !== 'complete') throw new Error(result.error || 'Greenhouse pay check failed.');
+      const current = await api('/api/listing-salary-evidence', displayed);
+      if (!current.greenhouse_pay) { await reloadListing(); return; }
+      render(current.greenhouse_pay);
+      notice.textContent = 'Pay check complete.';
+    } catch (error) {
+      if (error.code === 'listing_changed') { await reloadListing(); return; }
+      notice.textContent = error.message;
+    } finally { button.removeAttribute('aria-disabled'); }
+  });
+  panel.append(evidence, button, notice);
+}
 function showListingDateEvidence(panel,result){
  if(result.posting_source_review==='url_unverified'){
   panel.append(element('p','The saved posting URL could not be matched to the captured page. Check the role, salary and dates on the original listing.','review-label'));
@@ -442,8 +501,7 @@ function matchDetails(row,fitBadge){
  const salary = element('div', '', 'salary-evidence');
  box.append(salary);
  let salaryLoaded = false;
- box.addEventListener('toggle', async () => {
-  if (!box.open || salaryLoaded) return;
+ const loadSalary = async () => {
   salaryLoaded = true;
   salary.replaceChildren(element('p', 'Checking saved salary evidence…', 'footnote'));
   try {
@@ -451,7 +509,8 @@ function matchDetails(row,fitBadge){
    salary.replaceChildren();
    const hasBoardPay = showBoardSalary(salary, result.board_salary, result.board_compensation);
    if (result.salary_evidence != null) showCapturedSalary(salary, result);
-   else if (!hasBoardPay) salary.append(element('p', 'No structured salary evidence is available in the saved capture.', 'footnote'));
+   else if (!hasBoardPay && !result.greenhouse_pay_supported) salary.append(element('p', 'No structured salary evidence is available in the saved capture.', 'footnote'));
+   if (result.greenhouse_pay_supported) showGreenhousePay(salary, result.greenhouse_pay, row.job, loadSalary);
    showListingDateEvidence(salary, result);
    showSavedSearchContext(salary, result);
    showListingProvenance(salary, result, row.job);
@@ -479,7 +538,8 @@ function matchDetails(row,fitBadge){
     salary.replaceChildren(element('p', `Could not read saved salary evidence: ${error.message}. Close and reopen to retry.`, 'review-label'));
    }
   }
- });
+ };
+ box.addEventListener('toggle', () => { if (box.open && !salaryLoaded) return loadSalary(); });
  box.append(element('p','Text overlap is the share of reviewed qualification statements found literally in the saved job title or description; it does not include employer, location, or search instructions. An AI estimate is a separate, subjective assessment that considers the reviewed qualifications and search preferences. Neither percentage is a probability or a guarantee of suitability.'));
  for(const reason of row.unknown_constraints || [])box.append(element('p',`Constraint needs review: ${reason}`,'review-label'));
  const matches=Array.isArray(row.matched)?row.matched:[];

@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
 const start = source.indexOf('function showBoardSalary(');
-const end = source.indexOf('\nfunction showListingDateEvidence(', start);
+const end = source.indexOf('\nfunction showGreenhousePay(', start);
 assert.ok(start >= 0 && end > start);
 const show = vm.runInNewContext(`(${source.slice(start, end)})`, {element: (tag, text) => text});
 const lines = [];
@@ -50,3 +50,67 @@ assert.doesNotMatch(north[1], /NONE/);
 assert.match(groups[1].children[1].children[0].text, /Offers bonus/);
 assert.ok(tierPanel.children.some(n => n.text.includes('could not be displayed')));
 console.log('Public salary fields preserve publisher units, limits, date and geographic terms.');
+
+async function greenhouseChecks() {
+  function element(tag, text = '') {
+    const attributes = new Map();
+    return {
+      ...node(tag), textContent: text,
+      setAttribute: (name, value) => attributes.set(name, value),
+      getAttribute: name => attributes.get(name),
+      removeAttribute: name => attributes.delete(name),
+      replaceChildren() { this.children.length = 0; },
+      addEventListener(name, listener) { this[name] = listener; },
+    };
+  }
+  const future = source.indexOf('\nfunction showListingDateEvidence(', end);
+  const routes = [];
+  const replies = [];
+  let reloads = 0;
+  const showGreenhouse = vm.runInNewContext(`(${source.slice(end, future)})`, {
+    element,
+    setTimeout: resolve => resolve(),
+    listingEvidenceRequest: job => ({id: job.id, expected_listing: {title: job.title}}),
+    api: async (route, body) => {
+      routes.push([route, body.id || body.task_id]);
+      const response = replies.shift();
+      if (response instanceof Error) throw response;
+      return response;
+    },
+  });
+  const job = {id: 'selected', title: 'Engineer'};
+  const section = element('section');
+  showGreenhouse(section, null, job, () => { reloads++; });
+  const [results, button, status] = section.children;
+  assert.equal(routes.length, 0);
+  assert.equal(button.textContent, 'Check Greenhouse pay');
+  const saved = {checked_at: 1700000000, pay: {ranges: [
+    {title: 'On Target Earnings', currency: 'USD', minimum_cents: '900719925474099301',
+      maximum_cents: '900719925474099309', disclosure: 'Includes variable commission.'},
+    {title: 'Base pay', currency: 'EUR', maximum_cents: '55'},
+  ], incomplete: false}};
+  replies.push({task_id:'task'}, {status:'running'}, {status:'complete'}, {greenhouse_pay:saved});
+  await Promise.all([button.click(), button.click()]);
+  assert.deepEqual(routes, [
+    ['/api/greenhouse-pay/check','selected'], ['/api/greenhouse-pay/poll','task'],
+    ['/api/greenhouse-pay/poll','task'], ['/api/listing-salary-evidence','selected'],
+  ]);
+  assert.match(results.children[0].textContent, /2023-11-14 22:13 UTC/);
+  assert.equal(results.children[1].textContent, 'On Target Earnings · 9007199254740993.01–9007199254740993.09 · USD');
+  assert.equal(results.children[2].children[1].textContent, 'Includes variable commission.');
+  assert.equal(results.children[3].textContent, 'Base pay · up to 0.55 · EUR');
+  replies.push({task_id:'task2'}, {status:'failed',error:'Publisher offline'});
+  await button.click();
+  assert.equal(button.textContent, 'Recheck Greenhouse pay');
+  assert.equal(status.textContent, 'Publisher offline');
+  assert.match(results.children[1].textContent, /On Target Earnings/);
+  replies.push({task_id:'task3'}, {status:'complete'}, {greenhouse_pay:{
+    checked_at:1700000001, pay:{ranges:[],incomplete:false},
+  }});
+  await button.click();
+  assert.match(results.children[1].textContent, /no published pay ranges/);
+  replies.push({task_id:'task4'}, {status:'changed'});
+  await button.click();
+  assert.equal(reloads, 1);
+}
+greenhouseChecks().catch(error => { console.error(error); process.exitCode = 1; });

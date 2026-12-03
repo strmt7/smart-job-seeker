@@ -10,6 +10,7 @@ use waypoint_policy::{Operation, PermissionRegistry};
 use waypoint_search::identity_key;
 
 mod description;
+pub mod greenhouse_pay;
 pub mod jobicy_location;
 pub mod jobicy_status;
 mod published_salary;
@@ -54,26 +55,7 @@ impl RawPosting {
     /// Greenhouse attribution variants retain the existing listing address.
     /// All other parameters, including custom career-page posting IDs, identify the address.
     pub fn is_greenhouse_tracking_variant(&self, saved_url: &str) -> bool {
-        fn without_tracking(raw: &str) -> Option<url::Url> {
-            let mut url = url::Url::parse(raw).ok()?;
-            if url.query_pairs().any(|(name, _)| name == "gh_src") {
-                let parameters: Vec<_> = url
-                    .query_pairs()
-                    .filter(|(name, _)| name != "gh_src")
-                    .map(|(name, value)| (name.into_owned(), value.into_owned()))
-                    .collect();
-                url.set_query(None);
-                if !parameters.is_empty() {
-                    url.query_pairs_mut().extend_pairs(parameters);
-                }
-            }
-            Some(url)
-        }
-
-        self.source == "greenhouse"
-            && without_tracking(saved_url)
-                .zip(without_tracking(&self.source_url))
-                .is_some_and(|(saved, observed)| saved == observed)
+        self.source == "greenhouse" && greenhouse_pay::same_listing(saved_url, &self.source_url)
     }
 }
 
@@ -840,6 +822,10 @@ pub fn is_employer_board(source: &str, board: &str) -> bool {
 /// Resolve the feed for a saved, provider-hosted listing.
 pub fn board_for_listing(source: &str, listing: &str) -> Option<(&'static str, String)> {
     let url = public_listing_url(listing)?;
+    board_for_url(source, &url)
+}
+
+fn board_for_url(source: &str, url: &url::Url) -> Option<(&'static str, String)> {
     let mut parts = url.path_segments()?;
     let board = parts.next()?;
     let entry = parts.next().filter(|entry| !entry.is_empty())?;

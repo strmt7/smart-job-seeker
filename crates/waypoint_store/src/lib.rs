@@ -536,6 +536,14 @@ const MIGRATIONS: &[&str] = &[
        observed_at INTEGER, compensation TEXT NOT NULL
      ) STRICT, WITHOUT ROWID;
      UPDATE meta SET value='63' WHERE key='schema_version';",
+    // v64 — a selected-posting check can finish after another tab has refreshed the job.
+    "CREATE TABLE greenhouse_pay_checks(
+       job_id TEXT PRIMARY KEY NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+       request_id TEXT NOT NULL, listing_url TEXT, content_hash TEXT, title TEXT, employer TEXT,
+       checked_at INTEGER, pay TEXT,
+       CHECK(pay IS NULL OR (listing_url IS NOT NULL AND title IS NOT NULL AND employer IS NOT NULL AND checked_at IS NOT NULL AND checked_at > 0))
+     ) STRICT, WITHOUT ROWID;
+     UPDATE meta SET value='64' WHERE key='schema_version';",
 ];
 
 pub mod archive_history;
@@ -546,6 +554,7 @@ pub mod email_handoff;
 pub mod fit_assessments;
 pub mod form_experiences;
 pub mod generated_drafts;
+pub mod greenhouse_pay;
 pub mod job_capture;
 pub mod job_visibility;
 pub mod jobicy_observations;

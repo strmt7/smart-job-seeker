@@ -183,9 +183,32 @@ Salary Range”. Two Discord labels said “On Target Earnings” and two said
 `USD`. The detail also carried employer disclosure text. Location, period
 and pay category need evidence from that particular published range.
 
-The next implementation step is an explicit read from a selected saved
-posting. Bind its response to the publisher’s job ID, saved address and
-local revision. Preserve a previous observation when retrieval fails. A
-successful empty list records an observation with its own time. Compare
-exact cents and labels after restart and across a later employer update.
 [Greenhouse Job Board API](https://docs.greenhouse.io/job-board.html) · [Figma posting](https://boards-api.greenhouse.io/v1/boards/figma/jobs/5426468004?pay_transparency=true) · [Discord on-target earnings](https://boards-api.greenhouse.io/v1/boards/discord/jobs/8945798002?pay_transparency=true) · [HR Wallingford posting](https://boards-api.greenhouse.io/v1/boards/hrwallingford/jobs/5048532101?pay_transparency=true)
+
+### Selected-posting check · 3 December 2026
+
+Open Pay and match details and choose **Check Greenhouse pay**. Opening
+the panel only reads saved evidence. The button requests one posting's
+documented pay details. It is available for supported Greenhouse-hosted
+addresses with a numeric posting ID. The response must match the saved ID,
+URL, title and employer. Published range titles, currencies, integer cents
+and disclosure text are stored separately from any listing capture or rank.
+The panel displays the time in UTC and preserves the publisher's pay labels.
+
+The compiled Rust parser matched all twelve captured responses. It returned
+seven published ranges and five empty lists. Both on-target earnings labels
+and all seven disclosure texts survived. Separate fixture tests exercised an
+amount above JavaScript's safe integer range, a one-sided range, malformed
+data, two requests completing out of order and a changed listing. An empty
+array replaced the earlier evidence. A failed check kept the last successful
+observation.
+
+Three saved roles created by a previous executable survived the schema 63
+to 64 migration and a restart with matching rows. The compiled Linux build
+returned three explicit reachability failures at the Greenhouse endpoint.
+Reopening those roles still showed no saved observation. All three local
+listeners closed. The supported Windows native transport has a separate
+opt-in qualification that checks Ashby and selected Greenhouse postings,
+then compares the saved observations after closing and reopening each
+workspace. The hosted Greenhouse result is pending.
+[Native qualification tool](../../tools/qualify_board_pay.py) · [Connector](../../crates/waypoint_connectors/src/greenhouse_pay.rs)

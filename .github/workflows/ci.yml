@@ -15,7 +15,7 @@ on:
         type: boolean
         default: false
       board_pay_live:
-        description: Check three public Ashby boards and reopen their pay evidence using the optimized Windows build
+        description: Check Ashby and selected Greenhouse pay and reopen the evidence using the optimized Windows build
         type: boolean
         default: false
       archive_history:
@@ -186,7 +186,7 @@ jobs:
         if: inputs.jobicy_live
         timeout-minutes: 3
         run: python -B tools/qualify_jobicy_live.py --executable target/release/waypoint_web.exe --check-public-provider
-      - name: Check public compensation tiers through native board discovery
+      - name: Check public compensation through native discovery and selected postings
         if: github.event_name == 'workflow_dispatch' && inputs.board_pay_live
         timeout-minutes: 5
         run: python -B tools/qualify_board_pay.py --executable target/release/waypoint_web.exe --check-public-provider

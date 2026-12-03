@@ -62,6 +62,33 @@ fn get(
     response.map_err(|error| FetchFailure::Network(error.to_string()))
 }
 
+pub(super) fn get_greenhouse_pay(url: &str) -> Result<Vec<u8>, String> {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let fetch = |address, bytes| {
+        let remaining = deadline
+            .saturating_duration_since(Instant::now())
+            .as_millis() as u64;
+        if remaining == 0 {
+            return Err("Greenhouse pay check timed out");
+        }
+        waypoint_net::get_asset_capped(address, remaining, bytes)
+            .map_err(|_| "Could not reach Greenhouse for this posting's pay details")
+    };
+    let robots = fetch("https://boards-api.greenhouse.io/robots.txt", ROBOTS_BYTES)?;
+    check_robots(&robots, url, "Greenhouse")
+        .map_err(|_| "Greenhouse's public access rules could not authorize this check")?;
+    let response = fetch(url, 2 * 1024 * 1024)?;
+    match response.status {
+        200 => Ok(response.body),
+        404 | 410 => Err("Greenhouse could not find this posting".into()),
+        429 | 503 => Err("Greenhouse is temporarily unavailable. Try again later.".into()),
+        _ => Err(format!(
+            "Greenhouse returned HTTP {} for the posting",
+            response.status
+        )),
+    }
+}
+
 pub(super) fn get_jobicy_status(url: &str) -> Result<HttpResponse, JobicyResponseError> {
     let deadline = Instant::now() + Duration::from_secs(15);
     let fetch = |url, bytes| {

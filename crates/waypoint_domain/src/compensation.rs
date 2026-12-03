@@ -28,3 +28,20 @@ pub struct PayComponent {
     pub minimum: Option<String>,
     pub maximum: Option<String>,
 }
+
+/// Ordered pay disclosures from a Greenhouse posting. An empty, complete
+/// list means the publisher returned an empty pay_input_ranges array.
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GreenhousePay {
+    pub ranges: Vec<GreenhouseRange>,
+    pub incomplete: bool,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GreenhouseRange {
+    pub title: Option<String>,
+    pub minimum_cents: Option<String>,
+    pub maximum_cents: Option<String>,
+    pub currency: Option<String>,
+    pub disclosure: Option<String>,
+}

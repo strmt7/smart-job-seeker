@@ -17,6 +17,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+pub mod greenhouse_pay;
 pub mod jobicy_status;
 mod listing_identity;
 mod public_discovery;
