@@ -2354,6 +2354,7 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen, recheckSelecte
   const next = element('button', 'Next ranked page');
   const refreshPage = element('button', 'Refresh ranked pages');
   const selectVisible = element('button', 'Select visible jobs');
+  const clearSelection = element('button', 'Clear job selection', 'button-secondary');
   const sortReviewed = element('button', 'Sort ranked jobs by reviewed fit');
   const sortAttention = element('button', 'Prioritize ranked fit review');
   const resetOrder = element('button', 'Restore ranked order');
@@ -2362,12 +2363,16 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen, recheckSelecte
   const selectedCount = element('p', '', 'footnote');
   selectedCount.setAttribute('aria-live', 'polite');
   selectedCount.setAttribute('aria-atomic', 'true');
-  previous.type = next.type = refreshPage.type = selectVisible.type = sortReviewed.type = sortAttention.type = resetOrder.type = 'button';
+  for (const button of [previous, next, refreshPage, selectVisible, clearSelection, sortReviewed, sortAttention, resetOrder]) {
+    button.type = 'button';
+  }
   const sortControls = element('div', '', 'multi-paging');
   sortControls.append(sortReviewed, sortAttention, resetOrder);
+  const selectionControls = element('div', '', 'multi-paging');
+  selectionControls.append(selectVisible, clearSelection);
   navigation.append(previous, next, refreshPage);
   panel.append(element('summary', 'Browse ranked pages'), filters, status, sortControls, sortStatus,
-    selectVisible, selectedCount, results, navigation);
+    selectionControls, selectedCount, results, navigation);
 
   let trail = [null], nextCursor = null, filtersApplied, total = 0;
   let request = 0, pending = false, choices = [];
@@ -2382,6 +2387,7 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen, recheckSelecte
     }
     selectVisible.setAttribute('aria-disabled', String(shortlisting || pending || selectedJobs.size >= limit
       || choices.every(({box}) => box.checked)));
+    clearSelection.setAttribute('aria-disabled', String(shortlisting || selectedJobs.size === 0));
     const count = `${selectedJobs.size} selected`;
     if (selectedCount.textContent !== count) selectedCount.textContent = count;
   }
@@ -2397,6 +2403,11 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen, recheckSelecte
       if (selectedJobs.size >= limit) break;
       selectedJobs.add(id);
     }
+    saveSelection();
+  });
+  clearSelection.addEventListener('click', () => {
+    if (shortlisting || !selectedJobs.size) return;
+    selectedJobs.clear();
     saveSelection();
   });
   function updateNavigation() {

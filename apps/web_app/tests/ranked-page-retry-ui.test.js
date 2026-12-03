@@ -20,11 +20,15 @@ function element(tag, textContent = '') {
   };
 }
 const replies = [];
+const selectedJobs = new Set(['off-page']);
+const storedSelections = [];
 const create = vm.runInNewContext(`${source.slice(start, end)}\nrankedRecoveryPages`, {
   element,
   document: {createElement: tag => element(tag), activeElement: null},
   Option: function (label, value) { Object.assign(this, {label, value}); },
-  selectedJobs: new Set(),
+  selectedJobs,
+  sessionStorage: {},
+  saveJobSelection: (_storage, ids) => { storedSelections.push([...ids]); return true; },
   shortlisting: false,
   readWorkspace: (_path, payload) => new Promise((resolve, reject) => replies.push({payload, resolve, reject})),
 });
@@ -34,12 +38,14 @@ const filters = panel.children.find(child => child.tag === 'form');
 const status = panel.children.find(child => child.getAttribute('role') === 'status');
 const rows = panel.children.find(child => child.tag === 'ol');
 const navigation = panel.children.find(child => child.children.some(control => control.textContent === 'Next ranked page'));
+const selection = panel.children.find(child => child.children.some(control => control.textContent === 'Clear job selection'));
+const [selectVisible, clearSelection] = selection.children;
 const [previous, next, refresh] = navigation.children;
 const input = filters.children[0].children[0];
 const visibility = filters.children[1].children[0];
 input.value = 'fictional';
 visibility.value = 'active';
-const confirmed = {id: 'current', title: 'Confirmed role', employer: 'Fictional employer'};
+const confirmed = {id: 'current', title: 'Confirmed role', employer: 'Fictional employer', can_shortlist: true};
 const second = {id: 'next', title: 'Next role', employer: 'Fictional employer'};
 const firstCursor = {ordinal: 0};
 const nextCursor = {ordinal: 50};
@@ -52,6 +58,14 @@ const titles = () => rows.children.map(row => row.children[0].textContent);
   replies.at(-1).resolve({status: 'current', total: 51, jobs: [confirmed], first: firstCursor, next: nextCursor});
   await settle();
   assert.deepEqual(titles(), ['Confirmed role']);
+  selectVisible.events.click();
+  assert.deepEqual(storedSelections.at(-1), ['off-page', 'current']);
+  const reading = replies.length;
+  clearSelection.events.click();
+  assert.deepEqual(storedSelections.at(-1), []);
+  assert.equal(clearSelection.getAttribute('aria-disabled'), 'true');
+  assert.equal(rows.children[0].children.at(-1).children[0].checked, false);
+  assert.equal(replies.length, reading, 'clearing selection does not read ranked jobs');
 
   next.events.click();
   replies.at(-1).reject(unavailable());
