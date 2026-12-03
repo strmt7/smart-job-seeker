@@ -2,10 +2,10 @@
 //! field commands or submit; the caller controls the browser's lifetime.
 use crate::suggestions::ContactPlanningScope;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use waypoint_applications::driver::BrowserDriver;
 use waypoint_applications::form_mapping::{
-    BrowserCommand, FormFieldType, FormSchema, PacketValue, ProposedMapping,
+    BrowserCommand, FormField, FormFieldType, FormSchema, PacketValue, ProposedMapping,
 };
 use waypoint_domain::{
     ApplicationState, ApprovalGrant, GrantOperation, IntentId, JobIdentityId, Sha256Digest,
@@ -126,32 +126,30 @@ pub(crate) fn guard_phone_country_picker(
 }
 
 impl FormPreview {
+    /// Returns selectors whose labels repeat after case and whitespace
+    /// normalization, in the original schema order.
     pub fn repeated_label_selectors(&self) -> Vec<String> {
+        let labels = ReviewLabels::new(&self.schema);
         self.schema
             .fields
             .iter()
-            .filter(|field| {
-                self.schema
-                    .fields
-                    .iter()
-                    .filter(|other| same_review_label(&other.label, &field.label))
-                    .count()
-                    > 1
-            })
+            .filter(|field| labels.selectors(field).len() > 1)
             .map(|field| field.selector.clone())
             .collect()
     }
 
-    /// Preserve the original schema for change detection and approval hashes;
-    /// only the UI copy carries conservative model review flags.
-    pub fn fields_for_review(&self) -> Vec<waypoint_applications::form_mapping::FormField> {
+    /// Returns an ordered UI copy with repeated labels disambiguated and model
+    /// review flags applied. The original schema stays available for live
+    /// change detection and approval hashes.
+    pub fn fields_for_review(&self) -> Vec<FormField> {
+        let labels = ReviewLabels::new(&self.schema);
         self.schema
             .fields
             .iter()
             .cloned()
             .map(|mut field| {
                 field.sensitive |= self.model_review_selectors.contains(&field.selector);
-                field.label = field_review_label(&self.schema, &field);
+                field.label = labels.display(&field);
                 field
             })
             .collect()
@@ -220,9 +218,11 @@ fn same_walls_for_operation(
     expected == actual
 }
 
-/// Describe commands and required fields that still need review. This is not a
-/// browser validity check: the page may change values after the commands run.
+/// Returns two label lists from `preview`, each in schema order. The first
+/// lists selected mappings. The second lists required fields without one
+/// valid reviewed mapping. Live browser readback establishes actual values.
 pub fn fill_coverage(preview: &FormPreview) -> (Vec<String>, Vec<String>) {
+    let labels = ReviewLabels::new(&preview.schema);
     let selected: std::collections::HashSet<_> = preview
         .suggestions
         .iter()
@@ -233,14 +233,14 @@ pub fn fill_coverage(preview: &FormPreview) -> (Vec<String>, Vec<String>) {
         .fields
         .iter()
         .filter(|field| selected.contains(field.selector.as_str()))
-        .map(|field| field_review_label(&preview.schema, field))
+        .map(|field| labels.display(field))
         .collect();
     let remaining = preview
         .schema
         .fields
         .iter()
         .filter(|field| field.required && !has_valid_reviewed_mapping(preview, field))
-        .map(|field| field_review_label(&preview.schema, field))
+        .map(|field| labels.display(field))
         .collect();
     (filled, remaining)
 }
@@ -334,8 +334,11 @@ fn number_within_known_bounds(value: &str, min: Option<&str>, max: Option<&str>)
         && !max.and_then(bound).is_some_and(|max| number > max)
 }
 
-/// Pair each reviewed value with the original site question before any browser
-/// command runs. This records requested answers, not verified page state.
+/// Returns each selected mapping in request order with its original question,
+/// review label, editing mode and proposed value.
+///
+/// # Errors
+/// A requested selector is missing from the inspected `preview`.
 pub fn requested_field_records(preview: &FormPreview) -> Result<Vec<Value>, String> {
     preview.suggestions.iter().map(|mapping| {
         let field = preview.schema.fields.iter().find(|field| field.selector == mapping.field_selector)
@@ -344,36 +347,62 @@ pub fn requested_field_records(preview: &FormPreview) -> Result<Vec<Value>, Stri
     }).collect()
 }
 
-/// Compare display labels conservatively: changes in case and whitespace do
-/// not establish that otherwise identical labels refer to different fields.
-fn same_review_label(left: &str, right: &str) -> bool {
-    fn normalized(label: &str) -> String {
-        label
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .to_lowercase()
+fn normalize_review_label(label: &str) -> String {
+    label
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// Groups the original selectors by normalized label, retaining schema order.
+struct ReviewLabels<'a> {
+    by_label: HashMap<String, Vec<&'a str>>,
+}
+
+impl<'a> ReviewLabels<'a> {
+    fn new(schema: &'a FormSchema) -> Self {
+        let mut by_label = HashMap::<_, Vec<_>>::new();
+        for field in &schema.fields {
+            by_label
+                .entry(normalize_review_label(&field.label))
+                .or_default()
+                .push(field.selector.as_str());
+        }
+        Self { by_label }
     }
-    normalized(left) == normalized(right)
+
+    fn selectors(&self, field: &FormField) -> &[&'a str] {
+        self.by_label
+            .get(&normalize_review_label(&field.label))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    fn display(&self, field: &FormField) -> String {
+        display_review_label(field, self.selectors(field))
+    }
 }
 
 /// Repeated labels are common in address sections. Preserve the site's label
 /// while making each unresolved control distinguishable in review messages.
-pub(crate) fn field_review_label(
-    schema: &FormSchema,
-    field: &waypoint_applications::form_mapping::FormField,
-) -> String {
+pub(crate) fn field_review_label(schema: &FormSchema, field: &FormField) -> String {
+    let normalized = normalize_review_label(&field.label);
     let matching: Vec<_> = schema
         .fields
         .iter()
-        .filter(|other| same_review_label(&other.label, &field.label))
+        .filter(|other| normalize_review_label(&other.label) == normalized)
+        .map(|other| other.selector.as_str())
         .collect();
+    display_review_label(field, &matching)
+}
+
+fn display_review_label(field: &FormField, matching: &[&str]) -> String {
     if matching.len() <= 1 {
         return field.label.clone();
     }
     let position = matching
         .iter()
-        .position(|other| other.selector == field.selector)
+        .position(|selector| *selector == field.selector)
         .map_or(0, |index| index + 1);
     format!("{} (field {position} of {})", field.label, matching.len())
 }
@@ -539,7 +568,13 @@ fn check_existing_value(
     }
 }
 
-/// Check the chosen answers before any fill command or approval consumption.
+/// Checks the proposed `preview` values against the current `driver` page.
+/// Binds explicitly reviewed `replacements` to the given review `scope`.
+/// Runs before commands or approval consumption.
+///
+/// # Errors
+/// A field cannot be found, its existing value changed, or the browser could
+/// not confirm the value can be replaced.
 pub fn preflight_existing_values(
     driver: &mut dyn BrowserDriver,
     preview: &FormPreview,
@@ -582,6 +617,16 @@ pub fn apply_reviewed_text_fields(
     )
 }
 
+/// Applies the `review` for `job_id` at `url` to the current `driver` page.
+/// The review carries the inspected preview, approved replacement snapshots,
+/// and optional saved listing binding. Records the consumed `grant` in `ws`
+/// before entering values and records field outcomes in `context.completed`.
+/// Returns the number of mappings after live value and structure checks pass.
+///
+/// # Errors
+/// A stale role, page, approval or preflight value blocks fill. A failure
+/// after consumption can leave a partial field record and entered values for
+/// manual review. The caller should retain that record before any retry.
 pub fn apply_reviewed_text_fields_with_replacements(
     ws: &mut Workspace,
     job_id: &JobIdentityId,
@@ -866,6 +911,11 @@ pub struct CompletedFieldCheck {
     pub failed_details: Vec<String>,
 }
 
+/// Rechecks `selected` first, then the other selectors from the session's
+/// `completed` list in order. Callers supply unique selectors including
+/// `selected`. Compares current `driver` values with `preview` and reports
+/// verified, failed and remaining coverage. Stops on the first failure or when
+/// the 128-field or eight-second check budget is reached between browser reads.
 pub fn verify_completed_fields(
     driver: &mut dyn BrowserDriver,
     preview: &FormPreview,
@@ -1032,6 +1082,10 @@ pub fn inspect_and_suggest(
     suggest_for_live_form(live, inference, profile)
 }
 
+/// Builds review suggestions for the inspected `live` form from the saved
+/// `profile`. Uses `inference` when available and exact labels or standard
+/// autocomplete hints if planning fails. Returns the schema, proposals and
+/// manual review obligations for the caller to present.
 pub fn suggest_for_live_form(
     live: waypoint_applications::driver::LiveForm,
     inference: &mut dyn Inference,
@@ -1053,6 +1107,9 @@ pub(crate) fn suggest_for_recorded_form(
     build_preview(live, Some(inference), profile, "", Some(scope))
 }
 
+/// Builds a `live` review from the `profile` using exact labels or standard
+/// autocomplete hints. Includes `reason` when the preview uses those fallback
+/// suggestions.
 pub fn suggest_without_model(
     live: waypoint_applications::driver::LiveForm,
     profile: &Value,
@@ -1214,6 +1271,7 @@ pub fn refresh_required_review(preview: &mut FormPreview) {
 }
 
 fn refresh_required_review_with_verified(preview: &mut FormPreview, verified: &HashSet<String>) {
+    let labels = ReviewLabels::new(&preview.schema);
     let valid_selectors: HashSet<_> = preview
         .schema
         .fields
@@ -1231,10 +1289,7 @@ fn refresh_required_review_with_verified(preview: &mut FormPreview, verified: &H
         .flat_map(|field| {
             [
                 format!("Required field needs review: {}", field.label),
-                format!(
-                    "Required field needs review: {}",
-                    field_review_label(&preview.schema, field)
-                ),
+                format!("Required field needs review: {}", labels.display(field)),
             ]
         })
         .chain(
@@ -1246,7 +1301,7 @@ fn refresh_required_review_with_verified(preview: &mut FormPreview, verified: &H
                 .map(|field| {
                     format!(
                         "Suggested number is outside the observed range: {}",
-                        field_review_label(&preview.schema, field)
+                        labels.display(field)
                     )
                 }),
         )
@@ -1256,12 +1311,7 @@ fn refresh_required_review_with_verified(preview: &mut FormPreview, verified: &H
                 .fields
                 .iter()
                 .filter(|field| matches!(field.field_type, FormFieldType::Email))
-                .map(|field| {
-                    format!(
-                        "Email address needs an @: {}",
-                        field_review_label(&preview.schema, field)
-                    )
-                }),
+                .map(|field| format!("Email address needs an @: {}", labels.display(field))),
         )
         .collect();
     preview.manual_review.retain(|reason| {
@@ -1308,9 +1358,12 @@ fn refresh_required_review_with_verified(preview: &mut FormPreview, verified: &H
                     .iter()
                     .any(|field| field.label == label)
                 {
-                    if let Some(field) = preview.schema.fields.iter().find(|field| {
-                        field_review_label(&preview.schema, field) == label && field.label != label
-                    }) {
+                    if let Some(field) = preview
+                        .schema
+                        .fields
+                        .iter()
+                        .find(|field| field.label != label && labels.display(field) == label)
+                    {
                         return !valid_selectors.contains(&field.selector);
                     }
                 }
@@ -1337,12 +1390,7 @@ fn refresh_required_review_with_verified(preview: &mut FormPreview, verified: &H
             .fields
             .iter()
             .filter(|field| field.required && !valid_selectors.contains(&field.selector))
-            .map(|field| {
-                format!(
-                    "Required field needs review: {}",
-                    field_review_label(&preview.schema, field)
-                )
-            }),
+            .map(|field| format!("Required field needs review: {}", labels.display(field))),
     );
     for field in &preview.schema.fields {
         if matches!(field.field_type, FormFieldType::Email)
@@ -1351,7 +1399,7 @@ fn refresh_required_review_with_verified(preview: &mut FormPreview, verified: &H
                     && matches!(&mapping.value, PacketValue::Text(text) if !text.trim().is_empty() && !text.contains('@'))
             })
         {
-            preview.manual_review.push(format!("Email address needs an @: {}", field_review_label(&preview.schema, field)));
+            preview.manual_review.push(format!("Email address needs an @: {}", labels.display(field)));
         }
     }
     for field in &preview.schema.fields {
@@ -1371,7 +1419,7 @@ fn refresh_required_review_with_verified(preview: &mut FormPreview, verified: &H
         {
             preview.manual_review.push(format!(
                 "Suggested number is outside the observed range: {}",
-                field_review_label(&preview.schema, field)
+                labels.display(field)
             ));
         }
     }
@@ -3284,6 +3332,19 @@ mod tests {
             .iter()
             .any(|reason| reason.contains("field 2 of 2")));
         assert_eq!(preview.schema.fields[0].label, " Email Address ");
+
+        let mut repeated_selector = preview.schema.fields[1].clone();
+        repeated_selector.selector = "#one".into();
+        preview.schema.fields.push(repeated_selector);
+        assert_eq!(preview.repeated_label_selectors(), ["#one", "#two", "#one"]);
+        let fields = preview.fields_for_review();
+        assert_eq!(fields[0].label, " Email Address  (field 1 of 3)");
+        assert_eq!(fields[1].label, "email\u{a0}address (field 2 of 3)");
+        assert_eq!(fields[3].label, "email\u{a0}address (field 1 of 3)");
+        assert_eq!(
+            fields[3].label,
+            field_review_label(&preview.schema, &preview.schema.fields[3])
+        );
     }
 
     #[test]
