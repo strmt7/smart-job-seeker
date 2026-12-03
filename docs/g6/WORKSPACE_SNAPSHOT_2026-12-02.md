@@ -1471,10 +1471,11 @@ run after 336 viewport cases with zero geometry failures. A later
 standard run on `259d24d9` stopped at the same keyboard minimum. The
 standard run on the export source passed all five jobs. The
 updated qualifier waits for live viewport geometry and focus before
-sending keyboard input. It passed all three dividers and 358 Linux zoom
-cases. The rerun on Windows is pending. Use the workspace backup to
-recover the full application and document history.
-[JSON interchange format](https://www.rfc-editor.org/rfc/rfc8259.html) · [Native CI run](https://github.com/strmt7/smart-job-seeker/actions/runs/47118224320)
+sending keyboard input. It passed all three dividers and 358 zoom cases
+on both Linux and Windows. The updated Windows workflow passed all five
+jobs. Use the workspace backup to recover the full application and
+document history.
+[JSON interchange format](https://www.rfc-editor.org/rfc/rfc8259.html) · [Native export run](https://github.com/strmt7/smart-job-seeker/actions/runs/47118224320) · [Windows keyboard rerun](https://github.com/strmt7/smart-job-seeker/actions/runs/47128313126)
 
 ### Comparing canonically equivalent role names · 3 December 2026
 
@@ -1705,3 +1706,47 @@ listeners closed. The rehearsal app SHA-256 was
 It used the same import behavior before a formatting-only cleanup. Linux
 passed 1,549 workspace tests and reran the focused regression after cleanup.
 [Greenhouse posting identifiers](https://docs.greenhouse.io/job-board.html#list-jobs) · [Google JobPosting identifier guidance](https://developers.google.com/search/docs/appearance/structured-data/job-posting)
+
+#### Keeping attribution on a tracked application link
+
+The paired import first reproduced a second row when the only difference
+between the saved address and the board address was `gh_src`. On
+`a196bce8`, a unique tracked address kept the same saved job and its
+original application route. A query with separate meaning continued to
+identify a separate record. Two tracked copies of the same official
+post made the match unresolved. Both previously saved histories survived
+and the board refresh reported the unresolved post without creating a
+third copy.
+
+The compiled schema 69 check reopened the exact tracked application and
+its 397-byte unsent draft after the publisher moved the posting. The old
+tracked and untracked addresses both remained resolvable. The app
+SHA-256 was
+`740c449acca76f6e3319209e33bd5fa90e9ad443b1656b72bf1ee7f4349e7219`.
+Linux passed 1,550 workspace tests in 43 sections and focused Clippy.
+
+The 120,005-row synthetic SQLite comparison used three URL-index seeks
+and selected only the exact path, its query values and its fragments.
+The ID-prefix plan examined the large manually saved cohort. Across 15
+warm queries, the indexed median was 27.82 µs and the ID-prefix plan
+median was 23.29 ms. The application still compares the parsed address
+after candidate retrieval. This measurement is for the SQLite lookup.
+[Greenhouse tracking links, updated 30 November 2026](https://support.greenhouse.io/hc/en-us/articles/216904366-Tracking-links-overview)
+
+#### Recovering a pending automatic estimate from ranked pages
+
+The compiled previous app left a saved automatic assessment uncollected
+when `/api/state` exceeded its workspace limit. The `c73c0892` recovery
+uses the saved task reference. It retries an interrupted result read,
+keeps the task while it is running and clears the pointer after a result
+is collected. Ranked recovery waits for a complete ranked view before
+starting new automatic assessments. The existing eligibility test also
+covers a switch to ranked recovery while checking the next task.
+
+At 1,280 and 412 pixels, a 120,000-job browser rehearsal recovered an
+earlier task after an interrupted response and recovered a second task
+from a stored intent after reload. Each width read four status replies,
+made one full ranked request total and started zero model tasks. Four
+owned listeners closed. The compiled SHA-256 was
+`1737d94a4200e79db3631dd9caa247cf7b0f9c2d88bb155cfa0284873cfa0a99`.
+All 198 JavaScript cases and 90 compiled Chromium geometry cases passed.

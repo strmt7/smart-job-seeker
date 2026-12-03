@@ -21,9 +21,9 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "e4d227f442697564fca6706737166f509e2901af",
-    "rust_checkpoint": "e4d227f442697564fca6706737166f509e2901af",
-    "linux_workspace": {"passed": 1549, "failed": 0, "ignored": 332, "sections": 43},
+    "code_checkpoint": "c73c0892bd9ad3b3f2ad93919998ce315c6ecb22",
+    "rust_checkpoint": "a196bce8dadf32b4e392e1dc184f43fe11ef58c2",
+    "linux_workspace": {"passed": 1550, "failed": 0, "ignored": 332, "sections": 43},
     "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 198},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
@@ -238,6 +238,8 @@
       "native_windows_export_step_passed": true, "opt_in_windows_failed_later_keyboard_check": true,
       "standard_windows_run": 47118224687, "standard_windows_jobs_passed": 5,
       "updated_keyboard_qualification_run": 47128313126,
+      "updated_keyboard_qualification_windows_jobs_passed": 5,
+      "updated_keyboard_qualification_zoom_cases": 358,
       "exact_browser_bytes_matched": true, "oversized_export_refused_before_download": true,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#measuring-the-shape-of-a-portable-job-tracker--3-december-2026"
     },
@@ -297,6 +299,21 @@
       "contradictory_route_refused": true, "binding_rolled_back_with_failed_board_receipt": true,
       "pending_windows_run": 47132728779,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#refreshing-a-manually-saved-greenhouse-listing-in-place"
+    },
+    "greenhouse_manual_tracking": {
+      "source": "a196bce8dadf32b4e392e1dc184f43fe11ef58c2", "schema_version": 69,
+      "exact_tracked_link_preserved": true, "ambiguous_post_skipped": true,
+      "meaningful_query_difference_preserved": true, "exact_unsent_draft_bytes": 397,
+      "synthetic_address_rows": 120005, "indexed_lookup_median_us": 27.82,
+      "default_planner_median_us": 23293.53, "pending_windows_run": 47134871153,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-attribution-on-a-tracked-application-link"
+    },
+    "automatic_fit_ranked_recovery": {
+      "source": "c73c0892bd9ad3b3f2ad93919998ce315c6ecb22", "jobs_in_fixture": 120000,
+      "widths": [1280,412], "tasks_recovered_per_width": 2, "full_ranked_requests_per_width": 1,
+      "status_reads_per_width": 4, "native_model_starts": 0, "closed_listeners": 4,
+      "pending_windows_run": 47135607809,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-pending-automatic-estimate-from-ranked-pages"
     },
     "email_composer_context_race": {
       "source": "2b7e3501356fc8d8637a710826e2647c0d37ea80", "jobs_in_fixture": 120000, "widths": [1280,412],

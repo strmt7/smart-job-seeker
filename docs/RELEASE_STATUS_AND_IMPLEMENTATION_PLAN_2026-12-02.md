@@ -11,15 +11,15 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU code checkpoint is `4dd74d73`. Each verification row
+`acc24cee`. The CPU code checkpoint is `c73c0892`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/4dd74d73c35f91267779aab0a7a9adb12e33ee27) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/c73c0892bd9ad3b3f2ad93919998ce315c6ecb22) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `81019f10` covers 272,806 physical lines across
-all 903 first-party source, test and configuration files. It maps
-12,535 function and callback spans. The method pass matched 301 literal
-browser call sites, including the job tracker download. One explicit call
+The December source map for `c5f6d6ea` covers 273,740 physical lines across
+all 904 first-party source, test and configuration files. It maps
+12,568 function and callback spans. The method pass matched 302 literal
+browser call sites, including related saved postings. One explicit call
 uses the computed form-snapshot route. Twenty-nine other calls use
 wrappers or conditional arguments.
 The recorded manual reviews cover 45
@@ -27,7 +27,7 @@ whole files at an earlier revision and eight archive, installation and
 document files at a later revision, with overlap. The remaining semantic
 review starts at the route dispatcher, the form preview and browser form
 extraction. Each refactor has an entry point and a workflow test below.
-[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and review coverage](architecture/SOURCE_AUDIT_2026-11-21.md#portable-tracker-and-form-review-source-pass)
+[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and review coverage](architecture/SOURCE_AUDIT_2026-11-21.md#greenhouse-identity-and-related-posting-source-pass)
 
 ## What changed for a job seeker
 
@@ -82,7 +82,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 
 | Check | Result and scope |
 | --- | --- |
-| Current CPU checkpoint | Linux passed 1,549 Rust tests, zero failed and 332 ignored in 43 sections for the `e4d227f4` import change. The focused case passed after the final cleanup. All 198 JavaScript cases, 358 actual zoom cases and three keyboard dividers passed at the unchanged browser source. [Saved-assessment sort qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-saved-assessment-sort-on-one-revision--3-december-2026) |
+| Current CPU checkpoint | Linux passed 1,550 Rust tests, zero failed and 332 ignored in 43 sections at `a196bce8`. At `c73c0892`, all 198 JavaScript cases and 90 compiled Chromium geometry cases passed. The Windows `734f3ff6` keyboard check passed 358 actual zoom cases and all three dividers. [Windows keyboard evidence](https://github.com/strmt7/smart-job-seeker/actions/runs/47128313126) |
 | Duplicate review across Unicode encodings | A composed and decomposed French title now reach the same proposal from either saved listing. The original 104-case cohort retained the same 86 proposals, exact reasons and archived draft bytes. [Unicode duplicate qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#comparing-canonically-equivalent-role-names--3-december-2026) |
 | Requisition evidence from public boards | The compiled before/after comparison of 36 distinct internal jobs from one Greenhouse board reduced pending comparisons from 630 to four. A genuine shared requisition and the original 104-case outcomes survived. [Greenhouse qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-greenhouse-requisition-references-out-of-duplicate-suggestions--3-december-2026) |
 | Archived requisition correction and held-out duplicates | A historical Greenhouse reference became a verified identifier on the same archived, shortlisted job and survived restart. Across five boards, review found 23 of 25 related pairs and also proposed all 21 purposely selected same-title pairs with distinct internal IDs. The sample had zero automatic decisions. [Correction and sampling method](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#archived-correction-and-held-out-related-postings) |
@@ -91,8 +91,10 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | Board-reported identity in duplicate review | All 46 held-out pairs showed the correct shared or distinct underlying job evidence in both directions. All 92 public postings survived cold reopen. All 104 earlier cases kept the same proposals and reasons. Schema 67 preserves the original review revision on upgrade and invalidates a stale choice when publisher evidence changes. [Board identity qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#board-reported-job-identity-in-duplicate-review) |
 | Related Greenhouse postings for explicit comparison | Both browser widths walked the same 17 posts in two pages and refused stale publisher evidence. The two missed related pairs from the five-board holdout now appear for comparison, with zero new suggestions among 21 same-title pairs with distinct board jobs. A 120,000-post workspace returned an exact 53 matching IDs in four pages. [Related posting evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#finding-other-postings-for-the-same-board-job) |
 | First board refresh of a manually saved listing | The first Greenhouse observation and a later EU address move kept one archived, shortlisted job, its saved notes and its exact unsent draft. An inconsistent listing address was refused. An unsuccessful refresh receipt rolled back its identity binding. [Manual listing recovery](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#refreshing-a-manually-saved-greenhouse-listing-in-place) |
+| Greenhouse tracking and ambiguous saved links | One `gh_src` variant is matched to its existing application and kept as the real application route. A different meaningful query remains separate. Two plausible saved links preserve both histories and appear in the unresolved count. [Tracked posting qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-attribution-on-a-tracked-application-link) |
 | Browser zoom and workspace reflow | One Windows run observed a desktop column extending beyond the 320 CSS pixel viewport at 400% zoom. CSS now applies the one-column width before the resize handler runs. The older Linux build failed a deterministic reproduction. The updated build passed 358 actual zoom and 90 geometry cases. [Reflow qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reflowing-the-workspace-during-browser-zoom--3-december-2026) |
 | Ranked reload at 120,000 jobs | After an oversized read, the opened ranked view reopens directly in the same tab. Both widths made zero repeat full requests and kept the exact selected role. An explicit successful full retry restored the full view in a separate small-workspace case. [Ranked reload qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-ranked-pages-without-another-oversized-read--3-december-2026) |
+| Pending automatic estimate at the response limit | Both widths retrieved an interrupted task and a second task recovered from intent after reload. Each made one full ranked request total and started zero model tasks. [Fit recovery evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-pending-automatic-estimate-from-ranked-pages) |
 | Keyboard pane sizing | The main, library and PDF/text dividers passed keyboard minimum, maximum, focus and saved preference checks. The compiled Linux geometry and actual browser-zoom suites passed all 90 and 358 cases. [Keyboard divider qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resizing-workspace-panes-with-the-keyboard--3-december-2026) |
 | Job tracker download at 120,000 jobs | An independent parser matched every exported ID, title, stage and archive flag at both widths. The Linux and encrypted Windows runs returned the same complete payload after restart. A separately oversized real response returned a typed error before any file body. The optional Windows run stopped later at keyboard verification. [Export qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#measuring-the-shape-of-a-portable-job-tracker--3-december-2026) |
 | Form rescan with repeated captions | Chromium distinguished the required résumé field from the optional multi-file cover-letter field on an actual local page. The compiled workspace displayed the replacement despite a shared caption. It returned keyboard focus to the new review and respected focus moved to another control. [Native and compiled rescan](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reviewing-changed-fields-after-a-rescan--3-december-2026) |
@@ -275,10 +277,11 @@ packet and the number of incorrect ready states are meaningful comparisons.
    path keeps the exact public post and application route, and refused a
    changed match in the browser. Confirm this workflow on the packaged
    Windows app. The exact hosted address now reconnects a manually saved
-   listing to its first board observation. Finish the same proof with a
-   documented `gh_src` attribution token, a meaningful query change and
-   ambiguous legacy records. Preserve each saved application address and
-   check rollback and cold reopen. [Greenhouse tracking links](https://support.greenhouse.io/hc/en-us/articles/216904366-Tracking-links-overview)
+   listing to its first board observation. The tracked-address check also
+   preserved the application attribution, passed cold reopen and kept
+   ambiguous legacy records in review. Extend the hosted comparison to a
+   different employer board and confirm that disclosure matches the exact
+   selected listing. [Greenhouse tracking links](https://support.greenhouse.io/hc/en-us/articles/216904366-Tracking-links-overview)
    Extend the 104-pair fictional set with independently labeled public
    examples of genuine reused requisitions and cross-provider syndicated
    copies. Run the checked-in CPU qualification and retain its binary and
@@ -568,9 +571,10 @@ documents so later records can cite the exact code that ran.
    Linux endpoint passed the extended 120,000-row qualifier after
    restart. The opt-in Windows run confirmed the same export through the
    encrypted workspace and later failed its keyboard check. The standard
-   Windows run on that source passed. Repeat the download from the installed
-   standard-account workspace and parse the retained bytes. Check the
-   updated keyboard qualifier on Windows as an independent gate.
+   Windows run on that source passed. The updated keyboard qualifier also
+   passed 358 zoom cases and all three dividers on Windows. Repeat the
+   download from the installed standard-account workspace and parse the
+   retained bytes.
    [Export evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#measuring-the-shape-of-a-portable-job-tracker--3-december-2026) · [Hosted verification](https://github.com/strmt7/smart-job-seeker/actions/runs/47118224320)
 
 ## PC-return runbook
