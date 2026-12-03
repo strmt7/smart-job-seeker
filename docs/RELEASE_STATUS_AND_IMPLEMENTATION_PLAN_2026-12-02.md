@@ -80,7 +80,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 
 | Check | Result and scope |
 | --- | --- |
-| Current CPU checkpoint | Linux passed 1,532 Rust tests, zero failed and 330 ignored in 43 sections at `9491f97c`. All 195 JavaScript cases and 90 compiled Chromium layout cases passed. The scoped review queue passed all five hosted jobs. [Hosted review queue checkpoint](https://github.com/strmt7/smart-job-seeker/actions/runs/47085464603) |
+| Current CPU checkpoint | Linux passed 1,534 Rust tests, zero failed and 330 ignored in 43 sections at `1122a637`. All 198 JavaScript cases and 90 compiled Chromium layout cases passed. The scoped review queue passed all five hosted jobs. [Hosted review queue checkpoint](https://github.com/strmt7/smart-job-seeker/actions/runs/47085464603) |
 | Native HTML form ownership | The reader separates same-name choices owned by different forms and groups same-name choices with no form owner in the same document. A native group spanning visual containers appears as one required question for manual review. The 53-case Linux form cohort passed at the earlier checkpoint and all 13 radio cases passed after the ownerless-group fix. The fictional fixtures recorded zero submissions. [Form ownership evidence](FORM_INTELLIGENCE_RELEASE_PLAN.md#native-form-ownership--2-december-2026) · [Hosted cross-container check](https://github.com/strmt7/smart-job-seeker/actions/runs/47066222632) |
 | Ranked workspace at 90,000 jobs | Chromium at 1,280 and 412 pixels reopened exact active and archived jobs. Every row and sort agreed with the two baseline partitions. The shared response removed 7,978,674 decoded bytes on the 50,000-job workload. The 120,000-job case still reaches the 64 MiB decoded limit. [Ranked evidence comparison](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#sharing-repeated-evidence-across-ranked-rows) |
 | Documents at 120,000 jobs | The library reopened at both widths and downloaded the exact saved PDF. An upload refreshed metadata in 301 bytes. The independent 50-role pages retained an archived selection after another session edited the archive. Both widths opened the same saved document check from the exact selected role. [Library workload](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-the-document-library-independently--3-december-2026) · [Role pages](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#seeking-document-role-pages--3-december-2026) |
@@ -99,6 +99,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | Reopening 53 shortlist selections at 120,000 jobs | Both widths read the selection in pages of 50 or fewer, kept a concurrently archived job in its original stage and shortlisted the two still ready. The remaining 48 selections reopened in order. [Shortlist selection recovery](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-a-shortlist-selection-after-ranked-recovery--3-december-2026) |
 | Concurrent archive in a single shortlist | The shortlist write returned 409, reloaded the job and focused Restore job. Restoring then allowed shortlisting. The test exercised 5,000 jobs on desktop and 120,000 on the narrow browser. [Single shortlist qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#rechecking-a-single-shortlist-action--3-december-2026) |
 | Ranked pagination prototype with scorer output | Three reads of 120,000 fictional jobs returned the same strict and excluded buckets. The SQLite prototype reproduced every ranked ID across six views. The scorer took a median 1,869 ms and generation publication took 768 ms. [Actual scorer pagination evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#paginating-the-actual-scorer-output--3-december-2026) |
+| Compiled ranked pages at 120,000 jobs | The fallback walked every ranked ID across all six views at 50,000, 90,000 and 120,000 jobs. Both browser widths expired a cursor safely and kept the selected job and keyboard focus. Cached page medians at 120,000 jobs were 1.12–1.72 ms. [Durable ranked pages](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-durable-ranked-pages--3-december-2026) |
 | Archive status in ranked recovery | At 120,000 jobs, a restoration in another session changed the archived list while page two was open. Both widths resumed at the first page and kept the exact selected role after switching filters. [Archive filter qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-by-archive-status-after-ranked-recovery--3-december-2026) |
 | Draft and stage transaction | A forced stage-write failure rolled back the draft on both widths. Retry saved both in one transaction. The exact draft reopened from an older incomplete stage, after archive and after process restart. [Draft transaction qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#preparing-a-first-draft-in-one-transaction--3-december-2026) |
 | Peak memory for ranked reads | Both versions returned the same decoded rows and order at 90,000 jobs, with median peak memory of 164,494 KiB before and 110,962 KiB after. The 120,000-job workload reached the decoded response limit. [Ranked projection comparison](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#projecting-ranked-rows-while-scanning-listings--3-december-2026) |
@@ -381,8 +382,8 @@ all five CI jobs at `3edb6bbe`.
    browser check. Keep its saved inspection pointer until review opens or
    a definitive failure is returned. Verify exact local review controls,
    retained manual fields and no repeated ranking request.
-6. Materialize a ranked generation only after the remaining whole-list
-   consumers have an exact-ID or scoped query. Inventory visible selection,
+6. Adopt the ranked generation as the regular view after the remaining
+   whole-list consumers have an exact-ID or scoped query. Inventory visible selection,
    batch operations, reviewed fit order, availability, archived jobs and
    the automatic fit queue. Compare each replacement on the same saved IDs.
    Build both rank buckets on one database snapshot. Keep the scorer,
@@ -407,19 +408,34 @@ all five CI jobs at `3edb6bbe`.
    scoped operations when the ranked page view becomes the default.
    [SQLite write transactions](https://www.sqlite.org/lang_transaction.html) · [Batch outcome design](https://google.aip.dev/234) · [HTTP retry semantics](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2)
 
-   For the first compiled slice, keep the current dashboard beside the
-   candidate endpoint and qualify it against the current ranking. Capture
-   every named ranking input and the calculation time. Verify independently
-   that a job insertion, description edit, qualification or campaign edit,
-   archive revision and availability update invalidate the relevant view.
-   Use the same filter and immutable generation for every cursor in a walk.
-   Restart explicitly after expiry, retain the selected job by its own ID,
-   and announce the refreshed result count without shifting focus. Compare
-   the complete order by walking both views on 50,000, 90,000 and 120,000
-   jobs, including exact ties and Unicode search. An interrupted writer must
-   leave the preceding published generation readable. Measure CPU, peak
-   memory, compressed and decoded page sizes, and the lifetime of pinned WAL
-   pages on Windows and Linux before using the candidate as the default.
+   The compiled fallback now publishes one derived order and validates each
+   cursor against the generation and filter. Linux walked every ID through
+   all six views at 50,000, 90,000 and 120,000 jobs. The browser restarted a
+   stale view at both widths with its selection and focus intact. Schema 66
+   retains the public listing records and restores the preceding generation
+   when a publication is interrupted before commit. Bring the following
+   slices to the same level of evidence before changing the default view.
+
+   1. Capture the observation cutoff on the first page, and bind it to each
+      cursor when the observation-only filter is applied. Test a listing
+      crossing the age boundary while two sessions browse, and recheck the
+      current observation in the selected detail.
+   2. Render page-level visible selection using exact IDs. Read saved
+      selections and queue eligibility through the existing scoped endpoints.
+      Qualify page changes, failed retries, concurrent archive or status
+      changes and reopen with 53 or more selections on both widths.
+   3. Read the bounded reviewed-fit set for the active filters. Keep strict
+      and excluded partitions, preserve the current order within ties, and
+      expire reviewed sort when a contributing review changes. Compare the
+      whole ID sequence with the current 2,000-job sort limit and test the
+      automatic fit queue independently.
+   4. Run on the installed encrypted Windows app with the normal read,
+      rank and preparation workers. Check edits to claims, campaign and
+      remote evidence during publication, cancellation during a write,
+      reopening, first-page counts and late-page latency. Measure CPU, peak
+      memory, idle footprint, and write-journal growth in the configured
+      SQLite journal mode. Compare the exact selected job and application
+      state before switching the regular dashboard.
    [Kubernetes consistent collection chunks](https://kubernetes.io/docs/reference/using-api/api-concepts/#retrieving-large-results-sets-in-chunks) · [Google pagination guidance](https://google.aip.dev/158) · [W3C status messages](https://www.w3.org/WAI/WCAG22/Techniques/aria/ARIA22.html)
 
 [Setup, resource admission and restore](RUNTIME_SETUP.md) · [Interface contract](design/2026-11-smart-jobseeker/README.md) · [Layout qualification](../tools/qualify_layout.py)
