@@ -6491,6 +6491,27 @@ function selectedWebCandidate(item) {
  * @param {HTMLElement} status Live status for that action.
  * @returns {Promise<void>} Resolves after displaying completion or recovery.
  */
+/**
+ * Describes an inspection result that requires review before a listing can be saved.
+ * @param {object} result Terminal receipt for a review-only inspection.
+ * @returns {string} The reason and any warning about the inspected excerpts.
+ */
+function listingReviewOnlyMessage(result) {
+  let message;
+  switch (result.review_reason) {
+    case 'redirect':
+      message = 'The listing redirected to another page; nothing was saved. Verify the original job and destination before entering details manually.';
+      break;
+    case 'uncertain':
+      message = 'Local AI could not confirm this is a vacancy; nothing was saved. Verify the page and use Enter details manually if appropriate.';
+      break;
+    default:
+      message = 'Local AI suggests this may not be a vacancy; nothing was saved. Verify the page and use Enter details manually if appropriate.';
+  }
+  if (result.job?.classification_sampled === true) message += ' Classification used excerpts; omitted text may change its meaning.';
+  return message;
+}
+
 async function inspectWebCandidate(card, item, button, status) {
   button.disabled = true;
   status.textContent = 'Inspecting listing…';
@@ -6502,17 +6523,13 @@ async function inspectWebCandidate(card, item, button, status) {
     const result = await followListingInspection(started.task_id);
     let summary = 'Inspection finished; review the saved listing and its application route.';
     if (result.review_only === true) {
-      switch (result.review_reason) {
-        case 'redirect': summary = 'The listing redirected to another page; nothing was saved. Verify the original job and destination before entering details manually.'; break;
-        case 'uncertain': summary = 'Local AI could not confirm this is a vacancy; nothing was saved. Verify the page and use Enter details manually if appropriate.'; break;
-        default: summary = 'Local AI suggests this may not be a vacancy; nothing was saved. Verify the page and use Enter details manually if appropriate.';
-      }
+      summary = listingReviewOnlyMessage(result);
     } else if (result.saved?.existing) {
       summary = result.saved.observation_refreshed === true
         ? 'Already saved; matching listing observation refreshed. Review the current page.'
         : 'Already saved; observation was not refreshed. Review the existing listing and current page.';
     }
-    if (result.job?.classification_sampled === true) summary += ' Classification used excerpts; omitted text may change its meaning.';
+    if (result.review_only !== true && result.job?.classification_sampled === true) summary += ' Classification used excerpts; omitted text may change its meaning.';
     status.textContent = summary + searchTitleNotice(item.title, result);
     showReviewOnlyRecovery(card, item, result);
     showOtherRoles(card, result);
@@ -6877,15 +6894,7 @@ async function runCandidateBatch() {
         applicationChecks.set(batch.job, applicationCheckState(result));
         batch.events.push({title: item.title, message: result.result});
       } else if (result.review_only === true) {
-        const message = result.review_reason === 'redirect'
-          ? 'The listing redirected to another page; nothing was saved. Verify the original job and destination before entering details manually.'
-          : result.review_reason === 'uncertain'
-            ? 'Local AI could not confirm this is a vacancy; nothing was saved. Verify the page and use Enter details manually if appropriate.'
-            : 'Local AI suggests this may not be a vacancy; nothing was saved. Verify the page and use Enter details manually if appropriate.';
-        const qualification = result.job?.classification_sampled === true
-          ? ' Classification used excerpts; omitted text may change its meaning.'
-          : '';
-        batch.events.push({title: item.title, message: message + qualification});
+        batch.events.push({title: item.title, message: listingReviewOnlyMessage(result)});
       } else {
         if (typeof result.saved?.id !== 'string' || !result.saved.id) throw new Error('Saved listing result is incomplete');
         batch.job = result.saved.id;
@@ -6977,10 +6986,67 @@ document.querySelector('#candidate-batch-start').addEventListener('click',()=>{i
 document.querySelector('#candidate-batch-stop').addEventListener('click',()=>{if(!candidateBatch)return;candidateBatch.stop=true;saveCandidateBatch();renderCandidateBatch();if(!candidateBatchRunning)void runCandidateBatch();});
 try{const pending=JSON.parse(sessionStorage.getItem('waypoint-candidate-batch') || 'null');if(pending && Array.isArray(pending.items) && pending.items.length>0 && pending.items.length<=100 && Number.isInteger(pending.index) && pending.index>=0 && pending.index<=pending.items.length && Array.isArray(pending.events)){candidateBatch=pending;for(let node=document.querySelector('#candidate-batch-status').parentElement;node;node=node.parentElement)if(node.tagName==='DETAILS')node.open=true;void runCandidateBatch();}else sessionStorage.removeItem('waypoint-candidate-batch');}catch(_){sessionStorage.removeItem('waypoint-candidate-batch');}
 
-async function followListingInspection(id){let result;do{await new Promise(resolve=>setTimeout(resolve,1000));result=await api('/api/listing-inspect/status',{task_id:id});}while(result.status==='running');sessionStorage.removeItem('waypoint-listing-inspection');if(result.status!=='complete')throw new Error(result.error || 'Listing needs manual review');await refresh();if(result.review_only===true){notify((result.review_reason==='redirect'?'The listing redirected to another page; nothing was saved. Verify the original job and destination before entering details manually.':result.review_reason==='uncertain'?'Local AI could not confirm this is a vacancy; nothing was saved. Verify the page and enter details manually if appropriate.':'Local AI suspects this is not a vacancy; nothing was saved. Verify the page and enter details manually if appropriate.')+(result.job?.classification_sampled===true?' Classification used excerpts; omitted text may change its meaning.':''));return result;}const note=(result.job?.possible_non_job===true?' Local AI suspects this page is not a vacancy; verify before proceeding.':'')+(result.role_suggestions_saved===false?' Other role suggestions were not saved and will disappear when this card is closed.':'')+(result.search_context_saved===false?' Search attribution was not retained.':'')+(result.capture?.source_saved?' Listing source metadata was retained without screenshots.':'')+(result.capture?.structured_source && result.capture.structured_source!=='captured'?' Structured source was unavailable or exceeded the capture limit.':'')+(Array.isArray(result.job?.extraction_warnings)&&result.job.extraction_warnings.length?' Some listing details are missing or could not be verified; review the original page.':'')+inspectedListingDeadlineNotice(result);result.inspection_task_id=id;notify((result.saved.existing?'This listing is already saved; the saved description was not changed.':result.capture && (!result.capture.saved || result.capture.complete===false)?'Listing saved; original page capture is incomplete or unavailable.':result.job?.extraction==='local_model'?'Listing extracted locally; review the details and application route.':'Structured listing added; review it and its application route.')+note);return result;}
+/**
+ * Clears a terminal inspection pointer while it still belongs to that task.
+ * @param {string} id Exact listing inspection task to retire.
+ * @returns {void}
+ */
+function clearListingInspectionReference(id) {
+  const key = 'waypoint-listing-inspection';
+  if (sessionStorage.getItem(key) === id) sessionStorage.removeItem(key);
+}
+
+/**
+ * Collects the exact listing inspection and reports its terminal outcome.
+ * @param {string} id Task ID returned by the listing inspection owner.
+ * @returns {Promise<object>} The saved or review-only result and any comparison reference.
+ * @throws {Error} The task could not be collected or returned an incomplete receipt.
+ */
+async function followListingInspection(id) {
+  let result;
+  do {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    result = await api('/api/listing-inspect/status', {task_id: id});
+  } while (result.status === 'running');
+
+  if (result.status === 'complete' && result.review_only !== true
+    && (typeof result.saved?.id !== 'string' || !result.saved.id)) {
+    throw new Error('Saved listing result is incomplete');
+  }
+  clearListingInspectionReference(id);
+  if (result.status !== 'complete') throw new Error(result.error || 'Listing needs manual review');
+  if (result.review_only === true) {
+    notify(listingReviewOnlyMessage(result));
+    return result;
+  }
+
+  result.inspection_task_id = id;
+  let refreshNotice = '';
+  try { await refreshBatchWorkspace(); }
+  catch (error) { refreshNotice = ' Could not refresh saved jobs. ' + error.message; }
+  const capture = result.capture;
+  let summary = 'Structured listing added; review it and its application route.';
+  if (result.saved.existing) summary = 'This listing is already saved; the saved description was not changed.';
+  else if (capture && (!capture.saved || capture.complete === false)) {
+    summary = 'Listing saved; original page capture is incomplete or unavailable.';
+  } else if (result.job?.extraction === 'local_model') {
+    summary = 'Listing extracted locally; review the details and application route.';
+  }
+  if (result.job?.possible_non_job === true) summary += ' Local AI suspects this page is not a vacancy; verify before proceeding.';
+  if (result.job?.classification_sampled === true) summary += ' Classification used excerpts; omitted text may change its meaning.';
+  if (result.role_suggestions_saved === false) summary += ' Other role suggestions were not saved and will disappear when this card is closed.';
+  if (result.search_context_saved === false) summary += ' Search attribution was not retained.';
+  if (capture?.source_saved) summary += ' Listing source metadata was retained without screenshots.';
+  if (capture?.structured_source && capture.structured_source !== 'captured') summary += ' Structured source was unavailable or exceeded the capture limit.';
+  if (Array.isArray(result.job?.extraction_warnings) && result.job.extraction_warnings.length) {
+    summary += ' Some listing details are missing or could not be verified; review the original page.';
+  }
+  notify(summary + inspectedListingDeadlineNotice(result) + refreshNotice);
+  return result;
+}
 async function offerListingRecovery(message=''){
- const panel=document.querySelector('#listing-inspection-recovery');try{const pending=await api('/api/listing-inspect/pending',{});panel.replaceChildren();if(!pending.task_id){if(message)panel.append(element('p',message,'review-label'));return;}const id=pending.task_id;panel.append(element('p',message || 'A listing inspection is still pending. Resume it or discard the finished result.','review-label'));if(candidateBatch?.task===id){panel.append(element('p','This inspection belongs to the selected-listings queue. Use Resume inspections in that queue.','footnote'));return;}const retry=element('button','Resume listing inspection'),discard=element('button','Discard finished inspection');retry.type=discard.type='button';retry.addEventListener('click',async()=>{retry.disabled=discard.disabled=true;try{sessionStorage.setItem('waypoint-listing-inspection',id);await followListingInspection(id);panel.replaceChildren();}catch(error){await offerListingRecovery(error.message);}finally{retry.disabled=discard.disabled=false;}});discard.addEventListener('click',async()=>{retry.disabled=discard.disabled=true;try{await api('/api/listing-inspect/discard',{task_id:id});sessionStorage.removeItem('waypoint-listing-inspection');panel.replaceChildren();notify('Finished listing inspection discarded.');}catch(error){await offerListingRecovery(error.message);}finally{retry.disabled=discard.disabled=false;}});panel.append(retry,discard);}catch(error){panel.replaceChildren(element('p',`Could not check pending listing inspection: ${error.message}`,'review-label'));}}
-const pendingListing=sessionStorage.getItem('waypoint-listing-inspection');if(pendingListing)followListingInspection(pendingListing).catch(e=>{if(e.message==='Listing inspection not found')sessionStorage.removeItem('waypoint-listing-inspection');void offerListingRecovery(e.message);});else void offerListingRecovery();
+ const panel=document.querySelector('#listing-inspection-recovery');try{const pending=await api('/api/listing-inspect/pending',{});panel.replaceChildren();if(!pending.task_id){if(message)panel.append(element('p',message,'review-label'));return;}const id=pending.task_id;panel.append(element('p',message || 'A listing inspection is still pending. Resume it or discard the finished result.','review-label'));if(candidateBatch?.task===id){panel.append(element('p','This inspection belongs to the selected-listings queue. Use Resume inspections in that queue.','footnote'));return;}const retry=element('button','Resume listing inspection'),discard=element('button','Discard finished inspection');retry.type=discard.type='button';retry.addEventListener('click',async()=>{retry.disabled=discard.disabled=true;try{sessionStorage.setItem('waypoint-listing-inspection',id);await followListingInspection(id);panel.replaceChildren();}catch(error){await offerListingRecovery(error.message);}finally{retry.disabled=discard.disabled=false;}});discard.addEventListener('click',async()=>{retry.disabled=discard.disabled=true;try{await api('/api/listing-inspect/discard',{task_id:id});clearListingInspectionReference(id);panel.replaceChildren();notify('Finished listing inspection discarded.');}catch(error){await offerListingRecovery(error.message);}finally{retry.disabled=discard.disabled=false;}});panel.append(retry,discard);}catch(error){panel.replaceChildren(element('p',`Could not check pending listing inspection: ${error.message}`,'review-label'));}}
+const pendingListing=sessionStorage.getItem('waypoint-listing-inspection');if(pendingListing)followListingInspection(pendingListing).catch(e=>{if(e.message==='Listing inspection not found')clearListingInspectionReference(pendingListing);void offerListingRecovery(e.message);});else void offerListingRecovery();
 
 const pendingNavigationOnLoad = pendingFormNavigation();
 if (pendingNavigationOnLoad) {

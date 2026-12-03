@@ -12,6 +12,7 @@ const deadlineStart = source.indexOf('function listingDeadlinePast(');
 const deadlineEnd = source.indexOf('function showListingDateEvidence(', deadlineStart);
 const openStart = source.indexOf('async function openConfirmedSavedJob(');
 const openEnd = source.indexOf('\n}', openStart) + 2;
+const reviewOnly = source.slice(source.indexOf('function listingReviewOnlyMessage('), source.indexOf('async function inspectWebCandidate('));
 assert.ok(start >= 0 && end > start && refreshStart >= 0 && refreshEnd > refreshStart);
 assert.ok(deadlineStart >= 0 && deadlineEnd > deadlineStart);
 assert.ok(openStart >= 0 && openEnd > openStart);
@@ -97,7 +98,7 @@ function exercise({count, fallBackDuringFirstRefresh = false}) {
   const titleNotice = source.split('\n').find(line => line.startsWith('function searchTitleNotice('));
   const execute = vm.runInNewContext([
     source.slice(deadlineStart, deadlineEnd), titleNotice, source.slice(refreshStart, refreshEnd), source.slice(openStart, openEnd),
-    source.slice(start, end), 'runCandidateBatch',
+    reviewOnly, source.slice(start, end), 'runCandidateBatch',
   ].join('\n'), context);
   return execute().then(() => ({
     starts, checks, checkpoints, finished, fullReads, active, maxActive,
