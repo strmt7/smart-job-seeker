@@ -14,12 +14,13 @@ const context = {
   rankedRecovery:false,
   performance, setTimeout, stateRefreshIssued:0,stateRefreshApplied:0,state:{},jobObservationSnapshotAt:0,profileEditBaseline:{first_name:'old draft base'},profileEditRevision:'a'.repeat(64),
   rankedRefreshPending:new Set(),
-  documentLibrarySequence:0,documentLibraryTemplates:null,documentLibraryInitialized:false,profileSummarySequence:0,
+  documentLibrarySequence:0,documentLibraryTemplates:null,documentLibraryInitialized:false,profileSummarySequence:0,qualificationSequence:0,
   selectedJobs:new Set(),reviewSelectedJobs:new Set(),selectionReconciled:false,profileLoaded:true,
   api:()=>new Promise((resolve,reject)=>deferred.push({resolve,reject})),
   resetReviewedOrder(){},renderProfileSummary(){},reconcileJobSelection(){},updateReviewSelection(){},renderJobs(){},renderReviewQueue(){},renderDocuments(){},scheduleAutomaticFit(){},
+  qualificationCorrectionControl:node,qualificationSplitControl:()=>null,
   element:node,Option:function(label,value){this.label=label;this.value=value;},FormData:function(form){return [['first_name',form.elements.first_name.value]];},
-  document:{querySelector(selector){if(selector==='#profile-form')return form;if(!nodes.has(selector))nodes.set(selector,node());return nodes.get(selector);}},
+  document:{createDocumentFragment:node,querySelector(selector){if(selector==='#profile-form')return form;if(!nodes.has(selector))nodes.set(selector,node());return nodes.get(selector);}},
 };
 vm.createContext(context);
 vm.runInContext(source.split('\n').find(value => value.startsWith('function setTemplateOptions(')),context);
@@ -77,6 +78,16 @@ const data = marker => ({jobs:[],facts:[],reviews:[],documents:[],profile:{},sea
   assert.equal(context.currentDocumentTemplates().cv_template_id,'current');
   assert.equal(context.profileEditBaseline.first_name,'Fictional');
   assert.equal(context.profileEditRevision,'c'.repeat(64));
+  const rankWithOldFacts = context.refresh(), qualifications = context.refreshSavedQualifications();
+  deferred[12].resolve([{id:'current',text:'Fictional corrected qualification',requires_review:false}]);
+  await qualifications;
+  deferred[11].resolve({...data('older qualifications'),facts:[{id:'old',text:'Fictional original qualification',requires_review:false}]});
+  await rankWithOldFacts;
+  assert.equal(context.state.facts[0].id,'current');
+  const invalidFacts = context.refreshSavedQualifications();
+  deferred[13].resolve([{id:'invalid',text:'Missing review state'}]);
+  await assert.rejects(invalidFacts,/Current qualifications are unavailable/);
+  assert.equal(context.state.facts[0].id,'current');
   const template = {value:'',options:[],replaceChildren(...options){this.options=options;},append(option){this.options.push(option);}};
   context.setTemplateOptions(template,'missing-id',[{id:'present',name:'CV.pdf'}]);
   assert.equal(template.value,'missing-id');

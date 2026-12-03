@@ -11,6 +11,7 @@ use waypoint_domain::JobIdentityId;
 use waypoint_search::{freshness, Freshness};
 use waypoint_store::document_roles::DocumentRoleCursor;
 use waypoint_store::documents::DocumentInfo;
+use waypoint_store::work::StoredClaim;
 use waypoint_store::{
     job_visibility::JobVisibility, jobicy_observations::JobicyObservation, StoredJob,
 };
@@ -20,6 +21,7 @@ pub(crate) enum Route {
     State { gzip: bool },
     SharedState,
     Profile,
+    Qualifications,
     DocumentLibrary,
     DocumentRoles,
     SelectedJob,
@@ -37,6 +39,7 @@ impl Route {
             ("GET", "/api/state?encoding=gzip") => Some(Self::State { gzip: true }),
             ("GET", "/api/state?encoding=gzip&evidence=shared") => Some(Self::SharedState),
             ("GET", "/api/profile") => Some(Self::Profile),
+            ("GET", "/api/facts") => Some(Self::Qualifications),
             ("GET", "/api/documents/library") => Some(Self::DocumentLibrary),
             ("POST", "/api/documents/roles") => Some(Self::DocumentRoles),
             ("POST", "/api/jobs/selected") => Some(Self::SelectedJob),
@@ -59,6 +62,7 @@ impl Route {
                 sealing: ws.sealing_status(),
             },
             Self::Profile => Read::Profile,
+            Self::Qualifications => Read::Qualifications,
             Self::DocumentLibrary => Read::DocumentLibrary,
             Self::DocumentRoles => {
                 if request.body.len() > 8192 {
@@ -145,6 +149,7 @@ pub(crate) enum Read {
         sealing: String,
     },
     Profile,
+    Qualifications,
     DocumentLibrary,
     DocumentRoles(DocumentRoleSearch),
     SelectedJob {
@@ -192,6 +197,10 @@ impl Read {
                 let profile = read_profile(ws)?;
                 let body = serde_json::to_string(&profile).map_err(|error| error.to_string())?;
                 crate::reply(stream, "200 OK", "application/json; charset=utf-8", &body);
+            }
+            Self::Qualifications => {
+                let facts = qualification_entries(ws.facts()?);
+                write_snapshot(stream, &facts, true)?;
             }
             Self::DocumentLibrary => {
                 let library = ws.read_snapshot(|ws| {
@@ -483,10 +492,7 @@ fn project<E>(
             project_job(entry, metadata, &skills, observed_now, &mut evidence)
         })
         .collect();
-    let facts: Vec<Value> = facts
-        .iter()
-        .map(|fact| json!({"id":fact.id,"text":fact.text,"requires_review":fact.requires_review}))
-        .collect();
+    let facts = qualification_entries(facts);
     let documents = document_entries(ws.documents()?);
     let reviews = ws
         .manual_reviews()?
@@ -580,7 +586,14 @@ fn project_review(review: waypoint_store::review::ManualReview) -> Value {
     })
 }
 
-fn ranking_skills(facts: &[waypoint_store::work::StoredClaim]) -> Vec<String> {
+fn qualification_entries(facts: Vec<StoredClaim>) -> Vec<Value> {
+    facts
+        .into_iter()
+        .map(|fact| json!({"id":fact.id,"text":fact.text,"requires_review":fact.requires_review}))
+        .collect()
+}
+
+fn ranking_skills(facts: &[StoredClaim]) -> Vec<String> {
     facts
         .iter()
         .filter(|fact| !fact.requires_review && !fact.text.trim().is_empty())
@@ -730,6 +743,46 @@ mod tests {
             .read_to_end(&mut data)
             .unwrap();
         assert_eq!(data, uncompressed[end(&uncompressed)..]);
+    }
+
+    #[test]
+    fn qualifications_read_preserves_the_dashboard_order_and_review_state() {
+        use waypoint_workspace::FactOrigin;
+
+        let mut ws = Workspace::in_memory().unwrap();
+        ws.add_fact("Reviewed calibration evidence", FactOrigin::UserAttested)
+            .unwrap();
+        ws.add_fact("Unreviewed source claim", FactOrigin::ModelInferred)
+            .unwrap();
+        let request = Request {
+            method: "GET".into(),
+            path: "/api/facts".into(),
+            filename: String::new(),
+            body: Vec::new(),
+        };
+        let mut response = Vec::new();
+        Route::select(&request)
+            .unwrap()
+            .bind(&ws, &request)
+            .unwrap()
+            .reply(&ws, &mut response)
+            .unwrap();
+        let body = response.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+        let decoded: Value =
+            serde_json::from_reader(flate2::read::GzDecoder::new(&response[body..])).unwrap();
+        let dashboard = project(&ws, String::from("fixture"), |list| list).unwrap();
+        assert_eq!(decoded, json!(dashboard.facts));
+        let facts = decoded.as_array().unwrap();
+        assert_eq!(facts.len(), 2);
+        assert!(facts
+            .iter()
+            .all(|fact| fact.as_object().unwrap().len() == 3));
+        assert!(facts.iter().any(|fact| {
+            fact["text"] == "Unreviewed source claim" && fact["requires_review"] == true
+        }));
+        assert!(facts.iter().any(|fact| {
+            fact["text"] == "Reviewed calibration evidence" && fact["requires_review"] == false
+        }));
     }
 
     #[test]

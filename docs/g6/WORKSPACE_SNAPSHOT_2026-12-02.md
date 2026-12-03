@@ -725,3 +725,24 @@ listeners closed, 195 JavaScript cases passed, and the compiled Chromium
 geometry suite passed all 90 cases. The optimized candidate SHA-256 was
 `deff2b3de09939fc9c25a285178b359d62358f63c2cf7efeb3e9d9626435f4fb`.
 [Visibility regression](../../apps/web_app/tests/job-archive-ui.test.js) · [SQLite revision check](../../crates/waypoint_store/src/job_visibility.rs)
+
+### Maintaining qualifications at the response limit · 3 December 2026
+
+The profile view can read qualifications independently of ranking. This
+read uses the same saved IDs, text, order and review state as the dashboard.
+It preserves the most recent qualification response if an earlier ranking
+request completes late. The view identifies facts awaiting review before
+they can support a match or draft.
+
+The previous app showed an empty qualification list at 120,000 fictional
+jobs. The candidate loaded the same eight saved entries in 375 compressed
+bytes at 1,280 and 412 pixels. At both widths, keyboard add, correction and
+excerpt selection saved once each and refreshed only qualifications. The
+correction moved keyboard focus back to the saved list. Fresh app processes
+verified the added fact, corrected fact, excerpt and original long text.
+The selected-job score included the corrected qualification and excluded
+the unreviewed one. All six listeners closed, 1,529 Linux Rust tests and
+195 JavaScript cases passed, and compiled Chromium passed all 90 geometry
+cases. The optimized candidate SHA-256 was
+`ca8daed984c7098e01ca8bccb00ec1ee20be3e60616bb66b9ca241c02dd8a953`.
+[Read projection](../../apps/web_app/src/workspace_read.rs) · [Response precedence regression](../../apps/web_app/tests/state-refresh-order-ui.test.js)

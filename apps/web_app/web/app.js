@@ -9,6 +9,7 @@ let stateRefreshIssued = 0, stateRefreshApplied = 0;
 const rankedRefreshPending = new Set();
 let profileLoaded = false;
 let profileSummarySequence = 0;
+let qualificationSequence = 0;
 let profileEditRevision = null;
 let profileEditBaseline = null;
 const activeJobKey = 'waypoint-active-job';
@@ -146,7 +147,32 @@ function qualificationCorrectionControl(fact){
  const form=element('form');const label=element('label','Qualification');const text=element('textarea');text.rows=3;text.maxLength=4000;text.value=fact.text;label.append(text);
  const actions=element('div','','form-actions');const save=element('button','Save correction','button-secondary');save.type='submit';const cancel=element('button','Cancel','button-secondary');cancel.type='button';const status=element('p','','footnote');actions.append(save,cancel);form.append(label,element('p','Saving replaces this qualification and invalidates affected drafts and approvals. Submitted records stay unchanged.','footnote'),actions,status);details.append(form);
  cancel.addEventListener('click',()=>{text.value=fact.text;status.textContent='';details.open=false;});
- form.addEventListener('submit',async event=>{event.preventDefault();if(save.disabled)return;if(!text.value.trim()){status.textContent='Enter the corrected qualification.';return;}save.disabled=true;cancel.disabled=true;status.textContent='Saving correction…';try{const result=await api('/api/facts/correct',{id:fact.id,expected_text:fact.text,text:text.value});await refresh();notify(Array.isArray(result.submitted_untouched)&&result.submitted_untouched.length?'Qualification updated. Existing submitted records were preserved.':'Qualification updated; dependent drafts and approvals need review.');}catch(error){status.textContent=error.message;}finally{save.disabled=false;cancel.disabled=false;}});return details;
+ form.addEventListener('submit', async event => {
+   event.preventDefault();
+   if (save.disabled) return;
+   if (!text.value.trim()) { status.textContent = 'Enter the corrected qualification.'; return; }
+   const restoreFocus = form.contains(document.activeElement);
+   save.disabled = cancel.disabled = true;
+   status.textContent = 'Saving correction…';
+   try {
+     const result = await api('/api/facts/correct', {id: fact.id, expected_text: fact.text, text: text.value});
+     const savedNotice = Array.isArray(result.submitted_untouched) && result.submitted_untouched.length
+       ? 'Qualification updated. Existing submitted records were preserved.'
+       : 'Qualification updated. Review dependent drafts and approvals.';
+     try {
+       await refreshAfterQualificationChange();
+       if (restoreFocus && document.activeElement === document.body) document.querySelector('#facts').focus();
+       notify(savedNotice);
+     } catch (error) {
+       status.textContent = `${savedNotice} The list could not refresh. ${error.message}`;
+     }
+   } catch (error) {
+     status.textContent = error.message;
+   } finally {
+     save.disabled = cancel.disabled = false;
+   }
+ });
+ return details;
 }
 
 function qualificationSplitControl(fact){
@@ -157,7 +183,7 @@ function qualificationSplitControl(fact){
   if(result.truncated || result.skipped)details.append(element('p',`Some text could not be offered (${result.skipped} long or excess excerpts${result.truncated?', source limited to 30,000 characters':''}). Review it manually.`, 'review-label'));
   for(const part of result.parts){const label=element('label','','field-selection'),box=document.createElement('input');box.type='checkbox';label.append(box,document.createTextNode(` ${part}`));details.append(label);choices.push({box,part});}
   if(!choices.length){details.append(element('p','No complete short excerpts were found. Add a shorter qualification manually.','footnote'));return details;}
-  const button=element('button','Add selected qualifications');button.type='button';button.addEventListener('click',async()=>{const selected=choices.filter(c=>c.box.checked&&!c.box.disabled);if(!selected.length){notify('Select qualifications to add');return;}button.disabled=true;let count=0;const errors=[];for(const choice of selected){try{await api('/api/facts',{text:choice.part});choice.box.disabled=true;choice.box.checked=false;count++;}catch(error){errors.push(error.message);}}await refresh().catch(()=>{});notify(errors.length?`Added ${count}; ${errors.length} failed: ${errors[0]}`:`Added ${count} ${count===1?'qualification':'qualifications'}`);button.disabled=false;});details.append(button);return details;
+  const button=element('button','Add selected qualifications');button.type='button';button.addEventListener('click',async()=>{const selected=choices.filter(c=>c.box.checked&&!c.box.disabled);if(!selected.length){notify('Select qualifications to add');return;}button.disabled=true;let count=0;const errors=[];for(const choice of selected){try{await api('/api/facts',{text:choice.part});choice.box.disabled=true;choice.box.checked=false;count++;}catch(error){errors.push(error.message);}}const saved=errors.length?`Added ${count}; ${errors.length} failed: ${errors[0]}`:`Added ${count} ${count===1?'qualification':'qualifications'}`;try{await refreshAfterQualificationChange();notify(saved);}catch(error){notify(`${saved}. The list could not refresh. ${error.message}`);}finally{button.disabled=false;}});details.append(button);return details;
 }
 function selectedFactsDetails(selection){if(!Array.isArray(selection?.selected_facts))return null;const details=element('details','','fit-review');details.append(element('summary',`Review ${selection.selected_facts.length} selected qualifications`),element('p','These facts were selected for this task. Later context limits can omit some; relevant facts may also have been missed. Check your full profile.','footnote'));if(Array.isArray(selection.draft_used_facts)){details.append(element('p',`Sent to drafting: ${selection.draft_used_facts.length} ${selection.draft_used_facts.length===1?'qualification':'qualifications'}`,'review-label'));for(const fact of selection.draft_used_facts)if(typeof fact==='string')details.append(element('p',fact,'footnote'));details.append(element('p','All initially selected qualifications','review-label'));}for(const fact of selection.selected_facts)if(typeof fact==='string')details.append(element('p',fact,'footnote'));return details;}
 function factCrossCheckMessage(selection){const c=selection?.cross_check;if(!c||c.status==='not_needed')return '';if(c.status!=='completed'){const status={context_incomplete:'was skipped because the job or instructions may be incomplete',input_limit:'was skipped because the selected facts exceed its input limit',invalid:'returned an incomplete or invalid result',unavailable:'was unavailable'}[c.status] || 'did not complete';return `Additional qualification check ${status}; selected facts were retained. Review the full profile.`;}const removed=Array.isArray(c.removed_facts)?c.removed_facts:[];return `Additional local-model check marked ${c.removed} of ${c.proposed} selected facts as unrelated${c.reintroduced?`; ${c.reintroduced} included again by fallback`:''}. The model can be wrong; review the full profile.${removed.length?' Check these facts: '+removed.join('; '):''}`;}
@@ -2543,6 +2569,8 @@ async function refresh() {
   } else {
     profileSummarySequence = sequence;
   }
+  if (sequence <= qualificationSequence) next.facts = state.facts;
+  else qualificationSequence = sequence;
   resetReviewedOrder();
   state = next;
   jobObservationSnapshotAt = Date.now();
@@ -2560,13 +2588,7 @@ async function refresh() {
   renderProfileEditor();
   renderJobs();
   renderReviewQueue();
-  const facts = document.querySelector('#facts');
-  facts.replaceChildren();
-  for (const fact of state.facts) {
-    facts.append(element('p', fact.text), qualificationCorrectionControl(fact));
-    const split = qualificationSplitControl(fact);
-    if (split) facts.append(split);
-  }
+  renderQualifications();
   renderDocuments();
   document.querySelector('#sealing').textContent = state.sealing;
   scheduleAutomaticFit();
@@ -2620,6 +2642,48 @@ function showProfileReadFailure(error) {
     catch (error) { showProfileReadFailure(error); }
   });
   document.querySelector('#profile-summary').replaceChildren(element('p', error.message, 'review-label'), retry);
+}
+
+function renderQualifications() {
+  const container = document.querySelector('#facts');
+  const entries = document.createDocumentFragment();
+  for (const fact of state.facts) {
+    entries.append(element('p', fact.text));
+    if (fact.requires_review) entries.append(element('p', 'Review required before use', 'review-label'));
+    entries.append(qualificationCorrectionControl(fact));
+    const split = qualificationSplitControl(fact);
+    if (split) entries.append(split);
+  }
+  container.replaceChildren(entries);
+}
+
+async function refreshSavedQualifications() {
+  const sequence = ++stateRefreshIssued;
+  const facts = await readWorkspace('/api/facts');
+  if (sequence <= qualificationSequence) return;
+  if (!Array.isArray(facts) || facts.some(fact => typeof fact?.id !== 'string'
+    || typeof fact.text !== 'string' || typeof fact.requires_review !== 'boolean')) {
+    throw new Error('Current qualifications are unavailable');
+  }
+  qualificationSequence = sequence;
+  state.facts = facts;
+  renderQualifications();
+}
+
+function refreshAfterQualificationChange() {
+  return rankedRecovery || !stateRefreshApplied ? refreshSavedQualifications() : refresh();
+}
+
+function showQualificationReadFailure(error) {
+  if (qualificationSequence) return;
+  const retry = element('button', 'Retry qualifications', 'button-secondary');
+  retry.type = 'button';
+  retry.addEventListener('click', async () => {
+    retry.disabled = true;
+    try { await refreshSavedQualifications(); }
+    catch (error) { showQualificationReadFailure(error); }
+  });
+  document.querySelector('#facts').replaceChildren(element('p', error.message, 'review-label'), retry);
 }
 
 async function refreshDocumentLibrary() {
@@ -2833,7 +2897,27 @@ document.querySelector('#discovery-cancel').addEventListener('click',async()=>{t
 document.querySelector('#discovery-resume').addEventListener('click',()=>{const id=sessionStorage.getItem('waypoint-discovery');if(id)followDiscovery(id);});
 recoverDiscovery().catch(error=>notify(`Could not recover board search: ${error.message}`));
 
-document.querySelector('#fact-form').addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget;try{await api('/api/facts',Object.fromEntries(new FormData(form)));form.reset();await refresh();notify('Qualification saved');}catch(e){notify(e.message);}});
+document.querySelector('#fact-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('button');
+  if (button.disabled) return;
+  button.disabled = true;
+  try {
+    await api('/api/facts', Object.fromEntries(new FormData(form)));
+    form.reset();
+    try {
+      await refreshAfterQualificationChange();
+      notify('Qualification saved');
+    } catch (error) {
+      notify(`Qualification saved. The list could not refresh. ${error.message}`);
+    }
+  } catch (error) {
+    notify(error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
 document.querySelector('#edit-preferences').addEventListener('click',()=>{setWorkspaceView('profile');document.querySelector('#profile-editor').open=true;document.querySelector(profileLoaded?'#profile-form [name=instructions]':'#profile-editor summary').focus();});
 function planProfileRebase(baseline,draft,saved){if(!baseline||!draft||!saved||typeof baseline!=='object'||typeof draft!=='object'||typeof saved!=='object'||Array.isArray(baseline)||Array.isArray(draft)||Array.isArray(saved))throw new Error('Profile comparison is unavailable');const merged={},conflicts=[],adopted=[];for(const [key,value] of Object.entries(draft)){const base=baseline[key]??'',latest=saved[key]??'';if(typeof value!=='string'||typeof base!=='string'||typeof latest!=='string')throw new Error('Profile comparison is unavailable');if(value===base){merged[key]=latest;if(latest!==base)adopted.push(key);}else{merged[key]=value;if(latest!==base&&latest!==value)conflicts.push(key);}}return {merged,conflicts,adopted};}
 async function offerProfileRebase(form) {
@@ -2975,6 +3059,7 @@ documentForm.addEventListener('submit', async event => {
 refresh().catch(async error => {
   if (error.code === 'workspace_snapshot_limit' && !stateRefreshApplied) showRankedRecovery();
   if (!profileLoaded) void refreshSavedProfile().catch(showProfileReadFailure);
+  if (!qualificationSequence) void refreshSavedQualifications().catch(showQualificationReadFailure);
   try {
     await refreshDocumentLibrary();
     notify(`Could not load saved jobs. Your saved documents are available. ${error.message}`);

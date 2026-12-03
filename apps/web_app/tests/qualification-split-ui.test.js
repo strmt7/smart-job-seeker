@@ -7,7 +7,7 @@ const end = source.indexOf('function selectedFactsDetails(',start);
 assert.ok(start >= 0 && end > start);
 function el(tag,text=''){ return {tag,text,children:[],append(...items){this.children.push(...items)},addEventListener(_event,fn){this.action=fn}}; }
 const calls=[];
-const context={TextEncoder, element:el, document:{createElement:el,createTextNode:text=>({text})}, api:async(_path,data)=>calls.push(data), refresh:async()=>{},notify:()=>{}};
+const context={TextEncoder, element:el, document:{createElement:el,createTextNode:text=>({text})}, api:async(_path,data)=>calls.push(data), refreshAfterQualificationChange:async()=>{},notify:()=>{}};
 vm.createContext(context);
 vm.runInContext(source.slice(start,end),context);
 const result=context.qualificationParts('One complete sentence.\n' + 'é'.repeat(600) + '\nAnother complete sentence.');
