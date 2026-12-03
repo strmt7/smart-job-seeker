@@ -5,7 +5,9 @@
 //! through a broker that enforces the permission registry (T015); these
 //! adapters are pure parsers plus the URL/plan each source needs.
 
-use waypoint_domain::posting_identity::{ashby_board_posting, is_board_name, public_listing_url};
+use waypoint_domain::posting_identity::{
+    ashby_board_posting, is_board_name, is_requisition_reference_label, public_listing_url,
+};
 use waypoint_policy::{Operation, PermissionRegistry};
 use waypoint_search::identity_key;
 
@@ -297,7 +299,9 @@ pub fn parse_greenhouse(board: &str, payload: &str) -> Result<Vec<RawPosting>, C
             };
             let requisition = match &j.requisition_id {
                 Some(serde_json::Value::Number(n)) => Some(n.to_string()),
-                Some(serde_json::Value::String(s)) if !s.trim().is_empty() => {
+                Some(serde_json::Value::String(s))
+                    if !s.trim().is_empty() && !is_requisition_reference_label("greenhouse", s) =>
+                {
                     Some(s.trim().to_owned())
                 }
                 _ => None,
@@ -1106,6 +1110,22 @@ mod tests {
         let payload = r#"{"jobs":[{"id":1,"title":"Engineer","first_published":"2025-01-01T00:00:00Z","updated_at":"2026-11-01T00:00:00Z"}]}"#;
         let out = parse_greenhouse("acme", payload).unwrap();
         assert_eq!(out[0].posted_at.as_deref(), Some("2025-01-01T00:00:00Z"));
+    }
+
+    #[test]
+    fn greenhouse_retains_posting_ids_without_a_requisition_reference_label() {
+        let payload = r#"{"jobs":[
+            {"id":401,"title":"Investigator","requisition_id":"See Opening ID"},
+            {"id":402,"title":"Account Executive","requisition_id":" see opening id "},
+            {"id":403,"title":"Engineer","requisition_id":"OPEN-42"}
+        ],"meta":{"total":3}}"#;
+        let rows = parse_greenhouse("fixture", payload).unwrap();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].identity_requisition_id.as_deref(), Some("401"));
+        assert_eq!(rows[1].identity_requisition_id.as_deref(), Some("402"));
+        assert_eq!(rows[0].requisition_id, None);
+        assert_eq!(rows[1].requisition_id, None);
+        assert_eq!(rows[2].requisition_id.as_deref(), Some("OPEN-42"));
     }
 
     #[test]

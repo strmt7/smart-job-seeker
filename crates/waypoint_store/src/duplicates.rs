@@ -4,6 +4,7 @@ use rusqlite::{params, OptionalExtension};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use unicode_normalization::UnicodeNormalization;
+use waypoint_domain::posting_identity::is_requisition_reference_label;
 
 const DUPLICATE_REVIEW_PAGE_SIZE: usize = 15;
 
@@ -95,6 +96,18 @@ impl<'a> From<&'a StoredJob> for Requisition<'a> {
 }
 
 impl<'a> Requisition<'a> {
+    fn is_reference_label(self) -> bool {
+        self.source
+            .zip(self.id)
+            .is_some_and(|(source, id)| is_requisition_reference_label(source, id))
+    }
+
+    fn value(self) -> Option<&'a str> {
+        self.id
+            .map(str::trim)
+            .filter(|id| id.len() >= 3 && !self.is_reference_label())
+    }
+
     fn publisher(
         self,
         identifier: &str,
@@ -106,6 +119,7 @@ impl<'a> Requisition<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RequisitionEvidence {
     Missing,
+    ReferenceLabel,
     Different,
     Matching,
     MatchingPosting,
@@ -120,8 +134,10 @@ impl RequisitionEvidence {
 }
 
 fn compare_requisitions(first: Requisition<'_>, second: Requisition<'_>) -> RequisitionEvidence {
-    let ids = first.id.map(str::trim).zip(second.id.map(str::trim));
-    let Some((a, b)) = ids.filter(|(a, b)| a.len() >= 3 && b.len() >= 3) else {
+    if first.is_reference_label() || second.is_reference_label() {
+        return RequisitionEvidence::ReferenceLabel;
+    }
+    let Some((a, b)) = first.value().zip(second.value()) else {
         return RequisitionEvidence::Missing;
     };
     if !a.eq_ignore_ascii_case(b) {
@@ -146,6 +162,9 @@ fn note_requisition_evidence(pair: &mut PossibleDuplicate, evidence: Requisition
             return;
         }
         RequisitionEvidence::MatchingPosting => " Matching posting ID on the same job board.",
+        RequisitionEvidence::ReferenceLabel => {
+            " A saved requisition field refers to a separate opening ID."
+        }
         RequisitionEvidence::SeparateLeverBoards => {
             " The same posting ID appears on distinct Lever boards."
         }
@@ -494,11 +513,7 @@ impl Store {
             )?;
         }
         let missing_employer = tokens.is_empty();
-        let usable_requisition = job
-            .requisition_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|id| id.len() >= 3);
+        let usable_requisition = Requisition::from(job).value();
         let canonical_url = job
             .canonical_url
             .as_deref()
@@ -535,13 +550,7 @@ impl Store {
         // An exact requisition is a stronger review signal than arbitrary ID
         // order. Reserve candidate slots for it across all employer tokens
         // before spending the shared 200-candidate budget on general matches.
-        if let Some(requisition) = job
-            .requisition_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|id| id.len() >= 3)
-            .filter(|_| candidates.len() < 200)
-        {
+        if let Some(requisition) = usable_requisition.filter(|_| candidates.len() < 200) {
             let normalized = requisition.to_ascii_lowercase();
             let mut exact = self.conn.prepare("SELECT j.id,j.title,j.employer,j.location,j.state,j.canonical_url,j.content_hash,j.first_seen,j.last_seen,j.remote,j.source,j.requisition_id,j.posted_at FROM jobs j INDEXED BY jobs_requisition_lookup JOIN job_employer_tokens t ON t.job_id=j.id WHERE lower(trim(j.requisition_id))=?1 AND t.token=?2 AND j.id<>?3 ORDER BY j.id LIMIT 200")?;
             for token in &tokens {
@@ -992,9 +1001,7 @@ impl Store {
         };
         let source_requisition = source
             .as_ref()
-            .and_then(|job| job.requisition_id.as_deref())
-            .map(str::trim)
-            .filter(|value| value.len() >= 3);
+            .and_then(|job| Requisition::from(job).value());
         let mut tokens = self.conn.prepare("SELECT token FROM job_employer_tokens WHERE job_id=?1 ORDER BY length(token) DESC,token LIMIT 8")?;
         let tokens = tokens
             .query_map([id], |r| r.get::<_, String>(0))?
@@ -1086,18 +1093,22 @@ impl Store {
                 ids.insert(candidate?);
             }
         }
-        let requisition: Option<String> = self
+        let requisition: Option<(Option<String>, String)> = self
             .conn
-            .query_row("SELECT requisition_id FROM jobs WHERE id=?1", [id], |row| {
-                row.get(0)
-            })
-            .optional()?
-            .flatten();
-        if let Some(requisition) = requisition
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| value.len() >= 3)
-        {
+            .query_row(
+                "SELECT requisition_id,source FROM jobs WHERE id=?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        if let Some(requisition) = requisition.as_ref().and_then(|(id, source)| {
+            Requisition {
+                id: id.as_deref(),
+                source: Some(source),
+                url: None,
+            }
+            .value()
+        }) {
             let mut exact = self.conn.prepare("SELECT j.id FROM jobs j INDEXED BY jobs_requisition_lookup WHERE lower(trim(j.requisition_id))=?1 AND j.id<>?2 AND j.id>?3 ORDER BY j.id LIMIT 13")?;
             for candidate in exact.query_map(
                 params![requisition.to_ascii_lowercase(), id, after],
@@ -3197,6 +3208,39 @@ mod tests {
             .any(|pair| pair.job_a == "same-employer" || pair.job_b == "same-employer"));
         assert!(store.has_duplicate_hold("source").unwrap());
         assert!(store.duplicate_coverage_counts().unwrap().2 > 0);
+    }
+
+    #[test]
+    fn greenhouse_opening_reference_does_not_link_saved_roles_by_requisition() {
+        let mut store = Store::in_memory().unwrap();
+        for (id, title, employer) in [
+            ("a", "Investigator", "Fictional employer"),
+            ("b", "Account Executive", "Fictional employer"),
+            ("c", "Unrelated Role", "Other company"),
+        ] {
+            let mut item = job(id, title, employer, Some("See Opening ID"));
+            item.source = "greenhouse".into();
+            store.upsert_job(&item).unwrap();
+            assert!(store.find_possible_duplicates(&item).unwrap().is_empty());
+        }
+        for neighbors in [
+            store.duplicate_neighbors("a").unwrap().0,
+            store.duplicate_neighbors_page("a", "").unwrap().0,
+        ] {
+            let [neighbor] = neighbors.as_slice() else {
+                panic!("expected one employer neighbor")
+            };
+            assert_eq!(neighbor.id.as_str(), "b");
+        }
+        store.conn.execute("INSERT INTO possible_duplicates(job_a,job_b,score,reason,status) VALUES('a','b',0,'Title overlap 0%. Matching requisition identifiers.','pending')", []).unwrap();
+        let pair = store.select_duplicate_pair("a", "b").unwrap().unwrap();
+        assert!(!pair.reason.contains("Matching requisition identifiers"));
+        assert!(pair.reason.contains("refers to a separate opening ID"));
+        assert_eq!(pair.status, "pending");
+        assert!(store.decide_duplicate("a", "b", false).unwrap());
+        let reviewed = store.select_duplicate_pair("b", "a").unwrap().unwrap();
+        assert_eq!(reviewed.status, "different");
+        assert!(reviewed.reason.contains("refers to a separate opening ID"));
     }
 
     #[test]

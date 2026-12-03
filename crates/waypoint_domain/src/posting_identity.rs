@@ -1,6 +1,11 @@
 //! Identify publisher posting IDs from their exact public listing addresses.
 use url::Url;
 
+/// A board can supply an instruction to look up an identifier in another field.
+pub fn is_requisition_reference_label(source: &str, value: &str) -> bool {
+    source == "greenhouse" && value.trim().eq_ignore_ascii_case("see opening id")
+}
+
 /// Display wording used to bind a saved role to a new observation.
 pub fn same_identity_text(a: &str, b: &str) -> bool {
     let normalize = |value: &str| {
