@@ -880,6 +880,19 @@ and reload requested the ranking. All four listeners closed, 195 JavaScript
 tests and 90 compiled Chromium layout cases passed. The candidate SHA-256
 was `39c9d9145d2e509341ae1a1b110d0a88e4c211c950410154e3649a2e25171060`.
 
+### Rechecking a single shortlist action · 3 December 2026
+
+A second session archived the job while Shortlist was visible. The previous
+app changed its stage. The candidate returned HTTP 409, refreshed the saved
+job and moved focus to Restore job. Restoring allowed a successful shortlist.
+Archiving the shortlisted job kept its saved materials accessible and hid
+active application and queue actions. The desktop used 5,000 fictional jobs
+and the narrow browser used 120,000. The narrow browser reached the ranking
+limit only at startup. Both reopened the expected archive revision and
+shortlist stage, and all seven listeners closed. The 195 JavaScript tests
+and 90 compiled Chromium layout cases passed. The candidate SHA-256 was
+`b2c515f26e31cb6274df0279e2acdc624ee67ca5366e39558d957acfc96e3d00`.
+
 ### Prototyping stable ranked pages · 3 December 2026
 
 A disposable SQLite prototype stored 120,000 fictional ranked IDs under a

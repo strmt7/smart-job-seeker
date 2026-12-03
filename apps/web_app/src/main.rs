@@ -4537,11 +4537,34 @@ fn serve_request(
             json_reply(stream, "200 OK", doc_suggest::cancel(id)?);
         }
         "/api/shortlist" => {
+            use waypoint_workspace::ShortlistStatus;
             let id = JobIdentityId::new(body["id"].as_str().ok_or("missing id")?)
                 .map_err(|e| e.to_string())?;
-            ws.set_state(&id, ApplicationState::Shortlisted)
-                .map_err(|e| e.to_string())?;
-            json_reply(stream, "200 OK", json!({"ok":true}));
+            let outcome = ws
+                .shortlist_selection(&[id])?
+                .pop()
+                .ok_or("Shortlist result unavailable")?;
+            match outcome {
+                ShortlistStatus::Shortlisted | ShortlistStatus::AlreadyShortlisted => {
+                    json_reply(stream, "200 OK", json!({"ok":true}));
+                }
+                ShortlistStatus::Archived | ShortlistStatus::Unavailable => {
+                    let error = if outcome == ShortlistStatus::Archived {
+                        "Restore the archived job before shortlisting it."
+                    } else {
+                        "Check the closed or unverified posting before shortlisting it."
+                    };
+                    json_reply(
+                        stream,
+                        "409 Conflict",
+                        json!({"code":"shortlist_inactive","error":error}),
+                    );
+                }
+                ShortlistStatus::Missing => return Err("Job not found".into()),
+                ShortlistStatus::OtherStage => {
+                    return Err("Only discovered jobs can be shortlisted".into())
+                }
+            }
         }
         "/api/jobs/shortlist-selection" => {
             let requested = body["ids"].as_array().ok_or("Missing selected job IDs")?;

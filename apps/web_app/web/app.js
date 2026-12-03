@@ -1146,6 +1146,13 @@ function shortlistJobButton(job, refreshJob = refresh) {
         notify(`Job shortlisted. The view could not refresh. ${error.message}`);
       }
     } catch (error) {
+      if (error.code === 'shortlist_inactive') {
+        try { await refreshJob(); }
+        catch (readError) {
+          notify(`${error.message} Job details could not refresh. ${readError.message}`);
+          return;
+        }
+      }
       notify(error.message);
     } finally {
       setShortlistPending(job.id, false);
@@ -1348,8 +1355,9 @@ function jobicyStatusButton(row) {
 function jobDetailsActions(row, reviewEntry) {
   const {job} = row;
   const actions = element('div', '', 'selected-actions');
-  if (job.state === 'discovered' && !jobNeedsAvailabilityReview(row)) actions.append(shortlistJobButton(job));
-  if (['shortlisted', 'prepared'].includes(job.state)) {
+  const active = activeWorkspaceJob(row);
+  if (active && job.state === 'discovered') actions.append(shortlistJobButton(job));
+  if (active && ['shortlisted', 'prepared'].includes(job.state)) {
     const prepare = element('button', 'Open application preparation', 'job-primary');
     prepare.type = 'button';
     prepare.dataset.jobFocus = 'preparation';
@@ -1498,7 +1506,7 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
   return shown ? null : { id: job.id, badge: fitBadge, card: panel };
 }
 
-function renderApplicationJob(row, { refreshJob = refresh, allowPreparation = true } = {}) {
+function renderApplicationJob(row, { refreshJob = refresh, allowPreparation = activeWorkspaceJob(row) } = {}) {
   if (row === applicationJobRow && shortlisting === applicationJobShortlisting) return;
   applicationJobRow = row;
   applicationJobShortlisting = shortlisting;
@@ -1523,7 +1531,11 @@ function renderApplicationJob(row, { refreshJob = refresh, allowPreparation = tr
   else if (allowPreparation && job.state === 'discovered' && !jobNeedsAvailabilityReview(row)) {
     panel.append(element('p', 'Shortlist this role to draft application materials or inspect its form.'), shortlistJobButton(job, refreshJob));
   } else {
-    panel.append(element('p', 'Open Job details to review the saved listing for this application.'));
+    const details = element('button', 'Open job details', 'button-secondary');
+    details.type = 'button';
+    details.dataset.jobFocus = 'details';
+    details.addEventListener('click', () => openJobDetails(job.id));
+    panel.append(details);
   }
   const savedDrafts = element('button', 'Saved AI drafts');
   savedDrafts.type = 'button';
@@ -1715,7 +1727,8 @@ const entry=element('div','','attempt-entry'),date=new Date(record.started_at*10
 function restoreJobControl(panel, key) {
   const replacement = [...panel.querySelectorAll('[data-job-focus]')]
     .find(control => control.dataset.jobFocus === key)
-    ?? (key === 'review-reasons' ? panel.querySelector('[data-job-focus="review-flag"]') : null);
+    ?? (key === 'review-reasons' ? panel.querySelector('[data-job-focus="review-flag"]') : null)
+    ?? (key === 'preparation' ? panel.querySelector('[data-job-focus="visibility"], [data-job-focus="details"]') : null);
   replacement?.focus({preventScroll: true});
 }
 

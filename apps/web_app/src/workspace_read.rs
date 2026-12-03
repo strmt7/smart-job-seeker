@@ -797,6 +797,25 @@ mod tests {
             ])
         );
         assert_eq!(send(&mut ws)["jobs"][1]["status"], "already_shortlisted");
+        let mut response = Vec::new();
+        crate::serve_request(
+            &mut response,
+            Request {
+                method: "POST".into(),
+                path: "/api/shortlist".into(),
+                filename: String::new(),
+                body: serde_json::to_vec(&json!({"id":archived})).unwrap(),
+            },
+            &mut ws,
+            &mut None,
+            None,
+        )
+        .unwrap();
+        let response = String::from_utf8(response).unwrap();
+        assert!(response.starts_with("HTTP/1.1 409 Conflict"));
+        let value: Value =
+            serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(value["code"], "shortlist_inactive");
         assert_eq!(
             ws.job(&archived).unwrap().unwrap().state,
             ApplicationState::Discovered
