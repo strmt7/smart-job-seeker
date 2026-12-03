@@ -11,23 +11,23 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU code checkpoint is `9491f97c`. Each verification row
+`acc24cee`. The CPU code checkpoint is `2b7e3501`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/9491f97cc2225d8b9274d53c1f9aad3ac92c7dc0) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/2b7e3501356fc8d8637a710826e2647c0d37ea80) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December syntax map for `6abc665a` covers 269,546 physical lines across
-all 898 first-party source, test and configuration files. It maps
-12,351 function and callback spans. A separate pass matched 230 literal
+The December source map for `2b7e3501` covers 271,080 physical lines across
+all 901 first-party source, test and configuration files. It maps
+12,439 function and callback spans. A separate pass matched 232 literal
 browser API addresses and resolved five operations behind one computed path.
-HTTP method and address agreed at all 299 statically classifiable browser
+HTTP method and address agreed at all 301 statically classifiable browser
 call sites. The remaining 32 sites use wrappers or conditional arguments.
 The recorded manual reviews cover 45
 whole files at an earlier revision and eight archive, installation and
 document files at a later revision, with overlap. The remaining semantic
 review starts at the route dispatcher, the form preview and browser form
 extraction. Each refactor has an entry point and a workflow test below.
-[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-2-workspace-architecture) · [Source map and review coverage](architecture/SOURCE_AUDIT_2026-11-21.md#december-3-source-and-route-coverage)
+[Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and review coverage](architecture/SOURCE_AUDIT_2026-11-21.md#ranked-pages-and-email-source-review)
 
 ## What changed for a job seeker
 
@@ -80,7 +80,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 
 | Check | Result and scope |
 | --- | --- |
-| Current CPU checkpoint | Linux passed 1,535 Rust tests, zero failed and 330 ignored in 43 sections at `26be7cf4`. All 198 JavaScript cases and 90 compiled Chromium layout cases passed. The scoped review queue passed all five hosted jobs. [Hosted review queue checkpoint](https://github.com/strmt7/smart-job-seeker/actions/runs/47085464603) |
+| Current CPU checkpoint | Linux passed 1,535 Rust tests, zero failed and 330 ignored in 43 sections at `2b7e3501`. All 198 JavaScript cases and 90 compiled Chromium layout cases passed. The scoped review queue passed all five hosted jobs. [Hosted review queue checkpoint](https://github.com/strmt7/smart-job-seeker/actions/runs/47085464603) |
 | Native HTML form ownership | The reader separates same-name choices owned by different forms and groups same-name choices with no form owner in the same document. A native group spanning visual containers appears as one required question for manual review. The 53-case Linux form cohort passed at the earlier checkpoint and all 13 radio cases passed after the ownerless-group fix. The fictional fixtures recorded zero submissions. [Form ownership evidence](FORM_INTELLIGENCE_RELEASE_PLAN.md#native-form-ownership--2-december-2026) · [Hosted cross-container check](https://github.com/strmt7/smart-job-seeker/actions/runs/47066222632) |
 | Ranked workspace at 90,000 jobs | Chromium at 1,280 and 412 pixels reopened exact active and archived jobs. Every row and sort agreed with the two baseline partitions. The shared response removed 7,978,674 decoded bytes on the 50,000-job workload. The 120,000-job case still reaches the 64 MiB decoded limit. [Ranked evidence comparison](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#sharing-repeated-evidence-across-ranked-rows) |
 | Documents at 120,000 jobs | The library reopened at both widths and downloaded the exact saved PDF. An upload refreshed metadata in 301 bytes. The independent 50-role pages retained an archived selection after another session edited the archive. Both widths opened the same saved document check from the exact selected role. [Library workload](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-the-document-library-independently--3-december-2026) · [Role pages](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#seeking-document-role-pages--3-december-2026) |

@@ -942,6 +942,36 @@ template labels to the authority used by the document filter. The compiled
 workflow exercised a real concurrent editor and cold reopen at both widths.
 [Selected job evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-saved-job-details-at-the-response-limit--3-december-2026) · [Profile revision evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#editing-personal-details-at-the-response-limit--3-december-2026)
 
+### Ranked pages and email source review
+
+The `2b7e3501` Git-object pass classified 271,080 physical lines across 901
+first-party code, test and configuration files. It mapped 12,439 function
+and callback spans across the supported source grammars and classified the
+90-line SQLite migration separately. The complete inventory held 1,569
+tracked files. The line ledger SHA-256 was
+`fc45ad84a72355059e133b7362febb1bdca5ff701cac2e2501d59a7e9bdef658`.
+
+The address pass examined 148 Rust application files and 10 browser
+JavaScript files and matched all 232 literal client addresses. The method
+pass matched 215 method and address pairs across 301 explicit call sites.
+It recorded 32 indirect sites and one computed route with five fixed
+operations. The method ledger SHA-256 was
+`f5680af9cd260f9763b0e813a5995b4385094d8d9b712086fd3afc4d287f6e61`.
+
+| Complete source file reviewed in this slice | Physical lines | SHA-256 prefix |
+| --- | ---: | --- |
+| `apps/web_app/src/workspace_read/ranked_pages.rs` | 485 | `2376af8ef1d2` |
+| `crates/waypoint_store/src/ranked_pages.rs` | 281 | `528920daa8c0` |
+| `crates/waypoint_store/src/ranked_pages.sql` | 90 | `4fe167fcc9f2` |
+| `apps/web_app/src/email_answer.rs` | 209 | `b82cfeeec403` |
+
+The ranked review followed claim and campaign input, job revisions, the
+publish transaction and the browser cursor. A concurrent archive change
+expired the view, and a description change rebuilt the order. The email
+review followed task ownership, current attachment names and late responses
+between jobs. The dispatcher, form preview and browser extraction still
+have semantic review work open. [Ranked page evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#browsing-durable-ranked-pages--3-december-2026) · [Email evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-newer-email-composer-open--3-december-2026)
+
 ### Application history and document evidence reads
 
 | Complete source file | Physical lines | SHA-256 prefix |

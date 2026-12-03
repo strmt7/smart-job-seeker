@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-03",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "26be7cf4352b8b429fae6ec588607da3d9867ae9",
+    "code_checkpoint": "2b7e3501356fc8d8637a710826e2647c0d37ea80",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,8 +21,8 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "26be7cf4352b8b429fae6ec588607da3d9867ae9",
-    "rust_checkpoint": "26be7cf4352b8b429fae6ec588607da3d9867ae9",
+    "code_checkpoint": "2b7e3501356fc8d8637a710826e2647c0d37ea80",
+    "rust_checkpoint": "2b7e3501356fc8d8637a710826e2647c0d37ea80",
     "linux_workspace": {"passed": 1535, "failed": 0, "ignored": 330, "sections": 43},
     "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 198},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
@@ -167,6 +167,12 @@
       "selection_size": 53, "actual_stage_changes": 1, "selection_size_after_reopen": 50,
       "concurrent_archive_and_prepared_preserved": true, "closed_listeners": 3,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#selecting-jobs-across-ranked-pages--3-december-2026"
+    },
+    "email_composer_context_race": {
+      "source": "2b7e3501356fc8d8637a710826e2647c0d37ea80", "jobs_in_fixture": 120000, "widths": [1280,412],
+      "older_response_preserved_current_composer": true, "retained_task_resumed_on_request": true,
+      "renamed_and_removed_attachments_rechecked": true, "mail_requests": 0, "closed_listeners": 4,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-newer-email-composer-open--3-december-2026"
     },
     "form_inspection_pointer_recovery": {
       "source": "2b281cf147e7f2cd476cda81917173fec8286ab1", "jobs_in_fixture": 120000, "widths": [1280,412],
@@ -467,6 +473,16 @@
       "dynamic_form_operations": 5, "indirect_or_conditional_sites": 34,
       "method_ledger_sha256": "7766534141d326f45bd95908a61ef74b691cf17c943fd9279f56b3edb316ef0a",
       "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#december-3-source-and-route-coverage"
+    },
+    "ranked_and_email_source_map": {
+      "source": "2b7e3501356fc8d8637a710826e2647c0d37ea80", "tracked_entries": 1569, "first_party_files": 901,
+      "first_party_physical_lines": 271080, "first_party_function_nodes": 12439,
+      "line_ledger_sha256": "fc45ad84a72355059e133b7362febb1bdca5ff701cac2e2501d59a7e9bdef658",
+      "literal_address_matches": 232, "matched_method_and_address_pairs": 215, "matched_direct_call_sites": 301,
+      "dynamic_form_operations": 5, "indirect_or_conditional_sites": 32,
+      "method_ledger_sha256": "f5680af9cd260f9763b0e813a5995b4385094d8d9b712086fd3afc4d287f6e61",
+      "whole_files_reviewed_in_this_slice": 4,
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#ranked-pages-and-email-source-review"
     },
     "archive_read_followup": {
       "date": "2026-12-02",
