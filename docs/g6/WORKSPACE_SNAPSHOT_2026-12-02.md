@@ -778,6 +778,20 @@ All four listeners closed and all 195 JavaScript tests and 90 compiled
 Chromium layout scenarios passed. The candidate SHA-256 was
 `868f6312c09c0944feec48c342f2c3bac5d0deb65cceb1fcebfa58a75f458008`.
 
+### Editing a template for a saved job · 3 December 2026
+
+The compiled template editor now searches saved jobs in bounded pages and
+waits for a linked job to resolve before starting an edit. With 120,000
+fictional jobs, the previous editor showed no choices. At 1,280 and 412
+pixels the candidate restored the linked job, retained it during a search,
+and saved a manual PDF edit to the newly selected job’s application record.
+The test verified the edited text and the original PDF bytes. The document
+library refreshed through its scoped read, and only the initial ranked
+request reached the response limit. All four listeners closed, 195
+JavaScript tests and 90 compiled Chromium layout scenarios passed. The
+candidate SHA-256 was
+`cad763e5513819ddc44251bdeb715e9aad2b54ad00be0fa562fe39c7888dc591`.
+
 ### Prototyping stable ranked pages · 3 December 2026
 
 A disposable SQLite prototype stored 120,000 fictional ranked IDs under a

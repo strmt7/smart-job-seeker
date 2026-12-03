@@ -48,12 +48,15 @@ const picker = vm.runInNewContext(`(${source.slice(start, end)})`, {
   },
 });
 async function check() {
-  const {field, select} = picker('Job for review', 'role-129');
+  const savedPicker = picker('Job for review', 'role-129');
+  const {field, select} = savedPicker;
   const [label, , paging, status] = field.children;
   const [previous, next, retry] = paging.children;
   const [search] = label.children;
   assert.equal(select.disabled,true);
+  assert.equal(savedPicker.selectionReady,false);
   await new Promise(setImmediate);
+  assert.equal(savedPicker.selectionReady,true);
   assert.equal(select.value,'role-129');
   assert.match(select.children[1].textContent,/REQ-129.*Archived/);
   const seen = new Set();
@@ -102,6 +105,16 @@ async function check() {
   assert.equal(select.value,'role-128');
   assert.equal(requests[0].selected,'role-129');
   assert.equal(requests.at(-1).query,'');
+
+  failOnce = true;
+  const linkedPicker = picker('Job for template suggestion', 'role-129');
+  await new Promise(setImmediate);
+  assert.equal(linkedPicker.selectionReady,false);
+  assert.equal(linkedPicker.select.value,'');
+  await linkedPicker.field.children[2].children[2].events.click();
+  assert.equal(linkedPicker.selectionReady,true);
+  assert.equal(linkedPicker.select.value,'role-129');
+  assert.equal(picker('Optional job').selectionReady,true);
 }
 check().then(() => console.log('Saved role pages preserve selection, search, archive state and focus.'))
   .catch(error => { console.error(error); process.exitCode = 1; });
