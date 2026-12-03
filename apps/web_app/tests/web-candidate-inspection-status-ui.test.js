@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
-const candidate = source.split('\n').find(line => line.startsWith('function webCandidate('));
+const candidate = source.slice(source.indexOf('function webCandidate('), source.indexOf('\nlet webSearchFollowing'));
 const sponsored = source.split('\n').find(line => line.startsWith('function sponsoredMarkerMessage('));
 assert.ok(sponsored);
 const titleNotice = source.split('\n').find(line => line.startsWith('function searchTitleNotice('));
@@ -20,13 +20,24 @@ const context = {candidateSelectionReady:true, selectedCandidates:new Map(), ele
   sessionStorage:{setItem(){}},followListingInspection:async()=>({saved:{existing:false},job:{title:'Different role'}}),showReviewOnlyRecovery(){},showOtherRoles(){},showReinspectionPreview(){}};
 const render = vm.runInNewContext(`${titleNotice}\n${sponsored}\n${candidate}\nwebCandidate`, context);
 (async()=>{
-  const card = render({url:'https://example.org/role',title:'Role',snippet:''});
+  const item = {url:'https://example.org/role',title:'Role',snippet:'',engines:['provider'],
+    indexed_date:'2026-12-01',alternative_indexed_dates:['2026-12-02'],coverage_limited:true};
+  const card = render(item);
   const button = card.children.find(item=>item.textContent==='Inspect and add');
   await button.listeners.click();
   const status = card.children.find(item=>item.attributes?.role==='status');
   assert.match(status.textContent, /HTTP 404.*Review the original link/);
   assert.equal(button.disabled,false);
-  context.api=async()=>({task_id:'fictional'});
+  const checkbox = card.children[0].children[0];
+  checkbox.checked = true;
+  checkbox.listeners.change();
+  context.api=async(path, body)=>{
+    assert.equal(path, '/api/listing-inspect/start');
+    const {url, search_context} = context.selectedCandidates.get(item.url);
+    assert.equal(JSON.stringify(body), JSON.stringify({url, search_context}));
+    assert.equal(body.search_context.alternative_indexed_dates[0], '2026-12-02');
+    return {task_id:'fictional'};
+  };
   await button.listeners.click();
   assert.match(status.textContent, /Inspected page title: Different role.*different roles/);
   context.followListingInspection=async()=>({review_only:true,review_reason:'uncertain',saved:null,job:{title:'Role'}});

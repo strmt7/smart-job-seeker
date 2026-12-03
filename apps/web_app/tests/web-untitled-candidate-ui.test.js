@@ -2,7 +2,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const source=fs.readFileSync('apps/web_app/web/app.js','utf8');
-const candidate=source.split('\n').find(line=>line.startsWith('function webCandidate('));
+const candidate = source.slice(source.indexOf('function webCandidate('), source.indexOf('\nlet webSearchFollowing'));
 const sponsored = source.split('\n').find(line => line.startsWith('function sponsoredMarkerMessage('));
 assert.ok(sponsored);
 assert.ok(candidate);

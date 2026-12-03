@@ -6216,7 +6216,167 @@ function showOtherRoles(card,result){if(result?.review_only===true||result?.job?
 function searchTitleNotice(searchTitle,result){const title=typeof result?.job?.title==='string'?result.job.title.trim():'';if(typeof searchTitle!=='string'||!title||searchTitle.trim().toLocaleLowerCase()===title.toLocaleLowerCase())return '';return ` Inspected page title: ${title.slice(0,200)}. Compare it with the search result; titles may differ or describe different roles.`;}
 function showReviewOnlyRecovery(card,item,result){if(result?.review_only!==true)return;if(typeof result.job?.possible_closure_evidence==='string'&&result.job.possible_closure_evidence)card.append(element('p',`Possible closure wording: ${result.job.possible_closure_evidence}. Verify the role and current status on the original page.`,'review-label'));if(result.review_reason==='redirect'){card.append(element('p','The destination may describe a different role. Review both pages before entering the original job details.','review-label'));try{const original=new URL(item.url),destination=new URL(result.review_destination);if(original.protocol==='https:'&&destination.protocol==='https:'&&!original.username&&!original.password&&!destination.username&&!destination.password&&original.origin===destination.origin&&original.pathname!==destination.pathname){const link=element('a','Review redirected page');link.href=destination.href;link.target='_blank';link.rel='noopener noreferrer';card.append(link);}}catch{}const manual=element('button','Enter original job manually');manual.type='button';manual.addEventListener('click',()=>prepareObservedRole('',item.url,''));card.append(manual);return;}for(const warning of (Array.isArray(result.job?.extraction_warnings)?result.job.extraction_warnings:[]).slice(0,10))if(typeof warning==='string')card.append(element('p',warning,'review-label'));const title=result.job?.title,employer=result.job?.employer;if(typeof title!=='string'||!title.trim()||typeof employer!=='string'||!employer.trim())return;const button=element('button','Review extracted title and employer');button.type='button';button.addEventListener('click',()=>prepareObservedRole(title,item.url,employer));card.append(element('p','These extracted details are unverified and may not describe a vacancy. Check the original page before adding them.','review-label'),button);}
 function sponsoredMarkerMessage(value){return value===true?'The provider marked this result as sponsored; this may refer to advertising or job sponsorship. Verify the listing.':'';}
-function webCandidate(item){const card=element('article','','web-candidate'),link=element('a',item.title),label=element('label','','candidate-select'),checkbox=document.createElement('input');checkbox.type='checkbox';checkbox.disabled=!candidateSelectionReady;checkbox.setAttribute('data-waypoint-candidate',item.url);checkbox.checked=selectedCandidates.has(item.url);checkbox.setAttribute('aria-label',`Select listing ${item.title}`);checkbox.addEventListener('change',()=>{if(checkbox.checked){if(selectedCandidates.size>=100&&!selectedCandidates.has(item.url)){checkbox.checked=false;notify('Select at most 100 listings per inspection run');return;}selectedCandidates.set(item.url,{url:item.url,title:item.title,search_context:{engines:Array.isArray(item.engines)?item.engines:[],published_date:typeof item.published_date==='string'?item.published_date:'',indexed_date:typeof item.indexed_date==='string'?item.indexed_date:'',...(Array.isArray(item.alternative_indexed_dates)&&item.alternative_indexed_dates.length?{alternative_indexed_dates:item.alternative_indexed_dates}:{}),alternative_published_dates:Array.isArray(item.alternative_published_dates)?item.alternative_published_dates:[],engines_limited:item.engines_limited===true,dates_limited:item.dates_limited===true,coverage_limited:item.coverage_limited===true,provider_sponsored_marker:item.provider_sponsored_marker===true}});}else selectedCandidates.delete(item.url);queueCandidateSelectionSave();updateCandidateSelection();});label.append(checkbox,document.createTextNode(' Select for inspection'));card.append(label);link.href=item.url;link.target='_blank';link.rel='noopener noreferrer';card.append(link,element('p',item.snippet));const sponsoredNotice=sponsoredMarkerMessage(item.provider_sponsored_marker);if(sponsoredNotice)card.append(element('p',sponsoredNotice,'review-label'));if(item.possible_tracking_variant===true){card.append(element('p','A similar link appeared earlier. Compare both listings before treating them as duplicates.','review-label'));try{const earlier=new URL(item.possible_tracking_variant_of);if(earlier.protocol==='https:'&&!earlier.username&&!earlier.password){const earlierLink=element('a','Open earlier link for comparison');earlierLink.href=earlier.href;earlierLink.target='_blank';earlierLink.rel='noopener noreferrer';card.append(earlierLink);}}catch{}}if(Array.isArray(item.engines) && item.engines.length)card.append(element('p',`Search engines reported by provider: ${item.engines.join(', ')}`,'footnote'));if(item.published_date)card.append(element('p',`Provider-reported page date: ${item.published_date}`,'footnote'));if(item.indexed_date||item.alternative_indexed_dates?.length)card.append(element('p',`Provider-reported index captures: ${[item.indexed_date,...(item.alternative_indexed_dates||[])].filter(Boolean).join(', ')}. These do not confirm the job is still open.`,'footnote'));if(Array.isArray(item.alternative_published_dates)&&item.alternative_published_dates.length)card.append(element('p',`Other provider-reported dates: ${item.alternative_published_dates.join(', ')}. These dates may conflict; verify the listing.`,'review-label'));if(item.coverage_limited)card.append(element('p','Some search coverage or reports may be missing; check the search summary.','footnote'));if(item.engines_limited||item.dates_limited)card.append(element('p','Provider engine or date lists exceeded inspection limits; additional entries may be omitted.','footnote'));card.append(element('p','Unverified link; inspect or open the page and review before applying.','footnote'));const inspect=element('button','Inspect and add'),inspectionStatus=element('p','','review-label');inspectionStatus.setAttribute('role','status');inspectionStatus.setAttribute('aria-live','polite');inspect.type='button';inspect.addEventListener('click',async()=>{inspect.disabled=true;inspectionStatus.textContent='Inspecting listing…';try{const started=await api('/api/listing-inspect/start',{url:item.url,search_context:{engines:Array.isArray(item.engines)?item.engines:[],published_date:typeof item.published_date==='string'?item.published_date:'',indexed_date:typeof item.indexed_date==='string'?item.indexed_date:'',...(Array.isArray(item.alternative_indexed_dates)&&item.alternative_indexed_dates.length?{alternative_indexed_dates:item.alternative_indexed_dates}:{}),alternative_published_dates:Array.isArray(item.alternative_published_dates)?item.alternative_published_dates:[],engines_limited:item.engines_limited===true,dates_limited:item.dates_limited===true,coverage_limited:item.coverage_limited===true,provider_sponsored_marker:item.provider_sponsored_marker===true}});sessionStorage.setItem('waypoint-listing-inspection',started.task_id);notify('Inspecting listing in the background');const result=await followListingInspection(started.task_id);inspectionStatus.textContent=(result.review_only===true?(result.review_reason==='redirect'?'The listing redirected to another page; nothing was saved. Verify the original job and destination before entering details manually.':result.review_reason==='uncertain'?'Local AI could not confirm this is a vacancy; nothing was saved. Verify the page and use Enter details manually if appropriate.':'Local AI suggests this may not be a vacancy; nothing was saved. Verify the page and use Enter details manually if appropriate.'):result.saved?.existing?(result.saved.observation_refreshed===true?'Already saved; matching listing observation refreshed. Review the current page.':'Already saved; observation was not refreshed. Review the existing listing and current page.'):'Inspection finished; review the saved listing and its application route.')+(result.job?.classification_sampled===true?' Classification used excerpts; omitted text may change its meaning.':'')+searchTitleNotice(item.title,result);showReviewOnlyRecovery(card,item,result);showOtherRoles(card,result);showReinspectionPreview(card,result);}catch(e){inspectionStatus.textContent=`Inspection did not finish: ${e.message}. Review the original link or try again.`;notify(e.message);void offerListingRecovery(e.message);}finally{inspect.disabled=false;}});card.append(inspect,inspectionStatus);const add=element('button','Enter details manually');add.type='button';add.addEventListener('click',()=>{const form=document.querySelector('#manual-job-form');form.closest('details').open=true;const occupied=['url','title','employer','location','requisition_id','description'].some(name=>form.elements[name].value.trim());if(occupied && form.elements.url.value!==item.url){notify('Finish or clear the current manual job before choosing another result.');form.scrollIntoView();return;}form.elements.url.value=item.url;if(!item.title_missing&&!form.elements.title.value.trim())form.elements.title.value=item.title;form.elements.employer.focus();form.scrollIntoView();});card.append(add);return card;}
+/**
+ * Renders one unverified search result and its review and selection controls.
+ * @param {object} item Result with the exact URL, display text and provider reports.
+ * @returns {HTMLElement} Result card bound to the supplied candidate.
+ */
+function webCandidate(item) {
+  const card = element('article', '', 'web-candidate');
+  const link = element('a', item.title);
+  const label = element('label', '', 'candidate-select');
+  const checkbox = document.createElement('input');
+  checkbox.type = 'checkbox';
+  checkbox.disabled = !candidateSelectionReady;
+  checkbox.setAttribute('data-waypoint-candidate', item.url);
+  checkbox.checked = selectedCandidates.has(item.url);
+  checkbox.setAttribute('aria-label', `Select listing ${item.title}`);
+  checkbox.addEventListener('change', () => {
+    if (checkbox.checked) {
+      if (selectedCandidates.size >= 100 && !selectedCandidates.has(item.url)) {
+        checkbox.checked = false;
+        notify('Select at most 100 listings per inspection run');
+        return;
+      }
+      selectedCandidates.set(item.url, selectedWebCandidate(item));
+    } else {
+      selectedCandidates.delete(item.url);
+    }
+    queueCandidateSelectionSave();
+    updateCandidateSelection();
+  });
+  label.append(checkbox, document.createTextNode(' Select for inspection'));
+  link.href = item.url;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  card.append(label, link, element('p', item.snippet));
+  const sponsoredNotice = sponsoredMarkerMessage(item.provider_sponsored_marker);
+  if (sponsoredNotice) card.append(element('p', sponsoredNotice, 'review-label'));
+  if (item.possible_tracking_variant === true) {
+    card.append(element('p', 'A similar link appeared earlier. Compare both listings before treating them as duplicates.', 'review-label'));
+    try {
+      const earlier = new URL(item.possible_tracking_variant_of);
+      if (earlier.protocol === 'https:' && !earlier.username && !earlier.password) {
+        const earlierLink = element('a', 'Open earlier link for comparison');
+        earlierLink.href = earlier.href;
+        earlierLink.target = '_blank';
+        earlierLink.rel = 'noopener noreferrer';
+        card.append(earlierLink);
+      }
+    } catch {}
+  }
+  if (Array.isArray(item.engines) && item.engines.length) {
+    card.append(element('p', `Search engines reported by provider: ${item.engines.join(', ')}`, 'footnote'));
+  }
+  if (item.published_date) card.append(element('p', `Provider-reported page date: ${item.published_date}`, 'footnote'));
+  if (item.indexed_date || item.alternative_indexed_dates?.length) {
+    const dates = [item.indexed_date, ...(item.alternative_indexed_dates || [])].filter(Boolean).join(', ');
+    card.append(element('p', `Provider-reported index captures: ${dates}. These do not confirm the job is still open.`, 'footnote'));
+  }
+  if (Array.isArray(item.alternative_published_dates) && item.alternative_published_dates.length) {
+    card.append(element('p', `Other provider-reported dates: ${item.alternative_published_dates.join(', ')}. These dates may conflict; verify the listing.`, 'review-label'));
+  }
+  if (item.coverage_limited) card.append(element('p', 'Some search coverage or reports may be missing; check the search summary.', 'footnote'));
+  if (item.engines_limited || item.dates_limited) {
+    card.append(element('p', 'Provider engine or date lists exceeded inspection limits; additional entries may be omitted.', 'footnote'));
+  }
+  card.append(element('p', 'Unverified link; inspect or open the page and review before applying.', 'footnote'));
+
+  const inspect = element('button', 'Inspect and add');
+  const inspectionStatus = element('p', '', 'review-label');
+  inspectionStatus.setAttribute('role', 'status');
+  inspectionStatus.setAttribute('aria-live', 'polite');
+  inspect.type = 'button';
+  inspect.addEventListener('click', () => inspectWebCandidate(card, item, inspect, inspectionStatus));
+  card.append(inspect, inspectionStatus);
+
+  const add = element('button', 'Enter details manually');
+  add.type = 'button';
+  add.addEventListener('click', () => {
+    const form = document.querySelector('#manual-job-form');
+    form.closest('details').open = true;
+    const occupied = ['url', 'title', 'employer', 'location', 'requisition_id', 'description']
+      .some(name => form.elements[name].value.trim());
+    if (occupied && form.elements.url.value !== item.url) {
+      notify('Finish or clear the current manual job before choosing another result.');
+      form.scrollIntoView();
+      return;
+    }
+    form.elements.url.value = item.url;
+    if (!item.title_missing && !form.elements.title.value.trim()) form.elements.title.value = item.title;
+    form.elements.employer.focus();
+    form.scrollIntoView();
+  });
+  card.append(add);
+  return card;
+}
+
+/**
+ * Copies provider-reported context into a selection or inspection request.
+ * @param {object} item Result presented to the user when they choose the link.
+ * @returns {{url: string, title: string, search_context: object}} Exact candidate and its advisory context.
+ */
+function selectedWebCandidate(item) {
+  return {
+    url: item.url,
+    title: item.title,
+    search_context: {
+      engines: Array.isArray(item.engines) ? item.engines : [],
+      published_date: typeof item.published_date === 'string' ? item.published_date : '',
+      indexed_date: typeof item.indexed_date === 'string' ? item.indexed_date : '',
+      ...(Array.isArray(item.alternative_indexed_dates) && item.alternative_indexed_dates.length
+        ? {alternative_indexed_dates: item.alternative_indexed_dates} : {}),
+      alternative_published_dates: Array.isArray(item.alternative_published_dates) ? item.alternative_published_dates : [],
+      engines_limited: item.engines_limited === true,
+      dates_limited: item.dates_limited === true,
+      coverage_limited: item.coverage_limited === true,
+      provider_sponsored_marker: item.provider_sponsored_marker === true,
+    },
+  };
+}
+
+/**
+ * Starts and collects inspection for the selected result and updates its card.
+ * @param {HTMLElement} card Result card that receives review controls.
+ * @param {object} item Selected result with its exact URL and provider context.
+ * @param {HTMLButtonElement} button Action disabled while inspection runs.
+ * @param {HTMLElement} status Live status for that action.
+ * @returns {Promise<void>} Resolves after displaying completion or recovery.
+ */
+async function inspectWebCandidate(card, item, button, status) {
+  button.disabled = true;
+  status.textContent = 'Inspecting listing…';
+  try {
+    const {url, search_context} = selectedWebCandidate(item);
+    const started = await api('/api/listing-inspect/start', {url, search_context});
+    sessionStorage.setItem('waypoint-listing-inspection', started.task_id);
+    notify('Inspecting listing in the background');
+    const result = await followListingInspection(started.task_id);
+    let summary = 'Inspection finished; review the saved listing and its application route.';
+    if (result.review_only === true) {
+      switch (result.review_reason) {
+        case 'redirect': summary = 'The listing redirected to another page; nothing was saved. Verify the original job and destination before entering details manually.'; break;
+        case 'uncertain': summary = 'Local AI could not confirm this is a vacancy; nothing was saved. Verify the page and use Enter details manually if appropriate.'; break;
+        default: summary = 'Local AI suggests this may not be a vacancy; nothing was saved. Verify the page and use Enter details manually if appropriate.';
+      }
+    } else if (result.saved?.existing) {
+      summary = result.saved.observation_refreshed === true
+        ? 'Already saved; matching listing observation refreshed. Review the current page.'
+        : 'Already saved; observation was not refreshed. Review the existing listing and current page.';
+    }
+    if (result.job?.classification_sampled === true) summary += ' Classification used excerpts; omitted text may change its meaning.';
+    status.textContent = summary + searchTitleNotice(item.title, result);
+    showReviewOnlyRecovery(card, item, result);
+    showOtherRoles(card, result);
+    showReinspectionPreview(card, result);
+  } catch (error) {
+    status.textContent = `Inspection did not finish: ${error.message}. Review the original link or try again.`;
+    notify(error.message);
+    void offerListingRecovery(error.message);
+  } finally {
+    button.disabled = false;
+  }
+}
 let webSearchFollowing=false;
 function formatWebProviderPause(pause) {
  const reason = pause?.http_status === 503 ? 'The search provider is temporarily unavailable.' : 'The search provider is rate limiting requests.';
@@ -6323,7 +6483,7 @@ function renderWebBatch(batch){lastRenderedWebBatch=batch;const displayGroups=[.
  webBatchPage=Math.min(webBatchPage,pages-1);const start=webBatchPage*pageSize,end=start+pageSize;panel.replaceChildren();
  const controls=element('div','','multi-paging'),previous=element('button','Previous candidates'),next=element('button','Next candidates');previous.type=next.type='button';previous.disabled=webBatchPage===0;next.disabled=webBatchPage+1>=pages;
  previous.addEventListener('click',()=>{webBatchPage--;renderWebBatch(batch);});next.addEventListener('click',()=>{webBatchPage++;renderWebBatch(batch);});controls.append(previous,element('span',`Candidates ${total?start+1:0}–${Math.min(end,total)} of ${total}`),next);panel.append(controls);if(batch.recovery)offerInterruptedSearchRetry(batch.recovery,batch.priorGroups,batch.task);if(Array.isArray(batch.priorGroups)&&batch.priorGroups.length)panel.append(element('p','Earlier results are retained with the search when secure history saving succeeds. Exact repeated links are grouped; similar links can still represent the same or different jobs.','footnote'));
- const pageCandidates=[];let offset=0;for(const group of displayGroups){const items=Array.isArray(group.data?.results)?group.data.results:[],visible=items.slice(Math.max(0,start-offset),Math.max(0,end-offset)).map(withReports);offset+=items.length;pageCandidates.push(...visible);if(!group.error && !visible.length && items.length)continue;panel.append(element('h4',`Search: ${group.query} · page ${group.page || 1}`));if(group.error){panel.append(element('p',group.error,'review-label'));continue;}const data=group.data;panel.append(element('p',`${data.results.length} new candidates · ${searchCoverage(data)}${data.previously_seen?` · ${data.previously_seen} already seen`:''}`,'footnote'));for(const item of visible)panel.append(webCandidate(item));const repeated=repeatedCandidateDetails(data);if(repeated)panel.append(repeated);}const selectPage=element('button','Select this page'),clear=element('button','Clear selected listings');selectPage.type=clear.type='button';selectPage.disabled=!candidateSelectionReady || pageCandidates.length===0;clear.disabled=!candidateSelectionReady || selectedCandidates.size===0;selectPage.addEventListener('click',()=>{let omitted=0;for(const item of pageCandidates){if(selectedCandidates.has(item.url))continue;if(selectedCandidates.size>=100){omitted++;continue;}selectedCandidates.set(item.url,{url:item.url,title:item.title,search_context:{engines:Array.isArray(item.engines)?item.engines:[],published_date:typeof item.published_date==='string'?item.published_date:'',indexed_date:typeof item.indexed_date==='string'?item.indexed_date:'',...(Array.isArray(item.alternative_indexed_dates)&&item.alternative_indexed_dates.length?{alternative_indexed_dates:item.alternative_indexed_dates}:{}),alternative_published_dates:Array.isArray(item.alternative_published_dates)?item.alternative_published_dates:[],engines_limited:item.engines_limited===true,dates_limited:item.dates_limited===true,coverage_limited:item.coverage_limited===true,provider_sponsored_marker:item.provider_sponsored_marker===true}});}queueCandidateSelectionSave();renderWebBatch(batch);updateCandidateSelection();if(omitted)notify(`${omitted} listings were not selected; the inspection limit is 100.`);});clear.addEventListener('click',()=>{selectedCandidates.clear();queueCandidateSelectionSave();renderWebBatch(batch);updateCandidateSelection();});controls.append(selectPage,clear);if(selectedCandidates.size)panel.append(element('p','Reports arriving after selection are not added automatically. Clear and reselect a listing to include them.','footnote'));
+ const pageCandidates=[];let offset=0;for(const group of displayGroups){const items=Array.isArray(group.data?.results)?group.data.results:[],visible=items.slice(Math.max(0,start-offset),Math.max(0,end-offset)).map(withReports);offset+=items.length;pageCandidates.push(...visible);if(!group.error && !visible.length && items.length)continue;panel.append(element('h4',`Search: ${group.query} · page ${group.page || 1}`));if(group.error){panel.append(element('p',group.error,'review-label'));continue;}const data=group.data;panel.append(element('p',`${data.results.length} new candidates · ${searchCoverage(data)}${data.previously_seen?` · ${data.previously_seen} already seen`:''}`,'footnote'));for(const item of visible)panel.append(webCandidate(item));const repeated=repeatedCandidateDetails(data);if(repeated)panel.append(repeated);}const selectPage=element('button','Select this page'),clear=element('button','Clear selected listings');selectPage.type=clear.type='button';selectPage.disabled=!candidateSelectionReady || pageCandidates.length===0;clear.disabled=!candidateSelectionReady || selectedCandidates.size===0;selectPage.addEventListener('click',()=>{let omitted=0;for(const item of pageCandidates){if(selectedCandidates.has(item.url))continue;if(selectedCandidates.size>=100){omitted++;continue;}selectedCandidates.set(item.url,selectedWebCandidate(item));}queueCandidateSelectionSave();renderWebBatch(batch);updateCandidateSelection();if(omitted)notify(`${omitted} listings were not selected; the inspection limit is 100.`);});clear.addEventListener('click',()=>{selectedCandidates.clear();queueCandidateSelectionSave();renderWebBatch(batch);updateCandidateSelection();});controls.append(selectPage,clear);if(selectedCandidates.size)panel.append(element('p','Reports arriving after selection are not added automatically. Clear and reselect a listing to include them.','footnote'));
 }
 function unfinishedWebSearchQueries(result){
  if(!(result?.recovered_partial || result?.status==='complete' || result?.status==='failed') || !Array.isArray(result.plan) || result.plan.length>50)return [];
