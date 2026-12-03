@@ -1864,7 +1864,10 @@ function showRankedRecovery() {
       drawSelected(updated);
       if (owner && focusKey) restoreJobControl(owner, focusKey);
     };
-    const refreshJob = async () => updateDetails(await readSelected(id));
+    const refreshJob = async () => {
+      updateDetails(await readSelected(id));
+      ranked.refresh();
+    };
     const duplicateActions = {
       refreshPair: refreshJob,
       async openKept(other) {
@@ -1884,6 +1887,7 @@ function showRankedRecovery() {
         updateDetails({...selected, row: {...row, ...saved}});
         if (reviewQueue.includes(id)) renderReviewQueue(true);
         if (isCurrentRecovery()) void reloadRoles();
+        ranked.refresh();
       },
       async reload() {
         await refreshJob();
@@ -1937,16 +1941,16 @@ function showRankedRecovery() {
     finally { retry.disabled = false; }
   });
   const jobs = document.querySelector('#jobs');
-  jobs.replaceChildren(field, open, retry, message, rankedRecoveryPages(selectSavedJob));
-  if (selectedJobs.size) {
-    jobs.append(recoveredShortlistSelection(async ids => {
-      const current = activeJobId;
-      if (!current || !ids.includes(current)) return;
-      const request = selectionRequest;
-      const selected = await readSelected(current);
-      if (isCurrentRecovery() && request === selectionRequest && activeJobId === current) drawSelected(selected);
-    }));
-  }
+  const shortlist = recoveredShortlistSelection(async ids => {
+    ranked.refresh();
+    const current = activeJobId;
+    if (!current || !ids.includes(current)) return;
+    const request = selectionRequest;
+    const selected = await readSelected(current);
+    if (isCurrentRecovery() && request === selectionRequest && activeJobId === current) drawSelected(selected);
+  }, () => ranked.syncSelection());
+  const ranked = rankedRecoveryPages(selectSavedJob, shortlist.sync);
+  jobs.replaceChildren(field, open, retry, message, ranked.panel, shortlist.panel);
 
   const previous = activeJobId;
   if (previous) {
@@ -1961,7 +1965,7 @@ function showRankedRecovery() {
   }
 }
 
-function rankedRecoveryPages(openJob) {
+function rankedRecoveryPages(openJob, selectionChanged) {
   const panel = element('details', '', 'ranked-pages');
   const filters = element('form', '', 'ranked-page-filters');
   const search = document.createElement('input');
@@ -1993,16 +1997,46 @@ function rankedRecoveryPages(openJob) {
   const previous = element('button', 'Previous ranked page');
   const next = element('button', 'Next ranked page');
   const refreshPage = element('button', 'Refresh ranked pages');
-  previous.type = next.type = refreshPage.type = 'button';
+  const selectVisible = element('button', 'Select visible jobs for shortlist');
+  const selectedCount = element('p', '', 'footnote');
+  selectedCount.setAttribute('aria-live', 'polite');
+  selectedCount.setAttribute('aria-atomic', 'true');
+  previous.type = next.type = refreshPage.type = selectVisible.type = 'button';
   navigation.append(previous, next, refreshPage);
-  panel.append(element('summary', 'Browse ranked pages'), filters, status, results, navigation);
+  panel.append(element('summary', 'Browse ranked pages'), filters, status, selectVisible, selectedCount, results, navigation);
 
   let trail = [null], nextCursor = null, filtersApplied, total = 0;
-  let request = 0, pending = false;
+  let request = 0, pending = false, choices = [];
+  const limit = 10000;
+  function syncSelection() {
+    for (const {id, box} of choices) {
+      box.checked = selectedJobs.has(id);
+      box.disabled = shortlisting || (!box.checked && selectedJobs.size >= limit);
+    }
+    selectVisible.setAttribute('aria-disabled', String(shortlisting || pending || selectedJobs.size >= limit
+      || choices.every(({box}) => box.checked)));
+    const count = `${selectedJobs.size} selected for shortlist`;
+    if (selectedCount.textContent !== count) selectedCount.textContent = count;
+  }
+  function saveSelection() {
+    const saved = saveJobSelection(sessionStorage, selectedJobs);
+    syncSelection();
+    selectionChanged();
+    if (!saved) notify('The shortlist selection may not survive reload.');
+  }
+  selectVisible.addEventListener('click', () => {
+    if (selectVisible.getAttribute('aria-disabled') === 'true' || shortlisting) return;
+    for (const {id} of choices) {
+      if (selectedJobs.size >= limit) break;
+      selectedJobs.add(id);
+    }
+    saveSelection();
+  });
   function updateNavigation() {
     previous.setAttribute('aria-disabled', String(pending || trail.length === 1));
     next.setAttribute('aria-disabled', String(pending || nextCursor === null));
     refreshPage.setAttribute('aria-disabled', String(pending));
+    syncSelection();
   }
   async function load(page, wanted) {
     const sequence = ++request;
@@ -2011,6 +2045,7 @@ function rankedRecoveryPages(openJob) {
     pending = true;
     updateNavigation();
     status.textContent = 'Loading ranked jobs…';
+    choices = [];
     results.replaceChildren();
     try {
       let data = await fetchPage(page[page.length - 1]);
@@ -2043,6 +2078,20 @@ function rankedRecoveryPages(openJob) {
         const details = [job.employer, job.location, job.excluded && 'Outside search criteria',
           job.archived && 'Archived', job.availability_review && 'Availability needs review'].filter(Boolean);
         row.append(open, element('p', details.join(' · '), 'footnote'));
+        if (job.can_shortlist && ['active', 'all'].includes(wanted.visibility)) {
+          const label = element('label', ' Select for shortlist');
+          const box = document.createElement('input');
+          box.type = 'checkbox';
+          box.setAttribute('aria-label', `Select ${job.title} at ${job.employer} for shortlist`);
+          box.addEventListener('change', () => {
+            if (!shortlisting && !box.checked) selectedJobs.delete(job.id);
+            if (!shortlisting && box.checked && selectedJobs.size < limit) selectedJobs.add(job.id);
+            saveSelection();
+          });
+          label.prepend(box);
+          row.append(label);
+          choices.push({id: job.id, box});
+        }
         return row;
       }));
       const label = total === 1 ? 'job' : 'jobs';
@@ -2073,7 +2122,11 @@ function rankedRecoveryPages(openJob) {
   });
   panel.addEventListener('toggle', () => { if (panel.open && request === 0) void searchFirstPage(); });
   updateNavigation();
-  return panel;
+  return {
+    panel,
+    syncSelection,
+    refresh() { if (panel.open && !pending && filtersApplied) void load(trail, filtersApplied); },
+  };
 }
 
 function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, reviewById, observationElapsed, fitEntries }) {
@@ -3166,7 +3219,7 @@ document.querySelector('#shortlist-selected').addEventListener('click', async ()
   await shortlistSavedJobs([...selectedJobs]);
 });
 
-function recoveredShortlistSelection(refreshSelected) {
+function recoveredShortlistSelection(refreshSelected, selectionChanged) {
   const panel = element('details', '', 'workspace-disclosure');
   const summary = element('summary', 'Review saved shortlist selection');
   const status = element('p', '', 'footnote');
@@ -3228,6 +3281,7 @@ function recoveredShortlistSelection(refreshSelected) {
           if (document.activeElement === remove) summary.focus({preventScroll: true});
           selectedJobs.delete(job.id);
           const saved = saveJobSelection(sessionStorage, selectedJobs);
+          selectionChanged();
           void load();
           if (!saved) notify('The remaining selection may not survive reload.');
         });
@@ -3259,14 +3313,24 @@ function recoveredShortlistSelection(refreshSelected) {
     if (document.activeElement === submit) summary.focus({preventScroll: true});
     writing = true;
     updateButtons(0);
-    try { await shortlistSavedJobs(batch, async () => { await refreshSelected(batch); }); }
+    try {
+      const save = shortlistSavedJobs(batch, async () => { await refreshSelected(batch); });
+      selectionChanged();
+      await save;
+    }
     finally {
       writing = false;
+      selectionChanged();
       await load();
     }
   });
   panel.addEventListener('toggle', () => { if (panel.open && !writing) void load(); });
-  return panel;
+  function sync() {
+    panel.hidden = !selectedJobs.size && !panel.open;
+    if (panel.open && !writing) void load();
+  }
+  sync();
+  return {panel, sync};
 }
 document.querySelector('#filter').addEventListener('input',()=>{resetReviewedOrder();jobPage=0;renderJobs({ reuseVisiblePage: true });});
 document.querySelector('#review-only').addEventListener('change',()=>{resetReviewedOrder();jobPage=0;renderJobs();});

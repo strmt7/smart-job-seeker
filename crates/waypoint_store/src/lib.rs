@@ -1461,14 +1461,12 @@ impl Store {
     }
 
     fn row_to_job(r: &rusqlite::Row<'_>) -> Result<StoredJob, rusqlite::Error> {
-        let state_json: String = r.get(4)?;
-        let state = serde_json::from_str(&state_json).unwrap_or(ApplicationState::Prepared);
         Ok(StoredJob {
             id: Self::read_job_id(r, 0)?,
             title: r.get(1)?,
             employer: r.get(2)?,
             location: r.get(3)?,
-            state,
+            state: Self::read_application_state(r, 4)?,
             canonical_url: r.get(5)?,
             content_hash: r.get(6)?,
             first_seen: r.get(7)?,
@@ -1478,6 +1476,14 @@ impl Store {
             requisition_id: r.get(11)?,
             posted_at: r.get(12)?,
         })
+    }
+
+    fn read_application_state(
+        row: &rusqlite::Row<'_>,
+        column: usize,
+    ) -> Result<ApplicationState, StoreError> {
+        let state_json: String = row.get(column)?;
+        Ok(serde_json::from_str(&state_json).unwrap_or(ApplicationState::Prepared))
     }
 
     pub fn add_alias(

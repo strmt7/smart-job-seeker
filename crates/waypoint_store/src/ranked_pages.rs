@@ -2,7 +2,7 @@
 use crate::{Store, StoreError};
 use rusqlite::{params, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
-use waypoint_domain::{JobIdentityId, Sha256Digest};
+use waypoint_domain::{ApplicationState, JobIdentityId, Sha256Digest};
 
 const PAGE_SIZE: usize = 50;
 
@@ -45,6 +45,7 @@ pub struct RankSummary {
     pub excluded: bool,
     pub archived: bool,
     pub availability_review: bool,
+    pub can_shortlist: bool,
 }
 
 pub struct RankPage {
@@ -164,7 +165,7 @@ impl Store {
         };
         let mut query = self.conn.prepare_cached(&format!(
             "SELECT p.position,p.job_id,substr(j.title,1,300),substr(j.employer,1,200),substr(j.location,1,300),
-                    p.excluded,{ARCHIVED},{AVAILABILITY_REVIEW}
+                    p.excluded,{ARCHIVED},{AVAILABILITY_REVIEW},j.state
              {scope} AND p.position>?4 ORDER BY p.position LIMIT ?5"
         ))?;
         let mut rows = query.query(params![
@@ -185,14 +186,19 @@ impl Store {
                 });
             }
             position = row.get(0)?;
+            let archived = row.get(6)?;
+            let availability_review = row.get(7)?;
             jobs.push(RankSummary {
                 id: Self::read_job_id(row, 1)?,
                 title: row.get(2)?,
                 employer: row.get(3)?,
                 location: row.get(4)?,
                 excluded: row.get(5)?,
-                archived: row.get(6)?,
-                availability_review: row.get(7)?,
+                archived,
+                availability_review,
+                can_shortlist: !archived
+                    && !availability_review
+                    && Self::read_application_state(row, 8)? == ApplicationState::Discovered,
             });
         }
         Ok(RankPage {

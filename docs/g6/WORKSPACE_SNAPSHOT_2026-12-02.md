@@ -1133,3 +1133,23 @@ ranked page request returned HTTP 200. All three owned listeners closed.
 The compiled asset SHA-256 was
 `7f82df3045b1b428710abcab59869de02f053b6357143e3f089fe216ce3fe329`.
 [Stable query inputs across cursor requests](https://www.elastic.co/docs/reference/elasticsearch/rest-apis/paginate-search-results) · [Pagination contract](https://google.aip.dev/158)
+
+### Selecting jobs across ranked pages · 3 December 2026
+
+Ranked rows now offer shortlist selection for active discovered jobs. The
+visible selection action collects only the current page. Individual controls
+can change the saved selection without affecting other pages. The existing
+shortlist review checks batches of 50 IDs and the write rechecks each job
+inside its transaction.
+
+At 1,280 and 412 pixels, a 120,000-job fixture selected 50 jobs on the first
+ranked page and three on the next. After the second review page opened,
+another workspace connection archived one selected job and marked one
+Prepared. The single write shortlisted the remaining eligible job and
+preserved both changed records. After reload, the same original 50 IDs
+remained selected. The visible selection action retained keyboard focus.
+All three owned listeners closed. Linux passed 1,535 Rust tests in 43
+sections, 198 JavaScript cases and 90 compiled viewport cases. The final
+browser asset SHA-256 was
+`7af56211c860b676e3ca0540e0738e8a5e117b8fb70ff1dfd662e517126617f2`.
+[Batch results](https://google.aip.dev/234) · [SQLite transaction behavior](https://www.sqlite.org/lang_transaction.html)

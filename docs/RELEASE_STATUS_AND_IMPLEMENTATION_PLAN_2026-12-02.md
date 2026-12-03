@@ -421,10 +421,12 @@ all five CI jobs at `3edb6bbe`.
       changed the result count only after explicit refresh. Complete the
       joint two-session race and compare the selected detail's current
       observation with the page's captured view. [Cutoff qualification](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-one-observation-cutoff-across-pages--3-december-2026)
-   2. Render page-level visible selection using exact IDs. Read saved
-      selections and queue eligibility through the existing scoped endpoints.
-      Qualify page changes, failed retries, concurrent archive or status
-      changes and reopen with 53 or more selections on both widths.
+   2. The ranked shortlist can select individual jobs and visible jobs by ID.
+      Both widths crossed two pages with 53 selections and rechecked a
+      concurrent archive and Prepared-stage change during the write. The
+      remaining 50 selections reopened. Apply the same page ownership to form
+      review selection and qualify lost replies on both workflows before
+      switching the default. [Ranked shortlist selection](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#selecting-jobs-across-ranked-pages--3-december-2026)
    3. Read the bounded reviewed-fit set for the active filters. Keep strict
       and excluded partitions, preserve the current order within ties, and
       expire reviewed sort when a contributing review changes. Compare the
