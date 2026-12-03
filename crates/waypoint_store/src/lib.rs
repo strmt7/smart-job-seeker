@@ -1355,7 +1355,7 @@ impl Store {
             "{} ORDER BY COALESCE(j.last_seen,'') DESC, j.id ASC",
             Self::JOBS_WITH_RANKING_EVIDENCE
         );
-        self.visit_jobs_with_remote(&query, |job, description, remote| {
+        self.visit_jobs_with_remote(&query, [], |job, description, remote| {
             visit(job, description.map(str::to_owned), remote);
         })
     }
@@ -1372,16 +1372,26 @@ impl Store {
         &self,
         visit: impl FnMut(StoredJob, Option<&str>, Option<bool>),
     ) -> Result<(), rusqlite::Error> {
-        self.visit_jobs_with_remote(Self::JOBS_WITH_RANKING_EVIDENCE, visit)
+        self.visit_jobs_with_remote(Self::JOBS_WITH_RANKING_EVIDENCE, [], visit)
+    }
+
+    pub fn visit_rank_candidate(
+        &self,
+        id: &JobIdentityId,
+        visit: impl FnMut(StoredJob, Option<&str>, Option<bool>),
+    ) -> Result<(), StoreError> {
+        let query = format!("{} WHERE j.id=?1", Self::JOBS_WITH_RANKING_EVIDENCE);
+        self.visit_jobs_with_remote(&query, [id.as_str()], visit)
     }
 
     fn visit_jobs_with_remote(
         &self,
         query: &str,
+        parameters: impl rusqlite::Params,
         mut visit: impl FnMut(StoredJob, Option<&str>, Option<bool>),
     ) -> Result<(), rusqlite::Error> {
         let mut stmt = self.conn.prepare(query)?;
-        let mut rows = stmt.query([])?;
+        let mut rows = stmt.query(parameters)?;
         while let Some(row) = rows.next()? {
             let remote: Option<i64> = row.get(14)?;
             let content = row.get_ref(13)?;

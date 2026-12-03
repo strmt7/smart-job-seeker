@@ -3,6 +3,7 @@ const launchToken = /^[0-9a-f]{64}$/.test(fragment);
 const token = launchToken ? fragment : (sessionStorage.getItem('waypoint-token') || '');
 if (launchToken) { sessionStorage.setItem('waypoint-token', token); history.replaceState(null, '', '/'); }
 let state = {jobs:[], facts:[], reviews:[], documents:[], profile:{}};
+let rankedRecovery = false;
 let jobObservationSnapshotAt = Date.now();
 let stateRefreshIssued = 0, stateRefreshApplied = 0;
 let profileLoaded = false;
@@ -1059,7 +1060,7 @@ function openJobDetails(jobId) {
 function returnToSavedJobs() {
   focusWorkspaceRegion('jobs-pane');
   const selected = document.querySelector('#jobs .job-title[aria-pressed="true"]');
-  const target = selected ?? document.querySelector('#filter');
+  const target = selected ?? document.querySelector(rankedRecovery ? '#jobs input[type="search"]' : '#filter');
   target.scrollIntoView({ behavior: 'instant', block: 'nearest' });
   target.focus({ preventScroll: true });
 }
@@ -1272,16 +1273,20 @@ function jobDetailsActions(row, reviewEntry) {
     prepare.addEventListener('click', () => openApplicationJob(job.id));
     actions.append(prepare);
   }
-  if (job.canonical_url) {
-    const original = element('a', job.source === 'jobicy' ? 'View Jobicy listing' : 'View original job', 'selected-link');
-    original.href = job.canonical_url;
-    original.target = '_blank';
-    original.rel = 'noopener noreferrer';
-    original.dataset.jobFocus = 'original';
-    actions.append(original);
-  }
+  const original = originalJobLink(job);
+  if (original) actions.append(original);
   actions.append(jobReviewButton(job, reviewEntry));
   return actions;
+}
+
+function originalJobLink(job) {
+  if (!job.canonical_url) return null;
+  const original = element('a', job.source === 'jobicy' ? 'View Jobicy listing' : 'View original job', 'selected-link');
+  original.href = job.canonical_url;
+  original.target = '_blank';
+  original.rel = 'noopener noreferrer';
+  original.dataset.jobFocus = 'original';
+  return original;
 }
 
 function readSavedDescription(row) {
@@ -1316,7 +1321,7 @@ async function showSavedDescription(row, output) {
   }
 }
 
-function renderSelectedJob(row, shown, observationElapsed) {
+function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
   const panel = document.querySelector('#selected-job');
   const previouslyOpenedReview = panel.querySelector('.duplicate-review[open]')?.dataset.jobId;
   panel.dataset.jobId = row?.job.id ?? '';
@@ -1345,7 +1350,7 @@ function renderSelectedJob(row, shown, observationElapsed) {
     return null;
   }
   const { job } = row;
-  const reviewEntry = state.reviews.find(review => review.job_id === job.id);
+  const reviewEntry = scoped ? scoped.review : state.reviews.find(review => review.job_id === job.id);
   const head = element('div', '', 'selected-heading');
   const location = job.location ? job.location.split('\n').join(' · ') : '';
   head.append(title, element('p', [job.employer, location].filter(Boolean).join(' · ')));
@@ -1376,12 +1381,20 @@ function renderSelectedJob(row, shown, observationElapsed) {
     panel.append(element('p', 'Open Why this score? to review search criteria for this job.', 'selected-review-notice'));
   }
   if (reviewEntry) {
-    panel.append(element('p', `Manual review needed: ${reviewEntry.reason || 'Check this listing.'}`, 'selected-review-notice'),
-      reviewReasonManager(job));
+    panel.append(element('p', `Manual review needed: ${reviewEntry.reason || 'Check this listing.'}`, 'selected-review-notice'));
+    if (!scoped) panel.append(reviewReasonManager(job));
   }
   const description = element('div', '', 'selected-description');
   const descriptionText = element('div');
   description.append(element('h3', 'Saved description'), descriptionText);
+  if (scoped) {
+    panel.append(fitDetails);
+    const original = originalJobLink(job);
+    if (original) panel.append(original);
+    panel.append(description, attemptHistory(job, 'Saved application records'));
+    void showSavedDescription(row, descriptionText);
+    return {id: job.id, badge: fitBadge, card: panel};
+  }
   const actions = jobDetailsActions(row, reviewEntry);
   const jobicy = jobicyStatusButton(row);
   if (jobicy) actions.append(jobicy);
@@ -1599,6 +1612,7 @@ const entry=element('div','','attempt-entry'),date=new Date(record.started_at*10
 }
 
 function renderJobs({ reuseVisiblePage = false } = {}) {
+  if (rankedRecovery) return;
   const rows = filteredJobRows();
   const filtered = reviewedOrder ? orderByReviewedFit(rows, reviewedOrder) : rows;
   const pages = Math.max(1, Math.ceil(filtered.length / jobsPerPage));
@@ -1663,6 +1677,51 @@ function renderJobs({ reuseVisiblePage = false } = {}) {
   updateReviewSelection();
   loadFitBadges(context.fitEntries, generation);
   renderedJobPage = { jobs, activeRow, visibility, observationElapsed, refreshSequence: stateRefreshApplied };
+}
+
+function setRankedRecovery(active) {
+  rankedRecovery = active;
+  document.querySelector('#jobs-pane').classList.toggle('ranked-recovery', active);
+}
+
+function showRankedRecovery() {
+  setRankedRecovery(true);
+  document.querySelector('#job-count').textContent = 'Ranked jobs could not be loaded.';
+  document.querySelector('#job-pagination').hidden = true;
+  const {field, select} = documentJobPicker('Saved job to open', activeJobId);
+  const open = element('button', 'Open job details');
+  const retry = element('button', 'Retry ranked jobs', 'button-secondary');
+  const message = element('p', '', 'footnote');
+  message.setAttribute('role', 'status');
+  open.type = retry.type = 'button';
+  open.addEventListener('click', async () => {
+    const id = select.value;
+    if (!id) { message.textContent = 'Choose a saved job first.'; return; }
+    open.disabled = true;
+    try {
+      const selected = await readWorkspace('/api/jobs/selected', {id});
+      if (!rankedRecovery || select.value !== id) return;
+      if (selected.row?.job.id !== id) throw new Error('The saved job is no longer available.');
+      setActiveJob(id);
+      fitObserver?.disconnect();
+      fitBadges.clear();
+      const entry = renderSelectedJob(selected.row, true, 0, selected);
+      loadFitBadges([entry], ++fitRenderGeneration);
+      setWorkspaceView('job', 'push');
+      focusWorkspaceRegion('workspace-pane');
+      document.querySelector('#job-details-heading').focus({preventScroll:true});
+      message.textContent = '';
+    } catch (error) {
+      if (rankedRecovery) message.textContent = error.message;
+    } finally { open.disabled = false; }
+  });
+  retry.addEventListener('click', async () => {
+    retry.disabled = true;
+    try { await refresh(); }
+    catch (error) { message.textContent = error.message; }
+    finally { retry.disabled = false; }
+  });
+  document.querySelector('#jobs').replaceChildren(field, open, retry, message);
 }
 
 function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, reviewById, observationElapsed, fitEntries }) {
@@ -2422,6 +2481,7 @@ async function refresh() {
   if (sequence <= stateRefreshApplied) return;
   const next = decodeWorkspaceSnapshot(response);
   stateRefreshApplied = sequence;
+  if (rankedRecovery) setRankedRecovery(false);
   if (sequence > documentLibrarySequence) {
     documentLibrarySequence = sequence;
     documentLibraryTemplates = null;
@@ -2824,6 +2884,7 @@ documentForm.addEventListener('submit', async event => {
   }
 });
 refresh().catch(async error => {
+  if (error.code === 'workspace_snapshot_limit' && !stateRefreshApplied) showRankedRecovery();
   try {
     await refreshDocumentLibrary();
     notify(`Could not load saved jobs. Your saved documents are available. ${error.message}`);

@@ -90,6 +90,7 @@ test('redraw preserves a marked control only within its still-selected visible j
     document,
     state: { jobs: rows, reviews: [] },
     stateRefreshApplied: 1,
+    rankedRecovery: false,
     renderedJobPage: null,
     activeJobId: 'one',
     jobPage: 0,

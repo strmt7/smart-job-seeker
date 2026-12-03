@@ -432,3 +432,6 @@ button.secondary-button { background: var(--surface); color: var(--accent); bord
 
 #web-search-results .web-candidate > p:empty,
 #web-search-batch-results .web-candidate > p:empty { margin: 0; padding: 0; border: 0; }
+
+.ranked-recovery > :is(.search, .review-filter, .reviewed-sort),
+.ranked-recovery .bulk-actions { display: none; }

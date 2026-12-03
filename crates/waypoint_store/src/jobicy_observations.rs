@@ -1,6 +1,6 @@
 //! Retain Jobicy observations for the exact saved posting that was checked.
 use crate::{Store, StoreError, StoredJob};
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension, Row};
 use serde::Serialize;
 use std::collections::HashMap;
 use waypoint_domain::{JobIdentityId, ObservationStatus};
@@ -99,26 +99,39 @@ impl Store {
         })
     }
 
+    const CURRENT_JOBICY_OBSERVATIONS: &'static str =
+        "SELECT o.job_id,o.checked_at,o.status FROM jobicy_observations o
+         JOIN jobs j ON j.id=o.job_id AND j.source='jobicy' AND j.canonical_url=o.listing_url";
+
+    pub fn jobicy_observation(
+        &self,
+        job: &JobIdentityId,
+    ) -> Result<Option<JobicyObservation>, StoreError> {
+        self.conn
+            .query_row(
+                &format!("{} WHERE o.job_id=?1", Self::CURRENT_JOBICY_OBSERVATIONS),
+                [job.as_str()],
+                read_observation,
+            )
+            .optional()
+    }
+
     pub fn jobicy_observations(&self) -> Result<HashMap<String, JobicyObservation>, StoreError> {
-        let mut query = self.conn.prepare(
-            "SELECT o.job_id,o.checked_at,o.status FROM jobicy_observations o
-             JOIN jobs j ON j.id=o.job_id AND j.source='jobicy' AND j.canonical_url=o.listing_url",
-        )?;
-        let rows = query.query_map([], |row| {
-            let status = match row.get_ref(2)?.as_str()? {
-                "open" => ObservationStatus::Open,
-                "closed" => ObservationStatus::Closed,
-                "unknown" => ObservationStatus::Unknown,
-                _ => return Err(invalid("Invalid stored Jobicy status")),
-            };
-            Ok((
-                row.get(0)?,
-                JobicyObservation {
-                    checked_at: row.get(1)?,
-                    status,
-                },
-            ))
-        })?;
+        let mut query = self.conn.prepare(Self::CURRENT_JOBICY_OBSERVATIONS)?;
+        let rows = query.query_map([], |row| Ok((row.get(0)?, read_observation(row)?)))?;
         rows.collect()
     }
+}
+
+fn read_observation(row: &Row<'_>) -> Result<JobicyObservation, StoreError> {
+    let status = match row.get_ref(2)?.as_str()? {
+        "open" => ObservationStatus::Open,
+        "closed" => ObservationStatus::Closed,
+        "unknown" => ObservationStatus::Unknown,
+        _ => return Err(invalid("Invalid stored Jobicy status")),
+    };
+    Ok(JobicyObservation {
+        checked_at: row.get(1)?,
+        status,
+    })
 }

@@ -85,6 +85,13 @@ impl Workspace {
         Ok(self.store.jobicy_observations()?)
     }
 
+    pub fn jobicy_observation(
+        &self,
+        id: &JobIdentityId,
+    ) -> Result<Option<JobicyObservation>, WorkspaceError> {
+        Ok(self.store.jobicy_observation(id)?)
+    }
+
     pub fn record_jobicy_check(
         &mut self,
         check: &Check,

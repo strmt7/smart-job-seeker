@@ -2,6 +2,7 @@
 //! mode must be *reported*, never silently converted into an empty result.
 
 use super::*;
+use waypoint_search::{CampaignConstraints, Freshness};
 
 const GH_URL: &str = "https://boards-api.greenhouse.io/v1/boards/vercel/jobs?content=true";
 const LEVER_URL: &str = "https://api.lever.co/v0/postings/spotify?mode=json";

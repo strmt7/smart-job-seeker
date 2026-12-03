@@ -21,23 +21,20 @@ pub mod greenhouse_pay;
 pub mod jobicy_status;
 mod listing_identity;
 mod public_discovery;
+mod ranking;
+
+pub use ranking::{ExcludedJob, RankedEntry, RankedJob, RankedResults};
 
 use listing_identity::ImportIdentity;
 use waypoint_connectors::{
-    board_for_listing, discovery_plan, is_public_host_url, jobicy_location, parse_ashby,
-    parse_greenhouse, parse_jobicy, parse_lever_board, RawPosting,
+    board_for_listing, discovery_plan, is_public_host_url, parse_ashby, parse_greenhouse,
+    parse_jobicy, parse_lever_board, RawPosting,
 };
-use waypoint_domain::{
-    posting_identity::matching_jobicy_listing_id, sha256_hex, ApplicationState, DomainError,
-    JobIdentityId, Sha256Digest,
-};
+use waypoint_domain::{sha256_hex, ApplicationState, DomainError, JobIdentityId, Sha256Digest};
 use waypoint_inference::ResourceBudgets;
 use waypoint_policy::PermissionRegistry;
 use waypoint_search::coverage::{CoverageReport, SourceFetchState, SourceStatus};
-use waypoint_search::{
-    check_constraints_with_remote_location, dedup_decision, freshness, CampaignConstraints,
-    ConstraintOutcome, DedupDecision, EvidenceMatcher, Freshness,
-};
+use waypoint_search::{dedup_decision, DedupDecision};
 use waypoint_store::job_visibility::{JobVisibility, JobVisibilityUpdate};
 use waypoint_store::{Store, StoreError, StoredJob};
 
@@ -205,45 +202,6 @@ impl DiscoveryOutcome {
         }
         summary
     }
-}
-
-/// Strict results and the excluded bucket, returned separately (D3).
-#[derive(Debug, Clone, Default)]
-pub struct RankedResults {
-    /// Jobs with no failed hard constraint, best first. Unknown outcomes are
-    /// explicitly recorded on each row and are not confirmed passes.
-    pub strict: Vec<RankedJob>,
-    /// Jobs failing at least one hard constraint, with the reasons, so the
-    /// candidate can choose to relax a filter without rewriting it.
-    pub excluded: Vec<ExcludedJob>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct RankedJob {
-    pub job: StoredJob,
-    pub description_available: bool,
-    /// Source-supported remote status; legacy false values are unknown.
-    pub remote_status: Option<bool>,
-    /// A requested location appears in the listing's remote eligibility.
-    pub remote_location_matches: bool,
-    /// Hard constraints that could not be verified from the posting.
-    pub unknown_constraints: Vec<String>,
-    /// Fraction of the candidate's skills evidenced in the posting text.
-    pub score: f32,
-    pub matched_skills: Vec<String>,
-    pub freshness: Freshness,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct ExcludedJob {
-    pub job: StoredJob,
-    pub reasons: Vec<String>,
-    pub description_available: bool,
-    pub remote_status: Option<bool>,
-    pub remote_location_matches: bool,
-    pub unknown_constraints: Vec<String>,
-    pub score: f32,
-    pub matched_skills: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -955,6 +913,13 @@ impl Workspace {
         Ok(self.store.manual_reviews()?)
     }
 
+    pub fn manual_review(
+        &self,
+        id: &JobIdentityId,
+    ) -> Result<Option<waypoint_store::review::ManualReview>, WorkspaceError> {
+        Ok(self.store.manual_review(id.as_str())?)
+    }
+
     pub fn manual_review_reasons(
         &self,
         id: &JobIdentityId,
@@ -996,6 +961,13 @@ impl Workspace {
         &self,
     ) -> Result<HashMap<String, JobVisibility>, WorkspaceError> {
         Ok(self.store.job_visibility_overrides()?)
+    }
+
+    pub fn job_visibility(
+        &self,
+        id: &JobIdentityId,
+    ) -> Result<Option<waypoint_store::job_visibility::JobVisibility>, WorkspaceError> {
+        Ok(self.store.job_visibility(id)?)
     }
 
     pub fn set_job_visibility(
@@ -1746,106 +1718,6 @@ impl Workspace {
             )?;
         }
         Ok(true)
-    }
-
-    /// Strict-first ranking with a separate excluded bucket (D3).
-    pub fn ranked(
-        &self,
-        constraints: &CampaignConstraints,
-        profile_skills: &[String],
-        now_unix: i64,
-    ) -> Result<RankedResults, WorkspaceError> {
-        let mut results = RankedResults::default();
-        let matcher = EvidenceMatcher::new(profile_skills);
-        self.store
-            .visit_rank_candidates(|job, description, remote_evidence| {
-                let remote_status = remote_evidence.or_else(|| job.remote.then_some(true));
-                let remote_location_matches = !constraints.locations.is_empty()
-                    && remote_evidence == Some(true)
-                    && job.source == "jobicy"
-                    && job
-                        .canonical_url
-                        .as_deref()
-                        .zip(job.requisition_id.as_deref())
-                        .is_some_and(|(address, id)| {
-                            matching_jobicy_listing_id(address, id).is_some()
-                        })
-                    && jobicy_location::matches(&job.location, &constraints.locations);
-                let outcomes = check_constraints_with_remote_location(
-                    constraints,
-                    &[],  // adapters do not claim languages the payload never states
-                    None, // public ranges do not establish comparable gross/net basis and category
-                    None, // nor sponsorship promises
-                    remote_status,
-                    &job.location,
-                    remote_location_matches,
-                );
-                let reasons: Vec<String> = outcomes
-                    .iter()
-                    .filter_map(|(name, o)| match o {
-                        ConstraintOutcome::Fail(m) => Some(format!("{name}: {m}")),
-                        _ => None,
-                    })
-                    .collect();
-                let unknown_constraints: Vec<String> = outcomes
-                    .iter()
-                    .filter_map(|(name, outcome)| match outcome {
-                        ConstraintOutcome::Unknown(message) => Some(format!("{name}: {message}")),
-                        _ => None,
-                    })
-                    .collect();
-                let description = description.unwrap_or_default();
-                // Employer and location metadata are not evidence of the
-                // qualifications the role asks for. They remain available to
-                // constraints and model-assisted assessment separately.
-                let (score, matched_skills) = matcher.score_listing(&job.title, description);
-                let description_available = !description.trim().is_empty();
-                if reasons.is_empty() {
-                    let observed_at = job
-                        .last_seen
-                        .as_deref()
-                        .and_then(|s| s.parse::<i64>().ok())
-                        .unwrap_or(0);
-                    results.strict.push(RankedJob {
-                        job,
-                        description_available,
-                        remote_status,
-                        remote_location_matches,
-                        unknown_constraints,
-                        score,
-                        matched_skills,
-                        freshness: freshness(observed_at, now_unix, STALE_AFTER_SECONDS),
-                    });
-                } else {
-                    results.excluded.push(ExcludedJob {
-                        job,
-                        reasons,
-                        description_available,
-                        remote_status,
-                        remote_location_matches,
-                        unknown_constraints,
-                        score,
-                        matched_skills,
-                    });
-                }
-            })?;
-        results.strict.sort_by(|a, b| {
-            b.score
-                .partial_cmp(&a.score)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| a.job.employer.cmp(&b.job.employer))
-                .then_with(|| a.job.title.cmp(&b.job.title))
-                .then_with(|| a.job.id.as_str().cmp(b.job.id.as_str()))
-        });
-        results.excluded.sort_by(|a, b| {
-            b.job
-                .last_seen
-                .as_deref()
-                .unwrap_or_default()
-                .cmp(a.job.last_seen.as_deref().unwrap_or_default())
-                .then_with(|| a.job.id.as_str().cmp(b.job.id.as_str()))
-        });
-        Ok(results)
     }
 }
 

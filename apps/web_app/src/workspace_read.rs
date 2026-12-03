@@ -11,8 +11,10 @@ use waypoint_domain::JobIdentityId;
 use waypoint_search::{freshness, Freshness};
 use waypoint_store::document_roles::DocumentRoleCursor;
 use waypoint_store::documents::DocumentInfo;
-use waypoint_store::{jobicy_observations::JobicyObservation, StoredJob};
-use waypoint_workspace::{DiscoveryTarget, Workspace};
+use waypoint_store::{
+    job_visibility::JobVisibility, jobicy_observations::JobicyObservation, StoredJob,
+};
+use waypoint_workspace::{DiscoveryTarget, RankedEntry, Workspace};
 
 pub(crate) enum Route {
     State { gzip: bool },
@@ -20,6 +22,7 @@ pub(crate) enum Route {
     Profile,
     DocumentLibrary,
     DocumentRoles,
+    SelectedJob,
     ListingDescription,
     Document,
     Duplicates,
@@ -36,6 +39,7 @@ impl Route {
             ("GET", "/api/profile") => Some(Self::Profile),
             ("GET", "/api/documents/library") => Some(Self::DocumentLibrary),
             ("POST", "/api/documents/roles") => Some(Self::DocumentRoles),
+            ("POST", "/api/jobs/selected") => Some(Self::SelectedJob),
             ("POST", "/api/listing-description") => Some(Self::ListingDescription),
             ("POST", "/api/documents/download") => Some(Self::Document),
             ("POST", "/api/duplicates/review-page") => Some(Self::Duplicates),
@@ -66,6 +70,13 @@ impl Route {
                     return Err("Saved role search exceeds 512 characters".into());
                 }
                 Read::DocumentRoles(search)
+            }
+            Self::SelectedJob => {
+                let body: Value =
+                    serde_json::from_slice(&request.body).map_err(|_| "invalid JSON")?;
+                let job = JobIdentityId::new(body["id"].as_str().ok_or("Missing saved job")?)
+                    .map_err(|error| error.to_string())?;
+                Read::SelectedJob { job }
             }
             Self::ListingDescription => {
                 let body: Value =
@@ -136,6 +147,9 @@ pub(crate) enum Read {
     Profile,
     DocumentLibrary,
     DocumentRoles(DocumentRoleSearch),
+    SelectedJob {
+        job: JobIdentityId,
+    },
     ListingDescription {
         job: JobIdentityId,
         content_hash: Option<String>,
@@ -200,6 +214,10 @@ impl Read {
                 )?;
                 write_snapshot(stream, &page, false)?;
             }
+            Self::SelectedJob { job } => {
+                let context = ws.read_snapshot(|ws| selected_job(ws, &job))?;
+                write_snapshot(stream, &context, false)?;
+            }
             Self::ListingDescription { job, content_hash } => {
                 let value = ws.read_snapshot(|workspace| {
                     let saved = workspace.job(&job)?.ok_or("This listing is no longer saved")?;
@@ -259,7 +277,8 @@ fn write_snapshot(
         compress_snapshot(snapshot)?
     } else {
         let mut output = ByteBudget::new(Vec::new(), RESPONSE);
-        serde_json::to_writer(&mut output, snapshot).map_err(|error| error.to_string())?;
+        serde_json::to_writer(&mut output, snapshot)
+            .map_err(|error| snapshot_error(error.io_error_kind(), error))?;
         output.inner
     };
     crate::reply_bytes(
@@ -279,13 +298,24 @@ fn compress_snapshot(snapshot: &impl Serialize) -> Result<Vec<u8>, RequestError>
         BufWriter::with_capacity(32 * 1024, encoder),
         MAX_DECODED_STATE,
     );
-    serde_json::to_writer(&mut output, snapshot).map_err(|error| error.to_string())?;
+    serde_json::to_writer(&mut output, snapshot)
+        .map_err(|error| snapshot_error(error.io_error_kind(), error))?;
     let encoder = output
         .inner
         .into_inner()
-        .map_err(|error| error.to_string())?;
-    let compressed = encoder.finish().map_err(|error| error.to_string())?;
+        .map_err(|error| snapshot_error(Some(error.error().kind()), error))?;
+    let compressed = encoder
+        .finish()
+        .map_err(|error| snapshot_error(Some(error.kind()), error))?;
     Ok(compressed.inner)
+}
+
+fn snapshot_error(kind: Option<io::ErrorKind>, error: impl ToString) -> RequestError {
+    if kind == Some(io::ErrorKind::FileTooLarge) {
+        RequestError::WorkspaceSnapshotLimit
+    } else {
+        error.to_string().into()
+    }
 }
 
 struct ByteBudget<W> {
@@ -302,7 +332,8 @@ impl<W> ByteBudget<W> {
 impl<W: Write> Write for ByteBudget<W> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         if bytes.len() > self.left {
-            return Err(io::Error::other(
+            return Err(io::Error::new(
+                io::ErrorKind::FileTooLarge,
                 "The workspace snapshot exceeds its size limit",
             ));
         }
@@ -426,11 +457,7 @@ fn project<E>(
     mut evidence: impl FnMut(Vec<String>) -> E,
 ) -> Result<Snapshot<E>, RequestError> {
     let facts = ws.facts()?;
-    let skills: Vec<String> = facts
-        .iter()
-        .filter(|fact| !fact.requires_review && !fact.text.trim().is_empty())
-        .map(|fact| fact.text.clone())
-        .collect();
+    let skills = ranking_skills(&facts);
     let SavedProfile {
         profile,
         profile_revision,
@@ -441,71 +468,31 @@ fn project<E>(
     let mut routes = ws.job_application_routes()?;
     let visibility = ws.job_visibility_overrides()?;
     let jobicy = ws.jobicy_observations()?;
-    let mut project_job = |job: StoredJob,
-                           description_available,
-                           score,
-                           matched,
-                           remote_status,
-                           remote_location_matches,
-                           unknown_constraints,
-                           excluded_reasons: Option<Vec<String>>| {
-        let basis = match_basis(&skills, description_available);
-        let has_overlap = basis == "text_overlap";
-        let id = job.id.as_str();
-        let archive = visibility.get(id).copied();
-        SavedJob {
-            observation: listing_observation(&job, observed_now),
-            source_board: DiscoveryTarget::for_listing(&job),
-            jobicy_status_supported: waypoint_workspace::jobicy_status::supported(&job)
-                .then_some(true),
-            jobicy_status: jobicy.get(id).copied(),
-            source_application_url: routes.remove(id),
-            archived: archive.map(|value| value.archived),
-            archive_revision: archive.map(|value| value.archive_revision),
-            job,
-            // Preserve the number emitted by the previous JSON value projection.
-            score: has_overlap.then(|| f64::from(score)),
-            matched: evidence(if has_overlap { matched } else { Vec::new() }),
-            match_basis: basis,
-            remote_status,
-            remote_location_matches,
-            unknown_constraints: evidence(unknown_constraints),
-            excluded_reasons: excluded_reasons.map(&mut evidence),
-        }
-    };
-    let mut jobs = Vec::with_capacity(ranked.strict.len() + ranked.excluded.len());
-    jobs.extend(ranked.strict.into_iter().map(|row| {
-        project_job(
-            row.job,
-            row.description_available,
-            row.score,
-            row.matched_skills,
-            row.remote_status,
-            row.remote_location_matches,
-            row.unknown_constraints,
-            None,
-        )
-    }));
-    jobs.extend(ranked.excluded.into_iter().map(|row| {
-        project_job(
-            row.job,
-            row.description_available,
-            row.score,
-            row.matched_skills,
-            row.remote_status,
-            row.remote_location_matches,
-            row.unknown_constraints,
-            Some(row.reasons),
-        )
-    }));
+    let jobs = ranked
+        .strict
+        .into_iter()
+        .map(RankedEntry::Eligible)
+        .chain(ranked.excluded.into_iter().map(RankedEntry::Excluded))
+        .map(|entry| {
+            let id = entry.job().id.as_str();
+            let metadata = JobRowMetadata {
+                route: routes.remove(id),
+                visibility: visibility.get(id).copied(),
+                jobicy: jobicy.get(id).copied(),
+            };
+            project_job(entry, metadata, &skills, observed_now, &mut evidence)
+        })
+        .collect();
     let facts: Vec<Value> = facts
         .iter()
         .map(|fact| json!({"id":fact.id,"text":fact.text,"requires_review":fact.requires_review}))
         .collect();
     let documents = document_entries(ws.documents()?);
-    let reviews: Vec<Value> = ws.manual_reviews()?.iter().map(|review| json!({
-        "job_id":review.job_id,"reason":review.reason,"revision":review.revision,"reason_count":review.reason_count,
-    })).collect();
+    let reviews = ws
+        .manual_reviews()?
+        .into_iter()
+        .map(project_review)
+        .collect();
     let (total, pending, bounded, missing_employer) = ws.duplicate_coverage_counts()?;
     Ok(Snapshot {
         jobs,
@@ -518,6 +505,105 @@ fn project<E>(
         profile_revision,
         sealing,
     })
+}
+
+struct JobRowMetadata {
+    route: Option<String>,
+    visibility: Option<JobVisibility>,
+    jobicy: Option<JobicyObservation>,
+}
+
+fn project_job<E>(
+    entry: RankedEntry,
+    metadata: JobRowMetadata,
+    skills: &[String],
+    observed_now: i64,
+    mut evidence: impl FnMut(Vec<String>) -> E,
+) -> SavedJob<E> {
+    let (
+        job,
+        description_available,
+        score,
+        matched,
+        remote_status,
+        remote_location_matches,
+        unknown_constraints,
+        excluded_reasons,
+    ) = match entry {
+        RankedEntry::Eligible(row) => (
+            row.job,
+            row.description_available,
+            row.score,
+            row.matched_skills,
+            row.remote_status,
+            row.remote_location_matches,
+            row.unknown_constraints,
+            None,
+        ),
+        RankedEntry::Excluded(row) => (
+            row.job,
+            row.description_available,
+            row.score,
+            row.matched_skills,
+            row.remote_status,
+            row.remote_location_matches,
+            row.unknown_constraints,
+            Some(row.reasons),
+        ),
+    };
+    let basis = match_basis(skills, description_available);
+    let has_overlap = basis == "text_overlap";
+    SavedJob {
+        observation: listing_observation(&job, observed_now),
+        source_board: DiscoveryTarget::for_listing(&job),
+        jobicy_status_supported: waypoint_workspace::jobicy_status::supported(&job).then_some(true),
+        jobicy_status: metadata.jobicy,
+        source_application_url: metadata.route,
+        archived: metadata.visibility.map(|value| value.archived),
+        archive_revision: metadata.visibility.map(|value| value.archive_revision),
+        job,
+        // Preserve the number emitted by the previous JSON value projection.
+        score: has_overlap.then(|| f64::from(score)),
+        matched: evidence(if has_overlap { matched } else { Vec::new() }),
+        match_basis: basis,
+        remote_status,
+        remote_location_matches,
+        unknown_constraints: evidence(unknown_constraints),
+        excluded_reasons: excluded_reasons.map(evidence),
+    }
+}
+
+fn project_review(review: waypoint_store::review::ManualReview) -> Value {
+    json!({
+        "job_id":review.job_id, "reason":review.reason,
+        "revision":review.revision, "reason_count":review.reason_count,
+    })
+}
+
+fn ranking_skills(facts: &[waypoint_store::work::StoredClaim]) -> Vec<String> {
+    facts
+        .iter()
+        .filter(|fact| !fact.requires_review && !fact.text.trim().is_empty())
+        .map(|fact| fact.text.clone())
+        .collect()
+}
+
+fn selected_job(ws: &Workspace, job: &JobIdentityId) -> Result<Value, RequestError> {
+    let facts = ws.facts()?;
+    let skills = ranking_skills(&facts);
+    let profile = read_profile(ws)?.profile;
+    let constraints = crate::campaign_constraints(&profile)?;
+    let observed_now = crate::now();
+    let Some(entry) = ws.ranked_job(job, &constraints, &skills, observed_now)? else {
+        return Ok(json!({"row":null,"review":null}));
+    };
+    let metadata = JobRowMetadata {
+        route: ws.job_application_route(job)?,
+        visibility: ws.job_visibility(job)?,
+        jobicy: ws.jobicy_observation(job)?,
+    };
+    let row = project_job(entry, metadata, &skills, observed_now, |list| list);
+    Ok(json!({"row":row,"review":ws.manual_review(job)?.map(project_review)}))
 }
 
 pub(crate) fn document_entries(documents: impl IntoIterator<Item = DocumentInfo>) -> Vec<Value> {
@@ -672,6 +758,14 @@ mod tests {
                 "employer":format!("Fictional group {index}"),"description":"Precision calibration and verification",
             }),1).unwrap();
             assert!(item["id"].is_string());
+            let id = JobIdentityId::new(item["id"].as_str().unwrap()).unwrap();
+            if index == 1 {
+                ws.set_job_visibility(&id, true, 0).unwrap();
+            }
+            if index == 2 {
+                ws.mark_manual_review(&id, "Fictional review reason", 2)
+                    .unwrap();
+            }
         }
         let plain = project(&ws, String::from("fixture"), |list| list).unwrap();
         let shared = shared_snapshot(&ws, String::from("fixture")).unwrap();
@@ -699,6 +793,22 @@ mod tests {
             }
         }
         assert_eq!(expanded, expected);
+        for row in expected["jobs"].as_array().unwrap() {
+            let id = row["job"]["id"].as_str().unwrap();
+            let job = JobIdentityId::new(id).unwrap();
+            let mut selected = ws.read_snapshot(|ws| selected_job(ws, &job)).unwrap();
+            selected["row"]["observation"]
+                .as_object_mut()
+                .unwrap()
+                .remove("age_seconds");
+            assert_eq!(selected["row"], *row);
+            let review = expected["reviews"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|item| item["job_id"] == id);
+            assert_eq!(&selected["review"], review.unwrap_or(&Value::Null));
+        }
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Explicit manual-review queue, independent of submission state.
 use crate::{Store, StoreError};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, OptionalExtension, Row};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ManualReview {
@@ -18,6 +18,25 @@ pub struct ReviewReason {
 }
 
 impl Store {
+    const MANUAL_REVIEW_ROWS: &'static str =
+        "SELECT m.job_id,
+                COALESCE((SELECT group_concat(reason, char(10))
+                  FROM (SELECT reason FROM manual_review_reasons WHERE job_id=m.job_id ORDER BY updated_at DESC, reason)), m.reason),
+                m.updated_at,
+                COALESCE((SELECT MAX(revision) FROM manual_review_reasons WHERE job_id=m.job_id),0),
+                (SELECT COUNT(*) FROM manual_review_reasons WHERE job_id=m.job_id)
+         FROM manual_reviews m";
+
+    pub fn manual_review(&self, job_id: &str) -> Result<Option<ManualReview>, StoreError> {
+        self.conn
+            .query_row(
+                &format!("{} WHERE m.job_id=?1", Self::MANUAL_REVIEW_ROWS),
+                [job_id],
+                read_manual_review,
+            )
+            .optional()
+    }
+
     pub fn mark_manual_review(
         &self,
         job_id: &str,
@@ -28,18 +47,11 @@ impl Store {
         Ok(())
     }
     pub fn manual_reviews(&self) -> Result<Vec<ManualReview>, StoreError> {
-        let mut stmt = self.conn.prepare(
-            "SELECT m.job_id, COALESCE((SELECT group_concat(reason, char(10)) FROM (SELECT reason FROM manual_review_reasons WHERE job_id=m.job_id ORDER BY updated_at DESC, reason)), m.reason), m.updated_at, COALESCE((SELECT MAX(revision) FROM manual_review_reasons WHERE job_id=m.job_id),0), (SELECT COUNT(*) FROM manual_review_reasons WHERE job_id=m.job_id) FROM manual_reviews m ORDER BY m.updated_at DESC,m.job_id",
-        )?;
-        let rows = stmt.query_map([], |r| {
-            Ok(ManualReview {
-                job_id: r.get(0)?,
-                reason: r.get(1)?,
-                updated_at: r.get(2)?,
-                revision: r.get(3)?,
-                reason_count: r.get(4)?,
-            })
-        })?;
+        let mut stmt = self.conn.prepare(&format!(
+            "{} ORDER BY m.updated_at DESC,m.job_id",
+            Self::MANUAL_REVIEW_ROWS
+        ))?;
+        let rows = stmt.query_map([], read_manual_review)?;
         rows.collect()
     }
     pub fn manual_review_reasons(&self, job_id: &str) -> Result<Vec<ReviewReason>, StoreError> {
@@ -101,6 +113,16 @@ impl Store {
             .execute("DELETE FROM manual_reviews WHERE job_id=?1", [job_id])?;
         Ok(())
     }
+}
+
+fn read_manual_review(row: &Row<'_>) -> Result<ManualReview, StoreError> {
+    Ok(ManualReview {
+        job_id: row.get(0)?,
+        reason: row.get(1)?,
+        updated_at: row.get(2)?,
+        revision: row.get(3)?,
+        reason_count: row.get(4)?,
+    })
 }
 
 #[cfg(test)]

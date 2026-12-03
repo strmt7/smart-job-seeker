@@ -11,6 +11,7 @@ const nodes = new Map();
 function node() { return {textContent:'',replaceChildren(){},append(){}}; }
 const form = {elements:{cv_template_id:select,cover_template_id:select,first_name:{value:''}}};
 const context = {
+  rankedRecovery:false,
   performance, setTimeout, stateRefreshIssued:0,stateRefreshApplied:0,state:{},jobObservationSnapshotAt:0,profileEditBaseline:{first_name:'old draft base'},profileEditRevision:'a'.repeat(64),
   documentLibrarySequence:0,documentLibraryTemplates:null,
   selectedJobs:new Set(),reviewSelectedJobs:new Set(),selectionReconciled:false,profileLoaded:true,

@@ -654,3 +654,26 @@ rendering. The matched run needed zero retry requests and closed five
 listeners. The candidate executable SHA-256 was
 `a262ec588a1cd2741caca4653269fcbcbfdd44880d9bd7ccf96f903a33a989c6`.
 [Role filtering](../../crates/waypoint_store/src/document_roles.rs) · [Browser retry and selection](../../apps/web_app/tests/document-job-picker-ui.test.js)
+
+### Opening saved job details at the response limit · 3 December 2026
+
+The saved-jobs pane can now find a role when the ranked workspace exceeds
+its response limit. The bounded picker opens the exact saved job from one
+read transaction. It uses the same qualification scoring, constraints and
+source projection as the ranked dashboard. The details retain the role's
+stage, archive state, saved description, evidence, original listing link
+and application records. Whole-list ranking and job actions still use the
+ranked workspace.
+
+The previous compiled app returned a size error with 120,000 fictional
+jobs and offered no saved-job detail. The candidate opened an archived
+role by keyboard at 1,280 and 412 pixels, then returned focus to the saved
+job search. Each width used one scoped detail read. Its row and manual
+review matched the previous build reading the same role in isolation.
+A separate comparison of the full ranked response matched all 52,318
+rows in order, including 7,558 roles excluded by the current constraints.
+Only clock-dependent observation ages were omitted from the comparison.
+All seven app listeners closed and all 90 compiled Chromium geometry
+cases passed. The optimized candidate SHA-256 was
+`f934d7efec2d57d513238797967fa4aca79f91d378ae1d01a2ad1bd9b9ac4eed`.
+[Scoped workspace reader](../../apps/web_app/src/workspace_read.rs) · [Shared scorer](../../crates/waypoint_workspace/src/ranking.rs)

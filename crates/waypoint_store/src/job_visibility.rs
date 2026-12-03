@@ -32,6 +32,16 @@ impl JobVisibility {
 }
 
 impl Store {
+    pub fn job_visibility(&self, job: &JobIdentityId) -> Result<Option<JobVisibility>, StoreError> {
+        self.conn
+            .query_row(
+                "SELECT archived,archive_revision FROM job_visibility WHERE job_id=?1",
+                [job.as_str()],
+                |row| JobVisibility::read(row, 0),
+            )
+            .optional()
+    }
+
     /// Jobs that have never changed visibility are absent and default to active.
     pub fn job_visibility_overrides(&self) -> Result<HashMap<String, JobVisibility>, StoreError> {
         let mut statement = self
