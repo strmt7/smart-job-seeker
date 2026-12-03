@@ -60,6 +60,11 @@ at a time. **Stop after the current estimate** lets the active task finish.
 Start again after reopening the ranked view if you want to continue.
 [Automatic ranked estimates](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#running-automatic-estimates-from-ranked-pages)
 
+After **Inspect selected listings** saves a role, choose **Open saved job**
+in the inspection results to review that record. The action also works in
+the ranked view when the full jobs view reaches its size limit.
+[Inspection results](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-the-job-named-by-an-inspection-result)
+
 Smart Jobseeker supports local draft preparation. A website can transmit data
 or submit a form in response to ordinary interactions, including a button
 that appears unrelated to submission. Keep real application pages read-only

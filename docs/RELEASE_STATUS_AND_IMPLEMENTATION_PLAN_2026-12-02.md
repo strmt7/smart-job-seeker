@@ -11,11 +11,11 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU application checkpoint extends through `5f2b52bc`. The
+`acc24cee`. The CPU application checkpoint extends through `ebc8cc79`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/5f2b52bc34e29ef7e86efc492e69f49e6154d3b4) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/ebc8cc795c7f1a0c0af8465d68987b3d70c571c6) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
 The December source map for `8f9b7210` covers 278,964 physical lines across
 all 916 first-party source, test and configuration files. It maps
@@ -687,14 +687,15 @@ child's exit before completing shutdown.
 
    The selected-listing inspection queue uses its saved-listing checkpoint
    to continue to the application check when the full dashboard reaches
-   its size limit. A malformed terminal
-   receipt keeps its exact task ID available for collection. The ranked
-   fallback no longer requests the full dashboard after each outcome.
-   Next, verify an interrupted application-check receipt on the installed
-   workspace and reopen each saved listing directly from the inspection
-   results by its saved ID. Include a review-only result so that the
-   queue confirms the absence of a saved role for that item.
-   [Selected listing inspection evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#completing-selected-listing-inspections-from-ranked-pages)
+   its size limit. A malformed terminal receipt keeps its exact task ID
+   available for collection. The ranked fallback no longer requests the
+   full dashboard after each outcome. Inspection results open the exact
+   saved role through the same action used after manual entry. Review-only
+   rows keep their review message. Next, verify an interrupted application
+   check and both listing actions on the installed workspace. Open a second
+   saved role while the earlier read is delayed and confirm it remains the
+   active job after the earlier read returns.
+   [Selected listing inspection evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#completing-selected-listing-inspections-from-ranked-pages) · [Saved job open evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-the-job-named-by-an-inspection-result)
 
    The compiled fallback now publishes one derived order and validates each
    cursor against the generation and filter. Linux walked every ID through

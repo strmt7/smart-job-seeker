@@ -2256,3 +2256,24 @@ collecting the same application check after an incomplete receipt. The
 optimized executable SHA-256 was
 `fc871fb16e5caddbc518cd0ad3fb4cb8679ecf8d74b2b100d48c98e91aed1f7b`.
 [Queue change](https://github.com/strmt7/smart-job-seeker/commit/5f2b52bc34e29ef7e86efc492e69f49e6154d3b4) · [Queue regression](../../apps/web_app/tests/web-candidate-queue-ui.test.js) · [Browser tab storage](https://html.spec.whatwg.org/multipage/webstorage.html#the-sessionstorage-getter)
+
+#### Opening the job named by an inspection result
+
+At `ebc8cc79`, each accepted save adds an **Open saved job** button to the
+inspection result. The button uses the exact saved ID, shares the manual
+entry action and focuses the job details heading after opening. An uncertain
+result keeps its review message and offers no saved-job action.
+
+The compiled Chromium fixture replayed the three-item queue at 1,280 and
+412 pixels. It held the original job response while the user opened the
+second saved job by keyboard and verified focus on its heading. The second
+job remained selected when the delayed response arrived. Each width
+requested two exact scoped roles and made one initial full dashboard
+request. The manual save also opened the exact job in the regular dashboard
+at both widths. All 12 app listeners closed. Zero real inspection tasks or
+external requests were started.
+
+The Linux workspace passed 1,562 Rust tests, all 215 JavaScript tests and
+all 358 compiled Chromium layout and zoom cases. The optimized executable SHA-256 was
+`763c8d7931a7fbcda1271f0e015ca81bd0209a54e882b528454ebd6c31e65a9d`.
+[Open saved job commit](https://github.com/strmt7/smart-job-seeker/commit/ebc8cc795c7f1a0c0af8465d68987b3d70c571c6) · [Queue and open action regression](../../apps/web_app/tests/web-candidate-queue-ui.test.js) · [W3C button guidance](https://www.w3.org/WAI/ARIA/apg/patterns/button/)

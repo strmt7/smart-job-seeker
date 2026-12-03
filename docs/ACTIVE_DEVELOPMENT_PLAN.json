@@ -179,6 +179,14 @@
       "real_inspection_starts": 0,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#completing-selected-listing-inspections-from-ranked-pages"
     },
+    "ranked_listing_inspection_open_actions": {
+      "source": "ebc8cc795c7f1a0c0af8465d68987b3d70c571c6", "widths": [1280,412],
+      "scoped_reads_per_width": 2, "full_view_reads_per_width": 1, "review_only_open_actions": 0,
+      "newer_selection_retained": true, "manual_save_open_verified": true, "closed_application_listeners": 12,
+      "linux_rust_tests_passed": 1562, "javascript_tests_passed": 215,
+      "compiled_layout_and_zoom": 358, "real_inspection_starts": 0,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#opening-the-job-named-by-an-inspection-result"
+    },
     "fit_completion_snapshot": {
       "source": "704c3913fb50c12df3baee0b31a2f42e7308717f", "matched_http_responses": 20,
       "focused_rust_passed": 96, "real_model_starts": 0,
