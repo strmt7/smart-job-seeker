@@ -233,8 +233,9 @@ one private runtime. Provisioning uses app-private Python and PDF tools.
 
 Missing default tools can also be provisioned when checking a native model, opening a
 browser inspection, saving a [source-page copy](SOURCE_COPY_WORKFLOW.md) or converting a document. PDF operations can bootstrap their
-missing default worker; **Check PDF tools** remains a read-only probe. Explicit
-custom paths retain precedence and their diagnostics. Installing a private copy
+missing default worker. **Check PDF tools** reports the versions of local
+dependencies and can recover the same check after an interrupted response.
+Explicit custom paths retain precedence and their diagnostics. Installing a private copy
 does not replace an override or automatically repeat a form interaction.
 
 1. To use the tools supplied with the app, clear **Custom Python executable**

@@ -114,3 +114,44 @@ test('startup recovery owns the setup control until the previous task is collect
   assert.equal(ui.starts(), 0);
   assert.equal(ui.button.disabled, false);
 });
+
+test('read-only PDF checks recover a lost start and status without downloading tools', async () => {
+  const info = {textContent: ''};
+  const button = {disabled: false};
+  const form = {querySelector: () => button, addEventListener() {}};
+  const values = new Map();
+  const routes = [];
+  let task = null;
+  let blockedStatus = true;
+  const probe = context.SmartJobseekerToolSetup.connectPdfProbe({
+    form, info,
+    storage: {
+      getItem: key => values.get(key),
+      setItem: (key, value) => values.set(key, value),
+      removeItem: key => values.delete(key),
+    },
+    async api(route, input) {
+      routes.push(route);
+      if (route === '/api/pdf-probe/pending') return {task_id: task};
+      if (route === '/api/pdf-probe/start') {
+        task = 'older-check';
+        throw new Error('Lost start response');
+      }
+      assert.equal(route, '/api/pdf-probe/status');
+      assert.equal(input.task_id, 'older-check');
+      if (blockedStatus) {
+        blockedStatus = false;
+        throw new Error('Lost status response');
+      }
+      return {status: 'complete', versions: {python: '3.13', pypdf: '7.0', pypdfium2: '5.15', pillow: '13.0'}};
+    },
+  });
+  await probe.start();
+  assert.equal(info.textContent, 'Lost status response');
+  assert.equal(values.get('waypoint-pdf-probe'), 'older-check');
+  await probe.start();
+  assert.equal(info.textContent, 'Available locally: Python 3.13, pypdf 7.0, PDFium 5.15, Pillow 13.0.');
+  assert.equal(values.size, 0);
+  assert.deepEqual(routes, ['/api/pdf-probe/pending', '/api/pdf-probe/start', '/api/pdf-probe/pending',
+    '/api/pdf-probe/status', '/api/pdf-probe/status']);
+});

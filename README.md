@@ -48,6 +48,11 @@ stores question drafts with their application record and identifies changes to
 their supporting information.
 [Model setup](docs/RUNTIME_SETUP.md#native-model-installation) · [Public page outlines](docs/PUBLIC_FORM_OUTLINES.md) · [Saved question drafts](docs/SAVED_QUESTION_DRAFTS.md)
 
+To assess several roles, select them in Jobs and choose **Assess selected
+with local AI**. The batch works through up to 100 roles one at a time. If
+the full jobs view reaches its size limit, open **Browse ranked pages** to
+select roles and use the same action. [Ranked assessment workflow](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#starting-an-assessment-from-selected-ranked-jobs)
+
 Smart Jobseeker supports local draft preparation. A website can transmit data
 or submit a form in response to ordinary interactions, including a button
 that appears unrelated to submission. Keep real application pages read-only

@@ -45,6 +45,9 @@ pub(crate) fn reply(
             .map_err(Into::into),
         "/api/pdf-probe/start" => start_pdf_probe(),
         "/api/pdf-probe/status" => poll(body, pdf_probe_task::poll),
+        "/api/pdf-probe/pending" => pdf_probe_task::pending()
+            .map(|id| json!({"task_id":id}))
+            .map_err(Into::into),
         "/api/pdf-setup/start" => start_pdf_setup(body),
         "/api/pdf-setup/status" => poll(body, pdf_setup::poll),
         "/api/pdf-setup/pending" => pdf_setup::pending()

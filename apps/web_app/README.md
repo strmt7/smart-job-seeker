@@ -56,10 +56,12 @@ original Windows account. [Backup and restore](../../docs/RUNTIME_SETUP.md#back-
 In **Settings → Local tools and setup**, choose **Set up tools** to provision
 missing PDF tools, Chromium, LibreOffice, and llama.cpp in private folders. The
 selector can repair an individual tool. Explicit custom paths stay selected.
-The PDF setup can use a separate environment from a custom Python interpreter.
-Select model weights separately in Settings. Wider web search uses a
-user-configured SearXNG-compatible provider.
-[Tools and model setup](../../docs/RUNTIME_SETUP.md)
+**Set up PDF tools** can verify the bundled interpreter or provision a
+private environment. **Check PDF tools** reports versions from a local
+interpreter. After an interrupted check, select the same action to collect
+its status. Select model weights separately in Settings. Wider web search
+uses a user-configured SearXNG-compatible provider.
+[PDF setup, checks and repair](../../docs/RUNTIME_SETUP.md#pdf-setup-and-repair) · [Model setup](../../docs/RUNTIME_SETUP.md#native-model-installation)
 
 For application inspection, the engine selection checks `WAYPOINT_BROWSER`,
 bundled headless Chromium and supported installed browsers in that order. The
