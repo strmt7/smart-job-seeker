@@ -1101,6 +1101,40 @@ struct DocumentVisualContext {
     source_coverage: Value,
 }
 
+/// Saved inputs shared by the visual prompt and its persisted review binding.
+struct DocumentVisualInputs {
+    posting: waypoint_store::StoredJob,
+    description: String,
+    facts_digest: String,
+    profile: Value,
+}
+
+impl DocumentVisualInputs {
+    /// Reads the full evidence for visual review of `job` from `ws`. A caller
+    /// collecting more inputs can keep this read in its existing snapshot.
+    fn read(ws: &Workspace, job: &JobIdentityId) -> Result<Self, request_error::RequestError> {
+        Ok(Self {
+            posting: ws.job(job)?.ok_or("Job not found")?,
+            description: ws.job_description(job)?.unwrap_or_default(),
+            facts_digest: ws.active_facts_digest()?,
+            profile: load_fit_profile(ws)?,
+        })
+    }
+
+    /// Returns the persisted review binding for these inputs on the UTC date
+    /// `reference_date_utc`. It includes evidence omitted from the model prompt.
+    fn digest(&self, reference_date_utc: &str) -> Sha256Digest {
+        Sha256Digest::of(
+            &json!({"version":"document-visual-context-v7","reference_date_utc":reference_date_utc,
+                "title":self.posting.title,"employer":self.posting.employer,"location":self.posting.location,
+                "description":self.description,"facts_digest":self.facts_digest,"profile":self.profile})
+            .to_string(),
+        )
+    }
+}
+
+/// Returns the bounded prompt and saved-review binding for `job` using the
+/// current host date in UTC. Workspace and clock failures return an error.
 fn document_visual_context(
     ws: &Workspace,
     job: &JobIdentityId,
@@ -1109,17 +1143,26 @@ fn document_visual_context(
         .ok_or("Host UTC date is unavailable for document review")?;
     document_visual_context_on_date(ws, job, reference_date_utc)
 }
+
+/// Captures the inputs for `job` at `reference_date_utc` in one workspace
+/// snapshot. Returns the model prompt, review binding and evidence coverage.
 fn document_visual_context_on_date(
     ws: &Workspace,
     job: &JobIdentityId,
     reference_date_utc: String,
 ) -> Result<DocumentVisualContext, String> {
-    let (facts, preferences) = fit_candidate_context(ws)?;
-    let (_, listing, _) = fit_listing_digest(ws, job, &facts, &preferences)?;
-    let inputs = document_visual_inputs(ws, job, &reference_date_utc)?;
-    let profile = &inputs["profile"];
+    let (facts, remote, inputs) = ws.read_snapshot(|ws| {
+        let facts = fit_reviewed_facts(ws)?;
+        let inputs = DocumentVisualInputs::read(ws, job)?;
+        campaign_constraints(&inputs.profile)?;
+        let remote = ws.job_remote_status(job)?;
+        Ok::<_, request_error::RequestError>((facts, remote, inputs))
+    })?;
+    let full_listing = fit_listing_text(&inputs.posting, &inputs.description, remote);
+    let (listing, _) = fit_listing_excerpt(&full_listing);
+    let profile = &inputs.profile;
     let instructions = profile["document_instructions"].as_str().unwrap_or("");
-    let digest = Sha256Digest::of(&inputs.to_string()).as_str().to_owned();
+    let digest = inputs.digest(&reference_date_utc).as_str().to_owned();
     let sources = draft_history::review_sources(&facts, profile, &listing)?;
     let source_coverage = json!({"available":sources["available"],"supplied":sources["supplied"],"omitted":sources["omitted"],"checked_history_available":sources["checked_history_available"],"scope":sources["scope"]});
     let posting_excerpt = answer_task::json_prefix(&listing, 2500);
@@ -1133,36 +1176,12 @@ fn document_visual_context_on_date(
     })
 }
 
+/// Returns the current persisted visual review binding for `job`. Callers
+/// can use the same workspace snapshot as their other saved-review checks.
 fn document_visual_digest(ws: &Workspace, job: &JobIdentityId) -> Result<Sha256Digest, String> {
     let date = history_record_choice::current_utc_date()
         .ok_or("Host UTC date is unavailable for document review")?;
-    let inputs = document_visual_inputs(ws, job, &date)?;
-    Ok(Sha256Digest::of(&inputs.to_string()))
-}
-
-fn document_visual_inputs(
-    ws: &Workspace,
-    job: &JobIdentityId,
-    reference_date_utc: &str,
-) -> Result<Value, String> {
-    let posting = ws
-        .job(job)
-        .map_err(|e| e.to_string())?
-        .ok_or("Job not found")?;
-    let description = ws
-        .job_description(job)
-        .map_err(|e| e.to_string())?
-        .unwrap_or_default();
-    let facts_digest = ws.active_facts_digest().map_err(|e| e.to_string())?;
-    let profile = ws
-        .candidate_profile()
-        .map_err(|e| e.to_string())?
-        .unwrap_or_else(|| "{}".into());
-    let profile_value: Value =
-        serde_json::from_str(&profile).map_err(|_| "stored profile is invalid")?;
-    Ok(
-        json!({"version":"document-visual-context-v7","reference_date_utc":reference_date_utc,"title":posting.title,"employer":posting.employer,"location":posting.location,"description":description,"facts_digest":facts_digest,"profile":profile_value}),
-    )
+    Ok(DocumentVisualInputs::read(ws, job)?.digest(&date))
 }
 
 fn verified_visual_review(
@@ -12689,6 +12708,19 @@ mod tests {
         let baseline = document_visual_context(&ws, &id).unwrap();
         let previous_day = document_visual_context_on_date(&ws, &id, "2026-11-09".into()).unwrap();
         let next_day = document_visual_context_on_date(&ws, &id, "2026-11-10".into()).unwrap();
+        let expected_existing_binding = Sha256Digest::of(
+            &json!({"version":"document-visual-context-v7", "reference_date_utc":"2026-11-09",
+                "title":"Engineer", "employer":"Example", "location":"Remote",
+                "description":format!("{prefix} old"), "facts_digest":ws.active_facts_digest().unwrap(),
+                "profile":{}})
+            .to_string(),
+        );
+        assert_eq!(previous_day.digest, expected_existing_binding.as_str());
+        assert!(ws
+            .read_snapshot(|ws| {
+                document_visual_digest(ws, &id).map_err(request_error::RequestError::from)
+            })
+            .is_ok());
         assert_ne!(previous_day.digest, next_day.digest);
         assert!(next_day.prompt.contains("host clock (UTC): 2026-11-10"));
         assert_eq!(next_day.reference_date_utc, "2026-11-10");
