@@ -38,7 +38,9 @@ const context = {
   checkFitSortRevision: revision => new Promise((resolve, reject) => fitChecks.push({revision, resolve, reject})),
   readWorkspace: (_path, payload) => new Promise((resolve, reject) => replies.push({payload, resolve, reject})),
 };
-const create = vm.runInNewContext(`${source.slice(start, end)}\nrankedRecoveryPages`, context);
+const selectionLimit = source.split('\n').find(line => line.startsWith('const JOB_SELECTION_LIMIT ='));
+assert.ok(selectionLimit);
+const create = vm.runInNewContext(`${selectionLimit}\n${source.slice(start, end)}\nrankedRecoveryPages`, context);
 const {panel, refresh: refreshAfterSave} = create(() => {}, () => {}, null, async () => {});
 panel.open = true;
 const filters = panel.children.find(child => child.tag === 'form');

@@ -87,6 +87,11 @@ work since the last checkpoint. The app reports failures to save a checkpoint
 or completed history. Up to 100 selected search links persist. Reload if
 another window changed the saved selection.
 
+In Jobs, select one role at a time or use **Select visible** under **Batch
+actions and review queue** to add the current page. The running tab keeps up
+to 10,000 selected roles across reloads. At the limit, deselect a role before
+adding another. **Shortlist selected** applies the current selection.
+
 During some upgrades, the app rechecks legacy requisitions in the background.
 It checks one eligible job or skips a page of 64 at a time. Progress survives
 interruption and retains existing duplicate decisions. New duplicate search

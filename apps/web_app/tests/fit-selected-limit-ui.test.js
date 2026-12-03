@@ -40,7 +40,7 @@ function context(size, saved = null) {
     sessionStorage: {getItem: key => storage.get(key), removeItem: key => storage.delete(key)},
     saveFitBatch() {}, runFitBatch(options) { ctx.runs++; ctx.lastOptions = options; },
   };
-  vm.runInNewContext([limit, update, allowed, assess, click].join('\n'), ctx);
+  vm.runInNewContext([limit, line('const JOB_SELECTION_LIMIT'), update, allowed, assess, click].join('\n'), ctx);
   return {ctx, nodes, listeners, storage};
 }
 const full = context(100);

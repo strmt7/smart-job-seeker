@@ -5,9 +5,10 @@ const block=name=>{const value=source.match(new RegExp(`^function ${name}\\([^]*
 const values=new Map();
 const storage={getItem:key=>values.get(key),setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key)};
 const context={};
+const limit = line('const JOB_SELECTION_LIMIT');
 const reconcile=source.match(/^function reconcileJobSelection\([^]*?^}/m)?.[0];
 assert.ok(reconcile);
-vm.runInNewContext([line('function loadJobSelection('),line('function saveJobSelection('),line('function jobNeedsAvailabilityReview('),line('function activeWorkspaceJob('),reconcile].join('\n'),context);
+vm.runInNewContext([limit,block('loadJobSelection'),block('saveJobSelection'),line('function jobNeedsAvailabilityReview('),line('function activeWorkspaceJob('),reconcile].join('\n'),context);
 const selection=context.loadJobSelection(storage);
 selection.add('job-a');selection.add('job-b');selection.add('job-c');
 assert.equal(context.saveJobSelection(storage,selection),true);
@@ -22,10 +23,26 @@ assert.equal(context.loadJobSelection(storage).size,0);
 values.set('waypoint-selected-jobs','["a",null]');
 assert.equal(context.loadJobSelection(storage).size,0);
 assert.equal(context.saveJobSelection({setItem(){throw Error('quota');}},selection),false);
+const capacity = vm.runInNewContext(`${limit}\nJOB_SELECTION_LIMIT`);
+const full = new Set(Array.from({length:capacity}, (_, index) => `saved-${index}`));
+assert.equal(context.saveJobSelection(storage, full), true);
+assert.equal(context.saveJobSelection(storage, new Set([...full, 'overflow'])), false);
+assert.deepEqual([...context.loadJobSelection(storage)], [...full]);
+const stale = new Set(['found', 'archived', 'unavailable', 'missing']);
+context.reconcileJobSelection(stale, [
+  {job:{id:'found',state:'prepared'}}, {job:{id:'found',state:'discovered'}},
+  {job:{id:'archived',state:'discovered'},archived:true},
+  {job:{id:'unavailable',state:'discovered'},jobicy_status:{status:'closed'}},
+]);
+assert.deepEqual([...stale], ['found']);
+const unread = { get job() { throw Error('Selection was already reconciled'); } };
+context.reconcileJobSelection(new Set(), [unread]);
+context.reconcileJobSelection(stale, [{job:{id:'found',state:'discovered'}}, unread]);
+values.delete('waypoint-selected-jobs');
 assert.match(source,/document\.querySelector\('#shortlist-selected'\)\.addEventListener\('click', async \(\) => \{\r?\n\s*if \(!selectionReconciled/);
 const nodes=new Map();
 const ui={selectedJobs:new Set(['job-a']),selectionReconciled:false,rankedRecovery:false,shortlisting:false,fitBatchRunning:false,autoFitRunning:false,fitBatch:null,FIT_BATCH_LIMIT:100,sessionStorage:storage,saveJobSelection:context.saveJobSelection,document:{querySelector(key){if(!nodes.has(key))nodes.set(key,{});return nodes.get(key);}}};
-vm.runInNewContext([block('updateSelection'),block('canRunFitBatch')].join('\n'),ui);
+vm.runInNewContext([limit,block('updateSelection'),block('canRunFitBatch')].join('\n'),ui);
 ui.updateSelection();
 assert.equal(nodes.get('#shortlist-selected').disabled,true);
 assert.equal(nodes.get('#assess-selected').disabled,true);
@@ -35,18 +52,30 @@ assert.equal(nodes.get('#shortlist-selected').disabled,false);
 assert.equal(nodes.get('#assess-selected').disabled,false);
 ui.sessionStorage={setItem(){throw Error('quota');}};ui.updateSelection();
 assert.match(nodes.get('#selected-count').textContent,/may not survive reload/);
+ui.sessionStorage=storage;ui.selectedJobs=full;ui.updateSelection();
+assert.equal(nodes.get('#select-visible').disabled,true);
+assert.equal(nodes.get('#clear-selection').disabled,false);
+assert.match(nodes.get('#selected-count').textContent,/selection limit reached/);
+values.delete('waypoint-selected-jobs');
 const selectVisible = source.match(/^function selectVisibleJobs\([^]*?^}/m)?.[0];
 assert.ok(selectVisible);
 const visible = [{dataset:{jobId:'job-a'},checked:true},{dataset:{jobId:'job-b'},checked:false}];
 let changes = 0;
 const bulk = {selectedJobs:new Set(['job-a','job-off-page']), updateSelection:()=>changes++,
   document:{querySelectorAll(selector){assert.equal(selector,'#jobs .job-select input:enabled');return visible;}}};
-vm.runInNewContext(selectVisible,bulk);
+vm.runInNewContext(`${limit}\n${selectVisible}`,bulk);
 bulk.selectVisibleJobs();
 assert.deepEqual([...bulk.selectedJobs],['job-a','job-off-page','job-b']);
 assert.ok(visible.every(box=>box.checked));
 assert.equal(changes,1);
 visible.length=0;bulk.selectVisibleJobs();assert.equal(changes,1);
+bulk.selectedJobs = new Set([...full].slice(1));
+visible.push({dataset:{jobId:'last-open-slot'},checked:false}, {dataset:{jobId:'overflow'},checked:false});
+bulk.selectVisibleJobs();
+assert.equal(bulk.selectedJobs.size, capacity);
+assert.equal(visible[0].checked, true);
+assert.equal(visible[1].checked, false);
+assert.equal(bulk.selectedJobs.has('saved-1'), true);
 
 const shortlistStart = source.indexOf('const shortlistSkippedLabels');
 const shortlistEnd = source.indexOf("document.querySelector('#shortlist-selected').addEventListener", shortlistStart);

@@ -29,20 +29,57 @@ let applicationJobShortlisting;
 let documentJobCheckGeneration = 0;
 let jobPage = 0;
 const jobsPerPage = 100;
+const JOB_SELECTION_LIMIT = 10000;
 const FIT_BATCH_LIMIT = 100;
 const FIT_SORT_LIMIT = 2000;
 let reviewedOrder=null,reviewedOrderGeneration=0,attentionSnapshot=false;
 let duplicateBatch=null;
 async function stopDuplicateBatch(jobId){if(!duplicateBatch || duplicateBatch.job!==jobId)return;duplicateBatch.stop=true;notify('The duplicate scan will stop after the current model batch.');try{const pending=JSON.parse(sessionStorage.getItem('waypoint-duplicate-search')||'null');if(pending?.job===jobId && typeof pending.task==='string')await api('/api/duplicates/search-cancel',{task_id:pending.task});}catch(error){notify(`Stop request could not be confirmed: ${error.message}. The current group may continue.`);}}
 const { show: setWorkspaceView, focusRegion: focusWorkspaceRegion } = window.WaypointWorkspaceNavigation.install(window);
-function loadJobSelection(storage){try{const ids=JSON.parse(storage.getItem('waypoint-selected-jobs')||'[]');return new Set(Array.isArray(ids)&&ids.length<=10000&&ids.every(id=>typeof id==='string'&&id.length>0&&id.length<=200)?ids:[]);}catch(_){return new Set();}}
-function saveJobSelection(storage,selection){try{if(selection.size>10000){storage.removeItem('waypoint-selected-jobs');return false;}storage.setItem('waypoint-selected-jobs',JSON.stringify([...selection]));return true;}catch(_){return false;}}
+/**
+ * Restores the selection saved in the current tab.
+ * @param {Storage} storage Session storage for that tab.
+ * @returns {Set<string>} Job IDs in selection order, or an empty set if unavailable or invalid.
+ */
+function loadJobSelection(storage) {
+  try {
+    const ids = JSON.parse(storage.getItem('waypoint-selected-jobs') || '[]');
+    return new Set(Array.isArray(ids) && ids.length <= JOB_SELECTION_LIMIT
+      && ids.every(id => typeof id === 'string' && id.length > 0 && id.length <= 200) ? ids : []);
+  } catch (_) { return new Set(); }
+}
+
+/**
+ * Stores the selected job IDs in the current tab in selection order.
+ * @param {Storage} storage Session storage for that tab.
+ * @param {Set<string>} selection Current selection, up to the shared limit.
+ * @returns {boolean} True when the new selection was saved.
+ */
+function saveJobSelection(storage, selection) {
+  if (selection.size > JOB_SELECTION_LIMIT) return false;
+  try {
+    storage.setItem('waypoint-selected-jobs', JSON.stringify([...selection]));
+    return true;
+  } catch (_) { return false; }
+}
 function jobNeedsAvailabilityReview(row) { const status = row?.jobicy_status?.status; return status === 'closed' || status === 'unknown'; }
 function activeWorkspaceJob(row) { return row?.archived !== true && !jobNeedsAvailabilityReview(row); }
+
+/**
+ * Removes selections absent from the authoritative list of active discovered jobs.
+ * @param {Set<string>} selection Selection to update in place, preserving its order.
+ * @param {object[]} rows Complete workspace snapshot, including archived jobs.
+ */
 function reconcileJobSelection(selection, rows) {
-  const eligible = new Set(rows.filter(row => row?.job?.state === 'discovered'
-    && activeWorkspaceJob(row) && typeof row.job.id === 'string').map(row => row.job.id));
-  for (const id of selection) if (!eligible.has(id)) selection.delete(id);
+  if (!selection.size) return;
+  const stale = new Set(selection);
+  for (const row of rows) {
+    const id = row?.job?.id;
+    if (typeof id !== 'string' || !stale.has(id) || row.job.state !== 'discovered' || !activeWorkspaceJob(row)) continue;
+    stale.delete(id);
+    if (!stale.size) return;
+  }
+  for (const id of stale) selection.delete(id);
 }
 const manualBrowser = document.querySelector('#manual-browser');
 manualBrowser.addEventListener('change', () => {
@@ -144,10 +181,11 @@ function updateSelection() {
   const saved = !selectionReconciled || saveJobSelection(sessionStorage, selectedJobs);
   const browseOnly = ['archived', 'availability'].includes(document.querySelector('#job-visibility-filter')?.value);
   const canSelect = selectionReconciled && !browseOnly && !shortlisting;
-  document.querySelector('#selected-count').textContent = `${selectedJobs.size} selected${!saved ? ' · selection may not survive reload' : ''}`;
+  const atLimit = selectedJobs.size >= JOB_SELECTION_LIMIT;
+  document.querySelector('#selected-count').textContent = `${selectedJobs.size} selected${atLimit ? ' · selection limit reached' : ''}${!saved ? ' · selection may not survive reload' : ''}`;
   document.querySelector('#shortlist-selected').disabled = !canSelect || selectedJobs.size === 0;
   document.querySelector('#assess-selected').disabled = !canRunFitBatch();
-  document.querySelector('#select-visible').disabled = !canSelect;
+  document.querySelector('#select-visible').disabled = !canSelect || atLimit;
   document.querySelector('#clear-selection').disabled = shortlisting || selectedJobs.size === 0;
   return saved;
 }
@@ -2412,7 +2450,7 @@ function rankedRecoveryPages(openJob, selectionChanged, saveOpen, recheckSelecte
   let localChange = 0;
   let sorted = null, sortedPage = 0, sortedFitRevision = 0, sortedCursor = null, assessmentRevision = null, visibleRows = [];
   const pageSize = 50;
-  const limit = 10000;
+  const limit = JOB_SELECTION_LIMIT;
   function syncSelection() {
     for (const {id, box} of choices) {
       box.checked = selectedJobs.has(id);
@@ -2724,8 +2762,13 @@ function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, re
    checkbox.disabled = shortlisting;
    checkbox.setAttribute('aria-label', `Select ${job.title} at ${job.employer}`);
    checkbox.addEventListener('change', () => {
-     if (checkbox.checked) selectedJobs.add(job.id);
-     else selectedJobs.delete(job.id);
+     if (checkbox.checked) {
+       if (selectedJobs.size < JOB_SELECTION_LIMIT) selectedJobs.add(job.id);
+       else if (!selectedJobs.has(job.id)) {
+         checkbox.checked = false;
+         notify('Selection limit reached. Deselect a job to add another.');
+       }
+     } else selectedJobs.delete(job.id);
      updateSelection();
    });
    label.append(checkbox, document.createTextNode(' Select job'));
@@ -3722,10 +3765,12 @@ async function refreshDocumentLibrary() {
 document.querySelector('#document-filter').addEventListener('input',renderDocuments);
 document.querySelector('#document-format-filter').addEventListener('change',renderDocuments);
 
+/** Selects selectable jobs on the visible page up to the shared limit and saves the result. */
 function selectVisibleJobs() {
   const boxes = document.querySelectorAll('#jobs .job-select input:enabled');
   if (!boxes.length) return;
   for (const box of boxes) {
+    if (selectedJobs.size >= JOB_SELECTION_LIMIT) break;
     box.checked = true;
     selectedJobs.add(box.dataset.jobId);
   }
