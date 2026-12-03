@@ -8,10 +8,13 @@ assert.ok(start >= 0 && end > start);
 const deferred = [];
 const select = {value:'',replaceChildren(){},append(){}};
 const nodes = new Map();
+let recoveryEntries = 0;
 function node() { return {textContent:'',replaceChildren(){},append(){}}; }
 const form = {elements:{cv_template_id:select,cover_template_id:select,first_name:{value:''}}};
 const context = {
   rankedRecovery:false,
+  showRankedRecovery(){ recoveryEntries++; context.rankedRecovery = true; },
+  setRankedRecovery(active){ context.rankedRecovery = active; },
   performance, setTimeout, stateRefreshIssued:0,stateRefreshApplied:0,state:{},jobObservationSnapshotAt:0,profileEditBaseline:{first_name:'old draft base'},profileEditRevision:'a'.repeat(64),
   rankedRefreshPending:new Set(),
   documentLibrarySequence:0,documentLibraryTemplates:null,documentLibraryInitialized:false,profileSummarySequence:0,qualificationSequence:0,
@@ -88,6 +91,23 @@ const data = marker => ({jobs:[],facts:[],reviews:[],documents:[],profile:{},sea
   deferred[13].resolve([{id:'invalid',text:'Missing review state'}]);
   await assert.rejects(invalidFacts,/Current qualifications are unavailable/);
   assert.equal(context.state.facts[0].id,'current');
+  const limit = Object.assign(new Error('Workspace snapshot limit'), {code:'workspace_snapshot_limit'});
+  const staleLimit = context.refresh(), good = context.refresh();
+  deferred[15].resolve(data('rank current'));
+  await good;
+  deferred[14].reject(limit);
+  await assert.rejects(staleLimit, /snapshot limit/);
+  assert.equal(recoveryEntries, 0);
+  const recentLimit = context.refresh();
+  deferred[16].reject(limit);
+  await assert.rejects(recentLimit, /snapshot limit/);
+  assert.equal(recoveryEntries, 1);
+  assert.equal(context.state.sealing,'rank current');
+  const recovered = context.refresh();
+  deferred[17].resolve(data('smaller rank'));
+  await recovered;
+  assert.equal(context.rankedRecovery, false);
+  assert.equal(context.state.sealing,'smaller rank');
   const template = {value:'',options:[],replaceChildren(...options){this.options=options;},append(option){this.options.push(option);}};
   context.setTemplateOptions(template,'missing-id',[{id:'present',name:'CV.pdf'}]);
   assert.equal(template.value,'missing-id');

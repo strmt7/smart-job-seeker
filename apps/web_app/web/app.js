@@ -4,6 +4,7 @@ const token = launchToken ? fragment : (sessionStorage.getItem('waypoint-token')
 if (launchToken) { sessionStorage.setItem('waypoint-token', token); history.replaceState(null, '', '/'); }
 let state = {jobs:[], facts:[], reviews:[], documents:[], profile:{}};
 let rankedRecovery = false;
+let openScopedSavedJob = null;
 let jobObservationSnapshotAt = Date.now();
 let stateRefreshIssued = 0, stateRefreshApplied = 0;
 const rankedRefreshPending = new Set();
@@ -1057,6 +1058,7 @@ function setActiveJob(jobId) {
 }
 
 function openJobDetails(jobId) {
+  if (openScopedSavedJob) return openScopedSavedJob(jobId).catch(error => notify(error.message));
   if (setActiveJob(jobId)) renderJobs();
   setWorkspaceView('job', 'push');
   focusWorkspaceRegion('workspace-pane');
@@ -1370,6 +1372,7 @@ function renderSelectedJob(row, shown, observationElapsed, scoped = null) {
   const head = element('div', '', 'selected-heading');
   const location = job.location ? job.location.split('\n').join(' · ') : '';
   head.append(title, element('p', [job.employer, location].filter(Boolean).join(' · ')));
+  if (job.requisition_id) head.append(element('p', `Requisition ID · ${job.requisition_id}`, 'footnote'));
   const signals = element('div', '', 'selected-signals');
   signals.append(element('strong', job.state.replaceAll('_', ' '), 'selected-job-state'),
     element('span', jobicyStatusText(row) || listingObservationText(row.observation, observationElapsed)));
@@ -1712,6 +1715,7 @@ function renderJobs({ reuseVisiblePage = false } = {}) {
 
 function setRankedRecovery(active) {
   rankedRecovery = active;
+  if (!active) openScopedSavedJob = null;
   document.querySelector('#jobs-pane').classList.toggle('ranked-recovery', active);
 }
 
@@ -1728,6 +1732,7 @@ function showRankedRecovery() {
   const panel = document.querySelector('#selected-job');
   const selectedStatus = document.querySelector('#selected-job-status');
   let selectionRequest = 0;
+  const isCurrentRecovery = () => openScopedSavedJob === selectSavedJob;
 
   async function readSelected(id) {
     const result = await readWorkspace('/api/jobs/selected', {id});
@@ -1748,7 +1753,7 @@ function showRankedRecovery() {
     const {row, review} = selected;
     const {job} = row;
     const id = job.id;
-    const stillShowing = () => rankedRecovery && activeJobId === id && panel.dataset.jobId === id;
+    const stillShowing = () => isCurrentRecovery() && activeJobId === id && panel.dataset.jobId === id;
     const updateDetails = updated => {
       if (!stillShowing()) return;
       const focused = document.activeElement;
@@ -1776,12 +1781,12 @@ function showRankedRecovery() {
       apply(saved) {
         updateDetails({...selected, row: {...row, ...saved}});
         if (reviewQueue.includes(id)) renderReviewQueue(true);
-        if (rankedRecovery) void reloadRoles();
+        if (isCurrentRecovery()) void reloadRoles();
       },
       async reload() {
         await refreshJob();
         if (reviewQueue.includes(id)) renderReviewQueue(true);
-        if (rankedRecovery) void reloadRoles();
+        if (isCurrentRecovery()) void reloadRoles();
       },
     });
     const allowPreparation = activeWorkspaceJob(row);
@@ -1802,18 +1807,26 @@ function showRankedRecovery() {
     loadFitBadges([entry], ++fitRenderGeneration);
   }
 
+  async function selectSavedJob(id, stillChosen = () => true) {
+    const request = ++selectionRequest;
+    const isLatest = () => isCurrentRecovery() && request === selectionRequest && stillChosen();
+    try {
+      const selected = await readSelected(id);
+      if (!isLatest()) return;
+      displaySelected(selected, id);
+      if (select.value !== id) void choose(id);
+    } catch (error) {
+      if (isLatest()) throw error;
+    }
+  }
+  openScopedSavedJob = selectSavedJob;
   open.addEventListener('click', async () => {
     const id = select.value;
     if (!id) { message.textContent = 'Choose a saved job first.'; return; }
-    const request = ++selectionRequest;
     open.disabled = true;
-    try {
-      const selected = await readSelected(id);
-      if (!rankedRecovery || request !== selectionRequest || select.value !== id) return;
-      displaySelected(selected, id);
-    } catch (error) {
-      if (rankedRecovery && request === selectionRequest && select.value === id) message.textContent = error.message;
-    } finally { open.disabled = false; }
+    try { await selectSavedJob(id, () => select.value === id); }
+    catch (error) { message.textContent = error.message; }
+    finally { open.disabled = false; }
   });
   retry.addEventListener('click', async () => {
     retry.disabled = true;
@@ -1826,7 +1839,7 @@ function showRankedRecovery() {
   const previous = activeJobId;
   if (previous) {
     const request = ++selectionRequest;
-    const stillRestoring = () => rankedRecovery && request === selectionRequest && activeJobId === previous;
+    const stillRestoring = () => isCurrentRecovery() && request === selectionRequest && activeJobId === previous;
     selectedStatus.textContent = 'Opening the saved job…';
     void readSelected(previous).then(selected => {
       if (stillRestoring()) drawSelected(selected);
@@ -2609,7 +2622,18 @@ function decodeWorkspaceSnapshot(snapshot) {
 async function refresh() {
   const sequence = ++stateRefreshIssued;
   rankedRefreshPending.add(sequence);
-  const response = await readRankedWorkspace().finally(() => rankedRefreshPending.delete(sequence));
+  let response;
+  try {
+    response = await readRankedWorkspace();
+  } catch (error) {
+    if (error.code === 'workspace_snapshot_limit' && sequence === stateRefreshIssued
+        && sequence > stateRefreshApplied && !rankedRecovery) {
+      showRankedRecovery();
+    }
+    throw error;
+  } finally {
+    rankedRefreshPending.delete(sequence);
+  }
   if (sequence <= stateRefreshApplied) return;
   const next = decodeWorkspaceSnapshot(response);
   stateRefreshApplied = sequence;
@@ -2846,7 +2870,51 @@ document.querySelector('#job-visibility-filter').addEventListener('change',()=>{
 document.querySelector('#sort-reviewed').addEventListener('click',()=>void sortByReviewedFit());
 document.querySelector('#sort-attention').addEventListener('click',()=>void sortByFitAttention());
 document.querySelector('#sort-default').addEventListener('click',()=>{resetReviewedOrder();jobPage=0;renderJobs();});
-document.querySelector('#manual-job-form').addEventListener('submit',async event=>{event.preventDefault();const form=event.currentTarget,button=form.querySelector('button');button.disabled=true;try{const result=await api('/api/jobs/add',Object.fromEntries(new FormData(form)));await refresh();if(!result.existing)form.reset();notify(result.requisition_added?'Existing job updated with the requisition ID; duplicate evidence was refreshed.':result.existing?'This job is already in your workspace.':'Job added to your workspace.');}catch(e){notify(e.message);}finally{button.disabled=false;}});
+document.querySelector('#manual-job-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const submit = form.querySelector('button');
+  if (submit.disabled) return;
+  const status = document.querySelector('#manual-job-status');
+  const actions = document.querySelector('#manual-job-result');
+  const entry = Object.fromEntries(new FormData(form));
+  submit.disabled = true;
+  actions.replaceChildren();
+  actions.hidden = true;
+  status.textContent = 'Saving the job…';
+  try {
+    const result = await api('/api/jobs/add', entry);
+    if (typeof result?.id !== 'string' || !result.id) throw new Error('The saved job ID could not be verified.');
+    const unchanged = Object.entries(entry).every(([name, value]) => form.elements[name].value === value);
+    if (!result.existing && unchanged) form.reset();
+    const saved = result.requisition_added ? 'Existing job updated with the requisition ID.'
+      : result.existing ? 'This job is already saved.' : 'Job saved.';
+    status.textContent = saved;
+    const refreshed = rankedRecovery ? Promise.resolve() : refresh().catch(error => {
+      if (!rankedRecovery) status.textContent = `${saved} Ranked jobs could not refresh. ${error.message}`;
+    });
+    const open = element('button', 'Open saved job');
+    open.type = 'button';
+    open.addEventListener('click', async () => {
+      open.disabled = true;
+      try {
+        await refreshed;
+        if (!rankedRecovery && !state.jobs.some(row => row.job.id === result.id)) {
+          await refresh().catch(error => { if (!rankedRecovery) throw error; });
+        }
+        if (openScopedSavedJob) await openScopedSavedJob(result.id);
+        else openJobDetails(result.id);
+      } catch (error) {
+        status.textContent = `${saved} Job details could not open. ${error.message}`;
+      } finally { open.disabled = false; }
+    });
+    actions.append(open);
+    actions.hidden = false;
+    await refreshed;
+  } catch (error) {
+    status.textContent = error.message;
+  } finally { submit.disabled = false; }
+});
 let discoveryFollowing=false;
 let shownDiscoveryId=null;
 function boardCompletionText(result) {
@@ -3114,7 +3182,6 @@ documentForm.addEventListener('submit', async event => {
   }
 });
 refresh().catch(async error => {
-  if (error.code === 'workspace_snapshot_limit' && !stateRefreshApplied) showRankedRecovery();
   if (!profileLoaded) void refreshSavedProfile().catch(showProfileReadFailure);
   if (!qualificationSequence) void refreshSavedQualifications().catch(showQualificationReadFailure);
   try {

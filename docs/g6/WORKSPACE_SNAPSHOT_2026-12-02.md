@@ -823,6 +823,21 @@ listeners closed. The candidate SHA-256 was
 `2626e992ed39d382cc1d2d21421b0246b54a443037489e475895b91f427ce6ab`.
 [W3C guidance for announcing status without moving focus](https://www.w3.org/WAI/WCAG22/Techniques/aria/ARIA22.html)
 
+### Adding a job as the workspace grows · 3 December 2026
+
+An optimized app opened 90,000 fictional jobs. Another database connection
+then added 30,000 jobs, and a user saved one more by URL. The previous app
+committed the role but left the draft fields filled and displayed the
+ranking failure. At 1,280 and 412 pixels, the candidate confirmed the save,
+kept the previous selection until the user opened the new job, and then
+showed the exact saved description. Entering the same listing again added
+its requisition ID to the existing role. Both dimensions displayed and
+reopened that exact ID in a fresh process. The two ranked responses were
+HTTP 200 and 400. The second manual save used the scoped view without
+another ranked request. All six listeners closed, 195 JavaScript tests and
+90 compiled Chromium layout cases passed. The candidate SHA-256 was
+`e9fa8f3670716681e391efdb4d2e3b1209369a81536da3d42d18d534b9cfe1c4`.
+
 ### Prototyping stable ranked pages · 3 December 2026
 
 A disposable SQLite prototype stored 120,000 fictional ranked IDs under a
