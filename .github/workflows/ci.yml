@@ -3,6 +3,11 @@ name: ci
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'docs/ACTIVE_DEVELOPMENT_PLAN.json'
+      - 'docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_*.md'
+      - 'docs/architecture/*.md'
+      - 'docs/g6/WORKSPACE_SNAPSHOT_*.md'
   pull_request:
   workflow_dispatch:
     inputs:
