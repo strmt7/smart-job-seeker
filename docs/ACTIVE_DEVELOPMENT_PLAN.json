@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-03",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "100bfe3abfdcb1c367afad85b2bff9c252a24b2f",
+    "code_checkpoint": "4d90afc339af0687b0e4be700348d399dafc2b6f",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,9 +21,9 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "100bfe3abfdcb1c367afad85b2bff9c252a24b2f",
-    "rust_checkpoint": "3ad9d926cd7fc0111605826367c9a46cf33e3c86",
-    "linux_workspace": {"passed": 1530, "failed": 0, "ignored": 330, "sections": 43},
+    "code_checkpoint": "4d90afc339af0687b0e4be700348d399dafc2b6f",
+    "rust_checkpoint": "4d90afc339af0687b0e4be700348d399dafc2b6f",
+    "linux_workspace": {"passed": 1531, "failed": 0, "ignored": 330, "sections": 43},
     "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 195},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
@@ -95,6 +95,12 @@
       "source": "100bfe3abfdcb1c367afad85b2bff9c252a24b2f", "jobs_in_fixture": 120000, "widths": [1280,412],
       "stale_resolution_rejected": true, "other_reason_retained": true, "same_application_stage_after_restart": true, "closed_listeners": 6,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#managing-review-reasons-for-a-saved-job--3-december-2026"
+    },
+    "bounded_shortlist_transactions": {
+      "source": "4d90afc339af0687b0e4be700348d399dafc2b6f", "jobs_in_fixture": 5000, "selected_jobs": 51,
+      "widths": [1280,412], "baseline_write_requests": 51, "candidate_write_requests_including_retry": 3,
+      "concurrent_archive_preserved": true, "interrupted_selection_retried": true, "closed_listeners": 7,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#shortlisting-a-saved-selection--3-december-2026"
     },
     "schema_65_installed_standard_account": {
       "source": "58b1f2fcaa4c79fca37350407b44d92e5a1dad07", "ci_run": 47071398380, "build_job": 144131467963,
