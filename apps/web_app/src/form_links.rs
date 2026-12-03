@@ -1503,9 +1503,32 @@ mod tests {
                 selector: "#next".into(),
             })
             .unwrap();
+        let job_id = JobIdentityId::new("wizard-job").unwrap();
+        let mut ws = waypoint_workspace::Workspace::in_memory().unwrap();
+        ws.import_manual_job(
+            waypoint_store::StoredJob {
+                id: job_id.clone(),
+                title: "Fictional wizard role".into(),
+                employer: "Fixture".into(),
+                location: String::new(),
+                state: waypoint_domain::ApplicationState::Shortlisted,
+                canonical_url: Some(url.clone()),
+                content_hash: None,
+                first_seen: None,
+                last_seen: None,
+                remote: false,
+                source: "manual".into(),
+                requisition_id: None,
+                posted_at: None,
+            },
+            None,
+        )
+        .unwrap();
+        ws.save_candidate_profile(&profile.to_string()).unwrap();
+        let revision = super::begin_pending(&ws, &job_id, "wizard-task", 1).unwrap();
         let session = crate::ReviewSession {
             id: "wizard-session".into(),
-            job_id: JobIdentityId::new("wizard-job").unwrap(),
+            job_id,
             inspection_task_id: "wizard-inspection".into(),
             navigation_task_id: None,
             inspection_pending_revision: 0,
@@ -1543,22 +1566,37 @@ mod tests {
             false,
             None,
             profile.clone(),
-            (0, vec![], ModelSource::WithoutModel(None)),
+            (revision, vec![], ModelSource::WithoutModel(None)),
             local_fixture_only
         )
         .is_ok());
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        let mut returned = loop {
-            if let Some(outcome) = super::poll("wizard-task").unwrap() {
-                break match outcome {
-                    Ok(completed) => completed.session,
-                    Err(failure) => panic!("navigation failed: {}", failure.reason),
-                };
+        let mut returned = None;
+        loop {
+            let mut response = Vec::new();
+            crate::form_navigation_routes::reply(
+                &mut response,
+                &ws,
+                &mut returned,
+                "/api/form/open-link-status",
+                &serde_json::json!({"task_id":"wizard-task"}),
+            )
+            .unwrap()
+            .unwrap();
+            let response = String::from_utf8(response).unwrap();
+            let body: serde_json::Value =
+                serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();
+            if body["status"] == "complete" {
+                assert_eq!(body["session_id"], returned.as_ref().unwrap().id);
+                break;
             }
+            assert_eq!(body["status"], "running", "{body}");
             assert!(std::time::Instant::now() < deadline);
             std::thread::sleep(std::time::Duration::from_millis(100));
-        };
+        }
+        let mut returned = returned.unwrap();
         assert_ne!(returned.id, "wizard-session");
+        assert_eq!(returned.navigation_task_id.as_deref(), Some("wizard-task"));
         assert!(returned
             .preview
             .schema

@@ -1,0 +1,236 @@
+//! HTTP routes for navigation within a live application review.
+
+use crate::{
+    attempt_record, form_destination_current, form_links, form_preview, form_task, json_reply,
+    model_preferences, navigation_experiences, now, protect_navigation_experience_snapshot,
+    random_id, record_navigation_failure, remaining_session_seconds, request_error::RequestError,
+    ReviewSession,
+};
+use serde_json::{json, Value};
+use std::io::Write;
+use waypoint_domain::{ApplicationState, Sha256Digest};
+use waypoint_workspace::Workspace;
+
+/// Routes a decoded navigation POST `body` by `path` using `ws` and the live `session`.
+/// Returns `None` for unrelated paths and writes the HTTP reply for handled paths.
+///
+/// # Errors
+/// A handled route can reject a mismatched session, destination or task.
+pub(crate) fn reply(
+    stream: &mut impl Write,
+    ws: &Workspace,
+    session: &mut Option<ReviewSession>,
+    path: &str,
+    body: &Value,
+) -> Option<Result<(), RequestError>> {
+    let result = match path {
+        "/api/form/open-link-start" => start(ws, session, body, true),
+        "/api/form/rescan-start" => start(ws, session, body, false),
+        "/api/form/open-link-status" => status(ws, session, body),
+        _ => return None,
+    };
+    Some(result.map(|json| json_reply(stream, "200 OK", json)))
+}
+
+/// Starts a navigation task for the live `session` in `body` and returns its task ID.
+/// `open_link` requires an explicitly reviewed target. A rescan uses the current page.
+/// The workspace supplies the profile and reviewed hints and records the pending task.
+fn start(
+    ws: &Workspace,
+    session: &mut Option<ReviewSession>,
+    body: &Value,
+    open_link: bool,
+) -> Result<Value, RequestError> {
+    if open_link && body["reviewed"].as_bool() != Some(true) {
+        return Err("Review the destination before opening it".into());
+    }
+    let requested = body["session_id"].as_str().ok_or("missing session")?;
+    let target = if open_link {
+        Some(
+            body["target"]
+                .as_str()
+                .filter(|value| value.len() <= 2048)
+                .ok_or("missing or invalid target")?
+                .to_owned(),
+        )
+    } else {
+        None
+    };
+    let current = session
+        .as_ref()
+        .ok_or("Form session expired; inspect again")?;
+    if current.id != requested || current.created.elapsed() > current.ttl {
+        return Err("Form session expired or does not match".into());
+    }
+    let profile: Value = match ws.candidate_profile().map_err(|error| error.to_string())? {
+        Some(text) => serde_json::from_str(&text).map_err(|_| "stored profile is invalid")?,
+        None => json!({}),
+    };
+    let allow_other = open_link && body["allow_other"].as_bool() == Some(true);
+    let reviewed_label = if allow_other {
+        Some(
+            body["reviewed_label"]
+                .as_str()
+                .filter(|label| label.chars().count() <= 200)
+                .ok_or("Missing or invalid reviewed link label")?
+                .to_owned(),
+        )
+    } else {
+        None
+    };
+    let experiences = navigation_experiences(ws, &current.job_id)?;
+    let model = model_preferences::for_native(ws)?;
+    let task_id = random_id()?;
+    let pending_revision = form_links::begin_pending(ws, &current.job_id, &task_id, now())?;
+    let current = session.take().ok_or("Form session expired")?;
+    if let Err((current, error)) = form_links::start(
+        task_id.clone(),
+        current,
+        target,
+        allow_other,
+        reviewed_label,
+        profile,
+        (
+            pending_revision,
+            experiences,
+            form_task::ModelSource::Native(model),
+        ),
+    ) {
+        let cleanup = form_links::finish_pending(ws, &current.job_id, &task_id, pending_revision);
+        *session = Some(*current);
+        cleanup?;
+        return Err(error.into());
+    }
+    Ok(json!({"task_id":task_id}))
+}
+
+/// Reads the task in `body` and returns progress, a recorded failure or a new review.
+/// Completed work rechecks the saved role and profile in `ws`, retains the review
+/// evidence and restores ownership of the browser in `session`.
+fn status(
+    ws: &Workspace,
+    session: &mut Option<ReviewSession>,
+    body: &Value,
+) -> Result<Value, RequestError> {
+    let id = body["task_id"].as_str().ok_or("missing task id")?;
+    match form_links::poll(id)? {
+        None => Ok(json!({"status":"running"})),
+        Some(Err(error)) => {
+            record_navigation_failure(ws, id, &error)?;
+            Ok(json!({"status":"failed","error":error.reason}))
+        }
+        Some(Ok(mut completed)) => {
+            let page_unchanged = completed.page_is_current();
+            let mut current = completed.session;
+            let pending_revision = completed.pending_revision;
+            current.experience_revisions = completed.experience_revisions;
+            let mut inference = completed.inference;
+            if !current.experience_revisions.is_empty() {
+                let lessons = ws.form_experiences();
+                if !protect_navigation_experience_snapshot(
+                    &mut current.preview,
+                    &current.experience_revisions,
+                    lessons.as_deref().ok(),
+                ) {
+                    inference = None;
+                }
+            }
+            let job = ws.job(&current.job_id).map_err(|e| e.to_string())?;
+            let job_unchanged = if let Some(job) = job.as_ref() {
+                matches!(
+                    job.state,
+                    ApplicationState::Shortlisted | ApplicationState::Prepared
+                ) && form_destination_current(
+                    ws,
+                    job,
+                    &current.url,
+                    current.listing_binding.as_ref(),
+                )?
+            } else {
+                false
+            };
+            let profile = match ws.candidate_profile().map_err(|e| e.to_string())? {
+                Some(text) => serde_json::from_str::<Value>(&text).ok(),
+                None => Some(json!({})),
+            };
+            let profile_unchanged = profile.is_some_and(|profile| {
+                Sha256Digest::of(&profile.to_string()) == current.profile_digest
+            });
+            if !job_unchanged || !profile_unchanged {
+                inference = None;
+                current.preview.suggestions.clear();
+                current
+                    .preview
+                    .manual_review
+                    .push("The job or profile changed during inspection; inspect again".into());
+            }
+            if !page_unchanged {
+                inference = None;
+                current.preview.suggestions.clear();
+                current
+                    .preview
+                    .manual_review
+                    .push(form_preview::CHANGED_INFORMATIONAL_PREVIEW.into());
+            }
+            let (links, other_links, other_links_available) = form_links::links_for_review(
+                &mut current.driver,
+                &mut current.preview.manual_review,
+            );
+            let screenshot = current.driver.screenshot_base64().ok();
+            if screenshot.is_none() {
+                current
+                    .preview
+                    .manual_review
+                    .push("Inspection screenshot is unavailable".into());
+            }
+            if let Some(record) = &mut current.record {
+                if let Err(error) = attempt_record::capture_inspection(
+                    &mut current.driver,
+                    record,
+                    &current.preview.schema.origin,
+                    &current.preview.manual_review,
+                    &current.preview.fields_for_review(),
+                    screenshot.as_deref(),
+                    now(),
+                ) {
+                    current
+                        .preview
+                        .manual_review
+                        .push(format!("Inspection evidence incomplete: {error}"));
+                }
+                if let Some(receipt) = &inference {
+                    if let Err(error) = record.event(json!({"type":"navigation_mapping","time":now(),"task_id":id,"inference":receipt})) {
+                        current.preview.manual_review.push(format!("Mapping evidence could not be saved: {error}"));
+                    }
+                }
+            }
+            if !current.preview.manual_review.is_empty() {
+                ws.mark_manual_review(&current.job_id, "Application needs manual review", now())
+                    .map_err(|e| e.to_string())?;
+            }
+            form_links::finish_pending(ws, &current.job_id, id, pending_revision)?;
+            current.navigation_task_id = Some(id.to_owned());
+            let response = json!({
+                "status": "complete",
+                "fields": current.preview.fields_for_review(),
+                "model_review_selectors": current.preview.model_review_selectors,
+                "repeated_label_selectors": current.preview.repeated_label_selectors(),
+                "suggestions": current.preview.suggestions,
+                "manual_review": current.preview.manual_review,
+                "session_id": current.id,
+                "origin": current.preview.schema.origin,
+                "expires_in_seconds": remaining_session_seconds(current.ttl, current.created.elapsed()),
+                "visible": current.visible,
+                "source_route": current.listing_binding.as_ref().is_some_and(|binding| binding.source_route),
+                "fill_attempted": current.fill_attempted,
+                "screenshot": screenshot,
+                "links": links,
+                "other_links": other_links,
+                "other_links_available": other_links_available,
+                "inference": inference,
+            });
+            *session = Some(current);
+            Ok(response)
+        }
+    }
+}
