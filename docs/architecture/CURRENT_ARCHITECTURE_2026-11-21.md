@@ -555,7 +555,11 @@ result and keep the selected saved job accessible by ID.
 | Windows worker | A contained ranking worker opens the active workspace selected by the owner. Its requests use a separate lane from document and application archive requests. The schema migration and encrypted reopen test exercise the derived positions through the normal database configuration. [Worker dispatch](../../apps/web_app/src/archive_read.rs) · [Schema migration](../../crates/waypoint_store/src/ranked_pages.sql) |
 | Email preparation | Recovery and explicit preparation open the saved job and current PDF names from one snapshot. The browser applies the response only while the original request, selected job and composer are still current. An older response leaves its pending task available for explicit recovery. [Email context](../../apps/web_app/src/email_answer.rs) · [Compiled race evidence](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#keeping-a-newer-email-composer-open--3-december-2026) |
 
-The regular ranked view still uses the shared snapshot. The bounded fallback
-covers browsing, selected details, observation filters and shortlist review.
-The release plan tracks the remaining scoped workflows and installed
-Windows evidence required for a default-view change. [Implementation steps](../RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)
+The regular ranked view uses the shared snapshot. The bounded fallback
+covers browsing, selected details, observation filters, shortlist changes,
+saved fit review and the form review queue. If the full response reaches
+its limit and the user opens ranked pages, a tab reload opens the bounded
+first page and the selected job independently. A successful explicit full
+read restores the regular view. The ranked worker passed the opt-in native
+120,000-job check. The release plan tracks the remaining scoped workflows
+and installed Windows evidence required for a default-view change. [Implementation steps](../RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md)

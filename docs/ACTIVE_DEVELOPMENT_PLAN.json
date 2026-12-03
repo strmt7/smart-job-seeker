@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-03",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "c7977d5217f3cae8d5e5fa19b9977474d7ae11cb",
+    "code_checkpoint": "4bbf11d62c705b4175c825d3316a6c682e466c55",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -21,7 +21,7 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "c7977d5217f3cae8d5e5fa19b9977474d7ae11cb",
+    "code_checkpoint": "4bbf11d62c705b4175c825d3316a6c682e466c55",
     "rust_checkpoint": "c7977d5217f3cae8d5e5fa19b9977474d7ae11cb",
     "linux_workspace": {"passed": 1537, "failed": 0, "ignored": 331, "sections": 43},
     "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 198},
@@ -205,6 +205,16 @@
       "legacy_digest_and_coverage_preserved": true, "ranked_fixture_size": 120000, "widths": [1280,412],
       "orders_and_conflict_recovery_matched": true, "form_rescan_retired_reply_hidden": true,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reusing-saved-assessment-context--3-december-2026"
+    },
+    "ranked_reload_without_full_snapshot": {
+      "source": "d96ae0a19164d1b97289a7c885800a116be2cbb4", "jobs_in_fixture": 120000, "widths": [1280,412],
+      "repeat_full_snapshot_requests_per_width": 0, "explicit_full_retry_kept_job": true, "closed_listeners": 5,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#reopening-ranked-pages-without-another-oversized-read--3-december-2026"
+    },
+    "keyboard_workspace_dividers": {
+      "source": "4bbf11d62c705b4175c825d3316a6c682e466c55", "checked_dividers": 3,
+      "viewport_cases_passed": 90, "browser_zoom_cases_passed": 358, "failures": 0,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resizing-workspace-panes-with-the-keyboard--3-december-2026"
     },
     "email_composer_context_race": {
       "source": "2b7e3501356fc8d8637a710826e2647c0d37ea80", "jobs_in_fixture": 120000, "widths": [1280,412],

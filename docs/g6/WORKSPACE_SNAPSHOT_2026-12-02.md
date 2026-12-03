@@ -1355,6 +1355,13 @@ All 198 JavaScript cases and 90 compiled viewport cases passed. The
 browser evidence asset SHA-256 was
 `b2aa419223b0e0dd86dcf90adf0e30d5077ae13b06ae5e35df2b0963ba74652c`.
 
+A separate compiled form check held a Resume review response through a
+local rescan that exposed only the Cover letter field. At both widths the
+retired response left the new review empty. Selecting the PDF on the new
+field read the matching review and left acknowledgement unchecked. All
+three listeners closed. The form start and navigation replies were
+fictional loopback data.
+
 ### Reusing saved assessment context · 3 December 2026
 
 A saved-assessment batch reads the reviewed candidate facts and full
@@ -1375,9 +1382,37 @@ and 1,537 workspace tests in 43 sections. The compiled evidence asset
 SHA-256 was
 `ceb68e3955572bcebfbf45c3cfa6dd592532c01f1b37df875f81373449954e16`.
 
-A separate compiled form check held a Resume review response through a
-local rescan that exposed only the Cover letter field. At both widths the
-retired response left the new review empty. Selecting the PDF on the new
-field read the matching review and left acknowledgement unchecked. All
-three listeners closed. The form start and navigation replies were
-fictional loopback data.
+### Reopening ranked pages without another oversized read · 3 December 2026
+
+When the full response reaches its limit, opening Browse ranked pages
+remembers that view for this browser tab. Reload opens the first bounded
+page and recovers the selected role by exact ID. The profile, facts and
+documents load separately. Collapsing the results closes the preference.
+An explicit full read clears the preference when the complete view opens.
+
+At 1,280 and 412 pixels, a 120,000-job fixture issued one full request on
+the initial visit and zero on the ranked-page reload. Both widths
+reopened the selected job and loaded the document library. Collapsing
+the ranked pages restored the ordinary full attempt on the next reload.
+The earlier app issued the full request again. A small workspace with a
+simulated first size-limit response also verified a successful explicit
+full retry and preserved the selected job. All five listeners closed.
+All 198 JavaScript cases and 90 compiled viewport cases passed. The
+browser evidence asset SHA-256 was
+`041ef98a929a8f90f38d48d7918fc4f1e242a6ff10aea4420a0b4cb9c1c192a4`.
+
+### Resizing workspace panes with the keyboard · 3 December 2026
+
+The three split dividers can receive keyboard focus while visible.
+Left and Right resize within the same bounds as pointer dragging. Home
+and End move to the smallest and largest available sizes. Each divider
+reports its controlled pane and current percentage. Keyboard values use
+the same tab preference as a pointer resize.
+
+The previous compiled app lacked a keyboard range for the jobs divider.
+The new app passed the keyboard bounds, focus, reported size and storage
+checks for the jobs, library and paired PDF/text dividers in both
+compiled suites. All 90 geometry and 358 browser-zoom cases passed with
+zero script errors. The evidence asset SHA-256 was
+`990a482992891db109bffe70f70198778de60a45cd9f97e10e8f908ba1681311`.
+[W3C window splitter pattern](https://www.w3.org/WAI/ARIA/apg/patterns/windowsplitter/)
