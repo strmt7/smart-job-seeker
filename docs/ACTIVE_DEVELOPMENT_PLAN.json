@@ -215,6 +215,16 @@
       "method_sha256": "f2493127442cde900df268ce7cf2f9dd0b85f6375900fc1a59078c40751a560e",
       "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#listing-inspection-http-owner"
     },
+    "application_check_http_owner": {
+      "source": "dafb6669ecfbd9335f63ce55cd2f5866ecfec4d8", "http_routes_owned": 4,
+      "identical_compiled_http_responses": 21, "focused_rust_tests_passed": 22, "linux_rust_tests_passed": 1562,
+      "compiled_layout_and_zoom": 358, "closed_application_listeners": 2, "real_application_checks_started": 0,
+      "first_party_files": 920, "first_party_physical_lines": 280139, "first_party_function_nodes": 12909,
+      "known_server_addresses": 244, "explicit_browser_calls": 304,
+      "structure_sha256": "19a96b8bef5eeda53b8c382a235fffe4ad6b4a9b4f9fb78c514c02e48b7f8b32",
+      "method_sha256": "9a2d1a1458d39c716817864aabe673fcf97fd975610248df317e9ef6cc502fba",
+      "evidence": "docs/architecture/SOURCE_AUDIT_2026-11-21.md#application-destination-check-http-owner"
+    },
     "fit_completion_snapshot": {
       "source": "704c3913fb50c12df3baee0b31a2f42e7308717f", "matched_http_responses": 20,
       "focused_rust_passed": 96, "real_model_starts": 0,

@@ -1755,6 +1755,33 @@ The structural ledger SHA-256 is
 `9bdcdac9f2396143d19e264c2c2022ba4e2c3271b795c393b19673eb42598d8f`.
 [HTTP owner](../../apps/web_app/src/listing_inspection_routes.rs) · [Task and replay tests](../../apps/web_app/src/candidate_task.rs)
 
+### Application destination check HTTP owner
+
+At `dafb6669`, one owner handles the four application-check requests. Start
+takes the saved job ID and the requested route type. One workspace snapshot
+captures the listing, description and destination before the browser task
+starts. Pending returns the exact task and job IDs. Status verifies the
+checked destination against the current listing before returning evidence.
+A changed listing produces a stale receipt with the appropriate review
+status. The contact freshness request takes the job ID, checked URL, route
+type and listing revision and returns whether that binding is current.
+
+The two optimized executables matched all 21 HTTP responses across pending
+reads, malformed or unknown tasks, stale contact references, a saved role
+with a missing source application link and adjacent routes. The 22 focused
+tests include replay after a saved listing or its destination changes. Both
+app listeners closed. The HTTP comparison started no browser checks. The
+response ledger SHA-256 is
+`b36d27571851b99b6113eab8f252c8c04b08843388469a3d75e75d3ae447c0f9`.
+
+The structural ledger now covers 280,139 first-party physical lines, 920
+files and 12,909 function or callback spans. The method inventory covers
+244 registered server addresses and 304 explicit browser calls. The ledger
+SHA-256 values are
+`19a96b8bef5eeda53b8c382a235fffe4ad6b4a9b4f9fb78c514c02e48b7f8b32` and
+`9a2d1a1458d39c716817864aabe673fcf97fd975610248df317e9ef6cc502fba`.
+[Application check owner](../../apps/web_app/src/application_check_routes.rs) · [Task and replay](../../apps/web_app/src/application_check.rs) · [Saved listing binding](../../apps/web_app/src/saved_listing_binding.rs)
+
 ### Form preview, fill and readback
 
 The manual pass read the production form preview from its inputs through
