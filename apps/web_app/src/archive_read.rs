@@ -17,6 +17,7 @@ use std::{
         Arc,
     },
     thread::{self, JoinHandle},
+    time::Duration,
 };
 use waypoint_domain::Sha256Digest;
 use waypoint_workspace::Workspace;
@@ -29,6 +30,7 @@ const INPUT_BYTES: usize = 4096;
 const OUTPUT_BYTES: usize = 16 * 1024 * 1024;
 // Leave transport capacity for Stop, workspace controls and report verification.
 const WAITING: usize = 2;
+const RANK_TIMEOUT: Duration = Duration::from_secs(20);
 const BUSY: &str = "Saved application records are being read. Try again shortly.";
 const UNAVAILABLE: &str = "The application record reader returned an invalid response.";
 
@@ -92,9 +94,17 @@ pub(crate) struct Pending {
     // At most two queued upload bodies in addition to the active file worker.
     waiting: VecDeque<(usize, Task, Vec<u8>)>,
     exit_unconfirmed: bool,
+    ranking_only: bool,
 }
 
 impl Pending {
+    pub(crate) fn for_ranking() -> Self {
+        Self {
+            ranking_only: true,
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn handle(
         &mut self,
         ws: &Workspace,
@@ -103,6 +113,9 @@ impl Pending {
         request: &mut Request,
     ) -> bool {
         let workspace = workspace_read::Route::select(request);
+        if self.ranking_only != matches!(workspace, Some(workspace_read::Route::RankedPage)) {
+            return false;
+        }
         if workspace.is_none() && request.method != "POST" {
             return false;
         }
@@ -353,6 +366,10 @@ fn launch(
         return Err(task.start_failed("Application record request exceeds its size limit"));
     }
     let workspace_reply = matches!(&task, Task::ReadWorkspace(_));
+    let ranked_page = matches!(
+        &task,
+        Task::ReadWorkspace(workspace_read::Read::RankedPage(_))
+    );
     let cancel = Arc::new(AtomicBool::new(false));
     let stop = cancel.clone();
     let worker = thread::Builder::new()
@@ -367,7 +384,11 @@ fn launch(
                 } else {
                     OUTPUT_BYTES
                 },
-                timeout: FILE_TIMEOUT,
+                timeout: if ranked_page {
+                    RANK_TIMEOUT
+                } else {
+                    FILE_TIMEOUT
+                },
             }
             .exchange(path, bytes, payload, &stop, &mut exit_verified)
             .and_then(|bytes| {
@@ -462,7 +483,12 @@ pub(crate) fn worker_main() -> i32 {
         match request {
             Task::ReadWorkspace(read) => {
                 let mut response = Response::default();
-                let result = Workspace::open_workspace_reader_nowait(&path)
+                let workspace = if matches!(&read, workspace_read::Read::RankedPage(_)) {
+                    Workspace::open_workspace_rank_worker(&path)
+                } else {
+                    Workspace::open_workspace_reader_nowait(&path)
+                };
+                let result = workspace
                     .map_err(RequestError::from)
                     .and_then(|workspace| read.reply(&workspace, &mut response));
                 if let Err(error) = result {

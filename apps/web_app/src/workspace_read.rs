@@ -17,6 +17,8 @@ use waypoint_store::{
 };
 use waypoint_workspace::{DiscoveryTarget, ListingActivity, RankOrder, RankedEntry, Workspace};
 
+mod ranked_pages;
+
 pub(crate) enum Route {
     State { gzip: bool },
     SharedState,
@@ -25,6 +27,7 @@ pub(crate) enum Route {
     DocumentLibrary,
     DocumentRoles,
     SelectedJob,
+    RankedPage,
     ReviewQueue,
     ShortlistSelection,
     ListingDescription,
@@ -45,6 +48,7 @@ impl Route {
             ("GET", "/api/documents/library") => Some(Self::DocumentLibrary),
             ("POST", "/api/documents/roles") => Some(Self::DocumentRoles),
             ("POST", "/api/jobs/selected") => Some(Self::SelectedJob),
+            ("POST", "/api/jobs/ranked-page") => Some(Self::RankedPage),
             ("POST", "/api/jobs/review-queue") => Some(Self::ReviewQueue),
             ("POST", "/api/jobs/shortlist-context") => Some(Self::ShortlistSelection),
             ("POST", "/api/listing-description") => Some(Self::ListingDescription),
@@ -86,6 +90,7 @@ impl Route {
                     .map_err(|error| error.to_string())?;
                 Read::SelectedJob { job }
             }
+            Self::RankedPage => Read::RankedPage(ranked_pages::Search::bind(&request.body)?),
             Self::ReviewQueue => Read::ReviewQueue {
                 jobs: saved_job_ids(request, 20)?,
             },
@@ -165,6 +170,7 @@ pub(crate) enum Read {
     SelectedJob {
         job: JobIdentityId,
     },
+    RankedPage(ranked_pages::Search),
     ReviewQueue {
         jobs: Vec<JobIdentityId>,
     },
@@ -273,6 +279,7 @@ impl Read {
                 let context = ws.read_snapshot(|ws| selected_job(ws, &job))?;
                 write_snapshot(stream, &context, false)?;
             }
+            Self::RankedPage(search) => write_snapshot(stream, &search.read(ws)?, true)?,
             Self::ReviewQueue { jobs } => {
                 let entries =
                     ws.read_snapshot(|ws| selected_job_entries(ws, jobs, review_queue_status))?;

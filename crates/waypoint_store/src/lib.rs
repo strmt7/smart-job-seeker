@@ -575,6 +575,7 @@ const MIGRATIONS: &[&str] = &[
        UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='document_role_revision';
      END;
      UPDATE meta SET value='65' WHERE key='schema_version';",
+    include_str!("ranked_pages.sql"),
 ];
 
 pub mod archive_history;
@@ -595,6 +596,7 @@ pub mod model_preferences;
 pub mod prefill_grants;
 pub mod profile;
 pub mod published_salary;
+pub mod ranked_pages;
 pub mod review;
 pub mod search_history;
 pub mod source_runs;
@@ -602,6 +604,16 @@ pub mod source_runs;
 pub mod sqlcipher;
 pub mod work;
 pub use work::{StoredClaim, StoredGrant, StoredPacket};
+
+/// Compare saved search text after Unicode composition and lowercasing.
+pub fn normalize_job_search(value: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    if value.is_ascii() {
+        value.to_ascii_lowercase()
+    } else {
+        value.nfc().collect::<String>().to_lowercase()
+    }
+}
 
 /// One append-only submission-journal record.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -2,12 +2,17 @@
 use crate::{Workspace, WorkspaceError, STALE_AFTER_SECONDS};
 use std::cmp::Ordering;
 use waypoint_connectors::jobicy_location;
+use waypoint_domain::Sha256Digest;
 use waypoint_domain::{posting_identity::matching_jobicy_listing_id, JobIdentityId};
 use waypoint_search::{
     check_constraints_with_remote_location, freshness, CampaignConstraints, ConstraintOutcome,
     EvidenceMatcher, Freshness,
 };
 use waypoint_store::StoredJob;
+use waypoint_store::{
+    ranked_pages::{RankFilter, RankPage, RankPosition, RankRevision},
+    StoreError,
+};
 
 /// Strict results and the excluded bucket, returned separately (D3).
 #[derive(Debug, Clone, Default)]
@@ -85,6 +90,13 @@ impl RankOrder {
 }
 
 impl RankedEntry {
+    pub fn into_job_with_order(self) -> (StoredJob, RankOrder) {
+        match self {
+            Self::Eligible(row) => (row.job, RankOrder::Eligible(row.score)),
+            Self::Excluded(row) => (row.job, RankOrder::Excluded),
+        }
+    }
+
     pub fn job(&self) -> &StoredJob {
         match self {
             Self::Eligible(row) => &row.job,
@@ -101,6 +113,35 @@ impl RankedEntry {
 }
 
 impl Workspace {
+    pub fn rank_revision(&self) -> Result<RankRevision, WorkspaceError> {
+        Ok(self.store.rank_revision()?)
+    }
+
+    pub fn publish_rank_positions<E: From<StoreError>>(
+        &self,
+        order_revision: u64,
+        key: &Sha256Digest,
+        publication_id: &str,
+        positions: &[RankPosition],
+        ranking_inputs_current: impl FnOnce() -> Result<bool, E>,
+    ) -> Result<bool, E> {
+        self.store.publish_rank_positions(
+            order_revision,
+            key,
+            publication_id,
+            positions,
+            ranking_inputs_current,
+        )
+    }
+
+    pub fn ranked_position_page(
+        &self,
+        filter: &RankFilter<'_>,
+        after: Option<u64>,
+    ) -> Result<RankPage, WorkspaceError> {
+        Ok(self.store.ranked_position_page(filter, after)?)
+    }
+
     /// Strict-first ranking with a separate excluded bucket (D3).
     pub fn ranked(
         &self,

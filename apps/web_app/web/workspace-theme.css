@@ -432,3 +432,11 @@ button.secondary-button { background: var(--surface); color: var(--accent); bord
 
 .ranked-recovery > :is(.search, .review-filter, .reviewed-sort),
 .ranked-recovery .bulk-actions { display: none; }
+.ranked-pages { margin-block: 12px; min-width: 0; }
+.ranked-pages > summary { cursor: pointer; font-weight: 600; }
+.ranked-page-filters { display: grid; gap: 6px; margin-block: 8px; }
+.ranked-page-filters > label:not(:has(input[type=checkbox])) { display: grid; gap: 4px; }
+.ranked-page-filters :is(input[type=search], select) { box-sizing: border-box; width: 100%; min-width: 0; }
+.ranked-page-results { padding-inline-start: 24px; overflow-wrap: anywhere; }
+.ranked-page-job { margin-block: 6px; }
+.ranked-pages [aria-disabled=true] { opacity: .55; }

@@ -1937,7 +1937,7 @@ function showRankedRecovery() {
     finally { retry.disabled = false; }
   });
   const jobs = document.querySelector('#jobs');
-  jobs.replaceChildren(field, open, retry, message);
+  jobs.replaceChildren(field, open, retry, message, rankedRecoveryPages(selectSavedJob));
   if (selectedJobs.size) {
     jobs.append(recoveredShortlistSelection(async ids => {
       const current = activeJobId;
@@ -1959,6 +1959,113 @@ function showRankedRecovery() {
       if (stillRestoring()) selectedStatus.textContent = error.message;
     });
   }
+}
+
+function rankedRecoveryPages(openJob) {
+  const panel = element('details', '', 'ranked-pages');
+  const filters = element('form', '', 'ranked-page-filters');
+  const search = document.createElement('input');
+  search.type = 'search';
+  search.maxLength = 512;
+  const searchLabel = element('label', 'Filter ranked jobs');
+  searchLabel.append(search);
+  const visibility = document.createElement('select');
+  visibility.append(new Option('Active jobs', 'active'), new Option('Archived jobs', 'archived'),
+    new Option('Availability needs review', 'availability'), new Option('All saved jobs', 'all'));
+  const viewLabel = element('label', 'Ranked job visibility');
+  viewLabel.append(visibility);
+  const review = document.createElement('input');
+  review.type = 'checkbox';
+  const reviewLabel = element('label', ' Needs manual review');
+  reviewLabel.prepend(review);
+  const apply = element('button', 'Apply ranked filters');
+  apply.type = 'submit';
+  filters.append(searchLabel, viewLabel, reviewLabel, apply);
+
+  const results = element('ol', '', 'ranked-page-results');
+  const status = element('p', '', 'footnote');
+  status.setAttribute('role', 'status');
+  const navigation = element('div', '', 'multi-paging');
+  const previous = element('button', 'Previous ranked page');
+  const next = element('button', 'Next ranked page');
+  const refreshPage = element('button', 'Refresh ranked pages');
+  previous.type = next.type = refreshPage.type = 'button';
+  navigation.append(previous, next, refreshPage);
+  panel.append(element('summary', 'Browse ranked pages'), filters, status, results, navigation);
+
+  let trail = [null], nextCursor = null, filtersApplied, total = 0;
+  let request = 0, pending = false;
+  function updateNavigation() {
+    previous.setAttribute('aria-disabled', String(pending || trail.length === 1));
+    next.setAttribute('aria-disabled', String(pending || nextCursor === null));
+    refreshPage.setAttribute('aria-disabled', String(pending));
+  }
+  async function load(page, wanted) {
+    const sequence = ++request;
+    const current = () => panel.isConnected && sequence === request;
+    const fetchPage = cursor => readWorkspace('/api/jobs/ranked-page', {...wanted, cursor});
+    pending = true;
+    updateNavigation();
+    status.textContent = 'Loading ranked jobs…';
+    results.replaceChildren();
+    try {
+      let data = await fetchPage(page[page.length - 1]);
+      if (!current()) return;
+      const changed = data.status === 'changed';
+      if (changed) {
+        page = [null];
+        data = await fetchPage(null);
+        if (!current()) return;
+      }
+      if (data.status !== 'current') throw new Error('Ranked jobs changed again. Refresh to retry.');
+      if (page.length === 1) total = data.total;
+      filtersApplied = wanted;
+      nextCursor = data.next;
+      trail = page;
+      results.replaceChildren(...data.jobs.map(job => {
+        const row = element('li', '', 'ranked-page-job');
+        const open = element('button', job.title, 'job-title');
+        open.type = 'button';
+        open.setAttribute('aria-label', `Open ${job.title} at ${job.employer}`);
+        open.addEventListener('click', async () => {
+          open.disabled = true;
+          try { await openJob(job.id, current); }
+          catch (error) { if (current()) status.textContent = error.message; }
+          finally { open.disabled = false; }
+        });
+        const details = [job.employer, job.location, job.excluded && 'Outside search criteria',
+          job.archived && 'Archived', job.availability_review && 'Availability needs review'].filter(Boolean);
+        row.append(open, element('p', details.join(' · '), 'footnote'));
+        return row;
+      }));
+      const label = total === 1 ? 'job' : 'jobs';
+      status.textContent = (changed ? 'Saved jobs changed. ' : '')
+        + (total ? `Page ${trail.length} · ${data.jobs.length} shown · ${total} ${label}` : 'No ranked jobs match these filters.');
+    } catch (error) {
+      if (!current()) return;
+      trail = [null];
+      nextCursor = null;
+      results.replaceChildren();
+      status.textContent = `Could not load ranked jobs. ${error.message}`;
+    } finally {
+      if (current()) {
+        pending = false;
+        updateNavigation();
+      }
+    }
+  }
+  const searchFirstPage = () => load([null], {query: search.value, visibility: visibility.value, review_only: review.checked});
+  filters.addEventListener('submit', event => { event.preventDefault(); void searchFirstPage(); });
+  refreshPage.addEventListener('click', () => { if (!pending) void searchFirstPage(); });
+  previous.addEventListener('click', () => {
+    if (!pending && trail.length > 1) void load(trail.slice(0, -1), filtersApplied);
+  });
+  next.addEventListener('click', () => {
+    if (!pending && nextCursor !== null) void load([...trail, nextCursor], filtersApplied);
+  });
+  panel.addEventListener('toggle', () => { if (panel.open && request === 0) void searchFirstPage(); });
+  updateNavigation();
+  return panel;
 }
 
 function renderSavedJobCard(row, { expandedRecords, expandedDuplicateReviews, reviewById, observationElapsed, fitEntries }) {

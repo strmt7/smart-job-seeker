@@ -8932,6 +8932,8 @@ fn serve_open_workspace(
     #[cfg(windows)]
     let mut archive_reads = job_capture::archive_read::Pending::default();
     #[cfg(windows)]
+    let mut ranked_reads = job_capture::archive_read::Pending::for_ranking();
+    #[cfg(windows)]
     let mut email_preparations = job_capture::email_prepare_worker::Pending::default();
     let mut index_worker = indexer.map(|indexer| {
         let index_stop = stop.clone();
@@ -9077,6 +9079,7 @@ fn serve_open_workspace(
         {
             report_reads.poll(&ws, &mut transport);
             archive_reads.poll(&mut ws, &mut transport);
+            ranked_reads.poll(&mut ws, &mut transport);
             email_preparations.poll(&ws, &mut transport);
         }
         while let Some((waiters, result)) = settings_reads.collect() {
@@ -9102,6 +9105,7 @@ fn serve_open_workspace(
             #[cfg(windows)]
             let handled = report_reads.handle(&ws, &mut transport, id, &request)
                 || archive_reads.handle(&ws, &mut transport, id, &mut request)
+                || ranked_reads.handle(&ws, &mut transport, id, &mut request)
                 || email_preparations.handle(&ws, &mut transport, id, &request);
             #[cfg(not(windows))]
             let handled = false;
@@ -9158,6 +9162,7 @@ fn serve_open_workspace(
     {
         report_reads.request_stop();
         archive_reads.request_stop();
+        ranked_reads.request_stop();
         email_preparations.request_stop();
     }
     drop(transport);
@@ -9166,6 +9171,7 @@ fn serve_open_workspace(
     {
         drop(report_reads);
         drop(archive_reads);
+        drop(ranked_reads);
         drop(email_preparations);
     }
     if let Err(error) = job_capture::shutdown(&ws) {

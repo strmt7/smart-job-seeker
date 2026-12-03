@@ -539,6 +539,26 @@ impl Workspace {
         Self::open_read_only(path, true)
     }
 
+    /// Attach the contained ranking worker under the live owner's workspace lock.
+    /// Only the derived order is published, in the same database as its inputs.
+    #[cfg(windows)]
+    pub fn open_workspace_rank_worker(path: &Path) -> Result<Self, WorkspaceError> {
+        let sealer = waypoint_seal::platform_sealer();
+        let (store, encrypted) = match path.file_name().and_then(|name| name.to_str()) {
+            Some("jobs.sqlite3") => (Store::open_existing_nowait(path, sealer)?, false),
+            #[cfg(feature = "sqlcipher")]
+            Some("jobs.encrypted.sqlite3") => {
+                (Self::encrypted_background_store(path, sealer)?, true)
+            }
+            _ => {
+                return Err(WorkspaceError::Export(
+                    "Invalid ranked workspace path".into(),
+                ))
+            }
+        };
+        Ok(Self::attached_workspace(path, store, encrypted))
+    }
+
     fn open_read_only(path: &Path, nowait: bool) -> Result<Self, WorkspaceError> {
         let sealer = waypoint_seal::platform_sealer();
         let (store, database_encrypted) = match path.file_name().and_then(|name| name.to_str()) {
@@ -556,7 +576,11 @@ impl Workspace {
                 ))
             }
         };
-        Ok(Self {
+        Ok(Self::attached_workspace(path, store, database_encrypted))
+    }
+
+    fn attached_workspace(path: &Path, store: Store, database_encrypted: bool) -> Self {
+        Self {
             store,
             registry: default_registry(),
             budgets: ResourceBudgets::default(),
@@ -567,7 +591,7 @@ impl Workspace {
             database_encrypted,
             legacy_plaintext: false,
             _workspace_lock: None,
-        })
+        }
     }
 
     pub fn read_snapshot<T, E: From<StoreError>>(

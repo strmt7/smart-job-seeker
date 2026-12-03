@@ -1075,3 +1075,44 @@ inspection for its exact role and preserving a newer pointer after an older
 task lookup fails. All 198 JavaScript cases passed. The compiled browser
 receipt used asset SHA-256
 `73392d87e92385e46e6a5059ffbbac76411475198ab651666fbc757309ad2fce`.
+
+### Browsing durable ranked pages · 3 December 2026
+
+The compiled app now offers **Browse ranked pages** when a workspace exceeds
+the full snapshot limit. It orders jobs with the existing scorer and tie-breaks,
+keeps only the derived positions and search text in the workspace database,
+and opens details separately by the selected ID. Each page shows up to 50 jobs.
+It supports all jobs, active, archived, availability review, manual review and
+case-insensitive search with canonical Unicode composition.
+
+The loopback run walked 10,447 pages across 50,000, 90,000 and 120,000 fictional
+jobs. Every ID matched the applicable filter of the existing scorer's complete
+order, including mixed scores, exact ties and the excluded bucket. The first
+120,000-job build and page took 2.62 seconds in this run. The median for cached
+pages was 1.12–1.72 ms across the six views. The sparse availability and review
+views spent 342 and 300 ms on their first pages, including exact counts. The
+largest response was 4,379 compressed bytes and 12,528 decoded bytes across the
+120,000-job views. The rank table and its index occupied 27,459,584 bytes.
+The API walk retried six transient `workspace_busy` responses. Treat these
+single-machine timings as measurements of this fixture.
+
+Schema 65 upgraded to 66 on all three original workspace copies. A subsequent
+archive write expired the cursor and reused the same order. A description
+change produced a distinct generation, and a fresh process read that exact
+order. The migration and rollback test left the previous generation intact
+after a refused or interrupted publication. A second test verified that a
+personal name or application stage edit preserves the current cursor and that
+a reviewed qualification change requires a new order. At 1,280 and 412 pixels,
+the actual compiled browser restarted an expired page, announced the change,
+retained focus on the pagination control and kept the selected job available.
+All 11 owned processes and listeners closed. The Linux suite passed 1,534 Rust
+tests, 198 JavaScript cases and 90 compiled layout cases. The benchmark asset
+SHA-256 was `27cf6e68935b10d5bf94df8f49b0ad690022d8d13d7078b856e1b61d56ee214f`.
+
+The regular ranked workspace still uses the shared snapshot. The fallback
+pages support browsing and exact selection. Fit order, observation-only
+filtering and bulk actions still need their own paged checks before replacing
+the regular view. The encrypted Windows build has a separate ranking worker
+and an added reopen test. Its native run, process interruption and publication
+under sustained cross-worker writes still need qualification.
+[SQLite query planning](https://www.sqlite.org/queryplanner.html) · [SQLite transaction behavior](https://www.sqlite.org/lang_transaction.html) · [W3C status messages](https://www.w3.org/WAI/WCAG21/Understanding/status-messages)

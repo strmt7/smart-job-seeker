@@ -2,7 +2,6 @@
 use crate::{Store, StoreError};
 use rusqlite::{params, OptionalExtension, Params, Row};
 use serde::{Deserialize, Serialize};
-use unicode_normalization::UnicodeNormalization;
 use waypoint_domain::{JobIdentityId, Sha256Digest};
 
 const PAGE_SIZE: usize = 50;
@@ -83,16 +82,8 @@ fn matches_role(row: &Row<'_>, text: &mut String, words: &[&str]) -> Result<bool
         text.make_ascii_lowercase();
         return Ok(words.iter().all(|word| text.contains(word)));
     }
-    let text = normalized(text);
+    let text = crate::normalize_job_search(text);
     Ok(words.iter().all(|word| text.contains(word)))
-}
-
-fn normalized(value: &str) -> String {
-    if value.is_ascii() {
-        value.to_ascii_lowercase()
-    } else {
-        value.nfc().collect::<String>().to_lowercase()
-    }
 }
 
 #[derive(Serialize)]
@@ -129,7 +120,7 @@ impl Store {
                 [],
                 |row| row.get(0),
             )?;
-            let query = normalized(query);
+            let query = crate::normalize_job_search(query);
             let words: Vec<_> = query.split_whitespace().collect();
             let search = Sha256Digest::of(&words.join(" "));
             let selection = |id: &JobIdentityId| {
