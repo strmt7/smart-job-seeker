@@ -3,7 +3,7 @@
 use crate::{
     fit_assessment_inputs, fit_batch_summary, fit_review_revision, fit_sort_batch,
     fit_source_coverage, fit_task, json_reply, model_preferences, now, random_id, read_fit,
-    request_error::RequestError,
+    request_error::RequestError, FitAssessmentInputs,
 };
 use serde_json::{json, Value};
 use std::io::Write;
@@ -60,36 +60,17 @@ fn start(
     #[cfg(test)] readiness_fixture: Option<std::net::SocketAddr>,
 ) -> Result<Value, RequestError> {
     let job_id = saved_job(body)?;
-    let (pool, instructions, listing, digest) = fit_assessment_inputs(ws, &job_id)?;
+    let FitAssessmentInputs {
+        pool,
+        instructions,
+        listing,
+        digest,
+    } = fit_assessment_inputs(ws, &job_id)?;
     if pool.facts.is_empty() && instructions.trim().is_empty() {
         return Err("Add reviewed qualifications or search instructions first".into());
     }
     let task_id = random_id()?;
-    let job = ws
-        .job(&job_id)
-        .map_err(|e| e.to_string())?
-        .ok_or("Job not found")?;
-    let description = ws
-        .job_description(&job_id)
-        .map_err(|e| e.to_string())?
-        .unwrap_or_default();
-    // The model still receives only its bounded excerpt. The separate
-    // source is used solely for deterministic citation checks.
-    let source_bytes = [
-        job.title.len(),
-        job.employer.len(),
-        job.location.len(),
-        description.len(),
-        "Title: \nEmployer: \nLocation: \nDescription: ".len(),
-    ]
-    .into_iter()
-    .try_fold(0usize, usize::checked_add);
-    let verification_text = source_bytes.filter(|size| *size <= 1_048_576).map(|_| {
-        format!(
-            "Title: {}\nEmployer: {}\nLocation: {}\nDescription: {}",
-            job.title, job.employer, job.location, description
-        )
-    });
+    let verification_text = listing.verification_text();
     let choice = model_preferences::for_native(ws)?;
     let fit_runtime = fit_task::Runtime::Native(choice);
     #[cfg(test)]
@@ -102,7 +83,7 @@ fn start(
         pool,
         instructions,
         fit_task::FitListing {
-            model_text: listing,
+            model_text: listing.excerpt,
             verification_text,
         },
     )?;
@@ -134,12 +115,17 @@ fn status(ws: &mut Workspace, body: &Value) -> Result<Value, RequestError> {
     if result["status"] == "complete" {
         let job_id = JobIdentityId::new(result["job_id"].as_str().ok_or("missing job")?)
             .map_err(|e| e.to_string())?;
-        let (_, instructions, listing, digest) = fit_assessment_inputs(ws, &job_id)?;
+        let FitAssessmentInputs {
+            instructions,
+            listing,
+            digest,
+            ..
+        } = fit_assessment_inputs(ws, &job_id)?;
         if result["input_digest"].as_str() != Some(digest.as_str()) {
             result = json!({"status":"failed","error":"Job or candidate inputs changed during assessment; assess again"});
         } else if result["saved"].is_null() {
             result["assessment"]["source_coverage"] =
-                fit_source_coverage(ws, &job_id, &listing, &instructions)?;
+                fit_source_coverage(ws, &job_id, &listing.excerpt, &instructions)?;
             result["assessment"]["qualification_coverage"] =
                 json!(fit_task::qualification_coverage(&result["assessment"]));
             result["assessment"]["preference_coverage"] =
@@ -213,7 +199,7 @@ fn save_review(ws: &mut Workspace, body: &Value) -> Result<Value, RequestError> 
         .ok_or("Saved assessment is unavailable")?;
     let mut saved: Value =
         serde_json::from_slice(&bytes).map_err(|_| "Stored assessment is invalid")?;
-    let (_, _, _, digest) = fit_assessment_inputs(ws, &job_id)?;
+    let digest = fit_assessment_inputs(ws, &job_id)?.digest;
     if saved["input_digest"].as_str() != Some(digest.as_str()) {
         return Err("The assessment is stale; assess the current job again".into());
     }

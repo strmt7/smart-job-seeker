@@ -735,23 +735,55 @@ fn fit_inputs(
     Ok((facts, instructions, listing, digest))
 }
 
-/// Bind all active facts while keeping the model's evidence pool bounded.
-/// Omitted facts invalidate prior assessments but are not evaluated by the model.
+/// Candidate and listing inputs evaluated together for one saved assessment.
+struct FitAssessmentInputs {
+    pool: fit_task::FactPool,
+    instructions: String,
+    listing: FitListingRead,
+    digest: String,
+}
+
+/// Reads the candidate and saved `job_id` in one SQLite snapshot. Returns
+/// the bounded model inputs, citation source and the digest used for freshness.
+/// The digest includes active facts omitted from the model's evidence pool.
+///
+/// # Errors
+/// Returns an error if the job is missing or the workspace inputs cannot be read.
 fn fit_assessment_inputs(
     ws: &Workspace,
     job_id: &JobIdentityId,
-) -> Result<(fit_task::FactPool, String, String, String), String> {
-    let (facts, instructions) = fit_candidate_context(ws)?;
-    let facts_digest = ws.active_facts_digest().map_err(|e| e.to_string())?;
-    let (pool, listing, digest) =
-        fit_assessment_digest(ws, job_id, &facts, &instructions, &facts_digest)?;
+) -> Result<FitAssessmentInputs, request_error::RequestError> {
+    let (facts, full_instructions, facts_digest, saved_listing) =
+        ws.read_snapshot(|ws| -> Result<_, request_error::RequestError> {
+            let facts = fit_reviewed_facts(ws).map_err(|error| error.to_string())?;
+            let full_instructions = load_fit_instructions(ws)?;
+            let facts_digest = ws
+                .active_facts_digest()
+                .map_err(|error| error.to_string())?;
+            let listing = FitListingRead::saved_fields(ws, job_id)?;
+            Ok((facts, full_instructions, facts_digest, listing))
+        })?;
+    let instructions = full_instructions.chars().take(2000).collect::<String>();
+    let listing = FitListingRead::from_saved(saved_listing);
+    let (pool, digest) = listing.digest(&facts, &instructions, &full_instructions, &facts_digest);
     let distinct = facts.iter().collect::<std::collections::HashSet<_>>().len();
     let pool = fit_task::FactPool {
         facts: pool,
         available: facts.len(),
         duplicate_texts: facts.len() - distinct,
     };
-    Ok((pool, instructions, listing, digest))
+    Ok(FitAssessmentInputs {
+        pool,
+        instructions,
+        listing,
+        digest,
+    })
+}
+
+struct FitListingFields {
+    job: waypoint_store::StoredJob,
+    description: String,
+    remote: Option<bool>,
 }
 
 struct FitListingRead {
@@ -764,6 +796,11 @@ struct FitListingRead {
 
 impl FitListingRead {
     fn load(ws: &Workspace, job_id: &JobIdentityId) -> Result<Self, String> {
+        Ok(Self::from_saved(Self::saved_fields(ws, job_id)?))
+    }
+
+    /// Reads the saved fields needed to compare and cite the listing for `job_id`.
+    fn saved_fields(ws: &Workspace, job_id: &JobIdentityId) -> Result<FitListingFields, String> {
         let job = ws
             .job(job_id)
             .map_err(|error| error.to_string())?
@@ -775,15 +812,48 @@ impl FitListingRead {
         let remote = ws
             .job_remote_status(job_id)
             .map_err(|error| error.to_string())?;
+        Ok(FitListingFields {
+            job,
+            description,
+            remote,
+        })
+    }
+
+    /// Samples a bounded model excerpt from the already captured `fields`.
+    fn from_saved(fields: FitListingFields) -> Self {
+        let FitListingFields {
+            job,
+            description,
+            remote,
+        } = fields;
         let full = fit_listing_text(&job, &description, remote);
         let total_chars = full.chars().count();
         let (excerpt, used_chars) = fit_listing_excerpt_counted(&full, total_chars);
-        Ok(Self {
+        Self {
             job,
             description,
             excerpt,
             used_chars,
             total_chars,
+        }
+    }
+
+    /// Returns exact source text for citation checks when it fits in 1 MiB.
+    fn verification_text(&self) -> Option<String> {
+        let source_bytes = [
+            self.job.title.len(),
+            self.job.employer.len(),
+            self.job.location.len(),
+            self.description.len(),
+            "Title: \nEmployer: \nLocation: \nDescription: ".len(),
+        ]
+        .into_iter()
+        .try_fold(0usize, usize::checked_add)?;
+        (source_bytes <= 1_048_576).then(|| {
+            format!(
+                "Title: {}\nEmployer: {}\nLocation: {}\nDescription: {}",
+                self.job.title, self.job.employer, self.job.location, self.description
+            )
         })
     }
 
@@ -833,6 +903,7 @@ impl FitListingRead {
     }
 }
 
+#[cfg(test)]
 fn fit_assessment_digest(
     ws: &Workspace,
     job_id: &JobIdentityId,
@@ -10152,7 +10223,7 @@ mod tests {
         assert_eq!(facts.iter().filter(|fact| *fact == repeated).count(), 2);
         let saved = manual_job::add(&mut workspace, &json!({"url":"https://example.org/inventory","title":"Inventory supervisor","employer":"Fictional employer"}), 1).unwrap();
         let job = JobIdentityId::new(saved["id"].as_str().unwrap()).unwrap();
-        let (pool, _, _, _) = fit_assessment_inputs(&workspace, &job).unwrap();
+        let pool = fit_assessment_inputs(&workspace, &job).unwrap().pool;
         assert_eq!(pool.facts, [repeated, corrected]);
         assert_eq!(pool.available, 3);
         assert_eq!(pool.duplicate_texts, 1);
@@ -10440,20 +10511,21 @@ mod tests {
         let prefix = "x".repeat(2000);
         ws.save_candidate_profile(&json!({"instructions":format!("{prefix} first")}).to_string())
             .unwrap();
-        let (_, instructions, listing, before) = fit_assessment_inputs(&ws, &id).unwrap();
-        let coverage = fit_source_coverage(&ws, &id, &listing, &instructions).unwrap();
+        let before = fit_assessment_inputs(&ws, &id).unwrap();
+        let coverage =
+            fit_source_coverage(&ws, &id, &before.listing.excerpt, &before.instructions).unwrap();
         assert_eq!(coverage["description_present"], true);
         assert!(coverage["listing_used_chars"].as_u64().unwrap() < 8000);
-        assert!(listing.contains("final requirement"));
+        assert!(before.listing.excerpt.contains("final requirement"));
         assert!(coverage["listing_total_chars"].as_u64().unwrap() > 8000);
         assert_eq!(coverage["instructions_used_chars"], 2000);
         assert!(coverage["instructions_total_chars"].as_u64().unwrap() > 2000);
         ws.save_candidate_profile(&json!({"instructions":format!("{prefix} changed")}).to_string())
             .unwrap();
-        let (_, new_instructions, new_listing, after) = fit_assessment_inputs(&ws, &id).unwrap();
-        assert_eq!(instructions, new_instructions);
-        assert_eq!(listing, new_listing);
-        assert_ne!(before, after);
+        let after = fit_assessment_inputs(&ws, &id).unwrap();
+        assert_eq!(before.instructions, after.instructions);
+        assert_eq!(before.listing.excerpt, after.listing.excerpt);
+        assert_ne!(before.digest, after.digest);
     }
 
     #[test]
@@ -11512,6 +11584,40 @@ mod tests {
     }
 
     #[test]
+    fn fit_citations_use_the_captured_listing_with_a_byte_limit() {
+        let mut ws = Workspace::in_memory().unwrap();
+        let saved = manual_job::add(
+            &mut ws,
+            &json!({"url":"https://example.invalid/role","title":"Ingénieur","employer":"Fictional lab",
+                "location":"Montréal","description":"Check calibration.\nKeep this source exactly."}),
+            1,
+        )
+        .unwrap();
+        let job = JobIdentityId::new(saved["id"].as_str().unwrap()).unwrap();
+        let captured = fit_assessment_inputs(&ws, &job).unwrap();
+        let expected = "Title: Ingénieur\nEmployer: Fictional lab\nLocation: Montréal\nDescription: Check calibration.\nKeep this source exactly.";
+        assert_eq!(
+            captured.listing.verification_text().as_deref(),
+            Some(expected)
+        );
+        assert!(captured.listing.excerpt.contains("Check calibration."));
+
+        let mut fields = FitListingRead::saved_fields(&ws, &job).unwrap();
+        let prefix_bytes =
+            expected.split_once("Description: ").unwrap().0.len() + "Description: ".len();
+        fields.description = "x".repeat(1_048_576 - prefix_bytes);
+        let at_limit = FitListingRead::from_saved(fields);
+        assert_eq!(at_limit.verification_text().unwrap().len(), 1_048_576);
+        assert!(at_limit.excerpt.contains(FIT_LISTING_GAP));
+
+        let mut above_limit = FitListingRead::saved_fields(&ws, &job).unwrap();
+        above_limit.description = "x".repeat(1_048_577 - prefix_bytes);
+        assert!(FitListingRead::from_saved(above_limit)
+            .verification_text()
+            .is_none());
+    }
+
+    #[test]
     fn fit_assessment_tracks_requisition_and_url_without_changing_the_prompt() {
         let mut ws = Workspace::in_memory().unwrap();
         let added = manual_job::add(
@@ -11524,21 +11630,24 @@ mod tests {
         )
         .unwrap();
         let id = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
-        let (_, _, model_text, original_digest) = fit_assessment_inputs(&ws, &id).unwrap();
+        let baseline = fit_assessment_inputs(&ws, &id).unwrap();
         let mut original = ws.job(&id).unwrap().unwrap();
         original.last_seen = Some("2".into());
         original.state = ApplicationState::Shortlisted;
         ws.import_job(original.clone()).unwrap();
-        assert_eq!(fit_assessment_inputs(&ws, &id).unwrap().3, original_digest);
+        assert_eq!(
+            fit_assessment_inputs(&ws, &id).unwrap().digest,
+            baseline.digest
+        );
         let mut changed_requisition = original.clone();
         changed_requisition.requisition_id = Some("102".into());
         let mut changed_url = original;
         changed_url.canonical_url = Some("https://example.org/careers?job=102".into());
         for changed in [changed_requisition, changed_url] {
             ws.import_job(changed).unwrap();
-            let (_, _, current_text, digest) = fit_assessment_inputs(&ws, &id).unwrap();
-            assert_eq!(current_text, model_text);
-            assert_ne!(digest, original_digest);
+            let current = fit_assessment_inputs(&ws, &id).unwrap();
+            assert_eq!(current.listing.excerpt, baseline.listing.excerpt);
+            assert_ne!(current.digest, baseline.digest);
         }
     }
 
@@ -11662,8 +11771,9 @@ mod tests {
             .unwrap();
         ws.add_fact("Unreviewed fictional claim", FactOrigin::ModelInferred)
             .unwrap();
-        let (_, instructions, listing, _) = fit_assessment_inputs(&ws, &id).unwrap();
-        let coverage = fit_source_coverage(&ws, &id, &listing, &instructions).unwrap();
+        let inputs = fit_assessment_inputs(&ws, &id).unwrap();
+        let coverage =
+            fit_source_coverage(&ws, &id, &inputs.listing.excerpt, &inputs.instructions).unwrap();
         assert_eq!(coverage["reviewed_facts_total"], 503);
         assert_eq!(coverage["reviewed_facts_bounded"], 500);
         assert_eq!(coverage["reviewed_facts_oversized"], 1);
@@ -11675,8 +11785,9 @@ mod tests {
         let mut ws = Workspace::in_memory().unwrap();
         let added = manual_job::add(&mut ws, &json!({"url":"https://example.org/no-description","title":"Engineer","employer":"Example"}), 1).unwrap();
         let id = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
-        let (_, instructions, listing, _) = fit_assessment_inputs(&ws, &id).unwrap();
-        let coverage = fit_source_coverage(&ws, &id, &listing, &instructions).unwrap();
+        let inputs = fit_assessment_inputs(&ws, &id).unwrap();
+        let coverage =
+            fit_source_coverage(&ws, &id, &inputs.listing.excerpt, &inputs.instructions).unwrap();
         assert_eq!(coverage["description_present"], false);
         let assessment = json!({"source_coverage":coverage,"requirement_audit":{"status":"completed","listing_truncated":false,"criterion_limit_reached":false,"audit_limit_reached":false},"rubric":[{"source":"listing","importance":"required","status":"supported"}]});
         assert_eq!(fit_task::requirement_coverage(&assessment), "incomplete");
@@ -11744,12 +11855,13 @@ mod tests {
         );
         let added = manual_job::add(&mut ws, &json!({"url":"https://example.org/long-fit","title":"Engineer","employer":"Example","description":description}), 1).unwrap();
         let id = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
-        let (_, instructions, listing, _) = fit_assessment_inputs(&ws, &id).unwrap();
+        let inputs = fit_assessment_inputs(&ws, &id).unwrap();
+        let listing = &inputs.listing.excerpt;
         assert_eq!(listing.chars().count(), 8000);
         assert!(listing.starts_with("Title: Engineer"));
         assert!(listing.contains("Final requirement: fluent Japanese."));
         assert!(listing.contains("Listing text omitted"));
-        let coverage = fit_source_coverage(&ws, &id, &listing, &instructions).unwrap();
+        let coverage = fit_source_coverage(&ws, &id, listing, &inputs.instructions).unwrap();
         assert!(coverage["listing_used_chars"].as_u64().unwrap() < 8000);
         assert_eq!(coverage["listing_sampling"], "evenly_spaced");
         assert!(
@@ -11801,7 +11913,7 @@ mod tests {
         );
         let saved = manual_job::add(&mut ws, &json!({"url":"https://example.org/long-saved-fit","title":"Engineer","employer":"Example","description":description}), 1).unwrap();
         let id = JobIdentityId::new(saved["id"].as_str().unwrap()).unwrap();
-        let (_, _, _, digest) = fit_assessment_inputs(&ws, &id).unwrap();
+        let digest = fit_assessment_inputs(&ws, &id).unwrap().digest;
         ws.save_fit_assessment(
             &id,
             json!({"input_digest":digest,"assessment":{"score":50,"rubric":[]},"model":"fixture"})
@@ -11837,7 +11949,11 @@ mod tests {
         let id = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
         ws.add_fact("Fictional reviewed qualification", FactOrigin::UserAttested)
             .unwrap();
-        let (before_pool, _, _, before) = fit_assessment_inputs(&ws, &id).unwrap();
+        let FitAssessmentInputs {
+            pool: before_pool,
+            digest: before,
+            ..
+        } = fit_assessment_inputs(&ws, &id).unwrap();
         ws.save_fit_assessment(
             &id,
             json!({"input_digest":before,"assessment":{"score":73},"model":"fixture"})
@@ -11848,7 +11964,11 @@ mod tests {
         assert_eq!(read_fit(&ws, &id).unwrap()["status"], "current");
         ws.add_fact(&"Long qualification ".repeat(100), FactOrigin::UserAttested)
             .unwrap();
-        let (after_pool, _, _, after) = fit_assessment_inputs(&ws, &id).unwrap();
+        let FitAssessmentInputs {
+            pool: after_pool,
+            digest: after,
+            ..
+        } = fit_assessment_inputs(&ws, &id).unwrap();
         assert_eq!(before_pool.facts, after_pool.facts);
         assert_ne!(before, after);
         assert_eq!(read_fit(&ws, &id).unwrap()["status"], "stale");
@@ -11861,7 +11981,7 @@ mod tests {
         let mut ws = Workspace::open(dir.path()).unwrap();
         let added = manual_job::add(&mut ws, &json!({"url":"https://example.org/role","title":"Engineer","employer":"Example","description":"Fictional role"}), 1).unwrap();
         let id = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
-        let (_, _, _, digest) = fit_assessment_inputs(&ws, &id).unwrap();
+        let digest = fit_assessment_inputs(&ws, &id).unwrap().digest;
         let saved = json!({"input_digest":digest,"assessment":{"score":73},"model":"fixture"});
         ws.save_fit_assessment(&id, saved.to_string().as_bytes())
             .unwrap();
@@ -11888,7 +12008,7 @@ mod tests {
         ws.add_fact("Fictional second qualification", FactOrigin::UserAttested)
             .unwrap();
         let save = |ws: &Workspace, selected: usize| {
-            let (pool, _, _, digest) = fit_assessment_inputs(ws, &id).unwrap();
+            let FitAssessmentInputs { pool, digest, .. } = fit_assessment_inputs(ws, &id).unwrap();
             let available = pool.available;
             let assessment = json!({"score":75,"selection":{"method":"bounded_semantic_with_lexical_fallback","available_bounded":available,"pool":available,"selected":selected,"selected_facts":vec!["Fictional first qualification"; selected],"failed_batches":0,"budget_truncated":false,"selection_capped":false,"oversized_facts":0}});
             ws.save_fit_assessment(
@@ -11990,7 +12110,7 @@ mod tests {
             &json!({"instructions":"Fictional remote-only preference"}).to_string(),
         )
         .unwrap();
-        let (_, _, _, digest) = fit_assessment_inputs(&ws, &id).unwrap();
+        let digest = fit_assessment_inputs(&ws, &id).unwrap().digest;
         let assessment = json!({"score":50,"score_range":{"lower":0,"upper":100},"selection":{"method":"bounded_semantic_with_lexical_fallback","available_bounded":1,"pool":1,"selected":0,"selected_facts":[],"failed_batches":0,"budget_truncated":false,"selection_capped":false,"oversized_facts":0},"preference_coverage":"included","preference_audit":{"status":"completed"},"rubric":[{"source":"preference","importance":"required","status":"contradicted","excerpt":"Fictional remote-only preference"},{"source":"listing","importance":"required","status":"unknown","excerpt":"Fictional requirement"}]});
         ws.save_fit_assessment(
             &id,
@@ -12040,7 +12160,7 @@ mod tests {
         ] {
             let added = manual_job::add(&mut ws, &json!({"url":url,"title":title,"employer":"Fixture","description":"Fictional role"}), 1).unwrap();
             let id = JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
-            let (_, _, _, digest) = fit_assessment_inputs(&ws, &id).unwrap();
+            let digest = fit_assessment_inputs(&ws, &id).unwrap().digest;
             ws.save_fit_assessment(
                 &id,
                 json!({"input_digest":digest,"assessment":{"score":73},"model":"fixture"})

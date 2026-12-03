@@ -6869,7 +6869,7 @@ mod tests {
         )
         .unwrap();
         let id = waypoint_domain::JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
-        let (_, _, _, digest) = crate::fit_assessment_inputs(&ws, &id).unwrap();
+        let digest = crate::fit_assessment_inputs(&ws, &id).unwrap().digest;
         *TASK.lock().unwrap() = Some(Task {
             id: "fixture-unsaved".into(),
             result: Some(Ok(json!({"score":60}))),
@@ -6936,7 +6936,7 @@ mod tests {
         )
         .unwrap();
         let id = waypoint_domain::JobIdentityId::new(job["id"].as_str().unwrap()).unwrap();
-        let (_, _, _, digest) = crate::fit_assessment_inputs(&ws, &id).unwrap();
+        let digest = crate::fit_assessment_inputs(&ws, &id).unwrap().digest;
         ws.save_fit_assessment(&id, json!({"input_digest":digest,"model":"fixture","assessment":{"score":75,"rubric":[{"excerpt":"Rust","status":"unknown","importance":"required"}]}}).to_string().as_bytes()).unwrap();
         let initial = crate::read_fit(&ws, &id).unwrap();
         let original = initial["review_revision"].as_str().unwrap().to_owned();
@@ -6989,7 +6989,7 @@ mod tests {
         )
         .unwrap();
         let id = waypoint_domain::JobIdentityId::new(added["id"].as_str().unwrap()).unwrap();
-        let (_, _, _, digest) = crate::fit_assessment_inputs(&ws, &id).unwrap();
+        let digest = crate::fit_assessment_inputs(&ws, &id).unwrap().digest;
         let rubric = json!([{"source":"listing","excerpt":"Rust","status":"unknown","importance":"required"}]);
         let review = reviewed_rubric(
             &json!({"rubric":rubric}),
