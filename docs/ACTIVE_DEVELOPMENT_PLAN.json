@@ -21,9 +21,9 @@
   },
   "latest_cpu_verification": {
     "date": "2026-12-03",
-    "code_checkpoint": "c5f6d6ea419de28d3b5b8ab36565c5e4568d167d",
-    "rust_checkpoint": "c5f6d6ea419de28d3b5b8ab36565c5e4568d167d",
-    "linux_workspace": {"passed": 1548, "failed": 0, "ignored": 332, "sections": 43},
+    "code_checkpoint": "e4d227f442697564fca6706737166f509e2901af",
+    "rust_checkpoint": "e4d227f442697564fca6706737166f509e2901af",
+    "linux_workspace": {"passed": 1549, "failed": 0, "ignored": 332, "sections": 43},
     "linux_ui_scripts": {"passed": 176, "failed": 0, "all_js_files": 177, "all_js_cases": 198},
     "linux_python_tools": {"passed": 174, "failed": 0, "skipped": 19},
     "compiled_linux_viewport_cases": {"passed": 90, "failed": 0},
@@ -289,6 +289,14 @@
       "scale_jobs": 120000, "scale_exact_related_postings": 53, "scale_read_median_ms": 1.158,
       "scale_max_response_bytes": 2902, "pending_windows_run": 47130818196,
       "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#finding-other-postings-for-the-same-board-job"
+    },
+    "greenhouse_manual_posting_refresh": {
+      "source": "e4d227f442697564fca6706737166f509e2901af", "schema_upgrade": [68,69],
+      "same_id_after_import_and_move": true, "previous_route_alias_preserved": true,
+      "archive_and_shortlist_preserved": true, "exact_unsent_draft_bytes": 397,
+      "contradictory_route_refused": true, "binding_rolled_back_with_failed_board_receipt": true,
+      "pending_windows_run": 47132728779,
+      "evidence": "docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#refreshing-a-manually-saved-greenhouse-listing-in-place"
     },
     "email_composer_context_race": {
       "source": "2b7e3501356fc8d8637a710826e2647c0d37ea80", "jobs_in_fixture": 120000, "widths": [1280,412],

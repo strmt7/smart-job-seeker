@@ -1467,8 +1467,9 @@ cases. The opt-in Windows executable exported the same 120,000 jobs, with
 724.45 ms after reopening the encrypted workspace. The independent
 control finished during the cold ranked read and both listeners closed.
 The export step passed. A later keyboard divider check failed in the same
-run after 336 viewport cases with zero geometry failures. The standard
-run on the same source passed all five jobs and its keyboard check. The
+run after 336 viewport cases with zero geometry failures. A later
+standard run on `259d24d9` stopped at the same keyboard minimum. The
+standard run on the export source passed all five jobs. The
 updated qualifier waits for live viewport geometry and focus before
 sending keyboard input. It passed all three dividers and 358 Linux zoom
 cases. The rerun on Windows is pending. Use the workspace backup to
@@ -1682,3 +1683,25 @@ response of 2,902 bytes. A job without a related record returned zero.
 Both listeners closed. These timings describe one synthetic Linux
 workspace. The `c5f6d6ea` source passed 1,548 workspace tests in 43
 sections, 198 JavaScript cases and 358 Chromium zoom checks.
+
+#### Refreshing a manually saved Greenhouse listing in place
+
+The legacy import inserted another record when a user had already saved
+the exact hosted Greenhouse post. The tested `e4d227f4` change compares the
+board token and public posting ID against the hosted listing address and
+checks the existing role wording. It updates that existing record and
+persists the publisher binding in the same transaction. The first
+observation preserves previously saved notes. A deliberately rejected
+board receipt rolled back both the binding and the observation.
+
+A compiled check saved and archived a fictional shortlisted listing in
+the schema 68 app, then refreshed it through the schema 69 workspace. A
+later observation moved the same post to the European Greenhouse host.
+The app kept one saved job, retained the earlier address as an alias and
+refused a board response whose address pointed to a different post. After
+reopen it returned the exact 397-byte original unsent email. Both app
+listeners closed. The rehearsal app SHA-256 was
+`7dcdfaf6a193e298a8b7f89d6844571098b9585ffb528c4d86543acca8d9cc2c`.
+It used the same import behavior before a formatting-only cleanup. Linux
+passed 1,549 workspace tests and reran the focused regression after cleanup.
+[Greenhouse posting identifiers](https://docs.greenhouse.io/job-board.html#list-jobs) · [Google JobPosting identifier guidance](https://developers.google.com/search/docs/appearance/structured-data/job-posting)
