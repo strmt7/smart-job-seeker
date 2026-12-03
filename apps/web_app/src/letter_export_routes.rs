@@ -1,8 +1,8 @@
 //! HTTP ownership for reviewed PDF export and saved export text rechecks.
 
 use crate::{
-    attempt_record, draft_context_digest, draft_task, json_reply, letter_export, load_draft_result,
-    now, random_id, request_error::RequestError,
+    attempt_record, draft_review, draft_task, json_reply, letter_export, load_draft_result, now,
+    random_id, request_error::RequestError,
 };
 use serde_json::{json, Value};
 use std::io::Write;
@@ -41,32 +41,34 @@ fn start(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
     }
     let id = JobIdentityId::new(body["id"].as_str().ok_or("missing job id")?)
         .map_err(|e| e.to_string())?;
-    let job = ws
-        .job(&id)
-        .map_err(|e| e.to_string())?
-        .ok_or("Job not found")?;
-    if !matches!(
-        job.state,
-        ApplicationState::Shortlisted | ApplicationState::Prepared
-    ) {
-        return Err("Shortlist the job before exporting".into());
-    }
-    let kind = body["kind"].as_str().unwrap_or("cover_letter");
-    if !matches!(kind, "cv" | "cover_letter") {
-        return Err("Unknown document type".into());
-    }
-    let text = body["text"]
-        .as_str()
-        .ok_or("missing document text")?
-        .to_owned();
-    let digest = body["context_digest"]
-        .as_str()
-        .ok_or("Draft context is missing; draft again")?;
-    if draft_context_digest(ws, &id, kind)? != digest {
-        return Err(
-            "The job, qualifications, profile or template changed; draft and review again".into(),
-        );
-    }
+    let (kind, text, digest) = ws.read_snapshot(|ws| -> Result<_, RequestError> {
+        let job = ws
+            .job(&id)
+            .map_err(|e| e.to_string())?
+            .ok_or("Job not found")?;
+        if !matches!(
+            job.state,
+            ApplicationState::Shortlisted | ApplicationState::Prepared
+        ) {
+            return Err("Shortlist the job before exporting".into());
+        }
+        let kind = body["kind"].as_str().unwrap_or("cover_letter");
+        if !matches!(kind, "cv" | "cover_letter") {
+            return Err("Unknown document type".into());
+        }
+        let text = body["text"].as_str().ok_or("missing document text")?;
+        let digest = body["context_digest"]
+            .as_str()
+            .ok_or("Draft context is missing; draft again")?;
+        let (current, _) = draft_review::context_for_job(ws, &job, kind)?;
+        if current != digest {
+            return Err(
+                "The job, qualifications, profile or template changed; draft and review again"
+                    .into(),
+            );
+        }
+        Ok((kind, text, digest))
+    })?;
     let draft_provenance = match body.get("draft_id") {
         None | Some(Value::Null) => None,
         Some(Value::String(draft_id)) if !draft_id.is_empty() && draft_id.len() <= 128 => {
@@ -78,7 +80,7 @@ fn start(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
                         id.as_str(),
                         kind,
                         digest,
-                        &text,
+                        text,
                     )?)
                 }
                 Ok(_) => None,
@@ -94,7 +96,7 @@ fn start(ws: &Workspace, body: &Value) -> Result<Value, RequestError> {
         task_id.clone(),
         id.as_str().to_owned(),
         kind.to_owned(),
-        text,
+        text.to_owned(),
         digest.to_owned(),
         draft_provenance,
     )?;

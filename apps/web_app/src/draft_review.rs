@@ -25,7 +25,9 @@ pub(crate) fn draft_context_with_revision(
     context_for_job(ws, &job, kind)
 }
 
-fn context_for_job(
+/// Returns the draft digest and candidate revision for a saved `job`.
+/// Callers that already captured the job can keep all inputs in the same snapshot.
+pub(crate) fn context_for_job(
     ws: &Workspace,
     job: &StoredJob,
     kind: &str,
