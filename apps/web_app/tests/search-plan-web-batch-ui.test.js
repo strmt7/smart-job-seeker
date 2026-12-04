@@ -1,14 +1,17 @@
 const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
 const line = prefix => { const found=source.split('\n').find(s=>s.startsWith(prefix)); assert.ok(found); return found; };
+const ownerStart = source.indexOf('function expireSearchPlan(');
+const ownerEnd = source.indexOf('function modelTaskStopButton(', ownerStart);
+assert.ok(ownerStart >= 0 && ownerEnd > ownerStart);
 let current=true, notice='';
 const field={value:'',dataset:{},closest:()=>({open:false}),focus(){}};
 const box={replaceChildren(...children){this.children=children}};
 const context={document:{querySelector:()=>field}, sessionStorage:{removeItem(){}},
  element:(_tag,text)=>({text}), notify:text=>{notice=text}, api:async()=>({current})};
-vm.runInNewContext(`${line('function searchPlanBinding(')}\n${line('async function appendSearchPlanToWebBatch(')}`,context);
+vm.runInNewContext(`${line('function searchPlanBinding(')}\n${source.slice(ownerStart, ownerEnd)}`,context);
 (async()=>{
- const button={disabled:false};
+ const button={disabled:false,isConnected:true};
  await context.appendSearchPlanToWebBatch('Fictional engineer','digest',box,button);
  await context.appendSearchPlanToWebBatch('Fictional developer','digest',box,button);
  assert.equal(field.value,'Fictional engineer\nFictional developer');

@@ -5968,6 +5968,17 @@ async function followDiscovery(id){
 async function recoverDiscovery(){if(discoveryFollowing)return;let id=sessionStorage.getItem('waypoint-discovery');if(!id){const pending=await api('/api/discover/pending',{});if(pending.active && typeof pending.task_id==='string')id=pending.task_id;else if(typeof pending.last?.task_id==='string' && pending.last.task_id!==shownDiscoveryId)id=pending.last.task_id;if(id)sessionStorage.setItem('waypoint-discovery',id);}if(id)await followDiscovery(id);}
 async function startDiscovery(targets,planDigest=null,listingId=null){if(discoveryFollowing){notify('A search is already running');return;}try{const result=await api('/api/discover/start',{targets,plan_digest:planDigest,listing_id:listingId});sessionStorage.setItem('waypoint-discovery',result.task_id);document.querySelector('#discovery-results').replaceChildren();await followDiscovery(result.task_id);}catch(e){notify(e.message);await recoverDiscovery().catch(()=>{});}}
 document.querySelector('#discovery').addEventListener('submit',event=>{event.preventDefault();const form=event.currentTarget;startDiscovery([{source:form.elements.source.value,board:form.elements.board.value}]);});
+const pendingSearchPhraseChoices = new WeakMap();
+
+/**
+ * Renders suggested phrases and binds each action to the reviewed planner input.
+ * @param {string[]} queries Suggested phrases available for review.
+ * @param {string} inputDigest Revision of the qualifications and preferences used by the planner.
+ * @param {number} omittedPrivate Count of suggestions dropped for detected personal identifiers.
+ * @param {number} omittedInvalid Count of unusable suggestions.
+ * @param {object} [coverage] Counts of included and omitted planner inputs.
+ * @returns {void}
+ */
 function renderSearchPlan(queries,inputDigest,omittedPrivate,omittedInvalid,coverage){
  const box=document.querySelector('#search-phrases');
  box.replaceChildren(element('p','Review each phrase before searching: the model can invent specialties or seniority, omit work-arrangement preferences, or include personal details. Some phrases may be broad; check each listing against your requirements. Edit or discard unsuitable phrases.'));
@@ -5983,8 +5994,121 @@ function renderSearchPlan(queries,inputDigest,omittedPrivate,omittedInvalid,cove
    box.append(element('p',`${used}${excluded}${preferences} Review and adjust the phrases.`,'review-label'));
   }
  }
- if(Number.isSafeInteger(omittedPrivate)&&omittedPrivate>0)box.append(element('p',`${omittedPrivate} suggested ${omittedPrivate===1?'phrase was':'phrases were'} omitted due to known personal identifiers. Check every remaining phrase; this check is not exhaustive.`,'review-label'));if(Number.isSafeInteger(omittedInvalid)&&omittedInvalid>0)box.append(element('p',`${omittedInvalid} unusable model ${omittedInvalid===1?'suggestion was':'suggestions were'} omitted.`,'review-label'));const seenTerms=new Set();for(const query of queries){const row=element('div','','search-phrase');row.append(element('span',query));const key=query.trim().toLowerCase().split(/\s+/).sort().join(' ');if(seenTerms.has(key))row.append(element('p','Same terms as an earlier phrase; search engines may still treat the order differently.','footnote'));seenTerms.add(key);for(const [label,selector] of [['Use on Jobicy','#jobicy-search input[name=keyword]'],['Use on web','#web-search input[name=query]']]){const choice=element('button',label);choice.type='button';if(label==='Use on Jobicy' && query.length>50){choice.disabled=true;choice.title='Jobicy accepts up to 50 characters; edit this phrase before using it there.';row.append(element('p','Jobicy accepts up to 50 characters; shorten this phrase to search there.','footnote'));}choice.addEventListener('click',async()=>{choice.disabled=true;try{const result=await api('/api/search-plan/current',{input_digest:inputDigest});if(!result.current){sessionStorage.removeItem('waypoint-search-plan');box.replaceChildren(element('p','Profile, qualifications or search instructions changed; generate new phrases.','review-label'));return;}const field=document.querySelector(selector);const details=field.closest('details.manual-job');if(details)details.open=true;field.value=query;field.dataset.planDigest=inputDigest;field.dataset.planQuery=query;field.focus();}catch(error){notify(`Could not verify search phrases: ${error.message}`);}finally{choice.disabled=false;}});row.append(choice);}const add=element('button','Add to web batch');add.type='button';add.addEventListener('click',()=>appendSearchPlanToWebBatch(query,inputDigest,box,add));row.append(add);box.append(row);}}
-async function appendSearchPlanToWebBatch(query,digest,box,button){button.disabled=true;try{const current=await api('/api/search-plan/current',{input_digest:digest});if(!current.current){sessionStorage.removeItem('waypoint-search-plan');box.replaceChildren(element('p','Profile, qualifications or search instructions changed; generate new phrases.','review-label'));return;}const field=document.querySelector('#web-search-batch textarea[name=queries]');const binding=searchPlanBinding(field);if(binding && binding!==digest)throw new Error('Clear the previous suggested batch before adding phrases from a new plan');const lines=field.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(lines.some(line=>line.toLowerCase()===query.toLowerCase())){notify('Phrase is already in the web batch');return;}if(lines.length>=10)throw new Error('The web batch can contain at most 10 phrases');lines.push(query);field.value=lines.join('\n');field.dataset.planDigest=digest;field.dataset.planQuery=field.value;const details=field.closest('details');if(details)details.open=true;field.focus();notify('Phrase added; review the batch before searching');}catch(error){notify(`Could not add search phrase: ${error.message}`);}finally{button.disabled=false;}}
+ if (Number.isSafeInteger(omittedPrivate) && omittedPrivate > 0) {
+  box.append(element('p', `${omittedPrivate} suggested ${omittedPrivate === 1 ? 'phrase was' : 'phrases were'} omitted due to known personal identifiers. Check every remaining phrase; this check is not exhaustive.`, 'review-label'));
+ }
+ if (Number.isSafeInteger(omittedInvalid) && omittedInvalid > 0) {
+  box.append(element('p', `${omittedInvalid} unusable model ${omittedInvalid === 1 ? 'suggestion was' : 'suggestions were'} omitted.`, 'review-label'));
+ }
+ const seenTerms = new Set();
+ for (const query of queries) {
+  const row = element('div', '', 'search-phrase');
+  row.append(element('span', query));
+  const key = query.trim().toLowerCase().split(/\s+/).sort().join(' ');
+  if (seenTerms.has(key)) row.append(element('p', 'Same terms as an earlier phrase; search engines may still treat the order differently.', 'footnote'));
+  seenTerms.add(key);
+  for (const [label, selector] of [['Use on Jobicy', '#jobicy-search input[name=keyword]'], ['Use on web', '#web-search input[name=query]']]) {
+   const choice = element('button', label);
+   choice.type = 'button';
+   if (label === 'Use on Jobicy' && query.length > 50) {
+    choice.disabled = true;
+    choice.title = 'Jobicy accepts up to 50 characters; edit this phrase before using it there.';
+    row.append(element('p', 'Jobicy accepts up to 50 characters; shorten this phrase to search there.', 'footnote'));
+   }
+   choice.addEventListener('click', () => applySearchPlanPhrase(query, inputDigest, box, choice, document.querySelector(selector)));
+   row.append(choice);
+  }
+  const add = element('button', 'Add to web batch');
+  add.type = 'button';
+  add.addEventListener('click', () => appendSearchPlanToWebBatch(query, inputDigest, box, add));
+  row.append(add);
+  box.append(row);
+ }
+}
+
+/**
+ * Retires the tab's reviewed plan after the owner confirms that its inputs changed.
+ * @param {HTMLElement} box Suggestions panel to replace with the renewal message.
+ * @returns {void}
+ */
+function expireSearchPlan(box) {
+ sessionStorage.removeItem('waypoint-search-plan');
+ box.replaceChildren(element('p', 'Profile, qualifications or search instructions changed; generate new phrases.', 'review-label'));
+}
+
+/**
+ * Applies a phrase to one search field after verifying that its planner revision is current.
+ * @param {string} query Suggested phrase selected by the user.
+ * @param {string} digest Planner input revision bound to that phrase.
+ * @param {HTMLElement} box Suggestions panel that owns the action.
+ * @param {HTMLButtonElement} button Phrase action that stays disabled until verification finishes.
+ * @param {HTMLInputElement} field Search input to update if the choice still owns it.
+ * @returns {Promise<void>} Resolves after applying the current choice or reporting a verification error.
+ */
+async function applySearchPlanPhrase(query, digest, box, button, field) {
+ const request = {};
+ pendingSearchPhraseChoices.set(field, request);
+ button.disabled = true;
+ const ownsField = () => button.isConnected && pendingSearchPhraseChoices.get(field) === request;
+ try {
+  const result = await api('/api/search-plan/current', {input_digest: digest});
+  if (!ownsField()) return;
+  if (!result.current) {
+   expireSearchPlan(box);
+   return;
+  }
+  const details = field.closest('details.manual-job');
+  if (details) details.open = true;
+  field.value = query;
+  field.dataset.planDigest = digest;
+  field.dataset.planQuery = query;
+  field.focus();
+ } catch (error) {
+  if (ownsField()) notify(`Could not verify search phrases: ${error.message}`);
+ } finally {
+  if (pendingSearchPhraseChoices.get(field) === request) pendingSearchPhraseChoices.delete(field);
+  button.disabled = false;
+ }
+}
+
+/**
+ * Appends an approved phrase to the editable web batch while the suggestion remains visible.
+ * @param {string} query Suggested phrase selected by the user.
+ * @param {string} digest Planner input revision required by the batch.
+ * @param {HTMLElement} box Suggestions panel that owns the action.
+ * @param {HTMLButtonElement} button Batch action that stays disabled until verification finishes.
+ * @returns {Promise<void>} Resolves after appending the phrase or reporting a verification error.
+ */
+async function appendSearchPlanToWebBatch(query, digest, box, button) {
+ button.disabled = true;
+ try {
+  const current = await api('/api/search-plan/current', {input_digest: digest});
+  if (!button.isConnected) return;
+  if (!current.current) {
+   expireSearchPlan(box);
+   return;
+  }
+  const field = document.querySelector('#web-search-batch textarea[name=queries]');
+  const binding = searchPlanBinding(field);
+  if (binding && binding !== digest) throw new Error('Clear the previous suggested batch before adding phrases from a new plan');
+  const lines = field.value.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  if (lines.some(line => line.toLowerCase() === query.toLowerCase())) {
+   notify('Phrase is already in the web batch');
+   return;
+  }
+  if (lines.length >= 10) throw new Error('The web batch can contain at most 10 phrases');
+  lines.push(query);
+  field.value = lines.join('\n');
+  field.dataset.planDigest = digest;
+  field.dataset.planQuery = field.value;
+  const details = field.closest('details');
+  if (details) details.open = true;
+  field.focus();
+  notify('Phrase added; review the batch before searching');
+ } catch (error) {
+  if (button.isConnected) notify(`Could not add search phrase: ${error.message}`);
+ } finally { button.disabled = false; }
+}
 function modelTaskStopButton(endpoint,taskId){
  const button=element('button','Stop');
  button.type='button';
@@ -6026,7 +6150,14 @@ document.querySelector('#plan-search').addEventListener('click',async event=>{co
 async function restoreSearchPlan(){const button=document.querySelector('#plan-search');button.disabled=true;try{if(await recoverPendingSearchPlan())return;const saved=sessionStorage.getItem('waypoint-search-plan');if(saved)await followSearchPlan(saved);}catch(error){if(error.message==='Search plan not found'){sessionStorage.removeItem('waypoint-search-plan');document.querySelector('#search-phrases').replaceChildren(element('p','The previous search plan is no longer available.','review-label'));}else{document.querySelector('#search-phrases').replaceChildren(element('p',error.message,'review-label'));notify(`Could not restore search planning: ${error.message}`);}}finally{button.disabled=false;}}
 void restoreSearchPlan();
 function searchPlanBinding(field){if(!field.dataset.planDigest)return null;if(field.value!==field.dataset.planQuery){delete field.dataset.planDigest;delete field.dataset.planQuery;return null;}return field.dataset.planDigest;}
-for(const selector of ['#jobicy-search input[name=keyword]','#web-search input[name=query]','#web-search-batch textarea[name=queries]']){const field=document.querySelector(selector);field.addEventListener('input',()=>{delete field.dataset.planDigest;delete field.dataset.planQuery;});}
+for (const selector of ['#jobicy-search input[name=keyword]', '#web-search input[name=query]', '#web-search-batch textarea[name=queries]']) {
+ const field = document.querySelector(selector);
+ field.addEventListener('input', () => {
+  pendingSearchPhraseChoices.delete(field);
+  delete field.dataset.planDigest;
+  delete field.dataset.planQuery;
+ });
+}
 document.querySelector('#jobicy-search').addEventListener('submit',event=>{event.preventDefault();const field=event.currentTarget.elements.keyword,keyword=field.value.trim();if([...keyword].length<3 || [...keyword].length>50){notify('Use a keyword of 3 to 50 characters');return;}startDiscovery([{source:'jobicy',board:keyword}],searchPlanBinding(field));});
 document.querySelector('#discovery-batch').addEventListener('submit',event=>{event.preventDefault();const lines=event.currentTarget.elements.boards.value.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);const targets=lines.map(line=>{const parts=line.split(':');return {source:(parts[0] || '').trim().toLowerCase(),board:(parts[1] || '').trim(),valid:parts.length===2};});if(!targets.length || targets.length>10 || targets.some(item=>!item.valid || !['greenhouse','lever','lever-eu','ashby'].includes(item.source) || !/^[A-Za-z0-9_-]{1,100}$/.test(item.board))){notify('Use 1–10 lines like greenhouse:board, lever:board, lever-eu:board or ashby:board');return;}startDiscovery(targets.map(({source,board})=>({source,board})));});
 document.querySelector('#discovery-cancel').addEventListener('click',async()=>{try{await api('/api/discover/cancel',{task_id:sessionStorage.getItem('waypoint-discovery')});notify('Stopping after the current fetch');}catch(e){notify(e.message);}});

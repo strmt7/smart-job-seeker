@@ -19,6 +19,7 @@ const context = {
         throw Error(`Unexpected selector ${selector}`);
     } },
     startDiscovery: (targets, digest) => calls.push({ targets, digest }),
+    pendingSearchPhraseChoices: new WeakMap(),
     notify: message => { throw Error(message); },
 };
 vm.runInNewContext(source.slice(start, end), context);
@@ -34,7 +35,7 @@ assert.equal(calls[1].targets[0].board, 'Manually revised');
 (async () => {
     const webStart = source.indexOf("document.querySelector('#web-search').addEventListener('submit'");
     const webEnd = source.indexOf('\nasync function restoreWebSearch()', webStart);
-    const bindingEnd = source.indexOf('\nfor(const selector', start);
+    const bindingEnd = source.indexOf('\nfor (const selector', start);
     assert.ok(webStart >= 0 && webEnd > webStart && bindingEnd > start);
     const eventHandlers = {};
     const query = { value: 'Fictional engineer', dataset: { planDigest: 'digest', planQuery: 'Fictional engineer' } };

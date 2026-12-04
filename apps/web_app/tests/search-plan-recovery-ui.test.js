@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('apps/web_app/web/app.js', 'utf8');
-const start = source.indexOf('function renderSearchPlan(');
+const start = source.indexOf('const pendingSearchPhraseChoices');
 const end = source.indexOf("\ndocument.querySelector('#jobicy-search')", start);
 assert.ok(start >= 0 && end > start, 'search planning UI must exist');
 
@@ -10,7 +10,7 @@ async function fixture(saved, active, current = true, query = 'Fictional enginee
     const storage = new Map(saved ? [['waypoint-search-plan', saved]] : []);
     const calls = [];
     const button = { disabled: false, addEventListener() {} };
-    const field = { value: '', dataset: {}, closest() { return null; }, focus() {}, addEventListener() {} };
+    const field = { value: '', dataset: {}, events: {}, closest() { return null; }, focus() {}, addEventListener(name, listener) { this.events[name] = listener; } };
     const panel = { rows: [], replaceChildren(...rows) { this.rows = rows; }, append(row) { this.rows.push(row); } };
     let finish;
     const stopped = new Promise(resolve => { finish = resolve; });
@@ -24,17 +24,17 @@ async function fixture(saved, active, current = true, query = 'Fictional enginee
             throw Error(`Unexpected selector ${selector}`);
         } },
         sessionStorage: { getItem: key => storage.get(key) || null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
-        element: (_tag, text) => ({ text, children: [], events: {}, append(...children) { this.children.push(...children); }, addEventListener(name, handler) { this.events[name] = handler; }, remove() {} }),
+        element: (_tag, text) => ({ text, isConnected: true, children: [], events: {}, append(...children) { this.children.push(...children); }, addEventListener(name, handler) { this.events[name] = handler; }, remove() {} }),
         notify: message => { throw Error(message); }, setTimeout: callback => callback(),
         api: async (path, body) => {
             calls.push([path, body]);
             if (path === '/api/search-plan/pending') return { task_id: active };
-            if (path === '/api/search-plan/status') return stopPlan ? stopped : { status: 'complete', queries: [query], input_digest: 'fixture-digest', omitted_private: 1, omitted_invalid: 2 };
+            if (path === '/api/search-plan/status') return stopPlan ? stopped : { status: 'complete', queries: Array.isArray(query) ? query : [query], input_digest: 'fixture-digest', omitted_private: 1, omitted_invalid: 2 };
             if (path === '/api/search-plan/cancel' && stopPlan) {
                 finish({status:'cancelled'});
                 return {status:'stopping'};
             }
-            if (path === '/api/search-plan/current') return { current };
+            if (path === '/api/search-plan/current') return typeof current === 'function' ? current() : { current };
             throw Error(`Unexpected request ${path}`);
         },
     };
@@ -63,7 +63,7 @@ async function fixture(saved, active, current = true, query = 'Fictional enginee
     assert.equal(newer.field.value, 'Fictional engineer');
     assert.equal(newer.field.dataset.planDigest, 'fixture-digest');
     const bindingStart = source.indexOf('function searchPlanBinding(');
-    const bindingEnd = source.indexOf('\nfor(const selector', bindingStart);
+    const bindingEnd = source.indexOf('\nfor (const selector', bindingStart);
     assert.ok(bindingStart >= 0 && bindingEnd > bindingStart);
     const binding = vm.runInNewContext(`(${source.slice(bindingStart, bindingEnd)})`);
     assert.equal(binding(newer.field), 'fixture-digest');
@@ -91,5 +91,37 @@ async function fixture(saved, active, current = true, query = 'Fictional enginee
     assert.ok(longRow.children.some(child=>child.text?.includes('Jobicy accepts up to 50 characters')));
     await longRow.children.find(child=>child.text==='Use on web').events.click();
     assert.equal(longPlan.field.value,longQuery);
+
+    const checks = [];
+    const delayed = await fixture('plan-with-two-phrases', null,
+        () => new Promise(resolve => checks.push(resolve)), ['First fixture', 'Second fixture']);
+    const choice = (phrase, label) => delayed.panel.rows.find(row => row.children?.some(child => child.text === phrase))
+        .children.find(child => child.text === label);
+    const first = choice('First fixture', 'Use on web');
+    const second = choice('Second fixture', 'Use on web');
+    const interrupted = first.events.click();
+    delayed.field.value = 'My manually edited search';
+    delayed.field.events.input();
+    checks.shift()({current: true});
+    await interrupted;
+    assert.equal(delayed.field.value, 'My manually edited search');
+    assert.equal(delayed.field.dataset.planDigest, undefined);
+
+    const earlierChoice = first.events.click();
+    const laterChoice = second.events.click();
+    checks.shift()({current: true});
+    await earlierChoice;
+    assert.equal(delayed.field.value, 'My manually edited search');
+    checks.shift()({current: true});
+    await laterChoice;
+    assert.equal(delayed.field.value, 'Second fixture');
+
+    const batchChoice = choice('First fixture', 'Add to web batch');
+    const retiredChoice = batchChoice.events.click();
+    batchChoice.isConnected = false;
+    checks.shift()({current: false});
+    await retiredChoice;
+    assert.equal(delayed.storage.get('waypoint-search-plan'), 'plan-with-two-phrases');
+    assert.ok(delayed.panel.rows.some(row => row.children?.some(child => child.text === 'Second fixture')));
     console.log('Search-plan recovery UI checks passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

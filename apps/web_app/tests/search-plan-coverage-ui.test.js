@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync('apps/web_app/web/app.js','utf8');
 const start=source.indexOf('function renderSearchPlan(');
-const end=source.indexOf('\nasync function appendSearchPlanToWebBatch(',start);
+const end=source.indexOf('\n/**',start);
 assert.ok(start>=0 && end>start);
 const box={children:[],replaceChildren(...items){this.children=items},append(...items){this.children.push(...items)}};
 const element=(tag,text,cls)=>({tag,text,cls,children:[],append(...items){this.children.push(...items)},addEventListener(){}});
