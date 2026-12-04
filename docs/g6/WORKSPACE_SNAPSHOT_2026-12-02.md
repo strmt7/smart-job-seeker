@@ -3249,3 +3249,41 @@ encrypted files totaling 36,065,928 bytes, five PDFs, nine packet members
 and the exact 14,346,385-byte unsent draft. The decoded tracker matched,
 and the original, relocated and missing-key listeners all closed.
 [Windows tests, optimized build and restore](https://github.com/strmt7/smart-job-seeker/actions/runs/47349175547/job/145096773938) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47349175498)
+
+## Retrying the job record for a published template edit
+
+4 December 2026 · R06, R13
+
+Two optimized Linux builds edited the same fictional job-linked DOCX
+using local LibreOffice. A regular file at the application archive path
+made the archive temporarily unavailable. Each build published the edited
+DOCX and PDF, reported that the job record was unsaved, and kept the
+original document. After the obstacle was removed, the baseline continued
+to report the old failure. The candidate attached the three exact files to
+one manual-review record using the original edit task ID. Repeated polls
+returned the same document IDs and result. The original, edited DOCX and
+PDF reopened byte-for-byte after restarting each app. The check closed all
+four workspace listeners and started no model.
+
+Chromium used the compiled Documents view at 1,280 and 412 pixels. At
+both widths, the retry survived a same-tab reload while the app was open.
+Keyboard activation saved the exact job record. The Documents status
+reported the result and cleared the retry control. Both app listeners
+closed. The compiled layout matrix passed all 358 cases, including real
+browser zoom. The Rust workspace passed 1,590 tests with 332 ignored.
+The JavaScript suites passed 229 checks. Focused Rust cases also verified
+that changed instructions and an existing partial record preserve the
+published files and retire the retry.
+
+The candidate retains the latest collected edit in the running process.
+Cross-process recovery remains open for template edit records. The
+separate reviewed PDF export already has a durable receipt.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux candidate | `0c12944e84a46c9b9508ce5188e03c9f926d472ab6188b35898d96620cbacd54` |
+| Paired HTTP qualification | `4ce85e3f61f341326f6d2292cfe0c49795be8fe5ee47e5ee5b7b868793acd4be` |
+| Compiled browser qualification | `d387b929b7abf53e46532da30e81eea990a16800d0b18f753b5263d170215cd2` |
+| Compiled layout matrix | `72237231a7f1975f99244a3b37709e3f87bff2e9c54a2fb5d1a6dbc0dddc682b` |
+
+[Code checkpoint](https://github.com/strmt7/smart-job-seeker/commit/42302dc67db961e62cd080c86040907f7aa8ffff) · [Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47356316436) · [Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47356316381)

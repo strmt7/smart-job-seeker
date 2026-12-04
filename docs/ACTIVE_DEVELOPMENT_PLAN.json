@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "a13641cea3f32d8418169e4144633182dadf186e",
+    "code_checkpoint": "42302dc67db961e62cd080c86040907f7aa8ffff",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
     "frozen_corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
@@ -20,6 +20,18 @@
     "native_scored_on_this_intake": 0
   },
   "latest_cpu_verification": {
+    "template_edit_archive_retry": {
+      "source": "42302dc67db961e62cd080c86040907f7aa8ffff",
+      "baseline": "1c3e8272e2f206b63e90d06a817f10335bcfc545",
+      "linux_rust_tests": 1590, "linux_rust_ignored": 332,
+      "javascript_tests": 229, "compiled_layout_cases": 358,
+      "baseline_archive_recovered": false, "candidate_archive_recovered": true,
+      "archived_files_match": 3, "manual_review_records": 1,
+      "compiled_browser_widths_px": [1280,412],
+      "browser_reload_retry_verified": true, "app_restart_retry_verified": false,
+      "closed_http_listeners": 4, "closed_browser_listeners": 2, "model_starts": 0,
+      "windows_ci_run": 47356316436, "windows_coverage_run": 47356316381
+    },
     "saved_question_listing_metadata": {
       "source": "a13641cea3f32d8418169e4144633182dadf186e",
       "baseline": "f8f5658e25c6fd174c21d68c17227595744d9e40",

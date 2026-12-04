@@ -23,6 +23,20 @@ vendor files have separate integrity, license and integration obligations.
 The inventory and passing checks alone do not establish line-by-line review
 or release readiness. [Current architecture and source links](CURRENT_ARCHITECTURE_2026-11-21.md)
 
+### December 4 reviewed-template archive retry
+
+The source walk followed conversion result collection, the workspace writer
+transaction, job attempt creation, the terminal response and browser reload.
+The previous terminal cache replayed archive failure after the volume
+became writable. The current edit owner uses the original task ID for the
+archive, keeps the exact input and output digests and checks the current job
+context before retry. The Documents view keeps the archive retry independent
+of an active edit. An existing partial record stays in place. The paired
+compiled check reproduced the old failure and verified one new record with
+the exact saved bytes. The retry lasts for the latest collected edit in the
+running app. [Edit owner](../../apps/web_app/src/docx_edit_task.rs) ·
+[Qualification and scope](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#retrying-the-job-record-for-a-published-template-edit)
+
 ### November 26 runtime recheck
 
 Commit `4d2c8091` has 1,432 tracked files. Since the initial audit, 127
