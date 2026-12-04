@@ -188,22 +188,21 @@ Rust producer fixture verifies it after a candidate fact changes. The
 browser now retires that superseded task and preserves retry for incomplete
 status responses. [Search task contracts](CURRENT_ARCHITECTURE_2026-11-21.md#search-and-listing-task-contracts)
 
-The structural map at `f64641fe` covers 938 first-party files, 293,777
-physical lines and 13,769 function and callback ranges. The parser reports
-13 diagnostics in six first-party paths. The HTTP ledger counts 245
-server addresses, 216 explicit browser route-method pairs and 286 explicit
-calls. It flags 40 indirect or unknown sites. The 37 previously reviewed
-source lines match. Three added calls POST to the control or focused
-review owner through a shared helper. The contextual review expanded
-41 indirect requests, classified one literal and confirmed three fixed
-snapshot POST variants across 35 distinct route-method pairs. The
-structural map locates remaining semantic review work.
+The structural map at `6611773f` covers 938 first-party files, 294,013
+physical lines and 13,793 function and callback ranges. The parser
+reports 13 diagnostics in six first-party paths. The route inventory
+counts 245 server addresses, 217 explicit browser route-method pairs
+and 287 explicit calls. All 37 remaining indirect source lines match
+the prior review. The control and visual pending helpers now post
+directly to their scoped endpoints. The contextual review expanded 38
+indirect requests, classified one literal and confirmed three fixed
+snapshot POST variants across 33 distinct route-method pairs.
 
 | Private inventory | SHA-256 |
 | --- | --- |
-| Structural map | `32384c85b985614c874264aa9c17d0ff062a1a1abc40adfa78559bdd11004221` |
-| HTTP method ledger | `b4c52f26b43ef1a848f50fbfff992a594467d3ed00c2c23e2a0e24d063607393` |
-| Contextual request trace | `cee598a4e5faa34cf7794695bf7493e41e29aa553b4087d945f6ebcc54d4834d` |
+| Structural map | `3bd825b2d9ef0851692e1e81fabe44e44bae8f9bc728cbb611b0392bfe676dea` |
+| HTTP method ledger | `5379ec99691214d4945a0d7b9c4362c2487612527143e8766ac5a62a5789b264` |
+| Contextual request trace | `a5549f220903f4fbe34c5a5d76521ec31977e30201e5c4d4822eee119457bc04` |
 
 ### Native form geometry, readback and frame contracts
 
@@ -2569,6 +2568,14 @@ before rendering actions. Locating and inspecting a control keep using
 the exact ranking and index. Recovered advice from another review can be
 retired without rendering its controls in the current review.
 [Control advice recovery trials](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-control-advice-without-a-second-ranking)
+
+The focused control collector retains its task, review, rank and index
+through incomplete replies. The pending endpoint serves both ranked
+controls and form choices. The control workflow checks the producer's
+choice flag before adopting its task, then checks the result's binding
+and crop fields before rendering. Related form-choice consumers retain
+their own task and action bindings.
+[Focused control trials](../g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-focused-control-check)
 
 The structural map includes 276,561 physical lines, 12,677 spans and 909
 first-party files. Its SHA-256 was

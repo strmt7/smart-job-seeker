@@ -94,6 +94,12 @@ review after a reload and reopen the panel to collect it. The app only
 shows control suggestions for the current review.
 [Control advice recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-control-advice-without-a-second-ranking)
 
+If **Inspect control visually** stops loading, choose **Retry control
+visual status** on the same control. The panel checks the original crop
+and review before displaying the observation. Use the live page to
+confirm the control's purpose.
+[Focused control recovery](docs/g6/WORKSPACE_SNAPSHOT_2026-12-02.md#recovering-a-focused-control-check)
+
 If the reply to a CV, cover-letter or template redraft start is interrupted,
 the app checks the exact request for that role. A retained request can also
 be reopened when you reload the workspace.

@@ -5071,3 +5071,72 @@ The completed Windows coverage job ran 1,724 workspace tests with zero
 failures and 468 ignored. GitHub retained the 958,564-byte report archive.
 The archive's aggregate coverage percentage remains unverified.
 [Hosted Windows coverage](https://github.com/strmt7/smart-job-seeker/actions/runs/47446141758/job/145435967247)
+
+## Hosted Windows checks for answer admission
+
+4 December 2026 · `711d6947`
+
+All five CI jobs passed. The browser job passed 145 tests with four
+filtered out. The compiled app passed 358 layout and zoom checks.
+Its closed-workspace restore recovered 14 workspace files, five PDFs
+and nine verified packet files. Three workspace listeners closed.
+The CI artifact links identify the executable and browser observations.
+[Windows CI](https://github.com/strmt7/smart-job-seeker/actions/runs/47446141784)
+
+## Recovering a focused control check
+
+4 December 2026 · R04
+
+The focused control panel saves the task, review, rank and control index.
+After an interrupted or empty start reply, it checks the same pending
+owner. Status must match the live control before the panel displays a
+crop or observation. Incomplete and unrelated results keep the receipt
+and offer **Retry control visual status**. A custom choice or radio
+review remains owned by its field workflow.
+[Source checkpoint](https://github.com/strmt7/smart-job-seeker/commit/6611773feaec2b8cfaa1ae2c7da9079ead2b78a3) · [W3C status messages](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html) · [Chrome page lifecycle](https://developer.chrome.com/docs/web-platform/page-lifecycle-api)
+
+Five baseline desktop trials reproduced a missing task ID after an empty
+start acknowledgement and a second task after the first reply named a
+different control. The baseline also displayed a crop affordance for an
+incomplete result and for a result flagged as form-choice evidence.
+
+Fourteen updated trials at 1,280 and 412 pixels covered interrupted and
+empty starts, incomplete status, the wrong control or task kind, a
+restored receipt and a pending form-choice review. The interrupted starts
+recovered one task each. The invalid result cases kept the receipt until
+the matching result arrived. Restored receipts made no starts. A pending
+form-choice review made no focused start or status calls. The trials
+made zero external requests, control actions and inference calls.
+The 14 listeners closed.
+
+The same executable passed 12 earlier control ranking trials, five
+real focused-control HTTP requests and all 358 compiled layout and
+zoom checks. Linux passed 302 JavaScript tests and 36 focused
+CRLF-source checks. The exact Rust test executable passed seven
+control-vision tests, 993 app tests with 166 ignored, and three
+fictional recapture scenarios. Both executables used the reviewed
+browser code. The focused-control change touched browser code and tests.
+
+| Evidence | SHA-256 |
+| --- | --- |
+| Optimized Linux executable | `d408d1136614ea9106c9c6c7a77e9248626d9951fdd12f6c20b646e51ffe9e64` |
+| Earlier browser trials | `d5c32dafca9eb531711d9f19c4a7ee3f67f07b53290946020b89fb5dcd21ede2` |
+| Candidate browser trials | `5838d09138278bc960e5d1e84ed06fd4d4cc97495da7ee5191ad7599e2d5ea50` |
+| Control ranking regression | `bb50dbcbec2478e28901009d2cf80be7dff0377a7fe66e30a2b6af57aacfdbd7` |
+| Real HTTP checks | `1086298f7b185bdbe6091a59b123d22b80be96bbe2e15e04fe9c4b19d29c69ba` |
+| JavaScript suite | `dbde9c5bf0dcba6d5f38f7b2d9eb4bd058350af5494aa95ebe555255a2bd0de8` |
+| CRLF-source tests | `218e3c999c967fe5bd706df9bce14185bdbb66f43e71e1786b776636503a5c8b` |
+| Optimized Rust test executable | `ccdfaa7082ae74e32a726451d57ea9c5ec1f33833d7ff6da2139fcd523e9b52d` |
+| Focused Rust tests | `f91d5d6ca355dee3846800db9d523ca3a821dcf78e8a79f6d66724c50e0d5085` |
+| Rust app suite | `fe8f066f93c3437091eb90b32522146c1dca5e0b9d62056021546f572fcb4660` |
+| Chromium recapture | `05ea08414c97da456f5d53e11e9109afe92ad1ff62c2f814e59a7906d5dab7f1` |
+| Layout and zoom | `35e0d865444ace86f773a30481e00a6f491fdb119719d84ac114205083142082` |
+
+The next selected-value check has a separate field-binding gap. A
+controlled browser-source fixture supplied a completed review for one
+selector with the same visible option as another selector in its
+session. The current browser displayed success for the requested
+selector. This exercised the response consumer with modeled replies.
+The next qualification needs the compiled producer and consumer to
+exercise the same case together.
+[Selected-value implementation steps](../RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md#architecture-work-that-can-proceed-on-cpu)

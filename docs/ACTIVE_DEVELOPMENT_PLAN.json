@@ -10,7 +10,7 @@
   "implementation_status": {
     "date": "2026-12-04",
     "document": "docs/RELEASE_STATUS_AND_IMPLEMENTATION_PLAN_2026-12-02.md",
-    "code_checkpoint": "f64641fe18cd287d294f19a53b20f2b2eb9e9fca",
+    "code_checkpoint": "6611773feaec2b8cfaa1ae2c7da9079ead2b78a3",
     "contract_documentation_checkpoint": "56852c78f022f3766de26ca1d15dca918169ff84",
     "form_intake_checkpoint": "9567b2c36e7c88f77796c2d9e0de14221b579582",
     "fit_controller_checkpoint": "acc24cee0fd7de2008ef475e29b464a7488a74c9",
@@ -21,6 +21,49 @@
     "native_scored_on_this_intake": 0
   },
   "latest_cpu_verification": {
+    "focused_form_control_recovery": {
+      "source": "6611773feaec2b8cfaa1ae2c7da9079ead2b78a3", "baseline_executable_source": "f64641fe18cd287d294f19a53b20f2b2eb9e9fca",
+      "javascript_tests": 302, "crlf_checks": 36, "baseline_browser_trials": 5,
+      "candidate_browser_trials": 14, "browser_widths_px": [1280, 412],
+      "candidate_starts": 10, "exact_status_reads": 18, "foreign_control_renders": 0,
+      "real_http_checks": 5, "control_ranking_regression_trials": 12,
+      "compiled_layout_checks": 358, "rust_focused_tests": 7, "rust_app_tests": 993,
+      "rust_app_ignored": 166, "native_recapture_fixture_scenarios": 3,
+      "inference_calls": 0, "control_actions": 0, "external_requests": 0,
+      "linux_executable_sha256": "d408d1136614ea9106c9c6c7a77e9248626d9951fdd12f6c20b646e51ffe9e64",
+      "baseline_browser_sha256": "d5c32dafca9eb531711d9f19c4a7ee3f67f07b53290946020b89fb5dcd21ede2",
+      "candidate_browser_sha256": "5838d09138278bc960e5d1e84ed06fd4d4cc97495da7ee5191ad7599e2d5ea50",
+      "control_ranking_regression_sha256": "bb50dbcbec2478e28901009d2cf80be7dff0377a7fe66e30a2b6af57aacfdbd7",
+      "http_checks_sha256": "1086298f7b185bdbe6091a59b123d22b80be96bbe2e15e04fe9c4b19d29c69ba",
+      "javascript_log_sha256": "dbde9c5bf0dcba6d5f38f7b2d9eb4bd058350af5494aa95ebe555255a2bd0de8", "crlf_log_sha256": "218e3c999c967fe5bd706df9bce14185bdbb66f43e71e1786b776636503a5c8b",
+      "rust_test_executable_sha256": "ccdfaa7082ae74e32a726451d57ea9c5ec1f33833d7ff6da2139fcd523e9b52d",
+      "rust_focused_log_sha256": "f91d5d6ca355dee3846800db9d523ca3a821dcf78e8a79f6d66724c50e0d5085", "rust_app_log_sha256": "fe8f066f93c3437091eb90b32522146c1dca5e0b9d62056021546f572fcb4660",
+      "native_recapture_log_sha256": "05ea08414c97da456f5d53e11e9109afe92ad1ff62c2f814e59a7906d5dab7f1",
+      "compiled_layout_sha256": "35e0d865444ace86f773a30481e00a6f491fdb119719d84ac114205083142082",
+      "w3c_status_messages_capture_sha256": "ad0999296edbd13632b66230d8c96b7bed81c8b90dd1741639297aca3555bc0c",
+      "chrome_page_lifecycle_capture_sha256": "722e44d457d40099b4c5404590817b9abc41621a5c29205b720bc85c531b0d31",
+      "source_structure": {"first_party_files": 938, "lines": 294013, "functions": 13793,
+        "server_addresses": 245, "explicit_browser_calls": 287, "indirect_sites": 37,
+        "inventory_sha256": "3bd825b2d9ef0851692e1e81fabe44e44bae8f9bc728cbb611b0392bfe676dea", "http_methods_sha256": "5379ec99691214d4945a0d7b9c4362c2487612527143e8766ac5a62a5789b264",
+        "indirect_route_review_sha256": "a5549f220903f4fbe34c5a5d76521ec31977e30201e5c4d4822eee119457bc04", "expanded_indirect_requests": 38,
+        "computed_routes": 3, "distinct_traced_route_method_pairs": 33}
+    },
+    "form_selected_choice_binding_fixture": {
+      "source": "6611773feaec2b8cfaa1ae2c7da9079ead2b78a3", "controlled_same_value_different_selectors": true,
+      "browser_claimed_visual_success": true, "inference_calls": 0, "field_actions": 0,
+      "receipt_sha256": "fdf6ecb14cb08c60a4ce497b17d2ab2dd2593d75c23446b7b97b158d7a312248"
+    },
+    "form_answer_admission_windows_ci": {
+      "source": "711d6947d9656ff79254491f72fa0ebb04895e5c",
+      "successful_ci_jobs": 5, "run_id": 47446141784, "browser_job_id": 145435967643,
+      "browser_tests": 145, "browser_filtered": 4, "browser_artifact_id": 15900691653,
+      "build_job_id": 145435966996, "layout_artifact_id": 15900343584,
+      "compiled_layout_cases": 358, "restored_files": 14, "restored_pdfs": 5,
+      "verified_packet_files": 9, "closed_workspace_listeners": 3,
+      "executable_sha256": "40f1c0c48c2e325891782d9e587842c63c7abf4b6c19d4286972390174805e2b",
+      "layout_sha256": "ecfd17c8dcb226c3a7569b58518f705d4c05ca9dc6bea761b29827e3b28ad6b2",
+      "restored_manifest_sha256": "50a9952915610497354c69d425a875d9fa7e71b519a965531ad718ab453cac3c"
+    },
     "form_control_advice_recovery": {
       "source": "f64641fe18cd287d294f19a53b20f2b2eb9e9fca", "javascript_tests": 297, "crlf_focused_checks": 30,
       "candidate_browser_trials": 12, "browser_widths_px": [1280, 412],
