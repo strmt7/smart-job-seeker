@@ -10,6 +10,15 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 84 cases. **Zero have a scored native run on this intake.** A passing browser
 fixture, build or simulated grader cannot establish that rate.
 
+The compiled intake recheck on `47e1067f` verified all 102 archives and
+found 102 distinct opening bodies. The held-out split covers 60 eligible
+final reviews and 24 expected manual stops, with 13 eligible families
+across seven eligible locales. It meets the composition minima. The
+measured release gate still requires at least 54 verified final reviews,
+the family thresholds and all 24 expected manual stops. The recheck
+report SHA-256 is `1af11badfd5346e021313a44d4c3fc44d7ec094f8d5e4925e0ec3114a7618eaf`.
+[Frozen intake and scoring procedure](FORM_EVALUATION.md#schema-6--exact-saved-candidate-input)
+
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it
 through `acc24cee`. CPU work on archive retry ran at `5bf5200f`. The
 assessment publication and listing metadata checkpoints are `8b03a3aa`

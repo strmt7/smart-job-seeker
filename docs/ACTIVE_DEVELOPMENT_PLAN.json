@@ -21,6 +21,16 @@
     "native_scored_on_this_intake": 0
   },
   "latest_cpu_verification": {
+    "frozen_release_intake_recheck": {
+      "source": "47e1067fc08209dc870cf390a39affdc6007f44a",
+      "corpus_sha256": "23dac8f8a36f7ab256b1149ed2db289e9c051aa2c7177c356506d386196f68e6",
+      "report_sha256": "1af11badfd5346e021313a44d4c3fc44d7ec094f8d5e4925e0ec3114a7618eaf",
+      "archive_entries_verified": 102, "distinct_opening_bodies": 102,
+      "reused_opening_body_groups": 0, "eligible_final_reviews": 60,
+      "expected_manual_reviews": 24, "eligible_families": 13, "eligible_locales": 7,
+      "composition_minima_met": true, "required_verified_final_reviews": 54,
+      "native_scored_cases": 0, "measured_release_gate_passed": false
+    },
     "search_phrase_result_recovery": {
       "source": "363cb3581e44025b35643c2bc8d6f035a40956d3",
       "baseline_source": "30e0694ba6e74b92c73be117c96e5346d9e13c88",
