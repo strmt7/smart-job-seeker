@@ -1368,6 +1368,19 @@ The verified manifest SHA-256 was
 `f8e18890e603a7899ba0b5b639cf8b093fa54236ce0f2b8cd839073de41ea427`.
 [Closed-workspace procedure](../RUNTIME_SETUP.md#back-up-and-restore-a-closed-workspace) · [Restore qualifier](../../tools/qualify_attempt_history.py)
 
+At `357323c5`, all five hosted Windows jobs passed. The closed encrypted
+copy and restore verified 16,504 files and 16,502 directories totaling
+3,704,614 bytes. Copy and restore took 284.1 seconds. With the original
+path offline, the Windows app advanced from 512 to 1,024 committed records,
+rebuilt for changed membership and verified all 331 final pages and the
+original exact attempt. Nine listeners closed. That same build passed the
+reviewed native form entry and application-record test.
+The restored manifest SHA-256 was
+`b3aa990d21890dff24f17f70b1f2598348b1cb0691d79de70f4042f2209044b2`.
+The optimized Windows executable SHA-256 was
+`b62e01cf3fc5d3375715df2f6b9102cc143697e4028395ea3ff6bdb0504e83e2`.
+[Hosted cold restore and form review](https://github.com/strmt7/smart-job-seeker/actions/runs/47293856095/job/144908514905)
+
 ### Saving a reviewed export with its current context
 
 At `d1910c48`, collection checks the saved job, qualifications, profile

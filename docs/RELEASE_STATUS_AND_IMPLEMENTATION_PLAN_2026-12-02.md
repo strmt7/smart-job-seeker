@@ -11,14 +11,14 @@ through a *correctly evidenced* final review. The frozen held-out intake has
 fixture, build or simulated grader cannot establish that rate.
 
 The form-intake checkpoint is `9567b2c3`. The fit controller extends it through
-`acc24cee`. The CPU development checkpoint extends through `4a3b187d`. The
+`acc24cee`. The CPU development checkpoint extends through `cd42c66f`. The
 Windows package upgrade ran at `e7dc41d5`. Each verification row
 records the source and workload it exercised. The queue retains all fourteen
 acceptance criteria and their historical evidence.
-[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/4a3b187d71a6813b675e2abfa4043f90d2c1220b) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
+[CPU checkpoint](https://github.com/strmt7/smart-job-seeker/commit/cd42c66fedf05139b650d03f58343383e287f4fb) · [Active queue](ACTIVE_DEVELOPMENT_PLAN.json) · [Full acceptance criteria](STABLE_RELEASE_EXECUTION_PLAN_2026-11-20.md)
 
-The December source map for `4a3b187d` covers 284,670 physical lines across
-927 first-party source, test and configuration files. It maps 13,157
+The December source map for `cd42c66f` covers 284,740 physical lines across
+927 first-party source, test and configuration files. It maps 13,158
 function and callback spans. The route inventory includes 245 server
 addresses and 305 explicit browser calls. The review resolved 28 indirect
 entries to 30 concrete method checks and traced eight computed form endpoints.
@@ -32,8 +32,8 @@ arms and browser extraction paths. Each refactor has an entry point and
 a workflow test below.
 [Workspace architecture](architecture/CURRENT_ARCHITECTURE_2026-11-21.md#december-3-ranked-pages-and-email-recovery) · [Source map and route review](architecture/SOURCE_AUDIT_2026-11-21.md#reviewed-export-publication-checkpoint) · [Document library review](architecture/SOURCE_AUDIT_2026-11-21.md#document-library-rendering-boundary)
 
-The latest CPU checkpoint passed 1,575 Rust workspace tests. The compiled
-layout run at `f83d2c51` passed all 358 layout and zoom checks and all three
+The latest CPU checkpoint passed 1,576 Rust workspace tests. The compiled
+layout run at `cd42c66f` passed all 358 layout and zoom checks and all three
 keyboard dividers. The app exited cleanly. The JavaScript suite passed 227
 cases and the Python 3.13 tools passed 180. The local Chromium suite passed 143 cases
 with four filtered out. The Rust workspace contained 332 ignored cases and
@@ -259,6 +259,7 @@ packet and the number of incorrect ready states are meaningful comparisons.
 | Availability check planning | With 50,000 other jobs and five saved Jobicy listings, the controlled compiled check reached the hourly limit response in a 6.8 ms median, down from 216.7 ms. The local reservation prevented a provider request. Two transient database-busy replies occurred during the candidate run. [Batch planning evidence](g1/JOBICY_AVAILABILITY_2026-12-02.md#planning-a-batch-in-a-large-workspace) |
 | Availability check recovery | Recorded browser responses interrupted both start and poll. At two widths the app reused the same admission and completed, then preserved a later hourly refusal. The backend fixture recorded one provider callback and reopened three observations. [Interrupted local response evidence](g1/JOBICY_AVAILABILITY_2026-12-02.md#recovering-an-interrupted-local-response) |
 | Selected Greenhouse pay recovery | Compiled browser fixtures reopened the exact pay range and disclosure at two widths after interrupted local admission and status reads. A later explicit refusal left the prior evidence and focus available. The backend fixture counted one publisher callback and refused a replay for another saved job. [Selected-posting recovery](g1/BOARD_SALARY_2026-12-02.md#recovering-a-selected-posting-check--4-december-2026) |
+| Publisher pay beside an unreadable capture | The real compiled endpoint returned the exact stored publisher pay and reported the unreadable capture. Both browser widths displayed the range and the notice. The stale title still required a refresh. [Matched native and browser evidence](g1/BOARD_SALARY_2026-12-02.md#reopening-publisher-pay-beside-an-unreadable-capture) |
 | Saved-job comparison | The compiled workspace indexed 208 jobs across 104 independently labeled fictional pairs. Both decision types and an exact pre-existing draft survived restart. The new manual comparison covered all five missed pairs, with keyboard and restart checks at desktop and narrow widths. [CPU duplicate review](g1/CPU_DUPLICATE_REVIEW_2026-12-02.md) |
 | Posting identifier comparison | In seven targeted fictional comparisons, the revised index removed one unsupported candidate and kept the other six with source-specific reasons. Every proposal in the original 104-pair cohort was unchanged. [Posting identifier comparison](g1/CPU_DUPLICATE_REVIEW_2026-12-02.md#posting-identifiers-across-job-boards) |
 | JavaScript and Python | At `fbf3ab52` all 173 Linux UI scripts passed. Of 193 Python tool tests, 174 passed with 19 platform skips. An earlier hosted Windows run passed 180 Python tests with two skips, plus all 17 browser-worker and 89 recorded-replay checks. |
@@ -466,8 +467,9 @@ packet and the number of incorrect ready states are meaningful comparisons.
    Linux test covers the 16,501-attempt role across interruption, restart,
    an insertion, a deletion and all 331 final pages. The hosted Windows
    fixture independently verified its 512-to-1,024 restart and all 331 pages.
-   [Hosted history qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47292211489/job/144903077539)
-   [Native archive rebuild evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-a-large-application-history-rebuild)
+   A later Windows run repeated the check after a closed encrypted restore
+   with the original path offline. All 331 pages and the original exact
+   attempt reopened. [Hosted history qualification](https://github.com/strmt7/smart-job-seeker/actions/runs/47292211489/job/144903077539) · [Native archive rebuild evidence](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#resuming-a-large-application-history-rebuild) · [Cold archive restore](g6/WORKSPACE_SNAPSHOT_2026-12-02.md#restoring-a-paused-large-archive-rebuild)
 
    - The worker records the previously published revision and derives
      membership from sorted matching attempt IDs. Reopened filesystem

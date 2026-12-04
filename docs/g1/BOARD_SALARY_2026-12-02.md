@@ -247,3 +247,21 @@ the same request identity for a different saved job, and retained the last
 successful pay during a later provider failure. The optimized candidate
 SHA-256 was `a55a252fefd3169c3ab5ac654fd2811d0da7c96b1cfe500357cdc0e9afc5d0be`.
 [Task owner](../../apps/web_app/src/greenhouse_pay_task.rs) · [Greenhouse individual posting contract](https://docs.greenhouse.io/job-board.html#retrieve-a-job)
+
+### Reopening publisher pay beside an unreadable capture
+
+The saved publisher pay and archived page capture have independent sources.
+When a capture cannot be read, **Pay and match details** still shows the
+range bound to the saved listing revision. It marks the capture as unreadable
+and holds its dates, contacts and extraction evidence for review. A changed
+saved role still requires refreshing the selection before showing the pay.
+
+With one unreadable capture record, the earlier compiled Linux endpoint
+returned HTTP 400. The revised endpoint returned HTTP 200 and retained the
+exact stored range, timestamp and disclosure. Both real Chromium views,
+at 1,280 and 412 pixels, rendered that result and its unreadable-capture
+notice from the application endpoint. A stale title returned HTTP 409.
+Six local listeners closed across the comparison and neither browser made
+external requests. The candidate executable SHA-256 was
+`b7828e0464136b3b2433f36fbc10f6a80bef01071f9b177e167055e8ef23ae7c`.
+[Saved listing evidence owner](../../apps/web_app/src/saved_listing_evidence.rs)
